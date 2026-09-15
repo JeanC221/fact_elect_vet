@@ -213,6 +213,70 @@ describe("siigoInvoiceItemSchema — the price / taxed_price XOR rule", () => {
   });
 });
 
+/**
+ * H-18 — gift/giveaway lines (`price: 0`). Siigo's documented contract
+ * (API_SIIGO_REFERENCIA_COMPLETA.md §3.8): a line with `price: 0` requires
+ * `tax_base` (the real declared value) and `taxpayer` (`"Company"` or
+ * `"Customer"`) — otherwise the DIAN never sees what was actually given away.
+ * `price` itself was `.positive()` before this — a real Provet giveaway row
+ * (PureVax DH2PP Vaccine, measured against the live tenant, 10 of 223
+ * invoicerows) hit exactly this and was dropped upstream in
+ * `provetToQueue.ts` rather than represented.
+ */
+describe("siigoInvoiceItemSchema — gift lines (price: 0, H-18)", () => {
+  const line = { code: "VAC-01", description: "Vacuna obsequio", quantity: 1 };
+
+  it("accepts price: 0 together with tax_base and taxpayer", () => {
+    const result = siigoInvoiceItemSchema.safeParse({
+      ...line,
+      price: 0,
+      tax_base: 45000,
+      taxpayer: "Company",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("REJECTS price: 0 without tax_base — Siigo has no idea what was given away", () => {
+    const result = siigoInvoiceItemSchema.safeParse({ ...line, price: 0, taxpayer: "Company" });
+    expect(result.success).toBe(false);
+  });
+
+  it("REJECTS price: 0 without taxpayer — Siigo needs to know who absorbs the IVA", () => {
+    const result = siigoInvoiceItemSchema.safeParse({ ...line, price: 0, tax_base: 45000 });
+    expect(result.success).toBe(false);
+  });
+
+  it("REJECTS a taxpayer value other than Company or Customer", () => {
+    const result = siigoInvoiceItemSchema.safeParse({
+      ...line,
+      price: 0,
+      tax_base: 45000,
+      taxpayer: "Clinic",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("REJECTS tax_base / taxpayer on a normal (non-gift) taxed_price line — those keys only mean something when price is 0", () => {
+    const result = siigoInvoiceItemSchema.safeParse({
+      ...line,
+      taxed_price: 119000,
+      tax_base: 45000,
+      taxpayer: "Company",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("REJECTS a negative tax_base", () => {
+    const result = siigoInvoiceItemSchema.safeParse({
+      ...line,
+      price: 0,
+      tax_base: -1,
+      taxpayer: "Company",
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
 describe("siigoInvoicePayloadSchema — observations bound", () => {
   it("accepts observations at exactly the 4000-character limit (H-5 — Siigo's real limit; was wrongly capped at 500)", () => {
     const result = siigoInvoicePayloadSchema.safeParse({ ...basePayload, observations: "x".repeat(4000) });
@@ -276,6 +340,34 @@ describe("siigoProductSchema — optional taxes array", () => {
   it("sanitises the product name (Siigo rejects quotes in text fields)", () => {
     const parsed = siigoProductSchema.parse({ ...product, name: 'Consulta "urgente"' });
     expect(parsed.name).toBe("Consulta urgente");
+  });
+});
+
+/**
+ * H-18 — `prices[]`, needed to derive `tax_base` for gift lines.
+ *
+ * OBSERVED against the real Siigo sandbox (GET /v1/products, 130 products,
+ * 2026-09-15): every product that has `prices` at all carries exactly ONE
+ * entry with exactly ONE `price_list` item (`position: 1`). 21 of 130
+ * products (~16%) have no `prices` key at all — a real, common case, not a
+ * theoretical one. No product with more than one price or more than one
+ * price_list entry was observed; that shape stays unhandled deliberately
+ * (see the mapper's fail-loud guard) rather than guessed at.
+ */
+describe("siigoProductSchema — prices[] (H-18)", () => {
+  const product = { id: "p-1", code: "VAC-01", name: "Vacuna" };
+
+  it("parses the observed single-price-list shape", () => {
+    const parsed = siigoProductSchema.parse({
+      ...product,
+      prices: [{ currency_code: "COP", price_list: [{ position: 1, name: "Retail", value: 45000 }] }],
+    });
+    expect(parsed.prices?.[0]?.price_list?.[0]?.value).toBe(45000);
+  });
+
+  it("parses a product with no prices key at all (observed: ~16% of the real catalog)", () => {
+    const parsed = siigoProductSchema.parse(product);
+    expect(parsed.prices).toBeUndefined();
   });
 
   /**

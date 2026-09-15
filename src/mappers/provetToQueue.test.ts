@@ -165,14 +165,15 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     expect(r.items).toEqual([]);
   });
 
-  it("drops zero-amount rows so they cannot reach Siigo as free items", () => {
+  it("keeps zero-amount rows too (H-18 — represented as Siigo gift lines downstream, not dropped here)", () => {
     const r = buildQueueFromProvet(
       [con({ id: "C-38" })], [cli()], [pat()],
       [inv({ id: "INV-1", consultation: "C-38" })],
       [], [],
       [row({ sum_total: 31.57 }), row({ url: "https://api.provet.test/invoicerow/4/", name: "Nota", sum_total: 0 })],
     )[0];
-    expect(r.items).toHaveLength(1);
+    expect(r.items).toHaveLength(2);
+    expect(r.items.map((i) => i.lineTotal)).toEqual([31.57, 0]);
   });
 });
 
@@ -522,12 +523,14 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     expect(r.totalMismatch?.deltaCents).toBe(-1500);
   });
 
-  it("still drops a row whose sum_total is exactly 0", () => {
+  it("keeps a row whose sum_total is exactly 0 (H-18 — gift lines are now represented, not dropped)", () => {
     // Consultation 18 / invoice 27: row 88 "PureVax DH2PP Vaccine" is 0.00 and
-    // the header is 75.00. A zero line changes no total, and Siigo's payload
-    // schema rejects `taxed_price: 0` exactly as it rejects a negative, so
-    // letting it through would break ten consultations that emit fine today.
-    // Representing it as a giveaway needs `tax_base`/`taxpayer`: separate work.
+    // the header is 75.00. A zero line changes no total (C-11 still sees no
+    // mismatch), and it is now REPRESENTABLE in Siigo via price:0 +
+    // tax_base/taxpayer (H-18, provetToSiigo.ts) instead of being dropped
+    // silently at this layer. Whether that representation SUCCEEDS depends on
+    // the mapped Siigo product having a usable price — that guard lives in
+    // provetToSiigo.ts, not here (this layer must never throw, C-11 layer 1).
     const consultation18 = con({ id: "18", invoice: "https://api.provet.test/invoice/27/" });
     const invoice27 = inv({
       id: "I-27", url: "https://api.provet.test/invoice/27/",
@@ -538,7 +541,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     const paid = row({ url: "https://api.provet.test/invoicerow/87/", invoice: "https://api.provet.test/invoice/27/", item: "https://api.provet.test/item/40/", name: "Exam Consultation", quantity: 1, price_with_vat: 75, sum_total: 75 });
     const free = row({ url: "https://api.provet.test/invoicerow/88/", invoice: "https://api.provet.test/invoice/27/", item: "https://api.provet.test/item/41/", name: "PureVax DH2PP Vaccine", quantity: 1, price_with_vat: 0, sum_total: 0 });
     const r = buildQueueFromProvet([consultation18], [cli()], [pat()], [invoice27], [], [], [paid, free])[0];
-    expect(r.items.map((i) => i.lineTotal)).toEqual([75]);
+    expect(r.items.map((i) => i.lineTotal)).toEqual([75, 0]);
     expect(r.totalMismatch).toBeNull();
   });
 

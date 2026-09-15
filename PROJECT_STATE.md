@@ -95,8 +95,8 @@ ejecución.
 | # | Origen | Qué | Evidencia |
 |---|---|---|---|
 | **C-15** | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
-| **C-17** | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
-| **H-18** | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
+| **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
+| **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
 
 **Abierto sin numerar — no es un hallazgo, es una medición pendiente.** El
 `sum_total` de `row #48` (21.4502 de `sum` contra 170 × 0.1 = 17.00) y de
@@ -1016,7 +1016,116 @@ no como `mv`, según la decisión de plataforma nº 6.
 
 ---
 
+### Resolved — sesión 9, C-17/H-18 (2026-09-15)
+
+Base: `454dc8bc25c6fa710c906eac3b9739da929e0ded` (HEAD real de `main` al
+clonar — merge de la sesión 8 más el commit solo-doc que agregó
+`prompt_sesion_9.md`, sin tocar código). Baseline verificado antes de tocar
+nada: 49 files / 817 tests, `tsc` limpio, build `(8/8)`, 20 rutas, 4
+estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_9.md`.
+
+**C-17 — quitado `.default(0)` de `sum_total`.**
+
+- Medido en vivo contra el sandbox real de Provet (mismo tenant citado en
+  `provetApi.ts`, 223 invoicerows): **0 de 223 filas vienen sin la clave
+  `sum_total`.** El desbloqueante del hallazgo se resolvió con evidencia real,
+  no supuesta — quitar el `.default(0)` no cambia ningún dato existente.
+- `src/schemas/provetApi.ts`: `sum_total: z.coerce.number()` (sin default).
+  Una fila que llegara sin la clave ahora falla la validación de esa página
+  completa en vez de fabricar `0` — mismo contrato de tolerancia que el resto
+  del schema (extra sí, ausente no).
+- 3 tests nuevos en `provetApi.test.ts`. TDD: rojo con el código viejo, fix,
+  verde. Mutación manual (reinsertar `.default(0)`), 1 mutante, muerto.
+
+**H-18 — líneas de obsequio (`sum_total: 0`) ahora representables en Siigo.**
+
+- Medido en vivo: las 10 filas reales en `sum_total: 0` (mismo ítem —
+  "PureVax DH2PP Vaccine") traen **también** `price: 0` y `price_with_vat: 0`
+  — Provet no da ningún valor de referencia para lo que se regaló. La única
+  fuente disponible es el **precio de lista del producto Siigo mapeado**.
+  Verificado contra `GET /v1/products` real (130 productos, sandbox Siigo,
+  2026-09-15): `prices[].price_list[]` existe en ~84% de los productos,
+  **siempre con exactamente una entrada** (`position: 1`); el 16% restante no
+  trae `prices` en absoluto — caso real, no hipotético. Ninguna entrada
+  múltiple fue observada.
+- **Diseño confirmado por Jean** (no inferido): `tax_base` = precio de lista
+  del producto Siigo mapeado; `taxpayer` fijo en `"Company"` (la clínica
+  asume el IVA del regalo — no hay indicio de que deba trasladarse al
+  cliente); si el producto no tiene un único precio configurado, **falla
+  loud** en vez de adivinar.
+- `src/schemas/siigo.ts`:
+  - `siigoProductSchema.prices` tipado (antes solo pasaba por `.passthrough()`
+    sin validar forma).
+  - `siigoInvoiceItemSchema`: `price` pasa de `.positive()` a `.nonnegative()`
+    (permite `0`); nuevos campos `tax_base` (positivo, máx 2 decimales) y
+    `taxpayer` (`"Customer"` | `"Company"`); dos refines nuevos: una línea con
+    `price: 0` exige ambos, una línea normal no puede llevarlos.
+- `src/mappers/provetToQueue.ts`: ya no descarta `sum_total === 0` — se
+  mantiene como cualquier otra fila (igual que los negativos desde C-2). Esta
+  capa nunca lanza (C-11, capa 1); la validación de si la línea es
+  representable vive en la frontera del payload.
+- `src/mappers/provetToSiigo.ts`: `MissingGiftTaxBaseError` (nueva) +
+  `resolveGiftTaxBase()`. Cuando `lineUnitPrice(item) === 0`, resuelve
+  `tax_base` desde el producto mapeado; si no hay producto, no hay precio, o
+  hay más de un precio configurado, lanza por nombre en vez de fabricar un
+  número en un documento con validez legal ante la DIAN.
+- 19 tests nuevos en total (5 `prices[]` + 6 ítem-obsequio en
+  `siigo.test.ts`, 2 actualizados en `provetToQueue.test.ts`, 6 en
+  `provetToSiigo.test.ts`). TDD en cada capa. Mutación manual: quitar el
+  chequeo de "más de un precio" (muerto) y romper la condición de detección
+  de línea gratis (muerto, 6 tests lo cazan); archivo restaurado idéntico
+  tras cada uno.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 836 tests** (817 → 836: +3 C-17, +16 H-18) | `env -u NODE_ENV npx
+  next build` ✅ exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de
+  forma** | `npm audit` **0/0, sin cambio**.
+
+---
+
 ## Last Update
+- **Date:** 2026-09-15
+- **Agent:** Claude (`prompt_sesion_10.md` — **sesión 9**: C-17 y H-18)
+- **Base commit:** `454dc8bc25c6fa710c906eac3b9739da929e0ded` (HEAD real de
+  `main` al clonar — merge de la sesión 8 más un commit solo-doc que agregó
+  `prompt_sesion_9.md`, sin tocar código). Baseline verificado antes de tocar
+  nada: 49 files / 817 tests, `tsc` limpio, build `(8/8)`, 20 rutas, 4
+  estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_9.md`.
+- **Completed Task:** los dos únicos hallazgos que quedaban sin bloqueo
+  externo. **C-17** cerrado: `.default(0)` quitado de `sum_total` tras medir
+  en vivo que 0 de 223 filas reales vienen sin la clave. **H-18** cerrado:
+  las líneas de obsequio (`sum_total: 0`) ahora se representan en Siigo como
+  `price: 0` + `tax_base` (precio de lista del producto Siigo mapeado,
+  verificado en vivo) + `taxpayer: "Company"` (diseño confirmado por Jean),
+  con `MissingGiftTaxBaseError` si el producto mapeado no tiene un único
+  precio configurado. Detalle completo en
+  `### Resolved — sesión 9, C-17/H-18` más arriba.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 836 tests** (817 → 836: +3 C-17, +16 H-18) | `env -u NODE_ENV npx
+  next build` ✅ exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de
+  forma** | `npm audit` **0/0, sin cambio**. Mutación manual en ambos
+  hallazgos (1 mutante en C-17, 2 en H-18), todos muertos y el archivo
+  restaurado idéntico (`diff` limpio) antes de seguir.
+- **Entregable:** `sesion9_c17_h18.zip`, SHA-256 por archivo dado en el chat.
+  **No aplicado todavía** — Jean lo aplica con `rsync` y confirma los gates
+  de su lado antes de mergear. Sin renombres ni dotfiles en este entregable.
+- **Next Pending Task:** el backlog sin bloqueo externo vuelve a quedar
+  corto. Lo que queda: **H-1** y **H-11** — **nota para la próxima sesión:**
+  esta sesión sí tuvo credenciales sandbox de Provet (confirmadas, GET
+  funcionando) y de Siigo (confirmadas tras rotar el `access_key`, GET
+  funcionando) disponibles en el chat, usadas solo para medir C-17/H-18. No
+  se investigó si eso alcanza para H-1 (paginación de `invoice__in`, solo
+  lectura) o H-11 (smoke test de emisión, que necesita además poder emitir,
+  no solo leer) — confirmar con Jean si esas credenciales siguen disponibles
+  antes de asumir que el bloqueo sigue en pie. **H-14** (falta decisión de
+  diseño de Jean: panel admin vs. solo log), el **diseño completo de A-3**
+  (su propia sesión con Opus High, no re-litigar), **C-3 + C-15** (Jean
+  confirmó que ya hay preview real disponible — candidato natural para la
+  próxima sesión), **CSP fase 2**, el **upgrade a Vercel Pro**, y
+  `### Con credenciales de producción — sesión 6` si para el próximo chat ya
+  hay credenciales de producción. **Propuesta de prioridad, no decisión
+  tomada** — Jean confirma o redirige al abrir el siguiente chat.
+
+## Previous Update (sesión 8, cierre vía prompt_sesion_9.md)
 - **Date:** 2026-09-15
 - **Agent:** Claude (`prompt_sesion_8.md` — **sesión 8**: N25, N24 y A-4)
 - **Base commit:** `369e2351f8d35a2750b40bdd0e34ca75d7ad527a` (HEAD real de

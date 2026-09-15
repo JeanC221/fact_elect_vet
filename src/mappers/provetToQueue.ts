@@ -143,14 +143,16 @@ export function buildQueueFromProvet(
     //    instead of 0.00, #20 3344.38 instead of 2513.24. 1057.75 overbilled
     //    across four consultations, all of it DIAN-stamped. Kept from now on.
     //
-    //  ZERO — still dropped, and that is deliberate. Ten consultations (#18,
-    //    #23, #24, #28, #30, #32, #33, #34, #35, #36) carry a 0.00 line, always
-    //    the same item. Keeping it moves no total, and Siigo rejects it exactly
-    //    as it rejects a negative: `siigoInvoicePayloadSchema.taxed_price` is
-    //    `positive()`, measured 0 -> "Number must be greater than 0". Rendering
-    //    a giveaway needs `items.tax_base` and `items.taxpayer`, which exist in
-    //    neither the schema nor `provetToSiigo.ts`. Removing this branch would
-    //    trade 4 mis-billed consultations for 10 that stop emitting at all.
+    //  ZERO — used to be dropped here unconditionally. Ten consultations
+    //    (#18, #23, #24, #28, #30, #32, #33, #34, #35, #36) carry a 0.00 line,
+    //    always the same item (PureVax DH2PP Vaccine). Kept from now on
+    //    (H-18): `provetToSiigo.ts` can now represent it as a Siigo gift line
+    //    (`price: 0` + `tax_base`/`taxpayer`, §3.8), deriving `tax_base` from
+    //    the mapped product's Siigo list price. Whether that succeeds depends
+    //    on the mapped product actually having one — this layer must not
+    //    decide that (must not throw, C-11 layer 1), so the zero line is kept
+    //    unconditionally and the payload-boundary guard in `provetToSiigo.ts`
+    //    throws by name if the product has no usable price.
     //
     //  NON-FINITE — corrupt data, and dropping it silently is the failure this
     //    project forbids. The value is kept so the consultation stops
@@ -159,7 +161,6 @@ export function buildQueueFromProvet(
     //    bad row blanks the queue for every consultation (C-11, layer 1).
     //    Only `Infinity` reaches this point; `NaN` is already rejected by
     //    `provetInvoiceRowRawSchema`, which fails the whole page fetch.
-    if (lineTotal === 0) continue;
     const list = itemsByConsultation.get(cid) ?? [];
     // The stable catalog key is the Provet item id, not the row id: row ids
     // are regenerated per invoice and would never match a saved mapping twice.

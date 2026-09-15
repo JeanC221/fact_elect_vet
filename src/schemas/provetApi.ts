@@ -156,8 +156,16 @@ export const provetInvoiceRowRawSchema = z
     price: z.coerce.number().default(0),
     price_with_vat: z.coerce.number().catch(0),
     vat_percentage: z.coerce.number().default(0),
-    /** Authoritative tax-inclusive line amount. The only field to bill from. */
-    sum_total: z.coerce.number().default(0),
+    /**
+     * Authoritative tax-inclusive line amount. The only field to bill from.
+     *
+     * No `.default(0)`: measured live against the sandbox tenant (223 of 223
+     * invoicerows, 2026-09-15, ver EVIDENCIA_APIS.md), zero rows omit this
+     * key. A future row missing it fails loudly instead of fabricating a
+     * `0` that would under-bill silently — `0` is still accepted when the
+     * key IS present (legitimate discount/adjustment rows, see C-2).
+     */
+    sum_total: z.coerce.number(),
     sum: z.coerce.number().default(0),
     sum_vat: z.coerce.number().default(0),
   })

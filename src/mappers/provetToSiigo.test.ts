@@ -3,6 +3,7 @@ import {
   provetToSiigoInvoice,
   MissingEmissionSettingError,
   PaymentTypeRequiresDueDateError,
+  MissingGiftTaxBaseError,
   type ProvetToSiigoOptions,
 } from "./provetToSiigo";
 import { UnmappedPaymentMethodError, type CatalogMapping } from "@/mappers/catalogMapping";
@@ -238,5 +239,112 @@ describe("IVA discriminado en la factura DIAN", () => {
   it("omits taxes when the item has no mapped Siigo product", () => {
     const result = provetToSiigoInvoice(mockConsultations[0], mockClients[0], mockPatients[0], optsWith([]));
     expect(result.items[0].taxes).toBeUndefined();
+  });
+});
+
+/**
+ * H-18 — gift lines (Provet `sum_total: 0`, e.g. PureVax DH2PP Vaccine).
+ *
+ * OBSERVED against the real Siigo sandbox (`GET /v1/products`, 130 products,
+ * 2026-09-15): a product's `prices[0].price_list[0].value` is the clinic's
+ * own declared list price for that item — the natural source for `tax_base`
+ * (§3.8: "Obligatorio si price es 0"). No multi-entry `prices`/`price_list`
+ * was ever observed, so more than one entry is treated as ambiguous and
+ * blocks emission (`MissingGiftTaxBaseError`) rather than picking one blind —
+ * same posture as C-11's "more than one plausible answer fails loud".
+ */
+describe("provetToSiigoInvoice — gift lines (price: 0, H-18)", () => {
+  const giftConsultation = {
+    ...mockConsultations[0],
+    items: [
+      { name: "PureVax DH2PP Vaccine", code: "VAC-FREE-01", quantity: 1, unit_price: 0, tax_rate: 0, discount: 0 },
+    ],
+  };
+
+  const withPricedProduct = (prices: unknown, taxes?: unknown[]) => ({
+    mapping: {
+      items: [{ provetCode: "VAC-FREE-01", siigoProductId: "PROD-GIFT" }],
+      payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }],
+      version: 1, updatedAt: "2026-08-26T00:00:00.000Z",
+      documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62,
+    },
+    siigoProducts: [
+      { id: "PROD-GIFT", code: "VAC-FREE-01", name: "PureVax DH2PP Vaccine", prices, ...(taxes ? { taxes } : {}) },
+    ] as never,
+    mode: "sandbox" as const,
+    documentTypeId: 2372,
+    sellerId: 62,
+  });
+
+  it("builds price: 0 + tax_base (from the mapped product's list price) + taxpayer: Company", () => {
+    const prices = [{ currency_code: "COP", price_list: [{ position: 1, name: "Retail", value: 45000 }] }];
+    const result = provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(prices));
+    expect(result.items[0].price).toBe(0);
+    expect(result.items[0].taxed_price).toBeUndefined();
+    expect(result.items[0].tax_base).toBe(45000);
+    expect(result.items[0].taxpayer).toBe("Company");
+  });
+
+  it("still forwards the mapped product's taxes on a gift line", () => {
+    const prices = [{ currency_code: "COP", price_list: [{ position: 1, value: 45000 }] }];
+    const taxes = [{ id: 1270, name: "IVA 19%", type: "IVA", percentage: 19 }];
+    const result = provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(prices, taxes));
+    expect(result.items[0].taxes).toEqual([{ id: 1270 }]);
+  });
+
+  it("does not add the gift line's value to the payment total (it is $0 real money)", () => {
+    const prices = [{ currency_code: "COP", price_list: [{ position: 1, value: 45000 }] }];
+    const result = provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(prices));
+    expect(result.payments[0].value).toBe(0);
+  });
+
+  it("throws MissingGiftTaxBaseError when the mapped product has no prices at all", () => {
+    expect(() =>
+      provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(undefined)),
+    ).toThrow(MissingGiftTaxBaseError);
+  });
+
+  it("throws MissingGiftTaxBaseError when prices is an empty array", () => {
+    expect(() =>
+      provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct([])),
+    ).toThrow(MissingGiftTaxBaseError);
+  });
+
+  it("throws MissingGiftTaxBaseError — never guesses — when the product has more than one prices entry (never observed, deliberately unhandled)", () => {
+    const prices = [
+      { currency_code: "COP", price_list: [{ position: 1, value: 45000 }] },
+      { currency_code: "USD", price_list: [{ position: 1, value: 12 }] },
+    ];
+    expect(() =>
+      provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(prices)),
+    ).toThrow(MissingGiftTaxBaseError);
+  });
+
+  it("throws MissingGiftTaxBaseError — never guesses — when the product has more than one price_list entry", () => {
+    const prices = [{
+      currency_code: "COP",
+      price_list: [{ position: 1, value: 45000 }, { position: 2, value: 40000 }],
+    }];
+    expect(() =>
+      provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], withPricedProduct(prices)),
+    ).toThrow(MissingGiftTaxBaseError);
+  });
+
+  it("throws MissingGiftTaxBaseError when the item has no mapped Siigo product at all", () => {
+    const opts = {
+      mapping: {
+        items: [{ provetCode: "VAC-FREE-01", siigoProductId: null }],
+        payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }],
+        version: 1, updatedAt: "2026-08-26T00:00:00.000Z",
+        documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62,
+      },
+      siigoProducts: [],
+      mode: "sandbox" as const,
+      documentTypeId: 2372,
+      sellerId: 62,
+    };
+    expect(() => provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], opts)).toThrow(
+      MissingGiftTaxBaseError,
+    );
   });
 });

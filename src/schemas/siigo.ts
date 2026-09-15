@@ -33,6 +33,34 @@ export const siigoProductSchema = z.object({
     )
     .optional(),
   unit: z.object({ code: z.string().optional(), name: z.string().optional() }).optional(),
+  /**
+   * H-18 — source of `tax_base` for gift lines (`price: 0`).
+   *
+   * OBSERVED against the real Siigo sandbox (`GET /v1/products`, 130
+   * products, 2026-09-15): every product carrying `prices` at all has
+   * exactly ONE entry with exactly ONE `price_list` item (`position: 1`).
+   * 21 of 130 (~16%) have no `prices` key at all — common, not theoretical.
+   * No multi-entry shape was ever observed, so it is deliberately left
+   * unhandled here (typed as an array, which the mapper's fail-loud guard
+   * rejects when it holds anything other than exactly one usable value)
+   * rather than guessed at.
+   */
+  prices: z
+    .array(
+      z.object({
+        currency_code: z.string().optional(),
+        price_list: z
+          .array(
+            z.object({
+              position: z.number().optional(),
+              name: z.string().optional(),
+              value: z.number(),
+            }).passthrough(),
+          )
+          .optional(),
+      }).passthrough(),
+    )
+    .optional(),
 }).passthrough();
 
 export const siigoPaymentTypeSchema = z.object({
@@ -147,13 +175,41 @@ export const siigoInvoiceItemSchema = z
     // sections). Was latent while `toSiigoLine` forced `quantity: 1`; a
     // higher-precision unit price built any other way silently rejected a
     // valid payload.
-    price: z.number().positive().max(1e9).refine((n) => hasMaxDecimals(n, 6), "Price max 6 decimals").optional(),
+    //
+    // H-18: `price` is now `.nonnegative()` instead of `.positive()` — `0`
+    // is the documented signal for a gift line (§3.8), always paired with
+    // `tax_base`/`taxpayer` below. A normal line still never sends `price: 0`
+    // alone; the refine below enforces that pairing.
+    price: z.number().nonnegative().max(1e9).refine((n) => hasMaxDecimals(n, 6), "Price max 6 decimals").optional(),
     /** VAT-inclusive unit price. Siigo derives the base and the tax itself. */
     taxed_price: z.number().positive().max(1e9).refine((n) => hasMaxDecimals(n, 6), "Taxed price max 6 decimals").optional(),
+    /**
+     * H-18 — real declared value of a gift line (`price: 0`). DOC
+     * (API_SIIGO_REFERENCIA_COMPLETA.md §3.1/§3.8): "Obligatorio si price es
+     * 0 (obsequios). Máx 11 enteros y 2 decimales." Never sent otherwise —
+     * see the refine below.
+     */
+    tax_base: z.number().positive().max(1e11).refine((n) => hasMaxDecimals(n, 2), "tax_base max 2 decimals").optional(),
+    /**
+     * H-18 — who absorbs the IVA of a gift line. DOC: only `"Customer"` or
+     * `"Company"`. Fixed to `"Company"` by the mapper (the clinic gives the
+     * item away; nothing suggests the customer should carry its tax), but
+     * modelled as the documented enum rather than a hardcoded literal so a
+     * future caller isn't silently constrained beyond what Siigo allows.
+     */
+    taxpayer: z.enum(["Customer", "Company"]).optional(),
   })
   .refine((i) => (i.price === undefined) !== (i.taxed_price === undefined), {
     message: "Each item must carry exactly one of price or taxed_price, never both and never neither",
     path: ["taxed_price"],
+  })
+  .refine((i) => i.price !== 0 || (i.tax_base !== undefined && i.taxpayer !== undefined), {
+    message: "A gift line (price: 0) must carry both tax_base and taxpayer — Siigo has no other way to know what was given away",
+    path: ["tax_base"],
+  })
+  .refine((i) => i.price === 0 || (i.tax_base === undefined && i.taxpayer === undefined), {
+    message: "tax_base/taxpayer only apply to a gift line (price: 0) — a normal priced line must not carry them",
+    path: ["tax_base"],
   });
 
 /** Official Siigo invoice payment: numeric payment-type id + COP value. */

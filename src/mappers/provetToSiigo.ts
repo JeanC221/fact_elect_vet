@@ -192,6 +192,59 @@ export class ReversedConsultationError extends Error {
   }
 }
 
+/**
+ * H-18 — thrown when a gift line (Provet `sum_total: 0`, e.g. PureVax DH2PP
+ * Vaccine — measured against the live tenant: 10 of 223 invoicerows) cannot
+ * be represented in Siigo. A gift line requires `tax_base` (§3.8), and the
+ * only source this integration has for it is the mapped Siigo product's own
+ * list price (`prices[0].price_list[0].value`, OBSERVED against the real
+ * Siigo sandbox). Blocks emission rather than fabricating a value or
+ * guessing which price applies when more than one is configured — same
+ * posture as `TotalMismatchError`/C-11: an ambiguous number is never picked
+ * blind on a document that becomes legally binding once the DIAN stamps it.
+ */
+export class MissingGiftTaxBaseError extends Error {
+  readonly itemName: string;
+  readonly reason: "no_mapped_product" | "no_price" | "ambiguous_price";
+  constructor(itemName: string, reason: "no_mapped_product" | "no_price" | "ambiguous_price") {
+    const detail =
+      reason === "no_mapped_product"
+        ? "no tiene un producto Siigo mapeado"
+        : reason === "no_price"
+          ? "su producto Siigo mapeado no tiene un precio de lista configurado"
+          : "su producto Siigo mapeado tiene más de un precio de lista configurado, y no hay forma de saber cuál declarar";
+    super(
+      `La línea "${itemName}" de esta consulta viene de Provet con importe $0 (obsequio) y ${detail}. ` +
+        `Siigo exige declarar el valor real del regalo (tax_base) para poder facturarlo. Configure un único precio de lista para ese producto en Siigo, o mapee otro producto, antes de emitir.`,
+    );
+    this.name = "MissingGiftTaxBaseError";
+    this.itemName = itemName;
+    this.reason = reason;
+  }
+}
+
+/**
+ * H-18 — resolves the single, unambiguous `tax_base` value for a gift line
+ * from the mapped Siigo product's own price list. Never throws — returns a
+ * discriminated failure reason so the caller can build `MissingGiftTaxBaseError`
+ * with the item name attached. Deliberately strict about "exactly one" at
+ * both levels: OBSERVED against the real Siigo sandbox (130 products), the
+ * catalog never has more than one `prices` entry or more than one
+ * `price_list` entry, so more than one is unhandled by design, not an
+ * oversight — treated the same as missing.
+ */
+function resolveGiftTaxBase(
+  product: SiigoProduct | undefined,
+): { ok: true; value: number } | { ok: false; reason: "no_mapped_product" | "no_price" | "ambiguous_price" } {
+  if (!product) return { ok: false, reason: "no_mapped_product" };
+  if (!product.prices || product.prices.length === 0) return { ok: false, reason: "no_price" };
+  if (product.prices.length > 1) return { ok: false, reason: "ambiguous_price" };
+  const priceList = product.prices[0].price_list;
+  if (!priceList || priceList.length === 0) return { ok: false, reason: "no_price" };
+  if (priceList.length > 1) return { ok: false, reason: "ambiguous_price" };
+  return { ok: true, value: priceList[0].value };
+}
+
 /** Empty-catalog default — emission REQUIRES an explicit dynamic payment mapping. */
 const DEFAULT_OPTIONS: ProvetToSiigoOptions = {
   mapping: { items: [], payments: [], version: 0, updatedAt: "1970-01-01T00:00:00.000Z", documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null },
@@ -268,6 +321,28 @@ export function provetToSiigoInvoice(
       const taxes = product?.taxes?.length
         ? product.taxes.map((t) => ({ id: t.id }))
         : undefined;
+      const unitPrice = lineUnitPrice(item);
+      // H-18: a $0 Provet line (e.g. PureVax DH2PP Vaccine, measured against
+      // the live tenant) is a gift, not a free-of-work line. Siigo requires
+      // `price: 0` + `tax_base` + `taxpayer` to represent it (§3.8) — sending
+      // `taxed_price: 0` the normal way is rejected outright (`.positive()`).
+      // `tax_base` comes ONLY from the mapped product's own Siigo list price;
+      // no mapped product, no price configured, or more than one configured
+      // price all block emission by name rather than fabricate a number on a
+      // document that becomes legally binding once the DIAN stamps it.
+      if (unitPrice === 0) {
+        const resolved = resolveGiftTaxBase(product);
+        if (!resolved.ok) throw new MissingGiftTaxBaseError(item.name, resolved.reason);
+        return {
+          code: product?.code ?? item.code,
+          description: item.name,
+          quantity: item.quantity,
+          ...(taxes ? { taxes } : {}),
+          price: 0,
+          tax_base: resolved.value,
+          taxpayer: "Company" as const,
+        };
+      }
       return {
         code: product?.code ?? item.code,
         description: item.name,
@@ -278,7 +353,7 @@ export function provetToSiigoInvoice(
         // carry their own IVA. See siigoInvoiceItemSchema for the full
         // rationale and why `price` is deliberately omitted rather than
         // sent alongside.
-        taxed_price: lineUnitPrice(item),
+        taxed_price: unitPrice,
       };
     }),
     payments: [{ id: paymentTypeId, value: paymentValue }],
