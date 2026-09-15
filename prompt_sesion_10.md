@@ -1,14 +1,17 @@
-# Sesión 10 — C-3+C-15 con preview real, o lo que Jean priorice
+# Sesión 10 — C-3+C-15, H-14, o lo que Jean priorice (ya no hay decisiones pendientes)
 
-> Escrito el 2026-09-15 al cerrar `prompt_sesion_9.md`. Base: entregable
-> `sesion9_c17_h18.zip` (C-17, H-18) **todavía no aplicado ni mergeado** —
-> Jean lo aplica con `rsync`, corre los tres gates de su lado, y abre PR.
-> **`main` sigue en `454dc8bc25c6fa710c906eac3b9739da929e0ded`** hasta que ese
-> PR se mergee. Gates verificados en ese HEAD antes de tocar nada: `tsc` exit
-> 0 · 49 files / 817 tests · `next build` exit 0 `(8/8)`, 20 rutas, 4
-> estáticas · `npm audit` 0/0. **Confirmar el HEAD real al clonar** — si el
-> PR de C-17/H-18 ya está mergeado, el HEAD será otro y el baseline de tests
-> debe leer 836, no 817; no asumir cuál de los dos sin mirar `git log`.
+> Escrito el 2026-09-15 al cerrar `prompt_sesion_9.md`, y actualizado el mismo
+> día con las confirmaciones que Jean dio después de aplicar el entregable.
+> Entregable `sesion9_c17_h18.zip` (C-17, H-18) aplicado con **push directo a
+> `main`** (sin PR esta vez — distinto del flujo habitual de PR + "Create a
+> merge commit" de las sesiones anteriores; confirmar con Jean al abrir el
+> chat si eso fue una excepción puntual o si el flujo cambió). **`main` tiene
+> el HEAD `3d3d320ee24c2e4972448d9bea4e0306b8067f66`.** Gates verificados en
+> ese HEAD, del lado de Jean: `tsc` exit 0 · **49 files / 836 tests** ·
+> `next build` exit 0 `(8/8)`, 20 rutas, 4 estáticas, sin el aviso de
+> deprecación de `middleware` · `npm audit` sin cambio. **Confirmar el HEAD
+> real y remedir el baseline al clonar** — no asumir que sigue en ese commit
+> sin haberlo visto.
 
 ## Sobre el nombre de este archivo
 
@@ -38,37 +41,53 @@ sin bloqueo externo, ambos con Sonnet 5 Medium:**
 Detalle completo de ambos en `### Resolved — sesión 9, C-17/H-18` de
 `PROJECT_STATE.md`.
 
-**Credenciales sandbox usadas en la sesión 9 — puede que sigan disponibles:**
-Provet (confirmadas, lectura funcionando) y Siigo (confirmadas tras rotar el
-`access_key` que traía el correo original de onboarding — el que estaba en
-`PROJECT_STATE.md`/notas previas ya no sirve, quedó reemplazado). **No se
-investigó** si esto alcanza para desbloquear H-1 (solo necesita lectura) o
-H-11 (necesita además poder emitir, no solo leer) — preguntarle a Jean al
-abrir el chat si esas credenciales siguen puestas para esta sesión antes de
-asumir que el bloqueo sigue en pie tal cual estaba.
+## Decisiones que Jean ya tomó al cerrar la sesión 9 — no volver a preguntar
+
+- **H-14 → panel de administración, no solo log.** Confirmado. Debe seguir
+  el mismo lenguaje visual y los mismos patrones de componente que
+  `InvoiceClaimsPanel.tsx` — mismo `03_UI_UX_DESIGN_SPEC.md`, no un estilo
+  nuevo. Razón registrada: un log que nadie consulta es silencioso en la
+  práctica aunque técnicamente no lo sea, y el proyecto ya tiene resuelta la
+  arquitectura de "tabla + panel de admin" para este mismo tipo de problema
+  (`invoice_claims`) — reusar el patrón, no inventar uno.
+- **Preview real disponible, con URL confirmada:**
+  `https://fact-elect-3ahdsjdq3-dev-12b1.vercel.app/login`. Rol `admin`
+  disponible (`ADMIN_EMAIL=admin@vetclinic.com`; la contraseña la tiene
+  Jean, pedírsela de nuevo al abrir el chat — **no quedó guardada en ningún
+  archivo del repo ni de memoria, y así debe seguir**). Con esto, C-3+C-15 ya
+  no está bloqueado por falta de preview.
+- **Vercel sigue en plan Hobby.** T-3 (upgrade a Pro) **no se resolvió** —
+  Jean lo va a conversar con la dueña de la clínica al entregar el proyecto.
+  No tratar esto como resuelto ni como bloqueante nuevo; sigue exactamente
+  como estaba.
+- **Credenciales sandbox de Provet y Siigo:** Jean confirmó que las tiene a
+  mano. **No se volvieron a pegar en el chat** deliberadamente — pedírselas
+  de nuevo si se elige H-1 o H-11, en el momento en que efectivamente hagan
+  falta, no antes.
+- **P-1…P-6 (credenciales de producción):** todavía no. Jean fue explícito:
+  "de momento no" — no ofrecer este bloque como opción hasta que él lo traiga.
 
 ## Por qué esta sesión y no otra — sigue siendo una elección real
 
-Con C-17/H-18 cerrados, el backlog **sin bloqueo externo** vuelve a quedar
-corto:
+Con C-17/H-18 cerrados y las confirmaciones de arriba, el backlog **sin
+bloqueo externo** quedó así:
 
-| Bloque | Contenido | Por qué podría ir primero |
+| Bloque | Contenido | Estado |
 |---|---|---|
-| **C-3 + C-15** | `### Abiertos por la sesión 2` — tres fallos de UI en la costura del drawer (`balanced` compara contra el campo equivocado, `paidAmount` no llega al payload, `formatCOP` redondea al mostrar) + confirmación humana del neto cuando hay nota de crédito | Es lo único que queda abierto de los ocho hallazgos originales de la sesión 2. **Jean confirmó en la sesión 9 que ya hay preview real disponible** — el motivo por el que este bloque venía diferido (falta de preview + guion de verificación manual) puede estar resuelto. Confirmar de nuevo al abrir, no asumir que sigue vigente sin preguntar |
-| **H-1** | Rediseño del fetch de Provet (`invoice__in`, medir tamaño de lote) | Bloqueado en sesión 7 por falta de credenciales Provet. La sesión 9 sí tuvo credenciales sandbox de Provet funcionando (solo para lectura, que es todo lo que H-1 necesita) — confirmar si siguen disponibles antes de descartar este bloque |
-| **H-11** | Smoke test de emisión autenticado | Bloqueado en sesión 7 por falta de credenciales sandbox. La sesión 9 tuvo credenciales Siigo sandbox funcionando, pero solo se usaron para `GET` — H-11 necesita emitir de verdad. Confirmar con Jean si eso es viable antes de asumir que se puede |
-| **H-14** | Detector de anulaciones en Provet — especificado, sin incógnitas técnicas | Sigue bloqueado por una decisión de diseño que Jean no ha tomado: ¿panel admin o solo log? No tomar sin esa decisión primero |
+| **C-3 + C-15** | Tres fallos de UI en la costura del drawer (`balanced` compara contra el campo equivocado, `paidAmount` no llega al payload, `formatCOP` redondea al mostrar) + confirmación humana del neto cuando hay nota de crédito | **Listo para arrancar** — preview con URL y credenciales admin confirmadas |
+| **H-14** | Detector de anulaciones en Provet, panel de administración siguiendo el diseño de `InvoiceClaimsPanel.tsx` | **Listo para arrancar** — diseño decidido (panel, no log) |
+| **H-1** | Rediseño del fetch de Provet (`invoice__in`, medir tamaño de lote) | Jean confirmó que tiene las credenciales sandbox de Provet a mano — pedírselas al elegir este bloque |
+| **H-11** | Smoke test de emisión autenticado | Jean confirmó que tiene las credenciales sandbox de Siigo a mano, pero H-11 necesita **emitir**, no solo leer — confirmar con Jean si hay forma segura de hacerlo en sandbox sin arriesgar duplicados ante la DIAN antes de asumir que se puede |
 | **Diseño completo de A-3** | Epoch de sesión en `credentials_config`, `ALTER TABLE`, revocación real | Reservado para su propia sesión con **Opus High** (confirmado tres veces — sesiones 4, 7 y 8 — no re-litigar) |
-| `P-1`…`P-6` (`### Con credenciales de producción — sesión 6`) | Primera emisión real, captura de nota crédito, CSP fase 2, etc. | Solo viable si para este chat ya hay credenciales de producción de Siigo/Provet — **ojo:** en la sesión 9 Jean usó credenciales de producción reales de la veterinaria para un `GET` puntual de verificación (no para emitir); no asumir que eso significa que están disponibles para este chat sin preguntar de nuevo |
+| `P-1`…`P-6` | Primera emisión real, captura de nota crédito, CSP fase 2, etc. | Explícitamente **no** para esta sesión — Jean lo dijo directamente al cerrar la sesión 9 |
 
-**Este prompt no elige por Jean.** Decilo al empezar el chat — el protocolo
-de abajo aplica igual sea cual sea el bloque.
+**Este prompt no elige por Jean.** Con dos bloques ya listos (C-3+C-15 y
+H-14), preguntarle cuál prioriza — no asumir que es el primero de la tabla.
 
 **Nota de modelo:** el diseño completo de A-3 usa **Opus 5 High** desde el
 arranque, según `Model_Usage` — decisión ya confirmada, no volver a
-preguntar. C-3+C-15 y H-1 son candidatos claros para **Sonnet 5 Medium**:
-alcance acotado, sin ambigüedad de causa raíz una vez confirmado el preview
-o las credenciales. H-14 no se toma sin que Jean confirme primero el diseño.
+preguntar. C-3+C-15, H-14 y H-1 son candidatos claros para **Sonnet 5
+Medium**: alcance acotado, sin ambigüedad de causa raíz.
 
 ## Releer antes de tocar código
 
@@ -78,16 +97,20 @@ o las credenciales. H-14 no se toma sin que Jean confirme primero el diseño.
 - Si el bloque elegido es **C-3 + C-15**: `QuickEditDrawer.tsx`,
   `consultationQueue.ts` (línea ~38, `formatCOP`), y el guion de verificación
   manual pendiente desde C-16/C-11/C-2 (mismo guion, ver `PROJECT_STATE.md`).
-  Confirmar con Jean el detalle del preview (URL, cómo llegar al drawer)
-  antes de proponer el fix — "hay preview" no dice todavía cómo se usa.
-- Si el bloque elegido es **H-1**: confirmar que las credenciales Provet
-  sandbox de la sesión 9 siguen disponibles, y medir `invoice__in` con lotes
-  reales antes de rediseñar nada — no asumir un tamaño de lote sin medirlo.
+  Pedirle a Jean la contraseña de `admin@vetclinic.com` para el preview
+  (`https://fact-elect-3ahdsjdq3-dev-12b1.vercel.app/login`) — no quedó
+  guardada de la sesión anterior a propósito.
+- Si el bloque elegido es **H-14**: releer `InvoiceClaimsPanel.tsx` y la ruta
+  `src/app/api/invoice-claims/route.ts` completas antes de diseñar la tabla y
+  el panel nuevos — el patrón a seguir ya existe, no se inventa uno.
+- Si el bloque elegido es **H-1**: pedirle a Jean las credenciales sandbox de
+  Provet (confirmó que las tiene, no las volvió a pegar en el chat anterior)
+  y medir `invoice__in` con lotes reales antes de rediseñar nada — no asumir
+  un tamaño de lote sin medirlo.
 - Si el bloque elegido es **H-11**: confirmar con Jean si hay forma segura de
   probar una emisión real en sandbox sin arriesgar duplicados ante la DIAN
-  (aunque sea sandbox, revisar si ese ambiente timbra de verdad).
-- Si el bloque elegido es **H-14**: confirmar la decisión de diseño con Jean
-  (panel admin vs. solo log) antes de escribir una sola línea.
+  (aunque sea sandbox, revisar si ese ambiente timbra de verdad) antes de
+  pedirle las credenciales.
 - Si el bloque elegido es **diseño de A-3**: releer la nota de A-3 en
   `PROJECT_STATE.md` (sesiones 4 y 8) y `sessionCookies.ts`/`jwt.ts`
   completos antes de proponer el esquema. No implementar el `ALTER TABLE`
@@ -95,9 +118,7 @@ o las credenciales. H-14 no se toma sin que Jean confirme primero el diseño.
 
 ## Protocolo (igual que las sesiones anteriores)
 
-1. Clonar fresco. Confirmar HEAD y medir el baseline **antes de tocar nada**
-   — ver la nota de la cabecera sobre 817 vs. 836 tests según si el PR de
-   C-17/H-18 ya se mergeó.
+1. Clonar fresco. Confirmar HEAD y medir el baseline **antes de tocar nada**.
 2. Si el hallazgo elegido toca un contrato externo (Siigo/Provet) o de
    plataforma (Next.js/Vercel), releer la evidencia real antes de escribir una
    sola línea — no asumir que la descripción del backlog sigue vigente sin
@@ -159,13 +180,17 @@ proyecto. Correrlo como tercer gate no comprueba nada nuevo.
   técnicamente inocuo, pero sigue siendo su decisión, no una que este chat
   tome por defecto — confirmar explícitamente cada vez, no asumir que
   "ya se usaron una vez" las deja disponibles de forma permanente.
+- **Ninguna credencial (sandbox o producción) se guarda en un archivo del
+  repo o en una nota de cierre de sesión.** Se piden en el momento en que
+  hacen falta y se usan en el chat, no se persisten. `prompt_sesion_10.md`
+  registra que Jean *tiene* las credenciales de Provet/Siigo sandbox, nunca
+  los valores.
 
-## Backlog abierto que NO se toca en cualquiera de estos bloques
+## Backlog abierto que NO se toca en esta sesión
 
-El bloque completo de `### Con credenciales de producción — sesión 6` si no
-hay credenciales de producción disponibles para este chat. `H-14` sin
-decisión de diseño de Jean. El diseño de A-3 fuera de su propia sesión
-dedicada con Opus High.
+`P-1`…`P-6` — Jean fue explícito: todavía no. El diseño de A-3 fuera de su
+propia sesión dedicada con Opus High. `H-11` sin confirmar primero con Jean
+que emitir en el sandbox de Siigo es seguro.
 
 ## Entorno
 
@@ -173,7 +198,9 @@ macOS, zsh. Repo en `~/Proyects/Programing/fact_vet/fact_elect_vet`. Node
 **24.15.0** local, fijado en CI y en `package.json` → `engines`. Los ZIP se
 extraen solos en `~/Downloads`; se aplican con
 `rsync -av --exclude '__MACOSX' ~/Downloads/<carpeta>/ .` desde la raíz,
-barra final obligatoria. Merge por PR de GitHub con "Create a merge commit".
+barra final obligatoria. **Sesión 9 se mergeó con push directo a `main`, sin
+PR** — confirmar con Jean si esto es el flujo nuevo o una excepción antes de
+asumir cuál usar al cerrar esta sesión.
 
 **Los dotfiles y dotfolders de raíz no van dentro del ZIP** — Archive Utility
 los descarta en la extracción. Se entregan sueltos y renombrados, con
