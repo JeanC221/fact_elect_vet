@@ -4,9 +4,27 @@
 > que el proyecto cree saber de Siigo y Provet en tres estados, y **hay dos clases
 > de evidencia con reglas distintas**:
 >
-> **Clase A — contratos de API.** Formas de request y response, códigos de error,
-> semántica de campos. Son estables durante años. Aquí **OBSERVADO gana siempre**
-> a la documentación oficial.
+> **Clase A — contratos de API.** Formas de request y response, códigos de error.
+> Son estables durante años. Aquí **OBSERVADO gana siempre** a la documentación
+> oficial.
+>
+> **Clase A′ — SEMÁNTICA (enmienda del 2026-09-16, ver más abajo por qué).**
+> Enums, convenciones de signo, ciclos de vida, significado de un campo. Aquí
+> **gana la DOCUMENTACIÓN**, salvo medición contra datos **reales de la
+> clínica**. Una medición contra el tenant sandbox **no basta** para fijar
+> semántica.
+>
+> **Por qué existe A′.** La regla original ("observado gana siempre") se aplicó
+> durante once sesiones contra la demo US de Provet de 2021 (ver
+> `PROJECT_STATE.md → ### El tenant medido NO es el de la clínica`: IVA 12.4%,
+> `TEST CLIENT`, Colorado Springs). "Observado" pasó a significar "lo que
+> alguien tecleó a mano hace cinco años", y esa regla **desincentivaba
+> activamente volver a leer la doc**. Coste medido: §2.1(e) y §2.8(f) de este
+> mismo documento quedaron falsificados, y el pendiente de permisos se pidió
+> mal. Ver `API_PROVET_CLOUD_GUIAS.md`.
+>
+> El shape sigue siendo territorio de la medición: la doc omite campos, miente
+> sobre nulabilidad y no dice qué llega de verdad. Eso no cambia.
 >
 > **Clase B — límites de plataforma.** Timeouts, tamaños de página, cuotas,
 > retención, planes. **Caducan.** Aquí OBSERVADO gana **solo dentro de su ventana
@@ -25,21 +43,37 @@
 > Si escribes código contra algo **DOCUMENTADO**, dilo explícitamente en el
 > comentario del código y en tu reporte de sesión.
 >
-> **Última actualización:** 2026-09-15 (sesión 8).
-> **Cambios de esta revisión:** §1.12 nueva — cierra N25 (cap de `observations` en
-> nota crédito) con evidencia del portal de ayuda al cliente de Siigo, fuente
-> distinta de la doc de API ya citada en H-5/§1.8. Pendiente de confirmación
-> empírica en P-2.
+> **Última actualización:** 2026-09-16 (sesión 11).
+> **Cambios de esta revisión — lectura completa de las guías de Provet:** se
+> añade la **clase A′** (semántica) arriba · **§2.1(e) FALSIFICADA** por
+> medición propia · **§2.8(f) FALSIFICADA** por la doc: el estado 99 sí existe
+> y sí es "Voided" · §2.9 matizada (existen sub-recursos por tipo de ítem) ·
+> §2.11 ampliada con las **claves exactas** de los permisos que faltan ·
+> §2.12 matizada (`mark_sent`/`external_sent` sí existe en `/consultation/`) ·
+> §2.13 nueva (notas crédito: endpoints nativos y convención de signo).
+>
+> **Cambios de la revisión anterior (2026-09-15, sesión 8):** §1.12 nueva —
+> cierra N25 (cap de `observations` en nota crédito) con evidencia del portal de
+> ayuda al cliente de Siigo, fuente distinta de la doc de API ya citada en
+> H-5/§1.8. Pendiente de confirmación empírica en P-2.
 >
 > **Cambios de la revisión anterior (2026-09-10):** §3.1 corregida y reclasificada
 > (era el dato caducado que originó N11) · §1.8 pasa de "sin verificar" a
 > DOCUMENTADO con la tabla oficial · §1.9 pasa de SIN EVIDENCIA a DOCUMENTADO ·
 > §2.3 y §2.4 ampliadas · §2.6 nueva.
 
-**Documentos hermanos, en la raíz del repo:** `API_SIIGO_REFERENCIA_COMPLETA.md` y
-`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`. Contienen la doc oficial capturada,
-endpoint por endpoint. **Este documento no los duplica**: cuando algo está resuelto
-allí, aquí queda un puntero y el estado de verificación, nada más.
+**Documentos hermanos, en la raíz del repo:** `API_SIIGO_REFERENCIA_COMPLETA.md`,
+`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` y **`API_PROVET_CLOUD_GUIAS.md`**
+(nuevo, 2026-09-16). Los dos primeros contienen la doc oficial capturada endpoint
+por endpoint (esquema OpenAPI); el tercero captura las **guías de uso** de
+`developers.provetcloud.com`, donde viven los enums de negocio, las convenciones y
+los flujos. **Este documento no los duplica**: cuando algo está resuelto allí, aquí
+queda un puntero y el estado de verificación, nada más.
+
+> **No confundir** `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (OpenAPI: endpoints y
+> tipos) con `API_PROVET_CLOUD_GUIAS.md` (guías: enums, convenciones, flujos).
+> Nombres parecidos, contenidos complementarios. El segundo existe porque el
+> primero capturó solo la mitad que menos ayudaba, y eso costó once sesiones.
 
 ---
 
@@ -445,15 +479,66 @@ Ninguna reconciliación debe asumir `abono <= línea`.
 `qty=1.0`. Esto es lo que hace real —no teórico— el descarte silencioso de
 `provetToQueue.ts:117`.
 
-**e) `discount_amount` existe pero está a cero en todo el tenant** (`0.0` y `-0.0`).
-**El mecanismo del descuento sigue NO VERIFICADO:** no se sabe si Provet crea una
-fila negativa o lo aplica dentro de la fila. No escribir "descarta descuentos"
-como si estuviera medido.
-Trampa: `-0.0` en JSON se parsea como `-0` en JS, y `-0 <= 0` es `true`.
+**e) FALSIFICADA el 2026-09-16 — `discount_amount` NO está a cero.** La versión
+anterior de este punto decía *"`discount_amount` existe pero está a cero en todo
+el tenant (`0.0` y `-0.0`)"* y dejaba el mecanismo del descuento como NO
+VERIFICADO. **Las dos cosas son falsas.**
 
-**f) `status` es `integer` y `readOnly`, sin enum publicado.** Las cuatro filas
-traen `3`. **No hay evidencia del "estado 99 = anulada"** que se citó en
-auditorías previas. No usar `status` como marcador de anulación.
+Medido en vivo el 2026-09-16 sobre las 223 filas del tenant, sin filtro de
+ventana (`scripts/medir-c18.ts`, sección P5): **26 filas de 223** traen
+`discount_amount` distinto de cero, **todas negativas**, y el importe del
+descuento convive con un `sum_total` **positivo** en la misma fila:
+
+| row | `discount_amount` | `sum_total` | `quantity` |
+|---|---|---|---|
+| #95 | −25 | 100 | 1 |
+| #97 | −100 | 150 | 1 |
+| #151 | **−800** | **1200** | 1 |
+| #150 | −2.32 | 9.26 | 0.028 |
+
+**El mecanismo queda VERIFICADO: Provet aplica el descuento DENTRO de la fila,
+no como fila negativa aparte.** Respaldo documental: existe el permiso
+`settings-discounts` ("Discount settings"), ver `API_PROVET_CLOUD_GUIAS.md §7`.
+
+**Consecuencia para C-18:** una fila negativa **no** es el mecanismo de
+descuento de Provet. Las filas negativas son otra cosa — ver §2.13.
+
+**El código no lee `discount_amount`.** `provetInvoiceRowRawSchema` no lo
+declara; sobrevive solo por `.passthrough()`. No es urgente mientras
+`sum_total` se lea literal (que ya incluye el descuento), pero **cualquier
+código que intente reconstruir el bruto necesita este campo**.
+
+Trampa que se conserva: `-0.0` en JSON se parsea como `-0` en JS, y `-0 <= 0`
+es `true`.
+
+**f) FALSIFICADA el 2026-09-16 — el enum SÍ está publicado y el 99 SÍ existe.**
+La versión anterior decía *"sin enum publicado… no hay evidencia del 'estado 99
+= anulada' que se citó en auditorías previas. No usar `status` como marcador de
+anulación"*. **La auditoría previa tenía razón.** Se la retiró midiendo cuatro
+filas del tenant demo en vez de leer la guía.
+
+Ciclo de vida publicado (`API_PROVET_CLOUD_GUIAS.md §1.1`):
+
+| Valor | Estado |
+|---|---|
+| 0 | Draft |
+| 1 | Sent |
+| 2 | Open |
+| 3 | **Finalized** |
+| 4 | Invoicing |
+| **99** | **Voided** |
+
+Los pagos solo se registran contra facturas en estado `3`; sobre una Draft o
+Voided da error de validación.
+
+Que las cuatro filas medidas trajeran `3` no era evidencia de ausencia del 99:
+era evidencia de que el tenant demo no tiene facturas anuladas. **`status` SÍ
+sirve como marcador de anulación, y `status__is` es un filtro válido de
+`/invoice/`.**
+
+Esta entrada es el caso de estudio que motivó la **clase A′** de la cabecera: la
+medición no puede falsificar un enum que la doc publica; solo puede mostrar qué
+valores aparecen en un tenant concreto.
 
 ### 2.9 OBSERVADO (clase A) — `/invoicerow/` SÍ se puede filtrar por su factura padre
 
@@ -476,6 +561,20 @@ filtro por consulta — cero —** mientras que `/invoicerow/` declara `invoice_
 
 **Consecuencia:** `/invoicerow/` deja de traerse entera. `/consultationitem/`
 se queda como está — para esa colección la causa raíz escrita era correcta.
+
+**Matizado el 2026-09-16.** Sigue siendo cierto que la colección plana
+`/consultationitem/` no declara filtro por consulta, pero **sí existen
+sub-recursos anidados**: `GET /consultation/<id>/medicines/`, `/procedures/`,
+`/supplies/`, `/foods/`, `/analyses/`. Y la colección plana acepta `type_code`
+(1 procedimiento · 2 medicina · 3 insumo · 4 alimento · 5 análisis · 6 panel).
+Ver `API_PROVET_CLOUD_GUIAS.md §3.3`. Relevante para **H-1**: hay más de un
+camino para acotar el fetch, y el elegido debe medirse, no suponerse.
+
+**También del 2026-09-16, y más importante para el join:** la respuesta de
+`/consultation/` incluye el campo **`invoice`** — la URI de su factura. El
+enlace directo consulta→factura existe. `provetToQueue.ts` hace el join al
+revés (`invoice.consultation`, con fallback a `original_consultation`). Ver
+`API_PROVET_CLOUD_GUIAS.md §3.2`.
 
 **Pendiente de medir:** cuántos ids caben en un `invoice__in` antes de reventar el
 límite de longitud de URL. Hay que lotear; el tamaño del lote se mide, no se elige.
@@ -523,8 +622,28 @@ credenciales.
 
 El esquema OpenAPI nombra la familia de permisos como **`Settings: Items`**, distinta
 de `General: Consultations` y `Financial: Invoices`. Eso es evidencia del esquema,
-no una respuesta de la API: Provet devuelve `403` a secas. **Los dos 403 son la
-misma petición de permisos a la clínica, no dos.**
+no una respuesta de la API: Provet devuelve `403` a secas.
+
+**CORREGIDO el 2026-09-16 — NO son la misma petición.** La versión anterior de
+esta sección cerraba diciendo *"los dos 403 son la misma petición de permisos a la
+clínica, no dos"*. Es falso. La lista oficial de permisos
+(`developers.provetcloud.com/restapi/permissions.html`, capturada en
+`API_PROVET_CLOUD_GUIAS.md §7`) los publica con **claves distintas**:
+
+| Qué se desbloquea | Nombre del permiso | **Clave exacta** |
+|---|---|---|
+| `GET /item/` y los seis catálogos por tipo | Items | **`settings-items`** |
+| `GET /settings/department/<id>/` | Department settings | **`settings-department`** |
+| `financial_period_lock_date` y demás campos financieros de departamento | Department finance settings | **`settings-department-finance`** |
+
+**La petición a la clínica son dos o tres permisos con nombre exacto, no una
+genérica de "Settings".** Pedirla mal es probablemente parte de por qué sigue
+sin resolverse.
+
+Los permisos se gestionan por **plantilla de permisos**, que hay que solicitar a
+soporte de Provet para la plantilla de la integración; sin plantilla, la
+integración hereda los del grupo **Users**. La gestión manual está en vías de
+retirarse.
 
 ### 2.12 DESCARTADO (clase A) — `external_info` no existe en `/invoice/`
 
@@ -535,6 +654,74 @@ así que no es una alternativa a la tabla `invoice_claims`. Cerrado, no diferido
 El mecanismo nativo de write-back que sí existe es
 **`POST /consultation/{id}/set_integration_status/`** y **`/mark_sent/`**.
 Registrado como alternativa; no ejecutado.
+
+**Ampliado el 2026-09-16 con el contrato completo de `mark_sent`.** Sigue siendo
+cierto que `external_info` no existe en `/invoice/`, pero el mecanismo de
+`/consultation/` está documentado y es más concreto de lo que decía esta entrada:
+
+```
+POST /consultation/<id>/mark_sent/
+{ "external_sent": "2026-03-20T12:00:00" }
+```
+
+Fija el timestamp `external_sent`, y en las corridas siguientes el filtro
+`external_sent__is_null=true` salta las consultas ya exportadas. Es un ancla de
+idempotencia **en el sistema origen**, más robusta que una tabla propia porque
+sobrevive a que se pierda la base de datos de la integración.
+
+**Sigue registrado como alternativa, NO como tarea.** `invoice_claims` funciona,
+está probado, y su atomicidad (`INSERT ... ON CONFLICT ... WHERE status =
+'annulled'`) no la da `mark_sent`, que no es atómico contra una emisión
+concurrente. Cambiar de mecanismo sería un cambio de modelo de datos y necesita
+diseño previo y confirmación explícita de Jean.
+
+### 2.13 DOCUMENTADO (clase A′) — Notas crédito: endpoints nativos y signo
+
+**Sección nueva, 2026-09-16.** Esto es lo que resuelve C-18 y lo que faltó durante
+once sesiones. Detalle completo en `API_PROVET_CLOUD_GUIAS.md §1.4` y `§1.5`.
+
+**Una NC es una factura nueva con `credit_note=true`.** Se crean con endpoints
+nativos, no a mano:
+
+- `POST /invoice/<id>/full_refund/` — devolución total.
+- `POST /invoice/<id>/partial_refund/` — recibe la **lista explícita** de
+  `invoice_rows` a acreditar.
+
+**El neteo NO se deriva del signo: se deriva del enlace fila-a-fila.** La NC
+parcial nombra las filas originales que acredita, y cada fila de NC queda
+enlazada a la suya por **`credited_invoicerow`** — campo que §2.6 ya registra
+como "cero apariciones en el código". Todo el esfuerzo de inferir una convención
+de signo fue innecesario: el dato es explícito.
+
+**Convención de signo, DOCUMENTADA:** el Help Centre de Provet instruye, al
+completar una NC parcial, añadir los ítems restantes y **cambiar sus sumas a
+negativo**; y al rehacer una NC con fecha equivocada, dice que la nueva **vuelve
+a tener total negativo**. La NC va en negativo.
+
+**Medición contra el sandbox (2026-09-16, `scripts/medir-c18.ts`):** de las 6 NC
+que alcanzan una consulta, 4 cumplen (`#16 −15.00`, `#17 −187.50`, `#19 −24.11`,
+`#31 −831.14`) y **2 no** (`#6 +125.00`, `#12 +158.28`). Bajo la clase A′ esas
+dos **no falsifican la convención**: son dos filas de un tenant demo contra una
+doc explícita. Quedan como **anomalía sin explicar**, no como refutación.
+Hipótesis no verificada: el flujo "Credit and invoice again" (permiso
+`credit-note-and-invoice-again`).
+
+**Caso ya explicado, no confundir:** una NC sobre un documento **negativo** sale
+positiva. `#13`/`#14` (+29.22) acreditan la factura `#10` (−29.22). Coherente, y
+habilitado por el permiso `creat-credit-note-from-credit-note`.
+
+**Las filas negativas en una factura ordinaria son una función soportada.**
+Existe el permiso **`invoice-negative-amount`** ("Credit items on invoices"). No
+son artefacto de la demo: si la clínica lo activa, ese patrón aparece en
+producción. Medido: `invoice #10` y `#32` son ordinarias con filas negativas.
+Ninguna de las dos tiene `consultation` ni `original_consultation`, así que hoy
+**la integración no las ve** (`provetToQueue.ts` las descarta en `if (!cid)
+continue`). `#32` (−2187.50) es el espejo exacto de `#7` (+2187.50, consulta 5):
+una reversión que la cola no refleja. Registrado, sin tarea abierta.
+
+**Hay un segundo mecanismo de reversión** que tampoco se lee: cancelar un pago
+(`POST /invoicepayment/<id>/cancel_payment/`) **crea un registro de pago
+negativo**; el original no se borra.
 
 ---
 

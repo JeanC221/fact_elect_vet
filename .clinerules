@@ -5,20 +5,34 @@
 
 ## 1. MANDATORY READ-FIRST PROTOCOL
 Before writing, refactoring, or planning any code, you MUST inspect the following
-root files. All seven live in the repo. **None of them may be duplicated into the
+root files. All nine live in the repo. **None of them may be duplicated into the
 Project knowledge**: two unsynchronised copies already caused an agent to read a
 stale `.clinerules` with a broken reference for several sessions.
 
 1. `PROJECT_STATE.md` -> Its `## Current State` section is the single source of
    truth for verified state. The `Next Pending Task` lines further down are an
    append-only changelog, **not** live instructions.
+   **Reduced on 2026-09-16** from 315 KB to 171 KB: the per-task changelog older
+   than session 0 and the `Previous Update` entries from session 9 backwards
+   moved to `docs/CHANGELOG_SESIONES.md`. **Nothing was deleted.** That file is a
+   historical archive with the same status as `docs/audits/`: **not a source of
+   truth, nothing is executed from it**, and its test counts and file paths
+   describe the repo on the date of each entry, not today. Do not read it to
+   establish current state; read it only to trace where something came from.
+   Every `### Resolved` section stayed in `PROJECT_STATE.md` — those are measured
+   evidence, not changelog.
 2. `01_PROJECT_REQUIREMENTS.md` -> Business logic, DIAN tax rules, API contract.
 3. `2_AGENT_WORKFLOW_RULES.md` -> Token rules, atomic scope, agent matrix.
 4. `03_UI_UX_DESIGN_SPEC.md` -> Strict clinical UI design constraints.
-5. `EVIDENCIA_APIS.md` -> Observed evidence from Siigo and Provet.
-   **Takes priority over official documentation**, under the class rule the
-   document itself defines: API contracts (class A) always win; platform limits
-   (class B) win only inside their stated validity window.
+5. `EVIDENCIA_APIS.md` -> Observed evidence from Siigo and Provet, under the
+   class rule the document itself defines. **Corrected 2026-09-16:** class A
+   (response/request shape, error codes) — OBSERVED wins over the docs. Class
+   **A'** (semantics: enums, sign conventions, lifecycles, field meaning) —
+   **the DOCUMENTATION wins**, unless measured against the clinic's real data.
+   Class B (platform limits) wins only inside its validity window.
+   The old blanket rule "observed always wins" was applied for eleven sessions
+   against a 2021 US demo tenant and falsified two of this document's own
+   entries. Do not restore it.
 6. `API_SIIGO_REFERENCIA_COMPLETA.md` -> Captured official Siigo doc, endpoint by
    endpoint. Live source: `developers.siigo.com/docs/siigoapi/`.
    `developers.siigolatam.com` is dead — do not cite it.
@@ -26,6 +40,16 @@ stale `.clinerules` with a broken reference for several sessions.
    Live source: `developers.provetcloud.com`, plus the raw OpenAPI schema at
    `developers.provetcloud.com/restapi/0.1/openapi-schema-01.json`, which is
    authoritative over the captured markdown when the two disagree.
+   **This file is the SCHEMA half only: endpoints, types, declared filters.**
+8. `API_PROVET_CLOUD_GUIAS.md` -> **The other half.** Captured prose guides from
+   `developers.provetcloud.com/restapi/` plus `support.provet.cloud`. This is
+   where business enums, sign conventions, lifecycles and correct flows live —
+   none of which appear in the OpenAPI schema. Created 2026-09-16 after eleven
+   sessions of treating documented behaviour as "NOT VERIFIED".
+9. `PROTOCOLO_HALLAZGOS.md` -> **Read before writing any guard, validation or
+   defensive branch.** Triage gate that separates a real, documented behaviour
+   from an artifact of the demo tenant. Hardening against demo artifacts is how
+   this project accumulated rework; this file exists to stop it.
 
 **`docs/audits/` is NOT part of this protocol.** It holds superseded audit reports
 and the retired six-session plan, archived on 2026-09-10 for traceability only.
@@ -36,7 +60,43 @@ live backlog is `PROJECT_STATE.md` → `## Current State — Backlog Consolidado
 
 ---
 
-## 2. OPERATIONAL MODES & EXECUTION FLOW
+## 1B. EVIDENCE GATE — run this BEFORE writing any guard or defensive branch
+
+Full version, with the registries, in `PROTOCOLO_HALLAZGOS.md`. Short form:
+
+**A guard costs something.** Every guard that blocks emission can block a
+legitimate invoice in production. A guard written against a shape that only the
+2021 US demo tenant produces is pure downside: it never fires on real data, and
+it can fire on real data that merely looks similar.
+
+Before writing one, answer all four **in writing**, in your session report:
+
+1. **Is the behaviour documented?** Check `API_PROVET_CLOUD_GUIAS.md` and
+   `API_SIIGO_REFERENCIA_COMPLETA.md` FIRST. If the vendor documents the
+   mechanism, **implement the documented mechanism — do not invent a defence**.
+   Eleven sessions were spent inferring a credit-note sign convention that the
+   vendor publishes, while `credited_invoicerow` made the whole inference
+   unnecessary.
+2. **Is there a native endpoint or field for it?** Provet exposes
+   `full_refund/`, `partial_refund/`, `credited_invoicerow`, `mark_sent/`,
+   `status__is`, `consultation.invoice`, `financial_period_lock_date`. Reaching
+   for a hand-rolled substitute when a native one exists is the same failure.
+3. **Can this shape exist in the clinic's data?** The measured tenant is
+   `TEST CLIENT`, Colorado Springs, 2021, VAT 12.4% — a rate that does not exist
+   in Colombia. Check the artifact registry in `PROTOCOLO_HALLAZGOS.md` before
+   hardening. If the shape is listed as demo-suspect, **record it, do not guard
+   it**.
+4. **If it fires wrongly in production, what breaks?** A guard on the emission
+   path blocks billing. State the blast radius before adding it.
+
+**If you cannot answer 1 and 3, you are not ready to write the guard.**
+
+**Never write "NOT VERIFIED" about vendor behaviour without first checking the
+vendor's prose guides.** An OpenAPI schema gives types and endpoints; enums,
+sign conventions and lifecycles live in the guides. The Provet guide URLs are
+listed in `API_PROVET_CLOUD_GUIAS.md`; re-capture from that list.
+
+---
 
 ### Mode 1: PLAN MODE (Complex / Multi-file Tasks)
 - When assigned a new Task, output a concise 5-step strategy FIRST.
