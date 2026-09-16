@@ -478,7 +478,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 
 | # | Origen | Qué |
 |---|---|---|
-| **H-1** | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. Medir el tamaño de lote de `invoice__in`. **Prerrequisito de infraestructura — bloqueado en sesión 7 por falta de credenciales Provet en el entorno** |
+| **H-1** | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. **Medición del tamaño de lote hecha en sesión 14** (`scripts/medir-h1.ts`, tenant real de Jean): 10/50/100/200/500/1000 ids todos devolvieron 200 (URL de hasta 4926 caracteres); no se encontró techo real dentro del rango probado. `type_code` en `/consultationitem/` confirmado que SÍ filtra server-side (Σ=199=total), pero no resuelve el filtrado por consulta padre — no cambia el veredicto sobre esa colección. **Diseño confirmado por Jean, sesión 14: un solo `invoice__in` por poll, SIN loteo múltiple; techo de seguridad ~800 ids, falla loud por encima, no trunca.** Listo para implementar. **Sonnet 5 Medium** |
 | **H-2** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | nuevo 2026-09-10 | **`provetApi.ts` pedía 7 colecciones sin barra final → 301.** Cada página, dos viajes de red. Recontado en sesión 7: son 7 literales, no 6 (`/consultation`, `/client`, `/patient`, `/invoice` ×2, `/phonenumber`, `/consultationitem`, `/invoicerow`) |
 | **H-3** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N1 | `Partner-Id` acepta guiones que Siigo rechaza |
 | **H-4** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N2 **BAJO→MODERADO** | Decimales invertidos. Ya no es latente: `Amoxicillin 250mg` tiene `quantity 0.028` en el tenant y Siigo admite 2 decimales |
@@ -488,7 +488,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 | **H-8** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, H-19/H-8` | N23 | 18 `fetch` crudos en 7 archivos (recontado en sesión 7 — el "12 en 5" original no sumaba). No existía `src/services/apiClient.ts` |
 | **H-9** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | L2/L4 | **Cuatro** implementaciones de `America/Bogota` (no tres). Redondeo (`round2`/`toCents`) quedó **sin tocar** — ver riesgo nuevo N24 abajo |
 | **H-10** ✅ **CERRADO 2026-09-15 (sesión 6)** — ver `### Resolved — sesión 6, H-10` | D-c | **CI en GitHub Actions.** ~15 min. El mayor retorno por esfuerzo del backlog |
-| **H-11** | D-d | **Smoke test de emisión autenticado.** Habría atrapado 3 de los 4 fallos que escaparon a los tres gates. **Bloqueado en sesión 7: requiere credenciales sandbox reales, no disponibles en el entorno** |
+| **H-11** | D-d | **Smoke test de emisión autenticado.** Habría atrapado 3 de los 4 fallos que escaparon a los tres gates. **Investigado en sesión 14, sigue bloqueado, ahora con acción concreta pendiente de Jean (no de credenciales):** el sandbox de Siigo SÍ tiene tipos electrónicos activos (`EVIDENCIA_APIS.md §1.2`), pero nunca se determinó si el tipo configurado de **esta cuenta** es `NoElectronic` (smoke test inofensivo, nunca llega a la DIAN) o si el rechazo `document_settings` medido antes es por otra causa (⇒ no se sabe qué pasaría si se corrigiera). **Se resuelve sin tocar la API:** Jean entra a Siigo Nube por la web con las credenciales de sandbox → Configuración → Documentos electrónicos/Tipos de comprobante → mirar si el tipo de FV de su empresa dice Electrónica y está activo. Cero riesgo, dos minutos. Con esa respuesta se decide si el smoke test puede usar `stamp.send: true` sin riesgo o si debe forzar `stamp.send: false` |
 | **H-12** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | D-j | Sanear texto también en `creditNote.ts` (fallback `?? reason` de `annulmentReasonLabel`) |
 | **H-13** ✅ **CERRADO 2026-09-15 (sesión 7), ya estaba resuelto** — ver `### Resolved — sesión 7, Higiene` | D-k | `customer_settings` en la tabla de traducción de errores. **Hallazgo obsoleto: la entrada ya existía en `ERROR_TRANSLATIONS`** de una sesión anterior sin marcar en el backlog; solo le faltaba test dedicado |
 | **H-14** ✅ **CERRADO 2026-09-16 (sesión 13)** — ver `### Resolved — sesión 13, H-14` | P-1 rama A | **Detector de anulaciones en Provet.** `GET /api/annulment-detector` (admin-only), join por `original_consultation` (un salto, ya medido en vivo, no `credit_note_original_invoice`), filtro nativo `credit_note__is=true`. Panel `AnnulmentDetectorPanel.tsx`, solo lectura. Una fila se omite si la factura local ya está `Annulled` (ajuste de Jean) |
@@ -1279,6 +1279,91 @@ que `InvoiceClaimsPanel.tsx`, sin test — render puro, sin jsdom) montado en
 
 ## Last Update
 - **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_14.md` — **sesión 14**: medición y diseño
+  de H-1, investigación de H-11, ningún hallazgo cerrado)
+- **Base commit:** `9108d5f` (HEAD real de `main` al clonar, coincide con el
+  merge de PR #29 / H-14 que Jean confirmó mergeado al cierre de sesión 13).
+  Baseline verificado antes de tocar nada: **52 files / 893 tests**, `tsc`
+  limpio, build `(8/8)` 21 rutas 4 estáticas. Nota de entorno: el contenedor
+  trae Node v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`);
+  los tres gates pasan igual. No se tocó `engines`. El contenedor se reinició
+  dos veces a mitad de sesión; cada vez se reclonó y se re-verificó el mismo
+  HEAD y el mismo baseline antes de continuar.
+- **Completed Task:** **Sesión de medición + diseño, sin cambio de código de
+  aplicación.** Ni H-1 ni H-11 se cerraron — ambos siguen en el backlog,
+  ahora con menos incertidumbre. **TDD y mutación no aplican** a este trabajo:
+  no se tocó ninguna función pura ni ruta de la app.
+  - **H-1 — medición real del techo de `invoice__in`.** Este contenedor no
+    tiene salida de red hacia Provet (`curl` contra `api.provetcloud.com` →
+    `connect_rejected`, confirmado). Se escribió
+    `scripts/medir-h1.ts` (read-only, solo GET, no escribe nada) y Jean lo
+    corrió en su máquina con sus propias credenciales sandbox. Resultado real
+    (`medicion-h1.txt`):
+    - **Q1 (tamaño de lote):** los 9 tamaños probados (10 a 8000 ids,
+      técnicamente repetidos cíclicamente sobre los ids reales del tenant)
+      devolvieron **HTTP 200** sin excepción, hasta el techo de seguridad de
+      8000 caracteres de querystring que el propio script se impone. **No se
+      encontró un techo real del servidor** dentro del rango probado.
+    - **Q2 (`type_code` en `/consultationitem/`):** Σ(count por type_code)
+      **coincide** con el total sin filtro → `type_code` **sí filtra
+      server-side de verdad** (a diferencia de `consultation=` en el mismo
+      endpoint, que es aceptado e ignorado). Esto NO resuelve el problema de
+      fondo (no hay filtro por padre/consulta), pero es un dato real para
+      futuras optimizaciones de `/consultationitem/`.
+    - **Diseño confirmado con Jean** (no forzado, con datos en mano): una
+      sola llamada a `invoice__in` (sin loop multi-lote, porque no se
+      encontró techo que lo exija), con un **techo de seguridad de ~800 ids
+      que falla ruidosamente** (patrón `MAX_PAGES` de `provetApi.ts`) en vez
+      de asumir que el tenant nunca va a crecer más allá de lo medido hoy.
+      Toca `provetApi.ts` (nueva función de fetch por lote) y el consumidor
+      en `consultations/route.ts`. **Listo para implementar en la próxima
+      sesión** — el diseño quedó cerrado, la implementación no.
+    - `scripts/medir-h1.ts` quedó commiteado localmente en la rama
+      `sesion14-medir-h1` (`3b8f554`), **sin pushear** — el proxy git de esta
+      sesión sigue rechazando el push a este repo con 403 ("not in this
+      session's authorized repository set"), igual que en sesiones
+      anteriores. Jean tiene los comandos exactos para
+      commitear/pushear/mergear esta rama desde su máquina.
+  - **H-11 — investigación, sin cerrar.** Se revisó la evidencia existente en
+    el repo sobre el error histórico `document_settings` (400) al hacer
+    `POST` con `stamp.send: true` contra el sandbox de Siigo. La causa raíz
+    nunca se determinó de forma concluyente (tipo de documento `NoElectronic`
+    de esa cuenta vs. un problema de permisos). **Acción concreta pendiente
+    para Jean** (dos minutos, cero riesgo): revisar en el portal web de Siigo
+    Nube si el tipo de documento "Factura de Venta" de esa cuenta sandbox
+    está configurado como "Electrónica" y activo. Sin ese dato, cualquier
+    smoke test de emisión sigue siendo forzar una decisión de seguridad que
+    le corresponde a Jean, no a mí.
+  - **Infraestructura — riesgo de Supabase confirmado, sin decisión.** A
+    pregunta de Jean sobre el storage del historial de facturas después de un
+    año de uso: el tamaño **no es el problema** (≈300 MB incluso en un
+    escenario de alto volumen a 5 años, muy por debajo del límite de 500 MB
+    del tier gratuito — confirmado que Jean está en el tier gratuito/básico).
+    Los dos riesgos reales, ya señalados antes en este documento y ahora
+    confirmados contra el schema real (`DDL`/`DDL2`/`instrucciones_proyecto.md`
+    del proyecto): (1) el proyecto se pausa tras ~1 semana de inactividad en
+    el tier gratuito, y (2) no hay backups automáticos ni PITR en ese tier.
+    **Sin decisión tomada** sobre si/cuándo subir de plan — queda junto a
+    Vercel Pro como decisión de infraestructura pendiente para una sesión
+    dedicada a eso.
+- **Verification:** Gates re-corridos al cierre, sin cambio esperado (nada de
+  código de aplicación cambió, solo Markdown + un script ya commiteado):
+  `tsc --noEmit` limpio, `vitest run` **52 files / 893 tests**, build
+  `env -u NODE_ENV npx next build` **(8/8)** 21 rutas 4 estáticas.
+- **Files:** `PROJECT_STATE.md` (backlog H-1/H-11 actualizado, nota de
+  Supabase reescrita, cadena Last/Previous Update), `docs/CHANGELOG_SESIONES.md`
+  (archivado el bloque de sesión 12), `prompt_sesion_15.md` (nuevo).
+  `scripts/medir-h1.ts` ya existía commiteado (rama `sesion14-medir-h1`,
+  `3b8f554`), sin cambios en esta sesión.
+- **Next Pending Task:** **H-1 listo para implementar** (diseño confirmado,
+  ver arriba). **H-11** sigue bloqueado, pendiente de que Jean revise el
+  portal de Siigo Nube. **C-19** (diseño escrito, bloqueado por las tres
+  decisiones de `docs/DISENO_NOTA_CREDITO.md §8`). **Diseño de A-3** (su
+  propia sesión, Opus High, no re-litigar). **Infra** (Supabase/Vercel Pro,
+  decisión pendiente, su propia sesión).
+
+## Previous Update (sesión 13, cierre vía prompt_sesion_15.md)
+- **Date:** 2026-09-16
 - **Agent:** Claude (`prompt_sesion_13.md` — **sesión 13**: H-14, cerrado.
   H-1 y H-11 confirmados bloqueados, no forzados)
 - **Base commit:** `78a2fb4417eb1f01883d199fcfeba24a9023e8dd` (HEAD real de
@@ -1382,100 +1467,6 @@ que `InvoiceClaimsPanel.tsx`, sin test — render puro, sin jsdom) montado en
   bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md §8`),
   **diseño de A-3** (su propia sesión, Opus High, no re-litigar).
 
-## Previous Update (sesión 12, cierre vía prompt_sesion_13.md)
-- **Date:** 2026-09-16
-- **Agent:** Claude (`prompt_sesion_12.md` — **sesión 12**: C-18, completo)
-- **Base commit:** `2b8fb7d25bfcb81613f3cbf635613fcfd56b6e6f` (HEAD real de `main`
-  al clonar, coincide con lo anotado en `prompt_sesion_12.md`). Baseline
-  verificado antes de tocar nada: **49 files / 854 tests**, `tsc` limpio, build
-  `(8/8)` 20 rutas 4 estáticas. Nota de entorno: el contenedor traía Node
-  v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`); los tres gates
-  pasaron igual, como en la sesión 11. No se tocó `engines`.
-- **Completed Task:** **C-18, completo — puntos (a) y (b) del alcance de
-  `prompt_sesion_12.md`, más el cierre de la brecha server-side, en el mismo
-  chat, con confirmación explícita de Jean ("arregla eso").** El bypass del
-  checkbox (`netConfirmed`) **no se desactivó** — sigue siendo el mecanismo de
-  confirmación humana; lo que se cerró fue el hueco que dejaba de verificarse
-  del todo cuando no se marcaba.
-
-  **(a) Separación de filas por factura padre.** `provetToQueue.ts`:
-  `itemsByConsultation` ahora excluye toda fila cuya factura dueña sea
-  `credit_note: true` (nuevo `invoiceIsCreditNoteById`). `items` pasa a ser
-  **solo** las filas de la factura ordinaria — la asimetría estructural (cabecera
-  ordinaria-only, líneas ordinaria+NC) que causaba el hallazgo queda cerrada.
-  Consecuencia medida en los tests: para las 6 consultas con NC real
-  (`consulta #8`, `consulta 4`, `consulta 9` de los fixtures), `items` ahora
-  **coincide exactamente** con `total` — `totalMismatch` pasa a `null` para
-  las tres.
-
-  **(b) Bloqueo por nombre, mensaje honesto (cliente).** Nuevo campo
-  `hasCreditNote` en `ConsultationQueueRow`/`QuickEditDetail`
-  (`provetToQueue.ts` calcula el join `credit_note===true &&
-  original_consultation===cid`, mismo criterio que `hasRealCreditNote` de
-  `consultationInvoiceTotal.ts`, sin fallback a `consultation`). Nueva clase
-  `ConsultationHasCreditNoteError` (`provetToSiigo.ts`), lanzada en
-  `buildInvoicePayloadFromQuickEdit` (`consultationQueue.ts`) cuando
-  `hasCreditNote` es `true` — **antes** de que el ahora-silencioso
-  `totalMismatch`/`ReversedConsultationError` pudieran no disparar. Mensaje
-  verificado en test: NO contiene "uno de los dos importes es incorrecto" (la
-  mentira que reemplaza). UI: `QuickEditDrawer.tsx` (banner + checkbox
-  visibles también cuando `hasCreditNote && !totalMismatch`, `canSubmit`
-  exige el checkbox en ambos casos) y `ConsultationQueue.tsx` (badge "Nota
-  crédito asociada" en la fila, tooltip del botón Facturar) — **sin test**, son
-  render puro y `vitest.config.ts` sigue sin jsdom (se dice explícitamente, no
-  se fabrica uno decorativo).
-
-  **Brecha server-side, cerrada en el mismo chat.** `POST /api/invoices`
-  (`invoices/route.ts`) llamaba a `hasRealCreditNote` solo cuando
-  `netConfirmed` era `true` (optimización explícita y testeada: "no extra
-  Provet round-trip cuando no hay nada que confirmar"). Antes de (a) eso era
-  seguro porque `assertPayloadMatchesProvetTotal` bloqueaba igual (el payload
-  mezclado no cuadraba). Después de (a), un payload ordinaria-only SÍ cuadra
-  con `resolveConsultationInvoiceTotal` (que también excluye NC), así que ese
-  guard dejó de disparar para estas 6 consultas — una llamada directa a la API
-  (sin pasar por el drawer) con `netConfirmed: false` habría quedado
-  desprotegida. **Fix:** `hasRealCreditNote` ahora se evalúa en **toda**
-  petición (se aceptó el costo de la llamada extra a Provet); si hay NC real y
-  `netConfirmed` no es `true`, nueva `EmissionCreditNoteConfirmationRequiredError`
-  → `409 credit_note_confirmation_required`, **antes** de tomar el claim.
-  Verificado con un test dedicado que reproduce el escenario exacto: payload
-  ordinaria-only construido a mano (no el mezclado de antes de (a)), NC real,
-  sin `netConfirmed` — antes pasaba silenciosamente, ahora bloquea. Los dos
-  tests que dependían de la optimización retirada (`route.test.ts`) se
-  reescribieron para el nuevo comportamiento; el resto de tests del archivo
-  necesitó un default `fetchInvoices → []` en cada `beforeEach`, porque la
-  llamada pasó de condicional a incondicional.
-
-  **El conjunto emisible no cambió**: las 6 consultas con NC real siguen
-  bloqueadas hasta que alguien confirme el checkbox — lo que cambió es que la
-  razón mostrada ya no miente, y que ahora es imposible saltarse esa
-  confirmación yendo directo a la API.
-- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
-  files / 862 tests** (854 → 862, +8: 3 en `provetToQueue.test.ts`
-  reescritas + 4 nuevas en `consultationQueue.test.ts` para
-  `ConsultationHasCreditNoteError` + 1 nueva en `route.test.ts` para el
-  cierre de la brecha server-side, con 2 reescritas para el nuevo
-  comportamiento) | `env -u NODE_ENV npx next build` ✅ exit 0, 20 rutas, 4
-  estáticas, sin cambio de forma. Sin mutación manual: los cambios de mapper
-  son reescrituras de join puro ya cubiertas por las fixtures medidas
-  (`consulta #8`, `consultation4`, `consultation9`) más los tests nuevos del
-  guard — no hay lógica nueva que ameritara mutantes propios. UI (Drawer +
-  ConsultationQueue): sin test, dicho explícitamente — render puro, sin
-  jsdom.
-- **Archivos tocados:** `src/mappers/provetToQueue.ts`,
-  `src/mappers/provetToQueue.test.ts`, `src/mappers/consultationQueue.ts`,
-  `src/mappers/consultationQueue.test.ts`, `src/mappers/provetToSiigo.ts`,
-  `src/app/page.tsx`, `src/components/QuickEditDrawer.tsx`,
-  `src/components/ConsultationQueue.tsx`, `src/app/api/invoices/route.ts`,
-  `src/app/api/invoices/route.test.ts`, `PROJECT_STATE.md`,
-  `docs/CHANGELOG_SESIONES.md`, `prompt_sesion_13.md` (nuevo).
-- **Next Pending Task:** **C-18 cerrado.** Resto del backlog sin cambio:
-  **H-14** (panel de anulaciones,
-  Sonnet Medium, diseño confirmado), **H-1** (rediseño fetch Provet, releer
-  `API_PROVET_CLOUD_GUIAS.md §5` antes), **H-11** (smoke test de emisión,
-  confirmar si es seguro emitir en el sandbox de Siigo), **C-19** (diseño
-  escrito, bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md
-  §8`, depende de C-18), **diseño de A-3** (su propia sesión, Opus High).
 
 > **Las entradas `## Previous Update` de las sesiones 9 y anteriores, y todo el
 > changelog por tarea anterior a la sesión 0, se movieron el 2026-09-16 a
@@ -2453,8 +2444,19 @@ below is post-plan work, ordered by what blocks it.
   the docs.** Annulment is code **2**.
 
 **Infrastructure:**
-- Supabase backups depend on the plan tier and still need confirming in the
-  panel.
+- **Confirmado en sesión 14 (2026-09-16): Jean está en el tier gratis de
+  Supabase ("la más básica").** Deja de ser "pendiente de confirmar" — ya se
+  sabe que trae dos riesgos reales para la tabla `invoices` (registros
+  fiscales, no datos descartables): (a) el proyecto se pausa solo tras ~1
+  semana sin actividad, y la próxima emisión al volver podría fallar hasta
+  reactivarlo a mano en el panel; (b) **sin backups automáticos / sin PITR**
+  — un borrado o corrupción accidental en `invoices` no tiene forma de
+  restaurarse. El tamaño de la tabla NO es el problema: con el volumen de
+  esta clínica, incluso a 100 facturas/día durante 5 años son ~300 MB,
+  cómodo dentro del límite de 500 MB del tier gratis — el riesgo es pausa +
+  falta de backup, no espacio. **Sin decisión tomada todavía** sobre si/cuándo
+  subir de tier — Jean lo decide, candidato natural para la misma sesión de
+  infraestructura que trate Vercel Pro.
 - `vercel.json` pins `"regions": ["iad1"]` (Washington) while Supabase sits in
   `us-east-2` (Ohio). Worth revisiting when moving to Pro.
 
