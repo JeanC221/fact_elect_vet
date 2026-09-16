@@ -856,3 +856,100 @@
   código, encabezados por la forma del `stamp` con CUFE, que nadie ha visto nunca
   y es el mayor riesgo de la primera emisión real.
 
+
+## Archivado — Previous Update sesión 12 (desplazado el 2026-09-16, sesión 14)
+
+## Previous Update (sesión 12, cierre vía prompt_sesion_13.md)
+- **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_12.md` — **sesión 12**: C-18, completo)
+- **Base commit:** `2b8fb7d25bfcb81613f3cbf635613fcfd56b6e6f` (HEAD real de `main`
+  al clonar, coincide con lo anotado en `prompt_sesion_12.md`). Baseline
+  verificado antes de tocar nada: **49 files / 854 tests**, `tsc` limpio, build
+  `(8/8)` 20 rutas 4 estáticas. Nota de entorno: el contenedor traía Node
+  v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`); los tres gates
+  pasaron igual, como en la sesión 11. No se tocó `engines`.
+- **Completed Task:** **C-18, completo — puntos (a) y (b) del alcance de
+  `prompt_sesion_12.md`, más el cierre de la brecha server-side, en el mismo
+  chat, con confirmación explícita de Jean ("arregla eso").** El bypass del
+  checkbox (`netConfirmed`) **no se desactivó** — sigue siendo el mecanismo de
+  confirmación humana; lo que se cerró fue el hueco que dejaba de verificarse
+  del todo cuando no se marcaba.
+
+  **(a) Separación de filas por factura padre.** `provetToQueue.ts`:
+  `itemsByConsultation` ahora excluye toda fila cuya factura dueña sea
+  `credit_note: true` (nuevo `invoiceIsCreditNoteById`). `items` pasa a ser
+  **solo** las filas de la factura ordinaria — la asimetría estructural (cabecera
+  ordinaria-only, líneas ordinaria+NC) que causaba el hallazgo queda cerrada.
+  Consecuencia medida en los tests: para las 6 consultas con NC real
+  (`consulta #8`, `consulta 4`, `consulta 9` de los fixtures), `items` ahora
+  **coincide exactamente** con `total` — `totalMismatch` pasa a `null` para
+  las tres.
+
+  **(b) Bloqueo por nombre, mensaje honesto (cliente).** Nuevo campo
+  `hasCreditNote` en `ConsultationQueueRow`/`QuickEditDetail`
+  (`provetToQueue.ts` calcula el join `credit_note===true &&
+  original_consultation===cid`, mismo criterio que `hasRealCreditNote` de
+  `consultationInvoiceTotal.ts`, sin fallback a `consultation`). Nueva clase
+  `ConsultationHasCreditNoteError` (`provetToSiigo.ts`), lanzada en
+  `buildInvoicePayloadFromQuickEdit` (`consultationQueue.ts`) cuando
+  `hasCreditNote` es `true` — **antes** de que el ahora-silencioso
+  `totalMismatch`/`ReversedConsultationError` pudieran no disparar. Mensaje
+  verificado en test: NO contiene "uno de los dos importes es incorrecto" (la
+  mentira que reemplaza). UI: `QuickEditDrawer.tsx` (banner + checkbox
+  visibles también cuando `hasCreditNote && !totalMismatch`, `canSubmit`
+  exige el checkbox en ambos casos) y `ConsultationQueue.tsx` (badge "Nota
+  crédito asociada" en la fila, tooltip del botón Facturar) — **sin test**, son
+  render puro y `vitest.config.ts` sigue sin jsdom (se dice explícitamente, no
+  se fabrica uno decorativo).
+
+  **Brecha server-side, cerrada en el mismo chat.** `POST /api/invoices`
+  (`invoices/route.ts`) llamaba a `hasRealCreditNote` solo cuando
+  `netConfirmed` era `true` (optimización explícita y testeada: "no extra
+  Provet round-trip cuando no hay nada que confirmar"). Antes de (a) eso era
+  seguro porque `assertPayloadMatchesProvetTotal` bloqueaba igual (el payload
+  mezclado no cuadraba). Después de (a), un payload ordinaria-only SÍ cuadra
+  con `resolveConsultationInvoiceTotal` (que también excluye NC), así que ese
+  guard dejó de disparar para estas 6 consultas — una llamada directa a la API
+  (sin pasar por el drawer) con `netConfirmed: false` habría quedado
+  desprotegida. **Fix:** `hasRealCreditNote` ahora se evalúa en **toda**
+  petición (se aceptó el costo de la llamada extra a Provet); si hay NC real y
+  `netConfirmed` no es `true`, nueva `EmissionCreditNoteConfirmationRequiredError`
+  → `409 credit_note_confirmation_required`, **antes** de tomar el claim.
+  Verificado con un test dedicado que reproduce el escenario exacto: payload
+  ordinaria-only construido a mano (no el mezclado de antes de (a)), NC real,
+  sin `netConfirmed` — antes pasaba silenciosamente, ahora bloquea. Los dos
+  tests que dependían de la optimización retirada (`route.test.ts`) se
+  reescribieron para el nuevo comportamiento; el resto de tests del archivo
+  necesitó un default `fetchInvoices → []` en cada `beforeEach`, porque la
+  llamada pasó de condicional a incondicional.
+
+  **El conjunto emisible no cambió**: las 6 consultas con NC real siguen
+  bloqueadas hasta que alguien confirme el checkbox — lo que cambió es que la
+  razón mostrada ya no miente, y que ahora es imposible saltarse esa
+  confirmación yendo directo a la API.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 862 tests** (854 → 862, +8: 3 en `provetToQueue.test.ts`
+  reescritas + 4 nuevas en `consultationQueue.test.ts` para
+  `ConsultationHasCreditNoteError` + 1 nueva en `route.test.ts` para el
+  cierre de la brecha server-side, con 2 reescritas para el nuevo
+  comportamiento) | `env -u NODE_ENV npx next build` ✅ exit 0, 20 rutas, 4
+  estáticas, sin cambio de forma. Sin mutación manual: los cambios de mapper
+  son reescrituras de join puro ya cubiertas por las fixtures medidas
+  (`consulta #8`, `consultation4`, `consultation9`) más los tests nuevos del
+  guard — no hay lógica nueva que ameritara mutantes propios. UI (Drawer +
+  ConsultationQueue): sin test, dicho explícitamente — render puro, sin
+  jsdom.
+- **Archivos tocados:** `src/mappers/provetToQueue.ts`,
+  `src/mappers/provetToQueue.test.ts`, `src/mappers/consultationQueue.ts`,
+  `src/mappers/consultationQueue.test.ts`, `src/mappers/provetToSiigo.ts`,
+  `src/app/page.tsx`, `src/components/QuickEditDrawer.tsx`,
+  `src/components/ConsultationQueue.tsx`, `src/app/api/invoices/route.ts`,
+  `src/app/api/invoices/route.test.ts`, `PROJECT_STATE.md`,
+  `docs/CHANGELOG_SESIONES.md`, `prompt_sesion_13.md` (nuevo).
+- **Next Pending Task:** **C-18 cerrado.** Resto del backlog sin cambio:
+  **H-14** (panel de anulaciones,
+  Sonnet Medium, diseño confirmado), **H-1** (rediseño fetch Provet, releer
+  `API_PROVET_CLOUD_GUIAS.md §5` antes), **H-11** (smoke test de emisión,
+  confirmar si es seguro emitir en el sandbox de Siigo), **C-19** (diseño
+  escrito, bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md
+  §8`, depende de C-18), **diseño de A-3** (su propia sesión, Opus High).
