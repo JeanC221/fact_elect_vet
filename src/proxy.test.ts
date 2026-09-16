@@ -81,6 +81,12 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/invoice-claims", "GET", ADMIN)).status).toBe(200);
   });
 
+  it("keeps /api/annulment-detector (H-14) admin-only on GET — same edge defense-in-depth as invoice-claims", async () => {
+    const employeeRes = await request("/api/annulment-detector", "GET", EMPLOYEE);
+    expect(employeeRes.status).toBe(403);
+    expect((await request("/api/annulment-detector", "GET", ADMIN)).status).toBe(200);
+  });
+
   it("keeps /settings/mapping and /settings/credentials admin-only on GET, redirecting the employee to the dashboard", async () => {
     for (const path of ["/settings/mapping", "/settings/credentials"]) {
       const res = await request(path, "GET", EMPLOYEE);

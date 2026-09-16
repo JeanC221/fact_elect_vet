@@ -194,3 +194,20 @@ export const fetchInvoicesForConsultation = (consultationId: string, token: stri
     false,
     `&consultation__is=${encodeURIComponent(consultationId)}`,
   );
+
+/**
+ * H-14 — credit notes recorded in Provet within the sync window, for the
+ * annulment detector (`@/mappers/annulmentDetector`).
+ *
+ * `credit_note__is` is a DOCUMENTADO Provet filter (`API_PROVET_CLOUD_GUIAS.md`,
+ * `EVIDENCIA_APIS.md §2.9`), so this asks Provet directly instead of fetching
+ * every invoice and filtering `credit_note` client-side.
+ *
+ * `windowed = true` here scopes `/invoice/` by ITS OWN `modified`, not a
+ * child resource inheriting a parent's window (the under-billing trap
+ * documented on `firstPage` above does not apply: nothing is joined against a
+ * consultation-scoped set here). Reuses the same `PROVET_SYNC_WINDOW_DAYS`
+ * convention as the rest of the app rather than inventing a second window.
+ */
+export const fetchCreditNotesInProvet = (token: string) =>
+  firstPage("/invoice/", token, provetInvoiceRawSchema, true, "&credit_note__is=true");

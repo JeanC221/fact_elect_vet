@@ -5,6 +5,7 @@ import { ArrowLeft, Cog, Lock, User } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
+import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { verifySessionToken } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
@@ -56,6 +57,7 @@ export default async function SettingsPage() {
           request would 403.
         */}
         {isAdmin && <InvoiceClaimsPanel />}
+        {isAdmin && <AnnulmentDetectorPanel />}
 
         <nav className="w-full max-w-md space-y-2">
           <Link href="/settings/profile" className={`${linkBase} w-full`}>
