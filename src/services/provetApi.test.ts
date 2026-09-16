@@ -8,6 +8,7 @@ import {
   fetchConsultationItems,
   fetchInvoiceRows,
   fetchInvoicesForConsultation,
+  fetchCreditNotesInProvet,
   ProvetApiError,
 } from "./provetApi";
 
@@ -212,5 +213,35 @@ describe("fetchInvoicesForConsultation — C-12", () => {
     );
     const rows = await fetchInvoicesForConsultation("4", "tok");
     expect(rows).toHaveLength(2); // both come back — no client-side filtering happens in provetApi.ts
+  });
+});
+
+describe("fetchCreditNotesInProvet — H-14", () => {
+  it("sends credit_note__is=true AND the modified__gte window (unlike fetchInvoicesForConsultation, which is unwindowed)", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchCreditNotesInProvet("tok");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/invoice/?");
+    expect(url).toContain("credit_note__is=true");
+    expect(url).toMatch(/modified__gte=\d{4}-\d{2}-\d{2}%20\d{2}%3A\d{2}%2B00%3A00/);
+    delete process.env.PROVET_SYNC_WINDOW_DAYS;
+  });
+
+  it("authenticates via Authorization: Bearer header", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchCreditNotesInProvet("tok-abc");
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.headers).toMatchObject({ Authorization: "Bearer tok-abc" });
+  });
+
+  it("returns whatever Provet answers verbatim, unfiltered — callers apply their own join logic", async () => {
+    fetchMock.mockResolvedValue(
+      fakeRes(page([
+        { id: "13", url: null, status: "3", total: 29.22, total_vat: 0, total_with_vat: 29.22, consultation: null, credit_note: true, original_consultation: null },
+      ])),
+    );
+    const rows = await fetchCreditNotesInProvet("tok");
+    expect(rows).toHaveLength(1);
   });
 });

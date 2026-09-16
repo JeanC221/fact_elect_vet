@@ -76,6 +76,7 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   { prefix: "/api/invoice-claims" },
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
+  { prefix: "/api/annulment-detector" },
 ];
 
 /** True when this path+method pair is reserved to the admin role. */

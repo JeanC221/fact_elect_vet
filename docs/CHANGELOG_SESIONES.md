@@ -778,3 +778,81 @@
   **Propuesta de prioridad, no decisión tomada** — Jean confirma o redirige
   al abrir el siguiente chat.
 
+
+## Archivado — Previous Update sesión 11 (desplazado el 2026-09-16, sesión 13)
+
+## Previous Update (sesión 11, cierre vía prompt_sesion_12.md)
+- **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_11.md` — **sesión 11**: lectura completa de
+  la documentación de Provet; C-18 replanteado)
+- **Base commit:** `f8b8b99fd5e2394d650d28a2aeee6ad24875149b` (HEAD real de
+  `main` al clonar, coincide con lo anotado en `prompt_sesion_11.md`). Baseline
+  verificado antes de tocar nada: **49 files / 854 tests**, `tsc` limpio, build
+  `(8/8)` 20 rutas 4 estáticas. Nota de entorno: el contenedor traía Node
+  v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`); los tres gates
+  pasaron igual. No se tocó `engines`.
+- **Completed Task:** **Sesión de documentación, sin cambio de código de
+  aplicación.** Se midió el tenant completo sin filtro de ventana
+  (`scripts/medir-c18.ts`) y se leyeron por primera vez las **guías en prosa** de
+  `developers.provetcloud.com`, que ninguna sesión anterior había abierto —
+  `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` había capturado solo el esquema
+  OpenAPI y lista esas URLs en su línea 2581 como recurso pendiente.
+
+  **Cinco afirmaciones del repo quedaron falsificadas:**
+  1. `EVIDENCIA §2.8(f)` — *"no hay evidencia del estado 99 = anulada"*. **Falso:**
+     el ciclo de vida está publicado (0 Draft, 1 Sent, 2 Open, 3 Finalized,
+     4 Invoicing, **99 Voided**) y los pagos solo se aceptan en estado 3. La
+     auditoría previa tenía razón y se retiró midiendo cuatro filas del demo.
+  2. `EVIDENCIA §2.1(e)` — *"`discount_amount` está a cero en todo el tenant"*.
+     **Falso por medición propia:** 26 de 223 filas, todas negativas, con el
+     descuento **dentro** de la fila y `sum_total` positivo. El mecanismo del
+     descuento en Provet queda VERIFICADO, y **no** es una fila negativa aparte.
+  3. `T-5` — *"permiso `Settings`, una sola petición, no dos"*. **Falso:** son
+     `settings-items`, `settings-department` y `settings-department-finance`.
+  4. `EVIDENCIA §2.12` — matizada: `external_info` sigue sin existir en
+     `/invoice/`, pero `mark_sent/` + `external_sent__is_null=true` en
+     `/consultation/` es un ancla de idempotencia en origen, con contrato
+     documentado. **Registrada como alternativa, NO como tarea.**
+  5. `EVIDENCIA §2.9` — matizada: existen sub-recursos por tipo de ítem, y
+     **`consultation.invoice`** es un enlace directo consulta→factura que el
+     código no usa (hoy hace el join al revés).
+
+  **Corrección de un error de esta misma sesión:** se afirmó primero que las
+  filas negativas en facturas ordinarias eran artefacto de demo. **No lo son:**
+  existe el permiso `invoice-negative-amount` ("Credit items on invoices"). Es
+  una función soportada y puede aparecer en producción.
+
+  **Enmienda de gobernanza — clase A′.** La regla "la evidencia observada gana
+  siempre a la doc" se aplicó once sesiones contra la demo US de 2021 y produjo
+  los puntos 1-3. Enmendada en `EVIDENCIA_APIS.md`: la **medición gana para el
+  shape**; la **documentación gana para la semántica** (enums, convenciones de
+  signo, ciclos de vida), salvo medición contra datos reales de la clínica.
+
+  **C-18 replanteado** — ver su fila en el backlog. El neteo se deriva de
+  `credited_invoicerow`, no del signo. Baja de Opus High a Sonnet Medium.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49 files
+  / 854 tests, sin cambio** | `env -u NODE_ENV npx next build` ✅ exit 0, 20
+  rutas, 4 estáticas, sin cambio de forma. **TDD y mutación no aplican**: la
+  sesión es solo-documentación más un script de medición read-only. Se dice
+  explícitamente en vez de fabricar un test decorativo.
+- **Entregable:** `sesion11_documentacion.zip` — `API_PROVET_CLOUD_GUIAS.md`
+  (nuevo), `PROTOCOLO_HALLAZGOS.md` (nuevo), `EVIDENCIA_APIS.md` (corregido),
+  `PROJECT_STATE.md` (corregido y reducido), `docs/CHANGELOG_SESIONES.md`
+  (nuevo, archivo histórico), `scripts/medir-c18.ts` (nuevo, read-only),
+  `prompt_sesion_12.md` (nuevo). **`.clinerules` va suelto y renombrado como
+  `clinerules_sesion11.txt`, FUERA del ZIP** — Archive Utility descarta los
+  dotfiles de la raíz en la extracción.
+- **Next Pending Task:** **C-18**, alcance ya redefinido y acotado, con **Sonnet
+  5 Medium**: separar filas por factura padre, bloquear por nombre la clase NC,
+  desactivar el bypass del checkbox para esa clase. **El conjunto emisible no
+  cambia.** Pendiente confirmación explícita de Jean sobre (c), que toca un guard
+  fiscal probado. La automatización de la NC parcial queda fuera: necesita
+  decisión de la dueña sobre el `reason` DIAN y un diseño para la secuenciación
+  factura→NC que `invoice_claims` hoy no modela.
+  **Dos preguntas a la clínica, baratas y bloqueantes:** los tres permisos por su
+  clave exacta, y *"cuando devuelven plata o corrigen una factura ya cerrada,
+  ¿qué hacen en Provet?"*. Ver `PROTOCOLO_HALLAZGOS.md §5.1`.
+  **Brecha a producción completa en `PROTOCOLO_HALLAZGOS.md §5`** — 12 puntos de
+  código, encabezados por la forma del `stamp` con CUFE, que nadie ha visto nunca
+  y es el mayor riesgo de la primera emisión real.
+
