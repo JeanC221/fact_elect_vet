@@ -190,10 +190,19 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         try { onInvoiceClick?.(row.id); }
                         catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", row.id, err); }
                       }}
-                      disabled={disableActions || row.totalMismatch !== null || row.fullyReversed}
+                      // C-15: a totalMismatch no longer blocks opening the
+                      // drawer — the clinic needs to get IN to review the
+                      // lines and confirm the neto (checkbox) before that
+                      // gate applies. Blocking entry here made the checkbox
+                      // built into QuickEditDrawer unreachable: this bug was
+                      // caught in manual verification, not by any gate/test,
+                      // because nothing here is testable without jsdom.
+                      // fullyReversed keeps hard-blocking: there is nothing
+                      // to review or confirm, by design.
+                      disabled={disableActions || row.fullyReversed}
                       title={
                         row.totalMismatch
-                          ? "Los totales de Provet no cuadran para esta consulta. Corríjala en Provet Cloud antes de facturar."
+                          ? "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir."
                           : row.fullyReversed
                           ? "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar."
                           : undefined
