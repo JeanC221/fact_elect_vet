@@ -71,6 +71,13 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // deliberately a separate flag from totalMismatch rather than folded into
   // it — the two need different messages and neither should imply the other.
   const fullyReversed = detail?.fullyReversed ?? false;
+  // C-18. Independent of totalMismatch: after the fix in provetToQueue.ts,
+  // a consultation with a real credit note has items/total that AGREE (they
+  // are the ordinaria's rows alone), so totalMismatch is null for it — the
+  // checkbox below has to gate on this flag too, or the button would submit
+  // silently with no review at all for exactly the consultations that most
+  // need one.
+  const hasCreditNote = detail?.hasCreditNote ?? false;
   // gate.canEmit is part of canSubmit so the button is genuinely disabled,
   // not merely refused after the click as the old modeNotReady check was.
   // C-15: a totalMismatch no longer hard-blocks by itself — the clinic can
@@ -79,7 +86,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // note backs this consultation before honoring that confirmation
   // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
   // never, on its own, sufficient to emit.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && !fullyReversed && gate.canEmit;
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -191,15 +198,36 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               </span>
             </div>
           )}
-          {/* C-15. Human confirmation only — this checkbox does not decide
+          {/* C-18. Own message, independent of totalMismatch: after
+              provetToQueue.ts's fix, items/total AGREE for a consultation
+              with a real credit note (they are the ordinaria's rows alone),
+              so totalMismatch is null here and would say nothing is wrong —
+              which would be misleading. Provet already refunded part of this
+              consultation; emitting the ordinaria at its gross amount needs
+              the same human review as a mismatch, just for a different, honest
+              reason. */}
+          {hasCreditNote && !totalMismatch && (
+            <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>
+                Esta consulta tiene una nota crédito real de Provet asociada. La factura ordinaria (arriba) cuadra
+                perfectamente con sus líneas, pero Provet ya devolvió parte de esta consulta. Revise la nota crédito
+                en Provet Cloud y confirme el neto abajo antes de emitir.
+              </span>
+            </div>
+          )}
+          {/* C-15/C-18. Human confirmation only — this checkbox does not decide
               anything about sign convention (never inferred: see
               `### Por qué C-15 NO netea la cabecera` in PROJECT_STATE.md).
               It only records that a person reviewed the lines above and
               judges the neto correct. The server independently re-verifies
               a real credit note backs this consultation
               (hasRealCreditNote) before it will actually honor this — an
-              unconfirmed or fabricated flag still gets EmissionTotalMismatchError. */}
-          {totalMismatch && (
+              unconfirmed or fabricated flag still gets EmissionTotalMismatchError.
+              Shown for EITHER totalMismatch or hasCreditNote: same human
+              judgment call, two different (and honestly named) reasons to ask
+              for it. */}
+          {(totalMismatch || hasCreditNote) && (
             <label className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey px-2 py-2 text-xs text-slate-text">
               <input
                 type="checkbox"

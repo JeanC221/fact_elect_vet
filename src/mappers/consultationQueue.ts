@@ -11,7 +11,7 @@ import {
   type Patient,
 } from "@/schemas/provet";
 import type { SiigoInvoicePayload } from "@/schemas/siigo";
-import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
+import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 
 /** DIAN invoice lifecycle status, surfaced per consultation row. */
@@ -70,6 +70,17 @@ export interface ConsultationQueueRow {
    * from "something is wrong and we don't know what."
    */
   fullyReversed: boolean;
+  /**
+   * C-18 — a real Provet credit note (`credit_note: true`) exists for this
+   * consultation. Independent of `totalMismatch`/`fullyReversed`: `items`
+   * here are the ordinary invoice's rows ONLY (see `provetToQueue.ts`), so
+   * they now agree with `total` even when this is `true` — agreeing is not
+   * the same as safe to bill, since Provet already refunded part of this
+   * consultation. `buildInvoicePayloadFromQuickEdit` blocks emission by name
+   * (`ConsultationHasCreditNoteError`) instead of relying on a mismatch that,
+   * by construction, no longer fires for these consultations.
+   */
+  hasCreditNote: boolean;
 }
 
 /**
@@ -209,6 +220,10 @@ export function buildConsultationQueue(consultations: Consultation[], clients: C
       provetStatus: c.status, invoiceStatus: "Draft", createdAt: c.created_at,
       totalMismatch: detectTotalMismatch(c.total, items),
       fullyReversed: detectFullReversal(c.total, items),
+      // The mock `Consultation` domain (used only by page.tsx's demo mode)
+      // has no credit-note concept — real Provet consultations always come
+      // through `buildQueueFromProvet` (provetToQueue.ts) instead.
+      hasCreditNote: false,
     };
   });
 }
@@ -227,6 +242,13 @@ export interface QuickEditDetail {
   totalMismatch: QueueTotalMismatch | null;
   /** C-16 guard, carried through from the queue row. See `ConsultationQueueRow.fullyReversed`. */
   fullyReversed: boolean;
+  /**
+   * C-18 guard, carried through from the queue row. See
+   * `ConsultationQueueRow.hasCreditNote`. Optional — and treated as `false`
+   * when absent — so the mock/demo `Consultation` domain (`buildQuickEditDetail`)
+   * and existing fixtures that predate C-18 don't need to state it.
+   */
+  hasCreditNote?: boolean;
 }
 
 /** Zod schema for the Quick-Edit form (reuses identificationSchema for NIT/Cédula rules). */
@@ -357,6 +379,17 @@ export function buildInvoicePayloadFromQuickEdit(
     const corrupt = (consultation?.items.map((i) => ({ name: i.name, lineTotal: i.unit_price * i.quantity })) ?? fallbackDetail?.items ?? [])
       .find((i) => !Number.isFinite(i.lineTotal));
     if (corrupt) throw new CorruptInvoiceRowError(corrupt.name, corrupt.lineTotal);
+
+    // C-18. Checked before the reversal/mismatch checks below, and named
+    // separately from both: a consultation with a real credit note now has
+    // items/total that AGREE (they are the ordinary invoice alone, since
+    // provetToQueue.ts excludes credit-note rows from `items`), so neither
+    // `ReversedConsultationError` nor `TotalMismatchError` would fire for it
+    // — which is exactly the bug this replaces. `hasCreditNote` only exists
+    // on the real-Provet path (`fallbackDetail`); the mock `Consultation`
+    // domain used by page.tsx's demo mode has no credit-note concept.
+    const hasCreditNote = consultation ? false : fallbackDetail?.hasCreditNote ?? false;
+    if (hasCreditNote) throw new ConsultationHasCreditNoteError(id);
 
     const expectedTotal = consultation ? consultation.total : fallbackDetail?.total;
     const emissionItems = consultation

@@ -193,6 +193,40 @@ export class ReversedConsultationError extends Error {
 }
 
 /**
+ * C-18 — thrown when a real Provet credit note (`credit_note: true`) exists
+ * for this consultation. Replaces the FALSE `TotalMismatchError` these
+ * consultations used to get: before C-18, `items` mixed the ordinary
+ * invoice's rows with the credit note's rows, so `items` disagreed with
+ * `total` (which was always ordinaria-only) and `TotalMismatchError` fired
+ * with "uno de los dos importes es incorrecto" — a lie, since both amounts
+ * were correct, they just belonged to two different documents.
+ *
+ * After the fix, `items` are the ordinary invoice's rows ONLY, so they agree
+ * with `total` exactly (measured 52/52: Σ(rows of an invoice) ==
+ * total_with_vat) — but agreeing is not the same as safe to bill: Provet
+ * already refunded part of this consultation, and emitting the ordinary
+ * invoice at its gross amount would silently ignore that.
+ *
+ * Same bypass as before, unchanged on purpose: the `netConfirmed` checkbox
+ * still sets `enforceTotalMatch: false`, which still skips this guard exactly
+ * as it already skipped `TotalMismatchError` — whether that bypass should
+ * still apply to this class is C-18 point (c), pending Jean's explicit
+ * sign-off (`prompt_sesion_12.md`).
+ */
+export class ConsultationHasCreditNoteError extends Error {
+  readonly consultationId: string;
+  constructor(consultationId: string) {
+    super(
+      `La consulta #${consultationId} tiene una nota crédito real de Provet asociada. No se emite la factura ` +
+        `ordinaria sin revisión: aunque sus líneas y su cabecera ahora coinciden, Provet ya devolvió parte de esta ` +
+        `consulta. Revise la nota crédito en Provet Cloud y confirme el neto abajo antes de continuar.`,
+    );
+    this.name = "ConsultationHasCreditNoteError";
+    this.consultationId = consultationId;
+  }
+}
+
+/**
  * H-18 — thrown when a gift line (Provet `sum_total: 0`, e.g. PureVax DH2PP
  * Vaccine — measured against the live tenant: 10 of 223 invoicerows) cannot
  * be represented in Siigo. A gift line requires `tax_base` (§3.8), and the

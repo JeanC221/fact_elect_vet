@@ -722,3 +722,59 @@
 - **Notes / Tradeoffs:** Switching item `price` from 6 dp to 2 dp is a precision reduction but aligns with DIAN's cent-level tax authority and the directive's explicit requirement — Siigo's server-side total is cent-precision, so 6 dp unit prices were never meaningfully preserved downstream. The `siigoProductSchema.price` (catalog) 6→2 dp change is a consistency alignment; all `mocks/siigo.ts` product prices are integers so no fixture broke. `price` becoming `.positive()` (was `.nonnegative()`) means a zero-price invoice item is now rejected — consistent with `value` already being positive; the fallback path guarantees `unit_price >= 1` so no regression. The key architectural improvement: `sumLineTotals` and the `items[].price` emission now share the identical `lineUnitPrice(it)` output, eliminating the prior dual-computation-path rounding gap where `round6(...) * quantity` (payment) could diverge from the emitted `round6(...)` (item) at the cent level.
 - **Next Pending Task:** None — awaiting next directive.
 ---
+
+## Previous Update (sesión 10, cierre vía prompt_sesion_11.md) — movido de PROJECT_STATE.md el 2026-09-16 (sesión 12)
+## Previous Update (sesión 10, cierre vía prompt_sesion_11.md)
+- **Date:** 2026-09-15
+- **Agent:** Claude (`prompt_sesion_11.md` — **sesión 10**: C-3 y C-15)
+- **Base commit:** `684cffd53887826dd7c414d7e09278002222b8e3` (HEAD real de
+  `main` al clonar — un commit solo-doc por encima del `3d3d320` que el
+  prompt anotaba, sin tocar código). Baseline verificado antes de tocar
+  nada: 49 files / 836 tests, `tsc` limpio, build `(8/8)`, 20 rutas, 4
+  estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_10.md`.
+- **Completed Task:** **C-3** cerrado (tres fallos de la misma costura del
+  drawer: (a) `balanced` fijo, (b) cerrado documental — `paidAmount` ya
+  estaba en `form_snapshot`, nunca se perdió —, (c) `formatCOP` aplicado
+  también en la cola). **C-15** cerrado como mecanismo: confirmación humana
+  del neto vía checkbox, honrada solo cuando el servidor verifica
+  independientemente que existe una nota de crédito real
+  (`hasRealCreditNote`) — diseño ajustado en revisión por Jean para no
+  reabrir el hueco que C-12 cerró. La verificación manual posterior (mismo
+  día) encontró y corrigió dos bugs de render que ningún gate detecta (ver
+  `### Addendum — sesión 10, verificación manual`), y expuso un hallazgo
+  nuevo y más profundo (**C-18**, líneas negativas irrepresentables en el
+  payload de Siigo) que deja el objetivo final de C-15 —que una consulta con
+  NC real logre emitirse— todavía bloqueado. Detalle completo en
+  `### Resolved — sesión 10, C-3/C-15` y su addendum, más arriba.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 854 tests** (836 → 854, +18, sin cambio en los dos hotfixes
+  posteriores — ambos render puro) | `env -u NODE_ENV npx next build` ✅
+  exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de forma** | `npm
+  audit` **0/0, sin cambio**. Mutación manual en las tres funciones nuevas
+  (3 mutantes en `sumQuickEditItems`, 4 en `hasRealCreditNote`, 4 en el
+  guard de `route.ts`), 11/11 muertos, archivos restaurados idénticos
+  (`diff` limpio) antes de seguir.
+- **Entregable:** `sesion10_c3_c15.zip` (aplicado y confirmado en `main`,
+  `a1ad18b`) + dos hotfixes sueltos aplicados después en el mismo chat,
+  también confirmados: `ConsultationQueue.tsx` (`121a857`) y
+  `QuickEditDrawer.tsx` (commit del segundo hotfix). SHA-256 de cada archivo
+  dado en el chat en su momento. `package-lock.json` deliberadamente NO
+  incluido en ninguno (ver nota de verificación arriba).
+- **Next Pending Task:** **C-18** (línea negativa irrepresentable en Siigo —
+  nuevo, ver tabla de backlog arriba) necesita su propia sesión con **Opus
+  High**, separada de A-3 (dominios sin relación): primero confirmar contra
+  el sandbox real de Siigo cómo espera recibir una línea que reduce el
+  total, después confirmar si el patrón existe en datos reales de la
+  clínica o es artefacto del tenant demo 2021. **H-14** (panel de
+  administración de anulaciones, siguiendo el patrón de
+  `InvoiceClaimsPanel.tsx` — diseño ya confirmado por Jean, no re-litigar),
+  **H-1** (rediseño del fetch de Provet, credenciales sandbox a pedir de
+  nuevo), **H-11** (smoke test de emisión, pendiente confirmar si es seguro
+  emitir en el sandbox de Siigo sin arriesgar duplicados ante la DIAN), el
+  **diseño completo de A-3** (su propia sesión con Opus High, no
+  re-litigar). **Deuda de verificación manual:** ya saldada para C-3(c) y
+  para el checkbox/`canSubmit` de C-15 en esta misma sesión — queda la de
+  C-11/C-16, sin cambios.
+  **Propuesta de prioridad, no decisión tomada** — Jean confirma o redirige
+  al abrir el siguiente chat.
+

@@ -247,16 +247,22 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
   ];
   const consultation8 = con({ id: "8", invoice: "https://api.provet.test/invoice/11/" });
 
-  it("flags consulta #8: items add up to 2539.13 against a header of 2380.85", () => {
+  it("C-18 superseded this: consulta #8's items are the ordinaria's rows ONLY, which agree with the header — the NC no longer mixes in", () => {
+    // Before C-18, `items` mixed rowsOf11 (ordinaria) with rowsOf12 (the real
+    // credit note), so they summed to 2539.13 against a header of 2380.85 and
+    // TotalMismatchError fired with a FALSE message ("uno de los dos importes
+    // es incorrecto" — both were correct, they belong to two different
+    // documents). C-18's fix: `items` are the ordinaria's rows only, so they
+    // now agree with the header exactly, and `hasCreditNote` is the honest
+    // block instead — see the C-18 describe block below for the emission-side
+    // guard this enables.
     const r = buildQueueFromProvet(
       [consultation8], [cli()], [pat()], [invoice11, creditNote12], [], [], [...rowsOf11, ...rowsOf12],
     )[0];
     expect(r.total).toBe(2380.85);
-    expect(r.items.reduce((a, i) => a + i.lineTotal, 0)).toBeCloseTo(2539.13, 2);
-    expect(r.totalMismatch).not.toBeNull();
-    expect(r.totalMismatch?.expectedTotal).toBe(2380.85);
-    expect(r.totalMismatch?.itemsTotal).toBe(2539.13);
-    expect(r.totalMismatch?.deltaCents).toBe(15828);
+    expect(r.items.reduce((a, i) => a + i.lineTotal, 0)).toBeCloseTo(2380.85, 2);
+    expect(r.totalMismatch).toBeNull();
+    expect(r.hasCreditNote).toBe(true);
   });
 
   it("does not flag a consultation whose items add up to the header", () => {
@@ -376,24 +382,30 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
   const build = (rows: ProvetInvoiceRowRaw[], invoices: ProvetInvoiceRaw[]) =>
     buildQueueFromProvet([consultation4], [cli()], [pat()], invoices, [], [], rows)[0];
 
-  it("routes the credit note's rows to the consultation it reverses", () => {
+  it("C-18 supersedes this: the credit note's rows do NOT reach `items` — only the ordinaria's do", () => {
+    // C-1's original fix routed the credit note's rows INTO `items`, mixed
+    // with the ordinaria's, so the resulting disagreement with `total`
+    // (always ordinaria-only) tripped the C-11 guard — a correct BLOCK for
+    // the wrong REASON, with a false message. C-18 fixes the join itself:
+    // `items` is the ordinaria's rows only; the credit note is tracked
+    // separately via `hasCreditNote` below.
     const r = build([...rowsOf5, creditRow6], [invoice5, creditNote6]);
-    expect(r.items).toHaveLength(5);
-    expect(r.items.map((i) => i.lineTotal)).toEqual([11.54, 1500.0, 62.5, 125.0, 125.0]);
+    expect(r.items).toHaveLength(4);
+    expect(r.items.map((i) => i.lineTotal)).toEqual([11.54, 1500.0, 62.5, 125.0]);
   });
 
-  it("reads the credit row's sum_total verbatim, with no sign handling", () => {
+  it("flags `hasCreditNote` for the consultation the note reverses", () => {
     const r = build([...rowsOf5, creditRow6], [invoice5, creditNote6]);
-    expect(r.items[4]).toEqual({ code: "157", name: "Suction SX", quantity: 2, lineTotal: 125.0 });
+    expect(r.hasCreditNote).toBe(true);
   });
 
-  it("blocks the consultation instead of billing it gross: the C-11 guard fires", () => {
+  it("no longer trips totalMismatch: items are ordinaria-only and agree with the header exactly", () => {
     const r = build([...rowsOf5, creditRow6], [invoice5, creditNote6]);
-    // The queue row's own total still comes from the ORIGINAL invoice's header.
-    // Netting it is a separate finding; leaving it is what makes the guard fire.
+    // The queue row's own total still comes from the ORIGINAL invoice's
+    // header, unchanged from before C-18. What changed is that `items` now
+    // agrees with it (C-18), so the block is `hasCreditNote`, not a mismatch.
     expect(r.total).toBe(1699.04);
-    expect(r.totalMismatch).not.toBeNull();
-    expect(r.totalMismatch?.deltaCents).toBe(12500);
+    expect(r.totalMismatch).toBeNull();
   });
 
   it("does not let the credit note's header become the consultation's total", () => {
@@ -406,6 +418,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
     expect(r.items.map((i) => i.lineTotal)).toEqual([11.54, 1500.0, 62.5, 125.0]);
     expect(r.total).toBe(1699.04);
     expect(r.totalMismatch).toBeNull();
+    expect(r.hasCreditNote).toBe(false);
   });
 
   it("prefers the invoice's own consultation over the one it reverses", () => {
@@ -512,15 +525,35 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
   const q9 = () =>
     buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15, creditNote16], [], [], [row43, row44])[0];
 
-  it("keeps the negative credit row instead of dropping it", () => {
-    expect(q9().items.map((i) => i.lineTotal)).toEqual([115, -15]);
+  it("C-18 supersedes this fixture's original point: the credit note's negative row does NOT enter items", () => {
+    // creditNote16 is a SEPARATE invoice (`credit_note: true`), not a
+    // negative row inside invoice15 itself — C-18 excludes it from `items`
+    // the same as any other credit note. `hasCreditNote` is what keeps
+    // consultation 9 blocked now, not a mismatch (see below).
+    expect(q9().items.map((i) => i.lineTotal)).toEqual([115]);
+    expect(q9().hasCreditNote).toBe(true);
   });
 
-  it("blocks consultation 9 instead of billing it at 115.00", () => {
+  it("C-2 still holds for a negative row INSIDE the ordinary invoice itself (not a separate credit note)", () => {
+    // PROTOCOLO_HALLAZGOS.md §4: `invoice-negative-amount` lets Provet put a
+    // negative row directly in an ordinary invoice (a credit item on the same
+    // document, not a separate NC). C-18 only excludes rows whose OWNING
+    // INVOICE is a credit note; a negative row inside the ordinaria is still
+    // real money and C-2's original finding (don't drop it) still applies.
+    const discountRow = row({
+      url: "https://api.provet.test/invoicerow/45/", invoice: "https://api.provet.test/invoice/15/",
+      item: "https://api.provet.test/item/26/", name: "Descuento aplicado",
+      quantity: 1, price_with_vat: -15, sum_total: -15,
+    });
+    const r = buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15], [], [], [row43, discountRow])[0];
+    expect(r.items.map((i) => i.lineTotal)).toEqual([115, -15]);
+    expect(r.hasCreditNote).toBe(false);
+  });
+
+  it("no longer trips totalMismatch for consultation 9: items are ordinaria-only and agree with the header", () => {
     const r = q9();
     expect(r.total).toBe(115);
-    expect(r.totalMismatch).not.toBeNull();
-    expect(r.totalMismatch?.deltaCents).toBe(-1500);
+    expect(r.totalMismatch).toBeNull();
   });
 
   it("keeps a row whose sum_total is exactly 0 (H-18 — gift lines are now represented, not dropped)", () => {

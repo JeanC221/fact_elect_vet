@@ -48,6 +48,7 @@ const row = (over: Partial<ConsultationQueueRow> = {}): ConsultationQueueRow => 
   createdAt: new Date("2026-08-15T09:30:00.000Z"),
   totalMismatch: null,
   fullyReversed: false,
+  hasCreditNote: false,
   ...over,
 });
 

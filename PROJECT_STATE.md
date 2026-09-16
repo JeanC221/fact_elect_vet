@@ -97,7 +97,7 @@ ejecución.
 | **C-15** ✅ **CERRADO 2026-09-15 (sesión 10)** — ver `### Resolved — sesión 10, C-3/C-15` | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
 | **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
 | **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
-| **C-18** | **REPLANTEADO 2026-09-16 (sesión 11), tras leer las guías de Provet.** **El hallazgo original estaba bien; la pregunta estaba mal.** Se planteó como *"¿cómo se representa una línea negativa en un payload de Siigo?"*. La respuesta es que **no se representa**: Siigo no admite importes negativos (`invalid_amount` exige monto positivo; la sección de NC dice explícitamente que los valores van en positivo porque la NC ya es el documento de reversión). **La pregunta correcta es de qué documento es cada fila.** Medido el 2026-09-16 (`scripts/medir-c18.ts`, salida en `c18.md`): de las 10 filas con `sum_total < 0` del tenant, **las 6 que alcanzan una consulta vienen TODAS de una factura con `credit_note: true`**; las otras 4 cuelgan de facturas sin `consultation` ni `original_consultation` (`#10`, `#32`) y la integración **no las ve** (`provetToQueue.ts`, `if (!cid) continue`). **Causa raíz estructural:** `provetToQueue.ts` construye `consultationByInvoiceId` y después **descarta la procedencia** al empujar a `itemsByConsultation`; `QuickEditItem` es `{code,name,quantity,lineTotal}` y no lleva de qué factura vino ni si esa factura es NC. Resultado: la cabecera sale de la factura ordinaria (`invoiceByConsultation` excluye las NC **a propósito**, línea 119-121) mientras las líneas mezclan ordinaria + NC. **La asimetría es el bug.** **Medido y confirmado:** Σ(filas de cada factura) == su propio `total_with_vat` en **52 de 52** facturas, Δ=0 al centavo. Separar por factura padre hace que cada documento cuadre solo. Cero consultas con más de una NC. **El neteo NO se deriva del signo: se deriva de `credited_invoicerow`**, que enlaza cada fila de NC con la fila original que acredita, y que `POST /invoice/<id>/partial_refund/` fija explícitamente. Campo con cero apariciones en el código (ya registrado en `EVIDENCIA §2.6`). Detalle en `EVIDENCIA_APIS.md §2.13` y `API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`. **Alcance propuesto, pendiente de confirmación de Jean:** (a) separar las filas por factura padre; (b) bloquear por nombre la consulta con NC real, reemplazando el mensaje FALSO de `TotalMismatchError` (*"uno de los dos importes es incorrecto"* — los dos son correctos); (c) desactivar el bypass del checkbox de C-15 para esa clase. **El conjunto emisible no cambia**: las 6 consultas con NC siguen bloqueadas. **La mitad NC no se automatiza en esta sesión:** `toCreditNotePayload` está cableado a anulación total (`reason: 2` siempre, `items` espejo de toda la factura) y no puede expresar una devolución parcial; el `reason` DIAN no tiene fuente en Provet; y la NC de Siigo exige el GUID de la factura ya emitida, lo que abre una ventana de fallo que `invoice_claims` no modela. **Ya NO es Opus High:** la ambigüedad de causa raíz está resuelta. Implementación con Sonnet 5 Medium | medición 2026-09-16 (sesión 11), tenant completo |
+| **C-18** ✅ **CERRADO 2026-09-16 (sesión 12, mismo chat)** — ver `### Resolved — sesión 12, C-18 (completo)`. **REPLANTEADO 2026-09-16 (sesión 11), tras leer las guías de Provet.** **El hallazgo original estaba bien; la pregunta estaba mal.** Se planteó como *"¿cómo se representa una línea negativa en un payload de Siigo?"*. La respuesta es que **no se representa**: Siigo no admite importes negativos (`invalid_amount` exige monto positivo; la sección de NC dice explícitamente que los valores van en positivo porque la NC ya es el documento de reversión). **La pregunta correcta es de qué documento es cada fila.** Medido el 2026-09-16 (`scripts/medir-c18.ts`, salida en `c18.md`): de las 10 filas con `sum_total < 0` del tenant, **las 6 que alcanzan una consulta vienen TODAS de una factura con `credit_note: true`**; las otras 4 cuelgan de facturas sin `consultation` ni `original_consultation` (`#10`, `#32`) y la integración **no las ve** (`provetToQueue.ts`, `if (!cid) continue`). **Causa raíz estructural:** `provetToQueue.ts` construye `consultationByInvoiceId` y después **descarta la procedencia** al empujar a `itemsByConsultation`; `QuickEditItem` es `{code,name,quantity,lineTotal}` y no lleva de qué factura vino ni si esa factura es NC. Resultado: la cabecera sale de la factura ordinaria (`invoiceByConsultation` excluye las NC **a propósito**, línea 119-121) mientras las líneas mezclan ordinaria + NC. **La asimetría es el bug.** **Medido y confirmado:** Σ(filas de cada factura) == su propio `total_with_vat` en **52 de 52** facturas, Δ=0 al centavo. Separar por factura padre hace que cada documento cuadre solo. Cero consultas con más de una NC. **El neteo NO se deriva del signo: se deriva de `credited_invoicerow`**, que enlaza cada fila de NC con la fila original que acredita, y que `POST /invoice/<id>/partial_refund/` fija explícitamente. Campo con cero apariciones en el código (ya registrado en `EVIDENCIA §2.6`). Detalle en `EVIDENCIA_APIS.md §2.13` y `API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`. **Alcance: (a) separar las filas por factura padre — HECHO sesión 12; (b) bloquear por nombre la consulta con NC real, reemplazando el mensaje FALSO de `TotalMismatchError` (*"uno de los dos importes es incorrecto"* — los dos son correctos) — HECHO sesión 12, `ConsultationHasCreditNoteError` (cliente) / `EmissionCreditNoteConfirmationRequiredError` (servidor); (c) el bypass del checkbox de C-15 NO se desactivó — Jean confirmó explícitamente ("arregla eso") cerrar solo la brecha server-side, manteniendo el mecanismo de confirmación humana intacto.** **El conjunto emisible no cambia**: las 6 consultas con NC siguen bloqueadas hasta que alguien confirme el checkbox. **Brecha server-side cerrada, mismo chat:** `invoices/route.ts` ahora llama `fetchInvoices` (verificación de NC real) en **toda** petición, no solo cuando `netConfirmed=true` — se aceptó el costo de una llamada extra a Provet por emisión para cerrar el hueco que abrió (a): antes, un payload ordinaria-only ya cuadraba con `resolveConsultationInvoiceTotal` y `assertPayloadMatchesProvetTotal` dejaba de detectar la NC. Nueva respuesta `409 credit_note_confirmation_required`, verificada con un test que reproduce exactamente el escenario (payload ordinaria-only construido a mano, NC real, `netConfirmed` ausente). **La mitad NC no se automatiza en esta sesión:** `toCreditNotePayload` está cableado a anulación total (`reason: 2` siempre, `items` espejo de toda la factura) y no puede expresar una devolución parcial; el `reason` DIAN no tiene fuente en Provet; y la NC de Siigo exige el GUID de la factura ya emitida, lo que abre una ventana de fallo que `invoice_claims` no modela. **Ya NO es Opus High:** la ambigüedad de causa raíz está resuelta. Implementación con Sonnet 5 Medium | medición 2026-09-16 (sesión 11), tenant completo · implementación 2026-09-16 (sesión 12) |
 | **C-19** | **NUEVO 2026-09-16 (sesión 11) — emisión automática de notas crédito. DISEÑO ESCRITO, NO IMPLEMENTADO: `docs/DISENO_NOTA_CREDITO.md`.** Abierto a petición explícita de Jean, sobre la premisa que él fijó: *"el flujo que ellos usaban va a cambiar sí o sí con esta app"*, por lo que el diseño **no** se construye sobre cómo la clínica registra hoy las reversiones sino sobre el modelo nativo de Provet, que la app impone como único camino soportado. **Arquitectura elegida: Provet sigue siendo el origen y la app espeja** (la app NO escribe en Provet, sigue read-only). El argumento decisivo es que el registro clínico —inventario, historia, saldo— debe estar correcto con independencia de la DIAN: si falla el espejado, Provet queda bien y solo falta el documento fiscal, que además queda visible en la cola. **Hallazgo de diseño que reduce el alcance:** la ventana de fallo "factura timbrada sin su NC" era **artefacto de asumir una sola acción**. Con la NC como ítem propio de la cola y una **precondición** (la factura de esa consulta ya debe existir en `invoices`), no hay transacción que abarque dos documentos y **`invoice_claims` no se toca**. **Modelo de datos: tabla NUEVA `credit_note_claims`**, PK = id de la factura-NC de Provet (clave natural distinta de `consultation_id`: una NC trae `consultation: null` y solo `original_consultation`). Se descarta extender `invoice_claims` con PK compuesta: es un guard fiscal probado y cambiarle la PK lo debilita sin ganar nada. SQL listo en el diseño §4, a correr a mano en Supabase. **Motivo DIAN corregido:** son **SEIS**, no cinco. El Anexo Técnico 1.9 (Res. 000165 del 01/11/2023, obligatorio desde el 01/05/2024) **eliminó "Otros"** y añadió "Descuento comercial por pronto pago" y "por volumen de ventas". El concepto `2` (Anulación) **exige NC referenciada** o la DIAN la rechaza por regla CBF03a. Y por el Decreto 1074 de 2015 art. 2.2.2.53.4 par. 3, **no se puede aplicar NC a una factura con evento de aceptación expresa o tácita** — ventana de tiempo real, error nuevo a manejar fail-loud. **El motivo no se deriva de Provet y no se inventa:** dropdown de seis opciones en un drawer propio, con default sugerido por la forma del documento (`full_refund` → 2, `partial_refund` → 1) y confirmación humana, exactamente el patrón del Quick-Edit actual. **Depende de C-18** (procedencia de fila) y de leer `credited_invoicerow`. **Siete tareas, ninguna requiere Opus.** **BLOQUEADO por tres decisiones abiertas (diseño §8):** apagar el permiso `invoice-negative-amount` en Provet · confirmar que la plantilla habilita `partial_refund` · decisión de la dueña sobre la reversión total (interacción con C-16: emitiría factura completa **y** NC completa, dos documentos DIAN por algo que la clínica considera nunca facturado) | diseño 2026-09-16 (sesión 11) |
 
 **Abierto sin numerar — no es un hallazgo, es una medición pendiente.** El
@@ -1246,7 +1246,116 @@ el camino feliz completo.
 
 ---
 
+### Resolved — sesión 12, C-18 (completo: a+b+c cerrado en el mismo chat, 2026-09-16)
+
+Detalle completo en `## Last Update` inmediatamente abajo. Resumen para
+referencia rápida desde el backlog: `provetToQueue.ts` separa `items` por
+factura padre (solo la ordinaria entra al payload); `hasCreditNote` +
+`ConsultationHasCreditNoteError` (cliente) reemplazan el `TotalMismatchError`
+falso. La brecha server-side que (a) abrió en `invoices/route.ts` se cerró en
+el mismo chat, con confirmación explícita de Jean ("arregla eso"): la
+verificación de NC real (`hasRealCreditNote`) ahora corre en **toda**
+petición, no solo cuando `netConfirmed=true`, con nueva respuesta
+`409 credit_note_confirmation_required`. El bypass del checkbox
+(`netConfirmed`) **no se desactivó** — sigue siendo el mecanismo de
+confirmación humana, ahora sin el hueco.
+
 ## Last Update
+- **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_12.md` — **sesión 12**: C-18, completo)
+- **Base commit:** `2b8fb7d25bfcb81613f3cbf635613fcfd56b6e6f` (HEAD real de `main`
+  al clonar, coincide con lo anotado en `prompt_sesion_12.md`). Baseline
+  verificado antes de tocar nada: **49 files / 854 tests**, `tsc` limpio, build
+  `(8/8)` 20 rutas 4 estáticas. Nota de entorno: el contenedor traía Node
+  v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`); los tres gates
+  pasaron igual, como en la sesión 11. No se tocó `engines`.
+- **Completed Task:** **C-18, completo — puntos (a) y (b) del alcance de
+  `prompt_sesion_12.md`, más el cierre de la brecha server-side, en el mismo
+  chat, con confirmación explícita de Jean ("arregla eso").** El bypass del
+  checkbox (`netConfirmed`) **no se desactivó** — sigue siendo el mecanismo de
+  confirmación humana; lo que se cerró fue el hueco que dejaba de verificarse
+  del todo cuando no se marcaba.
+
+  **(a) Separación de filas por factura padre.** `provetToQueue.ts`:
+  `itemsByConsultation` ahora excluye toda fila cuya factura dueña sea
+  `credit_note: true` (nuevo `invoiceIsCreditNoteById`). `items` pasa a ser
+  **solo** las filas de la factura ordinaria — la asimetría estructural (cabecera
+  ordinaria-only, líneas ordinaria+NC) que causaba el hallazgo queda cerrada.
+  Consecuencia medida en los tests: para las 6 consultas con NC real
+  (`consulta #8`, `consulta 4`, `consulta 9` de los fixtures), `items` ahora
+  **coincide exactamente** con `total` — `totalMismatch` pasa a `null` para
+  las tres.
+
+  **(b) Bloqueo por nombre, mensaje honesto (cliente).** Nuevo campo
+  `hasCreditNote` en `ConsultationQueueRow`/`QuickEditDetail`
+  (`provetToQueue.ts` calcula el join `credit_note===true &&
+  original_consultation===cid`, mismo criterio que `hasRealCreditNote` de
+  `consultationInvoiceTotal.ts`, sin fallback a `consultation`). Nueva clase
+  `ConsultationHasCreditNoteError` (`provetToSiigo.ts`), lanzada en
+  `buildInvoicePayloadFromQuickEdit` (`consultationQueue.ts`) cuando
+  `hasCreditNote` es `true` — **antes** de que el ahora-silencioso
+  `totalMismatch`/`ReversedConsultationError` pudieran no disparar. Mensaje
+  verificado en test: NO contiene "uno de los dos importes es incorrecto" (la
+  mentira que reemplaza). UI: `QuickEditDrawer.tsx` (banner + checkbox
+  visibles también cuando `hasCreditNote && !totalMismatch`, `canSubmit`
+  exige el checkbox en ambos casos) y `ConsultationQueue.tsx` (badge "Nota
+  crédito asociada" en la fila, tooltip del botón Facturar) — **sin test**, son
+  render puro y `vitest.config.ts` sigue sin jsdom (se dice explícitamente, no
+  se fabrica uno decorativo).
+
+  **Brecha server-side, cerrada en el mismo chat.** `POST /api/invoices`
+  (`invoices/route.ts`) llamaba a `hasRealCreditNote` solo cuando
+  `netConfirmed` era `true` (optimización explícita y testeada: "no extra
+  Provet round-trip cuando no hay nada que confirmar"). Antes de (a) eso era
+  seguro porque `assertPayloadMatchesProvetTotal` bloqueaba igual (el payload
+  mezclado no cuadraba). Después de (a), un payload ordinaria-only SÍ cuadra
+  con `resolveConsultationInvoiceTotal` (que también excluye NC), así que ese
+  guard dejó de disparar para estas 6 consultas — una llamada directa a la API
+  (sin pasar por el drawer) con `netConfirmed: false` habría quedado
+  desprotegida. **Fix:** `hasRealCreditNote` ahora se evalúa en **toda**
+  petición (se aceptó el costo de la llamada extra a Provet); si hay NC real y
+  `netConfirmed` no es `true`, nueva `EmissionCreditNoteConfirmationRequiredError`
+  → `409 credit_note_confirmation_required`, **antes** de tomar el claim.
+  Verificado con un test dedicado que reproduce el escenario exacto: payload
+  ordinaria-only construido a mano (no el mezclado de antes de (a)), NC real,
+  sin `netConfirmed` — antes pasaba silenciosamente, ahora bloquea. Los dos
+  tests que dependían de la optimización retirada (`route.test.ts`) se
+  reescribieron para el nuevo comportamiento; el resto de tests del archivo
+  necesitó un default `fetchInvoices → []` en cada `beforeEach`, porque la
+  llamada pasó de condicional a incondicional.
+
+  **El conjunto emisible no cambió**: las 6 consultas con NC real siguen
+  bloqueadas hasta que alguien confirme el checkbox — lo que cambió es que la
+  razón mostrada ya no miente, y que ahora es imposible saltarse esa
+  confirmación yendo directo a la API.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 862 tests** (854 → 862, +8: 3 en `provetToQueue.test.ts`
+  reescritas + 4 nuevas en `consultationQueue.test.ts` para
+  `ConsultationHasCreditNoteError` + 1 nueva en `route.test.ts` para el
+  cierre de la brecha server-side, con 2 reescritas para el nuevo
+  comportamiento) | `env -u NODE_ENV npx next build` ✅ exit 0, 20 rutas, 4
+  estáticas, sin cambio de forma. Sin mutación manual: los cambios de mapper
+  son reescrituras de join puro ya cubiertas por las fixtures medidas
+  (`consulta #8`, `consultation4`, `consultation9`) más los tests nuevos del
+  guard — no hay lógica nueva que ameritara mutantes propios. UI (Drawer +
+  ConsultationQueue): sin test, dicho explícitamente — render puro, sin
+  jsdom.
+- **Archivos tocados:** `src/mappers/provetToQueue.ts`,
+  `src/mappers/provetToQueue.test.ts`, `src/mappers/consultationQueue.ts`,
+  `src/mappers/consultationQueue.test.ts`, `src/mappers/provetToSiigo.ts`,
+  `src/app/page.tsx`, `src/components/QuickEditDrawer.tsx`,
+  `src/components/ConsultationQueue.tsx`, `src/app/api/invoices/route.ts`,
+  `src/app/api/invoices/route.test.ts`, `PROJECT_STATE.md`,
+  `docs/CHANGELOG_SESIONES.md`, `prompt_sesion_13.md` (nuevo).
+- **Next Pending Task:** **C-18 cerrado.** Resto del backlog sin cambio:
+  **H-14** (panel de anulaciones,
+  Sonnet Medium, diseño confirmado), **H-1** (rediseño fetch Provet, releer
+  `API_PROVET_CLOUD_GUIAS.md §5` antes), **H-11** (smoke test de emisión,
+  confirmar si es seguro emitir en el sandbox de Siigo), **C-19** (diseño
+  escrito, bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md
+  §8`, depende de C-18), **diseño de A-3** (su propia sesión, Opus High).
+
+## Previous Update (sesión 11, cierre vía prompt_sesion_12.md)
 - **Date:** 2026-09-16
 - **Agent:** Claude (`prompt_sesion_11.md` — **sesión 11**: lectura completa de
   la documentación de Provet; C-18 replanteado)
@@ -1307,16 +1416,6 @@ el camino feliz completo.
   `prompt_sesion_12.md` (nuevo). **`.clinerules` va suelto y renombrado como
   `clinerules_sesion11.txt`, FUERA del ZIP** — Archive Utility descarta los
   dotfiles de la raíz en la extracción.
-- **Reestructuración de este archivo (2026-09-16):** pasó de **315 KB / 3038
-  líneas a 171 KB / 2366 líneas**, un 45% menos. Se movieron a
-  `docs/CHANGELOG_SESIONES.md` las entradas `## Previous Update` de la sesión 9
-  hacia atrás (hasta `Task 3.4`) y los ~35 bloques de changelog por tarea
-  anteriores a la sesión 0. **Nada se borró.** Motivo: todo agente carga este
-  archivo entero por `.clinerules §1`, y el 56% eran entradas que el propio
-  documento define como changelog no accionable. **Se conservaron aquí los 18
-  `### Resolved`** — son evidencia medida, no changelog — más el backlog, las
-  decisiones de plataforma, `## Current State (verified …)` con sus gates y el
-  riesgo aceptado de CVE, y la `Previous Update` inmediatamente anterior.
 - **Next Pending Task:** **C-18**, alcance ya redefinido y acotado, con **Sonnet
   5 Medium**: separar filas por factura padre, bloquear por nombre la clase NC,
   desactivar el bypass del checkbox para esa clase. **El conjunto emisible no
@@ -1330,60 +1429,6 @@ el camino feliz completo.
   **Brecha a producción completa en `PROTOCOLO_HALLAZGOS.md §5`** — 12 puntos de
   código, encabezados por la forma del `stamp` con CUFE, que nadie ha visto nunca
   y es el mayor riesgo de la primera emisión real.
-
-## Previous Update (sesión 10, cierre vía prompt_sesion_11.md)
-- **Date:** 2026-09-15
-- **Agent:** Claude (`prompt_sesion_11.md` — **sesión 10**: C-3 y C-15)
-- **Base commit:** `684cffd53887826dd7c414d7e09278002222b8e3` (HEAD real de
-  `main` al clonar — un commit solo-doc por encima del `3d3d320` que el
-  prompt anotaba, sin tocar código). Baseline verificado antes de tocar
-  nada: 49 files / 836 tests, `tsc` limpio, build `(8/8)`, 20 rutas, 4
-  estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_10.md`.
-- **Completed Task:** **C-3** cerrado (tres fallos de la misma costura del
-  drawer: (a) `balanced` fijo, (b) cerrado documental — `paidAmount` ya
-  estaba en `form_snapshot`, nunca se perdió —, (c) `formatCOP` aplicado
-  también en la cola). **C-15** cerrado como mecanismo: confirmación humana
-  del neto vía checkbox, honrada solo cuando el servidor verifica
-  independientemente que existe una nota de crédito real
-  (`hasRealCreditNote`) — diseño ajustado en revisión por Jean para no
-  reabrir el hueco que C-12 cerró. La verificación manual posterior (mismo
-  día) encontró y corrigió dos bugs de render que ningún gate detecta (ver
-  `### Addendum — sesión 10, verificación manual`), y expuso un hallazgo
-  nuevo y más profundo (**C-18**, líneas negativas irrepresentables en el
-  payload de Siigo) que deja el objetivo final de C-15 —que una consulta con
-  NC real logre emitirse— todavía bloqueado. Detalle completo en
-  `### Resolved — sesión 10, C-3/C-15` y su addendum, más arriba.
-- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
-  files / 854 tests** (836 → 854, +18, sin cambio en los dos hotfixes
-  posteriores — ambos render puro) | `env -u NODE_ENV npx next build` ✅
-  exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de forma** | `npm
-  audit` **0/0, sin cambio**. Mutación manual en las tres funciones nuevas
-  (3 mutantes en `sumQuickEditItems`, 4 en `hasRealCreditNote`, 4 en el
-  guard de `route.ts`), 11/11 muertos, archivos restaurados idénticos
-  (`diff` limpio) antes de seguir.
-- **Entregable:** `sesion10_c3_c15.zip` (aplicado y confirmado en `main`,
-  `a1ad18b`) + dos hotfixes sueltos aplicados después en el mismo chat,
-  también confirmados: `ConsultationQueue.tsx` (`121a857`) y
-  `QuickEditDrawer.tsx` (commit del segundo hotfix). SHA-256 de cada archivo
-  dado en el chat en su momento. `package-lock.json` deliberadamente NO
-  incluido en ninguno (ver nota de verificación arriba).
-- **Next Pending Task:** **C-18** (línea negativa irrepresentable en Siigo —
-  nuevo, ver tabla de backlog arriba) necesita su propia sesión con **Opus
-  High**, separada de A-3 (dominios sin relación): primero confirmar contra
-  el sandbox real de Siigo cómo espera recibir una línea que reduce el
-  total, después confirmar si el patrón existe en datos reales de la
-  clínica o es artefacto del tenant demo 2021. **H-14** (panel de
-  administración de anulaciones, siguiendo el patrón de
-  `InvoiceClaimsPanel.tsx` — diseño ya confirmado por Jean, no re-litigar),
-  **H-1** (rediseño del fetch de Provet, credenciales sandbox a pedir de
-  nuevo), **H-11** (smoke test de emisión, pendiente confirmar si es seguro
-  emitir en el sandbox de Siigo sin arriesgar duplicados ante la DIAN), el
-  **diseño completo de A-3** (su propia sesión con Opus High, no
-  re-litigar). **Deuda de verificación manual:** ya saldada para C-3(c) y
-  para el checkbox/`canSubmit` de C-15 en esta misma sesión — queda la de
-  C-11/C-16, sin cambios.
-  **Propuesta de prioridad, no decisión tomada** — Jean confirma o redirige
-  al abrir el siguiente chat.
 
 
 > **Las entradas `## Previous Update` de las sesiones 9 y anteriores, y todo el
