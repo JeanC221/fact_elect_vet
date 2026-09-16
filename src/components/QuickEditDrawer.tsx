@@ -204,7 +204,20 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               <input
                 type="checkbox"
                 checked={values.netConfirmed}
-                onChange={(e) => update({ netConfirmed: e.target.checked })}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  // Without this, checking the box does nothing visible:
+                  // "Monto pagado" still defaults to detail.total (the raw
+                  // Provet header — initialValues) and `balanced` compares
+                  // it against sumQuickEditItems (C-3(a)), which is exactly
+                  // the number this checkbox exists because it disagrees
+                  // with. Only auto-fills on check; unchecking never
+                  // overwrites a value the staff may have retyped by hand.
+                  update({
+                    netConfirmed: checked,
+                    ...(checked && detail ? { paidAmount: sumQuickEditItems(detail.items) } : {}),
+                  });
+                }}
                 disabled={isSubmitting}
                 className="mt-0.5 shrink-0"
               />
