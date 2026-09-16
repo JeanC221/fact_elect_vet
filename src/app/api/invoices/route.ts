@@ -4,7 +4,7 @@ import { z } from "zod";
 import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitInvoice } from "@/services/siigoApi";
 import {
   buildEmissionMarker,
@@ -23,6 +23,7 @@ import {
 } from "@/services/invoiceClaims";
 import {
   resolveConsultationInvoiceTotal,
+  hasRealCreditNote,
   NoInvoiceForConsultationError,
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
@@ -58,6 +59,16 @@ const invoiceRequestSchema = z.object({
    */
   expectedTotal: z.number().finite().max(1e12),
   payload: siigoInvoicePayloadSchema,
+  /**
+   * C-15. The human confirmation from QuickEditDrawer's checkbox — never
+   * inferred, never defaulted to true. On its own this does NOT skip
+   * `assertPayloadMatchesProvetTotal`: it only asks the server to check
+   * whether skipping is honest (see `hasRealCreditNote` below). A client
+   * sending `true` on an ordinary consultation with no credit note gets
+   * exactly the same `EmissionTotalMismatchError` as before — this field
+   * cannot, by itself, replicate what C-12 already closed.
+   */
+  netConfirmed: z.boolean().default(false),
 });
 
 /** Thrown before the claim is taken — see the call site for why the order matters. */
@@ -140,7 +151,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let claimHeld = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // C-12 (session 4). Independently re-derive Provet's header total for
@@ -153,11 +164,27 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken);
     const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
 
+    // C-15 / layer D. `netConfirmed` alone never skips the check below — a
+    // client (or a frontend bug) sending it on ANY invoice would reopen
+    // exactly what C-12 closed. The server independently re-verifies, from a
+    // fresh unfiltered Provet fetch, that a REAL credit note backs this
+    // consultation before honoring the human's confirmation. This does NOT
+    // attempt to compute the correct net total — that sign convention is not
+    // derivable (`### Por qué C-15 NO netea la cabecera`, PROJECT_STATE.md) —
+    // it only gates whether the human's judgment call was even honest to make.
+    // `fetchInvoicesForConsultation` above cannot answer this: it filters by
+    // `consultation__is`, and a Provet credit note always carries
+    // `consultation: null` (C-1) — the link back is `original_consultation`,
+    // which that filter never sees. Reuses `fetchInvoices` (unfiltered, the
+    // same call `provetToQueue.ts` already makes for the whole queue) rather
+    // than a new, unverified Provet filter.
+    const skipTotalMatch = netConfirmed && hasRealCreditNote(consultationId, await fetchInvoices(provetToken));
+
     // C-11 / D. Checked here, BEFORE the claim is acquired and before Siigo is
     // touched: exactly the ordering bug C-6 describes in reverse. A payload
     // that fails this check has not reached Siigo, so the consultation must
     // not be left holding a claim in `unknown`.
-    assertPayloadMatchesProvetTotal(payload, provetTotal);
+    if (!skipTotalMatch) assertPayloadMatchesProvetTotal(payload, provetTotal);
 
     // One emission attempt = one marker, reused across the internal retry so
     // reconciliation stays stable. The Idempotency-Key, by contrast, must be

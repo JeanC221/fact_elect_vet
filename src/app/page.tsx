@@ -278,6 +278,9 @@ export default function HomePage() {
         phone: fallbackDetail.phone,
         paymentMethod: annulTarget.paymentMethod || fallbackDetail.paymentMethodOptions[0]?.provetMethod || "",
         paidAmount: fallbackDetail.total,
+        // Irrelevant here: this path always passes enforceTotalMatch: false
+        // explicitly below (the annulment exemption), never via netConfirmed.
+        netConfirmed: false,
       };
       // enforceTotalMatch: false — see QuickEditPayloadOptions. The invoice is
       // already stamped at the DIAN; blocking its credit note over a Provet
@@ -320,7 +323,7 @@ export default function HomePage() {
     }
     setIsSubmitting(true); setTranslatedError(null); setRetryAttempt(0);
     try {
-      const payload = buildInvoicePayloadFromQuickEdit(mockConsultations, mockClients, mockPatients, selectedId, values, options, selectedDetail ?? undefined);
+      const payload = buildInvoicePayloadFromQuickEdit(mockConsultations, mockClients, mockPatients, selectedId, values, options, selectedDetail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
       if (!payload) throw new Error("No se pudo construir el payload de factura.");
       // C-11 / D. Provet's own header total for this consultation, sent so the
       // server can check it against the lines without a Provet round-trip.
@@ -333,7 +336,13 @@ export default function HomePage() {
         const { ok, data } = await apiRequest<{ error?: { code?: string; message?: string } }>("/api/invoices", {
           method: "POST",
           idempotencyKey: idemKey,
-          body: { consultationId: selectedId, expectedTotal, payload },
+          // C-15. netConfirmed travels to the server as its own explicit
+          // field — never inferred from the payload — so the route can
+          // independently re-verify a real credit note before honoring it
+          // (hasRealCreditNote). Sending it here does not by itself skip
+          // anything: it does the same on the client side (enforceTotalMatch
+          // above), which is exactly why layer D exists.
+          body: { consultationId: selectedId, expectedTotal, payload, netConfirmed: values.netConfirmed },
         });
         if (!ok) throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? "Error al emitir la factura.");
         // siigoInvoiceResponseSchema.parse(null) already throws loudly on an

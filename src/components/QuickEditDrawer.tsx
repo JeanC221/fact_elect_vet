@@ -6,6 +6,7 @@ import {
   formatCOP,
   formatDate,
   quickEditFormSchema,
+  sumQuickEditItems,
   type QuickEditDetail,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
@@ -42,7 +43,7 @@ function Field({ label, error, hint, children }: { label: string; error?: string
 }
 
 function initialValues(d: QuickEditDetail | null): QuickEditFormValues {
-  return { name: d?.clientName ?? "", identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0 };
+  return { name: d?.clientName ?? "", identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
 }
 
 export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit }: QuickEditDrawerProps) {
@@ -53,7 +54,11 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
 
   const parsed = quickEditFormSchema.safeParse(values);
   const errors: Record<string, string> = parsed.success ? {} : Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message]));
-  const balanced = toCents(detail?.total ?? 0) - toCents(values.paidAmount) === 0;
+  // C-3(a). Compares against the amount Siigo will actually be charged
+  // (sumQuickEditItems mirrors provetToSiigo.ts's sumLineTotals), never
+  // against the raw Provet header (detail.total) — the two only agree to
+  // the cent when there is no credit note in play (C-11/C-15).
+  const balanced = toCents(sumQuickEditItems(detail?.items ?? [])) - toCents(values.paidAmount) === 0;
   const missingFallback = detail !== null && detail.items.length === 0 && !fallbackItemCode;
   const missingSiigoSettings = !documentTypeId || !sellerId;
   // C-11. Provet's header total and its own invoice rows disagree for this
@@ -68,7 +73,13 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const fullyReversed = detail?.fullyReversed ?? false;
   // gate.canEmit is part of canSubmit so the button is genuinely disabled,
   // not merely refused after the click as the old modeNotReady check was.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && !totalMismatch && !fullyReversed && gate.canEmit;
+  // C-15: a totalMismatch no longer hard-blocks by itself — the clinic can
+  // confirm the neto (checkbox below) once they've reviewed the invoice +
+  // credit-note lines. The server independently re-verifies a real credit
+  // note backs this consultation before honoring that confirmation
+  // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
+  // never, on its own, sufficient to emit.
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && !fullyReversed && gate.canEmit;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -175,10 +186,30 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>
                 Los totales de Provet no cuadran: la factura dice {formatCOP(totalMismatch.expectedTotal)} y sus líneas
-                suman {formatCOP(totalMismatch.itemsTotal)}. No se puede emitir hasta corregirlo en Provet Cloud:
-                uno de los dos importes es incorrecto y no hay forma de saber cuál.
+                suman {formatCOP(totalMismatch.itemsTotal)}. Revise las líneas arriba — si esto es una nota de crédito
+                ya reflejada en la consulta, confirme el neto abajo; si no, corríjalo en Provet Cloud antes de emitir.
               </span>
             </div>
+          )}
+          {/* C-15. Human confirmation only — this checkbox does not decide
+              anything about sign convention (never inferred: see
+              `### Por qué C-15 NO netea la cabecera` in PROJECT_STATE.md).
+              It only records that a person reviewed the lines above and
+              judges the neto correct. The server independently re-verifies
+              a real credit note backs this consultation
+              (hasRealCreditNote) before it will actually honor this — an
+              unconfirmed or fabricated flag still gets EmissionTotalMismatchError. */}
+          {totalMismatch && (
+            <label className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey px-2 py-2 text-xs text-slate-text">
+              <input
+                type="checkbox"
+                checked={values.netConfirmed}
+                onChange={(e) => update({ netConfirmed: e.target.checked })}
+                disabled={isSubmitting}
+                className="mt-0.5 shrink-0"
+              />
+              <span>Confirmo que el neto mostrado es correcto.</span>
+            </label>
           )}
           {/* C-16: own message — no hay descuadre que revisar, ambos importes de
               Provet son correctos. No reutiliza el texto de totalMismatch, que

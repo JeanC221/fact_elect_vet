@@ -55,3 +55,36 @@ export function resolveConsultationInvoiceTotal(
   const invoice = matches[0];
   return invoice.total_with_vat ?? invoice.total ?? 0;
 }
+
+/**
+ * C-15, layer D. Independently confirms — server-side, from freshly fetched
+ * Provet data, never from anything the client sent — that at least one REAL
+ * credit note backs this consultation, before the emission route is allowed
+ * to honor a human's `netConfirmed` flag and skip
+ * `assertPayloadMatchesProvetTotal`.
+ *
+ * Deliberately narrow: this answers "does a credit note exist for this
+ * consultation", never "what is the correct net total" — the project has
+ * already measured that the sign convention is NOT derivable
+ * (`### Por qué C-15 NO netea la cabecera`, PROJECT_STATE.md), so this
+ * function must not attempt it. `netConfirmed` is what supplies that human
+ * judgment; this function only gates WHETHER that judgment call was even
+ * possible to make honestly.
+ *
+ * Same join C-1 already established and `resolveConsultationInvoiceTotal`
+ * already reuses one hop of: a credit note's own `consultation` is always
+ * null, so the link back to the reversed consultation is `original_consultation`.
+ * `credit_note === true` is checked explicitly and separately from the id
+ * match — an ordinary invoice that merely happens to carry a matching
+ * `original_consultation` (measured: never populated on non-credit-notes,
+ * but not re-verified here) must NOT be mistaken for the credit note that
+ * justifies the bypass.
+ */
+export function hasRealCreditNote(
+  consultationId: string,
+  invoices: readonly ProvetInvoiceRaw[],
+): boolean {
+  return invoices.some(
+    (inv) => inv.credit_note === true && extractId(inv.original_consultation) === consultationId,
+  );
+}

@@ -9,6 +9,7 @@ import {
   formatCOP,
   formatDate,
   quickEditFormSchema,
+  sumQuickEditItems,
   type QuickEditFormValues,
 } from "./consultationQueue";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
@@ -18,7 +19,7 @@ import { TotalMismatchError, CorruptInvoiceRowError, ReversedConsultationError, 
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { mockSiigoProducts } from "@/mocks/siigo";
 
-const validFormValues: QuickEditFormValues = { name: "María García López", identificationType: "CC", identificationNumber: "1234567890", email: "nueva@mail.co", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 95200 };
+const validFormValues: QuickEditFormValues = { name: "María García López", identificationType: "CC", identificationNumber: "1234567890", email: "nueva@mail.co", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 95200, netConfirmed: false };
 
 /** Dynamic catalog for emission — Task 4: payment ids resolve ONLY from options.mapping.payments. */
 const emitOpts: ProvetToSiigoOptions = { mapping: { items: [], payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-08-26T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62 }, siigoProducts: mockSiigoProducts, mode: "sandbox", documentTypeId: 2372, sellerId: 62 };
@@ -61,6 +62,57 @@ describe("buildConsultationQueue", () => {
     expect(rows[0].clientName).toBe("Cliente desconocido");
     expect(rows[0].patientName).toBe("Paciente desconocido");
     expect(rows[0].clientDoc).toBe("—");
+  });
+});
+
+describe("sumQuickEditItems", () => {
+  // C-3(a). `balanced` in QuickEditDrawer.tsx must compare against the
+  // amount Siigo will actually be charged — `sumLineTotals` in
+  // provetToSiigo.ts — never against the raw Provet header (`detail.total`).
+  // `QuickEditItem` only carries the pre-computed `lineTotal`, not
+  // `unit_price`/`tax_rate`/`discount` separately, so this reproduces
+  // `sumLineTotals`'s exact per-line-rounded figure from `lineTotal` and
+  // `quantity` alone: `lineTotal / quantity` is algebraically identical to
+  // provetToSiigo's `lineUnitPrice` for the same raw inputs.
+  it("sums simple whole-peso items with no rounding drift", () => {
+    const items = [
+      { code: "A", name: "Consulta", quantity: 1, lineTotal: 50000 },
+      { code: "B", name: "Vacuna", quantity: 1, lineTotal: 45200 },
+    ];
+    expect(sumQuickEditItems(items)).toBe(95200);
+  });
+
+  it("matches provetToSiigo's per-line-rounded drift guard exactly (same fixture as provetToSiigo.payload.test.ts)", () => {
+    // unit_price 6540.99, quantity 3, tax_rate 0.19, discount 0 — the same
+    // drift fixture used to prove sum(payments) === sum(items) there.
+    // Naive sum(lineTotal) would give 23351.3343 (rounds to 23351.33);
+    // provetToSiigo's per-line round (round2(lineUnitPrice) * quantity, then
+    // round2 the total) gives 23351.34 — a real one-cent divergence this
+    // function must reproduce, not the naive one.
+    const lineTotal = 6540.99 * 3 * 1.19;
+    const items = [{ code: "SERV-CG-01", name: "Svc", quantity: 3, lineTotal }];
+    expect(sumQuickEditItems(items)).toBe(23351.34);
+  });
+
+  it("returns 0 for an empty item list", () => {
+    expect(sumQuickEditItems([])).toBe(0);
+  });
+
+  it("rounds the final sum, absorbing float noise from summing per-line-rounded values (0.1 + 0.2 === 0.30000000000000004 in raw JS)", () => {
+    const items = [
+      { code: "A", name: "A", quantity: 1, lineTotal: 0.1 },
+      { code: "B", name: "B", quantity: 1, lineTotal: 0.2 },
+    ];
+    expect(sumQuickEditItems(items)).toBe(0.3);
+  });
+
+  it("sums across multiple multi-quantity lines without cross-line drift", () => {
+    const items = [
+      { code: "A", name: "Svc A", quantity: 3, lineTotal: 6540.99 * 3 * 1.19 },
+      { code: "B", name: "Svc B", quantity: 2, lineTotal: 12345.67 * 2 },
+    ];
+    // 23351.34 (from the case above) + round2(round2(12345.67)*2) = 24691.34
+    expect(sumQuickEditItems(items)).toBe(23351.34 + 24691.34);
   });
 });
 
@@ -218,7 +270,7 @@ describe("Siigo line shape: whole quantity, line total as unit price", () => {
   };
   const values = {
     name: "Sara Bobby", identificationType: "CC" as const, identificationNumber: "2111111234",
-    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 0,
+    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 0, netConfirmed: false,
   };
   const options = {
     mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
@@ -297,7 +349,7 @@ describe("C-11 — emission is blocked when Provet's two totals disagree", () =>
   };
   const values = {
     name: "Sara Bobby", identificationType: "CC" as const, identificationNumber: "2111111234",
-    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 158.28,
+    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 158.28, netConfirmed: false,
   };
   const options = {
     mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
@@ -445,7 +497,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
   it("throws ReversedConsultationError, not TotalMismatchError, when emission is attempted", () => {
     const values = {
       name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0,
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
     };
     const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
@@ -479,7 +531,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
     ];
     const values = {
       name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0,
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
     };
     const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
@@ -498,7 +550,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
   it("does NOT block the annulment path — a stamped invoice must stay voidable even if net zero", () => {
     const values = {
       name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0,
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
     };
     const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {

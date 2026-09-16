@@ -135,7 +135,13 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     {row.patientName}
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 font-medium text-slate-text">
-                    {row.total}
+                    {/* C-3(c): must go through formatCOP like every other
+                        rendering of this same amount (the drawer's "Monto
+                        pagado", the mismatch/reversal badges below). Printing
+                        the raw float here made 33.5 read as "33.5" in this
+                        column and "$34" in the drawer for the identical
+                        consultation. */}
+                    {formatCOP(row.total)}
                     {/* C-11: the disagreement is shown where the number is, not
                         as a separate badge, so the two amounts sit side by side. */}
                     {row.totalMismatch && (

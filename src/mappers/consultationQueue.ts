@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   hasMaxDecimals,
   toCents,
+  roundTo,
   formatColombiaDate,
   identificationSchema,
   identificationTypes,
@@ -138,6 +139,30 @@ export function detectTotalMismatch(expectedTotal: number, items: QuickEditItem[
   return { expectedTotal, itemsTotal, deltaCents: itemsCents - expectedCents };
 }
 
+/**
+ * C-3(a). The amount Siigo will actually be charged is `sumLineTotals` in
+ * `provetToSiigo.ts` — the per-line-rounded sum of the emitted lines — not
+ * the raw Provet header (`detail.total`). `QuickEditItem` only carries the
+ * pre-computed `lineTotal` (not `unit_price`/`tax_rate`/`discount`
+ * separately), but `lineTotal / quantity` is algebraically identical to
+ * `provetToSiigo.ts`'s `lineUnitPrice` for the same raw inputs
+ * (`unit_price * quantity * (1 + tax_rate) - discount` divided by `quantity`
+ * is `unit_price * (1 + tax_rate) - discount / quantity`), so rounding it to
+ * 2dp per line before multiplying back by quantity and summing reproduces
+ * `sumLineTotals`'s exact figure — including its one-cent drift correction —
+ * from data the drawer already has, with no need to re-derive
+ * unit_price/tax_rate/discount.
+ *
+ * `QuickEditDrawer.tsx`'s `balanced` must compare `values.paidAmount`
+ * against THIS, never against `detail.total`: the two only agree to the
+ * cent when there is no credit note in play (see C-11/C-15).
+ */
+export const sumQuickEditItems = (items: QuickEditItem[]): number =>
+  roundTo(
+    items.reduce((sum, it) => sum + roundTo(it.lineTotal / it.quantity, 2) * it.quantity, 0),
+    2,
+  );
+
 /** COP currency formatter (es-CO grouping, deterministic "$95.200"). */
 export const formatCOP = (value: number): string =>
   `$${new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }).format(value)}`;
@@ -214,6 +239,16 @@ export const quickEditFormSchema = z
     phone: z.string().trim().min(7, "Teléfono debe tener al menos 7 dígitos").max(20),
     paymentMethod: z.string().trim().min(1, "Método de pago requerido"),
     paidAmount: z.number().positive("El monto pagado debe ser positivo").refine((n) => hasMaxDecimals(n, 2), "Monto pagado max 2 decimales"),
+    /**
+     * C-15. The human confirmation from the drawer's checkbox — never
+     * inferred, never true by default. Part of `QuickEditFormValues` (and
+     * therefore of `formSnapshot`, since `formSnapshot` IS this whole form)
+     * purely so the confirmation is persisted for audit alongside everything
+     * else the staff typed — the actual fiscal decision of whether to honor
+     * it is re-verified server-side (`hasRealCreditNote`,
+     * `consultationInvoiceTotal.ts`), never taken on this value's word alone.
+     */
+    netConfirmed: z.boolean().default(false),
   })
   .superRefine((data, ctx) => {
     const r = identificationSchema.safeParse({ type: data.identificationType, number: data.identificationNumber });

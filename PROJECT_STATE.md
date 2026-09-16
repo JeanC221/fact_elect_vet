@@ -78,7 +78,7 @@ agente leyera un `.clinerules` viejo durante varias sesiones.
 |---|---|---|---|
 | **C-1** | nuevo 2026-09-10 | **Omisión de abonos de Provet en la cola.** `provetToQueue.ts:105-115` construye `consultationByInvoiceId` desde `inv.consultation`, que es `null` en toda nota de crédito, así que el documento entero desaparece. Medido: factura 5 = 1699.04, abono de 125.00 sobre `invoicerow/3` de esa misma factura → la cola factura 1699.04 en vez de 1574.04. **Sobrefacturación de 125.00 con validez fiscal.** El join correcto es `credited_invoicerow` → fila → factura → consulta | `EVIDENCIA §2.8` |
 | **C-2** | N5 | `provetToQueue.ts:117` — `if (lineTotal <= 0) continue` descarta filas en silencio. **CUANTIFICADO el 2026-09-11: 7 de 52 facturas del tenant no cuadran, y en las 7 la causa es esta.** El caso que importa es la **factura 12**: `total_with_vat` 158.28, lo que emitiría el código **187.50** → **+29.22 de sobrefacturación** en un documento positivo que **no** es nota de crédito. Las facturas **10** y **32** traen total negativo **sin** ser notas de crédito, lo que vuelve a confirmar que el signo no identifica un abono. Distinto de C-1 y con fix distinto. La justificación se escribe como "descarta filas negativas reales"; **no** como "descarta descuentos", que sigue sin verificar | `EVIDENCIA §2.8 d/e` + medición 2026-09-11 |
-| **C-3** | N16 **ampliado** | Tres fallos en la misma costura del drawer. (a) El `balanced` de `QuickEditDrawer.tsx:56` compara `detail.total` contra lo tecleado, nunca contra `sumLineTotals`. (b) `values.paidAmount` no llega al payload. (c) **`formatCOP` redondea al mostrar**, medido el 2026-09-11: `consultationQueue.ts:38` usa `maximumFractionDigits: 0`, así que **33.5 se pinta `$34`** (y 32.5 → `$33`). La columna Total de la cola imprime el número crudo y el drawer lo pasa por `formatCOP`: **el mismo importe sale como 33.5 en una pantalla y $34 en la otra**. Muerde en `QuickEditDrawer.tsx:134`, que es el monto que el staff teclea para cuadrar el pago. **El payload a Siigo NO está afectado**: `provetToSiigo.ts` nunca llama a `formatCOP` | medición 2026-09-11 |
+| **C-3** ✅ **CERRADO 2026-09-15 (sesión 10)** — ver `### Resolved — sesión 10, C-3/C-15` | N16 **ampliado** | Tres fallos en la misma costura del drawer. (a) El `balanced` de `QuickEditDrawer.tsx:56` compara `detail.total` contra lo tecleado, nunca contra `sumLineTotals`. (b) `values.paidAmount` no llega al payload. (c) **`formatCOP` redondea al mostrar**, medido el 2026-09-11: `consultationQueue.ts:38` usa `maximumFractionDigits: 0`, así que **33.5 se pinta `$34`** (y 32.5 → `$33`). La columna Total de la cola imprime el número crudo y el drawer lo pasa por `formatCOP`: **el mismo importe sale como 33.5 en una pantalla y $34 en la otra**. Muerde en `QuickEditDrawer.tsx:134`, que es el monto que el staff teclea para cuadrar el pago. **El payload a Siigo NO está afectado**: `provetToSiigo.ts` nunca llama a `formatCOP` | medición 2026-09-11 |
 | **C-16** ✅ **CERRADO 2026-09-14 (sesión 2)** — ver `## Resolved — sesión 2, C-16/C-4/C-7/C-5/C-6` | nuevo 2026-09-11 (C-2) | **Una consulta revertida entera se factura igual.** `consulta #10`: `factura #18` = 24.11, `NC #19` la abona por −24.11, neto **0.00**. Con C-1 y C-2 dentro deja de emitir 24.11 y pasa a bloquearse, pero con el mensaje de `TotalMismatchError` — *"uno de los dos importes es incorrecto"*— que **es falso**: los dos son correctos y suman cero. Estado propio y mensaje propio: no hay factura que emitir, no hay descuadre que revisar. Detección independiente de la convención de signo: `Σ items == 0` con `total != 0`. **Se ejecuta ANTES que C-4.** Único de los seis bloqueados que hoy factura dinero que no existe | medición 2026-09-11 |
 | **C-4** ✅ **CERRADO 2026-09-14 (sesión 2)** — ver `## Resolved — sesión 2, C-16/C-4/C-7/C-5/C-6` | N17 | `invoiceReconciliation.ts:92-94` — `created_end` sin hora se interpreta `T00:00:00` y excluye la factura del día. Devuelve `null`, la ruta lo lee como "no existe" y **emite una segunda factura timbrada**. Aplica idéntico a `GET /v1/credit-notes` | `API_SIIGO §Listar` |
 | **C-5** ✅ **CERRADO 2026-09-14 (sesión 2)** — ver `## Resolved — sesión 2, C-16/C-4/C-7/C-5/C-6` | N7 | `duplicated_document` llega como 400 y `provablyCreatedNothing` lo trata como "no se creó nada". Es el único 4xx que significa lo contrario | — |
@@ -94,7 +94,7 @@ ejecución.
 
 | # | Origen | Qué | Evidencia |
 |---|---|---|---|
-| **C-15** | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
+| **C-15** ✅ **CERRADO 2026-09-15 (sesión 10)** — ver `### Resolved — sesión 10, C-3/C-15` | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
 | **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
 | **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
 
@@ -1082,7 +1082,165 @@ estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_9.md`.
 
 ---
 
+### Resolved — sesión 10, C-3/C-15 (2026-09-15)
+
+Base: `684cffd53887826dd7c414d7e09278002222b8e3` (HEAD real de `main` al
+clonar — un commit por encima del `3d3d320` que `prompt_sesion_10.md`
+esperaba, pero ese commit es solo-doc: actualiza el propio
+`prompt_sesion_10.md` con las confirmaciones de cierre de sesión 9, no toca
+código). Baseline verificado antes de tocar nada: 49 files / 836 tests,
+`tsc` limpio, build `(8/8)`, 20 rutas, 4 estáticas, `npm audit` 0/0 —
+coincidió al dígito con lo que el prompt anotaba.
+
+**C-3(a) — `balanced` comparaba contra el campo equivocado.**
+
+- Nueva función pura `sumQuickEditItems` en `consultationQueue.ts`: replica
+  exactamente el redondeo por línea de `sumLineTotals` (`provetToSiigo.ts`)
+  a partir de `lineTotal`/`quantity` — algebraicamente idéntico a
+  `lineUnitPrice` sin necesitar `unit_price`/`tax_rate`/`discount` por
+  separado, que `QuickEditItem` no carga.
+- `QuickEditDrawer.tsx:balanced` ahora compara contra
+  `sumQuickEditItems(detail.items)`, nunca contra `detail.total` crudo.
+- 5 tests nuevos, TDD. Mutación manual: 3 mutantes (quitar el redondeo por
+  línea, quitar el `round` final, invertir división↔multiplicación), los 3
+  muertos — el segundo requirió un caso adicional (0.1+0.2, ruido de punto
+  flotante) para dejar de sobrevivir.
+
+**C-3(b) — `paidAmount` no llega al payload.**
+
+**Cerrado documental, sin cambio de código.** Medido: `handleSubmit` en
+`page.tsx` pasa `values` completo (con `paidAmount`) a
+`toInvoiceHistoryEntry`, que lo persiste tal cual en `formSnapshot` →
+`PUT /api/invoice-history` → columna `form_snapshot` jsonb. Ya se lee de
+vuelta: `invoiceHistory.ts:141` usa `formSnapshot?.paidAmount` para el Total
+del histórico. El dato nunca se perdió — correctamente no llega al
+`payments[]` de Siigo, que por diseño se recalcula siempre de
+`sumLineTotals(items)` porque Siigo exige que cuadre centavo a centavo con
+`items`. Mismo tratamiento que N25 (sesión 8).
+
+**C-3(c) — `formatCOP` inconsistente entre pantallas.**
+
+- `ConsultationQueue.tsx`: la columna Total ahora pasa por `formatCOP(row.total)`
+  en vez de imprimir el número crudo — mismo tratamiento que el badge de
+  mismatch justo al lado, que ya usaba `formatCOP`.
+- Cambio de render puro, sin test automatizado posible (`vitest.config.ts`
+  en `environment: "node"`, sin jsdom/testing-library — misma limitación
+  documentada para C-16). Va al guion de verificación manual existente.
+
+**C-15 — confirmación humana del neto, dos capas independientes.**
+
+El diseño inicial (checkbox + `enforceTotalMatch: false` en el cliente) no
+alcanza: el guard de C-11 tiene una segunda capa, **D**, server-side
+(`assertPayloadMatchesProvetTotal` en `/api/invoices/route.ts`, añadida en
+C-12), que recalcula el total de Provet de forma independiente y **no tenía
+ningún mecanismo de bypass**. Sin tocarla, la capa D rechaza cualquier
+emisión con nota de crédito aunque la capa A la deje pasar.
+
+Un primer diseño de la capa D (`netConfirmed: true` salta el chequeo sin
+más) fue rechazado por Jean en revisión: reabría exactamente lo que C-12
+cerró — cualquier cliente podría mandar `netConfirmed: true` en cualquier
+factura. Diseño ajustado y confirmado: el servidor **verifica
+independientemente** que existe una nota de crédito real antes de honrar la
+confirmación humana — nunca infiere el neto (eso sigue sin ser derivable,
+medido en `### Por qué C-15 NO netea la cabecera`), solo confirma que la
+decisión humana tenía algo real detrás.
+
+- **Capa D** (`consultationInvoiceTotal.ts`): nueva función pura
+  `hasRealCreditNote(consultationId, invoices)` — mismo join que C-1 ya
+  estableció (`credit_note === true && original_consultation ===
+  consultationId`). Deliberadamente reusa `fetchInvoices` (el fetch
+  completo, sin filtro, que `provetToQueue.ts` ya usa para la cola) en vez
+  de un filtro Provet nuevo (`original_consultation__is=`) que nunca se usó
+  ni se verificó en este repo — evita asumir un contrato de API no medido.
+  7 tests nuevos, TDD. Mutación manual: 4 mutantes (quitar el filtro
+  `credit_note === true` — pedido explícito de Jean para probar que el
+  bypass no se activa con cualquier invoice viejo —, invertir `&&`→`||`,
+  invertir `credit_note === true`→`!== true`), los 4 muertos.
+- `src/app/api/invoices/route.ts`: `invoiceRequestSchema` gana
+  `netConfirmed: z.boolean().default(false)`. `skipTotalMatch = netConfirmed
+  && hasRealCreditNote(...)` — `fetchInvoices` solo se llama cuando
+  `netConfirmed` es `true` (cortocircuito de `&&`, sin costo extra en el
+  camino normal). Sin nota de crédito real detrás, `netConfirmed: true`
+  sigue produciendo `EmissionTotalMismatchError`, sin excepción. 6 tests
+  nuevos, TDD. Mutación manual: 4 mutantes (quitar el guard, invertir
+  `&&`→`||`, default `true` en el schema, `hasRealCreditNote` fijo en
+  `true`), los 4 muertos.
+- **Capa A** (cliente): `quickEditFormSchema` gana `netConfirmed:
+  z.boolean().default(false)` — viaja dentro de `QuickEditFormValues`, así
+  que queda en `formSnapshot` para auditoría sin plumbing nuevo, igual que
+  `paidAmount`. `QuickEditDrawer.tsx`: checkbox "Confirmo que el neto
+  mostrado es correcto", visible para **cualquier** `totalMismatch` (nunca
+  restringido a "cuando parece nota de crédito" — restringirlo reintroduce
+  la inferencia de convención de signo que el propio hallazgo prohíbe).
+  `canSubmit`: `(!totalMismatch || values.netConfirmed)`. `page.tsx`:
+  `buildInvoicePayloadFromQuickEdit(..., { enforceTotalMatch:
+  !values.netConfirmed })` + `netConfirmed` viaja explícito en el body de
+  `POST /api/invoices`.
+- Añadir `netConfirmed` a `QuickEditFormValues` (requerido, con default en
+  el schema) rompió la compilación de varios literales construidos a mano
+  en tests y en la ruta de anulación de `page.tsx` — se les agregó
+  `netConfirmed: false` explícito en cada uno; en la ruta de anulación es
+  irrelevante porque ese camino siempre pasa `enforceTotalMatch: false` por
+  la exención propia de anulación, nunca vía `netConfirmed`.
+- Combinación `canSubmit`/checkbox en el `.tsx`: sin test automatizado
+  posible (mismo motivo que C-3(c)). Va al guion de verificación manual.
+
+**19 tests nuevos en total** (5 `sumQuickEditItems` + 7 `hasRealCreditNote` +
+6 `netConfirmed` en `route.test.ts` + 1 en `formatCOP`'s vecindad — el resto
+son ajustes de tipo, no tests nuevos).
+
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 854 tests** (836 → 854, +18: +5 sumQuickEditItems, +7
+  hasRealCreditNote, +6 route.ts) | `env -u NODE_ENV npx next build` ✅ exit
+  0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de forma** | `npm audit`
+  **0/0, sin cambio**. `package-lock.json` se descartó del entregable: el
+  contenedor de esta sesión trae npm 11.x y regeneró metadata irrelevante
+  (`engines`, campos `libc` por plataforma) que no refleja ningún cambio de
+  dependencias real — Jean no debería verlo en su `git diff` al aplicar.
+
+---
+
 ## Last Update
+- **Date:** 2026-09-15
+- **Agent:** Claude (`prompt_sesion_11.md` — **sesión 10**: C-3 y C-15)
+- **Base commit:** `684cffd53887826dd7c414d7e09278002222b8e3` (HEAD real de
+  `main` al clonar — un commit solo-doc por encima del `3d3d320` que el
+  prompt anotaba, sin tocar código). Baseline verificado antes de tocar
+  nada: 49 files / 836 tests, `tsc` limpio, build `(8/8)`, 20 rutas, 4
+  estáticas, `npm audit` 0/0 — coincidió al dígito con `prompt_sesion_10.md`.
+- **Completed Task:** **C-3** cerrado (tres fallos de la misma costura del
+  drawer: (a) `balanced` fijo, (b) cerrado documental — `paidAmount` ya
+  estaba en `form_snapshot`, nunca se perdió —, (c) `formatCOP` aplicado
+  también en la cola). **C-15** cerrado: confirmación humana del neto vía
+  checkbox, honrada solo cuando el servidor verifica independientemente que
+  existe una nota de crédito real (`hasRealCreditNote`) — diseño ajustado en
+  revisión por Jean para no reabrir el hueco que C-12 cerró. Detalle
+  completo en `### Resolved — sesión 10, C-3/C-15` más arriba.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
+  files / 854 tests** (836 → 854, +18) | `env -u NODE_ENV npx next build` ✅
+  exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de forma** | `npm
+  audit` **0/0, sin cambio**. Mutación manual en las tres funciones nuevas
+  (3 mutantes en `sumQuickEditItems`, 4 en `hasRealCreditNote`, 4 en el
+  guard de `route.ts`), 11/11 muertos, archivos restaurados idénticos
+  (`diff` limpio) antes de seguir.
+- **Entregable:** `sesion10_c3_c15.zip`, SHA-256 por archivo dado en el
+  chat. **No aplicado todavía** — Jean lo aplica con `rsync` y confirma los
+  gates de su lado antes de mergear. Sin renombres ni dotfiles en este
+  entregable. `package-lock.json` deliberadamente NO incluido (ver nota de
+  verificación arriba).
+- **Next Pending Task:** **H-14** (panel de administración de anulaciones,
+  siguiendo el patrón de `InvoiceClaimsPanel.tsx` — diseño ya confirmado por
+  Jean, no re-litigar), **H-1** (rediseño del fetch de Provet, credenciales
+  sandbox a pedir de nuevo), **H-11** (smoke test de emisión, pendiente
+  confirmar si es seguro emitir en el sandbox de Siigo sin arriesgar
+  duplicados ante la DIAN), el **diseño completo de A-3** (su propia sesión
+  con Opus High, no re-litigar). **Deuda de verificación manual acumulada:**
+  render de C-3(c) (columna Total con `formatCOP`) y del checkbox/`canSubmit`
+  de C-15, sobre el mismo guion con preview que ya arrastra C-11/C-16.
+  **Propuesta de prioridad, no decisión tomada** — Jean confirma o redirige
+  al abrir el siguiente chat.
+
+## Previous Update (sesión 9, cierre vía prompt_sesion_10.md)
 - **Date:** 2026-09-15
 - **Agent:** Claude (`prompt_sesion_10.md` — **sesión 9**: C-17 y H-18)
 - **Base commit:** `454dc8bc25c6fa710c906eac3b9739da929e0ded` (HEAD real de

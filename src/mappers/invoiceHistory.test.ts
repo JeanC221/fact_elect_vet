@@ -22,7 +22,7 @@ describe("toInvoiceHistoryEntry", () => {
   });
 
   it("stores the Quick-Edit form snapshot verbatim when provided (for the read-only history 'eye' view)", () => {
-    const snapshot = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Tarjeta Crédito", paidAmount: 71.5 };
+    const snapshot = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Tarjeta Crédito", paidAmount: 71.5, netConfirmed: false };
     const e = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], "CON-001", new Date("2026-08-15"), "Tarjeta Crédito", snapshot);
     expect(e.formSnapshot).toEqual(snapshot);
     expect(invoiceHistoryEntrySchema.safeParse(e).success).toBe(true);
@@ -60,7 +60,7 @@ describe("buildInvoiceHistory", () => {
     expect(rows[0].total).toBe(0);
   });
   it("uses the frozen formSnapshot/patientName instead of 'desconocido' when the source consultation is no longer in the live queue (e.g. aged out of Provet's sync window)", () => {
-    const snapshot = { name: "Marge Simpson", identificationType: "CC" as const, identificationNumber: "2112121212", email: "marge@example.com", phone: "3105550101", paymentMethod: "Tarjeta Crédito", paidAmount: 35 };
+    const snapshot = { name: "Marge Simpson", identificationType: "CC" as const, identificationNumber: "2112121212", email: "marge@example.com", phone: "3105550101", paymentMethod: "Tarjeta Crédito", paidAmount: 35, netConfirmed: false };
     const entry = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], "CON-2021-ANCIENT", new Date("2026-08-15"), "Tarjeta Crédito", snapshot, "Bart Simpson");
     const rows = buildInvoiceHistory([entry], queueRows); // queueRows has no "CON-2021-ANCIENT" — simulates an aged-out consultation
     expect(rows[0].clientName).toBe("Marge Simpson");

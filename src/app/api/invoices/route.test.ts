@@ -106,7 +106,7 @@ vi.mock("@/services/provetAuth", async () => {
 
 vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoicesForConsultation: vi.fn() };
+  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchInvoices: vi.fn() };
 });
 
 vi.mock("@/services/invoiceReconciliation", async () => {
@@ -122,7 +122,7 @@ vi.mock("@/services/siigoApi", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation } from "@/services/provetApi";
+import { fetchInvoicesForConsultation, fetchInvoices } from "@/services/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
 import { reconcileInvoice, AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
 
@@ -680,5 +680,90 @@ describe("POST /api/invoices — C-12: server-side re-fetch closes the client-co
     expect(json.error.code).toBe("service_unavailable");
     expect(claims.size).toBe(0);
     expect(submitInvoice).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credit note, verified server-side", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+
+  /** Same mismatch fixture as the C-11/D test above (158.28 header vs 187.50 lines). */
+  const mismatchedBody = (netConfirmed?: boolean) => ({
+    consultationId: CONSULTATION_ID,
+    expectedTotal: 158.28,
+    payload: siigoInvoicePayloadSchema.parse({
+      ...validPayload,
+      items: [
+        { code: "SERV-CG-01", description: "Consulta general", quantity: 1, taxed_price: 100 },
+        { code: "SERV-AMX-01", description: "Amoxicillin 250mg", quantity: 1, taxed_price: 87.5 },
+      ],
+      payments: [{ id: 5636, value: 187.5 }],
+    }),
+    ...(netConfirmed !== undefined ? { netConfirmed } : {}),
+  });
+
+  function creditNoteInvoice(originalConsultationId: string) {
+    return {
+      id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
+      total_with_vat: -29.22, consultation: null, credit_note: true,
+      original_consultation: originalConsultationId, client: null, invoice_number: null,
+    };
+  }
+
+  it("bypasses the mismatch when netConfirmed is true AND a real credit note backs this consultation", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-NC", number: 1, cufe: "CUFE-NC", status: "Accepted" as const, observations: undefined });
+    vi.mocked(fetchInvoices).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
+
+    const res = await POST(makeRequest(mismatchedBody(true)));
+
+    expect(res.status).toBe(200);
+    expect(submitInvoice).toHaveBeenCalled();
+  });
+
+  it("still returns 400 total_mismatch when netConfirmed is true but NO invoice at all backs this consultation — a client (or a frontend bug) cannot self-certify", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    const res = await POST(makeRequest(mismatchedBody(true)));
+    const json = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(json.error.code).toBe("total_mismatch");
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("still returns 400 total_mismatch when netConfirmed is true but the only invoices found are NOT credit notes", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
+    const res = await POST(makeRequest(mismatchedBody(true)));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("total_mismatch");
+  });
+
+  it("still returns 400 total_mismatch when netConfirmed is true but the only credit note found belongs to a DIFFERENT consultation", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([creditNoteInvoice("some-other-consultation")]);
+    const res = await POST(makeRequest(mismatchedBody(true)));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("total_mismatch");
+  });
+
+  it("returns 400 total_mismatch when netConfirmed is omitted (defaults false), even if a real credit note exists — the human must explicitly check the box", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
+    const res = await POST(makeRequest(mismatchedBody())); // no netConfirmed field at all
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("total_mismatch");
+    expect(fetchInvoices).not.toHaveBeenCalled();
+  });
+
+  it("never calls fetchInvoices on the ordinary (non-mismatched) path — no extra Provet round-trip when there is nothing to confirm", async () => {
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-ORD", number: 1, cufe: "CUFE-ORD", status: "Accepted" as const, observations: undefined });
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(fetchInvoices).not.toHaveBeenCalled();
   });
 });
