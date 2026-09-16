@@ -97,6 +97,7 @@ ejecución.
 | **C-15** ✅ **CERRADO 2026-09-15 (sesión 10)** — ver `### Resolved — sesión 10, C-3/C-15` | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
 | **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
 | **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
+| **C-18** | nuevo 2026-09-15 (sesión 10, verificación manual de C-15) | **Ninguna línea con monto negativo (las que C-2 decidió conservar, "es dinero real") es representable en un payload de Siigo válido — nunca lo fue, y nadie lo había notado porque el guard de C-11 siempre bloqueó su emisión antes de este punto.** Medido en vivo: `consulta #20` (`Cerenia 16mg box x-4.9, $-831`) con C-15 confirmado por checkbox → `payload.items.0.taxed_price: Number must be greater than 0`. Afecta AMBOS caminos de `buildInvoicePayloadFromQuickEdit`: el real (`item.quantity` negativo viaja tal cual a un `quantity` que `siigoInvoiceItemSchema` exige `.positive()`) y el de *fallback* (`toSiigoLine` colapsa la línea a `quantity: 1` con `unit_price: lineTotal`, y un `lineTotal` negativo produce `taxed_price` negativo — el único camino que de hecho se ejercita en producción, porque `mockConsultations` nunca contiene un id real). **Bloquea el objetivo completo de C-15**: toda consulta con nota de crédito real tiene, por definición, líneas negativas, así que ninguna puede terminar de emitirse hasta resolver esto — el checkbox y `hasRealCreditNote` quedan correctos y verificados, pero el camino feliz (confirmar → emitir con éxito) sigue bloqueado por este hallazgo, distinto y más profundo. **Ya estaba registrado como pregunta abierta, nunca como hallazgo, en `EVIDENCIA_APIS.md §2.1(e)`:** *"El mecanismo del descuento sigue NO VERIFICADO: no se sabe si Provet crea una fila negativa o lo aplica dentro de la fila."* Del lado de Siigo, `items.discount` (`API_SIIGO_REFERENCIA_COMPLETA.md`) reduce la base de una línea POSITIVA (`ValorBase = Cantidad × ValorUnitario − Descuento`) — no está pensado para representar una fila enteramente negativa como esta. **No se intentó ningún fix sin evidencia** — requiere confirmar contra el sandbox real de Siigo cómo espera recibir esto (¿neteo entre líneas del mismo ítem? ¿discount en la positiva? ¿otra cosa?) antes de tocar `provetToSiigo.ts`/`consultationQueue.ts`. **Candidato a Opus High** (causa raíz incierta, contrato externo sin verificar) — sesión propia, separada de A-3 (dominios sin relación: facturación vs. autenticación). El patrón puede ser también un artefacto del tenant demo 2021 (`### El tenant medido NO es el de la clínica`) — confirmar contra datos reales de la clínica cuando existan, por separado de la investigación de Siigo | medición 2026-09-15 (sesión 10), consulta 20 |
 
 **Abierto sin numerar — no es un hallazgo, es una medición pendiente.** El
 `sum_total` de `row #48` (21.4502 de `sum` contra 170 × 0.1 = 17.00) y de
@@ -1198,6 +1199,50 @@ son ajustes de tipo, no tests nuevos).
   (`engines`, campos `libc` por plataforma) que no refleja ningún cambio de
   dependencias real — Jean no debería verlo en su `git diff` al aplicar.
 
+### Addendum — sesión 10, verificación manual (2026-09-15, mismo día)
+
+El entregable de arriba pasó los tres gates automatizados, pero la
+verificación manual contra el preview (`fact-elect-4fbirzizm-dev-12b1.vercel.app`,
+consulta real #20) encontró **dos bugs que ningún gate podía atrapar**, más un
+hallazgo nuevo del backlog (`C-18`, ver tabla arriba) que ninguno de los dos
+hotfixes intenta resolver.
+
+**Hotfix 1 — el botón "Facturar" de la fila dejaba el checkbox de C-15
+inalcanzable.** `ConsultationQueue.tsx` tenía su propio gate independiente
+(`disabled={... || row.totalMismatch !== null || ...}`), el único punto de
+entrada al drawer. Bloqueaba abrir el drawer exactamente en el caso que C-15
+existe para atender — el checkbox nuevo nunca se llegaba a ver. Fix: ese
+`disabled` ya no incluye `totalMismatch` (sigue incluyendo `fullyReversed`,
+que no tiene nada que confirmar). Commit `121a857`.
+
+**Hotfix 2 — "Monto pagado" no se autocompletaba al confirmar el neto.**
+Con el checkbox marcado, `balanced` (C-3(a)) seguía comparando "Monto
+pagado" —precargado con `detail.total`, la cabecera cruda— contra
+`sumQuickEditItems(items)`, así que el botón "Emitir Factura" seguía
+deshabilitado sin ningún mensaje que lo explicara. Fix: al marcar el
+checkbox, `QuickEditDrawer.tsx` autocompleta "Monto pagado" con
+`sumQuickEditItems(detail.items)` — solo al marcar, nunca al desmarcar (no
+pisa un valor que el staff haya retipeado a mano).
+
+Ninguno de los dos hotfixes tiene test automatizado posible (mismo motivo
+que C-3(c): sin jsdom/testing-library). Verificados en el preview real tras
+cada uno — el segundo dejó ver el hallazgo `C-18` (línea negativa
+irrepresentable en el payload de Siigo), que **queda abierto, sin intentar
+fix sin evidencia** — ver la fila C-18 en el backlog más arriba.
+
+**Gates tras ambos hotfixes:** `tsc` exit 0 · 49 files / 854 tests (sin
+cambio — ambos son render puro) · build exit 0 sin cambio de forma · `npm
+audit` 0/0, en cada uno por separado.
+
+**Estado real de C-15 al cerrar la sesión:** el mecanismo de confirmación
+(checkbox + verificación server-side de NC real) está **correcto y
+verificado de punta a punta** — incluida la verificación de que rechaza
+consultas sin NC real. Pero el objetivo final (que una consulta con NC real
+efectivamente logre emitirse) sigue bloqueado por `C-18`, que es un hallazgo
+distinto y más profundo, preexistente desde C-2. C-15 se cierra como
+"mecanismo construido y probado"; `C-18` queda como el bloqueante real para
+el camino feliz completo.
+
 ---
 
 ## Last Update
@@ -1211,32 +1256,46 @@ son ajustes de tipo, no tests nuevos).
 - **Completed Task:** **C-3** cerrado (tres fallos de la misma costura del
   drawer: (a) `balanced` fijo, (b) cerrado documental — `paidAmount` ya
   estaba en `form_snapshot`, nunca se perdió —, (c) `formatCOP` aplicado
-  también en la cola). **C-15** cerrado: confirmación humana del neto vía
-  checkbox, honrada solo cuando el servidor verifica independientemente que
-  existe una nota de crédito real (`hasRealCreditNote`) — diseño ajustado en
-  revisión por Jean para no reabrir el hueco que C-12 cerró. Detalle
-  completo en `### Resolved — sesión 10, C-3/C-15` más arriba.
+  también en la cola). **C-15** cerrado como mecanismo: confirmación humana
+  del neto vía checkbox, honrada solo cuando el servidor verifica
+  independientemente que existe una nota de crédito real
+  (`hasRealCreditNote`) — diseño ajustado en revisión por Jean para no
+  reabrir el hueco que C-12 cerró. La verificación manual posterior (mismo
+  día) encontró y corrigió dos bugs de render que ningún gate detecta (ver
+  `### Addendum — sesión 10, verificación manual`), y expuso un hallazgo
+  nuevo y más profundo (**C-18**, líneas negativas irrepresentables en el
+  payload de Siigo) que deja el objetivo final de C-15 —que una consulta con
+  NC real logre emitirse— todavía bloqueado. Detalle completo en
+  `### Resolved — sesión 10, C-3/C-15` y su addendum, más arriba.
 - **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **49
-  files / 854 tests** (836 → 854, +18) | `env -u NODE_ENV npx next build` ✅
+  files / 854 tests** (836 → 854, +18, sin cambio en los dos hotfixes
+  posteriores — ambos render puro) | `env -u NODE_ENV npx next build` ✅
   exit 0, **20 rutas, 4 estáticas, `(8/8)`, sin cambio de forma** | `npm
   audit` **0/0, sin cambio**. Mutación manual en las tres funciones nuevas
   (3 mutantes en `sumQuickEditItems`, 4 en `hasRealCreditNote`, 4 en el
   guard de `route.ts`), 11/11 muertos, archivos restaurados idénticos
   (`diff` limpio) antes de seguir.
-- **Entregable:** `sesion10_c3_c15.zip`, SHA-256 por archivo dado en el
-  chat. **No aplicado todavía** — Jean lo aplica con `rsync` y confirma los
-  gates de su lado antes de mergear. Sin renombres ni dotfiles en este
-  entregable. `package-lock.json` deliberadamente NO incluido (ver nota de
-  verificación arriba).
-- **Next Pending Task:** **H-14** (panel de administración de anulaciones,
-  siguiendo el patrón de `InvoiceClaimsPanel.tsx` — diseño ya confirmado por
-  Jean, no re-litigar), **H-1** (rediseño del fetch de Provet, credenciales
-  sandbox a pedir de nuevo), **H-11** (smoke test de emisión, pendiente
-  confirmar si es seguro emitir en el sandbox de Siigo sin arriesgar
-  duplicados ante la DIAN), el **diseño completo de A-3** (su propia sesión
-  con Opus High, no re-litigar). **Deuda de verificación manual acumulada:**
-  render de C-3(c) (columna Total con `formatCOP`) y del checkbox/`canSubmit`
-  de C-15, sobre el mismo guion con preview que ya arrastra C-11/C-16.
+- **Entregable:** `sesion10_c3_c15.zip` (aplicado y confirmado en `main`,
+  `a1ad18b`) + dos hotfixes sueltos aplicados después en el mismo chat,
+  también confirmados: `ConsultationQueue.tsx` (`121a857`) y
+  `QuickEditDrawer.tsx` (commit del segundo hotfix). SHA-256 de cada archivo
+  dado en el chat en su momento. `package-lock.json` deliberadamente NO
+  incluido en ninguno (ver nota de verificación arriba).
+- **Next Pending Task:** **C-18** (línea negativa irrepresentable en Siigo —
+  nuevo, ver tabla de backlog arriba) necesita su propia sesión con **Opus
+  High**, separada de A-3 (dominios sin relación): primero confirmar contra
+  el sandbox real de Siigo cómo espera recibir una línea que reduce el
+  total, después confirmar si el patrón existe en datos reales de la
+  clínica o es artefacto del tenant demo 2021. **H-14** (panel de
+  administración de anulaciones, siguiendo el patrón de
+  `InvoiceClaimsPanel.tsx` — diseño ya confirmado por Jean, no re-litigar),
+  **H-1** (rediseño del fetch de Provet, credenciales sandbox a pedir de
+  nuevo), **H-11** (smoke test de emisión, pendiente confirmar si es seguro
+  emitir en el sandbox de Siigo sin arriesgar duplicados ante la DIAN), el
+  **diseño completo de A-3** (su propia sesión con Opus High, no
+  re-litigar). **Deuda de verificación manual:** ya saldada para C-3(c) y
+  para el checkbox/`canSubmit` de C-15 en esta misma sesión — queda la de
+  C-11/C-16, sin cambios.
   **Propuesta de prioridad, no decisión tomada** — Jean confirma o redirige
   al abrir el siguiente chat.
 

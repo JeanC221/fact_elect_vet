@@ -1,10 +1,13 @@
 # Sesión 11 — H-14, H-1, H-11, o lo que Jean priorice
 
 > Escrito el 2026-09-15 al cerrar `prompt_sesion_10.md`. Entregable
-> `sesion10_c3_c15.zip` (C-3, C-15) **no aplicado todavía** — Jean lo aplica
-> con `rsync` y confirma los gates de su lado antes de mergear. **Confirmar
-> el HEAD real y remedir el baseline al clonar** — no asumir que sigue en el
-> commit que este prompt anota sin haberlo visto.
+> `sesion10_c3_c15.zip` (C-3, C-15) **aplicado y confirmado en `main`**
+> (`a1ad18b`), más dos hotfixes sueltos aplicados el mismo día tras la
+> verificación manual (`121a857` y el commit del segundo). La verificación
+> manual expuso un hallazgo nuevo y más profundo, **C-18**, que queda
+> abierto — ver más abajo. **Confirmar el HEAD real y remedir el baseline al
+> clonar** — no asumir que sigue en el commit que este prompt anota sin
+> haberlo visto.
 
 ## Sobre el nombre de este archivo
 
@@ -45,30 +48,50 @@ Sonnet 5 Medium:**
 Detalle completo de ambos en `### Resolved — sesión 10, C-3/C-15` de
 `PROJECT_STATE.md`.
 
+## C-18 — hallazgo nuevo, expuesto por la verificación manual de C-15
+
+La verificación manual (consulta real #20, con NC no real detrás — a
+propósito, para probar que el servidor rechaza correctamente) encontró y
+corrigió dos bugs de render que ningún gate detecta (el botón "Facturar" de
+la fila bloqueaba por `totalMismatch` y dejaba el checkbox inalcanzable;
+"Monto pagado" no se autocompletaba al confirmar, así que `balanced` seguía
+en rojo sin explicación). Corregidos ambos, apareció algo más profundo:
+**ninguna línea con monto negativo es representable en un payload de Siigo
+válido** — `taxed_price`/`quantity` exigen positivo, y una línea negativa
+real de Provet (una devolución/ajuste, `Cerenia 16mg box x-4.9, $-831`)
+rompe ambos caminos de `buildInvoicePayloadFromQuickEdit`. Nunca se había
+visto porque el guard de C-11 siempre bloqueó la emisión de estas consultas
+antes de este punto — C-15 es la primera vez que algo logra pasarlo.
+
+**Esto bloquea el objetivo final de C-15**: toda consulta con nota de
+crédito real tiene líneas negativas por definición, así que ninguna puede
+terminar de emitirse hasta resolver C-18. El mecanismo de C-15 (checkbox +
+verificación server-side) queda correcto y probado — el camino feliz
+completo, no.
+
+Ya estaba registrado como pregunta abierta, nunca como hallazgo, en
+`EVIDENCIA_APIS.md §2.1(e)`: el mecanismo real de un descuento/ajuste en
+Provet (¿fila negativa? ¿aplicado dentro de la fila?) sigue sin verificar.
+Detalle completo, con la fila del backlog, en la entrada `C-18` de
+`PROJECT_STATE.md` y en `### Addendum — sesión 10, verificación manual`.
+
 ## Deuda de verificación manual acumulada — no repetir como si fuera nueva
 
 `vitest.config.ts` sigue en `environment: "node"`, sin jsdom/testing-
-library, así que ningún cambio de render tiene test automatizado. Se suma
-al guion existente de C-11/C-16:
-
-- **C-3(c):** la columna Total de `ConsultationQueue.tsx` ahora renderiza
-  `formatCOP(row.total)` en vez del número crudo.
-- **C-15:** el checkbox nuevo en `QuickEditDrawer.tsx` y la combinación de
-  `canSubmit` (`!totalMismatch || values.netConfirmed`) — confirmar que el
-  botón se habilita/deshabilita como corresponde con una consulta que tenga
-  nota de crédito real en el preview.
-
-Ambos requieren el preview con URL y credenciales admin ya confirmadas
-(`https://fact-elect-3ahdsjdq3-dev-12b1.vercel.app/login`,
-`ADMIN_EMAIL=admin@vetclinic.com` — la contraseña la tiene Jean, pedírsela
-de nuevo, no quedó guardada en ningún archivo del repo ni de memoria).
+library, así que ningún cambio de render tiene test automatizado.
+**C-3(c) y el checkbox/`canSubmit` de C-15 ya se verificaron manualmente en
+la sesión 10** (fue justo esa verificación la que encontró los dos hotfixes
+y expuso C-18) — no repetirlo como si fuera pendiente. Queda sin tocar la
+deuda previa de C-11/C-16.
 
 ## Por qué esta sesión y no otra — sigue siendo una elección real
 
-Con C-3/C-15 cerrados, el backlog **sin bloqueo externo** queda así:
+Con C-3/C-15 cerrados (mecanismo) y C-18 recién descubierto, el backlog
+queda así:
 
 | Bloque | Contenido | Estado |
 |---|---|---|
+| **C-18** | Línea negativa irrepresentable en el payload de Siigo — bloquea el camino feliz completo de C-15 | Nuevo. Necesita **Opus High** (causa raíz incierta, contrato externo sin verificar) — primero confirmar contra sandbox real de Siigo, después contra datos reales de la clínica. Sesión propia, no mezclar con A-3 |
 | **H-14** | Detector de anulaciones en Provet, panel de administración siguiendo el diseño de `InvoiceClaimsPanel.tsx` | **Listo para arrancar** — diseño decidido (panel, no log), confirmado por Jean al cerrar la sesión 9 |
 | **H-1** | Rediseño del fetch de Provet (`invoice__in`, medir tamaño de lote) | Jean confirmó (sesión 9) que tiene las credenciales sandbox de Provet a mano — no se volvieron a pegar en el chat, pedírselas al elegir este bloque |
 | **H-11** | Smoke test de emisión autenticado | Jean confirmó (sesión 9) que tiene las credenciales sandbox de Siigo a mano, pero H-11 necesita **emitir**, no solo leer — confirmar con Jean si hay forma segura de hacerlo en sandbox sin arriesgar duplicados ante la DIAN antes de asumir que se puede |
