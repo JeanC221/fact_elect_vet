@@ -155,6 +155,7 @@ export default function HomePage() {
       createdAt: row.createdAt,
       totalMismatch: row.totalMismatch,
       fullyReversed: row.fullyReversed,
+      hasCreditNote: row.hasCreditNote,
     };
     return fallback;
   }, [selectedId, rows, options.mapping]);
@@ -250,6 +251,7 @@ export default function HomePage() {
             createdAt: row.createdAt,
             totalMismatch: row.totalMismatch,
             fullyReversed: row.fullyReversed,
+            hasCreditNote: row.hasCreditNote,
           }
         : annulTarget.formSnapshot
         ? {

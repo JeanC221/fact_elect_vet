@@ -125,12 +125,47 @@ export function buildQueueFromProvet(
     const invId = extractId(inv.url) ?? inv.id;
     if (cid && invId) consultationByInvoiceId.set(invId, cid);
   }
+  // C-18 — the header (`invoiceByConsultation` above) already excludes credit
+  // notes; `items` below must too, or the two disagree by construction (a
+  // credit note IS its own document, not a correction inside the ordinary
+  // one). Tracked separately from `consultationByInvoiceId` because that map
+  // still has to resolve a credit note row to ITS consultation before we can
+  // decide to skip it — dropping the map entry instead would just make the
+  // row silently vanish into the `if (!cid) continue` below with no way to
+  // tell "no consultation" apart from "a credit note's rows, on purpose".
+  const invoiceIsCreditNoteById = new Map<string, boolean>();
+  for (const inv of invoices) {
+    const invId = extractId(inv.url) ?? inv.id;
+    if (invId) invoiceIsCreditNoteById.set(invId, inv.credit_note);
+  }
+  // C-18 — a consultation with a real credit note stays flagged even after
+  // the fix above makes its items/total agree perfectly (they are the
+  // ordinary invoice alone): agreeing is not the same as safe to bill.
+  // Provet already refunded part of this consultation, and emitting the
+  // ordinary invoice at its gross amount would silently ignore that. Same
+  // join as `hasRealCreditNote` (consultationInvoiceTotal.ts): only
+  // `original_consultation`, never `consultation` — a credit note's own
+  // `consultation` is always null per measured evidence, so there is no
+  // fallback to fall back to.
+  const creditNoteConsultationIds = new Set<string>();
+  for (const inv of invoices) {
+    if (!inv.credit_note) continue;
+    const cid = extractId(inv.original_consultation);
+    if (cid) creditNoteConsultationIds.add(cid);
+  }
   const itemsByConsultation = new Map<string, QuickEditItem[]>();
   for (const r of invoiceRows) {
     const invId = extractId(r.invoice);
     if (!invId) continue;
     const cid = consultationByInvoiceId.get(invId);
     if (!cid) continue; // row belongs to an invoice with no linked consultation
+    // C-18 — the structural bug this finding fixes: mixing a credit note's
+    // rows into the SAME `items` array as the ordinary invoice's rows made
+    // `items` disagree with `total` (which was always ordinaria-only), and
+    // that disagreement was what used to (falsely) block these consultations
+    // via `totalMismatch`. `hasCreditNote` above is the correct, honestly
+    // named block now — this row simply never enters the payload.
+    if (invoiceIsCreditNoteById.get(invId)) continue;
     const lineTotal = r.sum_total;
     // C-2. The old guard was `!Number.isFinite(lineTotal) || lineTotal <= 0`,
     // which collapsed three unrelated cases into one silent `continue`:
@@ -179,6 +214,7 @@ export function buildQueueFromProvet(
     const { type: identificationType, number: identificationNumber } = inferIdentification(client);
     const items = itemsByConsultation.get(con.id) ?? [];
     const total = invoice?.total_with_vat ?? invoice?.total ?? 0;
+    const hasCreditNote = creditNoteConsultationIds.has(con.id);
     return {
       id: con.id,
       clientId: con.client ?? "",
@@ -197,6 +233,7 @@ export function buildQueueFromProvet(
       createdAt: new Date(con.created),
       totalMismatch: detectTotalMismatch(total, items),
       fullyReversed: detectFullReversal(total, items),
+      hasCreditNote,
     };
   });
 }

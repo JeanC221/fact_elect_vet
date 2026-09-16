@@ -156,6 +156,11 @@ describe("POST /api/invoices", () => {
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    // C-18. `fetchInvoices` (the unfiltered fetch) is now called on EVERY
+    // request, not only when `netConfirmed` is true — default to "no credit
+    // note anywhere" so tests unrelated to C-18/C-15 don't need to know about
+    // it. Tests that DO care override this explicitly.
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -600,6 +605,8 @@ describe("POST /api/invoices — C-12: server-side re-fetch closes the client-co
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    // C-18. See the identical comment in the top-level `beforeEach` above.
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -690,6 +697,9 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
+    // C-18. See the identical comment in the top-level `beforeEach` above.
+    // Individual tests below override this to supply a real/fake credit note.
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -751,19 +761,48 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
     expect((await res.json()).error.code).toBe("total_mismatch");
   });
 
-  it("returns 400 total_mismatch when netConfirmed is omitted (defaults false), even if a real credit note exists — the human must explicitly check the box", async () => {
+  it("returns 409 credit_note_confirmation_required when netConfirmed is omitted (defaults false) and a real credit note exists — the human must explicitly check the box", async () => {
+    // C-18. Before C-18(a), this fell through to `total_mismatch` because the
+    // mixed payload never agreed with `provetTotal` either. After C-18(a), a
+    // payload built from the ordinaria's rows alone WOULD agree — so this
+    // check is now what blocks it, with an honest reason instead of a
+    // mismatch that no longer exists.
     vi.mocked(fetchInvoices).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
     const res = await POST(makeRequest(mismatchedBody())); // no netConfirmed field at all
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("total_mismatch");
-    expect(fetchInvoices).not.toHaveBeenCalled();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
+    expect(submitInvoice).not.toHaveBeenCalled();
   });
 
-  it("never calls fetchInvoices on the ordinary (non-mismatched) path — no extra Provet round-trip when there is nothing to confirm", async () => {
+  it("closes the C-18(a) gap: a hand-crafted, ordinaria-only payload that WOULD pass assertPayloadMatchesProvetTotal is still blocked when a real credit note exists and netConfirmed is false", async () => {
+    // This is the exact scenario C-18(a) made newly possible: a payload built
+    // from the ordinaria's rows alone (like `validBody`/`EXPECTED_TOTAL`)
+    // agrees with `resolveConsultationInvoiceTotal` (both exclude credit
+    // notes), so `assertPayloadMatchesProvetTotal` alone would let this
+    // through. The client-side `ConsultationHasCreditNoteError`
+    // (consultationQueue.ts) never runs here — this simulates a direct POST
+    // that skips the drawer entirely.
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchInvoices).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
+    const res = await POST(makeRequest(validBody)); // no netConfirmed field at all
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("still checks for a credit note on the ordinary (non-mismatched) path — C-18 closed the round-trip skip that made this evadable", async () => {
+    // Superseded test: this used to assert `fetchInvoices` was NEVER called
+    // for an ordinary emission, as an explicit performance optimization
+    // ("no extra Provet round-trip when there is nothing to confirm"). C-18
+    // removed that optimization on purpose — see the `beforeEach` comment —
+    // because it was also the security gap: after C-18(a), an ordinaria-only
+    // payload for a consultation WITH a real credit note passes
+    // `assertPayloadMatchesProvetTotal` too, so skipping this fetch would
+    // have let a direct POST bypass the guard entirely.
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
     vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-ORD", number: 1, cufe: "CUFE-ORD", status: "Accepted" as const, observations: undefined });
     const res = await POST(makeRequest(validBody));
     expect(res.status).toBe(200);
-    expect(fetchInvoices).not.toHaveBeenCalled();
+    expect(fetchInvoices).toHaveBeenCalled();
   });
 });

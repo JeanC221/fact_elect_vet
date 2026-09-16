@@ -80,6 +80,26 @@ class EmissionTotalMismatchError extends Error {
 }
 
 /**
+ * C-18 — thrown when a real Provet credit note exists for this consultation
+ * and `netConfirmed` was not sent (or was `false`). Mirrors
+ * `ConsultationHasCreditNoteError` (`provetToSiigo.ts`), the client-side
+ * guard this is the server-side, non-evadable half of: the client-side one
+ * is UX (it stops the drawer before the `fetch` is even made), this one is
+ * the actual security boundary, since a direct POST to this route bypasses
+ * the drawer entirely. Thrown before the claim is taken — see the call site.
+ */
+class EmissionCreditNoteConfirmationRequiredError extends Error {
+  constructor(readonly consultationId: string) {
+    super(
+      `La consulta #${consultationId} tiene una nota crédito real de Provet asociada. No se emite la factura ` +
+        `ordinaria sin confirmación: envíe \`netConfirmed: true\` únicamente después de que una persona haya ` +
+        `revisado la nota crédito en Provet Cloud.`,
+    );
+    this.name = "EmissionCreditNoteConfirmationRequiredError";
+  }
+}
+
+/**
  * Sum the payload the way Siigo will: quantity x VAT-inclusive unit price.
  *
  * `taxed_price` is required on every line here. The mapper only ever emits
@@ -164,21 +184,41 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken);
     const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
 
+    // C-18 / C-15 layer D. Re-verified from a fresh, unfiltered Provet fetch
+    // on EVERY request now — not only when `netConfirmed` is true. Before
+    // C-18(a) (provetToQueue.ts), skipping this fetch when `netConfirmed` was
+    // false was safe: a payload that mixed a credit note's rows with the
+    // ordinaria's never agreed with `provetTotal` anyway, so
+    // `assertPayloadMatchesProvetTotal` below caught it regardless. After
+    // C-18(a), a payload built from the ordinaria's rows alone DOES agree
+    // with `provetTotal` (both exclude credit notes) — so for a consultation
+    // with a real credit note, that check no longer catches anything, and
+    // skipping this fetch would let a direct POST to this route (bypassing
+    // the drawer's `ConsultationHasCreditNoteError`, which is UX, not
+    // security) emit the ordinaria at its gross amount with no confirmation
+    // at all. `fetchInvoicesForConsultation` above cannot answer this either:
+    // it filters by `consultation__is`, and a Provet credit note always
+    // carries `consultation: null` (C-1) — the link back is
+    // `original_consultation`, which that filter never sees.
+    const consultationHasCreditNote = hasRealCreditNote(consultationId, await fetchInvoices(provetToken));
+
+    // C-18. Checked BEFORE `netConfirmed` decides anything: a real credit
+    // note with no human confirmation must be refused outright, with an
+    // honest reason — not silently pass `assertPayloadMatchesProvetTotal`
+    // just because the ordinaria's own numbers happen to agree with
+    // themselves. Same ordering rule as everything else here: before the
+    // claim is acquired and before Siigo is touched.
+    if (consultationHasCreditNote && !netConfirmed) {
+      throw new EmissionCreditNoteConfirmationRequiredError(consultationId);
+    }
+
     // C-15 / layer D. `netConfirmed` alone never skips the check below — a
     // client (or a frontend bug) sending it on ANY invoice would reopen
-    // exactly what C-12 closed. The server independently re-verifies, from a
-    // fresh unfiltered Provet fetch, that a REAL credit note backs this
-    // consultation before honoring the human's confirmation. This does NOT
-    // attempt to compute the correct net total — that sign convention is not
-    // derivable (`### Por qué C-15 NO netea la cabecera`, PROJECT_STATE.md) —
-    // it only gates whether the human's judgment call was even honest to make.
-    // `fetchInvoicesForConsultation` above cannot answer this: it filters by
-    // `consultation__is`, and a Provet credit note always carries
-    // `consultation: null` (C-1) — the link back is `original_consultation`,
-    // which that filter never sees. Reuses `fetchInvoices` (unfiltered, the
-    // same call `provetToQueue.ts` already makes for the whole queue) rather
-    // than a new, unverified Provet filter.
-    const skipTotalMatch = netConfirmed && hasRealCreditNote(consultationId, await fetchInvoices(provetToken));
+    // exactly what C-12 closed. This does NOT attempt to compute the correct
+    // net total — that sign convention is not derivable (`### Por qué C-15 NO
+    // netea la cabecera`, PROJECT_STATE.md) — it only gates whether the
+    // human's judgment call was even honest to make.
+    const skipTotalMatch = netConfirmed && consultationHasCreditNote;
 
     // C-11 / D. Checked here, BEFORE the claim is acquired and before Siigo is
     // touched: exactly the ordering bug C-6 describes in reverse. A payload
@@ -274,6 +314,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof AmbiguousConsultationInvoiceError) {
       return NextResponse.json({ error: { code: "ambiguous_consultation_invoice", message: err.message } }, { status: 409 });
+    }
+    if (err instanceof EmissionCreditNoteConfirmationRequiredError) {
+      return NextResponse.json({ error: { code: "credit_note_confirmation_required", message: err.message } }, { status: 409 });
     }
     if (err instanceof ProvetAuthError) {
       return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Provet." } }, { status: 502 });

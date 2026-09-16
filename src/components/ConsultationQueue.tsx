@@ -165,6 +165,20 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         Revertida (nota crédito)
                       </div>
                     )}
+                    {/* C-18: not a mismatch either — items/total agree exactly
+                        (items are the ordinaria's rows alone), but Provet
+                        already refunded part of this consultation, so it
+                        still needs review before the ordinaria can be
+                        emitted at its gross amount. */}
+                    {row.hasCreditNote && !row.totalMismatch && !row.fullyReversed && (
+                      <div
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-2xs font-medium text-status-rejected-text"
+                        title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria."
+                      >
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        Nota crédito asociada
+                      </div>
+                    )}
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 text-slate-text">
                     {row.paymentMethod}
@@ -203,6 +217,8 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       title={
                         row.totalMismatch
                           ? "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir."
+                          : row.hasCreditNote
+                          ? "Esta consulta tiene una nota crédito real de Provet asociada. Revise y confirme el neto en el panel antes de emitir."
                           : row.fullyReversed
                           ? "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar."
                           : undefined

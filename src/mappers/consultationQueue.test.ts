@@ -15,7 +15,7 @@ import {
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { toCents } from "@/schemas/provet";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
-import { TotalMismatchError, CorruptInvoiceRowError, ReversedConsultationError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
+import { TotalMismatchError, CorruptInvoiceRowError, ReversedConsultationError, ConsultationHasCreditNoteError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { mockSiigoProducts } from "@/mocks/siigo";
 
@@ -564,5 +564,82 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
     expect(() =>
       buildInvoicePayloadFromQuickEdit([], [], [], "CON-010", values, options, detail, { enforceTotalMatch: false }),
     ).not.toThrow();
+  });
+});
+
+describe("C-18 — a real credit note blocks emission with an honest message, not a mismatch", () => {
+  /**
+   * `consulta #8` post-C-18: items are the ordinaria's rows ONLY (2380.85),
+   * which now AGREE with the header — `totalMismatch` is null. `hasCreditNote`
+   * is what still blocks it.
+   */
+  const items = [
+    { code: "155", name: "Splenectomy", quantity: 1, lineTotal: 2000.0 },
+    { code: "157", name: "Suction SX", quantity: 1, lineTotal: 62.5 },
+    { code: "156", name: "Cautery", quantity: 1, lineTotal: 125.0 },
+    { code: "3", name: "Anesthesia Sevo", quantity: 1, lineTotal: 50.0 },
+    { code: "6", name: "Anesthesia Vitals Monitoring", quantity: 1, lineTotal: 100.0 },
+    { code: "165", name: "Nocita", quantity: 1, lineTotal: 43.35 },
+  ];
+  const detailWithCreditNote = {
+    id: "8", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
+    email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
+    paymentMethodOptions: [], total: 2380.85, createdAt: new Date(),
+    items,
+    totalMismatch: detectTotalMismatch(2380.85, items),
+    fullyReversed: detectFullReversal(2380.85, items),
+    hasCreditNote: true,
+  };
+  const values = {
+    name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
+    email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 2380.85, netConfirmed: false,
+  };
+  const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+
+  it("items and header now agree — totalMismatch would not have fired on its own", () => {
+    expect(detailWithCreditNote.totalMismatch).toBeNull();
+  });
+
+  it("throws ConsultationHasCreditNoteError instead, not TotalMismatchError", () => {
+    try {
+      buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, detailWithCreditNote);
+      expect.unreachable("should have thrown");
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConsultationHasCreditNoteError);
+      expect(e).not.toBeInstanceOf(TotalMismatchError);
+      const err = e as ConsultationHasCreditNoteError;
+      expect(err.consultationId).toBe("8");
+      // Honest message: does NOT claim one of the two amounts is wrong —
+      // that was the false TotalMismatchError message these consultations
+      // used to get.
+      expect(err.message).not.toContain("no coincide con la suma");
+      expect(err.message).not.toContain("uno de los dos importes es incorrecto");
+      expect(err.message.toLowerCase()).toContain("nota crédito");
+    }
+  });
+
+  it("does not throw when hasCreditNote is false, all else equal", () => {
+    const clean = { ...detailWithCreditNote, hasCreditNote: false };
+    expect(buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, clean)).toBeDefined();
+  });
+
+  it("unchanged bypass, pending C-18 point (c): enforceTotalMatch: false still skips this guard, same as it already skips TotalMismatchError", () => {
+    expect(() =>
+      buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, detailWithCreditNote, { enforceTotalMatch: false }),
+    ).not.toThrow();
+  });
+
+  it("a corrupt line still takes priority over hasCreditNote — data integrity is checked first", () => {
+    const corrupt = { ...detailWithCreditNote, items: [{ code: "155", name: "Splenectomy", quantity: 1, lineTotal: Number.POSITIVE_INFINITY }] };
+    expect(() =>
+      buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, corrupt),
+    ).toThrow(CorruptInvoiceRowError);
+  });
+
+  it("hasCreditNote defaults to false when absent — pre-C-18 fixtures keep working", () => {
+    const legacy = { ...detailWithCreditNote };
+    // @ts-expect-error — hasCreditNote is optional precisely so a fixture that predates C-18 can omit it.
+    delete legacy.hasCreditNote;
+    expect(buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, legacy)).toBeDefined();
   });
 });
