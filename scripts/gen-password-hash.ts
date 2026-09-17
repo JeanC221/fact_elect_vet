@@ -116,7 +116,7 @@ async function main(): Promise<void> {
     PARAMS.p,
     salt.toString("base64url"),
     derived.toString("base64url"),
-  ].join("$");
+  ].join(".");
 
   console.log(stored);
   console.error(

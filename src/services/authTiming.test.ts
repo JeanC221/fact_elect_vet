@@ -30,9 +30,9 @@ vi.mock("@/services/passwordHash", async (importOriginal) => {
 const { authenticate } = await import("@/services/auth");
 
 const ADMIN_SCRYPT_HASH =
-  "scrypt$16384$8$1$lEhYNR0VHi1z7J7SURLDJA$JjtvTraMwjYis0wdSrl_4jI3Ybsm3NxQ15XcPqfIVp0";
+  "scrypt.16384.8.1.3J0Eb9fjvJjCDl-_y17rLw.UCgIE4eGYZoZ_Flx255wVFWOZLBp1-6k_uEOkST86Po";
 const EMPLOYEE_SCRYPT_HASH =
-  "scrypt$16384$8$1$fUj7UssoZfPwZ61VqKjq_g$_Nq-BpPyVZvqSBta_p2MGuFKVQ1WhlpoCMHIzLS9Jrk";
+  "scrypt.16384.8.1.QVdYV9aeRD4EfcHDavXZPQ.eMzVfxSepX5ikAfXznPYQ_rsQUdeu-nYKyIsXxIeUr8";
 
 describe("authenticate — constant work regardless of whether the email exists (D1)", () => {
   beforeEach(() => {

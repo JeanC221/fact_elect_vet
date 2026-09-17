@@ -1,5 +1,5 @@
 import { authErrorToSpanish } from "@/mappers/auth";
-import { isLegacyHash, verifyPassword } from "@/services/passwordHash";
+import { describeStoredHash, verifyPassword } from "@/services/passwordHash";
 import {
   hmacBase64Url,
   signSessionToken,
@@ -184,21 +184,32 @@ export async function authenticate(email: string, password: string): Promise<Aut
     throw new AuthError("missing_credentials");
   }
 
-  // D1: a pre-D1 SHA-256 hash is a DEPLOYMENT fault, not a wrong password, and
-  // it is reported as one. Both configured hashes are checked up front so a
-  // half-migrated environment surfaces on the first login by either account,
-  // rather than only when the forgotten role happens to try. The detail goes to
-  // the server log; the user-facing message stays the generic
-  // "missing_credentials" one, which says to contact the administrator without
-  // describing the deployment to an anonymous visitor.
+  // D1: a stored credential that CANNOT possibly verify is a DEPLOYMENT fault,
+  // not a wrong password, and it is reported as one.
+  //
+  // This block earned its keep the hard way. A hash mangled by dotenv-expand
+  // used to fall through to `invalid_credentials`, so the operator saw "el
+  // correo o la contraseña son incorrectos" and went looking for a typo in a
+  // password that was exactly right — in local AND in production, for two
+  // different paste accidents. The diagnosis now names the likely cause in the
+  // server log.
+  //
+  // Both configured hashes are checked up front so a half-broken environment
+  // surfaces on the first login by EITHER account, not only when the broken
+  // role happens to try. The user-facing message stays the generic
+  // "missing_credentials" one: it tells staff to contact the administrator
+  // without describing the deployment to an anonymous visitor.
   for (const [name, stored] of [
     ["ADMIN_PASSWORD_HASH", adminHash],
     ["EMPLOYEE_PASSWORD_HASH", employeeHash],
   ] as const) {
-    if (stored && isLegacyHash(stored)) {
+    if (!stored) continue;
+    const diagnosis = describeStoredHash(stored);
+    if (diagnosis.kind !== "ok") {
       console.error(
-        `${name} sigue en el formato SHA-256 anterior a D1. Regenérelo con el ` +
-          `comando de .env.example y vuelva a desplegar: el formato viejo ya no se acepta.`,
+        `${name} no es una credencial utilizable (${diagnosis.kind}): ${diagnosis.reason}. ` +
+          `Nadie podrá iniciar sesión hasta que se corrija y se vuelva a desplegar. ` +
+          `Genere el valor con: npx tsx scripts/gen-password-hash.ts`,
       );
       throw new AuthError("missing_credentials");
     }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SCRYPT_PARAMS,
+  describeStoredHash,
   hashPassword,
-  isLegacyHash,
   verifyPassword,
 } from "@/services/passwordHash";
 
@@ -22,7 +22,7 @@ import {
 describe("passwordHash (D1)", () => {
   it("emits the self-describing scrypt format", async () => {
     const stored = await hashPassword("Adm1n#2026");
-    const parts = stored.split("$");
+    const parts = stored.split(".");
     expect(parts).toHaveLength(6);
     expect(parts[0]).toBe("scrypt");
     expect(Number(parts[1])).toBe(SCRYPT_PARAMS.N);
@@ -64,7 +64,7 @@ describe("passwordHash (D1)", () => {
     // verifying across code changes. If the KDF, the encoding or the parameter
     // parsing ever drifts, this dies — and a drift that is NOT caught here is a
     // drift that locks the clinic out of its own deployment.
-    const pinned = "scrypt$16384$8$1$JJnVGBwyLpC6rEMyfD7qzA$8fUZt5hE6X8uGmnGtymLKCCRlXtfhFA_JVbsyQ2J7_U";
+    const pinned = "scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk";
     expect(await verifyPassword("Adm1n#2026", pinned)).toBe(true);
     expect(await verifyPassword("Adm1n#2027", pinned)).toBe(false);
   });
@@ -72,8 +72,8 @@ describe("passwordHash (D1)", () => {
   it("still verifies a hash stored under a DIFFERENT work factor", async () => {
     // The reason N/r/p live inside the stored value. Raising the work factor
     // must never invalidate credentials that are already deployed.
-    const weaker = "scrypt$1024$8$1$JJnVGBwyLpC6rEMyfD7qzA$zhBTXrda5NVsfbmKuCghwgk4EMmt3XmrajQaYy_nphs";
-    expect(weaker.split("$")[1]).not.toBe(String(SCRYPT_PARAMS.N));
+    const weaker = "scrypt.1024.8.1.JJnVGBwyLpC6rEMyfD7qzA.zhBTXrda5NVsfbmKuCghwgk4EMmt3XmrajQaYy_nphs";
+    expect(weaker.split(".")[1]).not.toBe(String(SCRYPT_PARAMS.N));
     expect(await verifyPassword("Adm1n#2026", weaker)).toBe(true);
   });
 
@@ -84,13 +84,56 @@ describe("passwordHash (D1)", () => {
     expect(await verifyPassword("Adm1n#2026", legacy)).toBe(false);
   });
 
-  it("recognises the legacy format so the caller can fail loudly about it", async () => {
-    expect(isLegacyHash("iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc")).toBe(true);
-    expect(isLegacyHash(await hashPassword("whatever"))).toBe(false);
+  it("names the legacy SHA-256 format so the caller can fail loudly about it", async () => {
+    expect(describeStoredHash("iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc").kind).toBe("legacy_sha256");
+    expect(describeStoredHash(await hashPassword("whatever")).kind).toBe("ok");
+  });
+
+  /**
+   * The diagnosis layer. Every one of these shapes used to collapse into a
+   * bare "wrong password", which is what actually cost an hour: the password
+   * was right and the STORED VALUE was broken, in two different environments,
+   * for two different reasons.
+   */
+  describe("describeStoredHash — tells apart a broken credential from a wrong password", () => {
+    it("flags the v1 `$` format, which dotenv-expand silently eats", () => {
+      const v1 = "scrypt$16384$8$1$nNBrANtCu5x9nfnfFAr9DA$_m4o5VY0bCXk-H13PpvLa3Cq8RFT8Lk2LQcl1XPQyig";
+      expect(describeStoredHash(v1).kind).toBe("dollar_format");
+    });
+
+    it("flags a value that arrived with its surrounding quotes attached", () => {
+      // Copy-pasting a whole .env.local line into the Vercel dashboard.
+      const quoted = '"scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk"';
+      expect(describeStoredHash(quoted).kind).toBe("quoted");
+      expect(describeStoredHash("'scrypt.16384.8.1.aa.bb'").kind).toBe("quoted");
+    });
+
+    it("flags a value mangled by variable expansion (too few parts)", () => {
+      // What `.env.local` actually produced: 6 parts collapsed into 1.
+      expect(describeStoredHash("scrypt6384-H13PpvLa3Cq8RFT8Lk2LQcl1XPQyig").kind).toBe("malformed");
+    });
+
+    it("flags leading/trailing whitespace, which a paste can carry invisibly", () => {
+      const ok = "scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk";
+      expect(describeStoredHash(` ${ok}`).kind).toBe("whitespace");
+      expect(describeStoredHash(`${ok}\n`).kind).toBe("whitespace");
+    });
+
+    it("says ok for a value this module itself produced", async () => {
+      expect(describeStoredHash(await hashPassword("Adm1n#2026")).kind).toBe("ok");
+    });
+
+    it("carries a human-readable reason on every problem, for the server log", () => {
+      for (const bad of ["", "iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc", "scrypt$1$2$3$4$5", "scrypt.a.b.c.d.e"]) {
+        const d = describeStoredHash(bad);
+        expect(d.kind).not.toBe("ok");
+        expect(d.reason.length).toBeGreaterThan(10);
+      }
+    });
   });
 
   it("rejects malformed stored values rather than throwing", async () => {
-    for (const bad of ["", "scrypt$", "scrypt$a$b$c$d$e", "scrypt$16384$8$1$onlyfour", "$$$$$"]) {
+    for (const bad of ["", "scrypt.", "scrypt.a.b.c.d.e", "scrypt.16384.8.1.onlyfour", "....."]) {
       expect(await verifyPassword("Adm1n#2026", bad)).toBe(false);
     }
   });
