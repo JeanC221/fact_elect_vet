@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { credentialFingerprint } from "@/services/auth";
 import { signSessionToken } from "@/services/jwt";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
@@ -33,6 +34,44 @@ export const ADMIN_SESSION = { email: "admin@clinica.co", admin: true };
 /** Origin used for every fabricated request; mirrors `proxy.test.ts`. */
 const TEST_ORIGIN = "https://app.local";
 
+/**
+ * Test-only password hashes. Never real: they only have to exist, because A-3
+ * binds a session token to the credential it was issued under.
+ */
+export const TEST_ADMIN_PASSWORD_HASH = "test-admin-password-hash-not-real";
+export const TEST_EMPLOYEE_PASSWORD_HASH = "test-employee-password-hash-not-real";
+
+/**
+ * A-3: a session token now carries a `cv` claim fingerprinting the credential
+ * it was issued under, and `verifySessionToken` rejects it if that credential
+ * is missing or has been rotated (fail-closed). So a fixture that mints a
+ * GENUINELY valid session has to mint one against a credential that exists —
+ * signing a bare payload the way this file used to now produces a token every
+ * guard correctly refuses.
+ *
+ * `??=` so a test that sets its own hashes keeps them; this only fills the gap
+ * for the ~13 files that just want "a valid employee/admin session" and have no
+ * interest in credential rotation. The assignment is confined to the moment a
+ * caller actually asks for a session cookie.
+ */
+function ensureTestCredentials(): void {
+  process.env.ADMIN_PASSWORD_HASH ??= TEST_ADMIN_PASSWORD_HASH;
+  process.env.EMPLOYEE_PASSWORD_HASH ??= TEST_EMPLOYEE_PASSWORD_HASH;
+}
+
+/** Sign a session token carrying the `cv` claim its role requires. */
+async function signTestSession(session: { email: string; admin: boolean }): Promise<string> {
+  ensureTestCredentials();
+  const cv = await credentialFingerprint(session.admin ? "admin" : "employee");
+  if (cv === null) {
+    throw new Error(
+      "sessionRequest no pudo derivar el fingerprint de credencial: ¿se fijó " +
+        "process.env.JWT_SECRET = TEST_JWT_SECRET en beforeAll?",
+    );
+  }
+  return signSessionToken({ ...session, cv });
+}
+
 interface RequestInitOptions {
   /** HTTP verb. Defaults to GET. */
   method?: string;
@@ -65,7 +104,7 @@ export async function sessionRequest(
   session: { email: string; admin: boolean },
   options: RequestInitOptions = {},
 ): Promise<NextRequest> {
-  const token = await signSessionToken(session);
+  const token = await signTestSession(session);
   return buildRequest(path, options, `${SESSION_COOKIE_NAME}=${token}`);
 }
 
@@ -80,7 +119,7 @@ export async function issueSessionCookie(session: {
   email: string;
   admin: boolean;
 }): Promise<string> {
-  return `${SESSION_COOKIE_NAME}=${await signSessionToken(session)}`;
+  return `${SESSION_COOKIE_NAME}=${await signTestSession(session)}`;
 }
 
 /** Synchronous `NextRequest` builder for a cookie already issued above. */

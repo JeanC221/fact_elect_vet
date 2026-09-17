@@ -1059,3 +1059,123 @@
   bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md §8`),
   **diseño de A-3** (su propia sesión, Opus High, no re-litigar).
 
+---
+
+## Sesión 14 (archivada desde PROJECT_STATE.md el 2026-09-17, sesión 17)
+- **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_14.md` — **sesión 14**: medición y diseño
+  de H-1, investigación de H-11, ningún hallazgo cerrado)
+- **Base commit:** `9108d5f` (HEAD real de `main` al clonar, coincide con el
+  merge de PR #29 / H-14 que Jean confirmó mergeado al cierre de sesión 13).
+  Baseline verificado antes de tocar nada: **52 files / 893 tests**, `tsc`
+  limpio, build `(8/8)` 21 rutas 4 estáticas. Nota de entorno: el contenedor
+  trae Node v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`);
+  los tres gates pasan igual. No se tocó `engines`. El contenedor se reinició
+  dos veces a mitad de sesión; cada vez se reclonó y se re-verificó el mismo
+  HEAD y el mismo baseline antes de continuar.
+- **Completed Task:** **Sesión de medición + diseño, sin cambio de código de
+  aplicación.** Ni H-1 ni H-11 se cerraron — ambos siguen en el backlog,
+  ahora con menos incertidumbre. **TDD y mutación no aplican** a este trabajo:
+  no se tocó ninguna función pura ni ruta de la app.
+  - **H-1 — medición real del techo de `invoice__in`.** Este contenedor no
+    tiene salida de red hacia Provet (`curl` contra `api.provetcloud.com` →
+    `connect_rejected`, confirmado). Se escribió
+    `scripts/medir-h1.ts` (read-only, solo GET, no escribe nada) y Jean lo
+    corrió en su máquina con sus propias credenciales sandbox. Resultado real
+    (`medicion-h1.txt`):
+    - **Q1 (tamaño de lote):** los 9 tamaños probados (10 a 8000 ids,
+      técnicamente repetidos cíclicamente sobre los ids reales del tenant)
+      devolvieron **HTTP 200** sin excepción, hasta el techo de seguridad de
+      8000 caracteres de querystring que el propio script se impone. **No se
+      encontró un techo real del servidor** dentro del rango probado.
+    - **Q2 (`type_code` en `/consultationitem/`):** Σ(count por type_code)
+      **coincide** con el total sin filtro → `type_code` **sí filtra
+      server-side de verdad** (a diferencia de `consultation=` en el mismo
+      endpoint, que es aceptado e ignorado). Esto NO resuelve el problema de
+      fondo (no hay filtro por padre/consulta), pero es un dato real para
+      futuras optimizaciones de `/consultationitem/`.
+    - **Diseño confirmado con Jean** (no forzado, con datos en mano): una
+      sola llamada a `invoice__in` (sin loop multi-lote, porque no se
+      encontró techo que lo exija), con un **techo de seguridad de ~800 ids
+      que falla ruidosamente** (patrón `MAX_PAGES` de `provetApi.ts`) en vez
+      de asumir que el tenant nunca va a crecer más allá de lo medido hoy.
+      Toca `provetApi.ts` (nueva función de fetch por lote) y el consumidor
+      en `consultations/route.ts`. **Listo para implementar en la próxima
+      sesión** — el diseño quedó cerrado, la implementación no.
+    - `scripts/medir-h1.ts` quedó commiteado localmente en la rama
+      `sesion14-medir-h1` (`3b8f554`), **sin pushear** — el proxy git de esta
+      sesión sigue rechazando el push a este repo con 403 ("not in this
+      session's authorized repository set"), igual que en sesiones
+      anteriores. Jean tiene los comandos exactos para
+      commitear/pushear/mergear esta rama desde su máquina.
+  - **H-11 — investigación CERRADA con hallazgo concluyente (sesión de
+    seguridad resuelta; la implementación del smoke test queda para la
+    próxima sesión).** Jean navegó el portal web de "SANDBOX API SIIGO" en
+    vivo, con evidencia directa (capturas), no inferencia:
+    1. El sandbox **sí** tiene tipos de comprobante marcados como "Factura
+       electrónica" y activos — descarta la hipótesis original de
+       `NoElectronic`.
+    2. Pero la tabla de resolución DIAN de esos tipos está vacía o vencida
+       en TODOS los casos revisados, y varios traen números de resolución
+       obviamente falsos (`sdygfcascascascasac`, `1234567891011`) aceptados
+       sin validación — indicio de que el sandbox nunca ha validado contra la
+       DIAN real.
+    3. **Evidencia definitiva:** el asistente de "Habilitación de
+       Facturación Electrónica" de esta cuenta (paso 3, "Set de pruebas
+       DIAN") devuelve `Rechazado` con el motivo **"El NIT registrado en tu
+       proceso de habilitación no coincide con el de la DIAN."** La
+       habilitación de la cuenta está rota a nivel de NIT — no es specific a
+       un tipo de documento.
+    4. **Confirmación exhaustiva:** Jean creó una factura real por la web
+       (tipo FV-291, cliente/ítem reales del sandbox — replica exactamente
+       lo que `POST /api/invoices` automatiza) y le dio "Enviar a la DIAN".
+       Quedó en "Sin enviar" tras un cuelgue. Revisando la lista COMPLETA de
+       comprobantes del tenant compartido (todos los tipos: FV-291, FV-247,
+       FV-1, etc., cientos de filas), **ninguno** tiene un envío exitoso a la
+       DIAN — todos están en "Sin enviar", "Fallo de envío" o "No aplica".
+    - **Conclusión de seguridad (lo que H-11 necesitaba responder):** es
+      **seguro** correr un smoke test de emisión con `stamp.send: true`
+      contra este sandbox — es estructuralmente imposible que produzca un
+      documento con validez legal real, porque la habilitación de la cuenta
+      ante la DIAN está rota. Cero riesgo de duplicado fiscal.
+    - **Límite descubierto:** este sandbox **no sirve para validar el camino
+      feliz completo** (`stamp.send: true` → `cufe` real recibido) — ningún
+      documento de ningún tester ha logrado eso aquí. El smoke test de la
+      próxima sesión solo puede validar que la app **maneja bien un rechazo
+      de Siigo** (guarda como fallido, no bloquea la cola, libera el
+      `invoice_claim` correctamente) — no el éxito de timbrado. Validar el
+      camino feliz completo requiere un sandbox propio con habilitación
+      funcional (pedírselo a Siigo) o probarlo en producción con la primera
+      factura real — decisión de la dueña de la cuenta, no de Jean ni de
+      este agente.
+  - **Infraestructura — riesgo de Supabase confirmado, sin decisión.** A
+    pregunta de Jean sobre el storage del historial de facturas después de un
+    año de uso: el tamaño **no es el problema** (≈300 MB incluso en un
+    escenario de alto volumen a 5 años, muy por debajo del límite de 500 MB
+    del tier gratuito — confirmado que Jean está en el tier gratuito/básico).
+    Los dos riesgos reales, ya señalados antes en este documento y ahora
+    confirmados contra el schema real (`DDL`/`DDL2`/`instrucciones_proyecto.md`
+    del proyecto): (1) el proyecto se pausa tras ~1 semana de inactividad en
+    el tier gratuito, y (2) no hay backups automáticos ni PITR en ese tier.
+    **Sin decisión tomada** sobre si/cuándo subir de plan — queda junto a
+    Vercel Pro como decisión de infraestructura pendiente para una sesión
+    dedicada a eso.
+- **Verification:** Gates re-corridos al cierre, sin cambio esperado (nada de
+  código de aplicación cambió, solo Markdown + un script ya commiteado):
+  `tsc --noEmit` limpio, `vitest run` **52 files / 893 tests**, build
+  `env -u NODE_ENV npx next build` **(8/8)** 21 rutas 4 estáticas.
+- **Files:** `PROJECT_STATE.md` (backlog H-1/H-11 actualizado, nota de
+  Supabase reescrita, cadena Last/Previous Update, hallazgo de seguridad de
+  H-11 documentado tras investigación en vivo con Jean), `docs/CHANGELOG_SESIONES.md`
+  (archivado el bloque de sesión 12), `prompt_sesion_15.md` (nuevo, revisado
+  después de la primera entrega con el hallazgo concluyente de H-11).
+  `scripts/medir-h1.ts` ya existía commiteado (rama `sesion14-medir-h1`,
+  `3b8f554`), sin cambios en esta sesión.
+- **Next Pending Task:** **H-1 listo para implementar** (diseño confirmado,
+  ver arriba). **H-11 — seguridad cerrada, implementación pendiente**: el
+  smoke test de la próxima sesión debe probar manejo de rechazo de Siigo (no
+  hay camino feliz disponible en este sandbox — su habilitación DIAN está
+  rota). **C-19** (diseño escrito, bloqueado por las tres
+  decisiones de `docs/DISENO_NOTA_CREDITO.md §8`). **Diseño de A-3** (su
+  propia sesión, Opus High, no re-litigar). **Infra** (Supabase/Vercel Pro,
+  decisión pendiente, su propia sesión).

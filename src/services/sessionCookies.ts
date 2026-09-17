@@ -9,25 +9,22 @@
  *     the HttpOnly JWT and is enforced by `proxy.ts`; tampering this cookie
  *     only shows/hides nav links that the proxy would still block.
  *
- * A-3 (2026-09-14, mitigation only): TTL cut from 24h to 8h. There is no
- * in-app password-change flow — credentials rotate as env vars in Vercel,
- * outside this codebase — so a live JWT signed under the old password stays
- * valid for the rest of its TTL regardless of when the env var changes. The
- * only immediate revocation lever is rotating JWT_SECRET, which also logs out
- * every OTHER session, admin included. Shortening the TTL bounds that
- * exposure window to at most one shift instead of a full day; it does not
- * close it. The actual fix (a session epoch stored in `credentials_config`,
- * checked at verify time) is deliberately out of scope here — it is a data
- * model change and a runtime decision (whether the authorization boundary can
- * afford a DB read on every request), reserved for its own session.
+ * A-3 (2026-09-14, mitigation): TTL cut from 24h to 8h. That mitigation stands
+ * and is still why this constant is 8h rather than 24h.
  *
- * A-4 (2026-09-15) changed one half of that question and should NOT be read as
- * answering the other. `proxy.ts` runs on Node, so the `pg` driver is now
- * *reachable* from the boundary — it was not from the Edge runtime, which
- * could not load `pg` at all. That removes a hard blocker, not the cost
- * question: a Postgres round trip on every matched request (the matcher covers
- * every non-login, non-static route) is still an open design decision for the
- * A-3 session, and A-4 did not measure it.
+ * A-3 (2026-09-17, CLOSED): revocation itself is now real, and it did NOT need
+ * the session epoch this comment used to anticipate. There is no in-app
+ * password-change flow — staff credentials are Vercel env vars — and Vercel
+ * applies an env var change only to NEW deployments. So the credential is
+ * present at the boundary for free, and `auth.ts` binds each token to it via
+ * the `cv` claim: rotating a PASSWORD_HASH kills that role's live sessions at
+ * the redeployment that activates the new password, instead of letting them
+ * outlive it by a full TTL. No Postgres round trip, no `ALTER TABLE`, and
+ * per-role rather than global. See `docs/DISENO_A3_REVOCACION.md`.
+ *
+ * What the TTL still buys, now that revocation exists: it bounds the window for
+ * a STOLEN COOKIE, which no credential rotation is aware of unless someone
+ * notices and rotates. Keep it short.
  */
 export const SESSION_COOKIE_NAME = "vet_session";
 export const ROLE_COOKIE_NAME = "vet_role";
