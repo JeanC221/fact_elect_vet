@@ -15,18 +15,16 @@
   resolver `invoices` (dependencia real).
 - **H-11** — `scripts/smoke-h11.ts`, nuevo: smoke test de ESCRITURA real
   contra el sandbox de Siigo (no un test de Vitest — hace un POST real con
-  `stamp.send: true` y toca `invoice_claims` real, así que **Jean debe
-  correrlo desde su máquina**, con `.env.local` relleno:
-  ```
-  npx tsx --env-file=.env.local scripts/smoke-h11.ts
-  ```
-  Seguro de correr (ver sesión 14: habilitación DIAN de la cuenta sandbox
-  rota a nivel de NIT, cero riesgo de duplicado fiscal), pero **no se ha
-  corrido todavía contra el sandbox real** — solo se verificó que compila
-  (`tsc --noEmit` limpio) y que la lógica que replica
-  (`provablyCreatedNothing`/claims) es la misma que usa `route.ts`. **Primera
-  tarea de esta sesión: correrlo y leer su salida con Jean antes de tocar
-  cualquier otra cosa** — si alguna vez marca un `stamp.cufe` real, la
+  `stamp.send: true` y toca `invoice_claims` real). **Ya corrido por Jean
+  contra el sandbox real el 2026-09-16, después del cierre inicial de esta
+  sesión — `PASA`.** Siigo rechazó con `400 parameter_required` (`due_date`
+  faltante en la forma de pago que el script eligió del catálogo — dato de
+  esa forma de pago puntual, no bug de la app), clasificado correctamente
+  como 4xx probatorio, claim liberado, consulta reclamable de inmediato.
+  Detalle completo en `PROJECT_STATE.md` → `### Resolved — sesión 15,
+  H-1/H-11`. **No hace falta volver a correrlo esta sesión** salvo que se
+  quiera repetir la evidencia — sigue siendo repetible/idempotente si hace
+  falta. Si alguna corrida futura llega a marcar un `stamp.cufe` real, la
   premisa de seguridad de H-11 cambió y hay que parar a revisar Siigo Nube a
   mano antes de continuar con nada.
 
@@ -62,20 +60,18 @@ credenciales de producción y sin Opus — y proponerlo, no asumirlo.
 ## Protocolo (igual que las sesiones anteriores)
 
 1. Clonar fresco. Confirmar HEAD y medir el baseline **antes de tocar nada**.
-2. Correr `scripts/smoke-h11.ts` con Jean primero (ver arriba) — es la única
-   pieza de sesión 15 que quedó sin ejecutar contra el sandbox real.
-3. La compuerta de evidencia de `PROTOCOLO_HALLAZGOS.md §1` sigue vigente
+2. La compuerta de evidencia de `PROTOCOLO_HALLAZGOS.md §1` sigue vigente
    antes de escribir cualquier guard nuevo.
-4. TDD explícito, fase roja confirmada antes de cada fix. Mutación manual
+3. TDD explícito, fase roja confirmada antes de cada fix. Mutación manual
    después (sin Stryker).
-5. Los tres gates entre sub-paso y sub-paso: `npx tsc --noEmit`,
+4. Los tres gates entre sub-paso y sub-paso: `npx tsc --noEmit`,
    `npx vitest run` completo, `env -u NODE_ENV npx next build`. **`npm run
    lint` es un alias de `tsc --noEmit`**; correrlo como tercer gate no
    comprueba nada.
-6. Entregable: un solo ZIP, con rutas completas y SHA-256 de cada archivo.
+5. Entregable: un solo ZIP, con rutas completas y SHA-256 de cada archivo.
    Los dotfiles y dotfolders de raíz van sueltos y renombrados, fuera del
    ZIP. `package-lock.json` no va salvo cambio real de dependencias.
-7. Al cerrar: actualizar `PROJECT_STATE.md` (backlog + `Resolved` + cadena
+6. Al cerrar: actualizar `PROJECT_STATE.md` (backlog + `Resolved` + cadena
    `Last Update`/`Previous Update`, moviendo el contenido completo de la
    entrada anterior a su propio encabezado, y archivando la que quede
    desplazada en `docs/CHANGELOG_SESIONES.md`) y escribir
