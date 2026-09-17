@@ -1,0 +1,109 @@
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+
+vi.mock("@/services/provetAuth", async () => {
+  const actual = await vi.importActual<typeof import("@/services/provetAuth")>("@/services/provetAuth");
+  return { ...actual, getProvetAccessToken: vi.fn() };
+});
+
+vi.mock("@/services/provetApi", async () => {
+  const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+  return {
+    ...actual,
+    fetchConsultations: vi.fn(),
+    fetchClients: vi.fn(),
+    fetchPatients: vi.fn(),
+    fetchInvoices: vi.fn(),
+    fetchPhoneNumbers: vi.fn(),
+    fetchConsultationItems: vi.fn(),
+    fetchInvoiceRowsForInvoices: vi.fn(),
+  };
+});
+
+vi.mock("@/mappers/provetToQueue", async () => {
+  const actual = await vi.importActual<typeof import("@/mappers/provetToQueue")>("@/mappers/provetToQueue");
+  return { ...actual, buildQueueFromProvet: vi.fn(() => []) };
+});
+
+import { GET } from "./route";
+import { getProvetAccessToken } from "@/services/provetAuth";
+import {
+  fetchConsultations,
+  fetchClients,
+  fetchPatients,
+  fetchInvoices,
+  fetchPhoneNumbers,
+  fetchConsultationItems,
+  fetchInvoiceRowsForInvoices,
+  ProvetApiError,
+} from "@/services/provetApi";
+
+import {
+  TEST_JWT_SECRET,
+  ADMIN_SESSION,
+  issueSessionCookie,
+  requestWithCookie,
+} from "@/test/sessionRequest";
+
+let sessionCookie: string;
+beforeAll(async () => {
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  sessionCookie = await issueSessionCookie(ADMIN_SESSION);
+});
+
+function authed(url: string) {
+  return requestWithCookie(url, sessionCookie);
+}
+
+const rawInvoice = (id: string) => ({
+  id,
+  url: null,
+  client: null,
+  status: "3",
+  total: 100,
+  total_vat: 0,
+  total_with_vat: 100,
+  consultation: null,
+  original_consultation: null,
+  invoice_number: null,
+  credit_note: false,
+});
+
+describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClients).mockResolvedValue([]);
+    vi.mocked(fetchPatients).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
+    vi.mocked(fetchConsultationItems).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+  });
+
+  it("calls fetchInvoiceRowsForInvoices with the ids of the fetched invoices, AFTER invoices resolve — never the old whole-table fetchInvoiceRows", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([rawInvoice("11"), rawInvoice("48")]);
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["11", "48"], "tok-123");
+  });
+
+  it("passes an empty id array through when there are no invoices this poll, rather than skipping the call or fetching unfiltered", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith([], "tok-123");
+  });
+
+  it("fails loudly (502) when the invoice__in batch exceeds H-1's safety ceiling, instead of swallowing the error", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([rawInvoice("11")]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValue(
+      new ProvetApiError("invoice_batch_too_large", "techo excedido"),
+    );
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(502);
+    const json = await res.json();
+    expect(json.error.code).toBe("invoice_batch_too_large");
+    expect(json.rows).toEqual([]);
+  });
+});

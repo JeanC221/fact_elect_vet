@@ -121,11 +121,15 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
  * missing. Measured against the live tenant: a 2000-day window returned 178
  * of 223 invoicerows and 166 of 199 consultationitems.
  *
- * The API offers no usable parent filter (`?consultation=38` on
- * /consultationitem is silently ignored and returns the full set), so children
- * are fetched whole and joined in memory. The MAX_PAGES ceiling below caps
- * that at 50,000 records and throws when exceeded — loudly, rather than
- * returning a truncated set that would look like valid data.
+ * `/consultationitem/` offers no usable parent filter (`?consultation=38` is
+ * silently ignored and returns the full set — EVIDENCIA_APIS.md §2.9), so it
+ * is still fetched whole and joined in memory. `/invoicerow/`, by contrast,
+ * DOES declare a real parent filter (`invoice__in`, measured: 8 rows for
+ * `invoice__in=11,48` vs 223 unfiltered) — see `fetchInvoiceRowsForInvoices`
+ * below, which replaced the old unfiltered `fetchInvoiceRows` (H-1). The
+ * MAX_PAGES ceiling below caps whole-table fetches at 50,000 records and
+ * throws when exceeded — loudly, rather than returning a truncated set that
+ * would look like valid data.
  */
 async function firstPage<S extends z.ZodTypeAny>(
   path: string,
@@ -167,9 +171,70 @@ export const fetchPhoneNumbers = (token: string) =>
   firstPage("/phonenumber/", token, provetPhoneNumberRawSchema);
 export const fetchConsultationItems = (token: string) =>
   firstPage("/consultationitem/", token, provetConsultationItemRawSchema);
-/** Invoice lines — the authoritative billing amounts (see provetInvoiceRowRawSchema). */
-export const fetchInvoiceRows = (token: string) =>
-  firstPage("/invoicerow/", token, provetInvoiceRowRawSchema);
+
+/**
+ * H-1 — safety ceiling for `fetchInvoiceRowsForInvoices`'s `invoice__in`
+ * batch. `scripts/medir-h1.ts` measured 10 through 8000 real (repeated) ids
+ * against the live tenant, all HTTP 200, up to the script's own 8000-char
+ * querystring safety stop — no real server-side ceiling was found in that
+ * range. That does NOT mean no ceiling exists beyond it (a sandbox
+ * measurement never fixes semantics — PROTOCOLO_HALLAZGOS.md). 800 is a
+ * conservative DESIGN ceiling, confirmed with Jean in sesión 14, not a
+ * measured server limit: a real clinic is never expected to have 800
+ * invoices inside one sync window, so hitting this is itself a signal
+ * something else is wrong (e.g. a misconfigured `PROVET_SYNC_WINDOW_DAYS`).
+ * Same fail-loud pattern as `MAX_PAGES` above — never truncate a batch
+ * silently, which would under-bill a consultation with nothing on screen to
+ * show it.
+ */
+const MAX_INVOICE_BATCH_IDS = 800;
+
+/**
+ * H-1 — filtered fetch of invoice lines, replacing the old unfiltered
+ * `fetchInvoiceRows` (which pulled `/invoicerow/` whole — up to 50,000 rows
+ * per the MAX_PAGES ceiling above — every poll). `invoice__in` is a
+ * DOCUMENTADO **and** OBSERVADO Provet filter for this collection
+ * (EVIDENCIA_APIS.md §2.9: `invoice__in=11,48` → 8 rows vs 223 unfiltered),
+ * unlike `consultationitem?consultation=` on the sibling collection, which is
+ * accepted and silently ignored.
+ *
+ * Design confirmed with Jean in sesión 14, with `medir-h1.ts` data in hand: a
+ * SINGLE call per poll, no multi-batch loop — the measured batch sizes (up to
+ * 8000 ids) never hit a real ceiling, so there is nothing to loop over. See
+ * `MAX_INVOICE_BATCH_IDS` for the fail-loud ceiling this still enforces.
+ *
+ * Deliberately unwindowed (no `modified__gte`), same reasoning as
+ * `fetchInvoicesForConsultation`/`fetchCreditNotesInProvet`: an invoice row
+ * last touched months ago still belongs to a consultation modified today.
+ *
+ * `invoiceIds` is deduped and blank entries are dropped before building the
+ * query. An EMPTY id list returns `[]` without ever calling Provet — sending
+ * `invoice__in=` with no value is not the same request as omitting the
+ * filter, but nothing in this codebase has measured what an empty value
+ * actually does server-side, and guessing here is exactly the class of
+ * mistake H-1 exists to remove. A caller with no invoices for this poll has
+ * no invoice rows to join either way.
+ */
+export async function fetchInvoiceRowsForInvoices(
+  invoiceIds: string[],
+  token: string,
+): Promise<z.infer<typeof provetInvoiceRowRawSchema>[]> {
+  const uniqueIds = Array.from(new Set(invoiceIds.map((id) => id.trim()).filter((id) => id.length > 0)));
+  if (uniqueIds.length === 0) return [];
+  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
+    throw new ProvetApiError(
+      "invoice_batch_too_large",
+      `El lote de invoice__in (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
+    );
+  }
+  return firstPage(
+    "/invoicerow/",
+    token,
+    provetInvoiceRowRawSchema,
+    false,
+    `&invoice__in=${encodeURIComponent(uniqueIds.join(","))}`,
+  );
+}
 
 /**
  * C-12 — filtered fetch for the server-side re-derivation of a single

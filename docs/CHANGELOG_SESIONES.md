@@ -953,3 +953,109 @@
   confirmar si es seguro emitir en el sandbox de Siigo), **C-19** (diseño
   escrito, bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md
   §8`, depende de C-18), **diseño de A-3** (su propia sesión, Opus High).
+
+## Previous Update (sesión 13, cierre vía prompt_sesion_15.md)
+- **Date:** 2026-09-16
+- **Agent:** Claude (`prompt_sesion_13.md` — **sesión 13**: H-14, cerrado.
+  H-1 y H-11 confirmados bloqueados, no forzados)
+- **Base commit:** `78a2fb4417eb1f01883d199fcfeba24a9023e8dd` (HEAD real de
+  `main` al clonar, coincide con lo anotado en `prompt_sesion_13.md`; el
+  contenedor se reinició a mitad de sesión y se reclonó — mismo HEAD antes y
+  después, sin cambios remotos entretanto). Baseline verificado antes de
+  tocar nada, y remedido en frío tras el reclonado: **49 files / 862 tests**,
+  `tsc` limpio, build `(8/8)` 20 rutas 4 estáticas. Nota de entorno: el
+  contenedor trae Node v22.22.2 contra el `engines: 24.x` del proyecto
+  (`EBADENGINE`); los tres gates pasan igual. No se tocó `engines`.
+- **Completed Task:** **H-14, cerrado — detector de anulaciones, solo
+  lectura.** Nuevo `GET /api/annulment-detector` (admin-only vía
+  `requireAdmin` + `ADMIN_ONLY_RULES` en `proxy.ts`, mismo patrón que
+  `/api/invoice-claims`). Cruza dos fuentes:
+  - **Provet:** nueva `fetchCreditNotesInProvet` (`provetApi.ts`) —
+    `GET /invoice/?credit_note__is=true&modified__gte=<ventana>`.
+    `credit_note__is` es un filtro DOCUMENTADO (`API_PROVET_CLOUD_GUIAS.md`,
+    `EVIDENCIA_APIS.md §2.9`) — compuerta de evidencia de
+    `PROTOCOLO_HALLAZGOS.md §1` satisfecha, no se fabricó una defensa. El
+    join consulta↔nota-crédito reutiliza `original_consultation`, el mismo
+    salto ya establecido y medido en vivo (`EVIDENCIA_APIS.md §2.8(a)`,
+    2026-09-11) que usan `hasRealCreditNote`
+    (`consultationInvoiceTotal.ts`) y `provetToQueue.ts` — **ningún join
+    nuevo**, cero incógnitas.
+  - **Local:** `SELECT consultation_id, invoice_id, status FROM invoices`
+    (Postgres, tres columnas, no la fila completa de `invoice-history`).
+
+  Nuevo mapper puro `annulmentDetector.ts`
+  (`detectUnreconciledAnnulments`): produce una fila por cada consulta con
+  nota crédito real en Provet **cuya factura local no está ya `Annulled`**.
+  **Ajuste explícito de Jean sobre la primera propuesta:** si la factura
+  local ya está `Annulled`, no se muestra — significa que alguien ya corrió
+  el flujo de nota crédito (`POST /api/credit-notes`, que sí actualiza
+  `invoices.status`) o la marcó a mano; volver a mostrarla sería ruido, no
+  un hallazgo. Una consulta nunca facturada por esta app tampoco genera
+  fila — no hay nada que reconciliar contra un sistema que nunca la tocó.
+  Ambigüedad (más de una factura local no-anulada para la misma consulta)
+  se reporta completa, sin elegir una — mismo principio que
+  `AmbiguousConsultationInvoiceError`.
+
+  **Solo detector, nunca emisor, según el diseño confirmado.** Nada aquí
+  escribe a Provet, Siigo ni a `invoices`; `GET` es el único método de la
+  ruta.
+
+  Panel `AnnulmentDetectorPanel.tsx` (mismo patrón que
+  `InvoiceClaimsPanel.tsx`: toda la lógica de parseo/presentación vive en
+  `@/mappers/annulmentDetectorAdmin`, el componente solo renderiza y llama
+  `apiRequest`) montado en `/settings`, admin-only, junto al panel de
+  claims. **Sin test — render puro, `vitest.config.ts` sigue sin jsdom, se
+  dice explícitamente.** `formatDetectedAge` reutiliza `formatClaimAge`
+  (`invoiceClaimsAdmin.ts`) en vez de reimplementar el formateo de edad —
+  ZERO DUPLICATION.
+
+  **Compuerta de `PROTOCOLO_HALLAZGOS.md §1`, respondida:**
+  1. ¿Documentado? Sí — `credit_note__is` y el join `original_consultation`
+     son ambos evidencia clase A ya citada arriba.
+  2. ¿Campo/endpoint nativo? Sí — ambos nativos de Provet, no se fabricó
+     sustituto.
+  3. ¿Puede existir en datos de la clínica? Aplica igual en demo y en
+     producción — no depende de artefacto del tenant 2021.
+  4. ¿Qué se rompe si dispara mal? Nada en la ruta de emisión: es una ruta
+     separada, de solo lectura, aislada de `POST /api/invoices` y
+     `POST /api/credit-notes`. El peor caso es una lista desactualizada o
+     incorrecta — nunca una factura bloqueada ni una emitida de más.
+
+  **H-1 y H-11, confirmados bloqueados esta sesión, no forzados** (pedido
+  explícito de Jean): H-1 sigue sin credenciales de Provet en el entorno
+  para medir el tamaño de lote real de `invoice__in` — releída
+  `API_PROVET_CLOUD_GUIAS.md §5` igual, sin cambio en el bloqueo. H-11
+  sigue pendiente de que Jean confirme si emitir en el sandbox de Siigo es
+  seguro — no se asumió que sí.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 | `npx vitest run` ✅ **52
+  files / 893 tests** (862 → 893, +31: 12 en `annulmentDetector.test.ts`
+  nuevo + 3 en `provetApi.test.ts` [`fetchCreditNotesInProvet`] + 9 en
+  `annulment-detector/route.test.ts` nuevo + 6 en
+  `annulmentDetectorAdmin.test.ts` nuevo + 1 en `proxy.test.ts`
+  [admin-only edge check]) | `env -u NODE_ENV npx next build` ✅ exit 0,
+  **21 rutas** (20 → 21, nueva `/api/annulment-detector`), **4 estáticas,
+  sin cambio de forma** en las demás. Mutación manual (sin Stryker) en
+  `detectUnreconciledAnnulments`: 2 mutantes (quitar la exclusión
+  `Annulled` del ajuste de Jean; quitar el guard `credit_note`), 2/2
+  muertos, archivo restaurado idéntico (`diff` limpio) antes de seguir. Sin
+  mutación en la ruta/mapper admin: son wiring/parseo puro ya cubiertos por
+  los tests directos de cada rama (200/401/403/502/503).
+- **Archivos tocados:** `src/mappers/annulmentDetector.ts` (nuevo),
+  `src/mappers/annulmentDetector.test.ts` (nuevo),
+  `src/mappers/annulmentDetectorAdmin.ts` (nuevo),
+  `src/mappers/annulmentDetectorAdmin.test.ts` (nuevo),
+  `src/app/api/annulment-detector/route.ts` (nuevo),
+  `src/app/api/annulment-detector/route.test.ts` (nuevo),
+  `src/components/AnnulmentDetectorPanel.tsx` (nuevo),
+  `src/services/provetApi.ts`, `src/services/provetApi.test.ts`,
+  `src/proxy.ts`, `src/proxy.test.ts`, `src/app/settings/page.tsx`,
+  `PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`, `prompt_sesion_14.md`
+  (nuevo).
+- **Next Pending Task:** **H-14 cerrado.** Resto del backlog sin cambio:
+  **H-1** (rediseño fetch Provet, sigue bloqueado por falta de credenciales
+  sandbox — releer `API_PROVET_CLOUD_GUIAS.md §5` de nuevo si se retoma),
+  **H-11** (smoke test de emisión, sigue pendiente confirmación de Jean
+  sobre seguridad de emitir en sandbox), **C-19** (diseño escrito,
+  bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md §8`),
+  **diseño de A-3** (su propia sesión, Opus High, no re-litigar).
+
