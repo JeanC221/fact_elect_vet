@@ -1297,6 +1297,8 @@ contra la implementación vieja, pasan con el diff) más 2 mutaciones
 manuales (techo off-by-one, dedupe removido) antes de aceptarlo, en vez de
 confiar en la procedencia. Ver `## Last Update` para el detalle completo.
 
+**`scripts/smoke-h11.ts` corrido por Jean contra el sandbox real (2026-09-16, después del cierre inicial de esta sesión):** `PASA`. Siigo rechazó con `HTTP 400 parameter_required` (`due_date` faltante en la forma de pago elegida por el script — dato de catálogo de esa forma de pago puntual, no un bug de la app; el catálogo real que usa `provetToSiigo.ts` vía `resolvePaymentTypeId`/`CatalogMapping` ya modela `due_date` desde H-6). Clasificado correctamente como 4xx probatorio (no `duplicated_document`/`already_exists`) → `releaseInvoiceClaim` → confirmado `invoice_claims` sin fila para la consulta sintética → confirmado reclamable de inmediato (cola no bloqueada). Primer corrida chocó con un `.env.local` mal formado del lado de Jean (comillas de `SUPABASE_DB_CA_CERT` cerradas antes de `-----END CERTIFICATE-----`, y basura de un comando de `psql` pegada al final de `DATABASE_URL`) — corregido, segunda corrida limpia.
+
 ## Last Update
 - **Date:** 2026-09-16
 - **Agent:** Claude (`prompt_sesion_15.md` — **sesión 15**: H-1 y H-11, ambos
