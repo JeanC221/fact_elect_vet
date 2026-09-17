@@ -488,7 +488,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 | **H-8** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, H-19/H-8` | N23 | 18 `fetch` crudos en 7 archivos (recontado en sesión 7 — el "12 en 5" original no sumaba). No existía `src/services/apiClient.ts` |
 | **H-9** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | L2/L4 | **Cuatro** implementaciones de `America/Bogota` (no tres). Redondeo (`round2`/`toCents`) quedó **sin tocar** — ver riesgo nuevo N24 abajo |
 | **H-10** ✅ **CERRADO 2026-09-15 (sesión 6)** — ver `### Resolved — sesión 6, H-10` | D-c | **CI en GitHub Actions.** ~15 min. El mayor retorno por esfuerzo del backlog |
-| **H-11** | D-d | **Smoke test de emisión autenticado.** Habría atrapado 3 de los 4 fallos que escaparon a los tres gates. **Investigado en sesión 14, sigue bloqueado, ahora con acción concreta pendiente de Jean (no de credenciales):** el sandbox de Siigo SÍ tiene tipos electrónicos activos (`EVIDENCIA_APIS.md §1.2`), pero nunca se determinó si el tipo configurado de **esta cuenta** es `NoElectronic` (smoke test inofensivo, nunca llega a la DIAN) o si el rechazo `document_settings` medido antes es por otra causa (⇒ no se sabe qué pasaría si se corrigiera). **Se resuelve sin tocar la API:** Jean entra a Siigo Nube por la web con las credenciales de sandbox → Configuración → Documentos electrónicos/Tipos de comprobante → mirar si el tipo de FV de su empresa dice Electrónica y está activo. Cero riesgo, dos minutos. Con esa respuesta se decide si el smoke test puede usar `stamp.send: true` sin riesgo o si debe forzar `stamp.send: false` |
+| **H-11** | D-d | **Smoke test de emisión autenticado.** Habría atrapado 3 de los 4 fallos que escaparon a los tres gates. **Seguridad CERRADA en sesión 14 (ver `## Last Update`): es seguro usar `stamp.send: true` en el sandbox — su habilitación DIAN está rota (NIT no coincide, confirmado en el asistente de habilitación de Siigo), estructuralmente imposible que produzca un documento legal real. PERO el sandbox no puede validar el camino feliz completo — ningún documento de ningún tester ha logrado un envío exitoso a la DIAN ahí. Implementación pendiente: el smoke test de la próxima sesión solo puede probar el manejo de rechazo de Siigo, no el éxito de timbrado** |
 | **H-12** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | D-j | Sanear texto también en `creditNote.ts` (fallback `?? reason` de `annulmentReasonLabel`) |
 | **H-13** ✅ **CERRADO 2026-09-15 (sesión 7), ya estaba resuelto** — ver `### Resolved — sesión 7, Higiene` | D-k | `customer_settings` en la tabla de traducción de errores. **Hallazgo obsoleto: la entrada ya existía en `ERROR_TRANSLATIONS`** de una sesión anterior sin marcar en el backlog; solo le faltaba test dedicado |
 | **H-14** ✅ **CERRADO 2026-09-16 (sesión 13)** — ver `### Resolved — sesión 13, H-14` | P-1 rama A | **Detector de anulaciones en Provet.** `GET /api/annulment-detector` (admin-only), join por `original_consultation` (un salto, ya medido en vivo, no `credit_note_original_invoice`), filtro nativo `credit_note__is=true`. Panel `AnnulmentDetectorPanel.tsx`, solo lectura. Una fila se omite si la factura local ya está `Annulled` (ajuste de Jean) |
@@ -1324,16 +1324,46 @@ que `InvoiceClaimsPanel.tsx`, sin test — render puro, sin jsdom) montado en
       session's authorized repository set"), igual que en sesiones
       anteriores. Jean tiene los comandos exactos para
       commitear/pushear/mergear esta rama desde su máquina.
-  - **H-11 — investigación, sin cerrar.** Se revisó la evidencia existente en
-    el repo sobre el error histórico `document_settings` (400) al hacer
-    `POST` con `stamp.send: true` contra el sandbox de Siigo. La causa raíz
-    nunca se determinó de forma concluyente (tipo de documento `NoElectronic`
-    de esa cuenta vs. un problema de permisos). **Acción concreta pendiente
-    para Jean** (dos minutos, cero riesgo): revisar en el portal web de Siigo
-    Nube si el tipo de documento "Factura de Venta" de esa cuenta sandbox
-    está configurado como "Electrónica" y activo. Sin ese dato, cualquier
-    smoke test de emisión sigue siendo forzar una decisión de seguridad que
-    le corresponde a Jean, no a mí.
+  - **H-11 — investigación CERRADA con hallazgo concluyente (sesión de
+    seguridad resuelta; la implementación del smoke test queda para la
+    próxima sesión).** Jean navegó el portal web de "SANDBOX API SIIGO" en
+    vivo, con evidencia directa (capturas), no inferencia:
+    1. El sandbox **sí** tiene tipos de comprobante marcados como "Factura
+       electrónica" y activos — descarta la hipótesis original de
+       `NoElectronic`.
+    2. Pero la tabla de resolución DIAN de esos tipos está vacía o vencida
+       en TODOS los casos revisados, y varios traen números de resolución
+       obviamente falsos (`sdygfcascascascasac`, `1234567891011`) aceptados
+       sin validación — indicio de que el sandbox nunca ha validado contra la
+       DIAN real.
+    3. **Evidencia definitiva:** el asistente de "Habilitación de
+       Facturación Electrónica" de esta cuenta (paso 3, "Set de pruebas
+       DIAN") devuelve `Rechazado` con el motivo **"El NIT registrado en tu
+       proceso de habilitación no coincide con el de la DIAN."** La
+       habilitación de la cuenta está rota a nivel de NIT — no es specific a
+       un tipo de documento.
+    4. **Confirmación exhaustiva:** Jean creó una factura real por la web
+       (tipo FV-291, cliente/ítem reales del sandbox — replica exactamente
+       lo que `POST /api/invoices` automatiza) y le dio "Enviar a la DIAN".
+       Quedó en "Sin enviar" tras un cuelgue. Revisando la lista COMPLETA de
+       comprobantes del tenant compartido (todos los tipos: FV-291, FV-247,
+       FV-1, etc., cientos de filas), **ninguno** tiene un envío exitoso a la
+       DIAN — todos están en "Sin enviar", "Fallo de envío" o "No aplica".
+    - **Conclusión de seguridad (lo que H-11 necesitaba responder):** es
+      **seguro** correr un smoke test de emisión con `stamp.send: true`
+      contra este sandbox — es estructuralmente imposible que produzca un
+      documento con validez legal real, porque la habilitación de la cuenta
+      ante la DIAN está rota. Cero riesgo de duplicado fiscal.
+    - **Límite descubierto:** este sandbox **no sirve para validar el camino
+      feliz completo** (`stamp.send: true` → `cufe` real recibido) — ningún
+      documento de ningún tester ha logrado eso aquí. El smoke test de la
+      próxima sesión solo puede validar que la app **maneja bien un rechazo
+      de Siigo** (guarda como fallido, no bloquea la cola, libera el
+      `invoice_claim` correctamente) — no el éxito de timbrado. Validar el
+      camino feliz completo requiere un sandbox propio con habilitación
+      funcional (pedírselo a Siigo) o probarlo en producción con la primera
+      factura real — decisión de la dueña de la cuenta, no de Jean ni de
+      este agente.
   - **Infraestructura — riesgo de Supabase confirmado, sin decisión.** A
     pregunta de Jean sobre el storage del historial de facturas después de un
     año de uso: el tamaño **no es el problema** (≈300 MB incluso en un
@@ -1351,13 +1381,17 @@ que `InvoiceClaimsPanel.tsx`, sin test — render puro, sin jsdom) montado en
   `tsc --noEmit` limpio, `vitest run` **52 files / 893 tests**, build
   `env -u NODE_ENV npx next build` **(8/8)** 21 rutas 4 estáticas.
 - **Files:** `PROJECT_STATE.md` (backlog H-1/H-11 actualizado, nota de
-  Supabase reescrita, cadena Last/Previous Update), `docs/CHANGELOG_SESIONES.md`
-  (archivado el bloque de sesión 12), `prompt_sesion_15.md` (nuevo).
+  Supabase reescrita, cadena Last/Previous Update, hallazgo de seguridad de
+  H-11 documentado tras investigación en vivo con Jean), `docs/CHANGELOG_SESIONES.md`
+  (archivado el bloque de sesión 12), `prompt_sesion_15.md` (nuevo, revisado
+  después de la primera entrega con el hallazgo concluyente de H-11).
   `scripts/medir-h1.ts` ya existía commiteado (rama `sesion14-medir-h1`,
   `3b8f554`), sin cambios en esta sesión.
 - **Next Pending Task:** **H-1 listo para implementar** (diseño confirmado,
-  ver arriba). **H-11** sigue bloqueado, pendiente de que Jean revise el
-  portal de Siigo Nube. **C-19** (diseño escrito, bloqueado por las tres
+  ver arriba). **H-11 — seguridad cerrada, implementación pendiente**: el
+  smoke test de la próxima sesión debe probar manejo de rechazo de Siigo (no
+  hay camino feliz disponible en este sandbox — su habilitación DIAN está
+  rota). **C-19** (diseño escrito, bloqueado por las tres
   decisiones de `docs/DISENO_NOTA_CREDITO.md §8`). **Diseño de A-3** (su
   propia sesión, Opus High, no re-litigar). **Infra** (Supabase/Vercel Pro,
   decisión pendiente, su propia sesión).
