@@ -6,7 +6,7 @@ import {
   fetchInvoices,
   fetchPhoneNumbers,
   fetchConsultationItems,
-  fetchInvoiceRows,
+  fetchInvoiceRowsForInvoices,
   fetchInvoicesForConsultation,
   fetchCreditNotesInProvet,
   ProvetApiError,
@@ -159,7 +159,6 @@ describe("the modified__gte window applies ONLY to consultations", () => {
    * 223 invoicerows.
    */
   for (const [label, fn] of [
-    ["invoicerow", fetchInvoiceRows],
     ["consultationitem", fetchConsultationItems],
     ["invoice", fetchInvoices],
     ["client", fetchClients],
@@ -181,9 +180,74 @@ describe("the modified__gte window applies ONLY to consultations", () => {
 
   it("still orders and paginates the unwindowed resources", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
-    await fetchInvoiceRows("tok");
-    expect(url()).toContain("/invoicerow");
+    await fetchConsultationItems("tok");
+    expect(url()).toContain("/consultationitem");
     expect(url()).toContain("page=1");
+  });
+});
+
+describe("fetchInvoiceRowsForInvoices — H-1", () => {
+  it("sends a single invoice__in call with the comma-joined ids, unwindowed, page_size=1000", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(["11", "48"], "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/invoicerow/?");
+    expect(url).toContain(`invoice__in=${encodeURIComponent("11,48")}`);
+    expect(url).toContain("page_size=1000");
+    expect(url).not.toContain("modified__gte");
+  });
+
+  it("authenticates via Authorization: Bearer header", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(["11"], "tok-abc");
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.headers).toMatchObject({ Authorization: "Bearer tok-abc" });
+  });
+
+  it("dedupes ids before building the query — a repeated invoice id must not double the querystring", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(["11", "11", "48"], "tok");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain(`invoice__in=${encodeURIComponent("11,48")}`);
+  });
+
+  it("drops empty/blank ids before building the query", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(["11", "", "  ", "48"], "tok");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain(`invoice__in=${encodeURIComponent("11,48")}`);
+  });
+
+  it("returns [] WITHOUT calling fetch when given no invoice ids — an empty invoice__in would ask Provet for the whole unfiltered table, which is the exact bug H-1 removes", async () => {
+    const rows = await fetchInvoiceRowsForInvoices([], "tok");
+    expect(rows).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fails loud (no network call) when the batch exceeds the ~800-id safety ceiling, instead of silently truncating it", async () => {
+    const manyIds = Array.from({ length: 801 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(manyIds, "tok")).rejects.toMatchObject({
+      code: "invoice_batch_too_large",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts exactly 800 unique ids — the ceiling is inclusive", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    const exactly800 = Array.from({ length: 800 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(exactly800, "tok")).resolves.toEqual([]);
+  });
+
+  it("returns rows verbatim on success", async () => {
+    fetchMock.mockResolvedValue(
+      fakeRes(page([
+        { url: null, invoice: "11", sum_total: 100 },
+        { url: null, invoice: "48", sum_total: 50 },
+      ])),
+    );
+    const rows = await fetchInvoiceRowsForInvoices(["11", "48"], "tok");
+    expect(rows).toHaveLength(2);
   });
 });
 

@@ -8,7 +8,7 @@ import {
   fetchInvoices,
   fetchPhoneNumbers,
   fetchConsultationItems,
-  fetchInvoiceRows,
+  fetchInvoiceRowsForInvoices,
   syncWindowDays,
   ProvetApiError,
 } from "@/services/provetApi";
@@ -20,12 +20,14 @@ export const dynamic = "force-dynamic";
 /**
  * Rate limits are enforced per endpoint over a rolling 60-second window, not
  * globally (developers.provetcloud.com/restapi/ratelimit.html), so firing
- * these 7 calls in parallel spends one request against seven SEPARATE budgets
- * rather than seven against one.
+ * these 6 calls in parallel spends one request against six SEPARATE budgets
+ * rather than six against one. `/invoicerow/` is no longer part of this
+ * parallel batch — see H-1 below.
  *
  * Steady-state cost per device: 3 polls/min (NEXT_PUBLIC_QUEUE_POLL_MS = 20s)
- * = 3 requests/min against each of the 7 endpoints. With the real team
- * (owner + receptionists, ~4 devices) that is ~12 requests/min per endpoint.
+ * = 3 requests/min against each of these 6 endpoints, plus the sequential
+ * `/invoicerow/` call below. With the real team (owner + receptionists, ~4
+ * devices) that is ~12 requests/min per endpoint.
  *
  * The unresolved multiplier is the per-call WEIGHT: a custom page_size counts
  * as `ceil(requested_page_size / endpoint_default_page_size)` requests.
@@ -47,7 +49,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   try {
     const token = await getProvetAccessToken();
-    const [consultations, clients, patients, invoices, phoneNumbers, consultationItems, invoiceRows] =
+    const [consultations, clients, patients, invoices, phoneNumbers, consultationItems] =
       await Promise.all([
         fetchConsultations(token),
         fetchClients(token),
@@ -55,8 +57,19 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         fetchInvoices(token),
         fetchPhoneNumbers(token),
         fetchConsultationItems(token),
-        fetchInvoiceRows(token),
       ]);
+    // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
+    // MAX_PAGES) in the same Promise.all as everything else above. It now
+    // waits on `invoices` because the `invoice__in` filter needs their ids —
+    // a real dependency, not an accidental serialization. This trades one
+    // parallel unfiltered call for one sequential filtered call that returns
+    // only the rows these invoices actually have (8 rows vs 223 measured
+    // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
+    // though this one step is no longer concurrent with the rest.
+    const invoiceRows = await fetchInvoiceRowsForInvoices(
+      invoices.map((inv) => inv.id),
+      token,
+    );
     const rows = buildQueueFromProvet(
       consultations, clients, patients, invoices, phoneNumbers, consultationItems, invoiceRows,
     );
