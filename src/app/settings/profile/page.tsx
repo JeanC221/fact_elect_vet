@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { CheckCircle2, LogOut, Mail } from "lucide-react";
+import { CheckCircle2, KeyRound, LogOut, Mail } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { logoutAction } from "@/app/actions";
 import { verifySessionToken } from "@/services/auth";
@@ -79,6 +79,36 @@ export default async function ProfilePage() {
                 Cerrar Sesión
               </button>
             </form>
+
+            {/*
+              A-3, decisión §8.3 del diseño: TEXTO, no un botón.
+              "Cerrar todas las sesiones" como acción dentro de la app exigiría
+              estado persistido y una lectura a Postgres en la frontera de
+              autorización, en cada request. Y no resolvería el incidente real:
+              el personal comparte credencial por rol, así que si se pierde un
+              equipo con sesión abierta lo comprometido es la contraseña, no la
+              sesión — matar sesiones sin rotar deja al atacante con una
+              contraseña que funciona. Rotar el hash y redesplegar SÍ revoca
+              todas las sesiones de ese rol, al instante y sin tocar al otro
+              rol. Este bloque explica ese procedimiento en vez de ofrecer un
+              botón más débil que lo aparenta.
+            */}
+            <div className="rounded-md border border-grid-line bg-cool-grey p-3">
+              <div className="flex items-center gap-2 text-xs text-muted">
+                <KeyRound className="h-3 w-3" />
+                <span className="font-medium">Cerrar todas las sesiones</span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Este botón cierra únicamente <strong>este</strong> dispositivo. Para
+                expulsar a todos los dispositivos de un rol —por ejemplo si se
+                extravía un equipo— hay que rotar la contraseña de ese rol en
+                Vercel (<code className="font-mono">ADMIN_PASSWORD_HASH</code> o{" "}
+                <code className="font-mono">EMPLOYEE_PASSWORD_HASH</code>) y{" "}
+                <strong>redesplegar</strong>. Al redesplegar, todas las sesiones
+                de ese rol quedan revocadas de inmediato; el otro rol no se ve
+                afectado. Sin redesplegar, el cambio no surte efecto.
+              </p>
+            </div>
           </div>
         </section>
       </div>

@@ -116,3 +116,40 @@ describe("routeGuard — the guard is independent of the request, not of the coo
     if (!guard.ok) expect(guard.response.status).toBe(401);
   });
 });
+
+/**
+ * A-3 at the handler layer. The point of D0 is that a proxy bypass
+ * (CVE-2025-29927 was one HTTP header) must still hit a guard before
+ * `POST /api/invoices` stamps a DIAN document. Credential revocation has to
+ * hold on that path too, not only at the boundary — otherwise a rotated
+ * password still buys a bypassed request a valid session.
+ */
+describe("A-3: credential revocation holds with no proxy in the picture", () => {
+  it("refuses an employee session whose password was rotated after issue", async () => {
+    const req = await sessionRequest("/api/products", EMPLOYEE_SESSION);
+    expect((await requireSession(req)).ok).toBe(true);
+
+    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
+    const guard = await requireSession(req);
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+
+    expect(guard.ok).toBe(false);
+    if (!guard.ok) expect(guard.response.status).toBe(401);
+  });
+
+  it("refuses an admin session whose password was rotated after issue", async () => {
+    const req = await sessionRequest("/api/invoice-claims", ADMIN_SESSION);
+    process.env.ADMIN_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
+    const guard = await requireAdmin(req);
+    delete process.env.ADMIN_PASSWORD_HASH;
+    expect(guard.ok).toBe(false);
+  });
+
+  it("fails closed when the credential is missing from the environment entirely", async () => {
+    const req = await sessionRequest("/api/products", EMPLOYEE_SESSION);
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+    const guard = await requireSession(req);
+    expect(guard.ok).toBe(false);
+    if (!guard.ok) expect(guard.response.status).toBe(401);
+  });
+});
