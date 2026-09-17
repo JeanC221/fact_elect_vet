@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
-import { signSessionToken } from "./services/jwt";
-import { SESSION_COOKIE_NAME } from "./services/sessionCookies";
+import {
+  TEST_JWT_SECRET,
+  anonymousRequest,
+  sessionRequest,
+} from "@/test/sessionRequest";
 
 /**
  * Route-guard regression suite.
@@ -25,20 +27,26 @@ const EMPLOYEE = { email: "recepcion@clinica.co", admin: false };
 const ADMIN = { email: "admin@clinica.co", admin: true };
 
 beforeAll(() => {
-  process.env.JWT_SECRET = "proxy-test-secret-not-a-real-key";
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
 });
 
+/**
+ * A-3: this file used to sign its own tokens with a local two-line harness,
+ * predating `@/test/sessionRequest`. Once a valid session had to carry a `cv`
+ * claim bound to a real credential, that harness started minting tokens the
+ * proxy correctly refuses — and patching it in place would have duplicated the
+ * fingerprint logic the shared fixture already owns (.clinerules ZERO
+ * DUPLICATION). It now delegates, which is where it should have been.
+ */
 async function request(
   path: string,
   method: string,
   session: { email: string; admin: boolean } | null,
 ): Promise<Response> {
-  const headers = new Headers();
-  if (session) {
-    const token = await signSessionToken(session);
-    headers.set("cookie", `${SESSION_COOKIE_NAME}=${token}`);
-  }
-  return proxy(new NextRequest(new URL(`https://app.local${path}`), { method, headers }));
+  const req = session
+    ? await sessionRequest(path, session, { method })
+    : anonymousRequest(path, { method });
+  return proxy(req);
 }
 
 describe("proxy — GET /api/emission-mode is readable by any authenticated employee", () => {
@@ -155,6 +163,44 @@ describe("proxy — unchanged baseline behaviour", () => {
 
   it("redirects an unauthenticated page request to /login instead of answering 401", async () => {
     const res = await request("/", "GET", null);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});
+
+/**
+ * A-3 at the boundary. The design claims the credential check reaches BOTH
+ * defense layers without a single call-site change, because every consumer
+ * imports `verifySessionToken` from `@/services/auth`. These tests are what
+ * make that claim falsifiable at this layer; `routeGuard.test.ts` does the same
+ * for the handler layer.
+ */
+describe("proxy — A-3: rotating a password revokes live sessions", () => {
+  it("refuses a session whose role credential was rotated after it was issued", async () => {
+    const req = await sessionRequest("/api/products", EMPLOYEE, { method: "GET" });
+    expect((await proxy(req)).status).toBe(200);
+
+    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
+    const after = await proxy(req);
+    // `delete`, never `= undefined`: assigning undefined to process.env stores
+    // the literal string "undefined", which would look like a configured hash.
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+
+    expect(after.status).toBe(401);
+  });
+
+  it("does not touch the admin's session when only the employee password rotates", async () => {
+    const req = await sessionRequest("/api/invoice-claims", ADMIN, { method: "GET" });
+    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
+    const res = await proxy(req);
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+    expect(res.status).toBe(200);
+  });
+
+  it("redirects a page request to /login when the credential is gone (fail-closed)", async () => {
+    const req = await sessionRequest("/", EMPLOYEE, { method: "GET" });
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+    const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
   });

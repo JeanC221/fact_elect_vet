@@ -450,7 +450,7 @@ preview.
 |---|---|---|
 | **A-1** ✅ **CERRADO 2026-09-14 (sesión 4)** — ver `### Resolved — sesión 4, A-1/A-2/A-3/C-12` | N15 | `PUT /api/catalog-mapping` y `POST /api/credentials/health` solo piden `requireSession`. Un `employee` puede cambiar por API el tipo de comprobante DIAN y todo el mapeo. Misma clase que D0; sobrevivió al chat 6a |
 | **A-2** ✅ **CERRADO 2026-09-14 (sesión 4)** — ver `### Resolved — sesión 4, A-1/A-2/A-3/C-12` | N19 | El comentario de `auth.ts:14-19` afirma que el hash es irreversible. `sha256` sin sal ni coste no lo es. **La afirmación es falsa y hoy sirve de argumento para aplazar D1** |
-| **A-3** ⚠️ **MITIGADO 2026-09-14 (sesión 4), no cerrado** — ver `### Resolved — sesión 4, A-1/A-2/A-3/C-12` | N20 | Sin revocación de sesión: cambiar la contraseña no invalida JWT vivos. TTL bajado de 24h a 8h (mitigación, acota la ventana a un turno). **El diseño completo (epoch de sesión en `credentials_config`, `ALTER TABLE`, UI de "cerrar todas las sesiones") queda para su propia sesión, con Opus High — decisión explícita de Jean, no re-litigar** |
+| **A-3** ✅ **CERRADO 2026-09-17 (sesión 17)** — ver `### Resolved — sesión 17, A-3/D1` y `docs/DISENO_A3_REVOCACION.md` | N20 | Sin revocación de sesión: cambiar la contraseña no invalidaba JWT vivos. Mitigado en sesión 4 (TTL 24h → 8h, sigue vigente) y **cerrado en sesión 17 con un claim `cv` ligado a la credencial** — NO con el epoch en `credentials_config` que este backlog anticipaba: esa tabla es config de Siigo/Provet y no toca al personal, cuyas credenciales son env vars que la frontera ya ve gratis desde A-4. Cero round-trips, cero `ALTER TABLE`, granularidad por rol. **El botón de "cerrar todas las sesiones" se decidió NO construir** (§6 del diseño), con la condición de reapertura documentada |
 | **A-4** ✅ **CERRADO 2026-09-15 (sesión 8)** — ver `### Resolved — sesión 8, A-4` | nuevo | **`middleware.ts` → `proxy.ts` y decisión de runtime.** Diferido desde la sesión 1 a propósito (ver Decisiones de plataforma). Aquí viven los tests de `proxy`/`routeGuard`/`routeAuthz`. **Confirmado en vivo contra 16.3.4: `proxy` corre SIEMPRE en Node y su runtime no es configurable.** La frontera de autorización quedó en Node; el matcher no cambió |
 | **C-12** ✅ **CERRADO 2026-09-14 (sesión 4)** — ver `### Resolved — sesión 4, A-1/A-2/A-3/C-12` | nuevo 2026-09-11 (sesión 2) | **Assert de total server-side re-fetcheando Provet dentro de `POST /api/invoices`.** Es la **única** variante del control de C-11 que no se puede evadir. La de la sesión 2 no lo es: **A** vive en el mapper y en la UI, y **D** (`expectedTotal` en el body) lo manda el propio cliente, así que **un POST directo a `/api/invoices` con un `expectedTotal` coherente con un `items` equivocado pasa los dos**. A+D atrapan bugs, no malicia — que es exactamente su modelo de amenaza declarado. Coste de C-12: un round-trip a Provet por emisión. **No se implementó en la sesión 2 por desproporcionada, no por innecesaria** |
 
@@ -1299,7 +1299,196 @@ confiar en la procedencia. Ver `## Last Update` para el detalle completo.
 
 **`scripts/smoke-h11.ts` corrido por Jean contra el sandbox real (2026-09-16, después del cierre inicial de esta sesión):** `PASA`. Siigo rechazó con `HTTP 400 parameter_required` (`due_date` faltante en la forma de pago elegida por el script — dato de catálogo de esa forma de pago puntual, no un bug de la app; el catálogo real que usa `provetToSiigo.ts` vía `resolvePaymentTypeId`/`CatalogMapping` ya modela `due_date` desde H-6). Clasificado correctamente como 4xx probatorio (no `duplicated_document`/`already_exists`) → `releaseInvoiceClaim` → confirmado `invoice_claims` sin fila para la consulta sintética → confirmado reclamable de inmediato (cola no bloqueada). Primer corrida chocó con un `.env.local` mal formado del lado de Jean (comillas de `SUPABASE_DB_CA_CERT` cerradas antes de `-----END CERTIFICATE-----`, y basura de un comando de `psql` pegada al final de `DATABASE_URL`) — corregido, segunda corrida limpia.
 
+### Resolved — sesión 17, A-3/D1 (2026-09-17)
+
+Detalle completo en `## Last Update` inmediatamente abajo. Resumen para
+referencia rápida desde el backlog: **A-3 CERRADO** con un claim `cv` en el JWT
+—huella `HMAC-SHA256(JWT_SECRET, "<rol>:" + <PASSWORD_HASH>)` recomputada al
+verificar— y **no** con el epoch en `credentials_config` que el backlog venía
+anticipando desde la sesión 4. Ese framing partía de una premisa falsa:
+`credentials_config` es la config de Siigo/Provet (`mode`, `configured`,
+`updated_at`), no tiene nada del personal, y las credenciales del personal son
+env vars de Vercel que `verifySessionToken` ya ve gratis desde que A-4 puso la
+frontera en Node. **Cero round-trips a Postgres, cero `ALTER TABLE`, cero SQL a
+mano, y granularidad por rol** (rotar recepción no desloguea a la dueña).
+**D1 CERRADO** en la misma entrega: `scrypt` con sal por credencial, formato
+autodescriptivo `scrypt$N$r$p$sal$derivada`. Las dos van juntas a propósito —
+ambas obligan a regenerar los hashes en Vercel, y separadas habrían hecho pasar
+a la dueña por ese trámite dos veces. **Decidido NO construir** el botón de
+"cerrar todas las sesiones" (§6 del diseño): no resuelve el incidente que dice
+resolver y costaría una lectura a Postgres en la frontera en cada request.
+
 ## Last Update
+- **Date:** 2026-09-17
+- **Agent:** Claude Opus 5 High (`prompt_sesion_16.md` → **sesión 17**: A-3 y D1,
+  ambos cerrados)
+- **Base commit:** `1593031` (HEAD real de `main` al clonar — merge de PR #32,
+  `sesion15-h1-h11`). Baseline verificado antes de tocar nada: **53 files / 903
+  tests**, `tsc` limpio, build `exit 0` **20 rutas, 4 estáticas**. Nota de
+  entorno: contenedor con Node v22.22.2 contra `engines: 24.x` (`EBADENGINE`);
+  los tres gates pasan igual, no se tocó `engines`. El contenedor cambió de
+  directorio de trabajo a mitad de sesión; se reverificó HEAD, árbol y los tres
+  gates antes de continuar, sin pérdida de estado.
+- **Documento de diseño nuevo: `docs/DISENO_A3_REVOCACION.md`.** Escrito antes
+  de una sola línea de código, con la compuerta de evidencia de
+  `PROTOCOLO_HALLAZGOS.md §1` respondida por escrito (§2 del diseño). Radio de
+  impacto declarado: **este chequeo NO puede bloquear una factura** — vive en la
+  frontera de autenticación, no en la ruta de emisión; el peor caso es un
+  relogin.
+- **La premisa que cambió el problema.** Tres hechos verificados en el código,
+  no inferidos: (1) `credentials_config` es config de Siigo/Provet y no toca al
+  personal; (2) las credenciales del personal son env vars y **no existe flujo
+  de cambio de contraseña en la app**; (3) Vercel, literal: *"Changes to
+  environment variables are not applied to previous deployments... You must
+  redeploy your project"*. De ahí que el estado de revocación ya esté en la
+  frontera sin pagar nada. **Matiz que la nota de sesión 4 subestimaba:** la
+  ventana no era "hasta 8h desde la rotación" sino **hasta 8h desde el
+  redespliegue**, con el password nuevo ya activo.
+- **Completed Task — A-3, implementado y verificado.**
+  - `src/services/passwordHash.ts` **(nuevo)** y `src/services/jwt.ts`:
+    `verifySessionToken` de `jwt.ts` pasa a llamarse **`verifySignedToken`**
+    (firma + `exp`, nada más). El nombre es la barandilla: importarlo fuera de
+    `auth.ts` significa saltarse la revocación y debe parecerlo.
+  - `src/services/auth.ts`: `credentialFingerprint(role)` + una
+    `verifySessionToken` propia que es **la** comprobación de sesión. `auth.ts`
+    deja de re-exportar la de `jwt.ts`. Como los cuatro consumidores
+    (`proxy.ts`, `routeGuard.ts`, `login/page.tsx`, `profile/page.tsx`) ya
+    importaban de `@/services/auth`, **las dos capas de defensa heredaron el
+    chequeo sin tocar un solo call-site** — comprobado en vivo: al conectar
+    `auth.ts`, `proxy.test.ts` y `routeGuard.test.ts` empezaron a fallar solos.
+  - **HMAC bajo `JWT_SECRET`, no `sha256` pelado.** La primera versión del
+    diseño publicaba `sha256(PASSWORD_HASH)` dentro del payload del JWT, que es
+    base64url y no cifrado: un artefacto crackeable offline en la cookie, la
+    debilidad de A-2 otra vez, y **que además sobreviviría a la expiración de la
+    sesión**. Corregido antes de implementar.
+  - **Fail-closed (decisión 8.1 de Jean, tomada sobre el texto del diseño):** si
+    falta el `PASSWORD_HASH` del rol, la sesión se rechaza. No crea una caída
+    nueva —sin esa variable `authenticate` ya impide todo login— sino que le
+    quita el maquillaje a una que hoy solo revienta cuando alguien intenta
+    entrar, posiblemente horas después.
+  - **Un token pre-A-3 (sin `cv`) se rechaza:** un relogin forzado al desplegar,
+    a propósito. Un periodo de gracia para un claim ausente es un bypass con
+    fecha de caducidad.
+- **Completed Task — D1, cerrado en la misma entrega.**
+  - `src/services/passwordHash.ts`: `scrypt` N=16384/r=8/p=1/keylen=32, sal de
+    16 bytes por credencial. Formato **autodescriptivo**
+    `scrypt$N$r$p$sal$derivada`: los parámetros viajan con cada hash, así que
+    subir el factor de trabajo más adelante es una regeneración de credenciales,
+    **no una segunda migración de código**. Test de vector fijado bajo un factor
+    distinto (`N=1024`) que lo demuestra.
+  - **El formato viejo se RECHAZA, no se acepta como fallback.** `authenticate`
+    reporta un hash SHA-256 como `missing_credentials` (fallo de despliegue), no
+    como `invalid_credentials`, con el detalle en el log del servidor y el
+    mensaje genérico de cara al usuario. Se comprueban **las dos** variables por
+    adelantado, así que un entorno a medio migrar sale a la luz en el primer
+    login de cualquiera de los dos roles.
+  - **Resistencia a enumeración de cuentas, que estuvo a punto de perderse.**
+    `scrypt` tarda ~100ms; derivar solo cuando el email coincide habría hecho que
+    un correo inexistente respondiera en ~0ms y uno existente en ~100ms — un
+    oráculo que el código pre-D1 (que siempre hacía un `sha256`) no tenía. Se
+    hace **exactamente una derivación por intento**, coincida o no el email.
+    Probado contando llamadas (`src/services/authTiming.test.ts`, nuevo), no
+    midiendo tiempo, que sería flaky.
+  - `scripts/gen-password-hash.ts` **(nuevo)**: generador del hash, standalone
+    sin alias `@/` (convención de `medir-h1.ts`/`smoke-h11.ts`). La contraseña
+    entra **por stdin, nunca como argumento** (quedaría en `~/.zsh_history` y en
+    `ps`), y el ocultamiento del eco lo hace `read -rs` del shell. Dos intentos
+    de suprimir el eco desde Node fallaron y se descartaron: menos código propio
+    en el camino de una credencial es mejor código. Valida el mínimo de 8
+    caracteres y los espacios al borde contra `loginFormSchema`, para no generar
+    credenciales que el formulario de login rechazaría siempre.
+- **Decidido NO construir: el botón de "cerrar todas las sesiones" (§6 del
+  diseño).** Razones, en orden de peso: (1) no resuelve el incidente que dice
+  resolver — el personal comparte credencial por rol, así que si se pierde un
+  equipo lo comprometido es la contraseña, no la sesión, y matar sesiones sin
+  rotar deja al atacante con una contraseña que funciona; (2) lo único que
+  compra son ~90 segundos frente a un redespliegue; (3) costaría un round-trip
+  **cross-region** (`iad1` → `us-east-2`) en el único camino del código con cero
+  I/O, sobre **7.000–12.000 requests/día** (cola cada 20s × ~4 dispositivos,
+  salud cada 60s), con un modo de fallo sin salida limpia; (4) con dos
+  identidades, "cerrar todas las sesiones" y "rotar la credencial" son la misma
+  acción. **Condición que lo reabriría, documentada en el diseño:** que la dueña
+  no sea capaz o no esté dispuesta a operar la rotación en Vercel. En ese caso
+  la variante correcta es epoch cacheado por lambda con TTL ~60s, **nunca**
+  lectura por request, y **no** en `credentials_config`.
+- **En su lugar, decisión 8.3:** bloque de texto en `/settings/profile`
+  explicando que el botón existente cierra solo ese dispositivo y que el
+  procedimiento real es rotar el hash del rol en Vercel + redesplegar.
+- **Verification:** `npx tsc --noEmit` ✅ exit 0 (en cada sub-paso) |
+  `npx vitest run` ✅ **55 files / 946 tests** (903 → 946, +43) |
+  `env -u NODE_ENV npx next build` ✅ exit 0, **20 rutas, 4 estáticas, sin
+  cambio de forma**. Fase roja explícita confirmada antes de cada fix y
+  **7 mutaciones manuales, las 7 muertas**: prefijo de rol fuera del mensaje
+  HMAC (1 test), cache por rol en vez de por material (2), indultar tokens sin
+  `cv` (1), quitar el chequeo de `cv` del token (2 / 7 según alcance), fail-open
+  en vez de fail-closed (exactamente los 3 de fail-closed y ninguno más),
+  aceptar hashes legacy (2), derivar solo con email coincidente (1, el oráculo
+  de enumeración), ignorar la sal al verificar (4). Revertidas con `cp` desde
+  copia previa, `diff` limpio tras cada una.
+- **Tres defectos propios corregidos sobre la marcha, no arrastrados:**
+  1. Un **byte NUL literal** se escribió en `auth.ts` (un `\u0000` que aterrizó
+     como byte real); `grep` ya trataba el archivo como binario. Sustituido por
+     una clave de cache con `JSON.stringify`.
+  2. El parámetro `expectedCv` en `jwt.ts` obligaba a **verificar el token dos
+     veces por request** (una para sacar el rol, otra para comparar) o a dejar
+     el parámetro muerto en producción. Reestructurado antes de seguir.
+  3. Un test propio **afirmaba probar el orden firma→`cv` y no lo probaba**
+     (ambos órdenes rechazan ese token, así que ninguna mutación del orden lo
+     mata). Renombrado, con el alcance real escrito en el propio test en vez de
+     dejar la afirmación falsa ahí. El orden sigue garantizado
+     estructuralmente: el payload no se parsea hasta que `crypto.subtle.verify`
+     devuelve `true`.
+- **`src/proxy.test.ts` migrado a `@/test/sessionRequest`.** Tenía un arnés de
+  firma propio anterior al fixture compartido; parchearlo habría duplicado la
+  lógica de `cv` (.clinerules ZERO DUPLICATION).
+- **Archivos tocados:** `src/services/passwordHash.ts` (nuevo),
+  `src/services/passwordHash.test.ts` (nuevo), `src/services/authTiming.test.ts`
+  (nuevo), `scripts/gen-password-hash.ts` (nuevo),
+  `docs/DISENO_A3_REVOCACION.md` (nuevo), `src/services/auth.ts`,
+  `src/services/auth.test.ts`, `src/services/jwt.ts`,
+  `src/services/jwt.test.ts`, `src/services/sessionCookies.ts`,
+  `src/services/routeGuard.test.ts`, `src/proxy.test.ts`,
+  `src/test/sessionRequest.ts`, `src/app/settings/profile/page.tsx`,
+  `.env.example`, `PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`,
+  `prompt_sesion_18.md` (nuevo).
+- **⚠️ PENDIENTE OPERATIVO — BLOQUEA EL DESPLIEGUE.** Este cambio **no se puede
+  desplegar sin regenerar las dos credenciales primero**. Si se despliega con
+  las variables actuales (formato SHA-256), **nadie puede entrar**: todo login
+  responde "Faltan credenciales de acceso". Procedimiento, en este orden:
+  1. La dueña genera los dos hashes nuevos con
+     `read -rs "?Contraseña: " PW && printf '%s' "$PW" | npx tsx scripts/gen-password-hash.ts; unset PW`.
+  2. Pega ambos en `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` en Vercel.
+  3. Redespliega. En ese momento **todas las sesiones vivas quedan revocadas** y
+     el personal entra de nuevo con las contraseñas nuevas.
+  Conviene hacerlo en un momento de baja actividad, no a mitad de facturación.
+- **Next Pending Task:** **A-3 y D1, ambos cerrados. A-2 queda cerrado de
+  hecho** (el comentario falso que documentaba ya no describe el sistema: el
+  hash ya no es SHA-256 sin sal). Resto del backlog: **C-19** (diseño escrito,
+  bloqueado por las tres decisiones de `docs/DISENO_NOTA_CREDITO.md §8` — Jean
+  lo dejó deliberadamente en pausa hasta que A-3 estuviera al 100%; **ya lo
+  está**). **Migración a usuarios reales / Supabase Auth** — hallazgo nuevo de
+  esta sesión, ver abajo. **Infra** (Supabase/Vercel Pro). **`P-1`…`P-6`** —
+  bloqueados por credenciales de producción.
+- **Hallazgo nuevo, no resuelto: CERO atribución por persona en documentos
+  fiscales.** Salió al evaluar la idea de Jean de migrar a usuarios reales.
+  `invoices` no tiene columna de operador, `invoice_claims` tampoco, y
+  `payload.email` del JWT se usa en **un solo sitio** — pintar el nombre en
+  `/settings/profile`. Nunca se persiste. Con 3-4 personas compartiendo el
+  login de `recepción`, la respuesta a *"¿quién emitió la factura #N ante la
+  DIAN?"* es **"alguien con el password de recepción"**. Es un argumento para
+  usuarios reales más fuerte que A-3, y **no estaba en el backlog**. Se evaluó
+  Supabase Auth como camino: cerraría A-2/D1 y la atribución, pero **NO cierra
+  A-3** — su propia doc dice que al cerrar sesión el access token sigue válido
+  hasta expirar (default **1 hora**) y que revocar de verdad exige comprobar
+  `session_id` contra `auth.sessions`, es decir la misma lectura en la frontera,
+  con 1h de staleness en vez de 60s. Además el rol tendría que ir en
+  `app_metadata`, **nunca** en `user_metadata` (*"editable by the user without
+  any checks"* — escalación de privilegios de un `updateUser()`, misma clase que
+  A-1/D0), RLS seguiría sin proteger nada (`pg` directo con `BYPASSRLS`), y
+  entraría una dependencia de SMTP. **Es un proyecto propio, no un hallazgo**;
+  no se abre aquí.
+
+## Previous Update (sesión 15, H-1/H-11)
 - **Date:** 2026-09-16
 - **Agent:** Claude (`prompt_sesion_15.md` — **sesión 15**: H-1 y H-11, ambos
   cerrados)
@@ -1399,125 +1588,6 @@ confiar en la procedencia. Ver `## Last Update` para el detalle completo.
   — Jean fue explícito: todavía no. Ningún hallazgo queda "listo para
   implementar" sin que Jean priorice o decida algo primero — ver
   `prompt_sesion_16.md`.
-
-## Previous Update (sesión 14, cierre vía prompt_sesion_16.md)
-- **Date:** 2026-09-16
-- **Agent:** Claude (`prompt_sesion_14.md` — **sesión 14**: medición y diseño
-  de H-1, investigación de H-11, ningún hallazgo cerrado)
-- **Base commit:** `9108d5f` (HEAD real de `main` al clonar, coincide con el
-  merge de PR #29 / H-14 que Jean confirmó mergeado al cierre de sesión 13).
-  Baseline verificado antes de tocar nada: **52 files / 893 tests**, `tsc`
-  limpio, build `(8/8)` 21 rutas 4 estáticas. Nota de entorno: el contenedor
-  trae Node v22.22.2 contra el `engines: 24.x` del proyecto (`EBADENGINE`);
-  los tres gates pasan igual. No se tocó `engines`. El contenedor se reinició
-  dos veces a mitad de sesión; cada vez se reclonó y se re-verificó el mismo
-  HEAD y el mismo baseline antes de continuar.
-- **Completed Task:** **Sesión de medición + diseño, sin cambio de código de
-  aplicación.** Ni H-1 ni H-11 se cerraron — ambos siguen en el backlog,
-  ahora con menos incertidumbre. **TDD y mutación no aplican** a este trabajo:
-  no se tocó ninguna función pura ni ruta de la app.
-  - **H-1 — medición real del techo de `invoice__in`.** Este contenedor no
-    tiene salida de red hacia Provet (`curl` contra `api.provetcloud.com` →
-    `connect_rejected`, confirmado). Se escribió
-    `scripts/medir-h1.ts` (read-only, solo GET, no escribe nada) y Jean lo
-    corrió en su máquina con sus propias credenciales sandbox. Resultado real
-    (`medicion-h1.txt`):
-    - **Q1 (tamaño de lote):** los 9 tamaños probados (10 a 8000 ids,
-      técnicamente repetidos cíclicamente sobre los ids reales del tenant)
-      devolvieron **HTTP 200** sin excepción, hasta el techo de seguridad de
-      8000 caracteres de querystring que el propio script se impone. **No se
-      encontró un techo real del servidor** dentro del rango probado.
-    - **Q2 (`type_code` en `/consultationitem/`):** Σ(count por type_code)
-      **coincide** con el total sin filtro → `type_code` **sí filtra
-      server-side de verdad** (a diferencia de `consultation=` en el mismo
-      endpoint, que es aceptado e ignorado). Esto NO resuelve el problema de
-      fondo (no hay filtro por padre/consulta), pero es un dato real para
-      futuras optimizaciones de `/consultationitem/`.
-    - **Diseño confirmado con Jean** (no forzado, con datos en mano): una
-      sola llamada a `invoice__in` (sin loop multi-lote, porque no se
-      encontró techo que lo exija), con un **techo de seguridad de ~800 ids
-      que falla ruidosamente** (patrón `MAX_PAGES` de `provetApi.ts`) en vez
-      de asumir que el tenant nunca va a crecer más allá de lo medido hoy.
-      Toca `provetApi.ts` (nueva función de fetch por lote) y el consumidor
-      en `consultations/route.ts`. **Listo para implementar en la próxima
-      sesión** — el diseño quedó cerrado, la implementación no.
-    - `scripts/medir-h1.ts` quedó commiteado localmente en la rama
-      `sesion14-medir-h1` (`3b8f554`), **sin pushear** — el proxy git de esta
-      sesión sigue rechazando el push a este repo con 403 ("not in this
-      session's authorized repository set"), igual que en sesiones
-      anteriores. Jean tiene los comandos exactos para
-      commitear/pushear/mergear esta rama desde su máquina.
-  - **H-11 — investigación CERRADA con hallazgo concluyente (sesión de
-    seguridad resuelta; la implementación del smoke test queda para la
-    próxima sesión).** Jean navegó el portal web de "SANDBOX API SIIGO" en
-    vivo, con evidencia directa (capturas), no inferencia:
-    1. El sandbox **sí** tiene tipos de comprobante marcados como "Factura
-       electrónica" y activos — descarta la hipótesis original de
-       `NoElectronic`.
-    2. Pero la tabla de resolución DIAN de esos tipos está vacía o vencida
-       en TODOS los casos revisados, y varios traen números de resolución
-       obviamente falsos (`sdygfcascascascasac`, `1234567891011`) aceptados
-       sin validación — indicio de que el sandbox nunca ha validado contra la
-       DIAN real.
-    3. **Evidencia definitiva:** el asistente de "Habilitación de
-       Facturación Electrónica" de esta cuenta (paso 3, "Set de pruebas
-       DIAN") devuelve `Rechazado` con el motivo **"El NIT registrado en tu
-       proceso de habilitación no coincide con el de la DIAN."** La
-       habilitación de la cuenta está rota a nivel de NIT — no es specific a
-       un tipo de documento.
-    4. **Confirmación exhaustiva:** Jean creó una factura real por la web
-       (tipo FV-291, cliente/ítem reales del sandbox — replica exactamente
-       lo que `POST /api/invoices` automatiza) y le dio "Enviar a la DIAN".
-       Quedó en "Sin enviar" tras un cuelgue. Revisando la lista COMPLETA de
-       comprobantes del tenant compartido (todos los tipos: FV-291, FV-247,
-       FV-1, etc., cientos de filas), **ninguno** tiene un envío exitoso a la
-       DIAN — todos están en "Sin enviar", "Fallo de envío" o "No aplica".
-    - **Conclusión de seguridad (lo que H-11 necesitaba responder):** es
-      **seguro** correr un smoke test de emisión con `stamp.send: true`
-      contra este sandbox — es estructuralmente imposible que produzca un
-      documento con validez legal real, porque la habilitación de la cuenta
-      ante la DIAN está rota. Cero riesgo de duplicado fiscal.
-    - **Límite descubierto:** este sandbox **no sirve para validar el camino
-      feliz completo** (`stamp.send: true` → `cufe` real recibido) — ningún
-      documento de ningún tester ha logrado eso aquí. El smoke test de la
-      próxima sesión solo puede validar que la app **maneja bien un rechazo
-      de Siigo** (guarda como fallido, no bloquea la cola, libera el
-      `invoice_claim` correctamente) — no el éxito de timbrado. Validar el
-      camino feliz completo requiere un sandbox propio con habilitación
-      funcional (pedírselo a Siigo) o probarlo en producción con la primera
-      factura real — decisión de la dueña de la cuenta, no de Jean ni de
-      este agente.
-  - **Infraestructura — riesgo de Supabase confirmado, sin decisión.** A
-    pregunta de Jean sobre el storage del historial de facturas después de un
-    año de uso: el tamaño **no es el problema** (≈300 MB incluso en un
-    escenario de alto volumen a 5 años, muy por debajo del límite de 500 MB
-    del tier gratuito — confirmado que Jean está en el tier gratuito/básico).
-    Los dos riesgos reales, ya señalados antes en este documento y ahora
-    confirmados contra el schema real (`DDL`/`DDL2`/`instrucciones_proyecto.md`
-    del proyecto): (1) el proyecto se pausa tras ~1 semana de inactividad en
-    el tier gratuito, y (2) no hay backups automáticos ni PITR en ese tier.
-    **Sin decisión tomada** sobre si/cuándo subir de plan — queda junto a
-    Vercel Pro como decisión de infraestructura pendiente para una sesión
-    dedicada a eso.
-- **Verification:** Gates re-corridos al cierre, sin cambio esperado (nada de
-  código de aplicación cambió, solo Markdown + un script ya commiteado):
-  `tsc --noEmit` limpio, `vitest run` **52 files / 893 tests**, build
-  `env -u NODE_ENV npx next build` **(8/8)** 21 rutas 4 estáticas.
-- **Files:** `PROJECT_STATE.md` (backlog H-1/H-11 actualizado, nota de
-  Supabase reescrita, cadena Last/Previous Update, hallazgo de seguridad de
-  H-11 documentado tras investigación en vivo con Jean), `docs/CHANGELOG_SESIONES.md`
-  (archivado el bloque de sesión 12), `prompt_sesion_15.md` (nuevo, revisado
-  después de la primera entrega con el hallazgo concluyente de H-11).
-  `scripts/medir-h1.ts` ya existía commiteado (rama `sesion14-medir-h1`,
-  `3b8f554`), sin cambios en esta sesión.
-- **Next Pending Task:** **H-1 listo para implementar** (diseño confirmado,
-  ver arriba). **H-11 — seguridad cerrada, implementación pendiente**: el
-  smoke test de la próxima sesión debe probar manejo de rechazo de Siigo (no
-  hay camino feliz disponible en este sandbox — su habilitación DIAN está
-  rota). **C-19** (diseño escrito, bloqueado por las tres
-  decisiones de `docs/DISENO_NOTA_CREDITO.md §8`). **Diseño de A-3** (su
-  propia sesión, Opus High, no re-litigar). **Infra** (Supabase/Vercel Pro,
-  decisión pendiente, su propia sesión).
 
 ## Current State (verified 2026-09-10 — sesión 1, Next 16.3.4 + React 19)
 
@@ -2395,18 +2465,20 @@ below is post-plan work, ordered by what blocks it.
   requested by the owner.
 
 **Blocked on an operational decision by the owner:**
-- **D1 — password hashing.** `authenticate()` uses **unsalted SHA-256**.
-  The documented blocker ("middleware runs on Edge, where `node:crypto` does not
-  exist") is only half true: `authenticate()` is called *only* from
-  `loginAction`, a `"use server"` server action in `login/page.tsx:20`, which runs
-  on the **Node** runtime, where `scrypt` is available today. The real obstacle is
-  the import graph — `middleware.ts:3` imports from `@/services/auth`, which is a
-  re-export of `@/services/jwt`, so a `node:crypto` import in `auth.ts` would be
-  dragged into the Edge bundle. **It dissolves with a one-line change**: have
-  `middleware.ts` import directly from `@/services/jwt`. Not implemented because
-  changing the hash format invalidates the deployed `ADMIN_PASSWORD_HASH` and
-  `EMPLOYEE_PASSWORD_HASH` — until they are regenerated in Vercel, nobody can log
-  in. Needs its own session with an agreed deployment window.
+- **D1 — password hashing.** ✅ **CERRADO 2026-09-17 (sesión 17)**, junto con
+  A-3 y en la misma entrega, precisamente porque ambos obligan a regenerar los
+  hashes en Vercel y separados habrían hecho pasar a la dueña por ese trámite
+  dos veces. `authenticate()` ya no usa SHA-256 sin sal: `src/services/passwordHash.ts`
+  implementa `scrypt` con sal por credencial y formato autodescriptivo
+  `scrypt$N$r$p$sal$derivada`, así que subir el factor de trabajo más adelante
+  es una regeneración de credenciales y no otra migración de código. El formato
+  viejo se **rechaza** (reportado como `missing_credentials`, fallo de
+  despliegue), no se acepta como fallback. **A-2 queda cerrado de hecho**: el
+  comentario falso que documentaba ya no describe el sistema.
+  **⚠️ Pendiente operativo que BLOQUEA el despliegue:** hay que regenerar
+  `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
+  `scripts/gen-password-hash.ts` **antes** de desplegar, o nadie puede entrar.
+  Ver `## Last Update` para el procedimiento exacto.
 - **Vercel Hobby → Pro.** Hobby forbids commercial use on two independent
   grounds: being paid to build the site, and the site processing billing. Hobby
   also retains runtime logs for **1 hour**, which is unworkable for a legal

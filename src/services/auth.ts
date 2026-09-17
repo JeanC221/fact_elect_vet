@@ -1,9 +1,19 @@
 import { authErrorToSpanish } from "@/mappers/auth";
-import { base64url, signSessionToken } from "@/services/jwt";
+import { isLegacyHash, verifyPassword } from "@/services/passwordHash";
+import {
+  hmacBase64Url,
+  signSessionToken,
+  verifySignedToken,
+  type SessionPayload,
+} from "@/services/jwt";
 
 // Re-export the token layer so "@/services/auth" consumers (proxy,
 // settings pages) keep importing from here without changing import paths.
-export { signSessionToken, verifySessionToken } from "@/services/jwt";
+// NOTE: `verifySessionToken` is NOT re-exported from `jwt.ts` any more — this
+// module defines its own below, which adds the A-3 credential check. Every
+// consumer imports from here, so both defense layers picked it up without a
+// single call-site change.
+export { signSessionToken } from "@/services/jwt";
 export type { SessionPayload } from "@/services/jwt";
 
 /**
@@ -11,28 +21,30 @@ export type { SessionPayload } from "@/services/jwt";
  * independent env credential sets:
  *   - Receptionist: EMPLOYEE_EMAIL + EMPLOYEE_PASSWORD_HASH -> admin=false
  *   - Administrator: ADMIN_EMAIL  + ADMIN_PASSWORD_HASH      -> admin=true
- * The environment stores only the SHA-256 hash of each password (base64url),
- * never the plaintext password itself — so anyone with read access to the
- * Vercel project's environment variables (dashboard, `vercel env pull`, a
- * misconfigured Preview scope) sees a hash, not the real operational password
- * used by clinic staff. Generate a hash with:
- *   node -e "crypto.subtle.digest('SHA-256', new TextEncoder().encode('yourPassword')).then(d => console.log(Buffer.from(d).toString('base64url')))"
+ * The environment stores only a SALTED SCRYPT hash of each password, never the
+ * plaintext — so anyone with read access to the Vercel project's environment
+ * variables (dashboard, `vercel env pull`, a misconfigured Preview scope) sees a
+ * hash that is expensive to attack, not the real operational password used by
+ * clinic staff. Generate one with the command in `.env.example`.
  *
- * A-2 (2026-09-14): this hash is NOT irreversible. Unsalted, single-round
- * SHA-256 is fast to brute-force and has no per-install salt, so a leaked
- * hash is crackable offline against a dictionary/rainbow table — a real risk
- * for the kind of password clinic staff tends to pick. A prior revision of
- * this comment claimed the hash was irreversible; that claim was false and
- * had been used as an argument for not prioritising D1 (see
- * `PROJECT_STATE.md` — password hashing, blocked on an agreed deployment
- * window because changing the hash format invalidates the deployed
- * `ADMIN_PASSWORD_HASH`/`EMPLOYEE_PASSWORD_HASH` until regenerated in
- * Vercel). D1 replaces this with `scrypt`; not done here — this fix only
- * corrects what the comment claims about the current hash.
+ * D1 (2026-09-17): CLOSED. The hashes were previously unsalted, single-round
+ * SHA-256. A-2 (2026-09-14) had already corrected an earlier revision of this
+ * comment that called that hash irreversible — a false claim which had itself
+ * been used as an argument for deferring D1. It was fast to brute-force and had
+ * no per-install salt, so a leaked hash fell to a dictionary or rainbow table.
+ * `passwordHash.ts` now owns the format; the parameters travel inside each
+ * stored hash, so raising the work factor later needs no code migration.
+ *
+ * The old format is REFUSED, not accepted as a fallback: `authenticate` reports
+ * a legacy hash as `missing_credentials` (a deployment fault) rather than
+ * `invalid_credentials`. D1 shipped together with A-3 precisely so the owner
+ * regenerates both hashes and redeploys ONCE instead of twice.
  *
  * Security (per 01_PROJECT_REQUIREMENTS section 2):
  *   - Credentials sourced exclusively from environment variables.
- *   - Constant-time hash comparison to resist timing attacks.
+ *   - Constant-time comparison of the derived key (`passwordHash.ts`).
+ *   - Exactly one scrypt derivation per attempt, matched email or not, so
+ *     response time does not reveal which addresses exist.
  *   - The authoritative admin flag is embedded in the JWT (enforced by
  *     proxy.ts) and returned here for the client-readable role cookie.
  */
@@ -53,10 +65,100 @@ export interface AuthResult {
   admin: boolean;
 }
 
-/** sha256(value) as base64url - same encoding the env password hashes must use. */
-async function sha256(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return base64url(new Uint8Array(digest));
+/** The two credential sets this system has. There is no user table by design. */
+export type CredentialRole = "admin" | "employee";
+
+/** Which env var holds each role's password hash. */
+const ENV_HASH_BY_ROLE: Record<CredentialRole, string> = {
+  admin: "ADMIN_PASSWORD_HASH",
+  employee: "EMPLOYEE_PASSWORD_HASH",
+};
+
+/**
+ * Memoized fingerprints, keyed by the exact material they were derived from
+ * (secret + role + hash), NOT by role. Within a deployment the env vars cannot
+ * change — Vercel applies a variable change only to NEW deployments, never to
+ * an existing one — so in production this cache holds at most two entries and
+ * always hits. Keying by material rather than by role means a test (or a local
+ * process) that reassigns `process.env` can never read a stale answer.
+ */
+const fingerprintCache = new Map<string, string>();
+
+/**
+ * A-3: the fingerprint of the credential a session was issued under.
+ *
+ * `HMAC-SHA256(JWT_SECRET, "<role>:" + <PASSWORD_HASH>)`, base64url. Emitted as
+ * the `cv` claim at sign time and re-derived at verify time; a mismatch means
+ * the password behind that role was rotated, so the token dies at the
+ * redeployment that activates the new password instead of outliving it by up
+ * to a full TTL. Full rationale in `docs/DISENO_A3_REVOCACION.md` §3.
+ *
+ * Keyed under JWT_SECRET rather than a bare digest: a JWT payload is
+ * base64url, not encrypted, so a plain `sha256(PASSWORD_HASH)` would publish an
+ * offline-crackable artifact inside the cookie — the A-2 weakness again, and
+ * one that would outlive the session's own expiry. An attacker who holds
+ * JWT_SECRET can already forge tokens outright, so keying it this way gives
+ * away nothing new.
+ *
+ * The role prefix matters: a small clinic may well set the same password on
+ * both accounts, and without it the two fingerprints would be identical.
+ *
+ * Returns `null` when the role's hash is absent, or when JWT_SECRET is missing
+ * or too short — the caller treats that as a verification failure (fail-closed,
+ * §5.1 of the design). It is not a silent skip.
+ */
+export async function credentialFingerprint(role: CredentialRole): Promise<string | null> {
+  const hash = process.env[ENV_HASH_BY_ROLE[role]];
+  const secret = process.env.JWT_SECRET;
+  if (!hash || !secret) return null;
+  const message = `${role}:${hash}`;
+  // JSON-encoded so no pair of (secret, role, hash) values can collide with a
+  // different pair by concatenation. Deliberately NOT a raw control-character
+  // separator: a literal NUL byte in a source file makes the file read as
+  // binary to grep and friends.
+  const cacheKey = JSON.stringify([secret, role, hash]);
+  const cached = fingerprintCache.get(cacheKey);
+  if (cached) return cached;
+  let fingerprint: string;
+  try {
+    fingerprint = await hmacBase64Url(message);
+  } catch {
+    // The only failure `hmacBase64Url` raises is a missing/short JWT_SECRET,
+    // which already fails every other auth path loudly. Nothing is masked here.
+    return null;
+  }
+  fingerprintCache.set(cacheKey, fingerprint);
+  return fingerprint;
+}
+
+/**
+ * A-3: THE session check. Signature + expiry + credential revocation.
+ *
+ * This is what `proxy.ts`, `routeGuard.ts`, the login page and the profile page
+ * call — they all import `verifySessionToken` from this module, which is why
+ * adding the credential check here reached both defense layers at once without
+ * touching a single call site.
+ *
+ * Order is structural, not incidental: `verifySignedToken` must return a
+ * verified payload BEFORE `admin` can be read, because `admin` is what selects
+ * which role's credential the token is checked against. Reading it from an
+ * unverified payload would let a forged token choose its own check.
+ *
+ * Fail-closed (design §5.1): if the role's fingerprint cannot be derived — the
+ * PASSWORD_HASH is missing from the environment — the session is rejected. That
+ * state already blocks every login, so refusing live sessions surfaces a broken
+ * deployment instead of masking it for whoever happened to be inside already.
+ */
+export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
+  const payload = await verifySignedToken(token);
+  if (!payload) return null;
+  const expected = await credentialFingerprint(payload.admin ? "admin" : "employee");
+  if (expected === null) return null;
+  // A token minted before A-3 has no `cv` and fails here. One forced re-login
+  // at deploy, deliberately: a grace period for a missing claim is a bypass
+  // with a deadline on it.
+  if (payload.cv !== expected) return null;
+  return payload;
 }
 
 /** Case-insensitive, trimmed email comparison. */
@@ -81,20 +183,51 @@ export async function authenticate(email: string, password: string): Promise<Aut
   if (!hasAdmin && !hasEmployee) {
     throw new AuthError("missing_credentials");
   }
-  const inputHash = await sha256(password);
-  if (hasAdmin && emailMatches(adminEmail, email) && timingSafeEqual(inputHash, adminHash!)) {
-    return { token: await signSessionToken({ email: adminEmail!, admin: true }), admin: true };
-  }
-  if (hasEmployee && emailMatches(employeeEmail, email) && timingSafeEqual(inputHash, employeeHash!)) {
-    return { token: await signSessionToken({ email: employeeEmail!, admin: false }), admin: false };
-  }
-  throw new AuthError("invalid_credentials");
-}
 
-/** Constant-time string comparison to mitigate timing attacks. */
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+  // D1: a pre-D1 SHA-256 hash is a DEPLOYMENT fault, not a wrong password, and
+  // it is reported as one. Both configured hashes are checked up front so a
+  // half-migrated environment surfaces on the first login by either account,
+  // rather than only when the forgotten role happens to try. The detail goes to
+  // the server log; the user-facing message stays the generic
+  // "missing_credentials" one, which says to contact the administrator without
+  // describing the deployment to an anonymous visitor.
+  for (const [name, stored] of [
+    ["ADMIN_PASSWORD_HASH", adminHash],
+    ["EMPLOYEE_PASSWORD_HASH", employeeHash],
+  ] as const) {
+    if (stored && isLegacyHash(stored)) {
+      console.error(
+        `${name} sigue en el formato SHA-256 anterior a D1. Regenérelo con el ` +
+          `comando de .env.example y vuelva a desplegar: el formato viejo ya no se acepta.`,
+      );
+      throw new AuthError("missing_credentials");
+    }
+  }
+
+  // Exactly ONE scrypt derivation runs, whether or not the email matched.
+  // Deriving only on a match would make an unknown address answer in ~0ms and a
+  // known one in ~100ms — an account-enumeration oracle that the pre-D1 code,
+  // which always hashed once, did not have. `decoy` exists solely to keep the
+  // work constant; its result is discarded.
+  const matched = hasAdmin && emailMatches(adminEmail, email)
+    ? { email: adminEmail!, hash: adminHash!, admin: true, role: "admin" as const }
+    : hasEmployee && emailMatches(employeeEmail, email)
+      ? { email: employeeEmail!, hash: employeeHash!, admin: false, role: "employee" as const }
+      : null;
+  const decoy = (adminHash ?? employeeHash)!;
+  const passwordOk = await verifyPassword(password, matched?.hash ?? decoy);
+
+  if (!matched || !passwordOk) {
+    throw new AuthError("invalid_credentials");
+  }
+
+  // A-3: stamp the token with the credential it was issued under, so rotating
+  // that PASSWORD_HASH invalidates it instead of letting it outlive the
+  // rotation by up to a full TTL.
+  const cv = await credentialFingerprint(matched.role);
+  if (cv === null) throw new AuthError("missing_credentials");
+  return {
+    token: await signSessionToken({ email: matched.email, admin: matched.admin, cv }),
+    admin: matched.admin,
+  };
 }
