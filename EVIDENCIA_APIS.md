@@ -356,6 +356,16 @@ error. Se aplica **solo a `/consultation`**, jamás a los hijos.
 
 ### 2.3 OBSERVADO (clase A) — `/item/` devuelve 403
 
+> **SUPERADO el 2026-09-18 — `/item/` ya responde 200.** Ver **§2.11-bis** para la
+> medición. Lo que NO cambió: **el código sigue derivando los ítems de las
+> consultas**, porque nadie ha escrito el consumidor del catálogo. El permiso está
+> concedido; la pantalla de mapeo sigue viendo solo lo facturado dentro de
+> `PROVET_SYNC_WINDOW_DAYS`. Son dos cosas distintas y solo se resolvió la primera.
+>
+> Consecuencia visible: el sandbox tiene **176 ítems** en `/item/`, y la pantalla
+> de mapeo enseña únicamente los que aparecieron en `data.rows[].items` de
+> `/api/consultations` dentro de la ventana.
+
 El endpoint de catálogo `/item/` responde **403** con las credenciales actuales. Por eso
 la cola deriva los ítems mapeables de las consultas dentro de la ventana temporal, en
 lugar del catálogo atemporal.
@@ -387,6 +397,27 @@ en cada llamada, y usar `id__gt=` en lugar de paginar por encima de 10.000 regis
 desplazamiento.
 
 Un `page_size` grande **no ahorra presupuesto de rate limit**: lo gasta igual.
+
+**Añadido 2026-09-17 — OBSERVADO (clase A): degradación progresiva de latencia en
+`/api/consultations`.** En una sesión de `npm run dev` con la cola abierta, la
+latencia de `/api/consultations` creció de forma monótona de **3,8 s a 44 s** sin
+que cambiara la consulta ni el volumen de datos. La cola se refresca cada 20 s
+(`NEXT_PUBLIC_QUEUE_POLL_MS`) y cada refresco dispara llamadas a **siete**
+endpoints (`/consultation/`, `/client/`, `/patient/`, `/invoice/`,
+`/phonenumber/`, `/consultationitem/`, `/invoicerow/`), todas con
+`page_size=1000` (`provetApi.ts`).
+
+Lo **medido** es la latencia. Lo que sigue es **hipótesis, no medición**: con el
+peso documentado arriba (`page_size=1000` ÷ default 50 = **20 peticiones** por
+llamada), un refresco consume del orden de 140 unidades de presupuesto contra un
+límite de 60/min por endpoint, y el backoff exponencial ante 429 degradaría en
+cascada exactamente con esta forma.
+
+**No confirmado:** no se capturaron los 429 ni las cabeceras de rate limit
+durante esa sesión. **Antes de tocar `page_size` hay que medir el
+`default_page_size` real de cada endpoint** — el 50 es el valor documentado, no
+uno medido por endpoint — y registrar las cabeceras. Sin eso, cambiar el
+`page_size` es adivinar. Ver el ítem de backlog correspondiente.
 
 ### 2.5 NO VERIFICADO (clase A) — `consultationitem` vs `invoicerow`
 
@@ -609,6 +640,12 @@ una llamada redirigida.
 
 ### 2.11 OBSERVADO (clase A) — El 403 de catálogo cubre TODOS los tipos
 
+> **RESUELTO el 2026-09-18.** Provet concedió los permisos y los 403 de esta
+> sección ya no se reproducen. **La sección se conserva entera** porque su
+> contenido sigue siendo la única evidencia de qué estaba bloqueado, con qué
+> clave exacta se desbloquea cada cosa, y de una hipótesis falsificada que no
+> hay que volver a proponer. La medición del estado actual está en **§2.11-bis**.
+
 **Medido el 2026-09-10.** Los siete devuelven **403** con el token actual:
 `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`,
 `/laboratoryanalysis/`, `/laboratoryanalysispanel/`.
@@ -616,9 +653,16 @@ una llamada redirigida.
 **La hipótesis de que los catálogos por tipo esquivaran el permiso de `/item/` es
 falsa.** El bloqueante no desaparece.
 
-`GET /settings/department/<id>/` también devuelve **403** para los departamentos 1
-y 2, así que **`financial_period_lock_date` no es verificable** con estas
-credenciales.
+`GET /settings/department/<id>/` también devuelve **403**, así que
+**`financial_period_lock_date` no es verificable** con estas credenciales.
+
+> **CORREGIDO el 2026-09-18 — los departamentos son el 1 y el 3, no el 1 y el 2.**
+> Esta línea decía "para los departamentos 1 y 2". El listado real
+> (`GET /settings/department/`, medido el 2026-09-18) devuelve `count=2` con
+> ids **1** y **3**. El id 2 no existe en este tenant. Que el 403 se midiera
+> sobre un id inexistente no invalida el 403 — un id inexistente habría dado
+> 404, no 403 — pero la cifra estaba mal y quien la leyera buscaría un
+> departamento 2 que no está.
 
 El esquema OpenAPI nombra la familia de permisos como **`Settings: Items`**, distinta
 de `General: Consultations` y `Financial: Invoices`. Eso es evidencia del esquema,
@@ -644,6 +688,92 @@ Los permisos se gestionan por **plantilla de permisos**, que hay que solicitar a
 soporte de Provet para la plantilla de la integración; sin plantilla, la
 integración hereda los del grupo **Users**. La gestión manual está en vías de
 retirarse.
+
+### 2.11-bis OBSERVADO (clase A′) — Los permisos de catálogo y de departamento están CONCEDIDOS
+
+**Medido el 2026-09-18** contra el tenant **sandbox** (Provet Cloud ID 9174) con
+`scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`. Ambos
+son solo `GET`; no escriben nada en Provet.
+
+| Endpoint | Antes (2026-09-10) | Ahora (2026-09-18) |
+|---|---|---|
+| `GET /item/` | 403 | **200** — `count=176` |
+| `GET /medicine/` | 403 | **200** — `count=53` |
+| `GET /procedure/` | 403 | **200** — `count=82` |
+| `GET /supply/` | 403 | **200** — `count=36` |
+| `GET /food/` | 403 | **200** — `count=3` |
+| `GET /laboratoryanalysis/` | 403 | **200** — `count=2` |
+| `GET /laboratoryanalysispanel/` | 403 | **200** — `count=0` |
+| `GET /settings/department/` | 403 | **200** — `count=2` (ids 1 y 3) |
+| `GET /settings/department/<id>/` | 403 | **200** en ambos ids |
+| `GET /consultation/` (control) | 200 | **200** — `count=39` |
+
+El endpoint de control confirma que un 200 no se debe a un cambio de
+credenciales o de red: ya respondía antes y sigue respondiendo igual.
+
+**`financial_period_lock_date` está presente y es legible**, tanto en el listado
+como en el detalle. Su valor es **`null`** en los dos departamentos.
+
+`settings-items`, `settings-department` y `settings-department-finance` están por
+tanto los tres activos en la plantilla del sandbox. La petición de §2.11 está
+atendida.
+
+#### Lo que esto NO fija
+
+- **Es clase A′, no A.** Una medición contra el sandbox no fija la semántica del
+  tenant real de la clínica (`PROTOCOLO_HALLAZGOS.md`). `financial_period_lock_date`
+  vale `null` **aquí**; en producción puede traer fecha. El código tiene que
+  manejar los dos casos, y `null` no significa "no hay bloqueo de periodo" como
+  hecho general — significa que este tenant de pruebas no lo tiene puesto.
+- **Producción (Provet Cloud ID 5904) sigue sin medir.** No hay credenciales de
+  producción todavía. Que la plantilla del sandbox esté bien no implica que la de
+  producción lo esté; es otra plantilla.
+- **Mide ACCESO, no consumo.** Ningún archivo de `src/` llama a los siete
+  endpoints de catálogo (verificado por `grep` el 2026-09-17). El permiso está
+  concedido y el consumidor no existe. Ver el ítem de backlog correspondiente.
+- **`partial_refund` sigue sin verificar y no se verificó a propósito.** Es una
+  acción `POST` sobre una factura: probarla crearía una reversión real en el
+  tenant. La confirmación se pide por escrito a Provet, no se mide.
+
+### 2.11-ter OBSERVADO (clase A′) — El bloqueo de periodo puede ser AUTOMÁTICO y mensual
+
+**Medido el 2026-09-18**, en la misma respuesta de `GET /settings/department/`.
+
+**Esto NO es un hallazgo nuevo: `API_PROVET_CLOUD_GUIAS.md §2.4` ya publicaba los
+tres campos** a partir de la documentación de Provet. Lo nuevo es que ahora están
+**confirmados en la respuesta real de la API**, que era exactamente lo que el 403
+impedía. Pasa de DOCUMENTADO a OBSERVADO.
+
+```
+id, department, name, phone, email, alternative_emails,
+invoice_street_address, invoice_street_address_2, invoice_zip_code,
+invoice_city, invoice_country, invoice_state, invoice_country_region,
+navbar_color, timezone, financial_period_lock_date,
+automatic_financial_period_lock_enabled,
+automatic_financial_period_lock_monthday
+```
+
+Los tres campos de bloqueo, ya legibles:
+
+| Campo | Qué implica | Valor medido |
+|---|---|---|
+| `financial_period_lock_date` | Fecha más temprana permitida | **`null`** en ambos deptos |
+| `automatic_financial_period_lock_enabled` | Si está activo, el bloqueo **se mueve solo** | no inspeccionado |
+| `automatic_financial_period_lock_monthday` | El día del mes en que avanza | no inspeccionado |
+
+**Los dos últimos se vieron en la lista de campos, no en su valor.** El script
+imprimió las claves del objeto y solo desempaquetó `financial_period_lock_date`.
+Decir qué traen es trabajo de una medición que todavía no se hizo.
+
+**Consecuencia de diseño:** leer `financial_period_lock_date` una sola vez y
+cachearla es incorrecto si el bloqueo automático está activo — la fecha caduca
+por sí sola cada mes. Cualquier lógica de nota crédito que dependa del bloqueo
+tiene que releer el valor, o leer los tres campos y derivar la fecha efectiva.
+
+**No verificado:** qué valor traen esos dos campos en el tenant real, y si Provet
+recalcula `financial_period_lock_date` en la propia respuesta o deja que el
+consumidor lo derive del `monthday`. Se mide cuando haya credenciales de
+producción. **No asumir ninguna de las dos.**
 
 ### 2.12 DESCARTADO (clase A) — `external_info` no existe en `/invoice/`
 
