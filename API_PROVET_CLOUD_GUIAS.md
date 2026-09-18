@@ -422,13 +422,21 @@ eventos). Los cuatro publicados son de planes de salud y no aplican acá.
 **Esto corrige el pendiente de `PROJECT_STATE.md`**, que dice pedir "el
 permiso `Settings`" como **una sola** petición. Son claves distintas:
 
-| Qué se necesita | Permiso | Clave |
-|---|---|---|
-| `GET /item/` y catálogos por tipo (el 403) | Items | **`settings-items`** |
-| `GET /settings/department/<id>/` | Department settings | **`settings-department`** |
-| `financial_period_lock_date` y campos financieros | Department finance settings | **`settings-department-finance`** |
+| Qué se necesita | Permiso | Clave | Estado sandbox |
+|---|---|---|---|
+| `GET /item/` y catálogos por tipo (el 403) | Items | **`settings-items`** | **CONCEDIDO 2026-09-18** |
+| `GET /settings/department/<id>/` | Department settings | **`settings-department`** | **CONCEDIDO 2026-09-18** |
+| `financial_period_lock_date` y campos financieros | Department finance settings | **`settings-department-finance`** | **CONCEDIDO 2026-09-18** |
 
 **No es una petición, son dos o tres, y ahora tienen nombre exacto.**
+
+**Concedidos el 2026-09-18 en el tenant sandbox (Provet Cloud ID 9174)**, medido
+con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`.
+Evidencia en `EVIDENCIA_APIS.md §2.11-bis`.
+
+**En producción (Provet Cloud ID 5904) NO está medido** — es otra plantilla de
+permisos y no hay credenciales de producción todavía. No dar por hecho que los
+tres estén activos allí.
 
 Otros permisos relevantes:
 

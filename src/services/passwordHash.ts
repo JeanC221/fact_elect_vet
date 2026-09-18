@@ -25,10 +25,11 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
  * Because this value's whole job is to live in an environment variable, and `$`
  * loses that fight. Next.js loads `.env.local` through dotenv + dotenv-expand,
  * which treats `$NAME` inside a value as a variable reference and substitutes
- * the empty string for anything undefined. Measured, not assumed: the v1 value
- *   scrypt$16384$8$1$nNBrANt…$_m4o5VY0…
- * arrived at `process.env` as `scrypt6384-H13Ppv…` — one part instead of six —
- * with double quotes, with single quotes and with no quotes alike. Only
+ * the empty string for anything undefined. Measured, not assumed: a v1 value of
+ * the shape
+ *   scrypt$16384$8$1$<salt>$<derived>
+ * arrived at `process.env` collapsed to a single corrupt segment instead of six
+ * — with double quotes, with single quotes and with no quotes alike. Only
  * backslash-escaping every separator survived, which is a trap to leave in the
  * path of whoever pastes the credential.
  *

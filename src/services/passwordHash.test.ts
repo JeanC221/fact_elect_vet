@@ -14,10 +14,20 @@ import {
  * `vercel env pull`, a misconfigured Preview scope) sees the hash, and a
  * clinic-grade password falls to a dictionary in minutes.
  *
- * Stored format is self-describing — `scrypt$N$r$p$<salt>$<derived>` — so the
- * work factor can be raised later by regenerating hashes, WITHOUT another code
- * migration: the parameters travel with each hash instead of being pinned in
- * the verifier.
+ * Stored format is self-describing — `scrypt.<N>.<r>.<p>.<salt>.<derived>` — so
+ * the work factor can be raised later by regenerating hashes, WITHOUT another
+ * code migration: the parameters travel with each hash instead of being pinned
+ * in the verifier.
+ *
+ * The separator is a DOT. This comment claimed `$` until 2026-09-18, three
+ * lines above a test that splits on `.` — a stale line left behind when the
+ * format changed, and precisely the kind of thing a reader trusts instead of
+ * reading the code. `$` was abandoned because dotenv-expand eats it out of
+ * `.env.local`; the full reasoning lives in `passwordHash.ts`.
+ *
+ * The `$` values further down are NOT stale: they are v1 fixtures, and
+ * `describeStoredHash` has to keep recognising them so a credential that was
+ * never regenerated gets diagnosed instead of reported as a wrong password.
  */
 describe("passwordHash (D1)", () => {
   it("emits the self-describing scrypt format", async () => {
@@ -97,7 +107,14 @@ describe("passwordHash (D1)", () => {
    */
   describe("describeStoredHash — tells apart a broken credential from a wrong password", () => {
     it("flags the v1 `$` format, which dotenv-expand silently eats", () => {
-      const v1 = "scrypt$16384$8$1$nNBrANtCu5x9nfnfFAr9DA$_m4o5VY0bCXk-H13PpvLa3Cq8RFT8Lk2LQcl1XPQyig";
+      // SYNTHETIC. Until 2026-09-18 this fixture was a REAL v1 hash of a real
+      // staff password, pasted straight out of the incident and committed to a
+      // public repo. The password behind it has since been changed and the hash
+      // is dead, but a real scrypt hash in version control is attackable offline
+      // and people reuse variants of a password. The diagnosis under test only
+      // looks at the `scrypt$` prefix, so the bytes never had to be real.
+      // Do not replace this with a value produced from an actual password.
+      const v1 = "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
       expect(describeStoredHash(v1).kind).toBe("dollar_format");
     });
 
@@ -109,8 +126,11 @@ describe("passwordHash (D1)", () => {
     });
 
     it("flags a value mangled by variable expansion (too few parts)", () => {
-      // What `.env.local` actually produced: 6 parts collapsed into 1.
-      expect(describeStoredHash("scrypt6384-H13PpvLa3Cq8RFT8Lk2LQcl1XPQyig").kind).toBe("malformed");
+      // The shape `.env.local` actually produced: 6 parts collapsed into 1,
+      // because dotenv-expand swallowed every `$…` segment. SYNTHETIC bytes —
+      // the literal string used here until 2026-09-18 was the real mangled
+      // value, whose tail was 30 of the 43 characters of a real derived key.
+      expect(describeStoredHash("scrypt6384-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC").kind).toBe("malformed");
     });
 
     it("flags leading/trailing whitespace, which a paste can carry invisibly", () => {

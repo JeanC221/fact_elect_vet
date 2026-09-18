@@ -770,8 +770,16 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 | **T-2** | Resolución DIAN activa y `documentTypeId` de la cuenta | Dueña |
 | **T-3** | **Plan Vercel Pro.** El ToS se incumple hoy por dos vías | Dueña |
 | **T-4** | Plan de Supabase con backups | Dueña |
-| **T-5** | **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
+| **T-5** | ✅ **CERRADO 2026-09-18 — Provet concedió los tres permisos.** Medido contra el sandbox (Provet Cloud ID 9174) con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`: los 7 catálogos responden **200** (`/item/` con 176 registros), `GET /settings/department/` responde **200** (ids 1 y 3) y `financial_period_lock_date` es legible en lista y detalle. Evidencia en `EVIDENCIA_APIS.md §2.11-bis`. **Dos cosas siguen abiertas y NO son este ítem:** producción (ID 5904) no está medida — es otra plantilla, no hay credenciales — y `partial_refund` no se verificó a propósito, porque llamarlo crearía una reversión real; esa confirmación se pide por escrito. **Y el permiso no es el consumidor:** ningún archivo de `src/` llama a esos 7 endpoints, ver H-16. Historia previa, que se conserva porque nombra las claves exactas: **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
 | **T-6** | ¿Se anula alguna vez desde Provet? P-6 puede responderlo sin preguntar | Dueña |
+
+### Hallazgos abiertos el 2026-09-18
+
+| # | Qué | Evidencia |
+|---|---|---|
+| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar | `EVIDENCIA_APIS.md §2.4` |
+| **H-16** | **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `EVIDENCIA_APIS.md §2.3`, §2.11-bis |
+| **H-17** | **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
 
 ### Evidencia medida el 2026-09-11 — no repetir como hallazgo nuevo
 
@@ -1312,13 +1320,65 @@ env vars de Vercel que `verifySessionToken` ya ve gratis desde que A-4 puso la
 frontera en Node. **Cero round-trips a Postgres, cero `ALTER TABLE`, cero SQL a
 mano, y granularidad por rol** (rotar recepción no desloguea a la dueña).
 **D1 CERRADO** en la misma entrega: `scrypt` con sal por credencial, formato
-autodescriptivo `scrypt$N$r$p$sal$derivada`. Las dos van juntas a propósito —
+autodescriptivo `scrypt.N.r.p.sal.derivada` (separador PUNTO, ver abajo).
+Las dos van juntas a propósito —
 ambas obligan a regenerar los hashes en Vercel, y separadas habrían hecho pasar
 a la dueña por ese trámite dos veces. **Decidido NO construir** el botón de
 "cerrar todas las sesiones" (§6 del diseño): no resuelve el incidente que dice
 resolver y costaría una lectura a Postgres en la frontera en cada request.
 
 ## Last Update
+
+### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
+
+La entrega de A-3 + D1 llegó a producción, pero no a la primera. Se documenta
+porque cada tropiezo dejó una regla reutilizable, y porque el patrón — un fallo
+que se presenta como otra cosa — es el que más tiempo cuesta.
+
+**1. El separador `$` del hash lo destruye `dotenv-expand`.** Next carga
+`.env.local` con dotenv + dotenv-expand, que interpreta `$loQueSea` dentro de un
+valor como referencia a variable y la sustituye por vacío. Un hash
+`scrypt$16384$8$1$sal$derivada` llegaba a `process.env` como un único segmento
+corrupto, **con comillas dobles, con simples y sin comillas por igual**. Medido,
+no supuesto. Se cambió el separador a `.`, que no está en el alfabeto base64url.
+Y como el fallo se presentaba al usuario como "el correo o la contraseña son
+incorrectos", se añadió `describeStoredHash()`: ahora un valor inservible se
+reporta como **fallo de despliegue** con la causa nombrada en el log del
+servidor, no como contraseña mal escrita. Esa hora se perdió buscando un typo en
+una contraseña que era correcta.
+
+**2. Un `git checkout -b` que falla no detiene lo que viene después.** El
+`checkout -b sesion17-a3-d1` falló con *"a branch named ... already exists"* (la
+rama existía, vacía, de antes). El `git add -A && git commit` siguiente se
+ejecutó igual y comiteó todo en **`main` local**. El `git push -u origin
+sesion17-a3-d1` posterior reportó *"Everything up-to-date"* — porque empujaba la
+rama vacía preexistente, no la que tenía el commit. Resultado: la sesión entera
+parecía entregada y no estaba en ninguna parte del remoto.
+**Ley: después de un `checkout -b`, confirmar la rama antes de comitear.**
+`git rev-parse --abbrev-ref HEAD`. Y leer la salida de `push`: "Everything
+up-to-date" justo después de comitear es una contradicción, no una confirmación.
+
+**3. `tsc --noEmit` puede servir errores caducados.** `tsconfig.json` tiene
+`"incremental": true`, así que `tsconfig.tsbuildinfo` cachea. Durante el
+incidente, `tsc` reportó *"Module has no exported member 'verifySignedToken'"*
+sobre un árbol donde el símbolo sí existía.
+**Ley: `rm -f tsconfig.tsbuildinfo` antes de confiar en un `tsc --noEmit`** que
+contradiga lo que se ve en el archivo.
+
+**4. Un byte NUL literal en un fuente lo vuelve binario para `grep`.** Escribir
+`\u0000` como separador y que aterrice como byte real pasó **tres veces** el
+mismo día: en `auth.ts` y dos veces al documentar el propio incidente. `grep`
+deja de encontrar el archivo y el síntoma no se parece a la causa.
+**Ley: tras escribir cualquier archivo, verificar
+`tr -d '\000' < f | cmp -s - f`.** En `auth.ts` la clave de caché pasó a ser
+`JSON.stringify([secret, role, hash])`, que no necesita separador de control.
+
+**Higiene, sin eufemismo:** durante el incidente se pegaron en el chat el
+`JWT_SECRET` real y las dos contraseñas en claro. Se rotó el secreto, se
+regeneraron los hashes y **se cambiaron las contraseñas** — regenerar un hash de
+la misma contraseña no cambia la contraseña. La regla de no pegar credenciales
+en el chat sigue donde estaba; esta vez costó una rotación completa.
+
 - **Date:** 2026-09-17
 - **Agent:** Claude Opus 5 High (`prompt_sesion_16.md` → **sesión 17**: A-3 y D1,
   ambos cerrados)
@@ -1372,7 +1432,7 @@ resolver y costaría una lectura a Postgres en la frontera en cada request.
 - **Completed Task — D1, cerrado en la misma entrega.**
   - `src/services/passwordHash.ts`: `scrypt` N=16384/r=8/p=1/keylen=32, sal de
     16 bytes por credencial. Formato **autodescriptivo**
-    `scrypt$N$r$p$sal$derivada`: los parámetros viajan con cada hash, así que
+    `scrypt.N.r.p.sal.derivada`: los parámetros viajan con cada hash, así que
     subir el factor de trabajo más adelante es una regeneración de credenciales,
     **no una segunda migración de código**. Test de vector fijado bajo un factor
     distinto (`N=1024`) que lo demuestra.
@@ -1415,7 +1475,7 @@ resolver y costaría una lectura a Postgres en la frontera en cada request.
   explicando que el botón existente cierra solo ese dispositivo y que el
   procedimiento real es rotar el hash del rol en Vercel + redesplegar.
 - **Verification:** `npx tsc --noEmit` ✅ exit 0 (en cada sub-paso) |
-  `npx vitest run` ✅ **55 files / 946 tests** (903 → 946, +43) |
+  `npx vitest run` ✅ **55 files / 952 tests** (903 → 952, +49) |
   `env -u NODE_ENV npx next build` ✅ exit 0, **20 rutas, 4 estáticas, sin
   cambio de forma**. Fase roja explícita confirmada antes de cada fix y
   **7 mutaciones manuales, las 7 muertas**: prefijo de rol fuera del mensaje
@@ -2470,15 +2530,17 @@ below is post-plan work, ordered by what blocks it.
   hashes en Vercel y separados habrían hecho pasar a la dueña por ese trámite
   dos veces. `authenticate()` ya no usa SHA-256 sin sal: `src/services/passwordHash.ts`
   implementa `scrypt` con sal por credencial y formato autodescriptivo
-  `scrypt$N$r$p$sal$derivada`, así que subir el factor de trabajo más adelante
+  `scrypt.N.r.p.sal.derivada`, así que subir el factor de trabajo más adelante
   es una regeneración de credenciales y no otra migración de código. El formato
   viejo se **rechaza** (reportado como `missing_credentials`, fallo de
   despliegue), no se acepta como fallback. **A-2 queda cerrado de hecho**: el
   comentario falso que documentaba ya no describe el sistema.
-  **⚠️ Pendiente operativo que BLOQUEA el despliegue:** hay que regenerar
-  `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
-  `scripts/gen-password-hash.ts` **antes** de desplegar, o nadie puede entrar.
-  Ver `## Last Update` para el procedimiento exacto.
+  **✅ Desplegado el 2026-09-17.** Los dos hashes se regeneraron con
+  `scripts/gen-password-hash.ts`, se rotó `JWT_SECRET` y se cambiaron las
+  contraseñas subyacentes. Login verificado en local y en producción. El camino
+  hasta ahí no fue limpio: ver **"Incidente de despliegue"** en
+  `## Last Update`, que es de donde salen las tres leyes nuevas del
+  proyecto.
 - **Vercel Hobby → Pro.** Hobby forbids commercial use on two independent
   grounds: being paid to build the site, and the site processing billing. Hobby
   also retains runtime logs for **1 hour**, which is unworkable for a legal

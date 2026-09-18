@@ -9,29 +9,32 @@
 > prioridades. La sesión 17 corrió sobre `prompt_sesion_16.md`. El hueco en la
 > numeración es real y está explicado, no es un archivo perdido.
 
-## ⚠️ LO PRIMERO: el despliegue de la sesión 17 está BLOQUEADO hasta que la dueña regenere las credenciales
+## ✅ El despliegue de la sesión 17 YA SE HIZO — esta sección estaba mal
 
-La sesión 17 cerró A-3 y D1. **Ese cambio no se puede desplegar tal cual.** Si
-se despliega con las variables de entorno actuales (formato SHA-256 anterior a
-D1), **nadie puede iniciar sesión**: todo login responde "Faltan credenciales de
-acceso" y el motivo exacto queda en los logs del servidor.
+> **Corregido el 2026-09-18.** Este prompt se escribió diciendo que el
+> despliegue estaba **BLOQUEADO** hasta que la dueña regenerara las
+> credenciales. **Eso ya no es cierto y no hay que preguntarlo:** se desplegó el
+> 2026-09-17. Se regeneraron los dos hashes, se rotó `JWT_SECRET`, se cambiaron
+> las contraseñas y el login está verificado en local y en producción.
 
-Procedimiento, en este orden:
+El camino hasta ahí dejó cuatro reglas que **aplican a esta sesión**. Están
+narradas en `PROJECT_STATE.md → ## Last Update → "Incidente de despliegue"`.
+Resumen operativo:
 
-1. La dueña genera los dos hashes nuevos, en su máquina:
-   ```
-   read -rs "?Contraseña: " PW && printf '%s' "$PW" | npx tsx scripts/gen-password-hash.ts; unset PW
-   ```
-2. Los pega en `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` en Vercel.
-3. Redespliega. En ese momento **todas las sesiones vivas quedan revocadas** y
-   el personal entra de nuevo con las contraseñas nuevas.
-
-Conviene hacerlo en un momento de baja actividad, **no a mitad de facturación**.
-Verificar que se puede entrar con la contraseña nueva **antes** de cerrar la
-sesión que esté abierta.
-
-**Primer paso de esta sesión: preguntarle a Jean si eso ya se hizo.** Si no, no
-tiene sentido abrir nada que dependa de un despliegue.
+1. **El separador del hash es `.`, no `$`.** `dotenv-expand` destruye cualquier
+   valor con `$` al leer `.env.local` — medido. Si algún documento sigue
+   diciendo `scrypt$N$r$p$...`, está caducado; corrígelo.
+2. **Tras un `git checkout -b`, confirmar la rama antes de comitear**
+   (`git rev-parse --abbrev-ref HEAD`). Un `checkout -b` que falla no detiene el
+   `commit` siguiente, y un `push` que dice *"Everything up-to-date"* justo
+   después de comitear es una contradicción, no una confirmación. Así se perdió
+   una sesión entera.
+3. **`rm -f tsconfig.tsbuildinfo` antes de confiar en un `tsc --noEmit`** que
+   contradiga lo que se ve en el archivo. `"incremental": true` sirve errores
+   cacheados.
+4. **Verificar `tr -d '\000' < f | cmp -s - f` tras escribir cualquier
+   archivo.** Un byte NUL literal vuelve el fuente binario para `grep`. Pasó
+   tres veces el mismo día.
 
 ## Lo que hizo la sesión 17 — leerlo antes que nada
 
@@ -81,12 +84,21 @@ any checks"*), RLS sigue sin proteger nada, y entra una dependencia de SMTP.
 | Bloque | Estado | Qué hace falta para desbloquear |
 |---|---|---|
 | **C-19** | Diseño escrito (`docs/DISENO_NOTA_CREDITO.md`), **ya no bloqueado por A-3** | Jean lo puso en pausa hasta que A-3 estuviera al 100%. Ya lo está. Siguen pendientes las tres decisiones de `docs/DISENO_NOTA_CREDITO.md §8`: apagar `invoice-negative-amount` en Provet · confirmar que la plantilla habilita `partial_refund` · decisión de la dueña sobre la reversión total |
+| **H-16 — consumidor del catálogo maestro** | **Desbloqueado el 2026-09-18**, sin empezar | T-5 cerró: los 7 catálogos responden 200. Falta el código. Hoy la pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS` — 176 ítems en `/item/` frente a los pocos de la ventana. **Es mecánico y los tres gates lo validan: buen candidato a delegar** |
+| **H-15 — rate limiting de la cola** | Hallazgo abierto, causa NO confirmada | Latencia medida (3,8 s → 44 s); los 429 **no** se capturaron. **Medir el `default_page_size` real por endpoint antes de tocar `page_size`** — el 50 es documentado, no medido |
+| **H-17 — métodos de pago hardcodeados** | Hallazgo abierto, sin decidir | `FIXED_PROVET_PAYMENT_METHODS` es un array literal en `settings/mapping/page.tsx`. Decidir si es deliberado o resto de maqueta, contra el enum real de 14 valores de `invoicepayment.payment_type` |
 | **Usuarios reales / atribución fiscal** | Hallazgo nuevo, sin diseño | Decisión de Jean sobre alcance. Su propia sesión. No mezclar con C-19 |
 | **Infra (Supabase/Vercel Pro)** | Riesgo documentado, sin decisión | Jean decide si/cuándo subir de plan; sesión propia |
 | `P-1`…`P-6` | Bloqueados por credenciales de producción | Jean fue explícito: todavía no |
 
+**Pendiente con Provet, no con Jean:** `partial_refund` sin verificar (no se
+probó a propósito: es un `POST` que crearía una reversión real) y la plantilla
+de **producción** (Provet Cloud ID 5904) sin medir — es otra plantilla distinta
+de la del sandbox, y no hay credenciales de producción todavía.
+
 **Nota de modelo:** C-19 tiene el diseño escrito y las decisiones son de Jean,
-no de arquitectura — **Sonnet 5 Medium basta**. La migración a usuarios reales
+no de arquitectura — **Sonnet 5 Medium basta**. H-16 es mecánico con gates que
+lo validan: candidato a delegar fuera de Claude. La migración a usuarios reales
 sí es arquitectónica y tiene causa raíz abierta: esa pediría Opus High.
 
 ## Protocolo (igual que las sesiones anteriores)
