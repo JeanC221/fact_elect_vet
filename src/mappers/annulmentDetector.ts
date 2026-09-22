@@ -68,6 +68,13 @@ export interface AnnulmentCandidate {
 export function detectUnreconciledAnnulments(
   creditNotes: readonly ProvetInvoiceRaw[],
   localInvoices: readonly LocalInvoiceStatusLookup[],
+  /**
+   * C-19 — Provet credit-note ids that already have a `credit_note_claims`
+   * row (partial credit note emitted or in flight). Not an unreconciled
+   * annulment: a partial never marks the local invoice `Annulled`, so without
+   * this it would stay listed forever and invite a full Anular on top of it.
+   */
+  handledByPartialFlow: ReadonlySet<string> = new Set(),
 ): AnnulmentCandidate[] {
   const localByConsultation = new Map<string, LocalInvoiceStatusLookup[]>();
   for (const inv of localInvoices) {
@@ -83,6 +90,7 @@ export function detectUnreconciledAnnulments(
     if (!consultationId) continue;
     const provetCreditNoteId = extractId(cn.url) ?? cn.id;
     if (!provetCreditNoteId) continue;
+    if (handledByPartialFlow.has(provetCreditNoteId)) continue;
 
     const locals = localByConsultation.get(consultationId) ?? [];
     for (const local of locals) {

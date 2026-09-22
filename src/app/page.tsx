@@ -9,6 +9,10 @@ import { QuickEditDrawer } from "@/components/QuickEditDrawer";
 import { InvoiceHistory } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
+import { CreditNoteQueuePanel } from "@/components/CreditNoteQueuePanel";
+import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
+import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
+import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import {
   buildInvoicePayloadFromQuickEdit,
   buildPaymentOptions,
@@ -59,6 +63,45 @@ export default function HomePage() {
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
   const options = useEmissionOptions();
+  // C-19 — partial credit-note queue.
+  const [cnQueue, setCnQueue] = useState<CreditNoteQueueResponse | null>(null);
+  const [cnLoading, setCnLoading] = useState(true);
+  const [cnLoadError, setCnLoadError] = useState<string | null>(null);
+  const [cnTarget, setCnTarget] = useState<CreditNoteQueueItem | null>(null);
+  const [cnSubmitting, setCnSubmitting] = useState(false);
+  const [cnError, setCnError] = useState<string | null>(null);
+
+  // Loaded on mount, after every emission and on demand — NOT polled: each
+  // load reads Provet's whole /invoice/ table, and H-15 (rate limiting) is
+  // still open.
+  const loadCreditNoteQueue = useCallback(async () => {
+    setCnLoading(true);
+    setCnLoadError(null);
+    try {
+      const { ok, data } = await apiRequest<{ error?: { message?: string } }>("/api/credit-note-queue", { cache: "no-store" });
+      if (!ok) {
+        setCnQueue(null);
+        setCnLoadError(data?.error?.message ?? "No se pudieron consultar las notas crédito pendientes. La lista puede no estar completa.");
+        return;
+      }
+      const parsed = parseCreditNoteQueueResponse(data);
+      if (!parsed) {
+        setCnQueue(null);
+        setCnLoadError("Respuesta inesperada al consultar las notas crédito pendientes. No se muestra la lista para no dar una falsa tranquilidad.");
+        return;
+      }
+      setCnQueue(parsed);
+    } catch {
+      setCnQueue(null);
+      setCnLoadError("Error de red al consultar las notas crédito pendientes.");
+    } finally {
+      setCnLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCreditNoteQueue();
+  }, [loadCreditNoteQueue]);
 
   const fetchHistoryFromServer = useCallback(async (): Promise<InvoiceHistoryEntry[] | null> => {
     try {
@@ -313,8 +356,57 @@ export default function HomePage() {
       );
       setAnnulTarget(null);
       showToast(`Nota crédito ${response.id} generada · Factura ${annulTarget.invoiceId} anulada`);
+      void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
-  }, [annulTarget, showToast, updateHistory, history, rows, options]);
+  }, [annulTarget, showToast, updateHistory, history, rows, options, loadCreditNoteQueue]);
+
+  // C-19 — emit a PARTIAL credit note mirrored from Provet. One attempt, no
+  // automatic retry: an ambiguous failure leaves the claim `unknown` on the
+  // server, and a blind retry would only come back as "already claimed".
+  const handlePartialCreditNoteConfirm = useCallback(async (reason: number, observations: string) => {
+    if (!cnTarget) return;
+    setCnSubmitting(true); setCnError(null);
+    try {
+      const payload = buildPartialPayloadFromQueueItem(cnTarget, {
+        history,
+        mapping: options.mapping,
+        siigoProducts: options.siigoProducts,
+        documentTypeId: await readCreditNoteDocumentTypeId(),
+        reason,
+        observations: observations || undefined,
+      });
+      const { ok, data } = await apiRequest<{ id?: string; cufe?: string; status?: string; error?: { message?: string } }>("/api/partial-credit-notes", {
+        method: "POST",
+        idempotencyKey: generateIdempotencyKey(),
+        body: { provetCreditNoteId: cnTarget.provetCreditNoteId, payload },
+      });
+      if (!ok || !data?.id) {
+        setCnError(data?.error?.message ?? "No se pudo emitir la nota crédito.");
+        void loadCreditNoteQueue();
+        return;
+      }
+      const original = history.find((e) => e.invoiceId === cnTarget.siigoInvoiceId);
+      const entry: InvoiceHistoryEntry = {
+        invoiceId: data.id,
+        cufe: data.cufe ?? "",
+        status: mapSiigoInvoiceStatus(data.status ?? "Draft"),
+        consultationId: cnTarget.consultationId,
+        paymentMethod: original?.paymentMethod ?? "",
+        observations: `Nota crédito parcial (NC Provet #${cnTarget.provetCreditNoteId}) sobre ${cnTarget.siigoInvoiceId}`,
+        emittedAt: new Date(),
+        patientName: original?.patientName,
+        formSnapshot: original?.formSnapshot,
+      };
+      updateHistory((prev) => [...prev, entry], [entry]);
+      setCnTarget(null);
+      showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);
+      void loadCreditNoteQueue();
+    } catch (error) {
+      setCnError(error instanceof Error ? error.message : "No se pudo emitir la nota crédito.");
+    } finally {
+      setCnSubmitting(false);
+    }
+  }, [cnTarget, history, options, updateHistory, showToast, loadCreditNoteQueue]);
 
   const handleSubmit = useCallback(async (values: QuickEditFormValues) => {
     if (!selectedId) return;
@@ -355,6 +447,9 @@ export default function HomePage() {
       setRowStatus(selectedId, mapSiigoInvoiceStatus(response.status));
       const newEntry = toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
       updateHistory((prev) => [...prev, newEntry], [newEntry]);
+      // C-19 — a consultation with a partial credit note just got its
+      // invoice: its credit note may now be ready to emit.
+      void loadCreditNoteQueue();
       const number = response.number ?? response.id;
       if (response.status === "Accepted") { setSelectedId(null); showToast(`Factura ${number} generada con éxito · CUFE: ${response.cufe}`); }
       else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: "La DIAN rechazó la factura. Corrija los datos y reintente.", severity: "error", quickAction: "none", retryable: false }); }
@@ -368,7 +463,7 @@ export default function HomePage() {
       setTranslatedError(te);
       if (te.quickAction === "save_draft") setRowStatus(selectedId, "Draft");
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory]);
+  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory, loadCreditNoteQueue]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
@@ -384,12 +479,16 @@ export default function HomePage() {
         </nav>
         <ErrorBanner error={displayError} retryAttempt={retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
         {tab === "queue" ? (
+          <>
+          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} />
           <ConsultationQueue rows={pendingRows} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} onInvoiceClick={(id) => setSelectedId(id)} />
+          </>
         ) : (
           <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} documentTypeId={options.documentTypeId} sellerId={options.sellerId} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
+        <PartialCreditNoteDrawer item={cnTarget} isSubmitting={cnSubmitting} errorMessage={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         {toast && (
           <div className="fixed bottom-4 right-4 z-50 flex max-w-md items-center gap-2 rounded-md border border-status-accepted-border bg-status-accepted-bg px-3 py-2 text-sm font-semibold text-status-accepted-text">

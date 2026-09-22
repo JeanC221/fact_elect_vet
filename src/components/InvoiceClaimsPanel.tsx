@@ -8,8 +8,14 @@ import {
   formatClaimAge,
   releaseConfirmationMessage,
   interpretReleaseResponse,
+  parseCreditNoteClaimsResponse,
+  creditNoteClaimPresentation,
+  creditNoteReleaseConfirmationMessage,
+  extractErrorMessage,
   type InvoiceClaimWire,
+  type CreditNoteClaimWire,
 } from "@/mappers/invoiceClaimsAdmin";
+import { formatCOP } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
 
 /**
@@ -225,6 +231,97 @@ export function InvoiceClaimsPanel() {
           })}
         </ul>
       )}
+      <CreditNoteClaimsSection />
     </section>
+  );
+}
+
+
+/**
+ * C-19 — partial credit-note claims (`/api/credit-note-claims`). Same rescue
+ * rules as above: a `resolved` claim is never releasable (the server refuses
+ * it too), and an unreadable list is an error, never "nothing blocked".
+ */
+function CreditNoteClaimsSection() {
+  const [claims, setClaims] = useState<CreditNoteClaimWire[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const { ok, data } = await apiRequest("/api/credit-note-claims", { cache: "no-store" });
+      const parsed = ok ? parseCreditNoteClaimsResponse(data) : null;
+      if (parsed === null) {
+        setClaims(null);
+        setError("No se pudo leer la lista de notas crédito bloqueadas. No se muestra para no dar una falsa tranquilidad.");
+        return;
+      }
+      setClaims(parsed);
+    } catch {
+      setClaims(null);
+      setError("Error de red al consultar las notas crédito bloqueadas.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const release = useCallback(async (id: string) => {
+    setConfirmingId(null);
+    setBusyId(id);
+    try {
+      const { status, data } = await apiRequest(`/api/credit-note-claims?provetCreditNoteId=${encodeURIComponent(id)}`, { method: "DELETE" });
+      setBanner(status === 200 ? `Nota crédito de Provet #${id} desbloqueada.` : extractErrorMessage(data) ?? "No se pudo desbloquear.");
+      await load();
+    } catch {
+      setBanner("Error de red. No se liberó nada.");
+    } finally {
+      setBusyId(null);
+    }
+  }, [load]);
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-grid-line pt-2">
+      <h3 className="text-sm font-semibold text-slate-text">Notas crédito parciales bloqueadas</h3>
+      {banner && <p className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs text-slate-text" role="status">{banner}</p>}
+      {error && <p className="rounded-md border border-status-rejected-border bg-status-rejected-bg p-2 text-xs text-status-rejected-text" role="alert">{error}</p>}
+      {claims !== null && claims.length === 0 && <p className="text-xs text-muted">Ninguna.</p>}
+      {claims !== null && claims.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {claims.map((c) => {
+            const p = creditNoteClaimPresentation(c.status);
+            return (
+              <li key={c.provetCreditNoteId} className="flex flex-col gap-1 rounded-md border border-grid-line p-2 text-2xs text-muted">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-text">NC Provet #{c.provetCreditNoteId} · Consulta #{c.originalConsultationId}</span>
+                  <span className={`rounded-md border px-2 py-0.5 font-semibold ${PILL_TONE[p.tone]}`}>{p.label}</span>
+                </div>
+                <span>{formatCOP(c.amountCents / 100)} sobre factura {c.siigoInvoiceId} · {formatClaimAge(c.claimedAt)}</span>
+                <span>{p.hint}</span>
+                {c.lastError && <span className="truncate text-status-rejected-text" title={c.lastError}>Último error: {c.lastError}</span>}
+                {p.releasable && confirmingId !== c.provetCreditNoteId && (
+                  <button type="button" disabled={busyId === c.provetCreditNoteId} onClick={() => setConfirmingId(c.provetCreditNoteId)} className="inline-flex items-center gap-1 self-start rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50">
+                    <Unlock className="h-3 w-3" /> Desbloquear
+                  </button>
+                )}
+                {confirmingId === c.provetCreditNoteId && (
+                  <div className="flex flex-col gap-2 rounded-md border border-status-draft-border bg-status-draft-bg p-2 text-status-draft-text">
+                    <span>{creditNoteReleaseConfirmationMessage(c.provetCreditNoteId)}</span>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => void release(c.provetCreditNoteId)} className="rounded-md bg-clinical-blue px-2 py-1 text-[11px] font-semibold text-pure-white">Sí, ya verifiqué en Siigo</button>
+                      <button type="button" onClick={() => setConfirmingId(null)} className="rounded-md border border-grid-line bg-pure-white px-2 py-1 text-[11px] font-semibold text-slate-text">Cancelar</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

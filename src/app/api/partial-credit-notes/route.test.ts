@@ -1,0 +1,268 @@
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { provetInvoiceRawSchema, provetInvoiceRowRawSchema } from "@/schemas/provetApi";
+import { analyzeProvetCreditNote, toPartialCreditNotePayload } from "@/mappers/partialCreditNote";
+import type { CatalogMapping } from "@/mappers/catalogMapping";
+import type { SiigoProduct } from "@/schemas/siigo";
+
+vi.mock("@/services/provetAuth", async () => {
+  const actual = await vi.importActual<typeof import("@/services/provetAuth")>("@/services/provetAuth");
+  return { ...actual, getProvetAccessToken: vi.fn() };
+});
+vi.mock("@/services/provetApi", async () => {
+  const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+  return { ...actual, fetchInvoices: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
+});
+vi.mock("@/services/siigoAuth", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoAuth")>("@/services/siigoAuth");
+  return { ...actual, getSiigoAccessToken: vi.fn() };
+});
+vi.mock("@/services/siigoApi", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoApi")>("@/services/siigoApi");
+  return { ...actual, submitCreditNote: vi.fn() };
+});
+vi.mock("@/services/creditNoteClaims", async () => {
+  const actual = await vi.importActual<typeof import("@/services/creditNoteClaims")>("@/services/creditNoteClaims");
+  return {
+    ...actual,
+    acquireCreditNoteClaim: vi.fn(),
+    markCreditNoteResolved: vi.fn(),
+    markCreditNoteUnknown: vi.fn(),
+    releaseCreditNoteClaim: vi.fn(),
+  };
+});
+
+import { POST } from "./route";
+import { getProvetAccessToken } from "@/services/provetAuth";
+import { fetchInvoices, fetchInvoiceRowsForInvoices } from "@/services/provetApi";
+import { getSiigoAccessToken } from "@/services/siigoAuth";
+import { SiigoApiError, submitCreditNote } from "@/services/siigoApi";
+import {
+  acquireCreditNoteClaim,
+  markCreditNoteResolved,
+  markCreditNoteUnknown,
+  releaseCreditNoteClaim,
+  CreditNotePreconditionError,
+  CreditNoteClaimConflictError,
+  CreditNoteExceedsInvoiceError,
+} from "@/services/creditNoteClaims";
+import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+
+const B = "https://provet.example/api/0.1";
+const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
+const NC = (total: number) => provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: total, credit_note: true });
+const r = (o: Record<string, unknown>) => provetInvoiceRowRawSchema.parse({ name: "Consulta", quantity: 1, ...o });
+const ROWS = [
+  r({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, sum_total: 100 }),
+  r({ url: `${B}/invoicerow/502/`, invoice: `${B}/invoice/50/`, item: `${B}/item/12/`, quantity: 2, sum_total: 200 }),
+];
+const PARTIAL_ROWS = [...ROWS, r({ url: `${B}/invoicerow/601/`, invoice: `${B}/invoice/60/`, quantity: -1, sum_total: -100, credited_invoicerow: `${B}/invoicerow/501/` })];
+const FULL_ROWS = [...PARTIAL_ROWS, r({ url: `${B}/invoicerow/602/`, invoice: `${B}/invoice/60/`, quantity: -2, sum_total: -200, credited_invoicerow: `${B}/invoicerow/502/` })];
+
+const mapping = { items: [{ provetCode: "11", siigoProductId: "P-11" }], payments: [], version: 1, updatedAt: "x", documentTypeId: 1, creditNoteDocumentTypeId: 162, sellerId: 3 } as unknown as CatalogMapping;
+const products = [{ id: "P-11", code: "CONS-01", name: "Consulta", taxes: [{ id: 7 }] }] as unknown as SiigoProduct[];
+
+function validPayload(reason = 1) {
+  const a = analyzeProvetCreditNote({ creditNote: NC(-100), creditNoteRows: PARTIAL_ROWS, originalInvoice: ORIGINAL, originalRows: ROWS });
+  if (a.kind !== "partial") throw new Error(a.kind);
+  return toPartialCreditNotePayload(a, { siigoInvoiceId: "GUID-50", reason, documentTypeId: 162, paymentTypeId: 5, mapping, siigoProducts: products });
+}
+
+let cookie: string;
+beforeAll(async () => {
+  process.env.JWT_SECRET = TEST_JWT_SECRET;
+  cookie = await issueSessionCookie(EMPLOYEE_SESSION);
+});
+
+function post(body: unknown, key = "IDEMNC123") {
+  return requestWithCookie("http://localhost/api/partial-credit-notes", cookie, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Idempotency-Key": key },
+    body: JSON.stringify(body),
+  });
+}
+const body = (payload: unknown = validPayload()) => ({ provetCreditNoteId: "60", payload });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getProvetAccessToken).mockResolvedValue("prov-tok");
+  vi.mocked(fetchInvoices).mockResolvedValue([ORIGINAL, NC(-100)]);
+  vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(PARTIAL_ROWS);
+  vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "siigo-tok", partnerId: "P" });
+  vi.mocked(acquireCreditNoteClaim).mockResolvedValue(undefined);
+  vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "", status: "Draft", observations: undefined });
+});
+
+describe("POST /api/partial-credit-notes — happy path", () => {
+  it("re-derives the credit note from Provet, claims it, emits it, and resolves the claim", async () => {
+    const res = await POST(post(body()));
+    expect(res.status).toBe(200);
+    expect((await res.json()).id).toBe("NC-S-1");
+    expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
+      provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
+      idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
+    });
+    expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
+    expect(markCreditNoteResolved).toHaveBeenCalledWith("60", "NC-S-1");
+  });
+
+  it("forces stamp.send = true and the Provet marker in observations, whatever the client sent", async () => {
+    const p = { ...validPayload(), stamp: { send: false }, observations: "nota del staff" };
+    await POST(post(body(p)));
+    const sent = vi.mocked(submitCreditNote).mock.calls[0][0];
+    expect(sent.stamp).toEqual({ send: true });
+    expect(sent.observations).toBe("NC Provet #60 · nota del staff");
+  });
+
+  it("fetches rows for the credit note AND the consultation's ordinary invoice", async () => {
+    await POST(post(body()));
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok");
+  });
+});
+
+describe("POST /api/partial-credit-notes — refused before any claim or Siigo call", () => {
+  const refusedCleanly = () => {
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  };
+
+  it("unknown Provet credit note → 404", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([ORIGINAL]);
+    const res = await POST(post(body()));
+    expect(res.status).toBe(404);
+    refusedCleanly();
+  });
+
+  it("a FULL reversal is never emitted here → 409 full_reversal_use_annulment", async () => {
+    vi.mocked(fetchInvoices).mockResolvedValue([ORIGINAL, NC(-300)]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(FULL_ROWS);
+    const res = await POST(post(body()));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("full_reversal_use_annulment");
+    refusedCleanly();
+  });
+
+  it("an invalid credit note (guard) → 409 credit_note_invalid with the guard's message", async () => {
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([...ROWS, r({ url: `${B}/invoicerow/601/`, invoice: `${B}/invoice/60/`, quantity: -1, sum_total: -100 })]);
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("credit_note_invalid");
+    expect(json.error.message).toMatch(/credited_invoicerow/);
+    refusedCleanly();
+  });
+
+  it("the client payload disagrees with what Provet says (amount) → 409 payload_mismatch — the client cannot pick the number", async () => {
+    const p = validPayload();
+    const tampered = { ...p, items: [{ ...p.items[0], taxed_price: 150 }], payments: [{ ...p.payments[0], value: 150 }] };
+    const res = await POST(post(body(tampered)));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("payload_mismatch");
+    refusedCleanly();
+  });
+
+  it("wrong number of lines → 409 payload_mismatch", async () => {
+    const p = validPayload();
+    const tampered = { ...p, items: [{ ...p.items[0], quantity: 0.5, taxed_price: 100 }, { ...p.items[0], quantity: 0.5, taxed_price: 100 }] };
+    const res = await POST(post(body(tampered)));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("payload_mismatch");
+    refusedCleanly();
+  });
+
+  it("an EXTRA line appended after the real ones → 409 payload_mismatch (not a crash)", async () => {
+    const p = validPayload();
+    const extra = { ...p.items[0], taxed_price: 1 };
+    const tampered = { ...p, items: [...p.items, extra], payments: [{ ...p.payments[0], value: p.payments[0].value + 1 }] };
+    const res = await POST(post(body(tampered)));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("payload_mismatch");
+    refusedCleanly();
+  });
+
+  it("reason 2 on a partial → 400 reason_not_allowed", async () => {
+    const res = await POST(post(body({ ...validPayload(), reason: 2 })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("reason_not_allowed");
+    refusedCleanly();
+  });
+
+  it("malformed idempotency key → 400 before anything else", async () => {
+    const res = await POST(post(body(), "bad-key-with-dashes"));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_idempotency_key");
+    expect(fetchInvoices).not.toHaveBeenCalled();
+    refusedCleanly();
+  });
+
+  it("zod-invalid body → 400 invalid_payload", async () => {
+    const res = await POST(post({ provetCreditNoteId: "60" }));
+    expect(res.status).toBe(400);
+    refusedCleanly();
+  });
+});
+
+describe("POST /api/partial-credit-notes — claim outcomes", () => {
+  it("precondition (no invoice yet) → 409 credit_note_precondition with 'Emita primero la factura'", async () => {
+    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNotePreconditionError("no_invoice", "7"));
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("credit_note_precondition");
+    expect(json.error.message).toMatch(/Emita primero la factura/);
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("already claimed → 409 credit_note_already_claimed", async () => {
+    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteClaimConflictError(null, "60"));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_note_already_claimed");
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("cumulative cap → 409 credit_note_exceeds_invoice", async () => {
+    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteExceedsInvoiceError(25000, 10000, 30000));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_note_exceeds_invoice");
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
+  it("a 4xx that proves nothing was created releases the claim", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(400);
+    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["duplicated_document 400", new SiigoApiError("duplicated_document", "dup", 400)],
+    ["500", new SiigoApiError("server_error", "boom", 500)],
+    ["network", new Error("socket hang up")],
+  ])("an ambiguous failure (%s) leaves the claim UNKNOWN, never released — a timeout is not proof of failure", async (_l, err) => {
+    vi.mocked(submitCreditNote).mockRejectedValue(err);
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(502);
+    expect(json.error.code).toBe("credit_note_unknown");
+    expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+  });
+
+  it("stamped but the claim could not be resolved → still 200: the document exists", async () => {
+    vi.mocked(markCreditNoteResolved).mockRejectedValue(new Error("db down"));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(200);
+  });
+
+  it("Siigo auth failure happens BEFORE the claim — nothing is left behind", async () => {
+    const { SiigoAuthError } = await import("@/services/siigoAuth");
+    vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("auth_failed", "x"));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(502);
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+  });
+});

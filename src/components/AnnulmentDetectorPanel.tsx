@@ -86,6 +86,11 @@ export function AnnulmentDetectorPanel() {
         ni anula nada. Resuélvalo emitiendo la nota crédito en Siigo o corrigiendo el estado local; la fila
         desaparece sola.
       </p>
+      <p className="text-[11px] text-muted">
+        Si la nota crédito de Provet es <strong>parcial</strong>, emítala desde «Notas crédito pendientes» en la cola.
+        El botón Anular del historial es solo para la reversión <strong>total</strong>, y se niega si la factura ya
+        tiene una nota crédito parcial.
+      </p>
 
       {loadError && (
         <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg p-2 text-xs text-status-rejected-text" role="alert">

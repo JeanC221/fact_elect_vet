@@ -89,6 +89,17 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/invoice-claims", "GET", ADMIN)).status).toBe(200);
   });
 
+  it("keeps /api/credit-note-claims (C-19) admin-only on GET and DELETE — releasing a credit-note claim can re-open a second DIAN document", async () => {
+    expect((await request("/api/credit-note-claims", "GET", EMPLOYEE)).status).toBe(403);
+    expect((await request("/api/credit-note-claims", "DELETE", EMPLOYEE)).status).toBe(403);
+    expect((await request("/api/credit-note-claims", "GET", ADMIN)).status).toBe(200);
+  });
+
+  it("C-19 staff routes stay session-level: employees must see and emit pending credit notes", async () => {
+    expect((await request("/api/credit-note-queue", "GET", EMPLOYEE)).status).toBe(200);
+    expect((await request("/api/partial-credit-notes", "POST", EMPLOYEE)).status).toBe(200);
+  });
+
   it("keeps /api/annulment-detector (H-14) admin-only on GET — same edge defense-in-depth as invoice-claims", async () => {
     const employeeRes = await request("/api/annulment-detector", "GET", EMPLOYEE);
     expect(employeeRes.status).toBe(403);

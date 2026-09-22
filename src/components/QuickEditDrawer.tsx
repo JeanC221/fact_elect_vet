@@ -206,13 +206,13 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               consultation; emitting the ordinaria at its gross amount needs
               the same human review as a mismatch, just for a different, honest
               reason. */}
-          {hasCreditNote && !totalMismatch && (
+          {hasCreditNote && !totalMismatch && !fullyReversed && (
             <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>
-                Esta consulta tiene una nota crédito real de Provet asociada. La factura ordinaria (arriba) cuadra
-                perfectamente con sus líneas, pero Provet ya devolvió parte de esta consulta. Revise la nota crédito
-                en Provet Cloud y confirme el neto abajo antes de emitir.
+                Esta consulta tiene una nota crédito parcial en Provet. Se emite la factura ordinaria (arriba) por su
+                valor completo; la nota crédito se emite después, aparte, desde «Notas crédito pendientes». Confirme
+                abajo antes de emitir.
               </span>
             </div>
           )}
@@ -227,7 +227,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               Shown for EITHER totalMismatch or hasCreditNote: same human
               judgment call, two different (and honestly named) reasons to ask
               for it. */}
-          {(totalMismatch || hasCreditNote) && (
+          {(totalMismatch || hasCreditNote) && !fullyReversed && (
             <label className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey px-2 py-2 text-xs text-slate-text">
               <input
                 type="checkbox"

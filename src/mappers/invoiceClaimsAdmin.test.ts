@@ -165,3 +165,31 @@ describe("extractErrorMessage", () => {
     expect(extractErrorMessage(undefined)).toBeNull();
   });
 });
+
+// C-19 — credit-note claims share the panel.
+import {
+  parseCreditNoteClaimsResponse,
+  creditNoteClaimPresentation,
+  creditNoteReleaseConfirmationMessage,
+} from "./invoiceClaimsAdmin";
+
+describe("credit-note claims (C-19)", () => {
+  const wire = { provetCreditNoteId: "60", originalConsultationId: "7", siigoInvoiceId: "GUID-50", status: "unknown", siigoCreditNoteId: null, dianReason: 1, amountCents: 10000, claimedAt: "2026-09-22T10:00:00.000Z", resolvedAt: null, lastError: "timeout" };
+
+  it("parses the route's shape and returns null on anything else", () => {
+    expect(parseCreditNoteClaimsResponse({ claims: [wire], count: 1 })?.[0].provetCreditNoteId).toBe("60");
+    expect(parseCreditNoteClaimsResponse({ claims: "x" })).toBeNull();
+  });
+
+  it("pending and unknown are releasable; resolved never is", () => {
+    expect(creditNoteClaimPresentation("pending").releasable).toBe(true);
+    expect(creditNoteClaimPresentation("unknown").releasable).toBe(true);
+    expect(creditNoteClaimPresentation("resolved").releasable).toBe(false);
+  });
+
+  it("the release confirmation names the credit note and tells the admin to check Siigo first", () => {
+    const msg = creditNoteReleaseConfirmationMessage("60");
+    expect(msg).toMatch(/#60/);
+    expect(msg).toMatch(/Siigo Nube/);
+  });
+});

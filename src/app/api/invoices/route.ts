@@ -4,7 +4,9 @@ import { z } from "zod";
 import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoiceRowsForInvoices, fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { findFullReversal } from "@/mappers/partialCreditNote";
+import { extractId } from "@/mappers/provetToQueue";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitInvoice } from "@/services/siigoApi";
 import {
   buildEmissionMarker,
@@ -88,6 +90,21 @@ class EmissionTotalMismatchError extends Error {
  * the actual security boundary, since a direct POST to this route bypasses
  * the drawer entirely. Thrown before the claim is taken — see the call site.
  */
+/**
+ * §8.2 (C-19) — server-side twin of the queue's `fullyReversed`: the
+ * consultation was reversed in full by native Provet credit note(s) before any
+ * invoice existed. No sale, nothing to emit — with or without `netConfirmed`.
+ */
+class EmissionFullyReversedError extends Error {
+  constructor(consultationId: string, provetCreditNoteIds: string[]) {
+    super(
+      `La consulta #${consultationId} fue revertida por completo en Provet (nota crédito ${provetCreditNoteIds.map((id) => `#${id}`).join(", ")}) ` +
+        "antes de facturarse. No hubo venta: no se emite factura ni nota crédito.",
+    );
+    this.name = "EmissionFullyReversedError";
+  }
+}
+
 class EmissionCreditNoteConfirmationRequiredError extends Error {
   constructor(readonly consultationId: string) {
     super(
@@ -200,7 +217,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // it filters by `consultation__is`, and a Provet credit note always
     // carries `consultation: null` (C-1) — the link back is
     // `original_consultation`, which that filter never sees.
-    const consultationHasCreditNote = hasRealCreditNote(consultationId, await fetchInvoices(provetToken));
+    const allProvetInvoices = await fetchInvoices(provetToken);
+    const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
+
+    // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
+    // Provet credit note that reverses this consultation ENTIRELY, before its
+    // invoice exists, means there was no sale. Emitting the gross invoice (the
+    // checkbox path) and then its full credit note would document before the
+    // DIAN an operation that never happened. C-16 cannot see this case after
+    // C-18(a) — see `findFullReversal`. Only paid for when a credit note
+    // exists: one extra, filtered `/invoicerow/` call.
+    if (consultationHasCreditNote) {
+      const relatedIds = allProvetInvoices
+        .filter((i) => extractId(i.consultation) === consultationId || (i.credit_note && extractId(i.original_consultation) === consultationId))
+        .map((i) => extractId(i.url) ?? i.id);
+      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken));
+      if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
+    }
 
     // C-18. Checked BEFORE `netConfirmed` decides anything: a real credit
     // note with no human confirmation must be refused outright, with an
@@ -314,6 +347,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof AmbiguousConsultationInvoiceError) {
       return NextResponse.json({ error: { code: "ambiguous_consultation_invoice", message: err.message } }, { status: 409 });
+    }
+    if (err instanceof EmissionFullyReversedError) {
+      return NextResponse.json({ error: { code: "consultation_fully_reversed", message: err.message } }, { status: 409 });
     }
     if (err instanceof EmissionCreditNoteConfirmationRequiredError) {
       return NextResponse.json({ error: { code: "credit_note_confirmation_required", message: err.message } }, { status: 409 });

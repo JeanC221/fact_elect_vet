@@ -24,10 +24,11 @@ const row = (over: Partial<ProvetInvoiceRowRaw> = {}): ProvetInvoiceRowRaw => ({
   sum: 30.001,
   sum_vat: 1.569,
   sum_total: 31.57,
+  credited_invoicerow: null,
   ...over,
 });
 
-const con = (over: Partial<ProvetConsultationRaw> = {}): ProvetConsultationRaw => ({
+const con =(over: Partial<ProvetConsultationRaw> = {}): ProvetConsultationRaw => ({
   id: "C-1",
   client: "CL-1",
   patients: ["P-1"],
@@ -597,5 +598,31 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     expect(r.items).toHaveLength(2);
     expect(r.items[1].lineTotal).toBe(Number.POSITIVE_INFINITY);
     expect(r.totalMismatch).not.toBeNull();
+  });
+});
+
+// §8.2 / C-19 — a NATIVE Provet credit note that reverses the whole
+// consultation must set `fullyReversed` (which blocks emission even with the
+// confirmation checkbox). Reproduces consulta #10 measured on 2026-09-22.
+import { provetConsultationRawSchema, provetInvoiceRawSchema, provetInvoiceRowRawSchema } from "@/schemas/provetApi";
+
+describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)", () => {
+  const B = "https://p.test/api/0.1";
+  const con10 = provetConsultationRawSchema.parse({ id: "10", url: `${B}/consultation/10/`, client: null, patients: [], created: "2026-09-20T10:00:00Z", finished: true });
+  const inv18 = provetInvoiceRawSchema.parse({ id: 18, url: `${B}/invoice/18/`, status: 3, consultation: `${B}/consultation/10/`, total_with_vat: 24.11, credit_note: false });
+  const r48 = provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "X", quantity: 0.1, sum_total: 24.11 });
+  const nc = (total: number) => provetInvoiceRawSchema.parse({ id: 19, url: `${B}/invoice/19/`, status: 3, consultation: null, original_consultation: `${B}/consultation/10/`, total_with_vat: total, credit_note: true });
+  const ncRow = (sum: number) => provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "X", quantity: -0.1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/48/` });
+
+  it("full native credit note → fullyReversed true (C-16 alone could not see it after C-18(a))", () => {
+    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-24.11)], [], [], [r48, ncRow(-24.11)]);
+    expect(row.fullyReversed).toBe(true);
+    expect(row.hasCreditNote).toBe(true);
+  });
+
+  it("partial native credit note → NOT fullyReversed: the invoice is emitted gross, the credit note follows", () => {
+    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-10)], [], [], [r48, ncRow(-10)]);
+    expect(row.fullyReversed).toBe(false);
+    expect(row.hasCreditNote).toBe(true);
   });
 });

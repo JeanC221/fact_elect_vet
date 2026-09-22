@@ -87,6 +87,18 @@ describe("GET /api/annulment-detector", () => {
     ]);
   });
 
+  it("C-19: omits a Provet credit note that already has a credit_note_claims row (partial flow owns it)", async () => {
+    queryMock.mockImplementation(async (sql: string) =>
+      sql.includes("FROM credit_note_claims")
+        ? { rowCount: 1, rows: [{ provet_credit_note_id: "NC-1", original_consultation_id: "8", siigo_invoice_id: "SIIGO-500", status: "resolved", siigo_credit_note_id: "S-NC", dian_reason: 1, amount_cents: "100", claimed_at: new Date(), resolved_at: new Date(), last_error: null }] }
+        : { rowCount: 1, rows: [{ consultation_id: "8", invoice_id: "SIIGO-500", status: "Accepted" }] },
+    );
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
+    vi.mocked(fetchCreditNotesInProvet).mockResolvedValue([creditNote("8") as never]);
+    const json = await (await GET(authed(adminCookie))).json();
+    expect(json.count).toBe(0);
+  });
+
   it("omits a consultation whose local invoice is already Annulled — Jean's explicit adjustment", async () => {
     queryMock.mockResolvedValue({
       rows: [{ consultation_id: "8", invoice_id: "SIIGO-500", status: "Annulled" }],

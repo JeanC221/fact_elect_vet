@@ -1,0 +1,282 @@
+import { getPool } from "@/services/db";
+
+/**
+ * C-19 — claims for PARTIAL credit notes mirrored from Provet.
+ *
+ * A NEW table, deliberately (`docs/DISENO_NOTA_CREDITO.md §4`, decision
+ * §8.3 closed 2026-09-22): `invoice_claims` is the guard that already stops a
+ * second invoice being stamped for the same consultation, and it is NOT
+ * touched — no column, no PK, no `ON CONFLICT` change.
+ *
+ * Natural key: the Provet credit-note id. One consultation can carry more than
+ * one credit note, and a credit note has `consultation: null` in Provet.
+ *
+ * ## The one shared mutex
+ *
+ * Two routes can issue a credit note against the SAME Siigo invoice:
+ *   - C-10, the full annulment ("Anular", `POST /api/credit-notes`), claimed in
+ *     `invoice_claims` (`emitted → annulling → annulled`);
+ *   - C-19, this partial flow, claimed here.
+ * Without a common lock each table would believe it owned the invoice:
+ * a partial NC plus a full mirror NC credits more than was invoiced. Both
+ * acquisitions therefore open a transaction and take
+ * `SELECT … FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE` FIRST —
+ * a row lock, not a write: the row is read, never modified by this module.
+ * Every statement after the lock runs with a fresh READ COMMITTED snapshot,
+ * so the second request sees the first one's committed row. A single
+ * `INSERT … WHERE NOT EXISTS` would NOT do: under READ COMMITTED its subquery
+ * keeps the pre-wait snapshot (EvalPlanQual re-checks only the locked row).
+ *
+ * Status semantics mirror `invoice_claims` on purpose:
+ *   pending  — claim taken, Siigo call in flight (or the process died).
+ *   resolved — Siigo returned the credit note.
+ *   unknown  — the call failed without proving nothing was created. Blocks.
+ *   annulled — reserved for parity with invoice_claims; re-claimable. No
+ *              code path sets it today.
+ */
+export type CreditNoteClaimStatus = "pending" | "resolved" | "unknown" | "annulled";
+
+/** Statuses that count as credit already issued (or possibly issued) against an invoice. */
+export const ACTIVE_CREDIT_NOTE_STATUSES: readonly CreditNoteClaimStatus[] = ["pending", "resolved", "unknown"];
+const ACTIVE_SQL = "('pending', 'resolved', 'unknown')";
+
+export interface CreditNoteClaim {
+  provetCreditNoteId: string;
+  originalConsultationId: string;
+  siigoInvoiceId: string;
+  status: CreditNoteClaimStatus;
+  siigoCreditNoteId: string | null;
+  dianReason: number;
+  amountCents: number;
+  claimedAt: Date;
+  resolvedAt: Date | null;
+  lastError: string | null;
+}
+
+interface CreditNoteClaimRow {
+  provet_credit_note_id: string;
+  original_consultation_id: string;
+  siigo_invoice_id: string;
+  status: string;
+  siigo_credit_note_id: string | null;
+  dian_reason: number | string;
+  amount_cents: number | string;
+  claimed_at: Date | string;
+  resolved_at: Date | string | null;
+  last_error: string | null;
+}
+
+const COLUMNS =
+  "provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, siigo_credit_note_id, dian_reason, amount_cents, claimed_at, resolved_at, last_error";
+
+const asDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
+
+function rowToClaim(row: CreditNoteClaimRow): CreditNoteClaim {
+  return {
+    provetCreditNoteId: row.provet_credit_note_id,
+    originalConsultationId: row.original_consultation_id,
+    siigoInvoiceId: row.siigo_invoice_id,
+    status: row.status as CreditNoteClaimStatus,
+    siigoCreditNoteId: row.siigo_credit_note_id,
+    dianReason: Number(row.dian_reason),
+    // bigint arrives as a string from node-postgres.
+    amountCents: Number(row.amount_cents),
+    claimedAt: asDate(row.claimed_at),
+    resolvedAt: row.resolved_at === null ? null : asDate(row.resolved_at),
+    lastError: row.last_error,
+  };
+}
+
+/** Precondition (design §3), not a failure: the invoice must exist in Siigo first. */
+export class CreditNotePreconditionError extends Error {
+  constructor(
+    public readonly reason: "no_invoice" | "invoice_not_emitted" | "invoice_mismatch",
+    public readonly consultationId: string,
+    public readonly invoiceClaimStatus: string | null = null,
+  ) {
+    super(
+      reason === "no_invoice"
+        ? `Emita primero la factura de la consulta #${consultationId}. La nota crédito referencia una factura que todavía no existe en Siigo.`
+        : reason === "invoice_mismatch"
+          ? `La factura indicada no es la factura vigente de la consulta #${consultationId} en esta app. Recargue antes de emitir la nota crédito.`
+          : invoiceClaimStatus === "annulling" || invoiceClaimStatus === "annulled"
+            ? `La factura de la consulta #${consultationId} está anulada o en anulación (botón Anular). No se emite una nota crédito parcial sobre ella.`
+            : `La factura de la consulta #${consultationId} no está confirmada como emitida (estado: ${invoiceClaimStatus}). Resuélvalo en el panel de Emisiones Bloqueadas antes de emitir la nota crédito.`,
+    );
+    this.name = "CreditNotePreconditionError";
+  }
+}
+
+/** Another request already holds (or finished) this Provet credit note. */
+export class CreditNoteClaimConflictError extends Error {
+  constructor(public readonly claim: CreditNoteClaim | null, public readonly provetCreditNoteId: string) {
+    super(creditNoteClaimConflictMessage(claim, provetCreditNoteId));
+    this.name = "CreditNoteClaimConflictError";
+  }
+}
+
+export function creditNoteClaimConflictMessage(claim: CreditNoteClaim | null, provetCreditNoteId: string): string {
+  if (!claim) return `La nota crédito de Provet #${provetCreditNoteId} ya se está emitiendo desde otro dispositivo.`;
+  switch (claim.status) {
+    case "resolved":
+      return `La nota crédito de Provet #${provetCreditNoteId} ya se emitió en Siigo${claim.siigoCreditNoteId ? ` (${claim.siigoCreditNoteId})` : ""}. No se emitió una segunda.`;
+    case "unknown":
+      return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo resultado incierto. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones Bloqueadas antes de reintentar.`;
+    default:
+      return `La nota crédito de Provet #${provetCreditNoteId} ya se está emitiendo desde otro dispositivo. Espere a que termine.`;
+  }
+}
+
+/** Cumulative guard: all credit against one invoice may never exceed the invoice. */
+export class CreditNoteExceedsInvoiceError extends Error {
+  constructor(public readonly alreadyCreditedCents: number, public readonly amountCents: number, public readonly invoiceTotalCents: number) {
+    super(
+      `Esta nota crédito (${(amountCents / 100).toFixed(2)}) más lo ya acreditado a la misma factura ` +
+        `(${(alreadyCreditedCents / 100).toFixed(2)}) supera el total facturado (${(invoiceTotalCents / 100).toFixed(2)}). No se emite.`,
+    );
+    this.name = "CreditNoteExceedsInvoiceError";
+  }
+}
+
+export interface AcquireCreditNoteClaimInput {
+  provetCreditNoteId: string;
+  consultationId: string;
+  siigoInvoiceId: string;
+  dianReason: number;
+  idempotencyKey: string;
+  amountCents: number;
+  /** Total of the invoice in whole cents, independently derived by the caller from Provet. */
+  invoiceTotalCents: number;
+}
+
+async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
+  try {
+    await client.query("ROLLBACK");
+  } catch {
+    /* the original error is the one worth reporting */
+  }
+}
+
+/**
+ * Atomically take the claim for one Provet credit note. MUST be called before
+ * the Siigo request. Throws a precondition, conflict or cap error otherwise.
+ */
+export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput): Promise<void> {
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new Error("amountCents inválido");
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    // The shared mutex with C-10 — see the module header.
+    const invoiceClaim = await client.query<{ status: string; invoice_id: string | null }>(
+      "SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE",
+      [input.consultationId],
+    );
+    const ic = invoiceClaim.rows[0];
+    if (!ic) throw new CreditNotePreconditionError("no_invoice", input.consultationId);
+    if (ic.status !== "emitted") throw new CreditNotePreconditionError("invoice_not_emitted", input.consultationId, ic.status);
+    if (ic.invoice_id !== input.siigoInvoiceId) throw new CreditNotePreconditionError("invoice_mismatch", input.consultationId, ic.status);
+
+    const existing = await client.query<CreditNoteClaimRow>(
+      `SELECT ${COLUMNS} FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE`,
+      [input.provetCreditNoteId],
+    );
+    if (existing.rows[0] && existing.rows[0].status !== "annulled") {
+      throw new CreditNoteClaimConflictError(rowToClaim(existing.rows[0]), input.provetCreditNoteId);
+    }
+
+    const credited = await client.query<{ credited: string | number }>(
+      `SELECT COALESCE(SUM(amount_cents), 0) AS credited FROM credit_note_claims
+       WHERE siigo_invoice_id = $1 AND status IN ${ACTIVE_SQL} AND provet_credit_note_id <> $2`,
+      [input.siigoInvoiceId, input.provetCreditNoteId],
+    );
+    const alreadyCreditedCents = Number(credited.rows[0]?.credited ?? 0);
+    if (alreadyCreditedCents + input.amountCents > input.invoiceTotalCents) {
+      throw new CreditNoteExceedsInvoiceError(alreadyCreditedCents, input.amountCents, input.invoiceTotalCents);
+    }
+
+    const inserted = await client.query<{ provet_credit_note_id: string }>(
+      `INSERT INTO credit_note_claims
+         (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6)
+       ON CONFLICT (provet_credit_note_id) DO UPDATE
+         SET status = 'pending', original_consultation_id = EXCLUDED.original_consultation_id,
+             siigo_invoice_id = EXCLUDED.siigo_invoice_id, dian_reason = EXCLUDED.dian_reason,
+             idempotency_key = EXCLUDED.idempotency_key, amount_cents = EXCLUDED.amount_cents,
+             siigo_credit_note_id = NULL, claimed_at = now(), resolved_at = NULL, last_error = NULL
+         WHERE credit_note_claims.status = 'annulled'
+       RETURNING provet_credit_note_id`,
+      [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents],
+    );
+    if (!inserted.rowCount) throw new CreditNoteClaimConflictError(null, input.provetCreditNoteId);
+    await client.query("COMMIT");
+  } catch (err) {
+    await rollbackQuietly(client);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Siigo returned the credit note — pin the claim to it. */
+export async function markCreditNoteResolved(provetCreditNoteId: string, siigoCreditNoteId: string): Promise<void> {
+  await getPool().query(
+    `UPDATE credit_note_claims
+     SET status = 'resolved', siigo_credit_note_id = $2, resolved_at = now(), last_error = NULL
+     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
+    [provetCreditNoteId, siigoCreditNoteId],
+  );
+}
+
+/** The call failed without proving nothing was created. Keep blocking. */
+export async function markCreditNoteUnknown(provetCreditNoteId: string, reason: string): Promise<void> {
+  await getPool().query(
+    `UPDATE credit_note_claims
+     SET status = 'unknown', resolved_at = now(), last_error = $2
+     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
+    [provetCreditNoteId, reason.slice(0, 500)],
+  );
+}
+
+/** ONLY when Siigo provably created nothing (a 4xx that is not a duplicate). */
+export async function releaseCreditNoteClaim(provetCreditNoteId: string): Promise<void> {
+  await getPool().query(
+    "DELETE FROM credit_note_claims WHERE provet_credit_note_id = $1 AND status = 'pending'",
+    [provetCreditNoteId],
+  );
+}
+
+/** Every claim, for the queue (which must know which Provet credit notes are already done). */
+export async function listCreditNoteClaims(): Promise<CreditNoteClaim[]> {
+  const result = await getPool().query<CreditNoteClaimRow>(`SELECT ${COLUMNS} FROM credit_note_claims ORDER BY claimed_at ASC`);
+  return result.rows.map(rowToClaim);
+}
+
+/** Claims an admin may need to act on: everything not cleanly resolved. */
+export async function listOpenCreditNoteClaims(): Promise<CreditNoteClaim[]> {
+  const result = await getPool().query<CreditNoteClaimRow>(
+    `SELECT ${COLUMNS} FROM credit_note_claims WHERE status <> 'resolved' ORDER BY claimed_at ASC`,
+  );
+  return result.rows.map(rowToClaim);
+}
+
+export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_resolved";
+
+/**
+ * Admin unblock for a stuck `pending`/`unknown`. `resolved` is NOT releasable:
+ * that row is the only record that a DIAN document exists for this Provet
+ * credit note, and deleting it re-opens a second emission.
+ */
+export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseOutcome> {
+  const deleted = await getPool().query<{ provet_credit_note_id: string }>(
+    `DELETE FROM credit_note_claims
+     WHERE provet_credit_note_id = $1 AND status <> 'resolved'
+     RETURNING provet_credit_note_id`,
+    [provetCreditNoteId],
+  );
+  if (deleted.rowCount) return "released";
+  const existing = await getPool().query<{ status: string }>(
+    "SELECT status FROM credit_note_claims WHERE provet_credit_note_id = $1",
+    [provetCreditNoteId],
+  );
+  return existing.rowCount ? "refused_resolved" : "not_found";
+}

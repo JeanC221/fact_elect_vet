@@ -10,6 +10,7 @@ import type {
 import type { ConsultationQueueRow, InvoiceStatus, ProvetStatus, QuickEditItem } from "@/mappers/consultationQueue";
 import { detectFullReversal, detectTotalMismatch } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
+import { findFullReversal } from "@/mappers/partialCreditNote";
 
 export function extractId(rel: string | null | undefined): string | null {
   if (!rel) return null;
@@ -232,7 +233,10 @@ export function buildQueueFromProvet(
       invoiceStatus: "Draft",
       createdAt: new Date(con.created),
       totalMismatch: detectTotalMismatch(total, items),
-      fullyReversed: detectFullReversal(total, items),
+      // C-16 sees a reversal INSIDE the ordinary invoice (Σ items == 0);
+      // `findFullReversal` sees a NATIVE Provet credit note reversing all of
+      // it, which C-18(a) keeps out of `items` (§8.2 — nothing is emitted).
+      fullyReversed: detectFullReversal(total, items) || (hasCreditNote && findFullReversal(con.id, invoices, invoiceRows) !== null),
       hasCreditNote,
     };
   });

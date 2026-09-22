@@ -159,13 +159,13 @@ descubre tarde.
 | # | Qué | Por qué importa en producción |
 |---|---|---|
 | 1 | **Procedencia de la fila** | `QuickEditItem` es `{code,name,quantity,lineTotal}`: no lleva de qué factura vino ni si esa factura es NC. Por eso la cabecera (solo ordinaria) y las líneas (ordinaria+NC) no cuadran. Es el bug estructural de C-18 |
-| 2 | **`credited_invoicerow`** | Sin él, el neteo de una NC no es derivable. Con él, es explícito |
+| 2 | ✅ **`credited_invoicerow`** — leído desde 2026-09-22 (C-19) | Sin él, el neteo de una NC no es derivable. Con él, es explícito |
 | 3 | **Filtro `status__is`** | Hoy no se filtra por estado. Una factura en Draft (0) o Voided (99) puede entrar a la cola |
 | 4 | **`financial_period_lock_date`** | En la frontera de mes, Provet rechaza. Hoy no se consulta. Se manifiesta el día 1 y nadie lo espera |
 | 5 | **`invoice_date` vs `created`** | La fecha contable es `invoice_date`; `created` **no sirve para contabilidad** según la doc. La cola usa `con.created` |
 | 6 | **`payer_*` en vez de `client`** | Para un documento fiscal, el snapshot congelado es la fuente correcta |
 | 7 | **Forma del `stamp` con CUFE** | **Nadie la ha visto nunca.** Es el mayor riesgo de sorpresa en la primera emisión real. El contrato de tolerancia ya falla loud si falta el CUFE, que es lo correcto, pero significa que la primera emisión puede fallar hasta ajustar el schema |
-| 8 | **NC parcial** | `toCreditNotePayload` está cableado a anulación total: `reason: 2` siempre, e `items` espejo de **toda** la factura. No puede expresar una devolución parcial |
+| 8 | ✅ **NC parcial** — implementada 2026-09-22 (C-19) | `toCreditNotePayload` está cableado a anulación total: `reason: 2` siempre, e `items` espejo de **toda** la factura. No puede expresar una devolución parcial |
 | 9 | **`reason` DIAN** | Provet no trae el motivo. **Son SEIS códigos, no cinco: el Anexo Técnico 1.9 eliminó "Otros".** El concepto 2 exige NC referenciada (regla CBF03a). Resuelto en `docs/DISENO_NOTA_CREDITO.md §5` con dropdown y default sugerido |
 | 10 | **Secuenciación factura→NC** | La NC de Siigo exige el **GUID de la factura ya emitida**. **Resuelto en diseño:** la ventana de fallo era artefacto de asumir una sola acción; con la NC como ítem propio y una precondición, `invoice_claims` no se toca. Ver `docs/DISENO_NOTA_CREDITO.md §3/§4`. **Nueva restricción encontrada:** Decreto 1074 art. 2.2.2.53.4 par. 3 — no se puede aplicar NC a factura con evento de aceptación |
 | 11 | **Sin tests de render** | `vitest.config.ts` sigue en `environment: "node"`, sin jsdom. Ningún cambio de UI tiene test. Deuda acumulada de C-11/C-16 |
