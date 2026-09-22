@@ -23,6 +23,7 @@ import {
   type ItemMapping,
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
+import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
 import { mockSiigoPaymentTypes, mockSiigoProducts } from "@/mocks/siigo";
 import { SIIGO_PRODUCTS_KEY, SIIGO_PAYMENT_TYPES_KEY, SIIGO_DOCUMENT_TYPES_KEY, SIIGO_SELLERS_KEY, FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { EmissionSettings } from "@/components/EmissionSettings";
@@ -32,13 +33,9 @@ import { apiRequest } from "@/services/apiClient";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
-const FIXED_PROVET_PAYMENT_METHODS = [
-  "Efectivo",
-  "Tarjeta Crédito",
-  "Tarjeta Débito",
-  "Transferencia",
-  "Nequi/Daviplata",
-];
+// H-17: la lista vive en `@/mappers/paymentMethods`, con su procedencia y su
+// test. Estuvo aquí como array literal hasta el 2026-09-22, y por eso nadie
+// revisó nunca que ofreciera `Nequi/Daviplata`, que la clínica no acepta.
 
 export default function MappingPage() {
   const [provetItems, setProvetItems] = useState<MergedItemRef[]>([]);
@@ -49,7 +46,7 @@ export default function MappingPage() {
    * `itemsToReconcile` below.
    */
   const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null);
-  const provetMethods = FIXED_PROVET_PAYMENT_METHODS;
+  const provetMethods = PROVET_PAYMENT_METHODS as string[];
 
   const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: defaultItemMapping(provetItems, mockSiigoProducts), payments: defaultPaymentMapping(provetMethods, mockSiigoPaymentTypes), version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
