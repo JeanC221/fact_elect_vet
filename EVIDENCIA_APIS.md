@@ -775,6 +775,33 @@ recalcula `financial_period_lock_date` en la propia respuesta o deja que el
 consumidor lo derive del `monthday`. Se mide cuando haya credenciales de
 producción. **No asumir ninguna de las dos.**
 
+### 2.11-quater OBSERVADO (clase A′) — `/item/` es la unión exacta de los seis catálogos por tipo
+
+**Medido el 2026-09-18** con `scripts/medir-catalogo-item.ts`, sandbox 9174.
+
+| | por `id` | por `name` normalizado |
+|---|---|---|
+| En `/item/` y no en los tipos | **0** | **0** |
+| En los tipos y no en `/item/` | **0** | **0** |
+
+176 registros en `/item/`; 53 + 82 + 36 + 3 + 2 + 0 = 176 entre los tipos. **No
+son conjuntos equivalentes: son las mismas filas.** Los siete endpoints exponen
+`polymorphic_ctype` y `type_code` — herencia polimórfica, con `/item/` como tabla
+base y los tipos como subclases sobre el mismo espacio de ids. Consecuencia: **una
+llamada a `/item/` cubre el catálogo** y `type_code` clasifica cada fila sin
+llamar a los otros seis. Es lo que usa H-16.
+
+**No fija:**
+
+- **`/laboratoryanalysispanel/` tenía 0 registros.** La unión está medida para
+  cinco de los seis tipos; que los paneles vivan en `/item/` es inferencia desde
+  `polymorphic_ctype`. Se comprueba en producción comparando el conteo de
+  `/item/` con la suma de los tipos.
+- **`/item/` no trae los campos de subclase** (`active_substance`,
+  `is_antibiotic`, `dispense_fee`, `unit`, `manufacturer`,
+  `minimum_dosage_units`…). Para mapear a Siigo no hacen falta.
+- Es sandbox: clase A′.
+
 ### 2.12 DESCARTADO (clase A) — `external_info` no existe en `/invoice/`
 
 El objeto `external_info` (`external_id` + `metadata`) existe **únicamente** bajo

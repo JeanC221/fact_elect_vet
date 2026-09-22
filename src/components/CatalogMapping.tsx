@@ -94,6 +94,30 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
                     </td>
                     <td className="border-l border-grid-line px-3 py-2 text-slate-text" title={row.provetName}>
                       <div className="truncate">{row.provetName}</div>
+                      {/* H-16 badges. `null` flags paint nothing: they mean
+                          "Provet did not say", not "active". */}
+                      {(row.archived === true || row.hidden === true || !row.inCatalog) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {row.archived === true && (
+                            <span className="rounded border border-grid-line bg-cool-grey px-1 text-[10px] font-semibold text-muted">
+                              Archivado en Provet
+                            </span>
+                          )}
+                          {row.hidden === true && (
+                            <span className="rounded border border-grid-line bg-cool-grey px-1 text-[10px] font-semibold text-muted">
+                              Oculto en consultas
+                            </span>
+                          )}
+                          {!row.inCatalog && (
+                            <span
+                              className="rounded border border-status-draft-border bg-status-draft-bg px-1 text-[10px] font-semibold text-status-draft-text"
+                              title="Línea de factura sin ítem de catálogo en Provet. Su código no es estable entre sincronizaciones: un mapeo aquí puede no volver a aplicarse."
+                            >
+                              Sin ítem en Provet
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="border-l border-grid-line px-3 py-2">
                       <select
