@@ -99,3 +99,18 @@ describe("detectUnreconciledAnnulments", () => {
     expect(detectUnreconciledAnnulments([], [local()])).toEqual([]);
   });
 });
+
+describe("detectUnreconciledAnnulments — C-19", () => {
+  it("excludes a Provet credit note already mirrored (or being mirrored) as a PARTIAL credit note in Siigo", () => {
+    // Without this, a partial credit note emitted by C-19 stays listed forever
+    // (the local invoice is never `Annulled` by a partial), inviting a full
+    // Anular on top of it — the over-credit C-19's shared lock refuses.
+    const result = detectUnreconciledAnnulments([cn()], [local()], new Set(["NC-1"]));
+    expect(result).toEqual([]);
+  });
+
+  it("still reports credit notes not handled by C-19", () => {
+    const result = detectUnreconciledAnnulments([cn()], [local()], new Set(["NC-OTHER"]));
+    expect(result).toHaveLength(1);
+  });
+});

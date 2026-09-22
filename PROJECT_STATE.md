@@ -98,7 +98,7 @@ ejecución.
 | **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
 | **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
 | **C-18** ✅ **CERRADO 2026-09-16 (sesión 12, mismo chat)** — ver `### Resolved — sesión 12, C-18 (completo)`. **REPLANTEADO 2026-09-16 (sesión 11), tras leer las guías de Provet.** **El hallazgo original estaba bien; la pregunta estaba mal.** Se planteó como *"¿cómo se representa una línea negativa en un payload de Siigo?"*. La respuesta es que **no se representa**: Siigo no admite importes negativos (`invalid_amount` exige monto positivo; la sección de NC dice explícitamente que los valores van en positivo porque la NC ya es el documento de reversión). **La pregunta correcta es de qué documento es cada fila.** Medido el 2026-09-16 (`scripts/medir-c18.ts`, salida en `c18.md`): de las 10 filas con `sum_total < 0` del tenant, **las 6 que alcanzan una consulta vienen TODAS de una factura con `credit_note: true`**; las otras 4 cuelgan de facturas sin `consultation` ni `original_consultation` (`#10`, `#32`) y la integración **no las ve** (`provetToQueue.ts`, `if (!cid) continue`). **Causa raíz estructural:** `provetToQueue.ts` construye `consultationByInvoiceId` y después **descarta la procedencia** al empujar a `itemsByConsultation`; `QuickEditItem` es `{code,name,quantity,lineTotal}` y no lleva de qué factura vino ni si esa factura es NC. Resultado: la cabecera sale de la factura ordinaria (`invoiceByConsultation` excluye las NC **a propósito**, línea 119-121) mientras las líneas mezclan ordinaria + NC. **La asimetría es el bug.** **Medido y confirmado:** Σ(filas de cada factura) == su propio `total_with_vat` en **52 de 52** facturas, Δ=0 al centavo. Separar por factura padre hace que cada documento cuadre solo. Cero consultas con más de una NC. **El neteo NO se deriva del signo: se deriva de `credited_invoicerow`**, que enlaza cada fila de NC con la fila original que acredita, y que `POST /invoice/<id>/partial_refund/` fija explícitamente. Campo con cero apariciones en el código (ya registrado en `EVIDENCIA §2.6`). Detalle en `EVIDENCIA_APIS.md §2.13` y `API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`. **Alcance: (a) separar las filas por factura padre — HECHO sesión 12; (b) bloquear por nombre la consulta con NC real, reemplazando el mensaje FALSO de `TotalMismatchError` (*"uno de los dos importes es incorrecto"* — los dos son correctos) — HECHO sesión 12, `ConsultationHasCreditNoteError` (cliente) / `EmissionCreditNoteConfirmationRequiredError` (servidor); (c) el bypass del checkbox de C-15 NO se desactivó — Jean confirmó explícitamente ("arregla eso") cerrar solo la brecha server-side, manteniendo el mecanismo de confirmación humana intacto.** **El conjunto emisible no cambia**: las 6 consultas con NC siguen bloqueadas hasta que alguien confirme el checkbox. **Brecha server-side cerrada, mismo chat:** `invoices/route.ts` ahora llama `fetchInvoices` (verificación de NC real) en **toda** petición, no solo cuando `netConfirmed=true` — se aceptó el costo de una llamada extra a Provet por emisión para cerrar el hueco que abrió (a): antes, un payload ordinaria-only ya cuadraba con `resolveConsultationInvoiceTotal` y `assertPayloadMatchesProvetTotal` dejaba de detectar la NC. Nueva respuesta `409 credit_note_confirmation_required`, verificada con un test que reproduce exactamente el escenario (payload ordinaria-only construido a mano, NC real, `netConfirmed` ausente). **La mitad NC no se automatiza en esta sesión:** `toCreditNotePayload` está cableado a anulación total (`reason: 2` siempre, `items` espejo de toda la factura) y no puede expresar una devolución parcial; el `reason` DIAN no tiene fuente en Provet; y la NC de Siigo exige el GUID de la factura ya emitida, lo que abre una ventana de fallo que `invoice_claims` no modela. **Ya NO es Opus High:** la ambigüedad de causa raíz está resuelta. Implementación con Sonnet 5 Medium | medición 2026-09-16 (sesión 11), tenant completo · implementación 2026-09-16 (sesión 12) |
-| **C-19** | **NUEVO 2026-09-16 (sesión 11) — emisión automática de notas crédito. DISEÑO ESCRITO, NO IMPLEMENTADO: `docs/DISENO_NOTA_CREDITO.md`.** Abierto a petición explícita de Jean, sobre la premisa que él fijó: *"el flujo que ellos usaban va a cambiar sí o sí con esta app"*, por lo que el diseño **no** se construye sobre cómo la clínica registra hoy las reversiones sino sobre el modelo nativo de Provet, que la app impone como único camino soportado. **Arquitectura elegida: Provet sigue siendo el origen y la app espeja** (la app NO escribe en Provet, sigue read-only). El argumento decisivo es que el registro clínico —inventario, historia, saldo— debe estar correcto con independencia de la DIAN: si falla el espejado, Provet queda bien y solo falta el documento fiscal, que además queda visible en la cola. **Hallazgo de diseño que reduce el alcance:** la ventana de fallo "factura timbrada sin su NC" era **artefacto de asumir una sola acción**. Con la NC como ítem propio de la cola y una **precondición** (la factura de esa consulta ya debe existir en `invoices`), no hay transacción que abarque dos documentos y **`invoice_claims` no se toca**. **Modelo de datos: tabla NUEVA `credit_note_claims`**, PK = id de la factura-NC de Provet (clave natural distinta de `consultation_id`: una NC trae `consultation: null` y solo `original_consultation`). Se descarta extender `invoice_claims` con PK compuesta: es un guard fiscal probado y cambiarle la PK lo debilita sin ganar nada. SQL listo en el diseño §4, a correr a mano en Supabase. **Motivo DIAN corregido:** son **SEIS**, no cinco. El Anexo Técnico 1.9 (Res. 000165 del 01/11/2023, obligatorio desde el 01/05/2024) **eliminó "Otros"** y añadió "Descuento comercial por pronto pago" y "por volumen de ventas". El concepto `2` (Anulación) **exige NC referenciada** o la DIAN la rechaza por regla CBF03a. Y por el Decreto 1074 de 2015 art. 2.2.2.53.4 par. 3, **no se puede aplicar NC a una factura con evento de aceptación expresa o tácita** — ventana de tiempo real, error nuevo a manejar fail-loud. **El motivo no se deriva de Provet y no se inventa:** dropdown de seis opciones en un drawer propio, con default sugerido por la forma del documento (`full_refund` → 2, `partial_refund` → 1) y confirmación humana, exactamente el patrón del Quick-Edit actual. **Depende de C-18** (procedencia de fila) y de leer `credited_invoicerow`. **Siete tareas, ninguna requiere Opus.** **BLOQUEADO por tres decisiones abiertas (diseño §8):** apagar el permiso `invoice-negative-amount` en Provet · confirmar que la plantilla habilita `partial_refund` · decisión de la dueña sobre la reversión total (interacción con C-16: emitiría factura completa **y** NC completa, dos documentos DIAN por algo que la clínica considera nunca facturado) | diseño 2026-09-16 (sesión 11) |
+| **C-19** | ✅ **IMPLEMENTADO 2026-09-22 (sesión 19) — ver `### Resolved — sesión 19, C-19`. Pendiente: la corrida real contra la cuenta Siigo de la clínica (la validación DIAN no se puede ejercer en el sandbox) y la confirmación de la dueña sobre §8.2.** Historia previa: **NUEVO 2026-09-16 (sesión 11) — emisión automática de notas crédito. DISEÑO ESCRITO, NO IMPLEMENTADO: `docs/DISENO_NOTA_CREDITO.md`.** Abierto a petición explícita de Jean, sobre la premisa que él fijó: *"el flujo que ellos usaban va a cambiar sí o sí con esta app"*, por lo que el diseño **no** se construye sobre cómo la clínica registra hoy las reversiones sino sobre el modelo nativo de Provet, que la app impone como único camino soportado. **Arquitectura elegida: Provet sigue siendo el origen y la app espeja** (la app NO escribe en Provet, sigue read-only). El argumento decisivo es que el registro clínico —inventario, historia, saldo— debe estar correcto con independencia de la DIAN: si falla el espejado, Provet queda bien y solo falta el documento fiscal, que además queda visible en la cola. **Hallazgo de diseño que reduce el alcance:** la ventana de fallo "factura timbrada sin su NC" era **artefacto de asumir una sola acción**. Con la NC como ítem propio de la cola y una **precondición** (la factura de esa consulta ya debe existir en `invoices`), no hay transacción que abarque dos documentos y **`invoice_claims` no se toca**. **Modelo de datos: tabla NUEVA `credit_note_claims`**, PK = id de la factura-NC de Provet (clave natural distinta de `consultation_id`: una NC trae `consultation: null` y solo `original_consultation`). Se descarta extender `invoice_claims` con PK compuesta: es un guard fiscal probado y cambiarle la PK lo debilita sin ganar nada. SQL listo en el diseño §4, a correr a mano en Supabase. **Motivo DIAN corregido:** son **SEIS**, no cinco. El Anexo Técnico 1.9 (Res. 000165 del 01/11/2023, obligatorio desde el 01/05/2024) **eliminó "Otros"** y añadió "Descuento comercial por pronto pago" y "por volumen de ventas". El concepto `2` (Anulación) **exige NC referenciada** o la DIAN la rechaza por regla CBF03a. Y por el Decreto 1074 de 2015 art. 2.2.2.53.4 par. 3, **no se puede aplicar NC a una factura con evento de aceptación expresa o tácita** — ventana de tiempo real, error nuevo a manejar fail-loud. **El motivo no se deriva de Provet y no se inventa:** dropdown de seis opciones en un drawer propio, con default sugerido por la forma del documento (`full_refund` → 2, `partial_refund` → 1) y confirmación humana, exactamente el patrón del Quick-Edit actual. **Depende de C-18** (procedencia de fila) y de leer `credited_invoicerow`. **Siete tareas, ninguna requiere Opus.** **BLOQUEADO por tres decisiones abiertas (diseño §8):** apagar el permiso `invoice-negative-amount` en Provet · confirmar que la plantilla habilita `partial_refund` · decisión de la dueña sobre la reversión total (interacción con C-16: emitiría factura completa **y** NC completa, dos documentos DIAN por algo que la clínica considera nunca facturado) | diseño 2026-09-16 (sesión 11) |
 
 **Abierto sin numerar — no es un hallazgo, es una medición pendiente.** El
 `sum_total` de `row #48` (21.4502 de `sum` contra 170 × 0.1 = 17.00) y de
@@ -1326,6 +1326,100 @@ ambas obligan a regenerar los hashes en Vercel, y separadas habrían hecho pasar
 a la dueña por ese trámite dos veces. **Decidido NO construir** el botón de
 "cerrar todas las sesiones" (§6 del diseño): no resuelve el incidente que dice
 resolver y costaría una lectura a Postgres en la frontera en cada request.
+
+### Resolved — sesión 19, C-19 (notas crédito parciales, 2026-09-22)
+
+**Baseline medido al empezar** (clon fresco, HEAD `c08ef69`): `tsc` 0 · 59 archivos /
+984 tests · `next build` 0 — coincidía con el prompt. **Al cerrar:** `tsc` 0 · 66 archivos /
+1139 tests · `next build` 0.
+
+**Decisiones de §8 aplicadas tal como se cerraron** (§8.2 decidido por Jean, **pendiente de
+confirmar con la dueña**; §8.3 aceptado con la alerta dentro del alcance; tabla nueva,
+`invoice_claims` sin tocar). Dos decisiones nuevas de Jean en la sesión, abajo.
+
+**Qué se construyó**
+- `credited_invoicerow` leído en `provetInvoiceRowRawSchema` (clave ausente → `null`).
+- `src/mappers/partialCreditNote.ts`: `analyzeProvetCreditNote` (parcial / total / inválida,
+  con los guards de diseño §6) y `toPartialCreditNotePayload` (signo cambiado solo en la
+  frontera: `|sum_total / quantity|`, nunca recalculado). `toCreditNotePayload` (C-10) no
+  se tocó.
+- `credit_note_claims` (tabla nueva; SQL en `docs/SQL_C19_credit_note_claims.sql`, **añade
+  `amount_cents`** respecto del diseño) y `src/services/creditNoteClaims.ts`.
+- Cola de NC como ítem propio: `GET /api/credit-note-queue` + `buildCreditNoteQueue`
+  (precondición "emita primero la factura", fail-loud), panel "Notas crédito pendientes"
+  y drawer con los seis motivos DIAN (2 deshabilitado en parcial). Emisión:
+  `POST /api/partial-credit-notes`, que **re-deriva la NC desde Provet** y exige que el
+  payload coincida al centavo (mismo criterio que C-12).
+- **Alerta de vencimiento:** visible desde el día 0; `VENCIDA` a los **3 días hábiles**
+  (lun–vie, calendario de Bogotá, festivos contados como hábiles → solo puede adelantarse),
+  configurable con `CREDIT_NOTE_ALERT_BUSINESS_DAYS`. Fecha desconocida → vencida.
+  La cola se lee **sin ventana**: una NC cuya factura emitió la app no desaparece nunca por
+  antigüedad.
+- Panel admin: `/api/credit-note-claims` (admin-only en `proxy.ts`), `resolved` no liberable.
+
+**Decisión nueva 1 (Jean, 2026-09-22) — guards cruzados con C-10.** La reversión total
+posterior a la factura **ya tenía camino**: detector H-14 + botón Anular (C-10) vía
+`invoice_claims`. Con dos rutas y dos tablas sin verse, una NC parcial más un Anular
+acreditaban más de lo facturado. Resolución: la total posterior va **solo** por C-10 (la cola
+la muestra como "Reversión total → Anular"); la cola nueva emite **solo parciales**. Ambas
+adquisiciones toman `SELECT … FROM invoice_claims … FOR UPDATE` como mutex compartido
+(lectura con lock, **la tabla y su `ON CONFLICT` no cambian**); `acquireAnnulmentClaim` pasa a
+transacción y rechaza (`AnnulmentBlockedByCreditNoteError`, 409
+`annulment_blocked_by_credit_note`) si hay una NC parcial `pending/resolved/unknown` sobre la
+factura. Tope acumulado por factura en `credit_note_claims`. H-14 deja de listar NC que ya
+tienen claim.
+
+**Medido contra Postgres 16 real** (`scripts/verificar-lock-nc.ts`, código de producción,
+latencia aleatoria inyectada, 60 y 100 iteraciones): con el lock, 0 carreras perdidas en
+(A) dos NC que exceden la factura, (B) NC parcial vs Anular, (C) misma NC dos veces. **Sin el
+`FOR UPDATE`: A 51/60 y B 60/60 dejan pasar a los dos.** Un fake no podía probar esto.
+
+**Decisión nueva 2 (Jean, 2026-09-22) — §8.2 no estaba cubierto.** Tras C-18(a) las filas de
+una NC nativa no entran en `items`, así que C-16 (`Σ items == 0`) ya no veía la reversión
+total. Medido: consulta #10 (24.11 + NC −24.11) daba `fullyReversed: false,
+hasCreditNote: true`, y con el checkbox se emitía la bruta de 24.11 — justo lo que §8.2
+decidió no hacer. Cerrado con `findFullReversal` (una NC total, o parciales que suman la
+factura) en la cola (`fullyReversed`) y server-side en `POST /api/invoices` (409
+`consultation_fully_reversed`, también con `netConfirmed`). Cuesta una llamada filtrada a
+`/invoicerow/` por emisión **solo** cuando hay NC.
+
+**Compuerta de evidencia (PROTOCOLO_HALLAZGOS §1)**
+1. Documentado: sí — `partial_refund/` y `credited_invoicerow` (`API_PROVET_CLOUD_GUIAS.md §1.4`),
+   signo negativo (§1.5).
+2. Nativo: se usa `credited_invoicerow`; nada se infiere del signo.
+3. ¿Forma de la clínica?: NC parcial nativa, sí. Signos mezclados, NC positiva y abono que
+   excede su línea son artefactos del §3 → **se bloquean, no se modelan**.
+4. Radio: los guards nuevos bloquean **solo la NC** (visible en la cola), nunca la factura. El
+   único guard nuevo en la ruta de la factura es el de §8.2, y bloquea exactamente lo decidido.
+
+**TDD y mutación.** Fase roja confirmada antes de cada implementación, salvo
+`creditNoteClaims.ts` (código antes que test — declarado y compensado con mutación). **70
+mutantes manuales** en total; 6 sobrevivieron la primera pasada (uno era una sustitución mal
+aplicada al comentario) y forzaron tests más fuertes: carrera en el `ON CONFLICT`, filtro por
+factura en el tope, día de Bogotá vs UTC, línea extra en el payload. Todos muertos al cierre. La fase roja del schema cazó un defecto real: `rel`
+(`z.coerce.string()`) convierte una clave **ausente** en el string `"undefined"`.
+
+**No verificado — no escribir "verificado" sobre esto (clase A′)**
+- Timbrado DIAN real: el sandbox es `NoElectronic`. La forma del `stamp`/CUDE de una NC sigue
+  sin verse.
+- Forma real de `credited_invoicerow` en una NC creada con el botón nativo en la cuenta de la
+  clínica: documentada y observada como URI, nunca medida en una NC nativa real.
+- Si Siigo acepta motivo 1/3/4/5/6 con NC referenciada parcial sin reparos: no ejercido.
+- `invoice_date`/`created` en `/invoice/`: no declarados en el schema; se leen defensivamente.
+- Reconciliación automática de una NC parcial ambigua: **no se intenta** (Siigo lista NC por
+  factura y una factura puede tener varias); queda `unknown`, visible en el panel admin.
+
+**Hallazgos registrados, no resueltos**
+- `rel` en `provetApi.ts`: toda relación ausente se lee como `"undefined"`. Solo se corrigió
+  para `credited_invoicerow`.
+- La ventana de aceptación del Decreto 1074 **no aplica a ventas de contado** (la aceptación
+  tácita exige venta a crédito + eventos del comprador + registro del emisor; Siigo). La
+  clínica cobra de contado (H-17), así que el umbral de la alerta es decisión de negocio, no
+  plazo legal. Mismo motivo para no escribir un guard contra el rechazo por aceptación: no se
+  conoce el código de error.
+
+**Orden de despliegue — obligatorio:** correr `docs/SQL_C19_credit_note_claims.sql` en
+Supabase **antes** de desplegar. Desde este código, Anular (C-10) consulta la tabla nueva.
 
 ## Last Update
 

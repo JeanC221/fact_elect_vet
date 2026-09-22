@@ -1,5 +1,8 @@
 # Diseño — emisión automática de notas crédito
 
+> **Estado: IMPLEMENTADO 2026-09-22 (sesión 19) — ver `PROJECT_STATE.md` →
+> `### Resolved — sesión 19, C-19` para lo que cambió respecto de este diseño
+> (guards cruzados con C-10, `amount_cents`, cierre de §8.2).** Texto original:
 > **Estado: PROPUESTA DE DISEÑO. No implementado. No es fuente de verdad de
 > estado.** Escrito el 2026-09-16 (sesión 11) a petición explícita de Jean.
 > Requiere su confirmación en las decisiones abiertas de §8 antes de escribir
@@ -128,6 +131,8 @@ CREATE TABLE IF NOT EXISTS credit_note_claims (
   siigo_credit_note_id    text,
   dian_reason             smallint NOT NULL,
   idempotency_key         text NOT NULL,
+  -- sesión 19: añadido amount_cents (tope acumulado). SQL vigente:
+  -- docs/SQL_C19_credit_note_claims.sql
   claimed_at              timestamptz NOT NULL DEFAULT now(),
   resolved_at             timestamptz,
   last_error              text
@@ -244,7 +249,13 @@ mappers puros, una tabla y UI.
 
 ---
 
-## 8. Decisiones abiertas — bloquean la implementación
+## 8. Decisiones — CERRADAS el 2026-09-22 (ver `prompt_sesion_19.md` y `PROJECT_STATE.md`)
+
+> §8.2 lo decidió Jean, **pendiente de confirmar con la dueña**. La reversión total
+> **posterior** a la factura va por Anular (C-10); la previa no emite nada, y desde la
+> sesión 19 eso se hace cumplir también para NC nativas (`findFullReversal`).
+
+Texto original de la sección:
 
 ### 8.1 Configuración de Provet, no "cómo lo hacen hoy"
 

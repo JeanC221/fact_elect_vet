@@ -9,6 +9,7 @@ import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/se
 import {
   acquireAnnulmentClaim,
   annulmentConflictMessage,
+  AnnulmentBlockedByCreditNoteError,
   AnnulmentNotAllowedError,
   markClaimAnnulled,
   releaseAnnulmentClaim,
@@ -109,6 +110,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     claimResolved = true;
     return NextResponse.json(response);
   } catch (err) {
+    // C-19 — checked before its parent class: a partial credit note already
+    // credits part of this invoice, so a full mirror would over-credit.
+    if (err instanceof AnnulmentBlockedByCreditNoteError) {
+      return NextResponse.json(
+        { error: { code: "annulment_blocked_by_credit_note", message: err.message } },
+        { status: 409 },
+      );
+    }
     if (err instanceof AnnulmentNotAllowedError) {
       return NextResponse.json(
         { error: { code: "annulment_not_allowed", message: annulmentConflictMessage(err.claim) } },

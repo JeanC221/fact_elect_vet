@@ -192,16 +192,72 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
  * see `annulmentConflictMessage` for the staff-facing reason.
  */
 export async function acquireAnnulmentClaim(consultationId: string): Promise<void> {
-  const result = await getPool().query<{ consultation_id: string }>(
-    `UPDATE invoice_claims
+  // C-19 — shared mutex with the partial credit-note flow
+  // (`creditNoteClaims.ts`, module header). The row lock comes first, so the
+  // credit-note check below runs on a snapshot taken AFTER any concurrent
+  // partial claim committed. The UPDATE itself is byte-for-byte the one C-10
+  // always sent: the table, its states and its guards are unchanged.
+  const client = await getPool().connect();
+  let updated = false;
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query<{ status: string; invoice_id: string | null }>(
+      "SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE",
+      [consultationId],
+    );
+    const invoiceId = locked.rows[0]?.invoice_id ?? null;
+    if (invoiceId) {
+      const active = await client.query<{ provet_credit_note_id: string; status: string }>(
+        `SELECT provet_credit_note_id, status FROM credit_note_claims
+         WHERE siigo_invoice_id = $1 AND status IN ('pending', 'resolved', 'unknown')`,
+        [invoiceId],
+      );
+      if (active.rowCount) {
+        throw new AnnulmentBlockedByCreditNoteError(
+          rowToClaim({ consultation_id: consultationId, status: locked.rows[0].status, invoice_id: invoiceId, claimed_at: new Date(), last_error: null }),
+          consultationId,
+          active.rows.map((r) => r.provet_credit_note_id),
+        );
+      }
+    }
+    const result = await client.query<{ consultation_id: string }>(
+      `UPDATE invoice_claims
      SET status = 'annulling', resolved_at = NULL, last_error = NULL
      WHERE consultation_id = $1 AND status = 'emitted'
      RETURNING consultation_id`,
-    [consultationId],
-  );
-  if (result.rowCount) return;
+      [consultationId],
+    );
+    await client.query("COMMIT");
+    updated = Boolean(result.rowCount);
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* report the original error */
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+  if (updated) return;
   const existing = await getInvoiceClaim(consultationId).catch(() => null);
   throw new AnnulmentNotAllowedError(existing, consultationId);
+}
+
+/**
+ * C-19 — a full annulment (C-10) refused because partial credit notes already
+ * exist (or may exist: `pending`/`unknown`) against this invoice. Mirroring
+ * the WHOLE invoice on top of them would credit more than was ever invoiced.
+ * The remaining balance is credited from Provet as another credit note.
+ */
+export class AnnulmentBlockedByCreditNoteError extends AnnulmentNotAllowedError {
+  constructor(claim: InvoiceClaim | null, consultationId: string, public readonly provetCreditNoteIds: string[]) {
+    super(claim, consultationId);
+    this.name = "AnnulmentBlockedByCreditNoteError";
+    this.message =
+      `Esta factura ya tiene nota(s) crédito parcial(es) (Provet ${provetCreditNoteIds.map((id) => `#${id}`).join(", ")}). ` +
+      "Anularla completa acreditaría más de lo facturado. Para devolver el resto, cree la nota crédito en Provet y emítala desde Notas crédito pendientes.";
+  }
 }
 
 /**

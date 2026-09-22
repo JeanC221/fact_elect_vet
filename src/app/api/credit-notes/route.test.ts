@@ -15,8 +15,27 @@ const CONSULTATION_ID = "provet-consult-4242";
 const mockAccessToken = "tok-live-123";
 const mockPartnerId = "PARTNER-LIVE";
 
-const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
-vi.mock("@/services/db", () => ({ getPool: () => ({ query: queryMock }) }));
+const { queryMock, txQueryMock } = vi.hoisted(() => ({ queryMock: vi.fn(), txQueryMock: vi.fn() }));
+// C-19 — acquireAnnulmentClaim now runs in a transaction on a dedicated
+// client (shared row lock with the partial credit-note flow). Its statements
+// go through `txQueryMock`; everything else still goes through `queryMock`.
+vi.mock("@/services/db", () => ({
+  getPool: () => ({ query: queryMock, connect: async () => ({ query: txQueryMock, release: vi.fn() }) }),
+}));
+
+/** Default transaction behavior: lock finds the emitted row, no partial NC, UPDATE succeeds. */
+function txDefault(opts: { updated?: boolean; activeCreditNotes?: string[] } = {}) {
+  txQueryMock.mockImplementation(async (sql: string) => {
+    const q = sql.trim();
+    if (q.startsWith("SELECT status, invoice_id FROM invoice_claims")) return { rowCount: 1, rows: [{ status: "emitted", invoice_id: "INV-1" }] };
+    if (q.includes("FROM credit_note_claims")) {
+      const ids = opts.activeCreditNotes ?? [];
+      return { rowCount: ids.length, rows: ids.map((id) => ({ provet_credit_note_id: id, status: "resolved" })) };
+    }
+    if (q.startsWith("UPDATE invoice_claims")) return { rowCount: opts.updated === false ? 0 : 1, rows: [] };
+    return { rowCount: 0, rows: [] };
+  });
+}
 
 vi.mock("@/services/siigoAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoAuth")>("@/services/siigoAuth");
@@ -69,7 +88,9 @@ describe("POST /api/credit-notes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     queryMock.mockReset();
+    txQueryMock.mockReset();
     // Default: acquireAnnulmentClaim succeeds (row was `emitted`).
+    txDefault();
     queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
   });
@@ -80,9 +101,10 @@ describe("POST /api/credit-notes", () => {
     const req = postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote });
     await POST(req);
 
-    const [firstSql] = queryMock.mock.calls[0];
-    expect(firstSql).toContain("status = 'annulling'");
+    const updateCall = txQueryMock.mock.calls.find(([sql]) => String(sql).includes("UPDATE invoice_claims"));
+    expect(updateCall?.[0]).toContain("status = 'annulling'");
     expect(submitCreditNote).toHaveBeenCalled();
+    expect(txQueryMock.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
   });
 
   it("returns the Siigo response and marks the claim annulled on success", async () => {
@@ -95,13 +117,13 @@ describe("POST /api/credit-notes", () => {
     expect(res.status).toBe(200);
     expect(json).toEqual(siigoResponse);
     expect(submitCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123");
-    const [, secondParams] = queryMock.mock.calls[1];
-    expect(queryMock.mock.calls[1][0]).toContain("status = 'annulled'");
-    expect(secondParams).toEqual([CONSULTATION_ID, "NC-1"]);
+    const [, markParams] = queryMock.mock.calls[0];
+    expect(queryMock.mock.calls[0][0]).toContain("status = 'annulled'");
+    expect(markParams).toEqual([CONSULTATION_ID, "NC-1"]);
   });
 
   it("returns 409 annulment_not_allowed when the claim cannot move to annulling (already annulling/annulled/pending/unknown)", async () => {
-    queryMock.mockResolvedValueOnce({ rowCount: 0, rows: [] }); // acquireAnnulmentClaim: no row updated
+    txDefault({ updated: false }); // acquireAnnulmentClaim: no row updated
     queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ consultation_id: CONSULTATION_ID, status: "annulling", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }] });
 
     const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
@@ -109,6 +131,19 @@ describe("POST /api/credit-notes", () => {
 
     expect(res.status).toBe(409);
     expect(json.error.code).toBe("annulment_not_allowed");
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("C-19: returns 409 with the partial-credit-note reason when the invoice already has one — Siigo is never called", async () => {
+    txDefault({ activeCreditNotes: ["60"] });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    const json = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("annulment_blocked_by_credit_note");
+    expect(json.error.message).toMatch(/#60/);
+    expect(json.error.message).toMatch(/acreditaría más de lo facturado/);
     expect(submitCreditNote).not.toHaveBeenCalled();
   });
 
@@ -242,7 +277,6 @@ describe("POST /api/credit-notes", () => {
 
   it("still reports success when the credit note is stamped but marking the claim annulled fails — the document exists", async () => {
     vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-10", cufe: "CUDE-10", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
-    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [] }); // acquireAnnulmentClaim succeeds
     queryMock.mockRejectedValueOnce(new Error("connection terminated")); // markClaimAnnulled fails
 
     const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));

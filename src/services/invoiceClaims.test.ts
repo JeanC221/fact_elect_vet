@@ -29,8 +29,11 @@ interface FakeRow {
   last_error: string | null;
 }
 
-const { queryMock, claims, seed } = vi.hoisted(() => {
+const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(() => {
   const claims = new Map<string, FakeRow>();
+  /** C-19 — credit_note_claims rows keyed by Provet NC id: { siigo_invoice_id, status }. */
+  const creditNoteClaims = new Map<string, { siigo_invoice_id: string; status: string }>();
+  const releaseMock = vi.fn();
 
   function seed(id: string, row: Partial<FakeRow> & { status: string }) {
     claims.set(id, {
@@ -43,6 +46,25 @@ const { queryMock, claims, seed } = vi.hoisted(() => {
 
   const queryMock = vi.fn(async (sql: string, params: unknown[] = []) => {
     const id = String(params[0] ?? "");
+    const trimmed = sql.trim();
+    if (trimmed === "BEGIN" || trimmed === "COMMIT" || trimmed === "ROLLBACK") return { rowCount: 0, rows: [] };
+
+    // C-19 — the shared row lock. Returns the row; the lock itself is Postgres's job.
+    if (trimmed.startsWith("SELECT status, invoice_id FROM invoice_claims")) {
+      const current = claims.get(id);
+      return current ? { rowCount: 1, rows: [{ status: current.status, invoice_id: current.invoice_id }] } : { rowCount: 0, rows: [] };
+    }
+
+    // C-19 — active partial credit notes against an invoice. The IN-list is
+    // read from the SQL text, so dropping a status from it changes the result.
+    if (trimmed.includes("FROM credit_note_claims")) {
+      const inList = (trimmed.match(/status IN \(([^)]*)\)/)?.[1] ?? "").split(",").map((x) => x.trim().replace(/'/g, "")).filter(Boolean);
+      const byInvoice = /siigo_invoice_id\s*=\s*\$1/.test(trimmed);
+      const rows = [...creditNoteClaims.entries()]
+        .filter(([, r]) => (!byInvoice || r.siigo_invoice_id === id) && (inList.length === 0 || inList.includes(r.status)))
+        .map(([ncId, r]) => ({ provet_credit_note_id: ncId, status: r.status }));
+      return { rowCount: rows.length, rows };
+    }
 
     if (sql.includes("INSERT INTO invoice_claims")) {
       const current = claims.get(id);
@@ -114,10 +136,12 @@ const { queryMock, claims, seed } = vi.hoisted(() => {
     throw new Error(`Unexpected SQL in test: ${sql}`);
   });
 
-  return { queryMock, claims, seed };
+  return { queryMock, claims, seed, creditNoteClaims, releaseMock };
 });
 
-vi.mock("@/services/db", () => ({ getPool: () => ({ query: queryMock }) }));
+vi.mock("@/services/db", () => ({
+  getPool: () => ({ query: queryMock, connect: async () => ({ query: queryMock, release: releaseMock }) }),
+}));
 
 import {
   acquireInvoiceClaim,
@@ -134,6 +158,7 @@ import {
   annulmentConflictMessage,
   ConsultationAlreadyClaimedError,
   AnnulmentNotAllowedError,
+  AnnulmentBlockedByCreditNoteError,
   type InvoiceClaim,
   type InvoiceClaimStatus,
 } from "@/services/invoiceClaims";
@@ -142,7 +167,9 @@ const ID = "provet-consult-h19";
 
 beforeEach(() => {
   claims.clear();
+  creditNoteClaims.clear();
   queryMock.mockClear();
+  releaseMock.mockClear();
 });
 
 describe("acquireInvoiceClaim", () => {
@@ -195,9 +222,46 @@ describe("acquireAnnulmentClaim", () => {
   it("sends the UPDATE with the emitted-only WHERE guard", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     await acquireAnnulmentClaim(ID);
-    const [sql] = queryMock.mock.calls[0];
+    const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toContain("SET status = 'annulling'");
     expect(sql).toContain("AND status = 'emitted'");
+  });
+
+  // C-19 — shared mutex with the partial credit-note flow.
+  it("takes the invoice_claims row lock (FOR UPDATE) inside a transaction BEFORE the UPDATE", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    await acquireAnnulmentClaim(ID);
+    const sqls = queryMock.mock.calls.map(([q]) => String(q).trim());
+    const lockAt = sqls.findIndex((q) => /^SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = \$1 FOR UPDATE$/.test(q));
+    const updateAt = sqls.findIndex((q) => q.startsWith("UPDATE invoice_claims"));
+    expect(sqls[0]).toBe("BEGIN");
+    expect(lockAt).toBe(1);
+    expect(updateAt).toBeGreaterThan(lockAt);
+    expect(sqls.at(-1)).toBe("COMMIT");
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["pending", "resolved", "unknown"])(
+    "refuses a full annulment while a '%s' partial credit note exists against the same invoice — it would credit more than was invoiced",
+    async (ncStatus) => {
+      seed(ID, { status: "emitted", invoice_id: "INV-1" });
+      creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-1", status: ncStatus });
+      const err = await acquireAnnulmentClaim(ID).catch((e) => e);
+      expect(err).toBeInstanceOf(AnnulmentBlockedByCreditNoteError);
+      expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
+      expect((err as Error).message).toMatch(/NC-60/);
+      expect(claims.get(ID)?.status).toBe("emitted");
+      expect(queryMock.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
+      expect(releaseMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("an annulled partial credit note, or one against ANOTHER invoice, does not block", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    creditNoteClaims.set("NC-61", { siigo_invoice_id: "INV-1", status: "annulled" });
+    creditNoteClaims.set("NC-62", { siigo_invoice_id: "INV-OLD", status: "resolved" });
+    await expect(acquireAnnulmentClaim(ID)).resolves.toBeUndefined();
+    expect(claims.get(ID)?.status).toBe("annulling");
   });
 
   it("transitions emitted -> annulling", async () => {

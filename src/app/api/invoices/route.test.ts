@@ -106,7 +106,7 @@ vi.mock("@/services/provetAuth", async () => {
 
 vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchInvoices: vi.fn() };
+  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchInvoices: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
 });
 
 vi.mock("@/services/invoiceReconciliation", async () => {
@@ -122,7 +122,7 @@ vi.mock("@/services/siigoApi", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation, fetchInvoices } from "@/services/provetApi";
+import { fetchInvoicesForConsultation, fetchInvoices, fetchInvoiceRowsForInvoices } from "@/services/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
 import { reconcileInvoice, AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
 
@@ -161,6 +161,7 @@ describe("POST /api/invoices", () => {
     // note anywhere" so tests unrelated to C-18/C-15 don't need to know about
     // it. Tests that DO care override this explicitly.
     vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -607,6 +608,7 @@ describe("POST /api/invoices — C-12: server-side re-fetch closes the client-co
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
     // C-18. See the identical comment in the top-level `beforeEach` above.
     vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -700,6 +702,7 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
     // C-18. See the identical comment in the top-level `beforeEach` above.
     // Individual tests below override this to supply a real/fake credit note.
     vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
@@ -788,6 +791,49 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
     expect(res.status).toBe(409);
     expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
     expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  // §8.2 — decided 2026-09-22. A native Provet credit note reversing the
+  // whole consultation BEFORE its invoice exists means there was no sale:
+  // nothing is emitted, and the confirmation checkbox does not change that.
+  describe("full reversal before invoicing (§8.2)", () => {
+    const B = "https://p.test/api/0.1";
+    const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: null };
+    const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
+    const rows = (ncSum: number) => [
+      { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
+      { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
+    ];
+
+    it("returns 409 consultation_fully_reversed even with netConfirmed: true — Siigo is never called, no claim is taken", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
+      vi.mocked(fetchInvoices).mockResolvedValue([ordinary, nc(-EXPECTED_TOTAL)]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-EXPECTED_TOTAL));
+      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("consultation_fully_reversed");
+      expect(json.error.message).toMatch(/#19/);
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("a PARTIAL native credit note does not block: with netConfirmed the gross invoice is emitted and the credit note follows on its own", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
+      vi.mocked(fetchInvoices).mockResolvedValue([ordinary, nc(-30000)]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-30000));
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+      expect(res.status).toBe(200);
+      expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["18", "19"]), "provet-tok-live");
+    });
+
+    it("no credit note → no extra row fetch", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-O", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+      await POST(makeRequest(validBody));
+      expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+    });
   });
 
   it("still checks for a credit note on the ordinary (non-mismatched) path — C-18 closed the round-trip skip that made this evadable", async () => {

@@ -178,3 +178,63 @@ export function extractErrorMessage(body: unknown): string | null {
   const parsed = errorBodySchema.safeParse(body);
   return parsed.success ? parsed.data.error.message : null;
 }
+
+// --- C-19: partial credit-note claims (`/api/credit-note-claims`) -------------
+
+export const creditNoteClaimWireSchema = z.object({
+  provetCreditNoteId: z.string().min(1),
+  originalConsultationId: z.string().min(1),
+  siigoInvoiceId: z.string().min(1),
+  status: z.enum(["pending", "resolved", "unknown", "annulled"]),
+  siigoCreditNoteId: z.string().nullable(),
+  dianReason: z.number().int(),
+  amountCents: z.number().int(),
+  claimedAt: z.string().min(1),
+  resolvedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+export type CreditNoteClaimWire = z.infer<typeof creditNoteClaimWireSchema>;
+
+export function parseCreditNoteClaimsResponse(raw: unknown): CreditNoteClaimWire[] | null {
+  const parsed = z.object({ claims: z.array(creditNoteClaimWireSchema), count: z.number().int().nonnegative() }).safeParse(raw);
+  return parsed.success ? parsed.data.claims : null;
+}
+
+const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPresentation> = {
+  pending: {
+    label: "NC en curso",
+    tone: "warning",
+    releasable: true,
+    hint: "La nota crédito parcial quedó en curso. Si nadie la está emitiendo, el proceso murió a mitad de camino.",
+  },
+  unknown: {
+    label: "NC con resultado desconocido",
+    tone: "danger",
+    releasable: true,
+    hint: "Siigo falló de forma ambigua. No hay prueba de que la nota crédito NO se haya creado.",
+  },
+  resolved: {
+    label: "NC emitida",
+    tone: "neutral",
+    releasable: false,
+    hint: "La nota crédito ya existe en Siigo.",
+  },
+  annulled: {
+    label: "NC anulada",
+    tone: "neutral",
+    releasable: false,
+    hint: "Reservado; ningún flujo lo produce hoy.",
+  },
+};
+
+export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"]): ClaimStatusPresentation {
+  return CREDIT_NOTE_STATUS[status];
+}
+
+export function creditNoteReleaseConfirmationMessage(provetCreditNoteId: string): string {
+  return (
+    `Va a desbloquear la nota crédito de Provet #${provetCreditNoteId}. ` +
+    "Antes de continuar, verifique en Siigo Nube que NO exista ya una nota crédito por ese valor sobre la factura. " +
+    "Si existe y la desbloquea, podría emitirse un segundo documento ante la DIAN."
+  );
+}

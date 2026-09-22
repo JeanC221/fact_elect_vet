@@ -200,6 +200,22 @@ export const provetInvoiceRowRawSchema = z
     sum_total: z.coerce.number(),
     sum: z.coerce.number().default(0),
     sum_vat: z.coerce.number().default(0),
+    /**
+     * C-19 — on a credit-note row, the ordinary-invoice row it credits (URI,
+     * `EVIDENCIA_APIS.md §2.8(a)`; documented in `API_PROVET_CLOUD_GUIAS.md
+     * §1.4`, set explicitly by `partial_refund/`). `null` on ordinary rows.
+     * `.catch(null)` is safe HERE and only here: a malformed value degrades to
+     * "no link", which `analyzeProvetCreditNote` refuses loudly
+     * (`missing_credited_row`) — it can never be silently read as a real link.
+     *
+     * Absent key → `null` via the preprocess, NOT through `rel` directly:
+     * `rel` is `z.coerce.string()`, which turns `undefined` into the literal
+     * string `"undefined"` — a fabricated link that passes `min(1)`. Caught by
+     * this field's own red-phase test (2026-09-22). The other `rel` fields
+     * share that latent behavior for missing keys; not changed here (C-19
+     * scope), registered in PROJECT_STATE.
+     */
+    credited_invoicerow: z.preprocess((v) => (v === undefined ? null : v), rel.nullable()).catch(null),
   })
   .passthrough();
 

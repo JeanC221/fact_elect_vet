@@ -1,0 +1,182 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { z } from "zod";
+import { siigoCreditNoteSchema, unitPriceOf } from "@/mappers/creditNote";
+import { analyzeProvetCreditNote, PARTIAL_ALLOWED_DIAN_REASONS } from "@/mappers/partialCreditNote";
+import { extractId } from "@/mappers/provetToQueue";
+import { toCents } from "@/schemas/provet";
+import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
+import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError } from "@/services/provetApi";
+import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitCreditNote } from "@/services/siigoApi";
+import {
+  acquireCreditNoteClaim,
+  CreditNoteClaimConflictError,
+  CreditNoteExceedsInvoiceError,
+  CreditNotePreconditionError,
+  markCreditNoteResolved,
+  markCreditNoteUnknown,
+  releaseCreditNoteClaim,
+} from "@/services/creditNoteClaims";
+import { requireSession } from "@/services/routeGuard";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * C-19 — emit a PARTIAL credit note that the staff already created in Provet
+ * with the native button (design option A: Provet is the origin; the app
+ * mirrors it and never writes to Provet).
+ *
+ * The client builds the payload (it holds the catalog mapping), but nothing
+ * fiscal is taken on its word — same stance as C-12 for invoices:
+ *   - the credit note is re-read from Provet here and re-analysed with the
+ *     same pure rules the queue uses (`analyzeProvetCreditNote`);
+ *   - the payload's lines and amounts must match that analysis to the cent;
+ *   - the Siigo invoice it references must be the one `invoice_claims` pins
+ *     for the consultation (checked under the shared row lock);
+ *   - cumulative credit against that invoice may not exceed it.
+ *
+ * A FULL reversal is refused here on purpose: it goes through the existing
+ * Anular flow (C-10), so exactly one path can void a whole invoice.
+ */
+const requestSchema = z.object({
+  provetCreditNoteId: z.string().trim().min(1).max(100),
+  payload: siigoCreditNoteSchema,
+});
+
+function provablyCreatedNothing(err: unknown): boolean {
+  if (!(err instanceof SiigoApiError) || err instanceof SiigoAuthError) return false;
+  if (err.code === "duplicated_document" || err.code === "already_exists") return false;
+  return typeof err.status === "number" && err.status >= 400 && err.status < 500;
+}
+
+const fail = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
+
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  const guard = await requireSession(req);
+  if (!guard.ok) return guard.response;
+
+  let parsed: z.infer<typeof requestSchema>;
+  try {
+    parsed = requestSchema.parse(await req.json());
+  } catch (err) {
+    const detail = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | ") : "JSON inválido";
+    return fail(400, "invalid_payload", `Payload inválido: ${detail}`);
+  }
+  const { provetCreditNoteId, payload } = parsed;
+
+  // C-6 lesson: validated before anything that could leave state behind.
+  const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
+  const keyCheck = idempotencyKeyHeaderSchema.safeParse(idempotencyKey);
+  if (!keyCheck.success) return fail(400, "invalid_idempotency_key", keyCheck.error.issues[0]?.message ?? "Idempotency-Key inválido.");
+
+  if (!PARTIAL_ALLOWED_DIAN_REASONS.includes(payload.reason)) {
+    return fail(400, "reason_not_allowed", "El motivo 2 (Anulación) no aplica a una nota crédito parcial. Si Provet revirtió la factura completa, use Anular en el historial.");
+  }
+
+  // --- Re-derive the credit note from Provet ---------------------------------
+  let analysis;
+  let invoiceTotalCents: number;
+  try {
+    const token = await getProvetAccessToken();
+    const invoices = await fetchInvoices(token);
+    const creditNote = invoices.find((i) => i.credit_note && (extractId(i.url) ?? i.id) === provetCreditNoteId);
+    if (!creditNote) return fail(404, "credit_note_not_found", `No se encontró en Provet la nota crédito #${provetCreditNoteId}.`);
+    const consultationId = extractId(creditNote.original_consultation);
+    const ordinary = consultationId ? invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId) : [];
+    const originalInvoice = ordinary.length === 1 ? ordinary[0] : null;
+    const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
+    const rows = await fetchInvoiceRowsForInvoices(rowIds, token);
+    analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
+    invoiceTotalCents = originalInvoice ? toCents(originalInvoice.total_with_vat) : 0;
+  } catch (err) {
+    if (err instanceof ProvetAuthError || err instanceof ProvetApiError) return fail(502, err.code, err.message);
+    return fail(502, "provet_unavailable", err instanceof Error ? err.message : "Error al consultar Provet.");
+  }
+
+  if (analysis.kind === "invalid") return fail(409, "credit_note_invalid", analysis.message);
+  if (analysis.kind === "full") {
+    return fail(409, "full_reversal_use_annulment", "Provet revirtió la factura completa: anúlela con el botón Anular del historial. Una anulación total no se emite desde aquí.");
+  }
+
+  // --- The payload must say exactly what Provet says --------------------------
+  const lines = analysis.lines;
+  const sameLines =
+    payload.items.length === lines.length &&
+    payload.items.every((item, i) => item.quantity === lines[i].quantity && toCents(unitPriceOf(item) * item.quantity) === toCents(lines[i].lineTotal));
+  const paymentsCents = payload.payments.reduce((s, p) => s + toCents(p.value), 0);
+  if (!sameLines || paymentsCents !== analysis.totalCents) {
+    return fail(409, "payload_mismatch", "La nota crédito enviada no coincide con la de Provet (líneas o importes). Recargue la cola y vuelva a intentarlo.");
+  }
+
+  const marker = `NC Provet #${provetCreditNoteId}`;
+  const note = payload.observations && !payload.observations.startsWith(marker) ? payload.observations : payload.observations?.slice(marker.length).replace(/^ · /, "");
+  const outbound = {
+    ...payload,
+    observations: `${marker}${note ? ` · ${note}` : ""}`.slice(0, 500),
+    // Always stamped: a credit note is a legal document (Resolución DIAN).
+    stamp: { send: true },
+  };
+
+  // --- Claim, emit, resolve ---------------------------------------------------
+  let claimHeld = false;
+  try {
+    // Before the claim: an auth failure must not leave a claim behind.
+    const { accessToken, partnerId } = await getSiigoAccessToken();
+    await acquireCreditNoteClaim({
+      provetCreditNoteId,
+      consultationId: analysis.consultationId,
+      siigoInvoiceId: payload.invoice,
+      dianReason: payload.reason,
+      idempotencyKey,
+      amountCents: analysis.totalCents,
+      invoiceTotalCents,
+    });
+    claimHeld = true;
+
+    const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey);
+    try {
+      await markCreditNoteResolved(provetCreditNoteId, response.id);
+    } catch (claimErr) {
+      // The document IS in Siigo: never report failure. The claim stays
+      // `pending` (blocks a second emission) until an admin looks at it.
+      console.error("[credit_note_claims] NC emitida pero el claim no se resolvió:", provetCreditNoteId, claimErr);
+    }
+    return NextResponse.json({ ...response, provetCreditNoteId });
+  } catch (err) {
+    if (err instanceof CreditNotePreconditionError) return fail(409, "credit_note_precondition", err.message);
+    if (err instanceof CreditNoteClaimConflictError) return fail(409, "credit_note_already_claimed", err.message);
+    if (err instanceof CreditNoteExceedsInvoiceError) return fail(409, "credit_note_exceeds_invoice", err.message);
+    if (err instanceof SiigoAuthError) return fail(502, err.code, "Error de autenticación con Siigo.");
+
+    if (claimHeld) {
+      if (provablyCreatedNothing(err)) {
+        try {
+          await releaseCreditNoteClaim(provetCreditNoteId);
+        } catch (e) {
+          console.error("[credit_note_claims] no se pudo liberar", provetCreditNoteId, e);
+        }
+        const e = err as SiigoApiError;
+        return fail(e.status ?? 400, e.code, e.message);
+      }
+      // Ambiguous (timeout, 5xx, duplicate, network). Automatic reconciliation
+      // is NOT attempted: Siigo's credit-note list matches by invoice, and a
+      // partial credit note is by definition not the only one an invoice may
+      // carry — a match would be a guess. Blocked and visible instead.
+      const reason = err instanceof Error ? err.message : String(err);
+      try {
+        await markCreditNoteUnknown(provetCreditNoteId, reason);
+      } catch (e) {
+        // Left `pending`: still blocks a second emission, still visible to an admin.
+        console.error("[credit_note_claims] no se pudo marcar unknown", provetCreditNoteId, e);
+      }
+      return fail(
+        502,
+        "credit_note_unknown",
+        `No se pudo confirmar si Siigo creó la nota crédito (${reason}). Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones Bloqueadas antes de reintentar.`,
+      );
+    }
+    if (err instanceof SiigoApiError) return fail(err.status ?? 502, err.code, err.message);
+    return fail(500, "default", err instanceof Error ? err.message : "Error inesperado al emitir la nota crédito.");
+  }
+}

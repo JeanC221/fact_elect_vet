@@ -5,6 +5,7 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesInProvet, syncWindowDays, ProvetApiError } from "@/services/provetApi";
 import { detectUnreconciledAnnulments, type LocalInvoiceStatusLookup } from "@/mappers/annulmentDetector";
 import { requireAdmin } from "@/services/routeGuard";
+import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
 
   let localInvoices: LocalInvoiceStatusLookup[];
+  let handledByPartialFlow: Set<string>;
   try {
     const pool = getPool();
     const result = await pool.query<LocalInvoiceRow>(
@@ -50,6 +52,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       invoiceId: r.invoice_id,
       status: r.status,
     }));
+    // C-19 — any claim (resolved or in flight) means the partial flow owns it.
+    handledByPartialFlow = new Set((await listCreditNoteClaims()).map((c) => c.provetCreditNoteId));
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al consultar el historial local de facturas.";
     return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });
@@ -58,7 +62,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const token = await getProvetAccessToken();
     const creditNotes = await fetchCreditNotesInProvet(token);
-    const candidates = detectUnreconciledAnnulments(creditNotes, localInvoices);
+    const candidates = detectUnreconciledAnnulments(creditNotes, localInvoices, handledByPartialFlow);
     return NextResponse.json({
       candidates,
       count: candidates.length,

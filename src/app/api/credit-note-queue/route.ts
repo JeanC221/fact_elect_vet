@@ -1,0 +1,73 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { getPool } from "@/services/db";
+import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
+import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError, syncWindowDays } from "@/services/provetApi";
+import { listCreditNoteClaims } from "@/services/creditNoteClaims";
+import { alertBusinessDays, buildCreditNoteQueue, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
+import { extractId } from "@/mappers/provetToQueue";
+import { requireSession } from "@/services/routeGuard";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * C-19 — the credit-note queue (`buildCreditNoteQueue` holds every rule).
+ * Session-level, not admin: the staff who bill are the ones who must see a
+ * pending credit note and its alert.
+ *
+ * Credit notes are fetched UNWINDOWED (whole `/invoice/` table, the same call
+ * `POST /api/invoices` already makes on every emission): a credit note whose
+ * invoice this app emitted must stay visible however old it gets — dropping it
+ * after `PROVET_SYNC_WINDOW_DAYS` would be exactly the silent over-declaration
+ * the alert exists to prevent. The window only filters pre-app history.
+ *
+ * Any failure is an error response, never an empty list: "nothing pending"
+ * must only ever mean nothing is pending.
+ */
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const guard = await requireSession(req);
+  if (!guard.ok) return guard.response;
+
+  let invoiceClaims: InvoiceClaimLookup[];
+  let creditNoteClaims: CreditNoteClaimLookup[];
+  try {
+    const result = await getPool().query<{ consultation_id: string; status: string; invoice_id: string | null }>(
+      "SELECT consultation_id, status, invoice_id FROM invoice_claims",
+    );
+    invoiceClaims = result.rows.map((r) => ({ consultationId: r.consultation_id, status: r.status, invoiceId: r.invoice_id }));
+    creditNoteClaims = (await listCreditNoteClaims()).map((c) => ({ provetCreditNoteId: c.provetCreditNoteId, status: c.status, lastError: c.lastError }));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Error al consultar la base de datos.";
+    return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });
+  }
+
+  try {
+    const token = await getProvetAccessToken();
+    const invoices = await fetchInvoices(token);
+    const creditNotes = invoices.filter((i) => i.credit_note && extractId(i.original_consultation));
+    const consultations = new Set(creditNotes.map((i) => extractId(i.original_consultation)!));
+    const related = invoices.filter((i) => creditNotes.includes(i) || (!i.credit_note && consultations.has(extractId(i.consultation) ?? "")));
+    const rows = related.length
+      ? await fetchInvoiceRowsForInvoices(related.map((i) => extractId(i.url) ?? i.id), token)
+      : [];
+    const now = new Date();
+    const threshold = alertBusinessDays();
+    const items = buildCreditNoteQueue({
+      invoices,
+      rows,
+      invoiceClaims,
+      creditNoteClaims,
+      now,
+      windowStart: new Date(now.getTime() - syncWindowDays() * 24 * 60 * 60 * 1000),
+      alertBusinessDays: threshold,
+    });
+    return NextResponse.json({
+      items,
+      meta: { alertBusinessDays: threshold, overdue: items.filter((i) => i.alert === "overdue").length },
+    });
+  } catch (err) {
+    const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
+    const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
+    return NextResponse.json({ error: { code, message } }, { status: 502 });
+  }
+}
