@@ -8,6 +8,7 @@ import {
   provetPhoneNumberRawSchema,
   provetConsultationItemRawSchema,
   provetInvoiceRowRawSchema,
+  provetCatalogItemRawSchema,
 } from "@/schemas/provetApi";
 
 /** Custom error class wrapping Provet REST API failures. */
@@ -60,6 +61,26 @@ function retryDelayMs(res: Response, attempt: number): number {
   return BACKOFF_BASE_MS * 2 ** attempt;
 }
 
+/**
+ * The page size every pre-existing caller has always used.
+ *
+ * It is a constant rather than a choice: H-15 measures the queue degrading from
+ * 3.8s to 44s, and with Provet's documented weight of
+ * `ceil(page_size / default_page_size)` a 1000-row page costs **20 requests**
+ * against a 60/min per-endpoint budget. Lowering it is the obvious suspect —
+ * and it is NOT done here, because doing it right needs the real
+ * `default_page_size` measured per endpoint (the 50 is documented, not
+ * measured). That is H-15's job. This constant exists so H-16's new call can
+ * pick its own size without changing a single existing request.
+ */
+const DEFAULT_PAGE_SIZE = 1000;
+
+/**
+ * H-16 uses this instead. 176 catalog rows fit in two pages, and at the
+ * documented weight each page costs 2 requests rather than 20.
+ */
+const CATALOG_PAGE_SIZE = 100;
+
 async function fetchProvetPage<S extends z.ZodTypeAny>(
   path: string,
   token: string,
@@ -67,10 +88,11 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
   pageUrl: string | null,
   windowed: boolean,
   extraQuery = "",
+  pageSize = DEFAULT_PAGE_SIZE,
 ): Promise<{ results: z.infer<S>[]; next: string | null }> {
   const url =
     pageUrl ??
-    `${requireBaseUrl()}${path}?page=1&page_size=1000&ordering=-modified` +
+    `${requireBaseUrl()}${path}?page=1&page_size=${pageSize}&ordering=-modified` +
       (windowed ? `&modified__gte=${encodeURIComponent(modifiedSinceParam())}` : "") +
       extraQuery;
   let res: Response;
@@ -137,6 +159,7 @@ async function firstPage<S extends z.ZodTypeAny>(
   schema: S,
   windowed = false,
   extraQuery = "",
+  pageSize = DEFAULT_PAGE_SIZE,
 ): Promise<z.infer<S>[]> {
   const all: z.infer<S>[] = [];
   let pageUrl: string | null = null;
@@ -148,6 +171,7 @@ async function firstPage<S extends z.ZodTypeAny>(
       pageUrl,
       windowed,
       extraQuery,
+      pageSize,
     );
     all.push(...results);
     if (!next) return all;
@@ -171,6 +195,23 @@ export const fetchPhoneNumbers = (token: string) =>
   firstPage("/phonenumber/", token, provetPhoneNumberRawSchema);
 export const fetchConsultationItems = (token: string) =>
   firstPage("/consultationitem/", token, provetConsultationItemRawSchema);
+
+/**
+ * H-16 — Provet's master item catalog.
+ *
+ * `windowed` is FALSE, and that is the whole point rather than a default left
+ * alone. Filtering a catalog by `modified__gte` would reproduce, one layer
+ * down, the exact defect H-16 exists to remove: an item nobody has edited in
+ * the last N days would drop out of `provetItems`, and `reconcileMapping`
+ * would then delete its saved mapping without a word. The queue is scoped by
+ * time because "recent consultations" is a real requirement; a catalog is not.
+ *
+ * One call, not seven: `/item/` is the polymorphic base of the six type
+ * endpoints — measured 2026-09-18, identical id sets. See
+ * `docs/DISENO_H16_CATALOGO.md` §2.
+ */
+export const fetchCatalogItems = (token: string) =>
+  firstPage("/item/", token, provetCatalogItemRawSchema, false, "", CATALOG_PAGE_SIZE);
 
 /**
  * H-1 — safety ceiling for `fetchInvoiceRowsForInvoices`'s `invoice__in`

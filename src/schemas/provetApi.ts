@@ -146,6 +146,38 @@ export const provetConsultationItemRawSchema = z
  * Note there is no `code` field — the stable product identifier is the id in
  * the `item` URL (`.../item/74/`).
  */
+/**
+ * H-16 — an entry of Provet's master catalog, `GET /item/`.
+ *
+ * `/item/` is the polymorphic BASE of the six type endpoints (`/medicine/`,
+ * `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/`,
+ * `/laboratoryanalysispanel/`): measured 2026-09-18, its 176 ids are exactly
+ * the union of theirs, and every endpoint exposes `polymorphic_ctype`. So one
+ * call covers the whole catalog and `type_code` classifies each row without
+ * touching the other six — which matters because H-15 already measures the
+ * queue degrading against Provet's rate limit.
+ *
+ * Only the fields the mapping screen uses are declared; `.passthrough()` keeps
+ * the rest. The type-specific columns (`active_substance`, `dispense_fee`,
+ * `unit`, …) do NOT exist on the base and are not available here.
+ *
+ * `archived` and `hide_on_consultation` are NULLABLE on purpose rather than
+ * defaulted to `false`. If Provet stops sending one, `null` says "it did not
+ * say", and the UI paints no badge; defaulting to `false` would state that an
+ * item is active on no evidence. A badge is not fiscal data, so this does not
+ * fail the whole fetch — but it does not invent the answer either.
+ */
+export const provetCatalogItemRawSchema = z
+  .object({
+    id: rel,
+    code: txt,
+    name: txt,
+    type_code: z.coerce.number().int().nullable().catch(null),
+    archived: z.boolean().nullable().catch(null),
+    hide_on_consultation: z.boolean().nullable().catch(null),
+  })
+  .passthrough();
+
 export const provetInvoiceRowRawSchema = z
   .object({
     url: z.string().nullable().catch(null),

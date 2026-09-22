@@ -15,7 +15,13 @@ import {
   reconcileMapping,
   serializeCatalogMapping,
   catalogMappingSchema,
+  mergeCatalogWithQueueItems,
+  preserveSavedCodes,
+  setItemMapping,
   type CatalogMapping as CatalogMappingState,
+  type CatalogItemRef,
+  type ItemMapping,
+  type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { mockSiigoPaymentTypes, mockSiigoProducts } from "@/mocks/siigo";
 import { SIIGO_PRODUCTS_KEY, SIIGO_PAYMENT_TYPES_KEY, SIIGO_DOCUMENT_TYPES_KEY, SIIGO_SELLERS_KEY, FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
@@ -35,7 +41,14 @@ const FIXED_PROVET_PAYMENT_METHODS = [
 ];
 
 export default function MappingPage() {
-  const [provetItems, setProvetItems] = useState<{ code: string; name: string }[]>([]);
+  const [provetItems, setProvetItems] = useState<MergedItemRef[]>([]);
+  /**
+   * H-16. `true` once `/api/provet-catalog` answered; `false` if it failed;
+   * `null` while loading. Anything but `true` is treated as "the catalog is not
+   * authoritative right now", which switches on `preserveSavedCodes` — see
+   * `itemsToReconcile` below.
+   */
+  const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null);
   const provetMethods = FIXED_PROVET_PAYMENT_METHODS;
 
   const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: defaultItemMapping(provetItems, mockSiigoProducts), payments: defaultPaymentMapping(provetMethods, mockSiigoPaymentTypes), version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
@@ -113,14 +126,35 @@ export default function MappingPage() {
     let cancelled = false;
     (async () => {
       try {
-        const { ok, data } = await apiRequest<{ rows?: ConsultationQueueRow[] }>("/api/consultations");
-        if (cancelled || !ok || !Array.isArray(data?.rows)) return;
+        // H-16: the item source is Provet's master catalog, plus whatever the
+        // queue saw that the catalog lacks (the `ROW-` synthetics). The two are
+        // fetched independently with `allSettled` on purpose: a queue failure
+        // must not hide the catalog, and a catalog failure must not hide the
+        // queue. `docs/DISENO_H16_CATALOGO.md`.
+        const [queueRes, catalogRes] = await Promise.allSettled([
+          apiRequest<{ rows?: ConsultationQueueRow[] }>("/api/consultations"),
+          apiRequest<{ items?: CatalogItemRef[] }>("/api/provet-catalog"),
+        ]);
+        if (cancelled) return;
         const seen = new Set<string>();
-        const items: { code: string; name: string }[] = [];
-        for (const row of data.rows) for (const it of row.items) {
-          if (!seen.has(it.code)) { seen.add(it.code); items.push({ code: it.code, name: it.name }); }
+        const queueItems: { code: string; name: string }[] = [];
+        if (queueRes.status === "fulfilled" && queueRes.value.ok && Array.isArray(queueRes.value.data?.rows)) {
+          for (const row of queueRes.value.data.rows) for (const it of row.items) {
+            if (!seen.has(it.code)) { seen.add(it.code); queueItems.push({ code: it.code, name: it.name }); }
+          }
         }
+        const catalog =
+          catalogRes.status === "fulfilled" && catalogRes.value.ok && Array.isArray(catalogRes.value.data?.items)
+            ? catalogRes.value.data.items
+            : null;
+        // Without a catalog, the queue items are NOT known to be outside it —
+        // merging them against an empty catalog would badge every one of them
+        // "fuera del catálogo", a claim nobody measured. They go in as unknown.
+        const items: MergedItemRef[] = catalog
+          ? mergeCatalogWithQueueItems(catalog, queueItems)
+          : queueItems.map((q) => ({ ...q, archived: null, hidden: null, inCatalog: true }));
         setProvetItems(items);
+        setCatalogAvailable(catalog !== null);
         let currentProducts = mockSiigoProducts;
         let currentPaymentTypes = mockSiigoPaymentTypes;
         let currentDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
@@ -149,20 +183,42 @@ export default function MappingPage() {
         if (stored) {
           try {
             const parsed = parseCatalogMapping(stored);
-            setMapping((m) => reconcileMapping({ ...parsed, payments: m.payments }, items, currentProducts, provetMethods, currentPaymentTypes, currentDocumentTypes, currentSellers));
+            const toReconcile = catalog ? items : preserveSavedCodes(items, parsed.items);
+            setMapping((m) => reconcileMapping({ ...parsed, payments: m.payments }, toReconcile, currentProducts, provetMethods, currentPaymentTypes, currentDocumentTypes, currentSellers));
           } catch { /* corrupt blob → keep current */ }
         }
-      } catch { /* network error → item list stays empty; user can still sync catalogs */ }
+      } catch { /* unexpected error → item list stays empty; user can still sync catalogs */ }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const itemRows = useMemo(() => buildItemMappingRows(provetItems, siigoProducts, mapping.items), [provetItems, siigoProducts, mapping.items]);
+  /**
+   * H-16 — the ONE place the reconcile/display source is decided.
+   *
+   * With the catalog authoritative, `provetItems` is used as-is and
+   * `reconcileMapping` may drop a saved code: it belongs to an item removed from
+   * Provet. Without it (failed, or still loading), every saved code is kept via
+   * `preserveSavedCodes` — otherwise the next "Sincronizar" or "Guardar" would
+   * persist the loss of every mapping outside the sync window, which is the
+   * defect H-16 exists to close.
+   */
+  const itemsToReconcile = useCallback(
+    (saved: ItemMapping[]): MergedItemRef[] =>
+      catalogAvailable === true ? provetItems : preserveSavedCodes(provetItems, saved),
+    [catalogAvailable, provetItems],
+  );
+
+  const itemRows = useMemo(
+    () => buildItemMappingRows(itemsToReconcile(mapping.items), siigoProducts, mapping.items),
+    [itemsToReconcile, siigoProducts, mapping.items],
+  );
   const paymentRows = useMemo(() => buildPaymentMappingRows(provetMethods, siigoPaymentTypes, mapping.payments), [provetMethods, siigoPaymentTypes, mapping.payments]);
 
   const handleItemSelect = useCallback((provetCode: string, siigoProductId: string | null) => {
-    setMapping((p) => ({ ...p, items: p.items.map((m) => m.provetCode === provetCode ? { ...m, siigoProductId } : m) }));
+    // H-16: upsert. A plain `.map` silently dropped the choice for any item not
+    // already in the saved mapping — see `setItemMapping`.
+    setMapping((p) => ({ ...p, items: setItemMapping(p.items, provetCode, siigoProductId) }));
     setDirty(true);
   }, []);
 
@@ -225,7 +281,7 @@ export default function MappingPage() {
         body: "{}",
       });
       if (!ok || !data?.paymentTypes || !data?.products || !data?.documentTypes || !data?.sellers) { setToast(data?.error?.message ?? "Error al sincronizar"); setTimeout(() => setToast(null), 2500); return; }
-      const next = reconcileMapping(mapping, provetItems, data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
+      const next = reconcileMapping(mapping, itemsToReconcile(mapping.items), data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
       setMapping(next);
       setDirty(true);
       setSiigoProducts(data.products);
@@ -246,7 +302,7 @@ export default function MappingPage() {
       setTimeout(() => setToast(null), 2500);
     } catch { setToast("Error de red al sincronizar"); setTimeout(() => setToast(null), 2500); }
     finally { setIsSyncing(false); }
-  }, [provetItems, provetMethods, mapping]);
+  }, [itemsToReconcile, provetMethods, mapping]);
 
   const handleDocumentTypeChange = useCallback((id: number | null) => {
     setMapping((p) => ({ ...p, documentTypeId: id }));
@@ -309,6 +365,17 @@ export default function MappingPage() {
               disponible). Se está mostrando la última copia guardada en este dispositivo — puede
               no incluir cambios hechos desde otro equipo. Al guardar, el servidor rechazará el
               cambio si detecta una versión más nueva.
+            </span>
+          </div>
+        )}
+        {catalogAvailable === false && (
+          <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>
+              No se pudo cargar el catálogo de Provet. Se muestran solo los ítems que aparecen en
+              facturas recientes, más los que ya tenían mapeo guardado. Ningún mapeo guardado se
+              pierde, pero los ítems que nunca se han facturado no aparecen hasta que el catálogo
+              vuelva a responder.
             </span>
           </div>
         )}

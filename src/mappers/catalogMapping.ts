@@ -36,6 +36,15 @@ export interface ItemMappingRow {
   mapped: boolean;
   /** True when a product is mapped but its name shares no significant word with the Provet item name. */
   lowConfidence: boolean;
+  /**
+   * H-16. `archived`/`hidden` are `null` when the source did not say — which is
+   * NOT the same as `false`. The UI paints no badge for `null`, and nothing in
+   * the type lets a later reader claim the item is active.
+   */
+  archived: boolean | null;
+  hidden: boolean | null;
+  /** False only for a code the Provet catalog does not contain (a `ROW-` synthetic). */
+  inCatalog: boolean;
 }
 export interface PaymentMappingRow {
   provetMethod: string;
@@ -47,7 +56,146 @@ export interface PaymentMappingRow {
   mapped: boolean;
 }
 
-type ProvetItemRef = { code: string; name: string };
+/**
+ * A mappable Provet item.
+ *
+ * `code` is NOT Provet's `code` field. It is the Provet item **id**, extracted
+ * from the `invoicerow.item` URI in `provetToQueue.ts`. The name is historical
+ * and is deliberately left alone: renaming it would touch the Zod schema, the
+ * Postgres JSON column and live rows, for clarity in a session that is not
+ * about that. `docs/DISENO_H16_CATALOGO.md` §3 has the full note.
+ *
+ * That detail is what makes H-16 free of migration: `/item/` returns ids from
+ * this same space, measured 2026-09-18, so every saved mapping still matches.
+ *
+ * The H-16 flags are optional so the pre-existing call sites keep compiling.
+ */
+type ProvetItemRef = {
+  code: string;
+  name: string;
+  archived?: boolean | null;
+  hidden?: boolean | null;
+  inCatalog?: boolean;
+};
+
+/** An entry of Provet's master catalog (`GET /item/`). */
+export interface CatalogItemRef {
+  code: string;
+  name: string;
+  archived: boolean | null;
+  hidden: boolean | null;
+}
+
+/** A catalog entry merged with what the queue saw, ready to map. */
+export interface MergedItemRef {
+  code: string;
+  name: string;
+  archived: boolean | null;
+  hidden: boolean | null;
+  inCatalog: boolean;
+}
+
+/** Archived or hidden — shown, but sorted after the ordinary ones. */
+const isUnusual = (it: MergedItemRef): boolean => it.archived === true || it.hidden === true;
+
+/**
+ * H-16 — the mapping screen's item source: Provet's master catalog, plus
+ * whatever the queue saw that the catalog does not contain.
+ *
+ * Why the union rather than the catalog alone: an invoice row with no link to a
+ * Provet item falls back to a synthetic `ROW-<n>` code, which by construction
+ * is absent from `/item/`. Dropping those would remove them from the screen
+ * silently, and a mapping keyed on one would vanish with them. They are kept
+ * and flagged `inCatalog: false` instead, so the person mapping can see they
+ * are second-class rather than never learn they existed.
+ *
+ * The catalog wins on name: the queue's name is the text frozen into an invoice
+ * line when it was issued, while the catalog's is current.
+ *
+ * Order is ordinary items, then archived or hidden, then out-of-catalog — each
+ * group keeping the order it arrived in. Nothing is filtered out: hiding an
+ * archived item would leave a historical invoice that still references it with
+ * no way to be mapped from the UI, which is the same silent dead end H-16
+ * exists to close.
+ */
+export function mergeCatalogWithQueueItems(
+  catalog: CatalogItemRef[],
+  queueItems: ProvetItemRef[],
+): MergedItemRef[] {
+  const merged: MergedItemRef[] = [];
+  const seen = new Set<string>();
+  for (const it of catalog) {
+    if (seen.has(it.code)) continue;
+    seen.add(it.code);
+    merged.push({ ...it, inCatalog: true });
+  }
+  for (const it of queueItems) {
+    if (seen.has(it.code)) continue;
+    seen.add(it.code);
+    merged.push({ code: it.code, name: it.name, archived: null, hidden: null, inCatalog: false });
+  }
+  const ordinary = merged.filter((m) => m.inCatalog && !isUnusual(m));
+  const unusual = merged.filter((m) => m.inCatalog && isUnusual(m));
+  const outside = merged.filter((m) => !m.inCatalog);
+  return [...ordinary, ...unusual, ...outside];
+}
+
+/**
+ * H-16 — an unavailable source must never delete a saved mapping.
+ *
+ * Used ONLY when `/api/provet-catalog` failed and the screen fell back to the
+ * items the queue saw. Without it, `reconcileMapping` would drop every saved
+ * mapping outside the sync window and the next save would persist the loss —
+ * the exact defect H-16 closes, reopened through the error path.
+ *
+ * Every saved code the degraded source does not carry is appended. It is NOT
+ * called when the catalog did answer: then a saved code absent from both the
+ * catalog and the queue belongs to an item removed from Provet, and dropping it
+ * is `reconcileMapping`'s intended behaviour.
+ *
+ * No name is invented — the placeholder says there is no data. `inCatalog`
+ * stays `true` and the flags stay `null` for the same reason as in
+ * `buildItemMappingRows`: nobody measured that the item is missing, and a
+ * badge saying so would be a claim on no evidence.
+ */
+/**
+ * H-16 — record a product choice for one item. An UPSERT, not an update.
+ *
+ * The mapping page's handler used to be
+ * `items.map((m) => m.provetCode === code ? { ...m, siigoProductId } : m)`,
+ * which silently drops the choice when `code` is not already in the saved
+ * mapping — the dropdown moves, nothing is stored, nothing is said. That was
+ * rare with a queue-derived list; with the full catalog (176 items against a
+ * mapping saved from a dozen) it would be the common case, and would make H-16
+ * look like it works while losing every new mapping.
+ *
+ * Clearing a code that is not there is a no-op rather than an appended
+ * `null` row: `reconcileMapping` rebuilds the list from the source anyway, so a
+ * `null` entry would carry no information.
+ */
+export function setItemMapping(items: ItemMapping[], provetCode: string, siigoProductId: string | null): ItemMapping[] {
+  if (items.some((m) => m.provetCode === provetCode)) {
+    return items.map((m) => (m.provetCode === provetCode ? { ...m, siigoProductId } : m));
+  }
+  return siigoProductId === null ? items : [...items, { provetCode, siigoProductId }];
+}
+
+export function preserveSavedCodes(items: MergedItemRef[], saved: ItemMapping[]): MergedItemRef[] {
+  const present = new Set(items.map((i) => i.code));
+  const out = [...items];
+  for (const m of saved) {
+    if (present.has(m.provetCode)) continue;
+    present.add(m.provetCode);
+    out.push({
+      code: m.provetCode,
+      name: `Ítem ${m.provetCode} (sin datos: catálogo de Provet no disponible)`,
+      archived: null,
+      hidden: null,
+      inCatalog: true,
+    });
+  }
+  return out;
+}
 
 const norm = (s: string): string => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 /** Words of length >=3 to ignore noise from short connector words. */
@@ -94,7 +242,12 @@ export function buildItemMappingRows(items: ProvetItemRef[], siigoProducts: Siig
     return { provetCode: it.code, provetName: it.name, siigoProductId: p ? id : null,
       siigoProductName: p?.name ?? null, siigoTaxClassification: p?.tax_classification ?? null,
       siigoUnitName: p?.unit?.name ?? p?.unit?.code ?? null,
-      mapped: Boolean(p), lowConfidence: Boolean(p) && nameSimilarity(it.name, p?.name ?? "") === 0 };
+      mapped: Boolean(p), lowConfidence: Boolean(p) && nameSimilarity(it.name, p?.name ?? "") === 0,
+      // H-16. `inCatalog` defaults to TRUE when the caller said nothing:
+      // absence of information is not evidence of absence, and defaulting to
+      // false would paint every item of a queue-only source as "missing from
+      // the catalog" — a claim nobody measured.
+      archived: it.archived ?? null, hidden: it.hidden ?? null, inCatalog: it.inCatalog ?? true };
   });
 }
 /** Left-join provet methods -> siigo payment types via mapping; stale ids -> unmapped. */
