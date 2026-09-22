@@ -802,6 +802,35 @@ llamar a los otros seis. Es lo que usa H-16.
   `minimum_dosage_units`…). Para mapear a Siigo no hacen falta.
 - Es sandbox: clase A′.
 
+### 2.11-quinquies OBSERVADO (clase A′) — El enum de `payment_type` publicado está INCOMPLETO
+
+**Medido el 2026-09-22** con `scripts/medir-paymentmethod.ts` sobre los 33 pagos
+del sandbox (`GET /invoicepayment/`, 200):
+
+| `payment_type` | Enum publicado (`API_PROVET_CLOUD_GUIAS.md §1.6`) | Pagos |
+|---|---|---|
+| 0 | tarjeta | 8 |
+| 1 | efectivo | 16 |
+| 12 | factura de crédito | 5 |
+| **16** | **no está en el enum** | 2 |
+| **8** | **la guía dice que NO se acepta en ese endpoint** | 2 |
+
+Dos contradicciones con la documentación capturada, no una: el `16` no aparece en
+la lista publicada, y el `8` (prepago) figura como rechazado por
+`POST /invoicepayment/` — pero existen dos pagos con ese valor. Leerlo y
+escribirlo no son la misma operación, así que no es imposible; lo que sí es
+seguro es que **el enum publicado no basta para interpretar datos existentes**.
+
+**Consecuencia hoy: ninguna.** La app no lee `payment_type` (ver
+`01_PROJECT_REQUIREMENTS.md §1.2.1`). Queda anotado para quien alguna vez quiera
+derivar de Provet la forma de pago: **no tratar el enum como cerrado, y no
+descartar un valor desconocido en silencio.**
+
+**`GET /paymentmethod/` responde 403** en esta cuenta: pide `Settings: Settings
+page`, una clave distinta de las tres concedidas el 2026-09-18. No se pide, no
+hace falta. `invoicepayment` expone además un campo `payment_method` que apunta a
+ese catálogo ilegible; sin el permiso, solo se puede ver su id.
+
 ### 2.12 DESCARTADO (clase A) — `external_info` no existe en `/invoice/`
 
 El objeto `external_info` (`external_id` + `metadata`) existe **únicamente** bajo

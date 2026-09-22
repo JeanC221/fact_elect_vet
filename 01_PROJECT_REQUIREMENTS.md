@@ -22,6 +22,36 @@ This document serves as the complete technical and functional reference for the 
 6. **Auditing, History & Retries:** Transaction logging (Drafts, Accepted, Rejected) with visible technical details and a 1-click retry mechanism.
 7. **Credentials Configuration Module:** Protected view where administrators input access keys (`Partner-Id`, `Username`, `Access Key`, `Client ID`, `Client Secret`) and dynamically toggle between **Test Mode (Mock/Sandbox)** and **Production Real Mode**.
 
+### 1.2.1 Payment methods the clinic accepts (H-17)
+
+Confirmed by the clinic **owner on 2026-09-22**. Recorded here because until that
+date it existed nowhere: the list lived as an array literal inside
+`src/app/settings/mapping/page.tsx`, chosen by nobody anyone could name, and it
+offered `Nequi/Daviplata` — a method the clinic does not accept under that name.
+
+| Method | Note |
+|---|---|
+| `Efectivo` | |
+| `Transferencia` | **Covers Nequi and Bancolombia alike.** The owner: "es lo mismo". Splitting them would make the receptionist tell apart two things that are one document to the clinic and to DIAN |
+| `Tarjeta Crédito` | Kept "por si acaso"; not named as being in regular use |
+| `Tarjeta Débito` | Same |
+
+The list is **this app's own vocabulary**, not Provet's. The receptionist picks
+one in the Quick-Edit drawer; nothing is read from Provet's payment records.
+`GET /paymentmethod/` returns 403 on this account (measured 2026-09-22, wants
+`Settings: Settings page`) and **that blocks nothing** — do not request that
+permission on its account.
+
+The value travels into the DIAN document, so changing this list is a fiscal
+change and needs the owner's word. It lives in `src/mappers/paymentMethods.ts`;
+update this table and `src/mappers/paymentMethods.test.ts` in the same commit.
+
+**Open, not decided:** Provet already records its own `payment_type` for each
+payment, and the app ignores it and asks the receptionist instead. If she picks
+something other than what Provet recorded, the DIAN document and the clinical
+record diverge silently. That may well be deliberate — Provet cannot tell Nequi
+from a Bancolombia transfer either — but nobody has decided it on the record.
+
 ### 1.3 Non-Essential Requirements (Wishlist / Future Phases)
 - Bulk report export in Excel/CSV formats.
 - Graphical dashboards for daily and monthly sales metrics.
