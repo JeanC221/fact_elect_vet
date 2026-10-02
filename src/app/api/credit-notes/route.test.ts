@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import { siigoCreditNoteSchema, toCreditNotePayload } from "@/mappers/creditNote";
 import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
 
@@ -55,7 +55,7 @@ vi.mock("@/services/creditNoteReconciliation", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError, submitCreditNote } from "@/services/siigoApi";
-import { reconcileCreditNote } from "@/services/creditNoteReconciliation";
+import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
 
 import {
@@ -116,7 +116,7 @@ describe("POST /api/credit-notes", () => {
 
     expect(res.status).toBe(200);
     expect(json).toEqual(siigoResponse);
-    expect(submitCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123");
+    expect(submitCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123", 120_000);
     const [, markParams] = queryMock.mock.calls[0];
     expect(queryMock.mock.calls[0][0]).toContain("status = 'annulled'");
     expect(markParams).toEqual([CONSULTATION_ID, "NC-1"]);
@@ -218,7 +218,7 @@ describe("POST /api/credit-notes", () => {
 
       expect(res.status).toBe(200);
       expect(json).toEqual(reconciled);
-      expect(reconcileCreditNote).toHaveBeenCalledWith(validCreditNote.invoice, mockAccessToken, mockPartnerId);
+      expect(reconcileCreditNote).toHaveBeenCalledWith(validCreditNote.invoice, mockAccessToken, mockPartnerId, expect.objectContaining({ remainingMs: expect.any(Function) }));
       const annulCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("status = 'annulled'"));
       expect(annulCall?.[1]).toEqual([CONSULTATION_ID, "NC-RECONCILED"]);
     });
@@ -297,5 +297,120 @@ describe("POST /api/credit-notes", () => {
 
     expect(res.status).toBe(200);
     expect(json.id).toBe("NC-10");
+  });
+});
+
+/**
+ * Task 1.6 — the annulment runs under the request budget (280 s). The route's
+ * deadline reads `Date.now`, so a fake clock is advanced from inside the
+ * mocked Siigo calls to simulate where the time went. It starts at the real
+ * time so the session cookie still verifies. Reconcile delay is 0 (beforeAll).
+ */
+describe("POST /api/credit-notes — task 1.6: request deadline", () => {
+  let clock = 0;
+  const advance = (ms: number) => { clock += ms; };
+  const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
+  const released = () => queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'emitted'"));
+  const annulled = () => queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'annulled'"));
+  const claimed = () => txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoice_claims"));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryMock.mockReset();
+    txQueryMock.mockReset();
+    txDefault();
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+  });
+  afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  it("budget spent during reconciliation after an ambiguous failure → claim stays `annulling`, never released, 504 in Spanish", async () => {
+    vi.mocked(submitCreditNote).mockImplementationOnce(async () => { advance(200_000); throw siigo500(); });
+    vi.mocked(reconcileCreditNote).mockImplementationOnce(async () => {
+      advance(80_000);
+      throw new ReconciliationBudgetExhaustedError("verificar el estado de la nota crédito");
+    });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    const json = await res.json();
+
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("annulment_time_budget_exhausted");
+    expect(json.error.message).toContain("no quedó tiempo");
+    expect(released()).toBe(false);
+    expect(annulled()).toBe(false);
+  });
+
+  it("hands the request deadline to the reconciliation (its lookups get min(30 s, time left))", async () => {
+    vi.mocked(submitCreditNote).mockImplementationOnce(async () => { advance(200_000); throw siigo500(); });
+    vi.mocked(reconcileCreditNote).mockResolvedValueOnce(null);
+
+    await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    const deadline = vi.mocked(reconcileCreditNote).mock.calls[0][3];
+    expect(deadline?.remainingMs()).toBe(80_000);
+  });
+
+  it("a 4xx still releases the claim, even with the budget almost spent", async () => {
+    vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
+      advance(270_000);
+      throw new SiigoApiError("invalid_reference", "Factura inexistente.", 400);
+    });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    expect(res.status).toBe(400);
+    expect(reconcileCreditNote).not.toHaveBeenCalled();
+    expect(released()).toBe(true);
+  });
+
+  it("clamps the POST timeout so a reconciliation still fits after it", async () => {
+    // Token ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
+    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async () => {
+      advance(150_000);
+      return { accessToken: mockAccessToken, partnerId: mockPartnerId };
+    });
+    vi.mocked(submitCreditNote).mockResolvedValueOnce({ id: "NC-1", cufe: "C", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(70_000);
+  });
+
+  it("time spent waiting on the claim's row lock comes out of the POST, not out of the reconciliation reserve", async () => {
+    // 182 s left before the claim; the lock wait eats 40 s → 142 − 60 = 82 s POST.
+    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async () => {
+      advance(98_000);
+      return { accessToken: mockAccessToken, partnerId: mockPartnerId };
+    });
+    const txDefaultImpl = txQueryMock.getMockImplementation()!;
+    txQueryMock.mockImplementation(async (sql: string) => {
+      if (sql.trim().startsWith("SELECT status, invoice_id FROM invoice_claims")) advance(40_000);
+      return txDefaultImpl(sql);
+    });
+    vi.mocked(submitCreditNote).mockResolvedValueOnce({ id: "NC-1", cufe: "C", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
+
+    await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(82_000);
+  });
+
+  it("refuses BEFORE the claim when not even a short POST fits — nothing sent, invoice not wedged", async () => {
+    // 200 s gone → 80 s left − 60 s reserve = 20 s < 30 s minimum POST.
+    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async () => {
+      advance(200_000);
+      return { accessToken: mockAccessToken, partnerId: mockPartnerId };
+    });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    const json = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(json.error.code).toBe("credit_note_not_started_time_budget");
+    expect(submitCreditNote).not.toHaveBeenCalled();
+    expect(claimed()).toBe(false);
   });
 });

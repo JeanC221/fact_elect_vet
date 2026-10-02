@@ -8,7 +8,8 @@ import { toCents } from "@/schemas/provet";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitCreditNote } from "@/services/siigoApi";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
+import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import {
   acquireCreditNoteClaim,
   CreditNoteClaimConflictError,
@@ -53,7 +54,17 @@ function provablyCreatedNothing(err: unknown): boolean {
 
 const fail = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
 
+/**
+ * Task 1.6 — shortest POST worth sending (same design value as task 1.5).
+ * Below it the request is refused BEFORE the claim. No reconciliation reserve
+ * is subtracted here: an ambiguous failure is parked in `unknown` without any
+ * reconciliation (see below), and that DB write is covered by the margin
+ * already left out of REQUEST_BUDGET_MS.
+ */
+const MIN_POST_TIMEOUT_MS = 30_000;
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
 
@@ -121,9 +132,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // --- Claim, emit, resolve ---------------------------------------------------
   let claimHeld = false;
+  let postTimeoutMs = SIIGO_POST_TIMEOUT_MS;
   try {
     // Before the claim: an auth failure must not leave a claim behind.
     const { accessToken, partnerId } = await getSiigoAccessToken();
+    // Task 1.6 — the POST gets min(120 s, time left). Checked BEFORE the
+    // claim: if not even a short POST fits, nothing is sent or claimed.
+    if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs()) < MIN_POST_TIMEOUT_MS) {
+      return fail(
+        503,
+        "credit_note_not_started_time_budget",
+        "No se envió la nota crédito a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. No se creó nada y la nota crédito no quedó bloqueada; puede reintentar.",
+      );
+    }
     await acquireCreditNoteClaim({
       provetCreditNoteId,
       consultationId: analysis.consultationId,
@@ -134,8 +155,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       invoiceTotalCents,
     });
     claimHeld = true;
+    // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
+    postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
-    const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey);
+    const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey, postTimeoutMs);
     try {
       await markCreditNoteResolved(provetCreditNoteId, response.id);
     } catch (claimErr) {
@@ -170,6 +193,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       } catch (e) {
         // Left `pending`: still blocks a second emission, still visible to an admin.
         console.error("[credit_note_claims] no se pudo marcar unknown", provetCreditNoteId, e);
+      }
+      // Task 1.6 — a clamped POST that timed out was cut by the request
+      // deadline, not by Siigo's own 120 s: same `unknown` claim, honest code.
+      if (postTimeoutMs < SIIGO_POST_TIMEOUT_MS && err instanceof SiigoApiError && err.code === "request_timeout") {
+        return fail(
+          504,
+          "credit_note_time_budget_exhausted",
+          "Se agotó el tiempo de la petición antes de que Siigo confirmara la nota crédito; pudo haberse creado igualmente. Quedó bloqueada: verifique en Siigo Nube y resuélvala en el panel de Emisiones Bloqueadas antes de reintentar.",
+        );
       }
       return fail(
         502,

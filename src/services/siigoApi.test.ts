@@ -308,6 +308,25 @@ describe("submitCreditNote", () => {
     fetchMock.mockResolvedValue(fakeRes({ status: "Accepted" }, 200));
     await expect(submitCreditNote(cnPayload, "t", "PARTNER1")).rejects.toThrow();
   });
+
+  it("task 1.6 — honors a caller-supplied timeoutMs: a hung POST becomes a status-less request_timeout", async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCTIMEOUT1", 20).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("task 1.6 — a timeout while reading a 2xx body is a status-less request_timeout (the credit note may exist)", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("timed out", "TimeoutError"); },
+    } as unknown as Response);
+    const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCTIMEOUT2", 1_000).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
 });
 
 const fileBody = (b64: string) => ({ id: "INV-7751", base64: b64 });

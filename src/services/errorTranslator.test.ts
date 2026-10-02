@@ -29,6 +29,20 @@ describe("translateSiigoError", () => {
     expect(r.message).toContain("No se creó nada");
   });
 
+  it("task 1.6 — credit-note budget codes say the document is blocked and are never retryable", () => {
+    for (const code of ["annulment_time_budget_exhausted", "credit_note_time_budget_exhausted"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "x"));
+      expect(r).toMatchObject({ code, severity: "error", retryable: false });
+      expect(r.message).toContain("bloqueada");
+      expect(r.message).not.toContain("intente nuevamente");
+    }
+  });
+
+  it("task 1.6 — credit_note_not_started_time_budget says nothing was created", () => {
+    const r = translateSiigoError(new SiigoApiError("credit_note_not_started_time_budget", "x"));
+    expect(r.message).toContain("No se creó nada");
+  });
+
   it("maps invalid_total_payments to error/edit_payments/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
     expect(r).toMatchObject({ severity: "error", quickAction: "edit_payments", retryable: false });

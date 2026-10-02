@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import { provetInvoiceRawSchema, provetInvoiceRowRawSchema } from "@/schemas/provetApi";
 import { analyzeProvetCreditNote, toPartialCreditNotePayload } from "@/mappers/partialCreditNote";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
@@ -264,5 +264,83 @@ describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
     const res = await POST(post(body()));
     expect(res.status).toBe(502);
     expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Task 1.6 — same request budget (280 s) as the other emission routes. A fake
+ * `Date.now` is advanced from inside the mocked Provet/Siigo calls; it starts
+ * at the real time so the session cookie still verifies.
+ */
+describe("POST /api/partial-credit-notes — task 1.6: request deadline", () => {
+  let clock = 0;
+  const advance = (ms: number) => { clock += ms; };
+
+  beforeEach(() => {
+    clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  it("unhurried request → the POST keeps its own 120 s", async () => {
+    await POST(post(body()));
+    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(120_000);
+  });
+
+  it("clamps the POST timeout to the time left (no reconciliation reserve: an ambiguous failure goes straight to `unknown`)", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(200_000); return [ORIGINAL, NC(-100)]; });
+    await POST(post(body()));
+    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(80_000);
+  });
+
+  it("time spent waiting on the claim's row lock comes out of the POST", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(150_000); return [ORIGINAL, NC(-100)]; });
+    vi.mocked(acquireCreditNoteClaim).mockImplementationOnce(async () => { advance(25_000); });
+    await POST(post(body()));
+    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(105_000);
+  });
+
+  it("refuses BEFORE the claim when not even a short POST fits — nothing sent, nothing claimed", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(260_000); return [ORIGINAL, NC(-100)]; });
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(503);
+    expect(json.error.code).toBe("credit_note_not_started_time_budget");
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("a POST cut by the request deadline leaves the claim UNKNOWN, never released, with a budget code in Spanish", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(200_000); return [ORIGINAL, NC(-100)]; });
+    vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
+      advance(80_000);
+      throw new SiigoApiError("request_timeout", "Siigo no respondió en 80s.");
+    });
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("credit_note_time_budget_exhausted");
+    expect(json.error.message).toContain("Se agotó el tiempo de la petición");
+    expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+  });
+
+  it("a timeout at Siigo's own 120 s ceiling keeps the existing credit_note_unknown answer", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("credit_note_unknown");
+    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+  });
+
+  it("a 4xx still releases the claim, even with the budget almost spent", async () => {
+    vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
+      advance(250_000);
+      throw new SiigoApiError("invalid_amount", "monto inválido", 400);
+    });
+    const res = await POST(post(body()));
+    expect(res.status).toBe(400);
+    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
   });
 });

@@ -131,7 +131,7 @@ async function postToSiigo<B, R>(
     if (err instanceof HttpTimeoutError) {
       throw new SiigoApiError(
         "request_timeout",
-        `Siigo no respondió en ${Math.ceil(timeoutMs / 1000)}s. La factura puede haberse creado igualmente — revise el historial antes de reintentar.`,
+        `Siigo no respondió en ${Math.ceil(timeoutMs / 1000)}s. El documento puede haberse creado igualmente — revise el historial antes de reintentar.`,
       );
     }
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
@@ -147,7 +147,7 @@ async function postToSiigo<B, R>(
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
       throw new SiigoApiError(
         "request_timeout",
-        `Siigo no terminó de responder en ${Math.ceil(timeoutMs / 1000)}s. La factura puede haberse creado igualmente — revise el historial antes de reintentar.`,
+        `Siigo no terminó de responder en ${Math.ceil(timeoutMs / 1000)}s. El documento puede haberse creado igualmente — revise el historial antes de reintentar.`,
       );
     }
     throw err;
@@ -168,11 +168,12 @@ export function submitInvoice(
   return postToSiigo("/v1/invoices", payload, siigoInvoicePayloadSchema, siigoInvoiceResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
 }
 
+/** `timeoutMs`: same contract as `submitInvoice` (task 1.6 — credit-note routes pass their request deadline). */
 export function submitCreditNote(
   payload: SiigoCreditNotePayload, accessToken: string, partnerId: string,
-  idempotencyKey: string = generateIdempotencyKey(),
+  idempotencyKey: string = generateIdempotencyKey(), timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<SiigoCreditNoteResponse> {
-  return postToSiigo("/v1/credit-notes", payload, siigoCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey);
+  return postToSiigo("/v1/credit-notes", payload, siigoCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
 }
 
 /** Siigo file-download shape: base64-encoded document. */

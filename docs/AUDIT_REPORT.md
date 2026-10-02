@@ -239,7 +239,7 @@ mensaje honesto, en vez de que la mate la plataforma.
     claim `unknown`, no hay segundo POST; (c) 4xx sigue liberando.
   - Commit: `fix(invoices): gate Siigo retry on remaining request budget`
 
-- [ ] **1.6 — Mismo presupuesto en notas crédito**
+- [x] **1.6 — Mismo presupuesto en notas crédito**
   - Modelo: **Opus** — toca los estados de anulación compartidos con notas crédito parciales (C-19). `/code-review high` antes del push.
   - Archivos: `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts` (+ tests).
@@ -282,6 +282,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 | 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
 | 1.4 | (este commit) | 1.158 | 2026-10-02 | `maxDuration = 300` en las 3 rutas de emisión; `REQUEST_BUDGET_MS = 280_000` en `httpTimeout.ts`; test `src/app/api/maxDuration.test.ts` |
 | 1.5 | (este commit) | 1.167 | 2026-10-02 | `submitInvoice(…, timeoutMs)` vía `fetchWithTimeout` (por defecto 120 s; timeout al leer el body de un 2xx → `request_timeout` sin status). Ruta: deadline al entrar; POST #1 = min(120 s, restante − reserva de reconciliación 2 s + 60 s); si < 30 s → 503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥ 120 s + reserva, si no → `unknown` + 504 `emission_time_budget_exhausted`. Ambos códigos en `errorTranslator`. `/code-review high`: 7 hallazgos, 6 aplicados; #5 (liberar en vez de `unknown` cuando la reconciliación dio `null`) descartado por spec |
+| 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §5 |
 
 ## 5. Hallazgos durante la ejecución
 
@@ -299,3 +300,19 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   y `siigoCatalogs.ts:53` puede lanzar un `DOMException TimeoutError` crudo, no
   mapeado a `SiigoApiError`/`ProvetApiError`. Dirección segura (no libera
   claims), pero el usuario ve un 500 en inglés. Corregido solo en `postToSiigo`.
+- **(1.6) Un POST de NC recortado a ≥ 30 s + reconciliación `null` libera el claim.**
+  Semántica previa (antes con 120 s fijos), no cambiada por spec. Con el recorte
+  la ventana en la que Siigo aún procesa al consultar es mayor: un `null` tras
+  timeout podría ser "todavía no aparece", y Anular de nuevo usa otra
+  Idempotency-Key → posible NC duplicada. Revisar en T6/C-19 (p. ej. no liberar
+  tras timeout del POST, solo tras 5xx con cuerpo).
+- **(1.6) Presupuesto calculado a mano en 3 rutas.** `RECONCILE_ESTIMATE_MS`,
+  `MIN_POST_TIMEOUT_MS`, `reconcileReserveMs`, `reconcileDelayMs` duplicados en
+  `invoices`, `credit-notes` y `partial-credit-notes`. Mejor: `postToSiigo` que
+  reciba un `Deadline` y lance un error tipado de presupuesto, + constantes junto
+  a `REQUEST_BUDGET_MS`. Incluye mover el cálculo del POST de facturas a después
+  del claim (hoy `invoices/route.ts` lo calcula antes de `acquireInvoiceClaim`).
+- **(1.6) `readJson` de `creditNoteReconciliation.ts` duplica el mapeo de
+  `postToSiigo`.** El hallazgo (1.5) del body sigue abierto para
+  `invoiceReconciliation.ts`, `provetApi.ts`, `provetAuth.ts`, `siigoCatalogs.ts`;
+  ya cerrado en `creditNoteReconciliation.ts`. Un helper compartido cubriría todos.

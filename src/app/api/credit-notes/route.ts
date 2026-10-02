@@ -3,8 +3,9 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { siigoCreditNoteSchema } from "@/mappers/creditNote";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, SiigoApiError, submitCreditNote } from "@/services/siigoApi";
-import { reconcileCreditNote } from "@/services/creditNoteReconciliation";
+import { generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
+import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
+import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
 import {
   acquireAnnulmentClaim,
@@ -47,7 +48,42 @@ function reconcileDelayMs(): number {
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * Task 1.6 — time reserved after the POST for the reconciliation that follows
+ * an ambiguous failure: one list page + one detail GET at their 30 s ceiling.
+ * Same design value as `invoices/route.ts` (task 1.5), not a measured Siigo
+ * latency. A longer reconciliation is cut by the deadline itself
+ * (`ReconciliationBudgetExhaustedError`) and leaves the claim `annulling`.
+ */
+const RECONCILE_ESTIMATE_MS = 60_000;
+
+/**
+ * Task 1.6 — shortest POST worth sending (same design value as task 1.5).
+ * Below it the request is refused BEFORE the claim, so the invoice is not
+ * wedged in `annulling` for a POST Siigo barely saw.
+ */
+const MIN_POST_TIMEOUT_MS = 30_000;
+
+/** Time that must stay free after the POST for the sleep + reconciliation of an ambiguous failure. */
+const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
+
+/**
+ * Task 1.6 — the reconciliation after an ambiguous failure ran out of request
+ * budget before answering. Nothing is proven either way, so the claim stays
+ * `annulling` (never released) and the user is told why.
+ */
+class AnnulmentTimeBudgetExhaustedError extends Error {
+  constructor() {
+    super(
+      "Siigo falló al emitir la nota crédito y no quedó tiempo en la petición para verificar si la creó igualmente. " +
+        "La anulación quedó bloqueada: revise en Siigo Nube si la nota crédito existe antes de liberarla.",
+    );
+    this.name = "AnnulmentTimeBudgetExhaustedError";
+  }
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
@@ -65,14 +101,34 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
     const { accessToken, partnerId } = await getSiigoAccessToken();
 
+    // Task 1.6 — the POST gets its own 120 s ceiling clamped so that a
+    // reconciliation still fits after it. Checked BEFORE the claim: if not
+    // even a short POST fits, nothing is sent and nothing is claimed.
+    if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs()) < MIN_POST_TIMEOUT_MS) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "credit_note_not_started_time_budget",
+            message:
+              "No se envió la nota crédito a Siigo: la petición se quedó sin tiempo antes de empezar. " +
+              "No se creó nada y la factura no quedó bloqueada; puede reintentar.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+
     // Atomic claim. If another device is already annulling this same
     // consultation, we never reach Siigo — the losing request stops here.
     await acquireAnnulmentClaim(consultationId);
     claimHeld = true;
+    // Re-read AFTER the claim: time spent waiting on its row lock comes out of
+    // the POST, never out of the reconciliation reserve.
+    const postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
 
     let response;
     try {
-      response = await submitCreditNote(payload, accessToken, partnerId, idempotencyKey);
+      response = await submitCreditNote(payload, accessToken, partnerId, idempotencyKey, postTimeoutMs);
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 
@@ -81,11 +137,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       await sleep(reconcileDelayMs());
       let existing;
       try {
-        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId);
+        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline);
       } catch (reconcileErr) {
         // The CHECK itself failed — genuinely unresolved, not proof of
         // anything. Leave the claim `annulling`, surfaced via the admin panel.
         claimResolved = true;
+        if (reconcileErr instanceof ReconciliationBudgetExhaustedError) {
+          // The 504 replaces the POST's own error: log it so whoever releases
+          // the claim can tell a Siigo 5xx from a hung POST.
+          console.error("[claims] anulación sin verificar por tiempo; error original del POST:", consultationId, first);
+          throw new AnnulmentTimeBudgetExhaustedError();
+        }
         throw reconcileErr;
       }
       if (existing) {
@@ -139,6 +201,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
     }
 
+    if (err instanceof AnnulmentTimeBudgetExhaustedError) {
+      return NextResponse.json({ error: { code: "annulment_time_budget_exhausted", message: err.message } }, { status: 504 });
+    }
     if (err instanceof AmbiguousReconciliationError) {
       return NextResponse.json(
         {

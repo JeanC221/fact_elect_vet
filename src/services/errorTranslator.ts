@@ -171,6 +171,30 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  annulment_time_budget_exhausted: {
+    // Task 1.6. The annulment claim stays `annulling`: retrying blindly could
+    // void the invoice twice, so retryable: false.
+    message:
+      "Siigo falló al emitir la nota crédito y no quedó tiempo para verificarla. La anulación quedó bloqueada: revise en Siigo Nube si la nota crédito existe antes de liberarla.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_time_budget_exhausted: {
+    // Task 1.6. Partial credit note parked in `unknown`: never retry blindly.
+    message:
+      "Se agotó el tiempo antes de que Siigo confirmara la nota crédito. Quedó bloqueada: verifíquela en Siigo Nube y resuélvala en Emisiones Bloqueadas antes de reintentar.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_not_started_time_budget: {
+    // Task 1.6. Refused before the claim and before any POST: a manual retry is safe.
+    message: "No se envió la nota crédito a Siigo por falta de tiempo en la petición. No se creó nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
     message: "Servidor de facturación ocupado. Reintento automático en curso...",
     severity: "warning",
