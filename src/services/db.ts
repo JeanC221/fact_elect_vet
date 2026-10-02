@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { attachDatabasePool } from "@vercel/functions";
 
 /**
  * Shared Postgres connection pool (Supabase, transaction-mode pooler on :6543).
@@ -16,7 +17,25 @@ declare global {
   var __pgPool: Pool | undefined;
 }
 
-function createPool(): Pool {
+/**
+ * Idle connections are closed after 5 s. pg-pool's default is 10 s
+ * (node_modules/pg-pool/index.js: `idleTimeoutMillis = 10000`). attachDatabasePool
+ * keeps the Fluid compute instance alive for the pool's idleTimeoutMillis after
+ * each client release so idle sockets are closed before the instance is frozen
+ * (https://github.com/vercel/vercel/blob/main/packages/functions/docs/index/functions/attachDatabasePool.md);
+ * a shorter value reduces that extra keep-alive. Project choice, not a vendor-recommended number.
+ */
+export const POOL_IDLE_TIMEOUT_MS = 5_000;
+
+/**
+ * Max wait to obtain a client/establish a connection. pg-pool's default is 0
+ * (no timeout: a saturated pool or unreachable DB waits forever and burns the
+ * 280 s request budget, see REQUEST_BUDGET_MS). 10 s is a project choice: well
+ * under the budget, generous for a pooler connect + TLS handshake.
+ */
+export const POOL_CONNECTION_TIMEOUT_MS = 10_000;
+
+export function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error(
@@ -44,11 +63,16 @@ function createPool(): Pool {
         "y pega su contenido completo (incluyendo las líneas BEGIN/END) en esa variable de entorno.",
     );
   }
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     ssl: { rejectUnauthorized: true, ca: caCert },
     max: 5,
+    idleTimeoutMillis: POOL_IDLE_TIMEOUT_MS,
+    connectionTimeoutMillis: POOL_CONNECTION_TIMEOUT_MS,
   });
+  // Must be called right after creating the pool (per @vercel/functions docs).
+  attachDatabasePool(pool);
+  return pool;
 }
 
 /** Reuse the pool across hot invocations; create once per cold start. */
