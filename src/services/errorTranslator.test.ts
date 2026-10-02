@@ -17,6 +17,18 @@ describe("translateSiigoError", () => {
     expect(r.detail).toBe("raw id msg");
   });
 
+  it("task 1.5 — emission_time_budget_exhausted says the consultation is blocked, never 'intente nuevamente'", () => {
+    const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "x"));
+    expect(r).toMatchObject({ severity: "error", retryable: false });
+    expect(r.message).toContain("no se reintentó por tiempo");
+    expect(r.message).not.toContain("intente nuevamente");
+  });
+
+  it("task 1.5 — emission_not_started_time_budget says nothing was created", () => {
+    const r = translateSiigoError(new SiigoApiError("emission_not_started_time_budget", "x"));
+    expect(r.message).toContain("No se creó nada");
+  });
+
   it("maps invalid_total_payments to error/edit_payments/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
     expect(r).toMatchObject({ severity: "error", quickAction: "edit_payments", retryable: false });

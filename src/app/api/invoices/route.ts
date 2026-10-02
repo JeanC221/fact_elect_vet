@@ -7,7 +7,8 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchInvoiceRowsForInvoices, fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
+import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
   buildObservations,
@@ -118,6 +119,23 @@ class EmissionCreditNoteConfirmationRequiredError extends Error {
 }
 
 /**
+ * Task 1.5 — the internal retry was skipped because the request budget left
+ * too little time for a second POST plus its reconciliation. Thrown with the
+ * claim held and no HTTP status, so the catch block parks the claim in
+ * `unknown` (never released): the FIRST POST's outcome is still unresolved.
+ */
+class EmissionTimeBudgetExhaustedError extends Error {
+  constructor() {
+    super(
+      "Siigo falló al emitir y la verificación inmediata no encontró la factura, pero no se reintentó por tiempo " +
+        "(presupuesto de la petición agotado) y la factura aún podría aparecer con retraso. La consulta queda bloqueada: " +
+        "revise en Siigo Nube si la factura existe antes de liberarla.",
+    );
+    this.name = "EmissionTimeBudgetExhaustedError";
+  }
+}
+
+/**
  * Sum the payload the way Siigo will: quantity x VAT-inclusive unit price.
  *
  * `taxed_price` is required on every line here. The mapper only ever emits
@@ -182,7 +200,27 @@ function reconcileDelayMs(): number {
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * Task 1.5 — time reserved for the reconciliation that follows the retry: one
+ * list page + one detail GET at their 30 s ceiling (task 1.3). Design value,
+ * not a measured Siigo latency; the worst case (5 pages + detail) is longer,
+ * but an overrun there only leaves the claim `pending` (still blocking).
+ */
+const RECONCILE_ESTIMATE_MS = 60_000;
+
+/**
+ * Task 1.5 — shortest first POST worth sending. Design value (same order as
+ * the 30 s read timeouts of task 1.3), not a measured Siigo latency. Below it
+ * the request is refused BEFORE the claim: a near-zero POST would only time
+ * out and wedge the consultation in `unknown` for a request Siigo barely saw.
+ */
+const MIN_POST_TIMEOUT_MS = 30_000;
+
+/** Time that must stay free after a POST for the sleep + reconciliation that follow an ambiguous failure. */
+const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
@@ -290,6 +328,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // consultation and must not leave a claim behind that blocks the retry.
     const { accessToken, partnerId } = await getSiigoAccessToken();
 
+    // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
+    // reconciliation still fits after it. Checked BEFORE the claim: if not
+    // even a short POST fits, nothing is sent and nothing is claimed.
+    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
+    if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "emission_not_started_time_budget",
+            message:
+              "No se envió la factura a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. " +
+              "No se creó nada y la consulta no quedó bloqueada; puede reintentar.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
     await acquireInvoiceClaim(consultationId, emissionKey);
@@ -297,7 +353,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     let response: SiigoInvoiceResponse;
     try {
-      response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey);
+      response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs);
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 
@@ -315,8 +371,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // Siigo answered and the document is genuinely absent, so exactly one
       // more attempt is safe. A NEW key is required (see above); the marker
       // stays the same so the second reconciliation still matches.
+      //
+      // Task 1.5 — only if a full POST plus its reconciliation still fits in
+      // the request budget. Otherwise the platform could kill the function
+      // mid-retry; stopping here leaves the claim `unknown` with an honest
+      // message instead.
+      if (deadline.remainingMs() < SIIGO_POST_TIMEOUT_MS + reconcileReserveMs()) {
+        throw new EmissionTimeBudgetExhaustedError();
+      }
       try {
-        response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey());
+        response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS);
       } catch (second) {
         if (provablyCreatedNothing(second)) throw second;
         await sleep(reconcileDelayMs());
@@ -387,6 +451,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         },
         { status: 409 },
       );
+    }
+    if (err instanceof EmissionTimeBudgetExhaustedError) {
+      return NextResponse.json({ error: { code: "emission_time_budget_exhausted", message: err.message } }, { status: 504 });
     }
     if (err instanceof ReconciliationTruncatedError) {
       // C-7. Not the same as "no lo encontré, no existe": the search gave up

@@ -228,7 +228,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: `next build` en verde; test que importa el módulo y verifica el valor.
   - Commit: `chore(api): pin maxDuration on emission routes`
 
-- [ ] **1.5 — Reintento de emisión condicionado al presupuesto**
+- [x] **1.5 — Reintento de emisión condicionado al presupuesto**
   - Modelo: **Opus** — toca claims, Idempotency-Key y reconciliación de la emisión. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts`, `src/services/siigoApi.ts` (+ tests).
   - Cambio: `submitInvoice`/`postToSiigo` aceptan `timeoutMs` opcional
@@ -281,7 +281,21 @@ mensaje honesto, en vez de que la mate la plataforma.
 | 1.2 | (este commit) | 1.148 | 2026-10-02 | Timeouts 30 s (página) / 15 s (token); `Retry-After` > 10 s → `requests_limit` sin dormir |
 | 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
 | 1.4 | (este commit) | 1.158 | 2026-10-02 | `maxDuration = 300` en las 3 rutas de emisión; `REQUEST_BUDGET_MS = 280_000` en `httpTimeout.ts`; test `src/app/api/maxDuration.test.ts` |
+| 1.5 | (este commit) | 1.167 | 2026-10-02 | `submitInvoice(…, timeoutMs)` vía `fetchWithTimeout` (por defecto 120 s; timeout al leer el body de un 2xx → `request_timeout` sin status). Ruta: deadline al entrar; POST #1 = min(120 s, restante − reserva de reconciliación 2 s + 60 s); si < 30 s → 503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥ 120 s + reserva, si no → `unknown` + 504 `emission_time_budget_exhausted`. Ambos códigos en `errorTranslator`. `/code-review high`: 7 hallazgos, 6 aplicados; #5 (liberar en vez de `unknown` cuando la reconciliación dio `null`) descartado por spec |
 
 ## 5. Hallazgos durante la ejecución
 
 _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
+
+- **(1.5) `reconcileInvoice` no recibe el deadline.** Tras el POST #2 la
+  reconciliación usa sus 30 s por petición (peor caso 5 páginas + detalle ≈ 180 s)
+  y puede rebasar los 300 s: la plataforma mata la función y el claim queda
+  `pending` (bloqueante, seguro) con un 504 no-JSON. La reserva de 60 s cubre
+  lista + detalle, no el peor caso. Arreglo: `timeoutMs`/deadline opcional en
+  `findInvoiceByMarker`/`fetchInvoiceDetail`. Encaja con 1.6 (mismo patrón en NC).
+- **(1.5) `fetchWithTimeout` deja la señal armada durante la lectura del body.**
+  `res.json()` en `invoiceReconciliation.ts:167,219`,
+  `creditNoteReconciliation.ts:89,131`, `provetApi.ts:149`, `provetAuth.ts:104,114`
+  y `siigoCatalogs.ts:53` puede lanzar un `DOMException TimeoutError` crudo, no
+  mapeado a `SiigoApiError`/`ProvetApiError`. Dirección segura (no libera
+  claims), pero el usuario ve un 500 en inglés. Corregido solo en `postToSiigo`.

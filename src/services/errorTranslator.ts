@@ -154,6 +154,23 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  emission_time_budget_exhausted: {
+    // Task 1.5. The claim is parked in `unknown`: a blind retry is exactly
+    // what must not happen, so retryable: false like reconciliation_truncated.
+    message:
+      "Siigo falló y no se reintentó por tiempo. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  emission_not_started_time_budget: {
+    // Task 1.5. Refused before the claim and before any POST: nothing exists
+    // at Siigo, so a manual retry is safe.
+    message: "No se envió la factura a Siigo por falta de tiempo en la petición. No se creó nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
     message: "Servidor de facturación ocupado. Reintento automático en curso...",
     severity: "warning",

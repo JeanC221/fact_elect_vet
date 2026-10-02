@@ -5,6 +5,7 @@ import {
   siigoCreditNoteResponseSchema, siigoCreditNoteSchema,
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
+import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 
 /** Custom error class wrapping Siigo/DIAN error responses. */
 export class SiigoApiError extends Error {
@@ -108,16 +109,15 @@ export const SIIGO_POST_TIMEOUT_MS = 120_000;
 async function postToSiigo<B, R>(
   path: string, body: B, bodySchema: z.ZodType<B>, responseSchema: z.ZodType<R, z.ZodTypeDef, unknown>,
   accessToken: string, partnerId: string, idempotencyKey: string,
+  timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<R> {
   const validBody = bodySchema.parse(body);
   const validPartnerId = partnerIdHeaderSchema.parse(partnerId);
   const validIdempotencyKey = idempotencyKeyHeaderSchema.parse(idempotencyKey);
   console.info(`[Siigo] payload validated against official contract before POST ${path}`);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIIGO_POST_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(`${SIIGO_API_BASE_URL}${path}`, {
+    res = await fetchWithTimeout(`${SIIGO_API_BASE_URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -126,28 +126,46 @@ async function postToSiigo<B, R>(
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify(validBody),
-      signal: controller.signal,
-    });
+    }, timeoutMs);
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err instanceof HttpTimeoutError) {
       throw new SiigoApiError(
         "request_timeout",
-        `Siigo no respondió en ${SIIGO_POST_TIMEOUT_MS / 1000}s. La factura puede haberse creado igualmente — revise el historial antes de reintentar.`,
+        `Siigo no respondió en ${Math.ceil(timeoutMs / 1000)}s. La factura puede haberse creado igualmente — revise el historial antes de reintentar.`,
       );
     }
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) throw await toSiigoError(res);
-  return responseSchema.parse(await res.json());
+  // The timeout signal stays armed while the body streams: a 2xx whose body
+  // is cut off by it is still ambiguous (the document may exist), so it maps
+  // to the same status-less request_timeout instead of a raw DOMException.
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new SiigoApiError(
+        "request_timeout",
+        `Siigo no terminó de responder en ${Math.ceil(timeoutMs / 1000)}s. La factura puede haberse creado igualmente — revise el historial antes de reintentar.`,
+      );
+    }
+    throw err;
+  }
+  return responseSchema.parse(raw);
 }
 
+/**
+ * `timeoutMs` lets a caller with a request deadline (POST /api/invoices, task
+ * 1.5) shrink the POST below its own 120 s ceiling. A timeout is thrown without
+ * an HTTP status, so callers keep reading it as ambiguous — never as "nothing
+ * was created".
+ */
 export function submitInvoice(
   payload: SiigoInvoicePayload, accessToken: string, partnerId: string,
-  idempotencyKey: string = generateIdempotencyKey(),
+  idempotencyKey: string = generateIdempotencyKey(), timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<SiigoInvoiceResponse> {
-  return postToSiigo("/v1/invoices", payload, siigoInvoicePayloadSchema, siigoInvoiceResponseSchema, accessToken, partnerId, idempotencyKey);
+  return postToSiigo("/v1/invoices", payload, siigoInvoicePayloadSchema, siigoInvoiceResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
 }
 
 export function submitCreditNote(

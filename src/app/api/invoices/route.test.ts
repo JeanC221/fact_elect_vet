@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
@@ -177,7 +177,7 @@ describe("POST /api/invoices", () => {
     expect(json).toEqual(siigoResponse);
     expect(submitInvoice).toHaveBeenCalledWith(
       expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${CONSULTATION_ID}`) }),
-      mockAccessToken, mockPartnerId, "IDEMKEY123",
+      mockAccessToken, mockPartnerId, "IDEMKEY123", 120_000,
     );
     expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
   });
@@ -607,6 +607,102 @@ describe("POST /api/invoices", () => {
     expect(res.status).toBe(400);
     expect(claims.has(CONSULTATION_ID)).toBe(false);
     expect(submitInvoice).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Task 1.5 — the internal retry is gated on the request budget (280 s). The
+ * route's deadline reads `Date.now`, so a fake clock is advanced from inside
+ * the mocked Siigo/Provet calls to simulate where the time went. The clock
+ * starts at the real time so the session cookie still verifies.
+ */
+describe("POST /api/invoices — task 1.5: retry gated on the remaining request budget", () => {
+  let clock = 0;
+  const advance = (ms: number) => { clock += ms; };
+  const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+  afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  it("(a) retries when a full POST + reconciliation still fits in the remaining budget", async () => {
+    // 50 s spent → 230 s left ≥ 120 s POST + 60 s reconciliation estimate (delay 0).
+    vi.mocked(submitInvoice)
+      .mockImplementationOnce(async () => { advance(50_000); throw siigo500(); })
+      .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+    expect(res.status).toBe(200);
+    expect(submitInvoice).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(120_000);
+    expect(vi.mocked(submitInvoice).mock.calls[1][4]).toBe(120_000);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
+  });
+
+  it("(b) does NOT retry when it no longer fits: claim stays `unknown`, never released, with an honest Spanish message", async () => {
+    // 101 s spent → 179 s left < 120 s POST + 60 s reconciliation estimate (delay 0).
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(101_000); throw siigo500(); });
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+    const json = await res.json();
+
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(reconcileInvoice).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("emission_time_budget_exhausted");
+    expect(json.error.message).toContain("no se reintentó por tiempo");
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no se reintentó por tiempo");
+  });
+
+  it("(c) a 4xx still releases the claim, even with the budget almost spent", async () => {
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => {
+      advance(270_000);
+      throw new SiigoApiError("invalid_reference", "Cliente inexistente.", 400);
+    });
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(res.status).toBe(400);
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(reconcileInvoice).not.toHaveBeenCalled();
+    expect(claims.has(CONSULTATION_ID)).toBe(false);
+  });
+
+  it("clamps the first POST's timeout so a reconciliation still fits after it", async () => {
+    // Provet ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(150_000); return []; });
+    vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(70_000);
+  });
+
+  it("refuses BEFORE the claim when not even a short first POST fits — nothing sent, consultation not wedged", async () => {
+    // Provet ate 200 s → 80 s left − 60 s reserve = 20 s < 30 s minimum POST.
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(200_000); return []; });
+
+    const res = await POST(makeRequest(validBody));
+    const json = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(json.error.code).toBe("emission_not_started_time_budget");
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(claims.has(CONSULTATION_ID)).toBe(false);
   });
 });
 

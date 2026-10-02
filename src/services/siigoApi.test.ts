@@ -132,6 +132,26 @@ describe("submitInvoice", () => {
     );
   });
 
+  it("honors a caller-supplied timeoutMs: a hung POST becomes a status-less request_timeout", async () => {
+    // Hangs until the timeout signal fires, like a real stalled socket.
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await submitInvoice(payload, "t", "PARTNER1", "TIMEOUTKEY1", 20).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("maps a timeout while reading a 2xx body to a status-less request_timeout (the document may exist)", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("timed out", "TimeoutError"); },
+    } as unknown as Response);
+    const err = await submitInvoice(payload, "t", "PARTNER1", "TIMEOUTKEY2", 1_000).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
   it("wraps network failures as service_unavailable (no unhandled rejections)", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
     await expect(submitInvoice(payload, "t", "PARTNER1")).rejects.toMatchObject(
