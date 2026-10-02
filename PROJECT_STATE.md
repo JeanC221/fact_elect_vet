@@ -762,7 +762,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 |---|---|---|
 | **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE** |
 | **P-2** | N8 | Captura del 201 crudo de nota crédito y resolución de la contradicción del enum `reason` (la tabla lista 1,2,3,4,6,7; el esquema declara 1-6) |
-| **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito |
+| **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito. **`maxDuration` FIJADO (Tarea 1, 2026-10-02) — ver `### Resolved — Tarea 1, P-3/N11`. Pendiente: confirmar Fluid compute en el dashboard** |
 | **P-4** | N17 | Confirmar si la ventana de reconciliación sobraba, y si `created` viene en COT o UTC |
 | **P-5** | — | CSP fase 2, precedida por el endpoint de recolección (H-3 del informe de proyecto): hoy la condición de salida es **inobservable** |
 | **P-6** | P-1 | Correr `GET /invoice/?credit_note__is=true` contra el tenant de **producción**. Decide si el detector H-14 hace falta |
@@ -846,8 +846,9 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
    con condición de entrada explícita: **bloqueada hasta que H-1 esté cerrado**.
    Motivo medible: `provetApi.ts:144` hace `all.push(...results)` con
    `page_size=1000` sobre seis colecciones, contra los 512 MB de Starter.
-   A favor de Render: región Ohio (`us-east-2`), donde vive Supabase; hoy el
-   despliegue está en `iad1`, Virginia.
+   A favor de Render: región Ohio (`us-east-2`), donde vive Supabase; al
+   decidirse esto el despliegue estaba en `iad1`, Virginia (desde la Tarea 1.8
+   está en `cle1`, Cleveland — ver `### Resolved — Tarea 1, P-3/N11`).
    *Actualización del 2026-09-10:* con `invoice__in` confirmado, la huella de
    `/invoicerow/` no se reduce — **se elimina**. La condición se relaja.
 
@@ -865,6 +866,9 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
    300 s por defecto y 800 s de máximo; el peor caso medido de una emisión con
    reintento y reconciliación ronda los 250 s. Eso cierra N11 sin migrar nada,
    pero hay que **fijarlo, no asumirlo**, y confirmar antes Fluid compute.
+   *Corrección 2026-10-02 (Tarea 1.9):* ese «peor caso ~250 s» no incluía la
+   reconciliación sin tope; el cálculo verificado contra el código da ≈ 400 s teóricos
+   (`docs/AUDIT_REPORT.md §3.1.1`).
    *Matiz medido:* Fluid compute viene **habilitado por defecto**; el modo heredado
    solo afecta a proyectos desplegados antes del 2025-04-23. Este es de 2026, así
    que la verificación es una confirmación, no un bloqueante.
@@ -1018,7 +1022,7 @@ no como `mv`, según la decisión de plataforma nº 6.
 - **Consecuencia operativa que Jean debe decidir por separado (no es un
   bloqueante de este cambio, pero es real):** en Vercel, el middleware de Edge
   corría en el CDN con arranque en frío casi nulo; una función Node arranca en
-  la región de `vercel.json` (`iad1`) y tiene arranque en frío
+  la región de `vercel.json` (`cle1` desde 2026-10-02; era `iad1`) y tiene arranque en frío
   sustancialmente peor. Como el matcher cubre todo salvo `login` y estáticos,
   **cada request de la clínica paga ahora una invocación de función Node**.
   Esto mueve consumo de la cuota de Edge Middleware a la de Functions, lo cual
@@ -1426,6 +1430,38 @@ factura en el tope, día de Bogotá vs UTC, línea extra en el payload. Todos mu
 **Orden de despliegue — obligatorio:** correr `docs/SQL_C19_credit_note_claims.sql` en
 Supabase **antes** de desplegar. Desde este código, Anular (C-10) consulta la tabla nueva.
 
+### Resolved — Tarea 1, P-3/N11 (presupuesto de ejecución serverless, 2026-10-02)
+
+Plan y registro en `docs/AUDIT_REPORT.md` (§3, microtareas 1.1–1.9). **Cerrada con
+excepción:** el criterio «ninguna ruta puede superar 300 s» **no se cumple** para
+`POST /api/invoices` (ver abajo).
+
+- **Hecho (verificado contra el código el 2026-10-02):**
+  - `src/services/httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`,
+    `REQUEST_BUDGET_MS = 280_000` (300 s de `maxDuration` − 20 s de margen).
+  - `export const maxDuration = 300` en `invoices`, `credit-notes` y
+    `partial-credit-notes` (N11: **fijado, no asumido**).
+  - Timeouts: Provet token 15 s, página 30 s (`Retry-After` > 10 s →
+    `requests_limit` sin dormir); reconciliación y catálogos Siigo 30 s/GET;
+    POST a Siigo 120 s por defecto, recortado al presupuesto restante.
+  - Emisión de factura: POST #1 = min(120 s, restante − reserva de 62 s); si < 30 s →
+    503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥
+    182 s, si no `unknown` + 504 `emission_time_budget_exhausted`. Notas crédito:
+    mismo patrón con deadline también en la reconciliación.
+  - Pool de Postgres: `idleTimeoutMillis` 5 s, `connectionTimeoutMillis` 10 s,
+    `attachDatabasePool` de `@vercel/functions`.
+  - Región de funciones: `iad1` → `cle1` (Supabase en `us-east-2`, confirmado por Jean).
+- **NO cumplido:** peor caso teórico de `POST /api/invoices` ≈ **400 s** (no ≤ 280 s).
+  `reconcileInvoice` (hasta 5 páginas + detalle × 30 s = 182 s) no recibe el deadline, y
+  las fases previas (Provet, auth de Siigo) tampoco. Si ocurre, la plataforma mata la
+  función con el claim en `pending` (bloqueante, sin doble timbrado) y el usuario ve un
+  504 no-JSON. Cálculo en `AUDIT_REPORT.md §3.1.1`; corrección en la microtarea **1.10**.
+- **Pendiente de Jean / de preview (no medible fuera de Vercel):** confirmar Fluid
+  compute en el dashboard (P-3); medir fugas de conexión del pool (1.7) y latencia
+  antes/después de `cle1` (1.8). Los topes de 15/30/60/120 s son valores de diseño, no
+  latencias medidas.
+- Hallazgos abiertos tras T1: `AUDIT_REPORT.md §5` (tabla de estado).
+
 ## Last Update
 
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
@@ -1562,7 +1598,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
   equipo lo comprometido es la contraseña, no la sesión, y matar sesiones sin
   rotar deja al atacante con una contraseña que funciona; (2) lo único que
   compra son ~90 segundos frente a un redespliegue; (3) costaría un round-trip
-  **cross-region** (`iad1` → `us-east-2`) en el único camino del código con cero
+  **cross-region** (`cle1` → `us-east-2`; era `iad1` → `us-east-2`) en el único camino del código con cero
   I/O, sobre **7.000–12.000 requests/día** (cola cada 20s × ~4 dispositivos,
   salud cada 60s), con un modo de fallo sin salida limpia; (4) con dos
   identidades, "cerrar todas las sesiones" y "rotar la credencial" son la misma
@@ -2727,8 +2763,9 @@ below is post-plan work, ordered by what blocks it.
   falta de backup, no espacio. **Sin decisión tomada todavía** sobre si/cuándo
   subir de tier — Jean lo decide, candidato natural para la misma sesión de
   infraestructura que trate Vercel Pro.
-- `vercel.json` pins `"regions": ["iad1"]` (Washington) while Supabase sits in
-  `us-east-2` (Ohio). Worth revisiting when moving to Pro.
+- ~~`vercel.json` pins `"regions": ["iad1"]` (Washington) while Supabase sits in
+  `us-east-2` (Ohio).~~ **Resuelto en la Tarea 1.8 (2026-10-02):** `"regions": ["cle1"]`
+  (Cleveland, mismo metro que `us-east-2`). Latencia no medida aún.
 
 ---
 

@@ -247,7 +247,8 @@ en orden de peso:
    por dispositivo (`NEXT_PUBLIC_QUEUE_POLL_MS`, ~4 dispositivos) y el semáforo
    de salud cada 60s → del orden de **7.000–12.000 requests/día** en un turno
    de 8h. Cada uno pagaría un round-trip **cross-region** (función en `iad1`
-   por `vercel.json`, Supabase en `us-east-2`) en el único camino del código
+   por `vercel.json` al escribir este diseño —desde la Tarea 1.8 es `cle1`, mismo
+   metro que Supabase en `us-east-2`; latencia sin medir—) en el único camino del código
    que hoy tiene **cero I/O**. Y Postgres caído no tiene salida limpia: fallar
    cerrado desloguea a la clínica entera facturando; fallar abierto es
    revocación que no revoca en silencio.
