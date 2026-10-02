@@ -462,11 +462,14 @@ archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
   Nunca `modified__gte` en hijos (trampa #1 de `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`).
 - **La emisión deja de bajar `/invoice/` entero.** C-18/C-19 necesitan la
   ordinaria y las NC que apuntan a la consulta. Candidatos, por orden de
-  preferencia y según lo que 2.1 mida como declarado **y** funcional:
-  - (a) filtro por `original_consultation`;
-  - (b) `credit_note__is=true` + filtro por `credit_note_original_invoice` con
-    el id de la ordinaria;
-  - (c) `credit_note__is=true` sin ventana (solo NC: crece, pero ≪ facturas).
+  preferencia y según lo que 2.1 mida como declarado **y** funcional. **2.1
+  midió (2026-10-02): (a) y (b) no filtran; queda (c).**
+  - ~~(a) filtro por `original_consultation`~~ — descartado: no declarado, el
+    servidor lo ignora;
+  - ~~(b) filtro por `credit_note_original_invoice`~~ — descartado: ídem;
+  - **(c) `credit_note__is=true` sin ventana** (funciona: 8 de 52) + filtro en
+    el cliente por `original_consultation` (solo NC: crece con las NC, no con
+    las facturas).
 
   El filtro en cliente se mantiene siempre (patrón de
   `fetchInvoicesForConsultation`): si el servidor ignora el filtro, se pagan
@@ -496,10 +499,11 @@ archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
 
 ### 4.3 Microtareas
 
-**Dependencias.** 2.8–2.12 quedan **bloqueadas por el resultado de 2.1**. Lo
-ejecuta Jean, porque este contenedor no llega a Provet ni a
-`developers.provetcloud.com` (medido el 2026-10-02: el proxy devuelve 403 al
-CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
+**Dependencias.** 2.8–2.12 estaban **bloqueadas por el resultado de 2.1**. Lo
+ejecutó Jean el 2026-10-02 (este contenedor no llega a Provet ni a
+`developers.provetcloud.com`: el proxy devuelve 403 al CONNECT). Con
+`medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14` **ya no están bloqueadas**: cada
+una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.1.
 
 - [x] **2.1 — Script de medición de carga de Provet**
   - Modelo: **Sonnet** — script nuevo, solo lectura, sin consumidores en `src/`.
@@ -541,6 +545,22 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
     Presupuesto propio (cabecera del script): peor caso 36 GET / peso 55; máximo
     20 % del límite en `/invoice/` (12/60) y 9 % en `/patient/` (27/300, donde va
     la única llamada `page_size=1000`). Limitador propio al 50 % del límite.
+  - **Medición ejecutada (Jean, 2026-10-02, 35 GET / peso 54 / 0 × 429)** →
+    `medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14`. Lo que decide:
+    - **Funcionan:** `/client/?id__in`, `/patient/?id__in`,
+      `/phonenumber/?client__in`, `/invoice/?consultation__in`,
+      `/invoice/?consultation__is` (ya OBSERVADO) y `/invoice/?credit_note__is=true`.
+    - **No filtran (Provet los acepta e ignora):** `/phonenumber/?id__in`,
+      `/invoice/?original_consultation__is|in` y
+      `?credit_note_original_invoice__is|in`. Ninguno está declarado en el OpenAPI.
+    - **Candidatos (a) y (b) de §4.2 descartados;** queda solo (c).
+    - **Provet no expone cabeceras de rate limit:** el peso sigue siendo
+      DOCUMENTADO; H-15 solo se cierra capturando un 429.
+    - **`page_size` por defecto = 50** medido en `/invoice/`, `/invoicerow/` y
+      `/consultationitem/`; **no concluyente** en las otras cuatro (tenant demo
+      demasiado pequeño).
+    - El tenant es el demo US: la ventana de 30 d devuelve 0 de 39 consultas.
+      Los totales no dimensionan la clínica.
 
 - [ ] **2.2 — La cola deja de descargar `/consultationitem/`**
   - Modelo: **Sonnet** — borra una llamada cuyo resultado se descarta; los tests de la ruta cubren la salida.
@@ -662,13 +682,13 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
 - [ ] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
   - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).
-  - Bloqueada por: 2.1 (qué filtro de NC existe y funciona).
+  - Desbloqueada por 2.1: el único filtro de NC que funciona es `credit_note__is=true` (candidato (c)); `original_consultation` y `credit_note_original_invoice` no filtran (`EVIDENCIA_APIS.md §2.14`).
   - Archivos: `src/services/provetApi.ts` (fetcher nuevo
     `fetchCreditNotesForConsultation(consultationId, ordinaryInvoiceIds, token, deadline?)`),
     `src/app/api/invoices/route.ts` (+ tests).
   - Cambio:
     - `allProvetInvoices` = `consultationInvoices` ∪ las NC del fetcher (el
-      candidato (a), (b) o (c) de §4.2, según 2.1).
+      candidato (c) de §4.2: `credit_note__is=true` sin ventana).
     - El fetcher filtra **también en el cliente** por
       `credit_note === true && original_consultation === id`.
     - La ruta deja de llamar a `fetchInvoices`.
@@ -682,7 +702,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
 - [ ] **2.9 — NC parcial y cola de NC sin `/invoice/` entero**
   - Modelo: **Opus** — `partial-credit-notes` re-deriva la NC antes del claim (C-19): un fallo de lookup no puede convertirse en un «no existe» que libere o emita. `/code-review high`.
-  - Bloqueada por: 2.1 y 2.8 (reusa su fetcher).
+  - Desbloqueada por 2.1; depende de 2.8 (reusa su fetcher).
   - Archivos: `src/app/api/partial-credit-notes/route.ts`,
     `src/app/api/credit-note-queue/route.ts`, `src/services/provetApi.ts` (+ tests).
   - Cambio:
@@ -700,7 +720,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
 - [ ] **2.10 — Cola: facturas y filas acotadas a la ventana** (corrige el techo de 800 de H-1)
   - Modelo: **Opus** — decide qué filas de factura llegan a los ítems y al total de la cola (montos del documento DIAN): un join incompleto subfactura en silencio. `/code-review high`.
-  - Bloqueada por: 2.1 (que `consultation__in` filtre de verdad) y el candidato de NC de 2.8.
+  - Desbloqueada por 2.1 (`consultation__in` filtra de verdad: 3 de 52); depende del fetcher de NC de 2.8.
   - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
   - Cambio:
     - `/invoice/` → `consultation__in=<ids de la ventana>` + las NC con
@@ -717,7 +737,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
 - [ ] **2.11 — Cola: clientes, pacientes y teléfonos por id**
   - Modelo: **Sonnet** — sin montos; un cliente ausente ya se ve en pantalla («Cliente desconocido»), no se pierde en silencio. Si 2.1 no encuentra un filtro que funcione, la microtarea se limita a documentarlo; no se inventa un sustituto (§1B, pregunta 2).
-  - Bloqueada por: 2.1.
+  - Desbloqueada por 2.1: `/client/?id__in`, `/patient/?id__in` y `/phonenumber/?client__in` funcionan; `/phonenumber/?id__in` **no** (no usarlo).
   - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
   - Cambio:
     - Con los ids de `client`/`patient` de las consultas de la ventana →
@@ -732,7 +752,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
 - [ ] **2.12 — `page_size` por endpoint (H-15)**
   - Modelo: **Sonnet** — constantes con origen medido; los tests de paginación lo cubren.
-  - Bloqueada por: 2.1 (default de cada endpoint).
+  - Desbloqueada por 2.1, **con un hueco**: el default 50 está medido en `/invoice/`, `/invoicerow/` y `/consultationitem/`; en `/consultation/`, `/client/`, `/patient/` y `/phonenumber/` no es concluyente (tenant demo pequeño). Para esas cuatro se usa el 50 documentado y se anota como no medido; el peso real solo se cierra capturando un 429 (Provet no expone cabeceras).
   - Archivos: `src/services/provetApi.ts` (+ test).
   - Cambio:
     - `DEFAULT_PAGE_SIZE = 1000` → en las llamadas filtradas, el default medido
@@ -779,7 +799,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 | 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
 | 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §H. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
 | T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
-| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **no ejecutado contra Provet** y el OpenAPI no es alcanzable desde aquí (403): lo corre Jean. Resultado → `EVIDENCIA_APIS.md` §2.4/§2.10 por la sesión que lo reciba. Gates: 69 archivos / 1.214 tests, build exit 0 |
+| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

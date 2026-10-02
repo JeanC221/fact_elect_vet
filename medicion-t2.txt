@@ -1,0 +1,129 @@
+==============================================================================
+T2 — medición de carga de Provet · 2026-10-02T21:14:23.300Z
+Tenant: awstest.provetcloud.com · ventana de sync: 30 d
+==============================================================================
+(Salida de `npx tsx --env-file=.env.local scripts/medir-t2.ts`, ejecutada por
+Jean. Copia con la codificación corregida: el original, redirigido desde
+PowerShell, llegó con mojibake UTF-8 → cp850; el contenido es el mismo.)
+
+## 1 — Totales por colección (`count` con `page_size=1`)
+
+Hoy cada lista pide `page_size=1000` (peso 20 por página, documentado) y sigue `next` hasta 50 páginas.
+
+| colección | HTTP | count | páginas @1000 | peso por sondeo | límite/min | peso / límite |
+|---|---|---|---|---|---|---|
+| /consultation/ (ventana 30 d, `modified__gte`) | 200 | **0** | 1 | 20 | 100 | 20,0 % |
+| /consultation/ (total) | 200 | **39** | 1 | 20 | 100 | 20,0 % |
+| /client/ | 200 | **11** | 1 | 20 | 125 | 16,0 % |
+| /patient/ | 200 | **16** | 1 | 20 | 300 | 6,7 % |
+| /invoice/ (total, NC incluidas) | 200 | **52** | 1 | 20 | 60 | 33,3 % |
+| /invoice/?credit_note__is=true | 200 | **8** | 1 | 20 | 60 | 33,3 % |
+| /phonenumber/ | 200 | **13** | 1 | 20 | 900 | 2,2 % |
+| /consultationitem/ | 200 | **199** | 1 | 20 | 100 | 20,0 % |
+| /invoicerow/ (total; la cola pide `invoice__in` con todas las facturas) | 200 | **223** | 1 | 20 | 100 | 20,0 % |
+
+«peso por sondeo» = una pasada completa de esa colección con `page_size=1000`. «peso / límite» es lo que
+consume **un** dispositivo por sondeo; la cola sondea cada 20 s (3 sondeos/min): multiplicar por 3 para el consumo por minuto.
+
+**Techo de H-1:** la cola pasa los ids de **todas** las facturas a `invoice__in`; hoy hay **52** (NC incluidas)
+frente a `MAX_INVOICE_BATCH_IDS = 800` → 6,5 % del techo; margen: **748** facturas.
+Notas crédito según `credit_note__is=true`: **8** (ordinarias = 44, válido solo si ese filtro funciona: ver §3).
+
+## 2 — Filtros declarados en el OpenAPI
+
+Fuente: https://developers.provetcloud.com/restapi/0.1/openapi-schema-01.json
+
+| endpoint | filtro | declarado |
+|---|---|---|
+| /client/ | `id__in` | **SÍ** |
+| /patient/ | `id__in` | **SÍ** |
+| /phonenumber/ | `client__in` | **SÍ** |
+| /phonenumber/ | `id__in` | **NO** |
+| /invoice/ | `consultation__in` | **SÍ** |
+| /invoice/ | `consultation__is` | **SÍ** |
+| /invoice/ | `original_consultation__is` | **NO** |
+| /invoice/ | `original_consultation__in` | **NO** |
+| /invoice/ | `credit_note_original_invoice__is` | **NO** |
+| /invoice/ | `credit_note_original_invoice__in` | **NO** |
+| /invoice/ | `credit_note__is` | **SÍ** |
+
+Rutas del OpenAPI que casaron y filtros relacionados que declaran (`consultation|original|credit|id`):
+
+- `/client/` ← /client/: `id__gt`, `id__gte`, `id__in`, `id__is`, `id__is_not`, `id__lt`, `id__lte`, `id__not_in`, `id__not_in_range`, `id__range`, `id_number__in`, `id_number__is`, `id_number__is_not`, `id_number__not_in`
+- `/patient/` ← /patient/: `consultations__in`, `consultations__is`, `consultations__is_not`, `consultations__is_null`, `consultations__not_in`, `id__gt`, `id__gte`, `id__in`, `id__is`, `id__is_not`, `id__lt`, `id__lte`, `id__not_in`, `id__not_in_range`, `id__range`
+- `/phonenumber/` ← /phonenumber/: —
+- `/invoice/` ← /invoice/: `consultation__in`, `consultation__is`, `consultation__is_not`, `consultation__is_null`, `consultation__not_in`, `credit_note__is`, `credit_note__is_not`, `id__gt`, `id__gte`, `id__in`, `id__is`, `id__is_not`, `id__lt`, `id__lte`, `id__not_in`, `id__not_in_range`, `id__range`
+
+## 3 — Filtros que funcionan (filtrado vs sin filtrar + toda fila cumple el filtro)
+
+Muestreo con ids reales del tenant (1 página de 50 por colección, sin filtro):
+
+- consultas leídas: 39 → clientes 2, 4, 3 · pacientes 3, 5, 2
+- teléfonos leídos: 13 → ids 1, 2, 3 · clientes 2, 3, 4
+- facturas leídas: 50 (42 ordinarias) → consultas 1, 2, 3
+- notas crédito muestreadas (8, de la misma página de `/invoice/`) → `original_consultation` 4, 8, 9 · `credit_note_original_invoice` 5, 11, 10
+
+| endpoint | filtro | valores | HTTP | count filtrado | total sin filtro | filas leídas | cumplen | veredicto |
+|---|---|---|---|---|---|---|---|---|
+| /client/ | `id__in` | 2,4,3 | 200 | 3 | 11 | 3 | 3 | **FUNCIONA** |
+| /patient/ | `id__in` | 3,5,2 | 200 | 3 | 16 | 3 | 3 | **FUNCIONA** |
+| /phonenumber/ | `client__in` | 2,3,4 | 200 | 6 | 13 | 6 | 6 | **FUNCIONA** |
+| /phonenumber/ | `id__in` | 1,2,3 | 200 | 13 | 13 | 13 | 3 | **NO FILTRA** (10 de 13 filas no cumplen) |
+| /invoice/ | `consultation__in` | 1,2,3 | 200 | 3 | 52 | 3 | 3 | **FUNCIONA** |
+| /invoice/ | `consultation__is` | 1 | 200 | 1 | 52 | 1 | 1 | **FUNCIONA** |
+| /invoice/ | `original_consultation__is` | 4 | 200 | 52 | 52 | 50 | 1 | **NO FILTRA** (49 de 50 filas no cumplen) (solo se verifican las 50 primeras) |
+| /invoice/ | `original_consultation__in` | 4,8,9 | 200 | 52 | 52 | 50 | 3 | **NO FILTRA** (47 de 50 filas no cumplen) (solo se verifican las 50 primeras) |
+| /invoice/ | `credit_note_original_invoice__is` | 5 | 200 | 52 | 52 | 50 | 1 | **NO FILTRA** (49 de 50 filas no cumplen) (solo se verifican las 50 primeras) |
+| /invoice/ | `credit_note_original_invoice__in` | 5,11,10 | 200 | 52 | 52 | 50 | 3 | **NO FILTRA** (47 de 50 filas no cumplen) (solo se verifican las 50 primeras) |
+| /invoice/ | `credit_note__is` | true | 200 | 8 | 52 | 8 | 8 | **FUNCIONA** |
+
+Veredictos: **FUNCIONA** = HTTP 200, `count` filtrado < total sin filtrar y toda fila devuelta cumple el filtro.
+**NO FILTRA** = alguna fila no lo cumple (el caso `consultationitem?consultation=`: aceptado e ignorado).
+**INCONCLUSO** = el filtrado devuelve toda la colección; repetir con un tenant mayor antes de fiarse.
+
+## 4 — `page_size` por defecto y cabeceras de rate limit
+
+### 4a — `page_size` por defecto (llamada sin el parámetro)
+
+| endpoint | HTTP | filas devueltas | count | `next` | default |
+|---|---|---|---|---|---|
+| /consultation/ | 200 | 39 | 39 | no | no concluyente (el total cabe en una página) |
+| /client/ | 200 | 11 | 11 | no | no concluyente (el total cabe en una página) |
+| /patient/ | 200 | 16 | 16 | no | no concluyente (el total cabe en una página) |
+| /invoice/ | 200 | 50 | 52 | sí | **50** (medido) |
+| /phonenumber/ | 200 | 13 | 13 | no | no concluyente (el total cabe en una página) |
+| /consultationitem/ | 200 | 50 | 199 | sí | **50** (medido) |
+| /invoicerow/ | 200 | 50 | 223 | sí | **50** (medido) |
+
+Documentado: 50 (EVIDENCIA §2.10, medido en `/invoice/`, `/invoicerow/`, `/consultationitem/`; no medido en el resto).
+
+### 4b — Cabeceras de rate limit sobre `/patient/` (300/min, el límite más holgado; no `/invoice/`)
+
+| paso | HTTP | filas | ms | cabeceras de rate limit |
+|---|---|---|---|---|
+| 0 · línea base `page_size=1` | 200 | 1 | 419 | — |
+| A · `page_size=1000` (peso documentado 20) | 200 | 16 | 363 | — |
+| 1 · control `page_size=1` | 200 | 1 | 421 | — |
+| B · `page_size=50` (peso documentado 1) | 200 | 16 | 351 | — |
+| 2 · control `page_size=1` | 200 | 1 | 412 | — |
+
+**Provet NO expone cabeceras de rate limit en esta respuesta** (ninguna cabecera casa con
+`rate|limit|retry|remaining|reset|quota|throttl`). Cabeceras recibidas: allow, cache-control, connection, content-encoding, content-language, content-security-policy, content-type, date, expires, feature-policy, permissions-policy, pragma, referrer-policy, server, strict-transport-security, transfer-encoding, vary, via, x-amz-cf-id, x-amz-cf-pop, x-cache, x-content-type-options, x-frame-options.
+H-15 solo se puede cerrar capturando un 429 (peso real inferido de cuándo aparece), no por cabeceras.
+
+## Consumo real de este script
+
+| endpoint | llamadas | peso | límite/min | peso / límite | 429 recibidos |
+|---|---|---|---|---|---|
+| /consultation/ | 4 | 4 | 100 | 4,0 % | 0 |
+| /client/ | 3 | 3 | 125 | 2,4 % | 0 |
+| /patient/ | 8 | 27 | 300 | 9,0 % | 0 |
+| /invoice/ | 11 | 11 | 60 | 18,3 % | 0 |
+| /phonenumber/ | 5 | 5 | 900 | 0,6 % | 0 |
+| /consultationitem/ | 2 | 2 | 100 | 2,0 % | 0 |
+| /invoicerow/ | 2 | 2 | 100 | 2,0 % | 0 |
+| **total** | 35 | 54 | | | |
+
+Presupuesto de la cabecera del script: peor caso 36 llamadas / peso 55 (los reintentos por 429 no cuentan).
+
+==============================================================================
