@@ -43,3 +43,10 @@ export async function fetchWithTimeout(
     throw err;
   }
 }
+
+/**
+ * Useful per-request time budget for emission routes: `maxDuration` 300 s
+ * (pinned in each route) minus a 20 s margin for DB writes and serialization
+ * (AUDIT_REPORT §3.2). Keep in sync with the routes' `maxDuration`.
+ */
+export const REQUEST_BUDGET_MS = 280_000;

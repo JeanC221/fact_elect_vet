@@ -21,6 +21,7 @@ import {
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * C-19 — emit a PARTIAL credit note that the staff already created in Provet

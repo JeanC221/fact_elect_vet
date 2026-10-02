@@ -17,6 +17,7 @@ import {
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * `consultationId` is mandatory so the emission claim can be marked annulled

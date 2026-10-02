@@ -219,7 +219,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: test por archivo de timeout → error que **no** libera claim.
   - Commit: `fix(siigo): add timeouts to reconciliation and catalog requests`
 
-- [ ] **1.4 — `maxDuration` explícito en las rutas que emiten**
+- [x] **1.4 — `maxDuration` explícito en las rutas que emiten**
   - Modelo: **Haiku** — tres líneas de configuración.
   - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts`.
@@ -280,6 +280,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 | 1.1 | (este commit) | 1.145 | 2026-10-02 | `httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`, `HttpTimeoutError` |
 | 1.2 | (este commit) | 1.148 | 2026-10-02 | Timeouts 30 s (página) / 15 s (token); `Retry-After` > 10 s → `requests_limit` sin dormir |
 | 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
+| 1.4 | (este commit) | 1.158 | 2026-10-02 | `maxDuration = 300` en las 3 rutas de emisión; `REQUEST_BUDGET_MS = 280_000` en `httpTimeout.ts`; test `src/app/api/maxDuration.test.ts` |
 
 ## 5. Hallazgos durante la ejecución
 

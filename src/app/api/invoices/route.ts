@@ -33,6 +33,7 @@ import { requireSession } from "@/services/routeGuard";
 import { toCents } from "@/schemas/provet";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Emission request. `consultationId` is mandatory: without it the server
