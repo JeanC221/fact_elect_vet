@@ -601,7 +601,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - (e) cuerpo que expira al leerse → `request_timeout`.
   - Commit: `fix(provet): bound reads and Retry-After waits by the request deadline`
 
-- [ ] **2.4 — Deadline en el auth de Siigo** (§H 1.9, mitad Siigo; decisión en §4.1.3)
+- [x] **2.4 — Deadline en el auth de Siigo** (§H 1.9, mitad Siigo; decisión en §4.1.3)
   - Modelo: **Sonnet** — timeout en una llamada previa al claim; el token no toca Idempotency-Key ni claims.
   - Archivos: `src/services/siigoAuth.ts` (+ test).
   - Cambio:
@@ -616,6 +616,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Aceptación: tests: restante 10 s → timeout de 10 s; agotado → 0 `fetch`;
     sin deadline → 120 s, como hoy.
   - Commit: `fix(siigo): bound auth request by the request deadline`
+  - **Resultado:** `getSiigoAccessToken(credentials?, deadline?)`; `fetchWithTimeout` con `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `res.json()` con `TimeoutError` → `request_timeout` (también en el cuerpo de error). Ningún llamador pasa aún el deadline (2.5).
 
 - [ ] **2.5 — El tramo previo de las rutas de emisión consume el deadline** (cierra §H 1.9)
   - Modelo: **Opus** — cambia lo que ocurre antes de `acquireInvoiceClaim`/`acquireAnnulmentClaim` en las 3 rutas de emisión: un error mal clasificado dejaría un claim tomado o liberaría uno. `/code-review high` antes del push.
@@ -801,6 +802,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
 | 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
 | 2.3 | (este commit) | 1.225 | 2026-10-02 | `provetApi.ts`/`provetAuth.ts`: `deadline?: Deadline` opcional en `fetchProvetPage`, `firstPage`, todos los `fetch*` y `getProvetAccessToken`; timeout = `min(tope, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `Retry-After`/backoff ≥ restante no se duerme; `res.json()` con `TimeoutError` → `request_timeout` (`isTimeoutError` en `httpTimeout.ts`). Ningún llamador pasa aún el deadline (2.5) |
+| 2.4 | (este commit) | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
 
 ## H. Hallazgos durante la ejecución
 

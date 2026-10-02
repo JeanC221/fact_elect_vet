@@ -4,6 +4,7 @@ import {
   resetSiigoAuthCache,
   SiigoAuthError,
 } from "./siigoAuth";
+import { createDeadline } from "./httpTimeout";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -103,18 +104,63 @@ describe("getSiigoAccessToken", () => {
   });
 
   it("H-7 — aborts and reports a friendly timeout instead of hanging forever (was the other Siigo call with no AbortController, alongside fetchInvoiceFile)", async () => {
-    vi.useFakeTimers();
+    // AbortSignal.timeout uses native timers (not faked): use a short real deadline.
     fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener("abort", () => {
-        const err = new Error("This operation was aborted");
-        err.name = "AbortError";
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
         reject(err);
       });
     }));
-    const promise = getSiigoAccessToken();
-    const assertion = expect(promise).rejects.toMatchObject({ name: "SiigoAuthError", code: "request_timeout" });
-    await vi.advanceTimersByTimeAsync(120_000);
-    await assertion;
+    await expect(getSiigoAccessToken(undefined, createDeadline(30))).rejects.toMatchObject({
+      name: "SiigoAuthError",
+      code: "request_timeout",
+    });
+  });
+
+  describe("deadline (task 2.4)", () => {
+    it("caps the auth timeout at the remaining budget (10 s)", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      try {
+        fetchMock.mockResolvedValue(fakeRes({ access_token: "t" }));
+        await getSiigoAccessToken(undefined, createDeadline(10_000, () => 0));
+        expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("makes no request when the deadline is spent", async () => {
+      let t = 0;
+      const deadline = createDeadline(1_000, () => t);
+      t = 1_000;
+      const err = await getSiigoAccessToken(undefined, deadline).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SiigoAuthError);
+      expect((err as SiigoAuthError).code).toBe("request_budget_exhausted");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("without a deadline keeps the 120 s ceiling", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      try {
+        fetchMock.mockResolvedValue(fakeRes({ access_token: "t" }));
+        await getSiigoAccessToken();
+        expect(timeoutSpy).toHaveBeenCalledWith(120_000);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("a body that times out is request_timeout, not auth_failed", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+        },
+      } as unknown as Response);
+      await expect(getSiigoAccessToken()).rejects.toMatchObject({ code: "request_timeout" });
+    });
   });
 });
 
