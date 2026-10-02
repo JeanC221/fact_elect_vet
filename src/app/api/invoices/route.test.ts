@@ -124,7 +124,12 @@ import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import { fetchInvoicesForConsultation, fetchInvoices, fetchInvoiceRowsForInvoices } from "@/services/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
-import { reconcileInvoice, AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
+import {
+  reconcileInvoice,
+  AmbiguousReconciliationError,
+  ReconciliationBudgetExhaustedError,
+  ReconciliationTruncatedError,
+} from "@/services/invoiceReconciliation";
 
 
 function makeRequest(body: unknown, idempotencyKey?: string): NextRequest {
@@ -703,6 +708,94 @@ describe("POST /api/invoices — task 1.5: retry gated on the remaining request 
     expect(json.error.code).toBe("emission_not_started_time_budget");
     expect(submitInvoice).not.toHaveBeenCalled();
     expect(claims.has(CONSULTATION_ID)).toBe(false);
+  });
+
+  /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
+  const reconcileUntilDeadline = async (_m: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
+    advance(deadline?.remainingMs() ?? 0);
+    throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
+  };
+
+  it("passes the request deadline to the reconciliation", async () => {
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
+    vi.mocked(reconcileInvoice).mockResolvedValueOnce({ id: "INV-R", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(res.status).toBe(200);
+    const deadline = vi.mocked(reconcileInvoice).mock.calls[0][3];
+    expect(deadline?.remainingMs()).toBe(270_000);
+  });
+
+  it("(1.10) budget runs out during the reconciliation after POST #1: claim `unknown`, never released, no extra POST", async () => {
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+    vi.mocked(reconcileInvoice).mockImplementationOnce(reconcileUntilDeadline);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await POST(makeRequest(validBody));
+    const json = await res.json();
+
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("emission_time_budget_exhausted");
+    expect(json.error.message).toContain("no quedó tiempo en la petición para verificar");
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(reconcileInvoice).toHaveBeenCalledTimes(1);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("error original del POST"), CONSULTATION_ID, expect.any(SiigoApiError));
+    errSpy.mockRestore();
+  });
+
+  it("(1.10) budget runs out during the reconciliation after POST #2: claim `unknown`, never released, no third POST", async () => {
+    vi.mocked(submitInvoice)
+      .mockImplementationOnce(async () => { advance(10_000); throw siigo500(); })
+      .mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+    vi.mocked(reconcileInvoice)
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(reconcileUntilDeadline);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await POST(makeRequest(validBody));
+    const json = await res.json();
+
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("emission_time_budget_exhausted");
+    expect(submitInvoice).toHaveBeenCalledTimes(2);
+    expect(reconcileInvoice).toHaveBeenCalledTimes(2);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no quedó tiempo");
+    errSpy.mockRestore();
+  });
+
+  it("(1.10) the invoice was FOUND but its CUFE could not be read in time: claim `unknown` whose last_error names the id and the POST error", async () => {
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+    vi.mocked(reconcileInvoice).mockImplementationOnce(async () => {
+      throw new ReconciliationBudgetExhaustedError("leer la factura verificada", { id: "INV-9", number: 77 });
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await POST(makeRequest(validBody));
+    const json = await res.json();
+
+    expect(res.status).toBe(504);
+    expect(json.error.code).toBe("emission_time_budget_exhausted");
+    expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
+    expect(json.error.message).toContain("NO la reemita");
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("INV-9");
+    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Error original de Siigo: Unhandled error");
+    errSpy.mockRestore();
+  });
+
+  it("a plain reconciliation timeout (own 30 s, not the deadline) keeps its previous 502 and `unknown` claim", async () => {
+    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
+    vi.mocked(reconcileInvoice).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió."));
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(res.status).toBe(502);
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
   });
 });
 

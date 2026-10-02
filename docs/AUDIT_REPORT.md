@@ -176,53 +176,57 @@ bloqueada hasta intervención manual (F7, Tarea 6). El objetivo de T1 es que
 **la propia función decida a tiempo** y deje el claim en `unknown` con un
 mensaje honesto, en vez de que la mate la plataforma.
 
-#### 3.1.1 Recalculo tras 1.1–1.8 (verificado contra el código, 2026-10-02)
+#### 3.1.1 Recalculo tras 1.1–1.10 (verificado contra el código, 2026-10-02)
 
 La tabla de arriba es el estado **inicial** (histórico). Valores finales leídos
 del código, no de este informe: `maxDuration = 300` en las 3 rutas de emisión,
 `REQUEST_BUDGET_MS = 280_000` (`httpTimeout.ts`), región `cle1` (`vercel.json`).
+El deadline se crea en la primera línea de `POST` (`invoices/route.ts`), antes
+de `requireSession`. *1.9 calculó esta sección con `reconcileInvoice` sin
+deadline (≈ 400 s); 1.10 la recalcula.*
 
 Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
 `min(tope propio, restante)` o se rechaza si no cabe.
 
 | Paso | Tope por petición | Tope del paso (peor caso teórico) | ¿Acotado por el deadline? |
 |---|---|---|---|
-| `getProvetAccessToken` | 15 s (`provetAuth.ts`) | 15 s | No (tope fijo) |
-| `fetchInvoicesForConsultation` | 30 s/página (`provetApi.ts`) | 1 página: 5 × 30 s + 4 × 10 s de `Retry-After` = **190 s**; hasta 50 páginas | No |
+| `getProvetAccessToken` (si no hay token en caché) | 15 s (`provetAuth.ts`) | 15 s | No (tope fijo) |
+| `fetchInvoicesForConsultation` | 30 s/intento (`provetApi.ts`) | 1 página: 5 × 30 s + 4 × 10 s de `Retry-After` = **190 s**; hasta 50 páginas | No |
 | `fetchInvoices` | ídem | ídem (**190 s** por página) | No |
-| `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem (**190 s**) | No |
-| `getSiigoAccessToken` | 120 s (`SIIGO_POST_TIMEOUT_MS`, `AbortController` propio) | **120 s** | No |
-| Compuerta previa al claim | — | si `min(120 s, restante − 62 s) < 30 s` → 503 `emission_not_started_time_budget`, **sin claim** | Sí |
-| `submitInvoice` #1 | `min(120 s, restante − reserva)`; reserva = 2 s + 60 s | ≤ 120 s | Sí |
-| `sleep` + `reconcileInvoice` | 2 s + 30 s/GET | 2 s + (5 páginas + detalle) × 30 s = **182 s** | **No** (`reconcileInvoice` no recibe el deadline) |
-| `submitInvoice` #2 | 120 s, solo si restante ≥ 120 s + reserva (182 s) | ≤ 120 s | Sí |
-| `sleep` + `reconcileInvoice` | ídem | **182 s** | **No** |
+| `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem (**190 s** por página) | No |
+| `getSiigoAccessToken` (si no hay token en caché) | 120 s (`SIIGO_POST_TIMEOUT_MS`, `AbortController` propio) | **120 s** | No |
+| Compuerta previa al claim | — | si `min(120 s, restante − 62 s) < 30 s` → 503 `emission_not_started_time_budget`, **sin claim** ⇒ solo se pasa con tramo previo **P ≤ 188 s** | Sí |
+| `acquireInvoiceClaim` (BD) | sin `statement_timeout` (pool: 10 s para obtener conexión) | **C** (ms en la práctica) | No — y el timeout del POST #1 se calcula **antes** del claim |
+| `submitInvoice` #1 | `min(120 s, restante − 62 s)` fijado en la compuerta | ≤ 120 s | Sí |
+| `sleep` + `reconcileInvoice` | 2 s + `min(30 s, restante)` por GET | termina como tarde en el deadline; sin tiempo → `ReconciliationBudgetExhaustedError` → claim `unknown` + 504 `emission_time_budget_exhausted` | **Sí (1.10)** |
+| `submitInvoice` #2 | 120 s, solo si restante ≥ 120 s + 62 s | ≤ 120 s (termina con ≥ 62 s libres) | Sí |
+| `sleep` + `reconcileInvoice` | ídem | termina como tarde en el deadline | **Sí (1.10)** |
+| `markClaimEmitted`/`markClaimUnknown` (BD) | sin `statement_timeout` | **D** (ms en la práctica) | No — lo cubre el margen de 20 s |
 
-**Resultado — el peor caso NO queda ≤ 280 s.**
+**Resultado — sin maquillar:**
 
-- Lo que T1 sí garantiza: ninguna llamada es ilimitada, y ningún **POST** a
-  Siigo se envía si no cabe (con 1.5 el segundo POST exige 182 s libres; con
-  la compuerta, un presupuesto ya consumido se rechaza **antes** del claim).
-- Lo que no garantiza: la reconciliación de facturas (`invoiceReconciliation.ts`)
-  usa 30 s por GET sin tope de deadline, y las fases previas (Provet, auth de
-  Siigo) tampoco lo respetan. Cota: la compuerta asegura `P + POST#1 ≤ 218 s`
-  (P = tiempo previo) y tras el POST puede haber hasta 182 s de reconciliación →
-  **≈ 400 s** teóricos; con P ≈ 0 y POST#1 de 120 s ya son **304 s > 300 s**
-  (120 + 2 + 182). El mismo límite vale por la rama del POST #2
-  (≤ 98 s previos + 120 + 2 + 182).
-- Consecuencia si ocurre: la plataforma mata la función con el claim en
-  `pending` (bloqueante, **seguro**: no hay doble timbrado), 504 no-JSON y la
-  consulta bloqueada hasta T6. Es la situación que T1 quería evitar; queda
-  reducida a una cola de probabilidad muy baja, **no eliminada**.
-- Cifras sin medir: 30 s/120 s/60 s/10 s son valores de diseño, no latencias
-  medidas de Siigo/Provet. Con 1 página por colección y sin 429, el tramo previo
-  típico es ≪ 188 s y el camino sano (POST #1 exitoso) no toca la reconciliación.
-- Notas crédito (`credit-notes`, `partial-credit-notes`): **sí** pasan el
-  deadline a la reconciliación (1.6); solo les queda sin acotar el tramo previo
-  (`getSiigoAccessToken` 120 s) antes de la compuerta, que las rechaza sin claim.
+- **Camino con claim (P ≤ 188 s): ≤ 300 s, con supuestos explícitos.** Todo lo
+  que hay tras la compuerta termina en `t0 + 280 s + máx(0, C − 60 s) + D`.
+  Con C ≤ 60 s y D ≤ 20 s (BD sana; hoy ms) queda **≤ 300 s**. Ninguna rama
+  con claim tomado depende ya de un tope fijo de Siigo: la reconciliación se
+  corta en el deadline y deja el claim en `unknown`, nunca liberado.
+- **Peor caso global: NO queda ≤ 300 s.** El tramo previo no consume el
+  deadline: con 1 página por colección y sin NC, 15 + 190 + 190 + 120 =
+  **515 s** teóricos (705 s con NC; sin techo práctico con 50 páginas). Si
+  P > 188 s la compuerta rechaza sin claim, pero si P > 300 s la plataforma
+  mata la función **antes** de llegar a ella: 504 no-JSON, **sin claim y sin
+  POST** (sin daño, pero sin mensaje honesto). Esto impide el ≤ 280 s/300 s
+  global → §5 (1.9, fases previas), no se arregla aquí.
+- Cifras sin medir: 30 s/120 s/62 s/10 s son valores de diseño, no latencias
+  medidas de Siigo/Provet. Con 1 página por colección, tokens en caché y sin
+  429, el tramo previo típico es ≪ 188 s.
+- Notas crédito (`credit-notes`, `partial-credit-notes`): igual que facturas
+  desde 1.6; solo les queda sin acotar el tramo previo (`getSiigoAccessToken`
+  120 s) antes de la compuerta, que las rechaza sin claim.
 
-Esto deja abierta la **microtarea 1.10** (ver §3.3) y la condición «Ninguna
-ruta puede superar 300 s» de T1 **no está cumplida** para `POST /api/invoices`.
+Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida para todo camino
+que toma claim**; **no cumplida** para el tramo previo (sin claim). Queda abierta
+solo esa mitad, como hallazgo (1.9) en §5.
 
 ### 3.2 Diseño
 
@@ -321,7 +325,7 @@ ruta puede superar 300 s» de T1 **no está cumplida** para `POST /api/invoices`
     **con excepción** hasta 1.10.
   - Commit: `docs: close task 1 (serverless execution budget)`
 
-- [ ] **1.10 — Deadline en la reconciliación de facturas (excepción de T1)**
+- [x] **1.10 — Deadline en la reconciliación de facturas (excepción de T1)**
   - Modelo: **Opus** — toca la reconciliación de `invoice_claims` (un timeout debe seguir siendo «no resuelto», nunca «no existe»). `/code-review high` antes del push.
   - Archivos: `src/services/invoiceReconciliation.ts`, `src/app/api/invoices/route.ts` (+ tests).
   - Cambio: `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan
@@ -334,6 +338,9 @@ ruta puede superar 300 s» de T1 **no está cumplida** para `POST /api/invoices`
     `unknown`, nunca liberado; recalcular §3.1.1 (peor caso ≤ 300 s con las fases
     previas; ver también el hallazgo 1.9 sobre Provet/auth de Siigo).
   - Commit: `fix(invoices): apply request deadline to invoice reconciliation`
+  - **Resultado:** §3.1.1 recalculada. Camino con claim ≤ 300 s (supuestos: BD
+    sana); peor caso global **no**: el tramo previo (Provet/auth Siigo) sigue
+    sin deadline → §5 (1.9).
 
 ---
 
@@ -351,6 +358,7 @@ ruta puede superar 300 s» de T1 **no está cumplida** para `POST /api/invoices`
 | 1.7 | (este commit) | 1.195 | 2026-10-02 | `attachDatabasePool(pool)` de `@vercel/functions@3.9.11` (firma `attachDatabasePool(dbPool): void`, *Experimental*; doc: github.com/vercel/vercel `packages/functions/docs/index/functions/attachDatabasePool.md`, vía Context7). `idleTimeoutMillis` 5 s (default pg-pool 10 s) y `connectionTimeoutMillis` 10 s (default pg-pool 0 = sin límite): valores elegidos por el proyecto, no recomendados por el vendor. `createPool` exportado + `db.test.ts` (3 tests). **Pendiente: medición de fugas de conexión en preview** (no medible aquí). Lock: `npm install` reescribía campos `libc` ajenos (deriva de versión de npm); se conservaron solo las 4 entradas nuevas de `@vercel/functions` |
 | 1.8 | (este commit) | 1.195 | 2026-10-02 | `vercel.json` `regions`: `["iad1"]` → `["cle1"]` (Cleveland, mismo metro que AWS `us-east-2`; región Supabase confirmada por el usuario en el dashboard). Docs Vercel: vercel.com/docs/functions/configuring-functions/region. `vercelSecurityHeaders.test.ts` fijaba `iad1`: actualizado. **Latencia antes/después: pendiente de medir en preview** (no medible aquí; comparar `Server-Timing`/duración de una ruta con consulta a BD en `iad1` vs `cle1`). |
 | 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§5, 1.5), fases previas sin deadline (§5, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
+| 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §5. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
 
 ## 5. Hallazgos durante la ejecución
 
@@ -360,11 +368,15 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 
 | Hallazgo | Estado | Destino |
 |---|---|---|
-| (1.5) `reconcileInvoice` sin deadline | **ABIERTO** (cerrado solo para NC en 1.6) | **1.10** |
-| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `invoiceReconciliation.ts:167,219`, `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo` y `creditNoteReconciliation.ts` | 1.10 (facturas) · T2 / T10 (Provet, catálogos) |
+| (1.5) `reconcileInvoice` sin deadline | **CERRADO** en 1.10 (NC en 1.6) | — |
+| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | T2 / T10 (Provet, catálogos) |
 | (1.6) POST de NC recortado + reconciliación `null` libera el claim | **ABIERTO** (riesgo de NC duplicada) | T12 / C-19 |
 | (1.6) Presupuesto calculado a mano en 3 rutas | **ABIERTO** (verificado: `invoices/route.ts:209-220` y `credit-notes/route.ts`) | refactor, tras 1.10 |
-| (1.6) `readJson` duplicado | **ABIERTO** | mismo refactor |
+| (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
+| (1.10, nuevo) `ReconciliationBudgetExhaustedError` + helpers duplicados en `invoiceReconciliation.ts` y `creditNoteReconciliation.ts` | **ABIERTO** | mismo refactor |
+| (1.10, nuevo) Timeout del POST #1 calculado antes del claim | **ABIERTO** (ya listado en (1.6) «Presupuesto…»); con 1.10 una espera de claim > 60 s ya no rebasa el deadline en la reconciliación, pero sí adelanta el 504 | mismo refactor |
+| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI |
+| (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
 | (1.9, nuevo) Fases previas sin deadline | **ABIERTO**, ver abajo | tras 1.10; T2 acota Provet |
@@ -378,6 +390,24 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   > 280 s lo mata la plataforma antes de llegar a la compuerta (sin claim, sin
   daño, pero con 504 no-JSON). Arreglo: pasar el `Deadline` a `fetchProvetPage`
   y a `getSiigoAccessToken`; T2 ya reduce las llamadas a Provet.
+- **(1.10) Duplicación de la reconciliación bajo deadline.** `ReconciliationBudgetExhaustedError`,
+  `lookupTimeoutMs`, `lookupTimeoutError`, `readJson` y `SIIGO_RECONCILE_TIMEOUT_MS`
+  existen ahora en `invoiceReconciliation.ts` **y** en `creditNoteReconciliation.ts`
+  (fuera del alcance de 1.10). Son dos clases distintas con el mismo nombre: un
+  `instanceof` contra la importación equivocada falla en silencio (cae al 502
+  genérico; claim igualmente no liberado). Arreglo: exportar una sola vez desde
+  `invoiceReconciliation.ts` (del que `creditNoteReconciliation.ts` ya depende).
+  Sugerencia del review, mismo refactor: mapear el 504 en el `catch` exterior
+  en lugar del envoltorio `reconcileWithinBudget`.
+- **(1.10) `errorTranslator.emission_time_budget_exhausted` dice «no se reintentó
+  por tiempo».** Desde 1.10 el código también cubre «no quedó tiempo para
+  verificar» (tras el POST #1 **o** el #2) y «la factura SÍ existe, CUFE sin leer».
+  El mensaje de la API (y `last_error`) es exacto; el texto traducido por código
+  que vea la recepcionista, no. Fuera de alcance (`errorTranslator.ts`).
+- **(1.10) Mismo caso en NC:** `reconcileCreditNote` con la NC ya encontrada y el
+  detalle sin tiempo lanza `ReconciliationBudgetExhaustedError` sin el id; una
+  coincidencia en una página anterior también se pierde si se agota el tiempo en
+  la siguiente. 1.10 lo corrigió solo en facturas (`foundInvoice`).
 - **(1.9) `siigoApi.ts:194` y `siigoAuth.ts:117` siguen usando
   `setTimeout`+`AbortController` en vez de `fetchWithTimeout`** (descarga PDF/XML
   y auth). Sin riesgo de claim; inconsistencia de patrón.

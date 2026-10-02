@@ -8,12 +8,13 @@ import { fetchInvoiceRowsForInvoices, fetchInvoices, fetchInvoicesForConsultatio
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
-import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
   buildObservations,
   reconcileInvoice,
   AmbiguousReconciliationError,
+  ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
 import {
@@ -120,18 +121,55 @@ class EmissionCreditNoteConfirmationRequiredError extends Error {
 
 /**
  * Task 1.5 — the internal retry was skipped because the request budget left
- * too little time for a second POST plus its reconciliation. Thrown with the
- * claim held and no HTTP status, so the catch block parks the claim in
- * `unknown` (never released): the FIRST POST's outcome is still unresolved.
+ * too little time for a second POST plus its reconciliation. Task 1.10 — also
+ * thrown when the reconciliation itself ran out of request budget before
+ * answering. Thrown with the claim held and no HTTP status, so the catch block
+ * parks the claim in `unknown` (never released): the POST's outcome is still
+ * unresolved.
  */
 class EmissionTimeBudgetExhaustedError extends Error {
-  constructor() {
-    super(
-      "Siigo falló al emitir y la verificación inmediata no encontró la factura, pero no se reintentó por tiempo " +
-        "(presupuesto de la petición agotado) y la factura aún podría aparecer con retraso. La consulta queda bloqueada: " +
-        "revise en Siigo Nube si la factura existe antes de liberarla.",
-    );
+  constructor(
+    message = "Siigo falló al emitir y la verificación inmediata no encontró la factura, pero no se reintentó por tiempo " +
+      "(presupuesto de la petición agotado) y la factura aún podría aparecer con retraso. La consulta queda bloqueada: " +
+      "revise en Siigo Nube si la factura existe antes de liberarla.",
+  ) {
+    super(message);
     this.name = "EmissionTimeBudgetExhaustedError";
+  }
+}
+
+/**
+ * Task 1.10 — reconciliation under the request deadline. Running out of budget
+ * mid-check proves nothing either way, so it becomes the route's 504 with the
+ * claim parked in `unknown`. The 504 replaces the POST's own error: logged so
+ * whoever releases the claim can tell a Siigo 5xx from a hung POST.
+ */
+async function reconcileWithinBudget(
+  marker: string,
+  accessToken: string,
+  partnerId: string,
+  deadline: Deadline,
+  consultationId: string,
+  postError: unknown,
+): Promise<SiigoInvoiceResponse | null> {
+  try {
+    return await reconcileInvoice(marker, accessToken, partnerId, deadline);
+  } catch (err) {
+    if (!(err instanceof ReconciliationBudgetExhaustedError)) throw err;
+    console.error("[claims] emisión sin verificar por tiempo; error original del POST:", consultationId, postError);
+    const found = err.foundInvoice;
+    // The message is also the claim's `last_error` (admin panel): it carries
+    // the found id, if any, and the POST's own error.
+    const original = postError instanceof Error ? postError.message : String(postError);
+    throw new EmissionTimeBudgetExhaustedError(
+      (found
+        ? `Siigo falló al responder, pero la factura SÍ existe en Siigo (id ${found.id}` +
+          `${found.number !== undefined ? `, número ${found.number}` : ""}); no quedó tiempo en la petición para leer su CUFE. ` +
+          "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo."
+        : "Siigo falló al emitir y no quedó tiempo en la petición para verificar si la factura se creó. " +
+          "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.") +
+        ` Error original de Siigo: ${original}`,
+    );
   }
 }
 
@@ -204,7 +242,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * Task 1.5 — time reserved for the reconciliation that follows the retry: one
  * list page + one detail GET at their 30 s ceiling (task 1.3). Design value,
  * not a measured Siigo latency; the worst case (5 pages + detail) is longer,
- * but an overrun there only leaves the claim `pending` (still blocking).
+ * and since task 1.10 it is cut by the deadline itself
+ * (`ReconciliationBudgetExhaustedError` → claim `unknown` + 504).
  */
 const RECONCILE_ESTIMATE_MS = 60_000;
 
@@ -361,7 +400,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // returns HTTP 500 on ~1 request in 10 with an identical payload. Do not
       // guess: ask Siigo whether the document exists.
       await sleep(reconcileDelayMs());
-      const existing = await reconcileInvoice(marker, accessToken, partnerId);
+      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
         await markClaimEmitted(consultationId, existing.id);
@@ -384,7 +423,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       } catch (second) {
         if (provablyCreatedNothing(second)) throw second;
         await sleep(reconcileDelayMs());
-        const afterRetry = await reconcileInvoice(marker, accessToken, partnerId);
+        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
         if (afterRetry) {
           await markClaimEmitted(consultationId, afterRetry.id);
           return NextResponse.json(afterRetry);
