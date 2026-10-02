@@ -23,7 +23,10 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
    sección (grep del ID), no entero.
 2. **Alcance:** solo la microtarea indicada. Máximo 1–3 archivos de código
    (los tests del mismo módulo no cuentan) + este archivo. Lo que aparezca fuera
-   de alcance se anota en §5 *Hallazgos durante la ejecución*, no se arregla.
+   de alcance se anota en §H *Hallazgos durante la ejecución*, no se arregla.
+   Las secciones de registro y hallazgos usan letra fija (**§R**, **§H**), no
+   número: cada tarea nueva añade su sección (§3 = T1, §4 = T2, …) sin
+   desplazar esas referencias. Hasta el desglose de T2 se llamaban §4 y §5.
 3. **Gates obligatorios** (`2_AGENT_WORKFLOW_RULES.md §1.3`), los tres en verde
    antes del commit:
    ```bash
@@ -216,7 +219,7 @@ Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
   P > 188 s la compuerta rechaza sin claim, pero si P > 300 s la plataforma
   mata la función **antes** de llegar a ella: 504 no-JSON, **sin claim y sin
   POST** (sin daño, pero sin mensaje honesto). Esto impide el ≤ 280 s/300 s
-  global → §5 (1.9, fases previas), no se arregla aquí.
+  global → §H (1.9, fases previas), no se arregla aquí.
 - Cifras sin medir: 30 s/120 s/62 s/10 s son valores de diseño, no latencias
   medidas de Siigo/Provet. Con 1 página por colección, tokens en caché y sin
   429, el tramo previo típico es ≪ 188 s.
@@ -226,7 +229,7 @@ Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
 
 Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida para todo camino
 que toma claim**; **no cumplida** para el tramo previo (sin claim). Queda abierta
-solo esa mitad, como hallazgo (1.9) en §5.
+solo esa mitad, como hallazgo (1.9) en §H.
 
 ### 3.2 Diseño
 
@@ -333,18 +336,429 @@ solo esa mitad, como hallazgo (1.9) en §5.
     min(30 s, restante); sin tiempo → `ReconciliationBudgetExhaustedError`
     sin status; `res.json()` con `TimeoutError` → `request_timeout`). La ruta
     pasa el deadline; reconciliación sin tiempo → claim `unknown` + 504
-    `emission_time_budget_exhausted` (código ya existente). Ver §5 (1.5).
+    `emission_time_budget_exhausted` (código ya existente). Ver §H (1.5).
   - Aceptación: test de presupuesto agotado durante la reconciliación → claim
     `unknown`, nunca liberado; recalcular §3.1.1 (peor caso ≤ 300 s con las fases
     previas; ver también el hallazgo 1.9 sobre Provet/auth de Siigo).
   - Commit: `fix(invoices): apply request deadline to invoice reconciliation`
   - **Resultado:** §3.1.1 recalculada. Camino con claim ≤ 300 s (supuestos: BD
     sana); peor caso global **no**: el tramo previo (Provet/auth Siigo) sigue
-    sin deadline → §5 (1.9).
+    sin deadline → §H (1.9).
 
 ---
 
-## 4. Registro de ejecución
+## 4. Tarea 2 — Carga de Provet acotada (desglose)
+
+### 4.1 Diagnóstico (medido en el código, 2026-10-02, `141e59d`)
+
+Fuentes: el código actual (no este informe); límites por endpoint de
+`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (tabla de operaciones, extraída del
+OpenAPI); peso `ceil(page_size / default)` de `EVIDENCIA_APIS.md §2.4/§2.10`.
+Todas las listas piden `page_size=1000` (`provetApi.ts:93`) y siguen `next`
+hasta `MAX_PAGES = 50` (`provetApi.ts:52`): **≤ 50 páginas y ≤ 50.000
+registros por colección**, 20 de peso por página.
+
+#### 4.1.1 `GET /api/consultations` (cola: cada sondeo de cada dispositivo)
+
+| Colección | Filtro hoy | Páginas por sondeo | Límite GET | ¿Se usa? |
+|---|---|---|---|---|
+| `/consultation/` | `modified__gte` (ventana, 30 d por defecto) | ceil(N_ventana / 1000) | 100/min | Sí |
+| `/client/` | **ninguno** | ceil(N_clientes / 1000), ≤ 50 | 125/min | Sí (join por id) |
+| `/patient/` | **ninguno** | ceil(N_pacientes / 1000), ≤ 50 | 300/min | Sí (join por id) |
+| `/invoice/` | **ninguno** | ceil(N_facturas / 1000), ≤ 50 | **60/min** | Sí |
+| `/phonenumber/` | **ninguno** | ceil(N_teléfonos / 1000), ≤ 50 | 900/min | Sí (join por cliente) |
+| `/consultationitem/` | **ninguno** | ceil(N_ítems / 1000), ≤ 50 | 100/min | **No** — `void consultationItems` (`provetToQueue.ts:76`) |
+| `/invoicerow/` | `invoice__in` = ids de **todas** las facturas | ceil(N_filas / 1000) | 100/min | Sí |
+
+Medido en el código:
+
+- **6 de 7 colecciones crecen con la historia de la clínica.** Solo
+  `/consultation/` tiene ventana.
+- **`/consultationitem/` se descarga entero en cada sondeo y se descarta.**
+- **El techo de H-1 se compara contra el total histórico, no contra la
+  ventana.** `consultations/route.ts:69` pasa a `fetchInvoiceRowsForInvoices`
+  los ids de `/invoice/` **entero**. `MAX_INVOICE_BATCH_IDS = 800`
+  (`provetApi.ts:258`) se justificó con «una clínica real nunca tiene 800
+  facturas dentro de una ventana». En cuanto la clínica acumule **> 800
+  facturas en toda su historia (NC incluidas)**, todos los sondeos fallan con
+  `invoice_batch_too_large` (502). Falla de forma visible y sin datos
+  corruptos, pero la cola queda inutilizable de forma permanente.
+- **Peso por sondeo.** El peso se cobra sobre el `page_size` **pedido**, no
+  sobre las filas devueltas: una llamada filtrada que trae 5 filas pesa 20. El
+  default de 50 está **medido** en `/invoice/`, `/invoicerow/` y
+  `/consultationitem/`; **no está medido** en `/consultation/`, `/client/`,
+  `/patient/` y `/phonenumber/` (el tenant demo tenía menos registros que una
+  página, §2.10; H-15 lo da entero por no medido, lo que solo vale para estos
+  cuatro). Cuenta: 1 página por colección, sondeo de 20 s (3/min) y una sola
+  petición por dispositivo (`consultationQueueCache.ts`):
+
+  | Endpoint | Límite/min | 1 dispositivo | 2 | 3 |
+  |---|---|---|---|---|
+  | `/invoice/` | 60 | **60 (100 %)** | 120 | 180 |
+  | `/consultation/`, `/consultationitem/`, `/invoicerow/` | 100 | 60 | **120** | **180** |
+  | `/client/` | 125 | 60 | 120 | **180** |
+  | `/patient/` | 300 | 60 | 120 | 180 |
+  | `/phonenumber/` | 900 | 60 | 120 | 180 |
+
+  Con 2 dispositivos, 4 endpoints pasan de su límite aunque la historia no
+  crezca. **Sale del peso documentado, no de 429 capturados** (H-15 sigue sin
+  cabeceras). Encaja con la degradación de 3,8 s a 44 s: cada 429 provoca
+  hasta 4 esperas de ≤ 10 s por página.
+- **La emisión comparte `/invoice/` con la cola** (§4.1.2). Si un dispositivo
+  sondeando ya usa el 100 % del límite, una emisión concurrente puede recibir
+  429 → `requests_limit` → se rechaza sin claim. Es seguro, pero bloquea la
+  facturación. Es una hipótesis del mismo cálculo.
+- **No hay single-flight en el servidor.** `useConsultationQueue.ts:95` y
+  `consultationQueueCache.ts` deduplican por pestaña y dispositivo. En el
+  servidor, N sondeos concurrentes en la misma instancia Fluid lanzan N
+  abanicos de 7 colecciones. Tampoco hay `maxDuration` ni deadline en esta
+  ruta. `getProvetAccessToken`/`getSiigoAccessToken` tampoco deduplican: con
+  la caché vacía, N peticiones concurrentes hacen N POST de token.
+
+#### 4.1.2 `POST /api/invoices` (emisión: tramo previo al claim)
+
+| Paso | Filtro hoy | Páginas | Nota |
+|---|---|---|---|
+| `getProvetAccessToken` | — | 1 POST (15 s) sin token en caché | sin single-flight |
+| `fetchInvoicesForConsultation` (`route.ts:279`) | `consultation__is` (DOCUMENTADO, **no OBSERVADO**) | 1 si filtra; si Provet lo ignora, **lo mismo que `/invoice/` entero** | el cliente vuelve a filtrar (`resolveConsultationInvoiceTotal`) |
+| `fetchInvoices` (`route.ts:298`) | **ninguno** | ceil(N_facturas / 1000), ≤ 50 | solo para `hasRealCreditNote` + `findFullReversal`, que necesitan la ordinaria y las NC con `original_consultation = id` |
+| `fetchInvoiceRowsForInvoices` (`route.ts:312`) | `invoice__in` (ids relacionados) | 1 | solo si hay NC |
+| `getSiigoAccessToken` (`route.ts:368`) | — | 1 POST (120 s) sin token en caché | `AbortController` propio (`siigoAuth.ts:117`) |
+
+Peso en `/invoice/` por emisión: 20 + 20 · ceil(N / 1000). Con **N > 2.000
+facturas**, una sola emisión agota los 60/min.
+
+Mismo patrón fuera de las dos rutas pedidas (medido):
+`partial-credit-notes/route.ts:94` (re-derivación de la NC parcial antes del
+claim) y `credit-note-queue/route.ts:46` también descargan `/invoice/`
+entero. Entran en 2.9 porque el criterio de T2 cubre «la emisión».
+
+#### 4.1.3 Tiempo: §H (1.9) «fases previas sin deadline»
+
+Hoy, por página: 5 × 30 s + 4 × 10 s = 190 s. El tramo previo no tiene techo
+práctico (≤ 50 páginas por colección, §3.1.1). Después de 2.3–2.5, cada
+petición a Provet y el auth de Siigo usan `min(tope propio, restante)`, y no se
+duerme un `Retry-After` que no quepa. El tramo previo acaba como muy tarde en
+t0 + 280 s, y la compuerta de 1.5 responde 503
+`emission_not_started_time_budget` sin claim. → **peor caso global ≤ 280 s +
+escrituras en BD + serialización ≤ 300 s** (mismos supuestos de BD sana que
+§3.1.1).
+
+**Decisión: `getSiigoAccessToken` entra en T2 (2.4), no en T10.** Sin él el
+objetivo no se alcanza: aunque Provet consuma todo el deadline, el auth
+arranca con 120 s fijos → t0 + 280 + 120 = **400 s**. T10 toca después el mismo
+archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
+`Partner-Id`, la URL base única y el backoff de 429.
+
+### 4.2 Diseño
+
+- **La cola se acota con ventana + IDs.** `/consultation/` con ventana es la
+  única lista abierta. Todo lo demás se pide con ids derivados de ella:
+  - facturas por `consultation__in` (declarado en `/invoice/`, §2.9) + las NC
+    del conjunto;
+  - filas por `invoice__in` de **esas** facturas;
+  - clientes, pacientes y teléfonos por id, si Provet lo permite (lo mide 2.1).
+
+  Nunca `modified__gte` en hijos (trampa #1 de `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`).
+- **La emisión deja de bajar `/invoice/` entero.** C-18/C-19 necesitan la
+  ordinaria y las NC que apuntan a la consulta. Candidatos, por orden de
+  preferencia y según lo que 2.1 mida como declarado **y** funcional:
+  - (a) filtro por `original_consultation`;
+  - (b) `credit_note__is=true` + filtro por `credit_note_original_invoice` con
+    el id de la ordinaria;
+  - (c) `credit_note__is=true` sin ventana (solo NC: crece, pero ≪ facturas).
+
+  El filtro en cliente se mantiene siempre (patrón de
+  `fetchInvoicesForConsultation`): si el servidor ignora el filtro, se pagan
+  bytes, nunca un falso negativo de C-18.
+- **Criterio verificable.**
+  - El nº de peticiones a Provet por sondeo depende solo de las consultas en
+    ventana. Test de ruta con un tenant falso de N = 50 y N = 5.000 registros
+    históricos fuera de ventana: mismo nº de llamadas.
+  - Peso ≤ 25 % del límite de cada endpoint con 3 dispositivos (requiere 2.12).
+- **Deadline en todo el tramo previo** (2.3–2.5). Es un parámetro opcional: sin
+  él, comportamiento actual (catálogos, health). Código nuevo
+  `request_budget_exhausted`, que las rutas traducen a los 503 que ya existen.
+- **Single-flight en el servidor.**
+  - **Sí:** `getProvetAccessToken` y `getSiigoAccessToken` (N misses
+    concurrentes → 1 POST), y el abanico completo de `/api/consultations` por
+    clave de ventana.
+  - **No:** en la emisión (`invoices`, NC). El chequeo de C-18 debe leer Provet
+    después de recibir la petición, no reutilizar un vuelo que empezó antes.
+  - **Alcance real:** solo peticiones concurrentes en la misma instancia
+    (Fluid); entre instancias no deduplica.
+  - Un vuelo rechazado se descarta: no se cachean errores.
+  - Sin TTL en T2: servir datos de hace N s es otra decisión, y T5 cruzará la
+    cola con `invoice_claims`, que no debe cachearse.
+- **No cambia:** la semántica de claims, la Idempotency-Key ni el techo de
+  800. El techo vuelve a significar lo que dice su comentario cuando recibe ids
+  de la ventana (2.10).
+
+### 4.3 Microtareas
+
+**Dependencias.** 2.8–2.12 quedan **bloqueadas por el resultado de 2.1**. Lo
+ejecuta Jean, porque este contenedor no llega a Provet ni a
+`developers.provetcloud.com` (medido el 2026-10-02: el proxy devuelve 403 al
+CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
+
+- [ ] **2.1 — Script de medición de carga de Provet**
+  - Modelo: **Sonnet** — script nuevo, solo lectura, sin consumidores en `src/`.
+  - Archivos: `scripts/medir-t2.ts` (nuevo). Convención de `medir-h1.ts`: sin
+    alias `@/`, solo GET, informe por stdout.
+  - Qué mide contra el tenant real (lo ejecuta Jean y guarda la salida en
+    `medicion-t2.txt`):
+    1. **Totales por colección:** `count` de la respuesta paginada con
+       `page_size=1` para `/consultation/` (ventana y total), `/client/`,
+       `/patient/`, `/invoice/`, `/invoice/?credit_note__is=true`,
+       `/phonenumber/`, `/consultationitem/` e `/invoicerow/`. Da las páginas
+       y el peso por sondeo de hoy, y cuánto falta para el techo de 800 de H-1.
+    2. **Filtros declarados** en el OpenAPI
+       (`developers.provetcloud.com/restapi/0.1/openapi-schema-01.json`):
+       - `/client/` y `/patient/`: `id__in`;
+       - `/phonenumber/`: `client__in` e `id__in`;
+       - `/invoice/`: `consultation__in`, `original_consultation__is/__in` y
+         `credit_note_original_invoice__is/__in`.
+    3. **Filtros que funcionan:** para cada filtro declarado, comparar la
+       respuesta filtrada con 2–3 ids reales frente a la respuesta sin filtro,
+       y comprobar que toda fila devuelta cumple el filtro («declarado ≠
+       funcional», caso `consultationitem?consultation=`). Incluye
+       `consultation__is`, hoy DOCUMENTADO pero no OBSERVADO.
+    4. **`page_size` por defecto y cabeceras.** El `page_size` por defecto de
+       cada endpoint (llamada sin el parámetro; válido solo si
+       `count` > filas devueltas). Las cabeceras de rate limit antes y después
+       de una llamada con `page_size=1000` y de otra con `page_size=50` (H-15).
+       Si Provet no expone cabeceras, el informe lo dice.
+  - Aceptación:
+    - `tsc` cubre el script (`scripts/` está en el `include` de `tsconfig.json`).
+    - La cabecera del script calcula su propio consumo de rate limit: peso 1
+      por llamada, salvo la única llamada con `page_size=1000`.
+    - Gates en verde.
+    - **El resultado de la medición no entra en la aceptación.** Lo registra en
+      `EVIDENCIA_APIS.md` (§2.4/§2.10, clase A) la sesión que lo reciba.
+  - Commit: `chore(scripts): add Provet load measurement for task 2`
+
+- [ ] **2.2 — La cola deja de descargar `/consultationitem/`**
+  - Modelo: **Sonnet** — borra una llamada cuyo resultado se descarta; los tests de la ruta cubren la salida.
+  - Archivos: `src/app/api/consultations/route.ts`,
+    `src/mappers/provetToQueue.ts` y `src/services/provetApi.ts` (borrar
+    `fetchConsultationItems` si se queda sin consumidores) (+ tests).
+  - Cambio:
+    - quitar `fetchConsultationItems` del `Promise.all`;
+    - quitar el parámetro `consultationItems` de `buildQueueFromProvet` y
+      actualizar su comentario (el detalle de dosis «para un cambio futuro» se
+      pedirá por id cuando ese cambio exista);
+    - no tocar `provetConsultationItemRawSchema` si otro módulo lo importa.
+  - Aceptación: el test de la ruta no ve ninguna petición a
+    `/consultationitem/`, y las filas de la cola son idénticas con el mismo
+    fixture.
+  - Commit: `perf(queue): stop fetching unused consultation items`
+
+- [ ] **2.3 — Deadline en las lecturas de Provet** (§H 1.9, mitad Provet)
+  - Modelo: **Sonnet** — timeouts; no toca claims.
+  - Archivos: `src/services/provetApi.ts`, `src/services/provetAuth.ts` (+ tests).
+  - Cambio:
+    - `fetchProvetPage`/`firstPage`, todos los `fetch*` exportados y
+      `getProvetAccessToken` aceptan `deadline?: Deadline` como último
+      parámetro, opcional. Sin él, comportamiento actual.
+    - Cada petición usa `min(PROVET_REQUEST_TIMEOUT_MS | PROVET_TOKEN_TIMEOUT_MS, restante)`.
+    - Restante 0 antes de pedir → `ProvetApiError`/`ProvetAuthError("request_budget_exhausted")`, sin `fetch`.
+    - Un `Retry-After` (o backoff) ≥ restante no se duerme → mismo error.
+    - Cierra §H (1.5) en estos dos archivos:
+      - `res.json()` de `provetApi.ts:149` con `TimeoutError` → `request_timeout`.
+      - En `provetAuth.ts:104,114` el `res.json()` ya está dentro de un
+        `try/catch`, así que no es un error crudo, como dice §H, sino uno mal
+        etiquetado como `auth_failed` → pasa a `request_timeout`.
+  - Aceptación, tests con reloj falso:
+    - (a) restante 5 s → el timeout pasado es de 5 s;
+    - (b) deadline agotado → 0 `fetch` y `request_budget_exhausted`;
+    - (c) `Retry-After: 8` con 3 s restantes → no duerme y lanza el error;
+    - (d) sin deadline → los tests actuales pasan sin cambios;
+    - (e) cuerpo que expira al leerse → `request_timeout`.
+  - Commit: `fix(provet): bound reads and Retry-After waits by the request deadline`
+
+- [ ] **2.4 — Deadline en el auth de Siigo** (§H 1.9, mitad Siigo; decisión en §4.1.3)
+  - Modelo: **Sonnet** — timeout en una llamada previa al claim; el token no toca Idempotency-Key ni claims.
+  - Archivos: `src/services/siigoAuth.ts` (+ test).
+  - Cambio:
+    - `getSiigoAccessToken(credentials?, deadline?)`.
+    - `setTimeout`+`AbortController` (`siigoAuth.ts:117`) → `fetchWithTimeout`
+      con `min(SIIGO_POST_TIMEOUT_MS, restante)`.
+    - Restante 0 → `SiigoAuthError("request_budget_exhausted")`, sin `fetch`.
+    - `res.json()` con `TimeoutError` → `request_timeout`.
+    - Los demás llamadores (catálogos, health, PDF) no cambian.
+    - Cierra la parte de `siigoAuth.ts` del hallazgo §H (1.9) sobre
+      `setTimeout`+`AbortController`.
+  - Aceptación: tests: restante 10 s → timeout de 10 s; agotado → 0 `fetch`;
+    sin deadline → 120 s, como hoy.
+  - Commit: `fix(siigo): bound auth request by the request deadline`
+
+- [ ] **2.5 — El tramo previo de las rutas de emisión consume el deadline** (cierra §H 1.9)
+  - Modelo: **Opus** — cambia lo que ocurre antes de `acquireInvoiceClaim`/`acquireAnnulmentClaim` en las 3 rutas de emisión: un error mal clasificado dejaría un claim tomado o liberaría uno. `/code-review high` antes del push.
+  - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
+    `src/app/api/partial-credit-notes/route.ts` (+ tests).
+  - Cambio:
+    - Pasar el `deadline` que ya se crea a `getProvetAccessToken`,
+      `fetchInvoicesForConsultation`, `fetchInvoices`,
+      `fetchInvoiceRowsForInvoices` y `getSiigoAccessToken`.
+    - `request_budget_exhausted` (de Provet o del auth de Siigo) → 503 con el
+      código que ya existe (`emission_not_started_time_budget` /
+      `credit_note_not_started_time_budget`), **sin claim y sin POST**.
+    - Un `request_timeout` de Provet sigue siendo 502, como hoy.
+  - Aceptación:
+    - Test con reloj falso: el tramo de Provet agota el presupuesto → 503, 0
+      claims y 0 llamadas a Siigo.
+    - Recalcular §3.1.1: el peor caso global queda **≤ 300 s** con los
+      supuestos de BD sana.
+    - Marcar §H (1.9) «Fases previas» como CERRADO.
+  - Commit: `fix(api): apply request deadline to pre-claim Provet and Siigo auth`
+
+- [ ] **2.6 — Single-flight en el servidor para tokens**
+  - Modelo: **Sonnet** — helper nuevo y aislado + dos consumidores con tests.
+  - Archivos: `src/services/singleFlight.ts` (nuevo), `src/services/provetAuth.ts`,
+    `src/services/siigoAuth.ts` (+ tests).
+  - Cambio:
+    - `singleFlight<K, T>()` → `run(key, fn)`: comparte la promesa en curso por
+      clave y la borra al resolver **o** al rechazar (nunca cachea errores).
+    - Tokens: N misses concurrentes → 1 POST. La clave es la misma de la caché
+      (en Siigo, `cacheKeyFor`).
+    - Quien se une a un vuelo ajeno no espera más que su propio restante:
+      carrera contra su timer → `request_budget_exhausted`, sin cancelar el
+      vuelo.
+  - Aceptación, tests:
+    - 5 llamadas concurrentes → 1 `fetch`;
+    - si el vuelo se rechaza, la siguiente llamada reintenta;
+    - quien se une con un deadline corto recibe su propio error y el vuelo
+      sigue para los demás.
+  - Commit: `perf(auth): dedupe concurrent token requests`
+
+- [ ] **2.7 — La cola: presupuesto y single-flight**
+  - Modelo: **Sonnet** — configuración + reuso del helper de 2.6; la ruta es de solo lectura.
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/httpTimeout.ts`
+    (constante), `src/services/errorTranslator.ts` (un código) (+ tests,
+    incluido `src/app/api/maxDuration.test.ts`).
+  - Cambio:
+    - `export const maxDuration` = presupuesto de la cola + 20 s (mismo patrón
+      que 1.4).
+    - `QUEUE_BUDGET_MS` en `httpTimeout.ts`, con comentario de origen. Es un
+      valor de diseño; propuesta: 60 s, porque un sondeo de 20 s que tarda más
+      de 3 ciclos ya no le sirve a la recepcionista. Confirmarlo contra la
+      latencia medida en H-15.
+    - Deadline en todas las lecturas; si se agota → 503 JSON
+      `queue_time_budget_exhausted`, con su texto en `errorTranslator`.
+    - Abanico de Provet bajo `singleFlight`, con la ventana
+      (`syncWindowDays()`) como clave: los sondeos concurrentes de la misma
+      instancia comparten un abanico. `requireSession` sigue siendo por
+      petición.
+  - Aceptación:
+    - 3 GET concurrentes → 1 abanico (contando `fetch` por colección);
+    - presupuesto agotado → 503 JSON, no el 504 de la plataforma;
+    - `maxDuration.test.ts` cubre la ruta.
+  - Commit: `perf(queue): bound and dedupe concurrent Provet polls`
+
+- [ ] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
+  - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).
+  - Bloqueada por: 2.1 (qué filtro de NC existe y funciona).
+  - Archivos: `src/services/provetApi.ts` (fetcher nuevo
+    `fetchCreditNotesForConsultation(consultationId, ordinaryInvoiceIds, token, deadline?)`),
+    `src/app/api/invoices/route.ts` (+ tests).
+  - Cambio:
+    - `allProvetInvoices` = `consultationInvoices` ∪ las NC del fetcher (el
+      candidato (a), (b) o (c) de §4.2, según 2.1).
+    - El fetcher filtra **también en el cliente** por
+      `credit_note === true && original_consultation === id`.
+    - La ruta deja de llamar a `fetchInvoices`.
+  - Aceptación:
+    - Los tests de C-18/C-19 pasan sin cambiar sus expectativas.
+    - Test nuevo: si el servidor ignora el filtro y lo devuelve todo, el
+      resultado es el mismo.
+    - Test de ruta: 0 llamadas a `/invoice/` sin filtro; el peso en
+      `/invoice/` por emisión no depende de N.
+  - Commit: `perf(invoices): fetch only the consultation's invoices and credit notes`
+
+- [ ] **2.9 — NC parcial y cola de NC sin `/invoice/` entero**
+  - Modelo: **Opus** — `partial-credit-notes` re-deriva la NC antes del claim (C-19): un fallo de lookup no puede convertirse en un «no existe» que libere o emita. `/code-review high`.
+  - Bloqueada por: 2.1 y 2.8 (reusa su fetcher).
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`,
+    `src/app/api/credit-note-queue/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - NC parcial: la NC por id (`GET /invoice/{id}/`, 1 llamada) + la
+      ordinaria por `consultation__is`.
+    - Cola de NC: `fetchCreditNotesInProvet` (ya existe: `credit_note__is=true`
+      con ventana, H-14) + las ordinarias por `consultation__in`.
+    - Justificar en §1B que la ventana por `modified` de la NC no esconde una
+      NC que la cola debe mostrar. Si la esconde, quitar la ventana.
+  - Aceptación, en las dos rutas:
+    - 0 llamadas a `/invoice/` sin filtro;
+    - NC inexistente → 404, como hoy;
+    - Provet caído → 502, como hoy, nunca 404.
+  - Commit: `perf(credit-notes): stop downloading the full invoice list`
+
+- [ ] **2.10 — Cola: facturas y filas acotadas a la ventana** (corrige el techo de 800 de H-1)
+  - Modelo: **Opus** — decide qué filas de factura llegan a los ítems y al total de la cola (montos del documento DIAN): un join incompleto subfactura en silencio. `/code-review high`.
+  - Bloqueada por: 2.1 (que `consultation__in` filtre de verdad) y el candidato de NC de 2.8.
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - `/invoice/` → `consultation__in=<ids de la ventana>` + las NC con
+      `original_consultation` en la ventana (fetcher de 2.8, en lote).
+    - `invoice__in` con **esos** ids.
+    - Lote único con el mismo techo fail-loud de H-1 (sin truncar).
+    - El filtro en cliente se mantiene.
+  - Aceptación:
+    - Tenant falso con N = 50 frente a N = 5.000 facturas fuera de ventana →
+      mismo nº de llamadas y mismas filas.
+    - Más de 800 facturas históricas ya no rompen la cola.
+    - Con el fixture actual, las filas son idénticas.
+  - Commit: `perf(queue): scope invoices and invoice rows to the sync window`
+
+- [ ] **2.11 — Cola: clientes, pacientes y teléfonos por id**
+  - Modelo: **Sonnet** — sin montos; un cliente ausente ya se ve en pantalla («Cliente desconocido»), no se pierde en silencio. Si 2.1 no encuentra un filtro que funcione, la microtarea se limita a documentarlo; no se inventa un sustituto (§1B, pregunta 2).
+  - Bloqueada por: 2.1.
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - Con los ids de `client`/`patient` de las consultas de la ventana →
+      `id__in` (o el filtro que mida 2.1).
+    - Teléfonos por `client__in`.
+    - Sin `modified__gte` en estos hijos (trampa #1).
+    - Un helper común `fetchByIds(path, filterName, ids, …)` reusa el dedupe y
+      el techo de `fetchInvoiceRowsForInvoices`, sin duplicarlos.
+  - Aceptación: N = 50 frente a N = 5.000 clientes → mismo nº de llamadas; con
+    el fixture actual, la cola es idéntica.
+  - Commit: `perf(queue): fetch clients, patients and phones by id`
+
+- [ ] **2.12 — `page_size` por endpoint (H-15)**
+  - Modelo: **Sonnet** — constantes con origen medido; los tests de paginación lo cubren.
+  - Bloqueada por: 2.1 (default de cada endpoint).
+  - Archivos: `src/services/provetApi.ts` (+ test).
+  - Cambio:
+    - `DEFAULT_PAGE_SIZE = 1000` → en las llamadas filtradas, el default medido
+      de cada endpoint (peso 1).
+    - El techo pasa a contarse en registros, no en páginas: hoy son 50.000
+      registros (`MAX_PAGES` × 1000); con `page_size` 50, 50 páginas serían
+      solo 2.500.
+    - Recalcular la tabla de peso de §4.1.1.
+  - Aceptación: tests de paginación y de techo; con 3 dispositivos, el peso
+    queda ≤ 25 % del límite de cada endpoint.
+  - Commit: `perf(provet): request default page sizes to cut rate-limit weight`
+
+- [ ] **2.13 — Cierre de T2**
+  - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso y el peso.
+  - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de H-1, por el
+    techo de 800 sobre la ventana, y de H-15) + `EVIDENCIA_APIS.md` si nadie
+    registró antes el resultado de 2.1.
+  - Verificar contra el código:
+    1. ninguna colección sin ventana o sin ids en la cola ni en la emisión
+       (`grep` de `fetchInvoices(`, `fetchClients(`…);
+    2. el criterio del nº de llamadas (tests de 2.10/2.11);
+    3. el peor caso global de §3.1.1 ≤ 300 s;
+    4. el peso por endpoint.
+
+    H-15 solo se cierra si, tras el cambio, hay medición de cabeceras/429; si
+    no, queda abierto con la causa ya acotada.
+  - Commit: `docs: close task 2 (bounded Provet load)`
+
+---
+
+## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
 |---|---|---|---|---|
@@ -354,13 +768,14 @@ solo esa mitad, como hallazgo (1.9) en §5.
 | 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
 | 1.4 | (este commit) | 1.158 | 2026-10-02 | `maxDuration = 300` en las 3 rutas de emisión; `REQUEST_BUDGET_MS = 280_000` en `httpTimeout.ts`; test `src/app/api/maxDuration.test.ts` |
 | 1.5 | (este commit) | 1.167 | 2026-10-02 | `submitInvoice(…, timeoutMs)` vía `fetchWithTimeout` (por defecto 120 s; timeout al leer el body de un 2xx → `request_timeout` sin status). Ruta: deadline al entrar; POST #1 = min(120 s, restante − reserva de reconciliación 2 s + 60 s); si < 30 s → 503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥ 120 s + reserva, si no → `unknown` + 504 `emission_time_budget_exhausted`. Ambos códigos en `errorTranslator`. `/code-review high`: 7 hallazgos, 6 aplicados; #5 (liberar en vez de `unknown` cuando la reconciliación dio `null`) descartado por spec |
-| 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §5 |
+| 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §H |
 | 1.7 | (este commit) | 1.195 | 2026-10-02 | `attachDatabasePool(pool)` de `@vercel/functions@3.9.11` (firma `attachDatabasePool(dbPool): void`, *Experimental*; doc: github.com/vercel/vercel `packages/functions/docs/index/functions/attachDatabasePool.md`, vía Context7). `idleTimeoutMillis` 5 s (default pg-pool 10 s) y `connectionTimeoutMillis` 10 s (default pg-pool 0 = sin límite): valores elegidos por el proyecto, no recomendados por el vendor. `createPool` exportado + `db.test.ts` (3 tests). **Pendiente: medición de fugas de conexión en preview** (no medible aquí). Lock: `npm install` reescribía campos `libc` ajenos (deriva de versión de npm); se conservaron solo las 4 entradas nuevas de `@vercel/functions` |
 | 1.8 | (este commit) | 1.195 | 2026-10-02 | `vercel.json` `regions`: `["iad1"]` → `["cle1"]` (Cleveland, mismo metro que AWS `us-east-2`; región Supabase confirmada por el usuario en el dashboard). Docs Vercel: vercel.com/docs/functions/configuring-functions/region. `vercelSecurityHeaders.test.ts` fijaba `iad1`: actualizado. **Latencia antes/después: pendiente de medir en preview** (no medible aquí; comparar `Server-Timing`/duración de una ruta con consulta a BD en `iad1` vs `cle1`). |
-| 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§5, 1.5), fases previas sin deadline (§5, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
-| 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §5. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
+| 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
+| 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §H. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
+| T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
 
-## 5. Hallazgos durante la ejecución
+## H. Hallazgos durante la ejecución
 
 _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 
@@ -369,7 +784,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | Hallazgo | Estado | Destino |
 |---|---|---|
 | (1.5) `reconcileInvoice` sin deadline | **CERRADO** en 1.10 (NC en 1.6) | — |
-| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | T2 / T10 (Provet, catálogos) |
+| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 |
 | (1.6) POST de NC recortado + reconciliación `null` libera el claim | **ABIERTO** (riesgo de NC duplicada) | T12 / C-19 |
 | (1.6) Presupuesto calculado a mano en 3 rutas | **ABIERTO** (verificado: `invoices/route.ts:209-220` y `credit-notes/route.ts`) | refactor, tras 1.10 |
 | (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
@@ -379,7 +794,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
-| (1.9, nuevo) Fases previas sin deadline | **ABIERTO**, ver abajo | tras 1.10; T2 acota Provet |
+| (1.9, nuevo) Fases previas sin deadline | **ABIERTO**, ver abajo | **T2: 2.3** (Provet) + **2.4** (auth Siigo, decidido en T2, §4.1.3) + **2.5** (rutas; cierra) |
 | (1.9, nuevo) Fluid compute sin confirmar | **ABIERTO** (mitad de producción de P-3) | acción de Jean en el dashboard |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet

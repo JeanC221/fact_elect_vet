@@ -1460,7 +1460,7 @@ excepción:** el criterio «ninguna ruta puede superar 300 s» **no se cumple** 
   compute en el dashboard (P-3); medir fugas de conexión del pool (1.7) y latencia
   antes/después de `cle1` (1.8). Los topes de 15/30/60/120 s son valores de diseño, no
   latencias medidas.
-- Hallazgos abiertos tras T1: `AUDIT_REPORT.md §5` (tabla de estado).
+- Hallazgos abiertos tras T1: `AUDIT_REPORT.md §H` (tabla de estado).
 
 ## Last Update
 
