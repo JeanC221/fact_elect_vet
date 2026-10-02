@@ -5,7 +5,6 @@ import {
   fetchPatients,
   fetchInvoices,
   fetchPhoneNumbers,
-  fetchConsultationItems,
   fetchInvoiceRowsForInvoices,
   fetchInvoicesForConsultation,
   fetchCreditNotesInProvet,
@@ -188,7 +187,6 @@ describe("the modified__gte window applies ONLY to consultations", () => {
    * 223 invoicerows.
    */
   for (const [label, fn] of [
-    ["consultationitem", fetchConsultationItems],
     ["invoice", fetchInvoices],
     ["client", fetchClients],
     ["patient", fetchPatients],
@@ -209,8 +207,8 @@ describe("the modified__gte window applies ONLY to consultations", () => {
 
   it("still orders and paginates the unwindowed resources", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
-    await fetchConsultationItems("tok");
-    expect(url()).toContain("/consultationitem");
+    await fetchInvoices("tok");
+    expect(url()).toContain("/invoice");
     expect(url()).toContain("page=1");
   });
 });

@@ -7,7 +7,6 @@ import {
   fetchPatients,
   fetchInvoices,
   fetchPhoneNumbers,
-  fetchConsultationItems,
   fetchInvoiceRowsForInvoices,
   syncWindowDays,
   ProvetApiError,
@@ -20,12 +19,12 @@ export const dynamic = "force-dynamic";
 /**
  * Rate limits are enforced per endpoint over a rolling 60-second window, not
  * globally (developers.provetcloud.com/restapi/ratelimit.html), so firing
- * these 6 calls in parallel spends one request against six SEPARATE budgets
- * rather than six against one. `/invoicerow/` is no longer part of this
+ * these 5 calls in parallel spends one request against five SEPARATE budgets
+ * rather than five against one. `/invoicerow/` is no longer part of this
  * parallel batch — see H-1 below.
  *
  * Steady-state cost per device: 3 polls/min (NEXT_PUBLIC_QUEUE_POLL_MS = 20s)
- * = 3 requests/min against each of these 6 endpoints, plus the sequential
+ * = 3 requests/min against each of these 5 endpoints, plus the sequential
  * `/invoicerow/` call below. With the real team (owner + receptionists, ~4
  * devices) that is ~12 requests/min per endpoint.
  *
@@ -49,14 +48,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   try {
     const token = await getProvetAccessToken();
-    const [consultations, clients, patients, invoices, phoneNumbers, consultationItems] =
+    const [consultations, clients, patients, invoices, phoneNumbers] =
       await Promise.all([
         fetchConsultations(token),
         fetchClients(token),
         fetchPatients(token),
         fetchInvoices(token),
         fetchPhoneNumbers(token),
-        fetchConsultationItems(token),
       ]);
     // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
     // MAX_PAGES) in the same Promise.all as everything else above. It now
@@ -71,7 +69,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       token,
     );
     const rows = buildQueueFromProvet(
-      consultations, clients, patients, invoices, phoneNumbers, consultationItems, invoiceRows,
+      consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
     );
     // `meta` exists so an empty queue is never ambiguous. Provet returning
     // zero consultations looks identical, on screen, to "nothing left to

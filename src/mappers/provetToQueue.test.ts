@@ -126,7 +126,7 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     const r = buildQueueFromProvet(
       [con({ id: "C-38" })], [cli()], [pat()],
       [inv({ id: "INV-1", consultation: "C-38", total_with_vat: 60.07 })],
-      [], [],
+      [],
       [row({ sum_total: 31.57 }), row({ url: "https://api.provet.test/invoicerow/2/", item: "https://api.provet.test/item/75/", name: "Anal Gland Expression", quantity: 1, sum_total: 28.5 })],
     )[0];
 
@@ -140,7 +140,7 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     const r = buildQueueFromProvet(
       [con({ id: "C-15" })], [cli()], [pat()],
       [inv({ id: "INV-9", consultation: "C-15", total_with_vat: 27.76 })],
-      [], [],
+      [],
       [
         row({ invoice: "https://api.provet.test/invoice/INV-9/", name: "Amoxicillin", sum_total: 19.11 }),
         row({ url: "https://api.provet.test/invoicerow/3/", invoice: "https://api.provet.test/invoice/INV-9/", item: null, name: "Dispensing fee", quantity: 1, sum_total: 8.65 }),
@@ -155,14 +155,14 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     const r = buildQueueFromProvet(
       [con({ id: "C-38" })], [cli()], [pat()],
       [inv({ id: "INV-1", consultation: "C-38" })],
-      [], [],
+      [],
       [row()],
     )[0];
     expect(r.items[0].code).toBe("74");
   });
 
   it("returns no items when the consultation has no Provet invoice, rather than inventing amounts", () => {
-    const r = buildQueueFromProvet([con({ id: "C-99" })], [cli()], [pat()], [], [], [], [row()])[0];
+    const r = buildQueueFromProvet([con({ id: "C-99" })], [cli()], [pat()], [], [], [row()])[0];
     expect(r.items).toEqual([]);
   });
 
@@ -170,7 +170,7 @@ describe("line amounts come from invoicerow.sum_total, never from quantity * pri
     const r = buildQueueFromProvet(
       [con({ id: "C-38" })], [cli()], [pat()],
       [inv({ id: "INV-1", consultation: "C-38" })],
-      [], [],
+      [],
       [row({ sum_total: 31.57 }), row({ url: "https://api.provet.test/invoicerow/4/", name: "Nota", sum_total: 0 })],
     )[0];
     expect(r.items).toHaveLength(2);
@@ -258,7 +258,7 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
     // block instead — see the C-18 describe block below for the emission-side
     // guard this enables.
     const r = buildQueueFromProvet(
-      [consultation8], [cli()], [pat()], [invoice11, creditNote12], [], [], [...rowsOf11, ...rowsOf12],
+      [consultation8], [cli()], [pat()], [invoice11, creditNote12], [], [...rowsOf11, ...rowsOf12],
     )[0];
     expect(r.total).toBe(2380.85);
     expect(r.items.reduce((a, i) => a + i.lineTotal, 0)).toBeCloseTo(2380.85, 2);
@@ -268,21 +268,21 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
 
   it("does not flag a consultation whose items add up to the header", () => {
     const r = buildQueueFromProvet(
-      [consultation8], [cli()], [pat()], [invoice11], [], [], rowsOf11,
+      [consultation8], [cli()], [pat()], [invoice11], [], rowsOf11,
     )[0];
     expect(r.items.reduce((a, i) => a + i.lineTotal, 0)).toBeCloseTo(2380.85, 2);
     expect(r.totalMismatch).toBeNull();
   });
 
   it("does not flag a consultation with no invoice at all (0 against 0)", () => {
-    const rows = buildQueueFromProvet([con()], [cli()], [pat()], [], [], [], []);
+    const rows = buildQueueFromProvet([con()], [cli()], [pat()], [], [], []);
     expect(rows[0].total).toBe(0);
     expect(rows[0].items).toEqual([]);
     expect(rows[0].totalMismatch).toBeNull();
   });
 
   it("flags an invoice that has a header total but no rows at all", () => {
-    const rows = buildQueueFromProvet([consultation8], [cli()], [pat()], [invoice11], [], [], []);
+    const rows = buildQueueFromProvet([consultation8], [cli()], [pat()], [invoice11], [], []);
     expect(rows[0].totalMismatch?.itemsTotal).toBe(0);
     expect(rows[0].totalMismatch?.deltaCents).toBe(-238085);
   });
@@ -292,7 +292,7 @@ describe("C-11 — total_with_vat vs the line totals the code builds", () => {
       [con({ id: "C-12", invoice: "https://api.provet.test/invoice/12/" })],
       [cli()], [pat()],
       [inv({ id: "I-12", url: "https://api.provet.test/invoice/12/", consultation: "C-12", total_with_vat: 0.3 })],
-      [], [],
+      [],
       [
         row({ url: "https://api.provet.test/invoicerow/130/", invoice: "https://api.provet.test/invoice/12/", item: "https://api.provet.test/item/74/", sum_total: 0.1 }),
         row({ url: "https://api.provet.test/invoicerow/131/", invoice: "https://api.provet.test/invoice/12/", item: "https://api.provet.test/item/75/", sum_total: 0.2 }),
@@ -381,7 +381,7 @@ describe("C-1 — Provet credit notes must reach the consultation they reverse",
   const consultation4 = con({ id: "4", invoice: "https://api.provet.test/invoice/5/" });
 
   const build = (rows: ProvetInvoiceRowRaw[], invoices: ProvetInvoiceRaw[]) =>
-    buildQueueFromProvet([consultation4], [cli()], [pat()], invoices, [], [], rows)[0];
+    buildQueueFromProvet([consultation4], [cli()], [pat()], invoices, [], rows)[0];
 
   it("C-18 supersedes this: the credit note's rows do NOT reach `items` — only the ordinaria's do", () => {
     // C-1's original fix routed the credit note's rows INTO `items`, mixed
@@ -524,7 +524,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
   });
 
   const q9 = () =>
-    buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15, creditNote16], [], [], [row43, row44])[0];
+    buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15, creditNote16], [], [row43, row44])[0];
 
   it("C-18 supersedes this fixture's original point: the credit note's negative row does NOT enter items", () => {
     // creditNote16 is a SEPARATE invoice (`credit_note: true`), not a
@@ -546,7 +546,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
       item: "https://api.provet.test/item/26/", name: "Descuento aplicado",
       quantity: 1, price_with_vat: -15, sum_total: -15,
     });
-    const r = buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15], [], [], [row43, discountRow])[0];
+    const r = buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15], [], [row43, discountRow])[0];
     expect(r.items.map((i) => i.lineTotal)).toEqual([115, -15]);
     expect(r.hasCreditNote).toBe(false);
   });
@@ -574,7 +574,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     });
     const paid = row({ url: "https://api.provet.test/invoicerow/87/", invoice: "https://api.provet.test/invoice/27/", item: "https://api.provet.test/item/40/", name: "Exam Consultation", quantity: 1, price_with_vat: 75, sum_total: 75 });
     const free = row({ url: "https://api.provet.test/invoicerow/88/", invoice: "https://api.provet.test/invoice/27/", item: "https://api.provet.test/item/41/", name: "PureVax DH2PP Vaccine", quantity: 1, price_with_vat: 0, sum_total: 0 });
-    const r = buildQueueFromProvet([consultation18], [cli()], [pat()], [invoice27], [], [], [paid, free])[0];
+    const r = buildQueueFromProvet([consultation18], [cli()], [pat()], [invoice27], [], [paid, free])[0];
     expect(r.items.map((i) => i.lineTotal)).toEqual([75, 0]);
     expect(r.totalMismatch).toBeNull();
   });
@@ -594,7 +594,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     //   Infinity    -> ACCEPTED. A JSON number that overflows a double reaches
     //                  the mapper intact. This is the live path.
     const broken = row({ url: "https://api.provet.test/invoicerow/99/", invoice: "https://api.provet.test/invoice/15/", item: "https://api.provet.test/item/13/", name: "Rota", quantity: 1, sum_total: Number.POSITIVE_INFINITY });
-    const r = buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15], [], [], [row43, broken])[0];
+    const r = buildQueueFromProvet([consultation9], [cli()], [pat()], [invoice15], [], [row43, broken])[0];
     expect(r.items).toHaveLength(2);
     expect(r.items[1].lineTotal).toBe(Number.POSITIVE_INFINITY);
     expect(r.totalMismatch).not.toBeNull();
@@ -615,13 +615,13 @@ describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)
   const ncRow = (sum: number) => provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "X", quantity: -0.1, sum_total: sum, credited_invoicerow: `${B}/invoicerow/48/` });
 
   it("full native credit note → fullyReversed true (C-16 alone could not see it after C-18(a))", () => {
-    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-24.11)], [], [], [r48, ncRow(-24.11)]);
+    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-24.11)], [], [r48, ncRow(-24.11)]);
     expect(row.fullyReversed).toBe(true);
     expect(row.hasCreditNote).toBe(true);
   });
 
   it("partial native credit note → NOT fullyReversed: the invoice is emitted gross, the credit note follows", () => {
-    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-10)], [], [], [r48, ncRow(-10)]);
+    const [row] = buildQueueFromProvet([con10], [], [], [inv18, nc(-10)], [], [r48, ncRow(-10)]);
     expect(row.fullyReversed).toBe(false);
     expect(row.hasCreditNote).toBe(true);
   });

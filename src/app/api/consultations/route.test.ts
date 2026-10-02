@@ -14,7 +14,6 @@ vi.mock("@/services/provetApi", async () => {
     fetchPatients: vi.fn(),
     fetchInvoices: vi.fn(),
     fetchPhoneNumbers: vi.fn(),
-    fetchConsultationItems: vi.fn(),
     fetchInvoiceRowsForInvoices: vi.fn(),
   };
 });
@@ -32,7 +31,6 @@ import {
   fetchPatients,
   fetchInvoices,
   fetchPhoneNumbers,
-  fetchConsultationItems,
   fetchInvoiceRowsForInvoices,
   ProvetApiError,
 } from "@/services/provetApi";
@@ -76,7 +74,6 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
     vi.mocked(fetchClients).mockResolvedValue([]);
     vi.mocked(fetchPatients).mockResolvedValue([]);
     vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
-    vi.mocked(fetchConsultationItems).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
   });
 
@@ -105,5 +102,24 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
     const json = await res.json();
     expect(json.error.code).toBe("invoice_batch_too_large");
     expect(json.rows).toEqual([]);
+  });
+});
+
+describe("GET /api/consultations — 2.2 (no consultationitem download)", () => {
+  it("never requests /consultationitem/", async () => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClients).mockResolvedValue([]);
+    vi.mocked(fetchPatients).mockResolvedValue([]);
+    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/consultationitem/"))).toBe(false);
+    expect("fetchConsultationItems" in (await import("@/services/provetApi"))).toBe(false);
+    fetchSpy.mockRestore();
   });
 });

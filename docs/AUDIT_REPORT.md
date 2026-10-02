@@ -562,7 +562,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - El tenant es el demo US: la ventana de 30 d devuelve 0 de 39 consultas.
       Los totales no dimensionan la clínica.
 
-- [ ] **2.2 — La cola deja de descargar `/consultationitem/`**
+- [x] **2.2 — La cola deja de descargar `/consultationitem/`**
   - Modelo: **Sonnet** — borra una llamada cuyo resultado se descarta; los tests de la ruta cubren la salida.
   - Archivos: `src/app/api/consultations/route.ts`,
     `src/mappers/provetToQueue.ts` y `src/services/provetApi.ts` (borrar

@@ -6,7 +6,6 @@ import {
   provetInvoiceRawSchema,
   provetPaginatedSchema,
   provetPhoneNumberRawSchema,
-  provetConsultationItemRawSchema,
   provetInvoiceRowRawSchema,
   provetCatalogItemRawSchema,
 } from "@/schemas/provetApi";
@@ -220,8 +219,6 @@ export const fetchInvoices = (token: string) =>
   firstPage("/invoice/", token, provetInvoiceRawSchema);
 export const fetchPhoneNumbers = (token: string) =>
   firstPage("/phonenumber/", token, provetPhoneNumberRawSchema);
-export const fetchConsultationItems = (token: string) =>
-  firstPage("/consultationitem/", token, provetConsultationItemRawSchema);
 
 /**
  * H-16 — Provet's master item catalog.
