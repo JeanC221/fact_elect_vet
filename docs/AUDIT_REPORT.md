@@ -38,6 +38,18 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 5. **Nunca** en una microtarea: cambiar contratos con Siigo/Provet sin la
    evidencia que pide `.clinerules §1B`, tocar `invoice_claims` fuera de una
    transacción, o "arreglar de paso".
+6. **Modelo:** cada microtarea declara el modelo con el que se ejecuta
+   (línea `Modelo:`). Si la sesión corre con un modelo distinto, se detiene y
+   lo avisa antes de tocar código. Criterio para asignarlo al desglosar
+   tareas futuras:
+
+   | Modelo | Cuándo | Salvaguarda obligatoria |
+   |---|---|---|
+   | **Opus** | Toca estados de `invoice_claims`/`credit_note_claims`, Idempotency-Key, reconciliación, montos o impuestos del documento DIAN, autorización, o esquema de BD | `/code-review high` sobre el diff antes del push |
+   | **Sonnet** | Código nuevo aislado, timeouts, configuración, UI, refactors con tests que cubren el comportamiento | Ninguna extra más allá de los gates |
+   | **Haiku** | Cambios de 1–3 líneas sin lógica (constantes, `vercel.json`, docs) | Ninguna extra |
+
+   En caso de duda entre dos, se elige el superior.
 
 **Baseline medido (2026-10-02, `bf0a129`):** `tsc` 0 errores · **66 archivos /
 1.139 tests** en verde · `next build` exit 0.
@@ -177,6 +189,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 ### 3.3 Microtareas
 
 - [ ] **1.1 — Helper de fetch con timeout y deadline**
+  - Modelo: **Sonnet** — código nuevo y aislado, sin consumidores.
   - Archivos: `src/services/httpTimeout.ts` (nuevo) + `src/services/httpTimeout.test.ts`.
   - Contenido: `createDeadline(budgetMs)` → `{ remainingMs(), expired() }` y
     `fetchWithTimeout(url, init, timeoutMs)` basado en `AbortSignal.timeout`
@@ -187,6 +200,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `feat(http): add fetch timeout and request deadline helper`
 
 - [ ] **1.2 — Timeouts en Provet**
+  - Modelo: **Sonnet** — cambio acotado, cubierto por tests.
   - Archivos: `src/services/provetApi.ts`, `src/services/provetAuth.ts` (+ sus tests).
   - Cambio: `fetchWithTimeout` en `fetchProvetPage` y en el token; tope a la
     espera de `Retry-After` (p. ej. 10 s; si Provet pide más → `requests_limit`
@@ -196,6 +210,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `fix(provet): bound request time and Retry-After waits`
 
 - [ ] **1.3 — Timeouts en reconciliación y catálogos Siigo**
+  - Modelo: **Sonnet** — revisar en el diff que un timeout de reconciliación se trate como *no resuelto*, nunca como *no existe*.
   - Archivos: `src/services/invoiceReconciliation.ts`,
     `src/services/creditNoteReconciliation.ts`, `src/services/siigoCatalogs.ts` (+ tests).
   - Cambio: los 5 `fetch` sin `signal` pasan a `fetchWithTimeout`. Un timeout
@@ -205,6 +220,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `fix(siigo): add timeouts to reconciliation and catalog requests`
 
 - [ ] **1.4 — `maxDuration` explícito en las rutas que emiten**
+  - Modelo: **Haiku** — tres líneas de configuración.
   - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts`.
   - Cambio: `export const maxDuration = 300;` + constante compartida del
@@ -213,6 +229,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `chore(api): pin maxDuration on emission routes`
 
 - [ ] **1.5 — Reintento de emisión condicionado al presupuesto**
+  - Modelo: **Opus** — toca claims, Idempotency-Key y reconciliación de la emisión. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts`, `src/services/siigoApi.ts` (+ tests).
   - Cambio: `submitInvoice`/`postToSiigo` aceptan `timeoutMs` opcional
     (por defecto 120 s, sin cambio para otros llamadores); la ruta crea el
@@ -223,6 +240,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `fix(invoices): gate Siigo retry on remaining request budget`
 
 - [ ] **1.6 — Mismo presupuesto en notas crédito**
+  - Modelo: **Opus** — toca los estados de anulación compartidos con notas crédito parciales (C-19). `/code-review high` antes del push.
   - Archivos: `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts` (+ tests).
   - Cambio: deadline por petición pasado a `submitCreditNote` y a la reconciliación.
@@ -230,6 +248,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `fix(credit-notes): apply request deadline to submission and reconciliation`
 
 - [ ] **1.7 — Pool de Postgres apto para Fluid compute**
+  - Modelo: **Sonnet** — verificar antes la firma vigente de `attachDatabasePool` en la doc de `@vercel/functions`.
   - Archivos: `src/services/db.ts`, `package.json` (+ `package-lock.json`).
   - Cambio: `idleTimeoutMillis`, `connectionTimeoutMillis` explícitos y
     `attachDatabasePool(pool)` de `@vercel/functions` (verificar firma en la
@@ -238,6 +257,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `perf(db): configure pg pool for fluid compute lifecycle`
 
 - [ ] **1.8 — Región de funciones alineada con la base de datos**
+  - Modelo: **Haiku** — una línea en `vercel.json` (bloqueada por el dato de región).
   - Archivos: `vercel.json`.
   - **Bloqueada por un dato externo:** confirmar la región real del proyecto
     Supabase en el dashboard (`PROJECT_STATE.md` dice `us-east-2`, no medido
@@ -245,6 +265,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Commit: `chore(vercel): colocate functions with Supabase region`
 
 - [ ] **1.9 — Cierre de T1**
+  - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso de §3.1.
   - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de P-3/N11).
   - Recalcular la tabla de §3.1 con los valores nuevos (peor caso ≤ 280 s).
   - Commit: `docs: close task 1 (serverless execution budget)`
