@@ -209,7 +209,7 @@ mensaje honesto, en vez de que la mate la plataforma.
     test de `Retry-After: 120` → no duerme 120 s.
   - Commit: `fix(provet): bound request time and Retry-After waits`
 
-- [ ] **1.3 — Timeouts en reconciliación y catálogos Siigo**
+- [x] **1.3 — Timeouts en reconciliación y catálogos Siigo**
   - Modelo: **Sonnet** — revisar en el diff que un timeout de reconciliación se trate como *no resuelto*, nunca como *no existe*.
   - Archivos: `src/services/invoiceReconciliation.ts`,
     `src/services/creditNoteReconciliation.ts`, `src/services/siigoCatalogs.ts` (+ tests).
@@ -279,6 +279,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 | plan | (este commit) | 1.139 | 2026-10-02 | Roadmap + desglose T1 |
 | 1.1 | (este commit) | 1.145 | 2026-10-02 | `httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`, `HttpTimeoutError` |
 | 1.2 | (este commit) | 1.148 | 2026-10-02 | Timeouts 30 s (página) / 15 s (token); `Retry-After` > 10 s → `requests_limit` sin dormir |
+| 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
 
 ## 5. Hallazgos durante la ejecución
 

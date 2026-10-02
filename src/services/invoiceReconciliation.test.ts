@@ -3,6 +3,7 @@ import {
   buildEmissionMarker,
   buildObservations,
   findInvoiceByMarker,
+  fetchInvoiceDetail,
   AmbiguousReconciliationError,
   ReconciliationTruncatedError,
 } from "./invoiceReconciliation";
@@ -133,5 +134,38 @@ describe("findInvoiceByMarker", () => {
     const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
     expect(init.headers["Partner-Id"]).toBe("PARTNER");
     expect(init.headers.Authorization).toBe("Bearer tok-123");
+  });
+});
+
+/** AbortSignal.timeout is not driven by fake timers: shorten it instead. */
+async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+  try {
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_res, rej) => {
+          init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+        }),
+    );
+    return await fn().catch((e: unknown) => e);
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("reconciliation timeouts (task 1.3)", () => {
+  it("a hung list page throws request_timeout with no HTTP status — unresolved, never 'absent'", async () => {
+    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "tok", "P1"));
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    // No status → the route's provablyCreatedNothing() is false → claim not released.
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("a hung detail GET throws request_timeout with no HTTP status", async () => {
+    const err = await withHungFetch(() => fetchInvoiceDetail("inv-1", "tok", "P1"));
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
   });
 });

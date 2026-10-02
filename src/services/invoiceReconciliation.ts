@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import { siigoInvoiceResponseSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { formatColombiaDate } from "@/schemas/provet";
 
@@ -103,6 +104,16 @@ function colombiaDate(daysAgo = 0): string {
 const MAX_RECONCILE_PAGES = 5;
 
 /**
+ * Per-request ceiling for a Siigo reconciliation lookup (one list page or one
+ * detail GET). Design value from docs/AUDIT_REPORT.md §3.3 (task 1.3), not a
+ * measured Siigo limit: generous for a read-only GET while keeping one hung
+ * socket from eating the serverless budget (up to 5 pages + 1 detail per
+ * reconciliation). A timeout is thrown as an error WITHOUT an HTTP status, so
+ * callers read it as "could not check" — never as "document does not exist".
+ */
+const SIIGO_RECONCILE_TIMEOUT_MS = 30_000;
+
+/**
  * Look for an invoice carrying `marker`. Returns null when none exists.
  *
  * The window starts yesterday, not today: an emission at 23:59 COT that is
@@ -136,10 +147,18 @@ export async function findInvoiceByMarker(
       `&created_end=${colombiaDate(-1)}&page=${page}&page_size=100`;
     let res: Response;
     try {
-      res = await fetch(url, {
-        headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` },
-      });
-    } catch {
+      res = await fetchWithTimeout(
+        url,
+        { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+        SIIGO_RECONCILE_TIMEOUT_MS,
+      );
+    } catch (err) {
+      if (err instanceof HttpTimeoutError) {
+        throw new SiigoApiError(
+          "request_timeout",
+          `Siigo no respondió en ${SIIGO_RECONCILE_TIMEOUT_MS / 1000} s al verificar el estado de la factura.`,
+        );
+      }
       throw new SiigoApiError("service_unavailable", "No se pudo verificar el estado de la factura en Siigo.");
     }
     if (!res.ok) {
@@ -180,10 +199,18 @@ export async function fetchInvoiceDetail(
 ): Promise<SiigoInvoiceResponse> {
   let res: Response;
   try {
-    res = await fetch(`${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}`, {
-      headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` },
-    });
-  } catch {
+    res = await fetchWithTimeout(
+      `${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}`,
+      { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+      SIIGO_RECONCILE_TIMEOUT_MS,
+    );
+  } catch (err) {
+    if (err instanceof HttpTimeoutError) {
+      throw new SiigoApiError(
+        "request_timeout",
+        `Siigo no respondió en ${SIIGO_RECONCILE_TIMEOUT_MS / 1000} s al leer la factura verificada.`,
+      );
+    }
     throw new SiigoApiError("service_unavailable", "No se pudo leer la factura verificada en Siigo.");
   }
   if (!res.ok) {

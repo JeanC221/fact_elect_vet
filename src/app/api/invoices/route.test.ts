@@ -514,6 +514,17 @@ describe("POST /api/invoices", () => {
     expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
   });
 
+  it("a reconciliation TIMEOUT is unresolved: no retry, claim stays `unknown`, never released", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+    vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió."));
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(502);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+  });
+
   it("returns 409 and blocks when the marker matches more than one document", async () => {
     vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
     vi.mocked(reconcileInvoice).mockRejectedValue(new AmbiguousReconciliationError(2));

@@ -10,6 +10,13 @@ import {
   type SiigoSeller,
 } from "@/schemas/siigo";
 import { SiigoApiError, toSiigoError } from "./siigoApi";
+import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
+
+/**
+ * Per-request ceiling for a Siigo catalog GET. Design value from
+ * docs/AUDIT_REPORT.md §3.3 (task 1.3), not a measured Siigo limit.
+ */
+const SIIGO_CATALOG_TIMEOUT_MS = 30_000;
 
 /** Base URL for the Siigo Nube API (override via SIIGO_API_BASE_URL env var). */
 function siigoBaseUrl(): string {
@@ -22,14 +29,24 @@ async function getFromSiigo(
 ): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(`${siigoBaseUrl()}${path}`, {
-      method: "GET",
-      headers: {
-        "Partner-Id": partnerId,
-        Authorization: `Bearer ${accessToken}`,
+    res = await fetchWithTimeout(
+      `${siigoBaseUrl()}${path}`,
+      {
+        method: "GET",
+        headers: {
+          "Partner-Id": partnerId,
+          Authorization: `Bearer ${accessToken}`,
+        },
       },
-    });
-  } catch {
+      SIIGO_CATALOG_TIMEOUT_MS,
+    );
+  } catch (err) {
+    if (err instanceof HttpTimeoutError) {
+      throw new SiigoApiError(
+        "request_timeout",
+        `Siigo no respondió en ${SIIGO_CATALOG_TIMEOUT_MS / 1000} s al consultar ${path}.`,
+      );
+    }
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
   }
   if (!res.ok) throw await toSiigoError(res);

@@ -250,6 +250,19 @@ describe("POST /api/credit-notes", () => {
       expect(annulCall).toBeUndefined();
     });
 
+    it("a reconciliation TIMEOUT leaves the claim `annulling` — not released, not annulled", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure."));
+      vi.mocked(reconcileCreditNote).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió."));
+
+      const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+      expect(res.status).toBe(502);
+      const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
+      const annulCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'annulled'"));
+      expect(releaseCall).toBeUndefined();
+      expect(annulCall).toBeUndefined();
+    });
+
     it("returns 409 ambiguous_reconciliation without releasing the claim when more than one credit note matches", async () => {
       vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure."));
       vi.mocked(reconcileCreditNote).mockRejectedValue(new AmbiguousReconciliationError(2));

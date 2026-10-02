@@ -117,3 +117,35 @@ describe("reconcileCreditNote", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+/** AbortSignal.timeout is not driven by fake timers: shorten it instead. */
+async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+  try {
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_res, rej) => {
+          init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+        }),
+    );
+    return await fn().catch((e: unknown) => e);
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("reconciliation timeouts (task 1.3)", () => {
+  it("a hung list page throws request_timeout with no HTTP status — unresolved, never 'absent'", async () => {
+    const err = await withHungFetch(() => findCreditNoteByInvoice("inv-1", "tok", "P1"));
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("a hung detail GET throws request_timeout with no HTTP status", async () => {
+    const err = await withHungFetch(() => fetchCreditNoteDetail("cn-1", "tok", "P1"));
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+});

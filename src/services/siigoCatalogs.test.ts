@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { SiigoApiError } from "./siigoApi";
 import { fetchPaymentTypes, fetchProducts, fetchDocumentTypes, fetchAllDocumentTypes, fetchSellers } from "./siigoCatalogs";
 
 const fetchMock = vi.fn();
@@ -126,5 +127,30 @@ describe("fetchSellers", () => {
       results: [{ id: 1, first_name: "", last_name: "X", active: true }],
     }));
     await expect(fetchSellers("tok", "pid")).rejects.toThrow();
+  });
+});
+/** AbortSignal.timeout is not driven by fake timers: shorten it instead. */
+async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+  try {
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_res, rej) => {
+          init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+        }),
+    );
+    return await fn().catch((e: unknown) => e);
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("catalog timeouts (task 1.3)", () => {
+  it("a hung catalog GET throws request_timeout", async () => {
+    const err = await withHungFetch(() => fetchPaymentTypes("tok", "P1"));
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
   });
 });
