@@ -35,7 +35,7 @@ describe("vercel.json security headers", () => {
 
   it("does not lose the deployment settings", () => {
     expect(vercelConfig.framework).toBe("nextjs");
-    expect(vercelConfig.regions).toEqual(["iad1"]);
+    expect(vercelConfig.regions).toEqual(["cle1"]);
   });
 
   it("keeps the five pre-existing headers untouched", () => {

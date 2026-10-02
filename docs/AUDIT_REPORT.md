@@ -66,7 +66,7 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 | Autenticación | Empleados individuales | **2 credenciales compartidas** en env (`ADMIN_*`, `EMPLOYEE_*`), JWT HMAC 8 h, scrypt |
 | Sincronización | Tiempo real | **Sondeo cada 20 s**, solo con la pestaña visible (`useConsultationQueue.ts:194`) |
 | Notificación sonora | Existe | **No existe** (0 referencias a `Audio`/`AudioContext`/`Notification` en `src/`) |
-| Hosting | Vercel Free | Vercel Hobby, región `iad1` (`vercel.json`), **sin `maxDuration`** en ninguna ruta |
+| Hosting | Vercel Free | Vercel Hobby, región `cle1` (`vercel.json`), **sin `maxDuration`** en ninguna ruta |
 
 ### 1.2 Veredicto de infraestructura Free (criterio: 2–3 recepcionistas)
 
@@ -256,7 +256,7 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: gates en verde; test de `createPool` con opciones esperadas.
   - Commit: `perf(db): configure pg pool for fluid compute lifecycle`
 
-- [ ] **1.8 — Región de funciones alineada con la base de datos**
+- [x] **1.8 — Región de funciones alineada con la base de datos**
   - Modelo: **Haiku** — una línea en `vercel.json` (bloqueada por el dato de región).
   - Archivos: `vercel.json`.
   - **Bloqueada por un dato externo:** confirmar la región real del proyecto
@@ -284,6 +284,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 | 1.5 | (este commit) | 1.167 | 2026-10-02 | `submitInvoice(…, timeoutMs)` vía `fetchWithTimeout` (por defecto 120 s; timeout al leer el body de un 2xx → `request_timeout` sin status). Ruta: deadline al entrar; POST #1 = min(120 s, restante − reserva de reconciliación 2 s + 60 s); si < 30 s → 503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥ 120 s + reserva, si no → `unknown` + 504 `emission_time_budget_exhausted`. Ambos códigos en `errorTranslator`. `/code-review high`: 7 hallazgos, 6 aplicados; #5 (liberar en vez de `unknown` cuando la reconciliación dio `null`) descartado por spec |
 | 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §5 |
 | 1.7 | (este commit) | 1.195 | 2026-10-02 | `attachDatabasePool(pool)` de `@vercel/functions@3.9.11` (firma `attachDatabasePool(dbPool): void`, *Experimental*; doc: github.com/vercel/vercel `packages/functions/docs/index/functions/attachDatabasePool.md`, vía Context7). `idleTimeoutMillis` 5 s (default pg-pool 10 s) y `connectionTimeoutMillis` 10 s (default pg-pool 0 = sin límite): valores elegidos por el proyecto, no recomendados por el vendor. `createPool` exportado + `db.test.ts` (3 tests). **Pendiente: medición de fugas de conexión en preview** (no medible aquí). Lock: `npm install` reescribía campos `libc` ajenos (deriva de versión de npm); se conservaron solo las 4 entradas nuevas de `@vercel/functions` |
+| 1.8 | (este commit) | 1.195 | 2026-10-02 | `vercel.json` `regions`: `["iad1"]` → `["cle1"]` (Cleveland, mismo metro que AWS `us-east-2`; región Supabase confirmada por el usuario en el dashboard). Docs Vercel: vercel.com/docs/functions/configuring-functions/region. `vercelSecurityHeaders.test.ts` fijaba `iad1`: actualizado. **Latencia antes/después: pendiente de medir en preview** (no medible aquí; comparar `Server-Timing`/duración de una ruta con consulta a BD en `iad1` vs `cle1`). |
 
 ## 5. Hallazgos durante la ejecución
 
