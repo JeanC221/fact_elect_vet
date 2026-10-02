@@ -188,7 +188,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 
 ### 3.3 Microtareas
 
-- [ ] **1.1 — Helper de fetch con timeout y deadline**
+- [x] **1.1 — Helper de fetch con timeout y deadline**
   - Modelo: **Sonnet** — código nuevo y aislado, sin consumidores.
   - Archivos: `src/services/httpTimeout.ts` (nuevo) + `src/services/httpTimeout.test.ts`.
   - Contenido: `createDeadline(budgetMs)` → `{ remainingMs(), expired() }` y
@@ -277,6 +277,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 | Microtarea | Commit | Tests | Fecha | Nota |
 |---|---|---|---|---|
 | plan | (este commit) | 1.139 | 2026-10-02 | Roadmap + desglose T1 |
+| 1.1 | (este commit) | 1.145 | 2026-10-02 | `httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`, `HttpTimeoutError` |
 
 ## 5. Hallazgos durante la ejecución
 
