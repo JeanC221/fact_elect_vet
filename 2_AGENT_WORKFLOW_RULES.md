@@ -1,6 +1,6 @@
 # Atomic Execution Protocol & AI Agent Rules (Cline Pass Rules)
 
-This document governs the operational behavior of all coding agents (GLM 5.2, Kimi K3, DeepSeek V4 Pro/Flash, MiniMax M3, MiMo V2.5, Qwen3.7-Max/Plus, etc.) to prevent context loss, optimize token usage, enforce clinical UI standards, and guarantee production-grade code quality.
+This document governs the operational behavior of all coding agents (Claude Opus, Sonnet and Haiku — see §4) to prevent context loss, optimize token usage, enforce clinical UI standards, and guarantee production-grade code quality.
 
 ---
 
@@ -54,13 +54,19 @@ To preserve maximum context window and keep focus purely on execution:
 
 ## 4. Agent Task Assignment Matrix
 
-| Agent | Core Specialization | Assigned Task Types |
+**Since 2026-10-02 this project uses Claude models only.** Every microtask in
+`docs/AUDIT_REPORT.md` declares its model on a `Modelo:` line; this table is
+the rule used to assign it (same as `docs/AUDIT_REPORT.md` §0.6). If a session
+runs on a different model than the one declared, it stops and says so before
+touching code.
+
+| Model | Assigned task types | Mandatory safeguard |
 | :--- | :--- | :--- |
-| **DeepSeek V4 Pro / Qwen3.7-Max** | Complex reasoning & heavy refactoring | System architecture setup, DB schemas, core data mappers. |
-| **DeepSeek V4 Flash / MiMo V2.5** | Fast & precise code editing | Bug fixes, UI component tuning, dead code removal. |
-| **Kimi K3 / Kimi K2.7 Code** | Advanced agentic integration | API client implementations (Siigo/Provet), webhook listeners, retry mechanisms. |
-| **GLM 5.2 / MiniMax M3** | General modular coding | UI components, form validation (Zod/React Hook Form), settings screens. |
-| **Qwen3.7-Plus / MiMo V2.5 Pro**| Performance & balanced tasks | Core Web Vitals optimizations, Lighthouse audits, refactoring speed. |
+| **Claude Opus** | Anything touching `invoice_claims` / `credit_note_claims` states, Idempotency-Key, reconciliation, amounts or taxes of the DIAN document, authorization, or DB schema. Core data mappers (Provet → Siigo). | `/code-review high` on the diff before pushing. |
+| **Claude Sonnet** | New isolated code, API client timeouts/retries outside the claim logic, configuration, UI components, form validation, settings screens, refactors whose behaviour is covered by tests. | The three gates only. |
+| **Claude Haiku** | 1–3 line changes with no logic: constants, `vercel.json`, documentation. | The three gates only. |
+
+When in doubt between two models, pick the higher one.
 
 ---
 
