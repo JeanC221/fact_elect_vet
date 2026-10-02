@@ -21,6 +21,11 @@ export function createDeadline(budgetMs: number, now: () => number = Date.now): 
   };
 }
 
+/** True for the `TimeoutError` DOMException `AbortSignal.timeout` raises, including mid-body reads. */
+export function isTimeoutError(err: unknown): boolean {
+  return err instanceof Error && err.name === "TimeoutError";
+}
+
 /**
  * fetch with a hard timeout. Throws HttpTimeoutError only when our timeout
  * fired; a caller-supplied `init.signal` abort and network failures are

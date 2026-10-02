@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createDeadline } from "./httpTimeout";
 import { getProvetAccessToken, resetProvetAuthCache, ProvetAuthError } from "./provetAuth";
 
 const fetchMock = vi.fn();
@@ -82,5 +83,63 @@ describe("getProvetAccessToken", () => {
   it("rejects missing credentials", async () => {
     delete process.env.PROVET_CLIENT_SECRET;
     await expect(getProvetAccessToken()).rejects.toMatchObject({ code: "missing_credentials" });
+  });
+
+  describe("deadline (task 2.3)", () => {
+    const timeoutError = () => Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+
+    it("(a) caps the token timeout at the remaining budget", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      try {
+        fetchMock.mockResolvedValue(fakeRes({ access_token: "t" }));
+        await getProvetAccessToken(createDeadline(5_000, () => 0));
+        expect(timeoutSpy).toHaveBeenCalledWith(5_000);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("(b) makes no request when the deadline is spent", async () => {
+      let t = 0;
+      const deadline = createDeadline(1_000, () => t);
+      t = 1_000;
+      const err = await getProvetAccessToken(deadline).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ProvetAuthError);
+      expect((err as ProvetAuthError).code).toBe("request_budget_exhausted");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("(d) without a deadline keeps the 15 s ceiling", async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+      try {
+        fetchMock.mockResolvedValue(fakeRes({ access_token: "t" }));
+        await getProvetAccessToken();
+        expect(timeoutSpy).toHaveBeenCalledWith(15_000);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it("(e) a body that times out is request_timeout, not auth_failed", async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw timeoutError();
+        },
+      } as unknown as Response);
+      await expect(getProvetAccessToken()).rejects.toMatchObject({ code: "request_timeout" });
+    });
+
+    it("(e) an error body that times out is request_timeout too", async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 502,
+        json: async () => {
+          throw timeoutError();
+        },
+      } as unknown as Response);
+      await expect(getProvetAccessToken()).rejects.toMatchObject({ code: "request_timeout" });
+    });
   });
 });

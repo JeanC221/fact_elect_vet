@@ -9,7 +9,7 @@ import {
   provetInvoiceRowRawSchema,
   provetCatalogItemRawSchema,
 } from "@/schemas/provetApi";
-import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
+import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
 
 /** Custom error class wrapping Provet REST API failures. */
 export class ProvetApiError extends Error {
@@ -70,6 +70,21 @@ export const MAX_RETRY_AFTER_MS = 10_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Per-request timeout: the fixed ceiling, capped by what is left of the deadline. */
+function requestTimeoutMs(path: string, deadline?: Deadline): number {
+  if (!deadline) return PROVET_REQUEST_TIMEOUT_MS;
+  const remaining = deadline.remainingMs();
+  if (remaining <= 0) throw budgetExhausted(path);
+  return Math.min(PROVET_REQUEST_TIMEOUT_MS, remaining);
+}
+
+function budgetExhausted(path: string): ProvetApiError {
+  return new ProvetApiError(
+    "request_budget_exhausted",
+    `Se agotó el tiempo disponible de la petición antes de terminar la lectura de Provet (${path}).`,
+  );
+}
+
 function retryDelayMs(res: Response, attempt: number): number {
   const header = res.headers?.get?.("Retry-After") ?? res.headers?.get?.("retry-after");
   const seconds = header ? Number(header) : NaN;
@@ -105,6 +120,7 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
   windowed: boolean,
   extraQuery = "",
   pageSize = DEFAULT_PAGE_SIZE,
+  deadline?: Deadline,
 ): Promise<{ results: z.infer<S>[]; next: string | null }> {
   const url =
     pageUrl ??
@@ -113,17 +129,18 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
       extraQuery;
   let res: Response;
   for (let attempt = 0; ; attempt++) {
+    const timeoutMs = requestTimeoutMs(path, deadline);
     try {
       res = await fetchWithTimeout(
         url,
         { headers: { Accept: "application/json", Authorization: `Bearer ${token}` } },
-        PROVET_REQUEST_TIMEOUT_MS,
+        timeoutMs,
       );
     } catch (err) {
       if (err instanceof HttpTimeoutError) {
         throw new ProvetApiError(
           "request_timeout",
-          `La API de Provet (${path}) no respondió en ${PROVET_REQUEST_TIMEOUT_MS / 1000} s.`,
+          `La API de Provet (${path}) no respondió en ${timeoutMs / 1000} s.`,
         );
       }
       throw new ProvetApiError(
@@ -134,6 +151,7 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
     if (res.status === 429 && attempt < MAX_429_RETRIES) {
       const delay = retryDelayMs(res, attempt);
       if (delay > MAX_RETRY_AFTER_MS) break; // falls through to "requests_limit"
+      if (deadline && delay >= deadline.remainingMs()) throw budgetExhausted(path);
       await sleep(delay);
       continue;
     }
@@ -145,7 +163,18 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
       `Provet ${path} falló (HTTP ${res.status}).`,
     );
   }
-  const parsedJson = await res.json();
+  let parsedJson: unknown;
+  try {
+    parsedJson = await res.json();
+  } catch (err) {
+    if (isTimeoutError(err)) {
+      throw new ProvetApiError(
+        "request_timeout",
+        `La API de Provet (${path}) no terminó de enviar la respuesta a tiempo.`,
+      );
+    }
+    throw err;
+  }
   const parsed = provetPaginatedSchema(schema).safeParse(parsedJson);
   if (!parsed.success) {
     throw new ProvetApiError("parse_failed", `Respuesta de Provet ${path} con formato inesperado.`);
@@ -186,6 +215,7 @@ async function firstPage<S extends z.ZodTypeAny>(
   windowed = false,
   extraQuery = "",
   pageSize = DEFAULT_PAGE_SIZE,
+  deadline?: Deadline,
 ): Promise<z.infer<S>[]> {
   const all: z.infer<S>[] = [];
   let pageUrl: string | null = null;
@@ -198,6 +228,7 @@ async function firstPage<S extends z.ZodTypeAny>(
       windowed,
       extraQuery,
       pageSize,
+      deadline,
     );
     all.push(...results);
     if (!next) return all;
@@ -209,16 +240,16 @@ async function firstPage<S extends z.ZodTypeAny>(
   );
 }
 
-export const fetchConsultations = (token: string) =>
-  firstPage("/consultation/", token, provetConsultationRawSchema, true);
-export const fetchClients = (token: string) =>
-  firstPage("/client/", token, provetClientRawSchema);
-export const fetchPatients = (token: string) =>
-  firstPage("/patient/", token, provetPatientRawSchema);
-export const fetchInvoices = (token: string) =>
-  firstPage("/invoice/", token, provetInvoiceRawSchema);
-export const fetchPhoneNumbers = (token: string) =>
-  firstPage("/phonenumber/", token, provetPhoneNumberRawSchema);
+export const fetchConsultations = (token: string, deadline?: Deadline) =>
+  firstPage("/consultation/", token, provetConsultationRawSchema, true, "", DEFAULT_PAGE_SIZE, deadline);
+export const fetchClients = (token: string, deadline?: Deadline) =>
+  firstPage("/client/", token, provetClientRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+export const fetchPatients = (token: string, deadline?: Deadline) =>
+  firstPage("/patient/", token, provetPatientRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+export const fetchInvoices = (token: string, deadline?: Deadline) =>
+  firstPage("/invoice/", token, provetInvoiceRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+export const fetchPhoneNumbers = (token: string, deadline?: Deadline) =>
+  firstPage("/phonenumber/", token, provetPhoneNumberRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
 
 /**
  * H-16 — Provet's master item catalog.
@@ -234,8 +265,8 @@ export const fetchPhoneNumbers = (token: string) =>
  * endpoints — measured 2026-09-18, identical id sets. See
  * `docs/DISENO_H16_CATALOGO.md` §2.
  */
-export const fetchCatalogItems = (token: string) =>
-  firstPage("/item/", token, provetCatalogItemRawSchema, false, "", CATALOG_PAGE_SIZE);
+export const fetchCatalogItems = (token: string, deadline?: Deadline) =>
+  firstPage("/item/", token, provetCatalogItemRawSchema, false, "", CATALOG_PAGE_SIZE, deadline);
 
 /**
  * H-1 — safety ceiling for `fetchInvoiceRowsForInvoices`'s `invoice__in`
@@ -283,6 +314,7 @@ const MAX_INVOICE_BATCH_IDS = 800;
 export async function fetchInvoiceRowsForInvoices(
   invoiceIds: string[],
   token: string,
+  deadline?: Deadline,
 ): Promise<z.infer<typeof provetInvoiceRowRawSchema>[]> {
   const uniqueIds = Array.from(new Set(invoiceIds.map((id) => id.trim()).filter((id) => id.length > 0)));
   if (uniqueIds.length === 0) return [];
@@ -298,6 +330,8 @@ export async function fetchInvoiceRowsForInvoices(
     provetInvoiceRowRawSchema,
     false,
     `&invoice__in=${encodeURIComponent(uniqueIds.join(","))}`,
+    DEFAULT_PAGE_SIZE,
+    deadline,
   );
 }
 
@@ -316,13 +350,19 @@ export async function fetchInvoiceRowsForInvoices(
  * is silently ignored (as `consultationitem?consultation=` is), this just
  * costs more bytes on one page (223 invoices today, well under page_size).
  */
-export const fetchInvoicesForConsultation = (consultationId: string, token: string) =>
+export const fetchInvoicesForConsultation = (
+  consultationId: string,
+  token: string,
+  deadline?: Deadline,
+) =>
   firstPage(
     "/invoice/",
     token,
     provetInvoiceRawSchema,
     false,
     `&consultation__is=${encodeURIComponent(consultationId)}`,
+    DEFAULT_PAGE_SIZE,
+    deadline,
   );
 
 /**
@@ -339,5 +379,13 @@ export const fetchInvoicesForConsultation = (consultationId: string, token: stri
  * consultation-scoped set here). Reuses the same `PROVET_SYNC_WINDOW_DAYS`
  * convention as the rest of the app rather than inventing a second window.
  */
-export const fetchCreditNotesInProvet = (token: string) =>
-  firstPage("/invoice/", token, provetInvoiceRawSchema, true, "&credit_note__is=true");
+export const fetchCreditNotesInProvet = (token: string, deadline?: Deadline) =>
+  firstPage(
+    "/invoice/",
+    token,
+    provetInvoiceRawSchema,
+    true,
+    "&credit_note__is=true",
+    DEFAULT_PAGE_SIZE,
+    deadline,
+  );

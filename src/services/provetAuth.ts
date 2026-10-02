@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
+import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
 
 /** Custom error class for Provet OAuth failures. */
 export class ProvetAuthError extends Error {
@@ -50,6 +50,13 @@ function requireEnv(name: string): string {
   return value;
 }
 
+function bodyTimeout(): ProvetAuthError {
+  return new ProvetAuthError(
+    "request_timeout",
+    "El servicio de autenticación de Provet no terminó de enviar la respuesta a tiempo.",
+  );
+}
+
 /**
  * Retrieve a valid Provet Cloud access token using the OAuth2
  * Client Credentials Grant (POST PROVET_TOKEN_URL, form-urlencoded).
@@ -58,7 +65,7 @@ function requireEnv(name: string): string {
  * The returned opaque token is meant to be sent as an `Authorization: Bearer`
  * header on Provet REST resource requests (see provetApi.ts).
  */
-export async function getProvetAccessToken(): Promise<string> {
+export async function getProvetAccessToken(deadline?: Deadline): Promise<string> {
   const tokenUrl = requireEnv("PROVET_TOKEN_URL");
   const clientId = requireEnv("PROVET_CLIENT_ID");
   const clientSecret = requireEnv("PROVET_CLIENT_SECRET");
@@ -67,6 +74,16 @@ export async function getProvetAccessToken(): Promise<string> {
   if (cache && now < cache.expiresAt - 60_000) {
     return cache.accessToken;
   }
+
+  const remaining = deadline?.remainingMs();
+  if (remaining !== undefined && remaining <= 0) {
+    throw new ProvetAuthError(
+      "request_budget_exhausted",
+      "Se agotó el tiempo disponible de la petición antes de autenticar con Provet.",
+    );
+  }
+  const timeoutMs =
+    remaining === undefined ? PROVET_TOKEN_TIMEOUT_MS : Math.min(PROVET_TOKEN_TIMEOUT_MS, remaining);
 
   const body = new URLSearchParams({
     grant_type: "client_credentials",
@@ -83,13 +100,13 @@ export async function getProvetAccessToken(): Promise<string> {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body,
       },
-      PROVET_TOKEN_TIMEOUT_MS,
+      timeoutMs,
     );
   } catch (err) {
     if (err instanceof HttpTimeoutError) {
       throw new ProvetAuthError(
         "request_timeout",
-        `El servicio de autenticación de Provet no respondió en ${PROVET_TOKEN_TIMEOUT_MS / 1000} s.`,
+        `El servicio de autenticación de Provet no respondió en ${timeoutMs / 1000} s.`,
       );
     }
     throw new ProvetAuthError(
@@ -103,7 +120,8 @@ export async function getProvetAccessToken(): Promise<string> {
     try {
       const data = (await res.json()) as { detail?: string; error?: string };
       message = data.detail ?? data.error ?? message;
-    } catch {
+    } catch (err) {
+      if (isTimeoutError(err)) throw bodyTimeout();
       // Non-JSON error body — keep the status-derived message.
     }
     throw new ProvetAuthError("auth_failed", message);
@@ -112,7 +130,8 @@ export async function getProvetAccessToken(): Promise<string> {
   let data: unknown;
   try {
     data = await res.json();
-  } catch {
+  } catch (err) {
+    if (isTimeoutError(err)) throw bodyTimeout();
     throw new ProvetAuthError(
       "auth_failed",
       "Respuesta de autenticación de Provet no es JSON válido.",

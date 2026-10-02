@@ -10,6 +10,7 @@ import {
   fetchCreditNotesInProvet,
   ProvetApiError,
 } from "./provetApi";
+import { createDeadline } from "./httpTimeout";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -334,5 +335,84 @@ describe("fetchCreditNotesInProvet — H-14", () => {
     );
     const rows = await fetchCreditNotesInProvet("tok");
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("deadline (task 2.3)", () => {
+  const timeoutError = () => Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+
+  it("(a) caps the per-request timeout at the remaining budget", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      let t = 0;
+      const deadline = createDeadline(5_000, () => t);
+      await fetchClients("tok", deadline);
+      expect(timeoutSpy).toHaveBeenCalledWith(5_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("(b) makes no request when the deadline is already spent", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    t = 1_000;
+    const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("(b) stops paginating once the budget runs out between pages", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    fetchMock.mockImplementationOnce(async () => {
+      t = 1_000;
+      return fakeRes({ count: 2, next: "https://api.provet.test/client?page=2", previous: null, results: [] });
+    });
+    const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+    expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(c) does not sleep a Retry-After that does not fit the remaining budget", async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    try {
+      fetchMock.mockResolvedValue(fakeRes({}, 429, { "retry-after": "8" }));
+      const deadline = createDeadline(3_000, () => 0);
+      const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+      expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 8_000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it("(d) without a deadline an 8 s Retry-After is still honoured", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockResolvedValueOnce(fakeRes({}, 429, { "retry-after": "8" }))
+        .mockResolvedValueOnce(fakeRes(page([])));
+      const pending = fetchClients("tok");
+      await vi.advanceTimersByTimeAsync(8_000);
+      await expect(pending).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("(e) maps a body that times out while being read to request_timeout", async () => {
+    fetchMock.mockResolvedValue({
+      ...fakeRes({}),
+      json: async () => {
+        throw timeoutError();
+      },
+    });
+    const err = await fetchClients("tok").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("request_timeout");
   });
 });
