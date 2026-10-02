@@ -414,3 +414,65 @@ describe("POST /api/credit-notes — task 1.6: request deadline", () => {
     expect(claimed()).toBe(false);
   });
 });
+
+/** Task 2.5 — the pre-claim Siigo auth consumes the request deadline. */
+describe("POST /api/credit-notes — task 2.5: Siigo auth under the request deadline", () => {
+  const claimed = () => txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoice_claims"));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryMock.mockReset();
+    txQueryMock.mockReset();
+    txDefault();
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+  });
+
+  it("hands the request deadline to the Siigo auth", async () => {
+    vi.mocked(submitCreditNote).mockResolvedValueOnce({ id: "NC-1", cufe: "C", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
+
+    await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][0]).toBeUndefined();
+    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]?.remainingMs()).toBeGreaterThan(0);
+  });
+
+  it("auth with no budget left → 503 credit_note_not_started_time_budget, no claim, no POST", async () => {
+    vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    const json = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(json.error.code).toBe("credit_note_not_started_time_budget");
+    expect(txQueryMock).not.toHaveBeenCalled();
+    expect(claimed()).toBe(false);
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("auth cut by the deadline (its clamped timeout fires with no time left) → same 503", async () => {
+    let clock = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
+      clock += deadline?.remainingMs() ?? 0;
+      throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
+    });
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    nowSpy.mockRestore();
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("credit_note_not_started_time_budget");
+    expect(claimed()).toBe(false);
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("an auth timeout with time still left keeps its 502", async () => {
+    vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_timeout", "Siigo no respondió."));
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("request_timeout");
+  });
+});

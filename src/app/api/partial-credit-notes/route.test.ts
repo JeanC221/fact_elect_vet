@@ -32,9 +32,9 @@ vi.mock("@/services/creditNoteClaims", async () => {
 });
 
 import { POST } from "./route";
-import { getProvetAccessToken } from "@/services/provetAuth";
-import { fetchInvoices, fetchInvoiceRowsForInvoices } from "@/services/provetApi";
-import { getSiigoAccessToken } from "@/services/siigoAuth";
+import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
+import { fetchInvoices, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError, submitCreditNote } from "@/services/siigoApi";
 import {
   acquireCreditNoteClaim,
@@ -115,7 +115,7 @@ describe("POST /api/partial-credit-notes — happy path", () => {
 
   it("fetches rows for the credit note AND the consultation's ordinary invoice", async () => {
     await POST(post(body()));
-    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok");
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok", expect.objectContaining({ remainingMs: expect.any(Function) }));
   });
 });
 
@@ -342,5 +342,81 @@ describe("POST /api/partial-credit-notes — task 1.6: request deadline", () => 
     expect(res.status).toBe(400);
     expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
     expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Task 2.5 — the Provet re-derivation and the Siigo auth consume the request
+ * deadline; running out there is a 503 with no claim and no Siigo POST.
+ */
+describe("POST /api/partial-credit-notes — task 2.5: pre-claim phase under the request deadline", () => {
+  let clock = 0;
+  const advance = (ms: number) => { clock += ms; };
+
+  beforeEach(() => {
+    clock = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  const refusedForTime = async (res: Response) => {
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("credit_note_not_started_time_budget");
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    expect(submitCreditNote).not.toHaveBeenCalled();
+  };
+
+  it("hands the same request deadline to every Provet read and to the Siigo auth", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(100_000); return [ORIGINAL, NC(-100)]; });
+
+    await POST(post(body()));
+
+    const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
+    expect(deadline?.remainingMs()).toBe(180_000);
+    expect(vi.mocked(fetchInvoices).mock.calls[0][1]).toBe(deadline);
+    expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(deadline);
+    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
+  });
+
+  it("Provet read cut by the deadline (its clamped timeout fires with no time left) → 503, no claim, no Siigo call", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async (_t, deadline) => {
+      advance(deadline?.remainingMs() ?? 0);
+      throw new ProvetApiError("request_timeout", "Provet no respondió.");
+    });
+    await refusedForTime(await POST(post(body())));
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("budget already spent before the rows read → 503, no claim, no Siigo call", async () => {
+    vi.mocked(fetchInvoices).mockImplementationOnce(async () => { advance(280_000); return [ORIGINAL, NC(-100)]; });
+    vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
+    await refusedForTime(await POST(post(body())));
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("Siigo auth cut by the deadline → 503", async () => {
+    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
+      advance(deadline?.remainingMs() ?? 0);
+      throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
+    });
+    await refusedForTime(await POST(post(body())));
+  });
+
+  it("Provet auth with no budget left → 503", async () => {
+    vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new ProvetAuthError("request_budget_exhausted", "sin tiempo"));
+    await refusedForTime(await POST(post(body())));
+  });
+
+  it("Siigo auth with no budget left → 503", async () => {
+    vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
+    await refusedForTime(await POST(post(body())));
+  });
+
+  it("a Provet request_timeout with time still left stays a 502, as before", async () => {
+    vi.mocked(fetchInvoices).mockRejectedValueOnce(new ProvetApiError("request_timeout", "Provet no respondió."));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("request_timeout");
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
   });
 });

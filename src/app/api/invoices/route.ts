@@ -258,6 +258,31 @@ const MIN_POST_TIMEOUT_MS = 30_000;
 /** Time that must stay free after a POST for the sleep + reconciliation that follow an ambiguous failure. */
 const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
 
+/**
+ * Task 2.5 — a pre-claim Provet read or the Siigo auth ran out of request
+ * deadline: either it found it already spent, or its timeout (clamped to the
+ * time left) fired with the deadline gone. A timeout with time still left is
+ * Provet's/Siigo's own and keeps its 502. Only pre-claim calls receive the
+ * deadline: nothing was sent, nothing claimed.
+ */
+function isPreClaimBudgetExhausted(err: unknown, deadline: Deadline): boolean {
+  if (!(err instanceof ProvetAuthError || err instanceof ProvetApiError || err instanceof SiigoAuthError)) return false;
+  return err.code === "request_budget_exhausted" || (err.code === "request_timeout" && deadline.expired());
+}
+
+const emissionNotStartedTimeBudget = () =>
+  NextResponse.json(
+    {
+      error: {
+        code: "emission_not_started_time_budget",
+        message:
+          "No se envió la factura a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. " +
+          "No se creó nada y la consulta no quedó bloqueada; puede reintentar.",
+      },
+    },
+    { status: 503 },
+  );
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
@@ -275,8 +300,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // reason: a request refused here must not leave the consultation holding
     // a claim in `unknown`. This is what makes the check non-evadable: the
     // number compared against `payload` no longer comes from the client.
-    const provetToken = await getProvetAccessToken();
-    const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken);
+    //
+    // Task 2.5 — every call before the claim consumes the request deadline,
+    // so this phase can no longer outlive the function (§H 1.9).
+    const provetToken = await getProvetAccessToken(deadline);
+    const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
     const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
 
     // C-18 / C-15 layer D. Re-verified from a fresh, unfiltered Provet fetch
@@ -295,7 +323,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // it filters by `consultation__is`, and a Provet credit note always
     // carries `consultation: null` (C-1) — the link back is
     // `original_consultation`, which that filter never sees.
-    const allProvetInvoices = await fetchInvoices(provetToken);
+    const allProvetInvoices = await fetchInvoices(provetToken, deadline);
     const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
     // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
@@ -309,7 +337,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const relatedIds = allProvetInvoices
         .filter((i) => extractId(i.consultation) === consultationId || (i.credit_note && extractId(i.original_consultation) === consultationId))
         .map((i) => extractId(i.url) ?? i.id);
-      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken));
+      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken, deadline));
       if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
     }
 
@@ -365,25 +393,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     // Authenticate BEFORE claiming: an auth failure is unrelated to this
     // consultation and must not leave a claim behind that blocks the retry.
-    const { accessToken, partnerId } = await getSiigoAccessToken();
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
 
     // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
     // reconciliation still fits after it. Checked BEFORE the claim: if not
     // even a short POST fits, nothing is sent and nothing is claimed.
     const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
-    if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "emission_not_started_time_budget",
-            message:
-              "No se envió la factura a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. " +
-              "No se creó nada y la consulta no quedó bloqueada; puede reintentar.",
-          },
-        },
-        { status: 503 },
-      );
-    }
+    if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) return emissionNotStartedTimeBudget();
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
@@ -458,6 +474,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (err instanceof EmissionCreditNoteConfirmationRequiredError) {
       return NextResponse.json({ error: { code: "credit_note_confirmation_required", message: err.message } }, { status: 409 });
     }
+    // Task 2.5 — same 503 as the gate before the claim. `!claimHeld` is
+    // defensive: a held claim must go through the cleanup below, never be
+    // reported as "nothing was created".
+    if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
     if (err instanceof ProvetAuthError) {
       return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Provet." } }, { status: 502 });
     }

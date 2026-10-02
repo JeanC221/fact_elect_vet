@@ -9,7 +9,7 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
-import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   acquireCreditNoteClaim,
   CreditNoteClaimConflictError,
@@ -63,6 +63,21 @@ const fail = (status: number, code: string, message: string) => NextResponse.jso
  */
 const MIN_POST_TIMEOUT_MS = 30_000;
 
+/**
+ * Task 2.5 — a pre-claim call ran out of request deadline: budget already
+ * spent, or its timeout (clamped to the time left) fired with the deadline
+ * gone. A timeout with time still left is Provet's/Siigo's own (502).
+ */
+const ranOutOfBudget = (code: string, deadline: Deadline) =>
+  code === "request_budget_exhausted" || (code === "request_timeout" && deadline.expired());
+
+const notStartedTimeBudget = () =>
+  fail(
+    503,
+    "credit_note_not_started_time_budget",
+    "No se envió la nota crédito a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. No se creó nada y la nota crédito no quedó bloqueada; puede reintentar.",
+  );
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
@@ -89,20 +104,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // --- Re-derive the credit note from Provet ---------------------------------
   let analysis;
   let invoiceTotalCents: number;
+  // Task 2.5 — every read consumes the request deadline (§H 1.9).
   try {
-    const token = await getProvetAccessToken();
-    const invoices = await fetchInvoices(token);
+    const token = await getProvetAccessToken(deadline);
+    const invoices = await fetchInvoices(token, deadline);
     const creditNote = invoices.find((i) => i.credit_note && (extractId(i.url) ?? i.id) === provetCreditNoteId);
     if (!creditNote) return fail(404, "credit_note_not_found", `No se encontró en Provet la nota crédito #${provetCreditNoteId}.`);
     const consultationId = extractId(creditNote.original_consultation);
     const ordinary = consultationId ? invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId) : [];
     const originalInvoice = ordinary.length === 1 ? ordinary[0] : null;
     const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
-    const rows = await fetchInvoiceRowsForInvoices(rowIds, token);
+    const rows = await fetchInvoiceRowsForInvoices(rowIds, token, deadline);
     analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
     invoiceTotalCents = originalInvoice ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
-    if (err instanceof ProvetAuthError || err instanceof ProvetApiError) return fail(502, err.code, err.message);
+    if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
+      return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
+    }
     return fail(502, "provet_unavailable", err instanceof Error ? err.message : "Error al consultar Provet.");
   }
 
@@ -135,16 +153,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let postTimeoutMs = SIIGO_POST_TIMEOUT_MS;
   try {
     // Before the claim: an auth failure must not leave a claim behind.
-    const { accessToken, partnerId } = await getSiigoAccessToken();
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
     // Task 1.6 — the POST gets min(120 s, time left). Checked BEFORE the
     // claim: if not even a short POST fits, nothing is sent or claimed.
-    if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs()) < MIN_POST_TIMEOUT_MS) {
-      return fail(
-        503,
-        "credit_note_not_started_time_budget",
-        "No se envió la nota crédito a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. No se creó nada y la nota crédito no quedó bloqueada; puede reintentar.",
-      );
-    }
+    if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs()) < MIN_POST_TIMEOUT_MS) return notStartedTimeBudget();
     await acquireCreditNoteClaim({
       provetCreditNoteId,
       consultationId: analysis.consultationId,
@@ -171,7 +183,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (err instanceof CreditNotePreconditionError) return fail(409, "credit_note_precondition", err.message);
     if (err instanceof CreditNoteClaimConflictError) return fail(409, "credit_note_already_claimed", err.message);
     if (err instanceof CreditNoteExceedsInvoiceError) return fail(409, "credit_note_exceeds_invoice", err.message);
-    if (err instanceof SiigoAuthError) return fail(502, err.code, "Error de autenticación con Siigo.");
+    if (err instanceof SiigoAuthError) {
+      // Task 2.5 — only the pre-claim auth receives the deadline.
+      if (!claimHeld && ranOutOfBudget(err.code, deadline)) return notStartedTimeBudget();
+      return fail(502, err.code, "Error de autenticación con Siigo.");
+    }
 
     if (claimHeld) {
       if (provablyCreatedNothing(err)) {

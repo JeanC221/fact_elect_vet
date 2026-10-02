@@ -82,6 +82,19 @@ class AnnulmentTimeBudgetExhaustedError extends Error {
   }
 }
 
+const creditNoteNotStartedTimeBudget = () =>
+  NextResponse.json(
+    {
+      error: {
+        code: "credit_note_not_started_time_budget",
+        message:
+          "No se envió la nota crédito a Siigo: la petición se quedó sin tiempo antes de empezar. " +
+          "No se creó nada y la factura no quedó bloqueada; puede reintentar.",
+      },
+    },
+    { status: 503 },
+  );
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
@@ -99,23 +112,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const { consultationId: id, payload } = creditNoteRequestSchema.parse(body);
     consultationId = id;
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
-    const { accessToken, partnerId } = await getSiigoAccessToken();
+    // Task 2.5 — the auth consumes the request deadline: spent → 503 below, no claim.
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
 
     // Task 1.6 — the POST gets its own 120 s ceiling clamped so that a
     // reconciliation still fits after it. Checked BEFORE the claim: if not
     // even a short POST fits, nothing is sent and nothing is claimed.
     if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs()) < MIN_POST_TIMEOUT_MS) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "credit_note_not_started_time_budget",
-            message:
-              "No se envió la nota crédito a Siigo: la petición se quedó sin tiempo antes de empezar. " +
-              "No se creó nada y la factura no quedó bloqueada; puede reintentar.",
-          },
-        },
-        { status: 503 },
-      );
+      return creditNoteNotStartedTimeBudget();
     }
 
     // Atomic claim. If another device is already annulling this same
@@ -221,6 +225,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { error: { code: "reconciliation_truncated", message: err.message } },
         { status: 409 },
       );
+    }
+    // Task 2.5 — only the pre-claim auth receives the deadline: budget already
+    // spent, or its clamped timeout fired with the deadline gone (a timeout
+    // with time left keeps its 502). `!claimHeld` keeps a held claim from ever
+    // being reported as "nothing was created".
+    if (
+      !claimHeld &&
+      err instanceof SiigoAuthError &&
+      (err.code === "request_budget_exhausted" || (err.code === "request_timeout" && deadline.expired()))
+    ) {
+      return creditNoteNotStartedTimeBudget();
     }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(

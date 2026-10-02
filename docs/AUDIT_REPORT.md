@@ -186,18 +186,20 @@ del código, no de este informe: `maxDuration = 300` en las 3 rutas de emisión,
 `REQUEST_BUDGET_MS = 280_000` (`httpTimeout.ts`), región `cle1` (`vercel.json`).
 El deadline se crea en la primera línea de `POST` (`invoices/route.ts`), antes
 de `requireSession`. *1.9 calculó esta sección con `reconcileInvoice` sin
-deadline (≈ 400 s); 1.10 la recalcula.*
+deadline (≈ 400 s); 1.10 la recalcula; 2.5 la recalcula con el tramo previo
+bajo el deadline.*
 
 Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
 `min(tope propio, restante)` o se rechaza si no cabe.
 
 | Paso | Tope por petición | Tope del paso (peor caso teórico) | ¿Acotado por el deadline? |
 |---|---|---|---|
-| `getProvetAccessToken` (si no hay token en caché) | 15 s (`provetAuth.ts`) | 15 s | No (tope fijo) |
-| `fetchInvoicesForConsultation` | 30 s/intento (`provetApi.ts`) | 1 página: 5 × 30 s + 4 × 10 s de `Retry-After` = **190 s**; hasta 50 páginas | No |
-| `fetchInvoices` | ídem | ídem (**190 s** por página) | No |
-| `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem (**190 s** por página) | No |
-| `getSiigoAccessToken` (si no hay token en caché) | 120 s (`SIIGO_POST_TIMEOUT_MS`, `AbortController` propio) | **120 s** | No |
+| `getProvetAccessToken` (si no hay token en caché) | `min(15 s, restante)` (`provetAuth.ts`, 2.3) | termina como tarde en el deadline | **Sí (2.5)** |
+| `fetchInvoicesForConsultation` | `min(30 s, restante)` por intento (`provetApi.ts`, 2.3); `Retry-After`/backoff ≥ restante no se duerme | termina como tarde en el deadline, con cualquier nº de páginas | **Sí (2.5)** |
+| `fetchInvoices` | ídem | ídem | **Sí (2.5)** |
+| `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem | **Sí (2.5)** |
+| `getSiigoAccessToken` (si no hay token en caché) | `min(120 s, restante)` (`fetchWithTimeout`, 2.4) | termina como tarde en el deadline | **Sí (2.5)** |
+| Tramo previo sin tiempo | — | `request_budget_exhausted`, o `request_timeout` con el deadline vencido (timeout recortado) → 503 `emission_not_started_time_budget`, **sin claim y sin POST** | **Sí (2.5)** |
 | Compuerta previa al claim | — | si `min(120 s, restante − 62 s) < 30 s` → 503 `emission_not_started_time_budget`, **sin claim** ⇒ solo se pasa con tramo previo **P ≤ 188 s** | Sí |
 | `acquireInvoiceClaim` (BD) | sin `statement_timeout` (pool: 10 s para obtener conexión) | **C** (ms en la práctica) | No — y el timeout del POST #1 se calcula **antes** del claim |
 | `submitInvoice` #1 | `min(120 s, restante − 62 s)` fijado en la compuerta | ≤ 120 s | Sí |
@@ -213,23 +215,27 @@ Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
   Con C ≤ 60 s y D ≤ 20 s (BD sana; hoy ms) queda **≤ 300 s**. Ninguna rama
   con claim tomado depende ya de un tope fijo de Siigo: la reconciliación se
   corta en el deadline y deja el claim en `unknown`, nunca liberado.
-- **Peor caso global: NO queda ≤ 300 s.** El tramo previo no consume el
-  deadline: con 1 página por colección y sin NC, 15 + 190 + 190 + 120 =
-  **515 s** teóricos (705 s con NC; sin techo práctico con 50 páginas). Si
-  P > 188 s la compuerta rechaza sin claim, pero si P > 300 s la plataforma
-  mata la función **antes** de llegar a ella: 504 no-JSON, **sin claim y sin
-  POST** (sin daño, pero sin mensaje honesto). Esto impide el ≤ 280 s/300 s
-  global → §H (1.9, fases previas), no se arregla aquí.
+- **Peor caso global (2.5): ≤ 300 s, mismos supuestos.** Toda petición del
+  tramo previo usa `min(tope, restante)` y ningún `Retry-After` que no quepa
+  se duerme (2.3, 2.4), así que el tramo previo acaba como tarde en
+  `t0 + 280 s`, con cualquier nº de páginas. Dos salidas: P ≤ 188 s → camino
+  con claim (≤ 300 s, punto anterior); P > 188 s → 503 JSON sin claim ni POST
+  (compuerta, o el propio tramo previo sin tiempo) a más tardar en
+  `t0 + 280 s` + serialización, dentro del margen de 20 s. Ya no hay 504
+  no-JSON por tramo previo. Sin acotar quedan solo `req.json()`, la
+  verificación local de la sesión y CPU (ms).
+  *(1.10 decía: «NO queda ≤ 300 s», 515 s teóricos con 1 página por colección.)*
 - Cifras sin medir: 30 s/120 s/62 s/10 s son valores de diseño, no latencias
   medidas de Siigo/Provet. Con 1 página por colección, tokens en caché y sin
   429, el tramo previo típico es ≪ 188 s.
 - Notas crédito (`credit-notes`, `partial-credit-notes`): igual que facturas
-  desde 1.6; solo les queda sin acotar el tramo previo (`getSiigoAccessToken`
-  120 s) antes de la compuerta, que las rechaza sin claim.
+  desde 1.6; desde 2.5 su tramo previo (Provet en la parcial,
+  `getSiigoAccessToken` en ambas) también consume el deadline → 503
+  `credit_note_not_started_time_budget` sin claim.
 
-Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida para todo camino
-que toma claim**; **no cumplida** para el tramo previo (sin claim). Queda abierta
-solo esa mitad, como hallazgo (1.9) en §H.
+Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida** (2.5) en las 3
+rutas de emisión, con los supuestos de BD sana (C ≤ 60 s, D ≤ 20 s). Las cifras
+siguen siendo de diseño; medir en preview sigue abierto (§H 1.7/1.8).
 
 ### 3.2 Diseño
 
@@ -618,7 +624,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Commit: `fix(siigo): bound auth request by the request deadline`
   - **Resultado:** `getSiigoAccessToken(credentials?, deadline?)`; `fetchWithTimeout` con `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `res.json()` con `TimeoutError` → `request_timeout` (también en el cuerpo de error). Ningún llamador pasa aún el deadline (2.5).
 
-- [ ] **2.5 — El tramo previo de las rutas de emisión consume el deadline** (cierra §H 1.9)
+- [x] **2.5 — El tramo previo de las rutas de emisión consume el deadline** (cierra §H 1.9)
   - Modelo: **Opus** — cambia lo que ocurre antes de `acquireInvoiceClaim`/`acquireAnnulmentClaim` en las 3 rutas de emisión: un error mal clasificado dejaría un claim tomado o liberaría uno. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts` (+ tests).
@@ -637,6 +643,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       supuestos de BD sana.
     - Marcar §H (1.9) «Fases previas» como CERRADO.
   - Commit: `fix(api): apply request deadline to pre-claim Provet and Siigo auth`
+  - **Resultado:** las 3 rutas pasan el `deadline` a `getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices` y `getSiigoAccessToken(undefined, deadline)`. Sin tiempo antes del claim → 503 `emission_not_started_time_budget` / `credit_note_not_started_time_budget`, sin claim y sin POST. **Desviación deliberada de la spec (review):** un `request_timeout` con el deadline ya vencido es un timeout **recortado** por el deadline (`min(tope, restante)` dispara justo en `t0 + 280 s`), no de Provet/Siigo → también 503 (mismo criterio que 1.6 en `partial-credit-notes`). Un `request_timeout` con tiempo restante sigue 502, como pide la spec. Guarda `!claimHeld` defensiva. Test con el `fetchInvoices` real y un transporte falso que respeta el timeout recortado: 503, 0 claims, 0 llamadas a Siigo. §3.1.1 recalculada: peor caso global ≤ 300 s.
 
 - [ ] **2.6 — Single-flight en el servidor para tokens**
   - Modelo: **Sonnet** — helper nuevo y aislado + dos consumidores con tests.
@@ -802,7 +809,8 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
 | 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
 | 2.3 | (este commit) | 1.225 | 2026-10-02 | `provetApi.ts`/`provetAuth.ts`: `deadline?: Deadline` opcional en `fetchProvetPage`, `firstPage`, todos los `fetch*` y `getProvetAccessToken`; timeout = `min(tope, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `Retry-After`/backoff ≥ restante no se duerme; `res.json()` con `TimeoutError` → `request_timeout` (`isTimeoutError` en `httpTimeout.ts`). Ningún llamador pasa aún el deadline (2.5) |
-| 2.4 | (este commit) | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
+| 2.4 | `862a4fb` | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
+| 2.5 | (este commit) | 1.248 | 2026-10-02 | Las 3 rutas de emisión pasan el `deadline` a Provet (`getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices`) y a `getSiigoAccessToken`; sin tiempo antes del claim → 503 de los códigos existentes, sin claim ni POST. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 `request_timeout` con deadline vencido → 503, no 502; #8 el test realista devolvía éxito fuera del timeout recortado → transporte falso que respeta el timeout; #9 `PROVET_BASE_URL` restaurado); #3/#4/#5, #6, #7 → §H. §3.1.1: peor caso global ≤ 300 s (BD sana). §H (1.9) «Fases previas» CERRADO. Gates: 69 archivos / 1.248 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -823,7 +831,10 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
-| (1.9, nuevo) Fases previas sin deadline | **ABIERTO**, ver abajo | **T2: 2.3** (Provet) + **2.4** (auth Siigo, decidido en T2, §4.1.3) + **2.5** (rutas; cierra) |
+| (1.9, nuevo) Fases previas sin deadline | **CERRADO** en 2.5 (servicios en 2.3/2.4) | — |
+| (2.5, nuevo) Tramo previo con el deadline entero (280 s), no con el útil | **ABIERTO** | mismo refactor que (1.6) «Presupuesto…» |
+| (2.5, nuevo) `fetchInvoicesForConsultation` redundante con `fetchInvoices` | **ABIERTO** | **2.9** |
+| (2.5, nuevo) `request_budget_exhausted` como string en 3 clases | **ABIERTO** | mismo refactor que (1.6) |
 | (1.9, nuevo) Fluid compute sin confirmar | **ABIERTO** (mitad de producción de P-3) | acción de Jean en el dashboard |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
@@ -834,6 +845,22 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   > 280 s lo mata la plataforma antes de llegar a la compuerta (sin claim, sin
   daño, pero con 504 no-JSON). Arreglo: pasar el `Deadline` a `fetchProvetPage`
   y a `getSiigoAccessToken`; T2 ya reduce las llamadas a Provet.
+- **(2.5) El tramo previo usa el deadline entero, no el útil.** La compuerta
+  exige `MIN_POST_TIMEOUT_MS + reconcileReserveMs()` ≈ 92 s libres (30 s en la
+  parcial), pero Provet y el auth reciben los 280 s: pasado P ≈ 188 s el 503 ya
+  es seguro y aun así se siguen pidiendo páginas (hasta ~90 s de espera y peso
+  de rate limit de Provet perdidos). Arreglo: un deadline del tramo previo =
+  `280 s − reserva − POST mínimo`, o comprobar la compuerta también antes del
+  auth. Sin riesgo de claim; latencia y carga. Del `/code-review high` de 2.5.
+- **(2.5) `fetchInvoicesForConsultation` es redundante** con `fetchInvoices`
+  (sin filtro, se pide en cada emisión desde C-18): `resolveConsultationInvoiceTotal`
+  ya filtra en cliente, así que daría lo mismo con `allProvetInvoices`. Una
+  petición a `/invoice/` de más por emisión. Lo resuelve 2.9 al dejar de bajar
+  `/invoice/` entero.
+- **(2.5) `request_budget_exhausted` se compara como string** en `ProvetAuthError`,
+  `ProvetApiError` y `SiigoAuthError`, con tres formas en tres rutas. Un servicio
+  nuevo con deadline o una errata caen en silencio al 502. Arreglo: una
+  `RequestBudgetExhaustedError` en `httpTimeout.ts`. Mismo refactor que (1.6).
 - **(1.10) Duplicación de la reconciliación bajo deadline.** `ReconciliationBudgetExhaustedError`,
   `lookupTimeoutMs`, `lookupTimeoutError`, `readJson` y `SIIGO_RECONCILE_TIMEOUT_MS`
   existen ahora en `invoiceReconciliation.ts` **y** en `creditNoteReconciliation.ts`
