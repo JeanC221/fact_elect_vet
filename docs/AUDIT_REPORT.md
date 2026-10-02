@@ -501,7 +501,7 @@ ejecuta Jean, porque este contenedor no llega a Provet ni a
 `developers.provetcloud.com` (medido el 2026-10-02: el proxy devuelve 403 al
 CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 
-- [ ] **2.1 — Script de medición de carga de Provet**
+- [x] **2.1 — Script de medición de carga de Provet**
   - Modelo: **Sonnet** — script nuevo, solo lectura, sin consumidores en `src/`.
   - Archivos: `scripts/medir-t2.ts` (nuevo). Convención de `medir-h1.ts`: sin
     alias `@/`, solo GET, informe por stdout.
@@ -536,6 +536,11 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
     - **El resultado de la medición no entra en la aceptación.** Lo registra en
       `EVIDENCIA_APIS.md` (§2.4/§2.10, clase A) la sesión que lo reciba.
   - Commit: `chore(scripts): add Provet load measurement for task 2`
+  - **Resultado:** `scripts/medir-t2.ts`. Ejecución (Jean, con `.env.local`):
+    `npx tsx --env-file=.env.local scripts/medir-t2.ts > medicion-t2.txt`.
+    Presupuesto propio (cabecera del script): peor caso 36 GET / peso 55; máximo
+    20 % del límite en `/invoice/` (12/60) y 9 % en `/patient/` (27/300, donde va
+    la única llamada `page_size=1000`). Limitador propio al 50 % del límite.
 
 - [ ] **2.2 — La cola deja de descargar `/consultationitem/`**
   - Modelo: **Sonnet** — borra una llamada cuyo resultado se descarta; los tests de la ruta cubren la salida.
@@ -774,6 +779,7 @@ CONNECT). 2.2–2.7 no dependen de 2.1 y avanzan mientras tanto.
 | 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
 | 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §H. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
 | T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
+| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **no ejecutado contra Provet** y el OpenAPI no es alcanzable desde aquí (403): lo corre Jean. Resultado → `EVIDENCIA_APIS.md` §2.4/§2.10 por la sesión que lo reciba. Gates: 69 archivos / 1.214 tests, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
