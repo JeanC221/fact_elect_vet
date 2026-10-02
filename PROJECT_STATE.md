@@ -44,6 +44,11 @@ Internal web application (Middleware API + Operational Dashboard) designed to au
 
 ## Current State — Backlog Consolidado (sesión 0, 2026-09-10)
 
+> **2026-10-02 — roadmap pre-producción en `docs/AUDIT_REPORT.md`** (13 tareas,
+> microtareas con checklist). Ese archivo es el plan de ejecución; este backlog
+> sigue siendo la fuente de verdad del estado. Cada tarea cerrada allí se
+> registra aquí como `### Resolved`.
+
 Fusión de `AUDITORIA_PROYECTO_2026-09-09.md` (22 hallazgos de proceso/infra) y
 `AUDITORIA_FACT_ELECT_VET_2026-09-09.md` (22 hallazgos de código), más lo medido
 en vivo el 2026-09-10. **Numeración única.** Los prefijos antiguos (`N`, `H`, `P`,
