@@ -199,7 +199,7 @@ mensaje honesto, en vez de que la mate la plataforma.
     externo; gates en verde.
   - Commit: `feat(http): add fetch timeout and request deadline helper`
 
-- [ ] **1.2 — Timeouts en Provet**
+- [x] **1.2 — Timeouts en Provet**
   - Modelo: **Sonnet** — cambio acotado, cubierto por tests.
   - Archivos: `src/services/provetApi.ts`, `src/services/provetAuth.ts` (+ sus tests).
   - Cambio: `fetchWithTimeout` en `fetchProvetPage` y en el token; tope a la
@@ -278,6 +278,7 @@ mensaje honesto, en vez de que la mate la plataforma.
 |---|---|---|---|---|
 | plan | (este commit) | 1.139 | 2026-10-02 | Roadmap + desglose T1 |
 | 1.1 | (este commit) | 1.145 | 2026-10-02 | `httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`, `HttpTimeoutError` |
+| 1.2 | (este commit) | 1.148 | 2026-10-02 | Timeouts 30 s (página) / 15 s (token); `Retry-After` > 10 s → `requests_limit` sin dormir |
 
 ## 5. Hallazgos durante la ejecución
 

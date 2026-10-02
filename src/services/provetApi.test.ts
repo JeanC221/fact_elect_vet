@@ -113,6 +113,35 @@ describe("fetchConsultations", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("maps a hung page to request_timeout", async () => {
+    // AbortSignal.timeout is not driven by fake timers: shorten it instead.
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+    try {
+      fetchMock.mockImplementation(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+          }),
+      );
+      const pending = fetchClients("tok").catch((e: unknown) => e);
+      const err = await pending;
+      expect((err as ProvetApiError).code).toBe("request_timeout");
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("does not sleep through a Retry-After above the cap: requests_limit immediately", async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    fetchMock.mockResolvedValue(fakeRes({}, 429, { "retry-after": "120" }));
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
+    expect((err as ProvetApiError).code).toBe("requests_limit");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => (ms as number) >= 120_000)).toBe(false);
+    setTimeoutSpy.mockRestore();
+  });
+
   it("retries a 429 after the Retry-After delay and succeeds", async () => {
     fetchMock
       .mockResolvedValueOnce(fakeRes({}, 429, { "retry-after": "0" }))

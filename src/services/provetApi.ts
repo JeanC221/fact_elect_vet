@@ -10,6 +10,7 @@ import {
   provetInvoiceRowRawSchema,
   provetCatalogItemRawSchema,
 } from "@/schemas/provetApi";
+import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
 
 /** Custom error class wrapping Provet REST API failures. */
 export class ProvetApiError extends Error {
@@ -51,6 +52,22 @@ function modifiedSinceParam(): string {
 const MAX_PAGES = 50;
 const MAX_429_RETRIES = 4;
 const BACKOFF_BASE_MS = 500;
+
+/**
+ * Per-request ceiling for a Provet page. Design value from docs/AUDIT_REPORT.md
+ * §3.3 (task 1.2), not a measured Provet limit: far above the slowest observed
+ * page (H-15: queue polls up to 44 s in total across many requests) while
+ * keeping one hung socket from consuming the serverless budget.
+ */
+const PROVET_REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * Longest `Retry-After` we are willing to sleep through. Design value from
+ * docs/AUDIT_REPORT.md §3.3 (task 1.2): the route budget is 280 s, so a
+ * 120 s wait would starve the rest of the request. Above this, fail fast with
+ * `requests_limit` instead of sleeping.
+ */
+export const MAX_RETRY_AFTER_MS = 10_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -98,17 +115,27 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
   let res: Response;
   for (let attempt = 0; ; attempt++) {
     try {
-      res = await fetch(url, {
-        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
-      });
-    } catch {
+      res = await fetchWithTimeout(
+        url,
+        { headers: { Accept: "application/json", Authorization: `Bearer ${token}` } },
+        PROVET_REQUEST_TIMEOUT_MS,
+      );
+    } catch (err) {
+      if (err instanceof HttpTimeoutError) {
+        throw new ProvetApiError(
+          "request_timeout",
+          `La API de Provet (${path}) no respondió en ${PROVET_REQUEST_TIMEOUT_MS / 1000} s.`,
+        );
+      }
       throw new ProvetApiError(
         "service_unavailable",
         `No se pudo contactar la API de Provet (${path}).`,
       );
     }
     if (res.status === 429 && attempt < MAX_429_RETRIES) {
-      await sleep(retryDelayMs(res, attempt));
+      const delay = retryDelayMs(res, attempt);
+      if (delay > MAX_RETRY_AFTER_MS) break; // falls through to "requests_limit"
+      await sleep(delay);
       continue;
     }
     break;

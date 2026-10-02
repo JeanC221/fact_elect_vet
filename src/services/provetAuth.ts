@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
 
 /** Custom error class for Provet OAuth failures. */
 export class ProvetAuthError extends Error {
@@ -18,6 +19,13 @@ export const provetTokenResponseSchema = z.object({
   expires_in: z.number().int().positive().optional().default(3600),
   scope: z.string().trim().optional().default(""),
 });
+
+/**
+ * Ceiling for the OAuth token request. Design value from docs/AUDIT_REPORT.md
+ * §3.3 (task 1.2), not a measured Provet limit: the token call is small and
+ * every Provet read waits on it.
+ */
+const PROVET_TOKEN_TIMEOUT_MS = 15_000;
 
 interface AuthCache {
   accessToken: string;
@@ -68,12 +76,22 @@ export async function getProvetAccessToken(): Promise<string> {
 
   let res: Response;
   try {
-    res = await fetch(tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-  } catch {
+    res = await fetchWithTimeout(
+      tokenUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      },
+      PROVET_TOKEN_TIMEOUT_MS,
+    );
+  } catch (err) {
+    if (err instanceof HttpTimeoutError) {
+      throw new ProvetAuthError(
+        "request_timeout",
+        `El servicio de autenticación de Provet no respondió en ${PROVET_TOKEN_TIMEOUT_MS / 1000} s.`,
+      );
+    }
     throw new ProvetAuthError(
       "service_unavailable",
       "No se pudo contactar el servicio de autenticación de Provet.",

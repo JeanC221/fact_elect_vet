@@ -56,6 +56,24 @@ describe("getProvetAccessToken", () => {
     expect((err as ProvetAuthError).code).toBe("service_unavailable");
   });
 
+  it("maps a hung token request to request_timeout", async () => {
+    // AbortSignal.timeout is not driven by fake timers: shorten it instead.
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+    try {
+      fetchMock.mockImplementation(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+          }),
+      );
+      const pending = getProvetAccessToken().catch((e: unknown) => e);
+      expect(((await pending) as ProvetAuthError).code).toBe("request_timeout");
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it("rejects a malformed token response", async () => {
     fetchMock.mockResolvedValue(fakeRes({ token: "no-access-token" }));
     await expect(getProvetAccessToken()).rejects.toBeInstanceOf(ProvetAuthError);
