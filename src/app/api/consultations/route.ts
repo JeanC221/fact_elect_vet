@@ -5,7 +5,7 @@ import {
   fetchConsultations,
   fetchClients,
   fetchPatients,
-  fetchInvoices,
+  fetchQueueInvoices,
   fetchPhoneNumbers,
   fetchInvoiceRowsForInvoices,
   syncWindowDays,
@@ -43,12 +43,15 @@ const ranOutOfBudget = (code: string, deadline: Deadline) =>
  * globally (developers.provetcloud.com/restapi/ratelimit.html), so firing
  * these 5 calls in parallel spends one request against five SEPARATE budgets
  * rather than five against one. `/invoicerow/` is no longer part of this
- * parallel batch — see H-1 below.
+ * parallel batch — see H-1 below. Since task 2.10 `/invoice/` costs TWO
+ * calls per poll (`consultation__in` + `credit_note__is`, see
+ * `fetchQueueInvoices`), both after `/consultation/` because one needs its ids.
  *
  * Steady-state cost per device: 3 polls/min (NEXT_PUBLIC_QUEUE_POLL_MS = 20s)
- * = 3 requests/min against each of these 5 endpoints, plus the sequential
- * `/invoicerow/` call below. With the real team (owner + receptionists, ~4
- * devices) that is ~12 requests/min per endpoint.
+ * = 3 requests/min against each of these endpoints — 6 against `/invoice/` —
+ * plus the sequential `/invoicerow/` call below. With the real team (owner +
+ * receptionists, ~4 devices) that is ~12 requests/min per endpoint, ~24
+ * against `/invoice/` (limit 60/min), before the weight below.
  *
  * The unresolved multiplier is the per-call WEIGHT: a custom page_size counts
  * as `ceil(requested_page_size / endpoint_default_page_size)` requests.
@@ -110,12 +113,18 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 }
 
 async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {
+  // Task 2.10 — `/invoice/` is scoped to the window's consultations
+  // (`fetchQueueInvoices`: their invoices + the credit notes reversing them),
+  // so the H-1 ceiling below counts this window, not the clinic's history.
+  // Chained on `consultations` because it needs their ids; still concurrent
+  // with the other collections.
+  const consultationsP = fetchConsultations(token, deadline);
   const [consultations, clients, patients, invoices, phoneNumbers] =
     await Promise.all([
-      fetchConsultations(token, deadline),
+      consultationsP,
       fetchClients(token, deadline),
       fetchPatients(token, deadline),
-      fetchInvoices(token, deadline),
+      consultationsP.then((cs) => fetchQueueInvoices(cs.map((c) => c.id), token, deadline)),
       fetchPhoneNumbers(token, deadline),
     ]);
   // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via

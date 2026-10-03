@@ -374,8 +374,8 @@ export async function fetchInvoicesForConsultation(
 
 /**
  * Task 2.9 (C-19) — the invoices of a SET of consultations, for the
- * credit-note queue (the ordinaries its credit notes reverse). Task 2.10 is
- * meant to reuse it for the sync window.
+ * credit-note queue (the ordinaries its credit notes reverse). Task 2.10
+ * reuses it for the sync window (`fetchQueueInvoices`).
  *
  * `consultation__in` is DOCUMENTADO and OBSERVADO (`EVIDENCIA_APIS.md §2.14`,
  * 3 of 52). Same shape as `fetchInvoiceRowsForInvoices`: ids deduped and
@@ -409,6 +409,62 @@ export async function fetchInvoicesForConsultations(
     deadline,
   );
   return invoices.filter((inv) => wanted.has(extractId(inv.consultation) ?? ""));
+}
+
+/**
+ * Task 2.10 — every `/invoice/` record the consultation queue joins for the
+ * consultations of the sync window, replacing the whole-table `fetchInvoices`
+ * whose ids made H-1's `invoice__in` ceiling count the clinic's ENTIRE
+ * history (> 800 invoices ever → every poll 502).
+ *
+ * `buildQueueFromProvet` reads two kinds of record per consultation C:
+ *  - `consultation` → C: the header (`total`), the ordinary side of
+ *    `findFullReversal`, and the rows mapped by `consultation`;
+ *  - `credit_note` with `original_consultation` → C: `hasCreditNote`, the
+ *    credit-note side of `findFullReversal` (which needs their ROWS too).
+ * The first set comes from `fetchInvoicesForConsultations`; the second from
+ * `fetchCreditNotes` (unwindowed, like 2.8: a credit note last modified
+ * before the window still reverses a consultation inside it) narrowed here.
+ *
+ * The union must be DISJOINT: `findFullReversal` requires exactly one
+ * ordinary and SUMS partial credit notes, so a record seen twice changes the
+ * verdict (the 2.8 test: −40.000 × 2 blocking a legitimate 80.000 invoice).
+ * A credit note always carries `consultation: null` (C-1), but rather than
+ * rely on that, a credit note whose `consultation` is already in the window is
+ * left to the first set — disjoint by construction, no id key needed.
+ *
+ * Not covered, same as the measured invariant the mapper already relies on
+ * (C-1, 52 of 52): an ORDINARY invoice carrying `original_consultation`.
+ *
+ * Empty window → `[]` without calling Provet. Over `MAX_INVOICE_BATCH_IDS`
+ * consultations → `consultation_batch_too_large` (fail-loud, never
+ * truncated); the ceiling now means what its comment says — a window, not
+ * the clinic's history.
+ */
+export async function fetchQueueInvoices(
+  consultationIds: string[],
+  token: string,
+  deadline?: Deadline,
+): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
+  const inWindow = new Set(consultationIds.map((id) => id.trim()).filter((id) => id.length > 0));
+  if (inWindow.size === 0) return [];
+  const [ordinary, creditNotes] = await Promise.all([
+    fetchInvoicesForConsultations([...inWindow], token, deadline),
+    fetchCreditNotes(token, deadline),
+  ]);
+  // `hasRealCreditNote` called, not copied (same reason as
+  // `fetchCreditNotesForConsultation`): the queue keeps exactly the credit
+  // notes the emission gate would count for a window consultation.
+  const windowCreditNotes = creditNotes.filter((inv) => {
+    const cid = extractId(inv.original_consultation);
+    return (
+      cid !== null &&
+      inWindow.has(cid) &&
+      hasRealCreditNote(cid, [inv]) &&
+      !inWindow.has(extractId(inv.consultation) ?? "")
+    );
+  });
+  return [...ordinary, ...windowCreditNotes];
 }
 
 /**

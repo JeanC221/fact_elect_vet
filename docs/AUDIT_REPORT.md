@@ -845,7 +845,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       fuera de los archivos de 2.9) → §H; #7 (`fetchCreditNotes` ≈
       `fetchCreditNotesInProvet`) → §H, con el helper de 2.11.
 
-- [ ] **2.10 — Cola: facturas y filas acotadas a la ventana** (corrige el techo de 800 de H-1)
+- [x] **2.10 — Cola: facturas y filas acotadas a la ventana** (corrige el techo de 800 de H-1)
   - Modelo: **Opus** — decide qué filas de factura llegan a los ítems y al total de la cola (montos del documento DIAN): un join incompleto subfactura en silencio. `/code-review high`.
   - Desbloqueada por 2.1 (`consultation__in` filtra de verdad: 3 de 52); depende del fetcher de NC de 2.8.
   - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
@@ -861,6 +861,65 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - Más de 800 facturas históricas ya no rompen la cola.
     - Con el fixture actual, las filas son idénticas.
   - Commit: `perf(queue): scope invoices and invoice rows to the sync window`
+  - **Resultado:**
+    - `fetchQueueInvoices(consultationIds, token, deadline?)` (nuevo, `provetApi.ts`):
+      `fetchInvoicesForConsultations` (ids de la ventana) ∥ `fetchCreditNotes`
+      (sin ventana, 2.9) narrowed en cliente a las NC con
+      `original_consultation` en la ventana, vía `hasRealCreditNote` (llamado,
+      no copiado). Ventana vacía → `[]` sin llamar.
+    - **Unión disjunta por construcción:** una NC cuyo `consultation` ya está
+      en la ventana se deja al primer conjunto. `findFullReversal` exige una
+      sola ordinaria y **suma** NC parciales: un registro duplicado cambiaría
+      el veredicto (test con NC `consultation = 9`).
+    - Ruta: `/invoice/` encadenado a `/consultation/` (necesita sus ids),
+      concurrente con cliente/paciente/teléfono; `invoice__in` con los ids de
+      **esa** unión. `fetchInvoices` ya no tiene llamadores de producción (§H).
+    - **Equivalencia con el join entero:** el mapper solo lee, por consulta C,
+      (a) facturas con `consultation` = C y (b) NC con `original_consultation`
+      = C, y sus filas. Las dos entran. No cubierto: una **ordinaria** con
+      `original_consultation` (medido: nunca, C-1 52/52; el mapper ya depende
+      de ese invariante).
+    - Techo: `consultation__in` y `invoice__in` cuentan la **ventana**, no la
+      historia. > 800 consultas en ventana → `consultation_batch_too_large`
+      (502, sin truncar), como pide el diseño (§H: riesgo nuevo).
+    - **Peso (honesto):** `/invoice/` = 2 llamadas por sondeo (antes 1 con
+      < 1000 facturas): **40, no 20**, hasta 2.12 (`page_size`). Con 1
+      dispositivo, 120/min de peso frente a 60/min de límite (antes 60). A
+      cambio no depende de N. Mismo patrón que 2.8/2.9.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* `consultation__in` y `credit_note__is`: declarados y
+         OBSERVADOS (§2.14: 3 de 52 y 8 de 52). `invoice__in`: OBSERVADO (§2.9).
+      2. *¿Nativo?* No hay filtro de servidor por `original_consultation`
+         (§2.14). Se usan los nativos que funcionan; el filtro en cliente es el
+         predicado del chequeo de C-18.
+      3. *¿Forma posible en la clínica?* Sin guard nuevo; los montos salen del
+         mismo mapper y de las mismas filas. El dedupe por disjunción responde
+         a un registro posible por esquema, no a datos del demo.
+      4. *Radio si falla:* filtro ignorado → más bytes, mismas filas (test).
+         Provet caído o sin tiempo → 502/503, nunca cola vacía. Si
+         `credit_note__is` devolviera **de menos** → `hasCreditNote`/`fullyReversed`
+         falsos en la cola. La emisión usa la misma lectura (2.8): es el mismo
+         riesgo aceptado del candidato (c), acotado por la medición 8/8, no
+         uno nuevo.
+    - Tests: 6 de `fetchQueueInvoices` (ventana vacía sin llamadas; URLs sin
+      ventana ni lectura entera; unión exacta con un registro una sola vez;
+      filtros ignorados → mismo conjunto; > 800 → fail-loud; fallo de
+      cualquiera de las dos lecturas propaga) + 1 de cableado en
+      `route.test.ts` + 8 de ruta con fetchers y mapper reales tras `fetch`
+      (`route.tenant.test.ts`): 0 `/invoice/` entero; `invoice__in` = solo
+      ventana; N = 50 frente a 5.000 → mismas llamadas por endpoint y mismas
+      filas; > 800 facturas históricas → 200; **filas idénticas al join
+      entero** (`buildQueueFromProvet` con todas las facturas y filas, NC
+      parcial y total incluidas); filtros ignorados → mismas filas; ventana
+      vacía → 0 `/invoice/` y 0 `/invoicerow/`; > 800 consultas → 502.
+      Mutaciones comprobadas: sin disjunción, sin NC, ruta con `fetchInvoices`
+      → fallan.
+    - `/code-review high`: 9 hallazgos, 2 aplicados (#3 comentario de coste por
+      dispositivo en la ruta; #6 `hasRealCreditNote` llamado, no copiado);
+      #2 (peso 40) → 2.12, documentado arriba; #1, #4, #5, #7 → §H; #8
+      (normalización de ids repetida, idempotente) → helper de 2.11; #9 (las
+      lecturas de `/invoice/` encadenadas salen aunque `Promise.all` ya haya
+      fallado) descartado: mismo comportamiento que el resto del abanico.
 
 - [ ] **2.11 — Cola: clientes, pacientes y teléfonos por id**
   - Modelo: **Sonnet** — sin montos; un cliente ausente ya se ve en pantalla («Cliente desconocido»), no se pierde en silencio. Si 2.1 no encuentra un filtro que funcione, la microtarea se limita a documentarlo; no se inventa un sustituto (§1B, pregunta 2).
@@ -932,6 +991,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | 2.5 | (este commit) | 1.248 | 2026-10-02 | Las 3 rutas de emisión pasan el `deadline` a Provet (`getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices`) y a `getSiigoAccessToken`; sin tiempo antes del claim → 503 de los códigos existentes, sin claim ni POST. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 `request_timeout` con deadline vencido → 503, no 502; #8 el test realista devolvía éxito fuera del timeout recortado → transporte falso que respeta el timeout; #9 `PROVET_BASE_URL` restaurado); #3/#4/#5, #6, #7 → §H. §3.1.1: peor caso global ≤ 300 s (BD sana). §H (1.9) «Fases previas» CERRADO. Gates: 69 archivos / 1.248 tests, `tsc` 0, build exit 0 |
 | 2.8 | (este commit) | 1.274 | 2026-10-03 | `fetchCreditNotesForConsultation` (`credit_note__is=true` sin ventana + `hasRealCreditNote` por fila); la emisión deja de llamar a `fetchInvoices` y une ordinarias + NC deduplicadas por id. Firma sin `ordinaryInvoiceIds` (ver la microtarea). Peso `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), independiente de N; igual que hoy con < 1000 facturas hasta 2.12. `/code-review high`: 8 hallazgos, 2 aplicados (#5, #8), #1 descartado por spec, #2 → 2.12, #3/#4/#6/#7 → §H. Gates: 70 archivos / 1.274 tests, `tsc` 0, build exit 0 |
 | 2.9 | (este commit) | 1.291 | 2026-10-03 | `fetchCreditNotes` (NC sin ventana, filtro en cliente) y `fetchInvoicesForConsultations` (`consultation__in`, techo 800 fail-loud); `fetchInvoicesForConsultation` filtra en cliente (cierra §H 2.8). NC parcial: NC por la lista de NC + ordinaria por `consultation__is` (desvío: sin `GET /invoice/{id}/`, no observado). Cola de NC: NC sin ventana (§1B: la ventana escondía NC pendientes antiguas) + ordinarias por `consultation__in`. 0 `/invoice/` sin filtro; nº de llamadas independiente de N; peso 40 con < 1000 facturas hasta 2.12. `/code-review high`: 7 hallazgos, 1 aplicado (#6), #1/#2 → 2.12, #3/#4/#5/#7 → §H. Gates: 70 archivos / 1.291 tests, `tsc` 0, build exit 0 |
+| 2.10 | (este commit) | 1.306 | 2026-10-03 | `fetchQueueInvoices`: ordinarias por `consultation__in` (ventana) ∥ NC sin ventana filtradas en cliente por `original_consultation` en la ventana (`hasRealCreditNote`); unión disjunta por construcción. La cola deja de llamar a `fetchInvoices`; `invoice__in` con los ids de esa unión → el techo de 800 cuenta la ventana, no la historia. Filas idénticas al join entero (test con fetchers y mapper reales); N = 50 frente a 5.000 → mismas llamadas. Peso `/invoice/` 40 por sondeo hasta 2.12. `/code-review high`: 9 hallazgos, 2 aplicados (#3, #6), #2 → 2.12, #1/#4/#5/#7 → §H, #8 → 2.11, #9 descartado. Gates: 71 archivos / 1.306 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -961,11 +1021,15 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.8, nuevo) `unionById` existe porque `fetchInvoicesForConsultation` devuelve la respuesta sin filtrar; cualquier otro llamador que una dos lecturas de `/invoice/` debe deduplicar | **CERRADO** en 2.9: `fetchInvoicesForConsultation` filtra en cliente por `consultation`; los conjuntos son disjuntos. `unionById` queda como defensa redundante (ver (2.9) abajo) | — |
 | (2.8, nuevo) La clave de identidad de factura `extractId(url) ?? id` está en 3 sitios (`invoiceIdOf` privado en `partialCreditNote.ts`, `relatedIds` y `unionById` en `invoices/route.ts`) | **ABIERTO** | mismo refactor |
 | (2.8, nuevo) `provetApi.ts` (servicio) importa un mapper (`hasRealCreditNote`); ya había precedente en otros servicios, sin ciclo hoy | **ABIERTO** (riesgo de ciclo si un mapper importa `provetApi`) | mismo refactor |
-| (2.9, nuevo) Cola de NC: los lotes `consultation__in` e `invoice__in` crecen con **todas** las NC (resueltas, anuladas, historia previa a la app); el de filas ya lo hacía antes de 2.9. Con > ~400 consultas con NC → `invoice_batch_too_large` → 502 en cada GET | **ABIERTO** (no se puede filtrar por NC antes del fetch: `findFullReversal` necesita todas las NC de una consulta; habría que filtrar por consulta) | 2.10 (mismo techo) |
+| (2.9, nuevo) Cola de NC: los lotes `consultation__in` e `invoice__in` crecen con **todas** las NC (resueltas, anuladas, historia previa a la app); el de filas ya lo hacía antes de 2.9. Con > ~400 consultas con NC → `invoice_batch_too_large` → 502 en cada GET | **ABIERTO**: 2.10 acotó solo la cola de consultas; `credit-note-queue` sigue igual (no se puede filtrar por NC antes del fetch: `findFullReversal` necesita todas las NC de una consulta; habría que filtrar por consulta) | fuera de 2.10 (no está en sus archivos); decidir destino en 2.13 |
 | (2.9, nuevo) `GET /api/credit-note-queue` sin deadline ni `maxDuration`; desde 2.9 hace 4 lecturas en serie (token, NC, ordinarias, filas) | **ABIERTO** | patrón de 2.7 |
 | (2.9, nuevo) `unionById` y su comentario en `invoices/route.ts` (líneas ~341-347) son redundantes: los conjuntos ya son disjuntos | **ABIERTO** (fuera de los archivos de 2.9; inocuo) | mismo refactor que (1.6) |
 | (2.9, nuevo) `fetchCreditNotes` ≈ `fetchCreditNotesInProvet` (solo cambian la ventana y el filtro en cliente, que el de H-14 no tiene); `fetchInvoicesForConsultations` copia dedupe + techo de `fetchInvoiceRowsForInvoices` | **ABIERTO** | **2.11** (helper `fetchByIds`) |
 | (2.9, nuevo) NC parcial por `GET /invoice/{id}/` (1 llamada, 250/min) en vez de la lista de NC | **ABIERTO** (requiere medir el detalle y su 404 contra Provet) | medición de Jean |
+| (2.10, nuevo) La lectura de NC de la cola (`credit_note__is`, sin ventana) va encadenada a `/consultation/` aunque no necesita sus ids: suma un salto si tarda más que la de `consultation__in` (ambas 1 página con < 1000 registros) | **ABIERTO** (lanzarla en paralelo obliga a pedirla también con ventana vacía) | mismo refactor que (1.6) «Presupuesto…» |
+| (2.10, nuevo) Techo de 800 sobre las consultas **de la ventana**: ≈ 27 consultas/día con 30 d → `consultation_batch_too_large` en cada sondeo. Antes el techo caía con > 800 facturas en toda la historia | **ABIERTO** (el diseño pide lote único; `medir-h1.ts` midió 8000 ids sin error de servidor; opciones: lotes, subir el techo con medición o acortar la ventana) | decisión de Jean |
+| (2.10, nuevo) Paginación con `ordering=-modified`: un registro editado durante la lectura puede salir en dos páginas (o faltar). Con NC parciales repetidas, `findFullReversal` las sumaría dos veces | **ABIERTO** (preexistente en todas las lecturas paginadas, también en el `fetchInvoices` anterior; imposible con 1 página) | mismo refactor que (2.8) «clave de identidad» |
+| (2.10, nuevo) `fetchInvoices` (lee `/invoice/` entero) sin llamadores de producción; solo exportado y en tests | **ABIERTO** | **2.13** (borrarlo en el `grep` de cierre) |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
   (`firstPage`: 30 s/página, ≤ 50 páginas, ≤ 4 esperas de 10 s por página) y

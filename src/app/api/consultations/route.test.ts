@@ -12,7 +12,7 @@ vi.mock("@/services/provetApi", async () => {
     fetchConsultations: vi.fn(),
     fetchClients: vi.fn(),
     fetchPatients: vi.fn(),
-    fetchInvoices: vi.fn(),
+    fetchQueueInvoices: vi.fn(),
     fetchPhoneNumbers: vi.fn(),
     fetchInvoiceRowsForInvoices: vi.fn(),
   };
@@ -29,7 +29,7 @@ import {
   fetchConsultations,
   fetchClients,
   fetchPatients,
-  fetchInvoices,
+  fetchQueueInvoices,
   fetchPhoneNumbers,
   fetchInvoiceRowsForInvoices,
   ProvetApiError,
@@ -78,22 +78,32 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
   });
 
   it("calls fetchInvoiceRowsForInvoices with the ids of the fetched invoices, AFTER invoices resolve — never the old whole-table fetchInvoiceRows", async () => {
-    vi.mocked(fetchInvoices).mockResolvedValue([rawInvoice("11"), rawInvoice("48")]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([rawInvoice("11"), rawInvoice("48")]);
     const res = await GET(authed("http://localhost/api/consultations"));
     expect(res.status).toBe(200);
     expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
     expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["11", "48"], "tok-123", expect.anything());
   });
 
+  it("2.10 — /invoice/ is scoped to the window: fetchQueueInvoices gets the window's consultation ids", async () => {
+    vi.mocked(fetchConsultations).mockResolvedValue(
+      [{ id: "7" }, { id: "9" }] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
+    );
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(fetchQueueInvoices).toHaveBeenCalledWith(["7", "9"], "tok-123", expect.anything());
+  });
+
   it("passes an empty id array through when there are no invoices this poll, rather than skipping the call or fetching unfiltered", async () => {
-    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
     const res = await GET(authed("http://localhost/api/consultations"));
     expect(res.status).toBe(200);
     expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith([], "tok-123", expect.anything());
   });
 
   it("fails loudly (502) when the invoice__in batch exceeds H-1's safety ceiling, instead of swallowing the error", async () => {
-    vi.mocked(fetchInvoices).mockResolvedValue([rawInvoice("11")]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([rawInvoice("11")]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValue(
       new ProvetApiError("invoice_batch_too_large", "techo excedido"),
     );
@@ -112,7 +122,7 @@ describe("GET /api/consultations — 2.2 (no consultationitem download)", () => 
     vi.mocked(fetchConsultations).mockResolvedValue([]);
     vi.mocked(fetchClients).mockResolvedValue([]);
     vi.mocked(fetchPatients).mockResolvedValue([]);
-    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
     vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -130,7 +140,7 @@ describe("GET /api/consultations — 2.7 (budget and single-flight)", () => {
     vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
     vi.mocked(fetchClients).mockResolvedValue([]);
     vi.mocked(fetchPatients).mockResolvedValue([]);
-    vi.mocked(fetchInvoices).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
     vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
   });
@@ -150,7 +160,7 @@ describe("GET /api/consultations — 2.7 (budget and single-flight)", () => {
     expect(fetchConsultations).toHaveBeenCalledTimes(1);
     expect(fetchClients).toHaveBeenCalledTimes(1);
     expect(fetchPatients).toHaveBeenCalledTimes(1);
-    expect(fetchInvoices).toHaveBeenCalledTimes(1);
+    expect(fetchQueueInvoices).toHaveBeenCalledTimes(1);
     expect(fetchPhoneNumbers).toHaveBeenCalledTimes(1);
   });
 

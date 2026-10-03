@@ -11,6 +11,7 @@ import {
   fetchCreditNotesForConsultation,
   fetchCreditNotes,
   fetchInvoicesForConsultations,
+  fetchQueueInvoices,
   ProvetApiError,
 } from "./provetApi";
 import { createDeadline } from "./httpTimeout";
@@ -391,6 +392,90 @@ describe("fetchInvoicesForConsultations — task 2.9", () => {
   it("a Provet failure propagates", async () => {
     fetchMock.mockResolvedValue(fakeRes({}, 503));
     await expect(fetchInvoicesForConsultations(["7"], "tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+});
+
+describe("fetchQueueInvoices — task 2.10", () => {
+  const B = "https://api.provet.test/api/0.1";
+  const inv = (id: string, over: Record<string, unknown>) => ({
+    id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
+    consultation: null, credit_note: false, original_consultation: null, ...over,
+  });
+  // The whole `/invoice/`: window consultations 7 and 9, history 70.
+  const everything = [
+    inv("1", { consultation: `${B}/consultation/7/` }),
+    inv("2", { consultation: "9" }),
+    inv("3", { consultation: `${B}/consultation/70/` }),
+    inv("4", { credit_note: true, original_consultation: `${B}/consultation/7/` }),
+    inv("5", { credit_note: true, original_consultation: `${B}/consultation/70/` }),
+    inv("6", { credit_note: true, original_consultation: null }),
+    // Never measured (C-1: a credit note's `consultation` is null), but if it
+    // happened it must come back ONCE: findFullReversal sums credit notes.
+    inv("7", { credit_note: true, consultation: "9", original_consultation: "9" }),
+  ];
+  // A Provet that honours `consultation__in` and `credit_note__is`, or not.
+  const tenant = (honorFilters: boolean) =>
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const q = new URL(String(input)).searchParams;
+      const ids = q.get("consultation__in")?.split(",");
+      const results = !honorFilters
+        ? everything
+        : everything.filter((i) =>
+            ids
+              ? ids.includes(String(i.consultation).split("/").filter(Boolean).pop() ?? "")
+              : i.credit_note === (q.get("credit_note__is") === "true"));
+      return fakeRes(page(results));
+    });
+
+  it("an empty window returns [] without calling Provet", async () => {
+    expect(await fetchQueueInvoices([" ", ""], "tok")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for consultation__in=<window> and credit_note__is=true, both unwindowed — never the whole /invoice/", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      tenant(true);
+      await fetchQueueInvoices(["7", "9", "7"], "tok");
+      const urls = fetchMock.mock.calls.map(([u]) => new URL(String(u)));
+      expect(urls).toHaveLength(2);
+      expect(urls.map((u) => u.searchParams.get("consultation__in"))).toContain("7,9");
+      expect(urls.some((u) => u.searchParams.get("credit_note__is") === "true")).toBe(true);
+      for (const u of urls) {
+        expect(u.pathname).toMatch(/\/invoice\/$/);
+        expect(u.searchParams.has("modified__gte")).toBe(false);
+        expect(u.searchParams.has("consultation__in") || u.searchParams.has("credit_note__is")).toBe(true);
+      }
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("returns the window's invoices + the credit notes reversing them, each record once", async () => {
+    tenant(true);
+    const rows = await fetchQueueInvoices(["7", "9"], "tok");
+    expect(rows.map((r) => r.id).sort()).toEqual(["1", "2", "4", "7"]);
+  });
+
+  it("a Provet that ignores every filter returns the same set", async () => {
+    tenant(true);
+    const honoured = await fetchQueueInvoices(["7", "9"], "tok");
+    fetchMock.mockReset();
+    tenant(false);
+    const ignored = await fetchQueueInvoices(["7", "9"], "tok");
+    expect(ignored.map((r) => r.id).sort()).toEqual(honoured.map((r) => r.id).sort());
+  });
+
+  it("more than 800 window consultations fail loud — never a truncated batch", async () => {
+    tenant(true);
+    const ids = Array.from({ length: 801 }, (_, i) => String(i));
+    await expect(fetchQueueInvoices(ids, "tok")).rejects.toMatchObject({ code: "consultation_batch_too_large" });
+  });
+
+  it("a Provet failure on either read propagates — never a partial set", async () => {
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).includes("credit_note__is") ? fakeRes({}, 503) : fakeRes(page([])));
+    await expect(fetchQueueInvoices(["7"], "tok")).rejects.toMatchObject({ code: "request_failed" });
   });
 });
 
