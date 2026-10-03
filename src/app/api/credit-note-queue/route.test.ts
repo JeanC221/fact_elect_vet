@@ -41,7 +41,7 @@ function fakeTenant(base: ProvetInvoiceRaw[], { history = 0, honorFilters = true
   const invoices = [...base];
   for (let i = 0; i < history; i++) {
     invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false }));
-    if (i % 100 === 0) {
+    if (i % 200 === 0) {
       invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, invoice_date: "2020-01-01T00:00:00Z" }));
     }
   }

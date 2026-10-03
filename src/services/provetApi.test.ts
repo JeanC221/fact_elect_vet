@@ -57,12 +57,12 @@ describe("fetchConsultations", () => {
     expect(init.headers).toMatchObject({ Authorization: "Bearer tok" });
   });
 
-  it("filters by modified__gte using the configured sync window and page_size=1000", async () => {
+  it("filters by modified__gte using the configured sync window and page_size=50", async () => {
     process.env.PROVET_SYNC_WINDOW_DAYS = "30";
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchConsultations("tok");
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("page_size=1000");
+    expect(url).toContain("page_size=50");
     expect(url).toMatch(/modified__gte=\d{4}-\d{2}-\d{2}%20\d{2}%3A\d{2}%2B00%3A00/);
     delete process.env.PROVET_SYNC_WINDOW_DAYS;
   });
@@ -92,6 +92,32 @@ describe("fetchConsultations", () => {
     );
     const err = await fetchConsultations("tok").catch((e: unknown) => e);
     expect((err as ProvetApiError).code).toBe("too_many_pages");
+    // Ceiling counts records: 50,000 / 50 per page = 1,000 pages, not 50.
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
+  });
+
+  it("requests every endpoint at its default page size (weight 1), never 1000", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchConsultations("tok");
+    await fetchClients("tok");
+    await fetchPatients("tok");
+    await fetchInvoices("tok");
+    await fetchPhoneNumbers("tok");
+    await fetchInvoiceRowsForInvoices(["1"], "tok");
+    for (const [u] of fetchMock.mock.calls as [string][]) {
+      expect(u).toContain("page_size=50&");
+      expect(u).not.toContain("page_size=1000");
+    }
+  });
+
+  it("follows 1,000 pages of 50 (50,000 records) before hitting the ceiling", async () => {
+    let n = 0;
+    fetchMock.mockImplementation(() => {
+      n++;
+      return Promise.resolve(fakeRes({ count: 50000, next: n < 1000 ? `https://api.provet.test/client/?page=${n + 1}` : null, previous: null, results: [] }));
+    });
+    await expect(fetchClients("tok")).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
   });
 
   it("maps a 401 to ProvetApiError auth_failed", async () => {
@@ -205,7 +231,7 @@ describe("the modified__gte window applies ONLY to consultations", () => {
       fetchMock.mockResolvedValue(fakeRes(page([])));
       await fn("tok");
       expect(url()).not.toContain("modified__gte");
-      expect(url()).toContain("page_size=1000");
+      expect(url()).toContain("page_size=50");
       // H-2 — a bare collection path without a trailing slash gets a 301 from
       // Provet, doubling every request. `/${label}?` (no slash) would mean
       // the fix regressed.
@@ -222,14 +248,14 @@ describe("the modified__gte window applies ONLY to consultations", () => {
 });
 
 describe("fetchInvoiceRowsForInvoices — H-1", () => {
-  it("sends a single invoice__in call with the comma-joined ids, unwindowed, page_size=1000", async () => {
+  it("sends a single invoice__in call with the comma-joined ids, unwindowed, page_size=50", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchInvoiceRowsForInvoices(["11", "48"], "tok");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain("/invoicerow/?");
     expect(url).toContain(`invoice__in=${encodeURIComponent("11,48")}`);
-    expect(url).toContain("page_size=1000");
+    expect(url).toContain("page_size=50");
     expect(url).not.toContain("modified__gte");
   });
 

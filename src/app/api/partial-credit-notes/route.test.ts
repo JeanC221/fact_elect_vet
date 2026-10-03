@@ -443,7 +443,7 @@ describe("POST /api/partial-credit-notes — task 2.9: Provet load does not grow
     const invoices: ReturnType<typeof inv>[] = [];
     for (let i = 0; i < history; i++) {
       invoices.push(inv(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
-      if (i % 10 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
+      if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
     }
     invoices.push(ORIGINAL);
     if (withCreditNote) invoices.push(NC(-100));

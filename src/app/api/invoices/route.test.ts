@@ -1263,7 +1263,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
   });
 
   /**
-   * `history` ordinaries of other consultations, each with a 1-in-10 credit
+   * `history` ordinaries of other consultations, with a 1-in-200 credit
    * note, plus this consultation's ordinary and the credit note that fully
    * reverses it. `honorFilters: false` = a Provet that accepts and ignores
    * every filter (§2.14 shows it does that for undeclared ones).
@@ -1272,7 +1272,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     const invoices: ProvetInvoiceRaw[] = [];
     for (let i = 0; i < history; i++) {
       invoices.push(inv(`H${i}`, { consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: 50 }));
-      if (i % 10 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
+      if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
     }
     invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL }));
     invoices.push(inv("19", { credit_note: true, original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));

@@ -76,7 +76,7 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
   for (let i = 0; i < history; i++) {
     invoices.push(invoice(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
     rows.push(row(`H${i}`, `H${i}`, 50));
-    if (i % 100 === 0) {
+    if (i % 200 === 0) {
       invoices.push(invoice(`HNC${i}`, { original_consultation: `${B}/consultation/old-${i}/`, credit_note: true, total_with_vat: -50 }));
     }
   }

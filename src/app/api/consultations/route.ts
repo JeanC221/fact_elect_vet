@@ -55,7 +55,7 @@ const ranOutOfBudget = (code: string, deadline: Deadline) =>
  *
  * The unresolved multiplier is the per-call WEIGHT: a custom page_size counts
  * as `ceil(requested_page_size / endpoint_default_page_size)` requests.
- * provetApi.ts requests page_size=1000 and follows the `next` links to the
+ * provetApi.ts requests each endpoint's default page size (50, task 2.12: weight 1) and follows the `next` links to the
  * end (firstPage(), despite its name, is NOT single-page); the defaults are only
  * published in each endpoint's own Provet REST API Schema page, which needs
  * production credentials to inspect. If a default turned out to be 20, the
@@ -131,7 +131,7 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
       consultationsP.then((cs) => fetchPhoneNumbersByClients(cs.map((c) => extractId(c.client)), token, deadline)),
     ]);
   // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
-  // MAX_PAGES) in the same Promise.all as everything else above. It now
+  // MAX_RECORDS) in the same Promise.all as everything else above. It now
   // waits on `invoices` because the `invoice__in` filter needs their ids —
   // a real dependency, not an accidental serialization. This trades one
   // parallel unfiltered call for one sequential filtered call that returns

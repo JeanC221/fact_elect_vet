@@ -50,7 +50,12 @@ function modifiedSinceParam(): string {
   return toProvetDateParam(since);
 }
 
-const MAX_PAGES = 50;
+/**
+ * Ceiling in RECORDS, not pages (task 2.12): it was 50 pages × 1000 = 50,000
+ * records; with the 50-row default page a page ceiling would silently drop to
+ * 2,500. Pages allowed = ceil(MAX_RECORDS / page_size).
+ */
+const MAX_RECORDS = 50_000;
 const MAX_429_RETRIES = 4;
 const BACKOFF_BASE_MS = 500;
 
@@ -95,18 +100,32 @@ function retryDelayMs(res: Response, attempt: number): number {
 }
 
 /**
- * The page size every pre-existing caller has always used.
+ * Task 2.12 (H-15) — the page size each endpoint is asked for: its own
+ * `default_page_size`, so every request weighs 1 (Provet charges
+ * `ceil(page_size / default_page_size)`; the old 1000 cost 20 per page against
+ * limits of 60–900/min).
  *
- * It is a constant rather than a choice: H-15 measures the queue degrading from
- * 3.8s to 44s, and with Provet's documented weight of
- * `ceil(page_size / default_page_size)` a 1000-row page costs **20 requests**
- * against a 60/min per-endpoint budget. Lowering it is the obvious suspect —
- * and it is NOT done here, because doing it right needs the real
- * `default_page_size` measured per endpoint (the 50 is documented, not
- * measured). That is H-15's job. This constant exists so H-16's new call can
- * pick its own size without changing a single existing request.
+ * Origin of each value (`medicion-t2.txt`, `EVIDENCIA_APIS.md §2.14`):
+ *  - MEDIDO = 50: `/invoice/`, `/invoicerow/`, `/consultationitem/`.
+ *  - NO MEDIDO (tenant demo smaller than one page, inconclusive): the 50 is the
+ *    documented value for `/consultation/`, `/client/`, `/patient/` and
+ *    `/phonenumber/`. If one of them has another default the weight is not 1;
+ *    the real weight only closes by capturing a 429 (Provet exposes no
+ *    rate-limit headers).
+ * An unlisted path falls back to 50 as well.
  */
-const DEFAULT_PAGE_SIZE = 1000;
+const ENDPOINT_PAGE_SIZE: Readonly<Record<string, number>> = {
+  "/invoice/": 50,
+  "/invoicerow/": 50,
+  "/consultationitem/": 50,
+  "/consultation/": 50,
+  "/client/": 50,
+  "/patient/": 50,
+  "/phonenumber/": 50,
+};
+const FALLBACK_PAGE_SIZE = 50;
+
+const defaultPageSize = (path: string) => ENDPOINT_PAGE_SIZE[path] ?? FALLBACK_PAGE_SIZE;
 
 /**
  * H-16 uses this instead. 176 catalog rows fit in two pages, and at the
@@ -121,7 +140,7 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
   pageUrl: string | null,
   windowed: boolean,
   extraQuery = "",
-  pageSize = DEFAULT_PAGE_SIZE,
+  pageSize = defaultPageSize(path),
   deadline?: Deadline,
 ): Promise<{ results: z.infer<S>[]; next: string | null }> {
   const url =
@@ -206,7 +225,7 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
  * DOES declare a real parent filter (`invoice__in`, measured: 8 rows for
  * `invoice__in=11,48` vs 223 unfiltered) — see `fetchInvoiceRowsForInvoices`
  * below, which replaced the old unfiltered `fetchInvoiceRows` (H-1). The
- * MAX_PAGES ceiling below caps whole-table fetches at 50,000 records and
+ * MAX_RECORDS ceiling below caps whole-table fetches at 50,000 records and
  * throws when exceeded — loudly, rather than returning a truncated set that
  * would look like valid data.
  */
@@ -216,12 +235,13 @@ async function firstPage<S extends z.ZodTypeAny>(
   schema: S,
   windowed = false,
   extraQuery = "",
-  pageSize = DEFAULT_PAGE_SIZE,
+  pageSize = defaultPageSize(path),
   deadline?: Deadline,
 ): Promise<z.infer<S>[]> {
   const all: z.infer<S>[] = [];
   let pageUrl: string | null = null;
-  for (let i = 0; i < MAX_PAGES; i++) {
+  const maxPages = Math.ceil(MAX_RECORDS / pageSize);
+  for (let i = 0; i < maxPages; i++) {
     const { results, next }: { results: z.infer<S>[]; next: string | null } = await fetchProvetPage(
       path,
       token,
@@ -238,20 +258,20 @@ async function firstPage<S extends z.ZodTypeAny>(
   }
   throw new ProvetApiError(
     "too_many_pages",
-    `Provet ${path} superó ${MAX_PAGES} páginas sin terminar — posible cadena "next" inválida.`,
+    `Provet ${path} superó ${maxPages} páginas (${MAX_RECORDS} registros) sin terminar — posible cadena "next" inválida.`,
   );
 }
 
 export const fetchConsultations = (token: string, deadline?: Deadline) =>
-  firstPage("/consultation/", token, provetConsultationRawSchema, true, "", DEFAULT_PAGE_SIZE, deadline);
+  firstPage("/consultation/", token, provetConsultationRawSchema, true, "", undefined, deadline);
 export const fetchClients = (token: string, deadline?: Deadline) =>
-  firstPage("/client/", token, provetClientRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+  firstPage("/client/", token, provetClientRawSchema, false, "", undefined, deadline);
 export const fetchPatients = (token: string, deadline?: Deadline) =>
-  firstPage("/patient/", token, provetPatientRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+  firstPage("/patient/", token, provetPatientRawSchema, false, "", undefined, deadline);
 export const fetchInvoices = (token: string, deadline?: Deadline) =>
-  firstPage("/invoice/", token, provetInvoiceRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+  firstPage("/invoice/", token, provetInvoiceRawSchema, false, "", undefined, deadline);
 export const fetchPhoneNumbers = (token: string, deadline?: Deadline) =>
-  firstPage("/phonenumber/", token, provetPhoneNumberRawSchema, false, "", DEFAULT_PAGE_SIZE, deadline);
+  firstPage("/phonenumber/", token, provetPhoneNumberRawSchema, false, "", undefined, deadline);
 
 /**
  * H-16 — Provet's master item catalog.
@@ -281,7 +301,7 @@ export const fetchCatalogItems = (token: string, deadline?: Deadline) =>
  * measured server limit: a real clinic is never expected to have 800
  * invoices inside one sync window, so hitting this is itself a signal
  * something else is wrong (e.g. a misconfigured `PROVET_SYNC_WINDOW_DAYS`).
- * Same fail-loud pattern as `MAX_PAGES` above — never truncate a batch
+ * Same fail-loud pattern as `MAX_RECORDS` above — never truncate a batch
  * silently, which would under-bill a consultation with nothing on screen to
  * show it.
  */
@@ -323,7 +343,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
     schema,
     false,
     `&${filterName}=${encodeURIComponent(uniqueIds.join(","))}`,
-    DEFAULT_PAGE_SIZE,
+    undefined,
     deadline,
   );
   if (!keep) return records;
@@ -334,7 +354,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
 /**
  * H-1 — filtered fetch of invoice lines, replacing the old unfiltered
  * `fetchInvoiceRows` (which pulled `/invoicerow/` whole — up to 50,000 rows
- * per the MAX_PAGES ceiling above — every poll). `invoice__in` is a
+ * per the MAX_RECORDS ceiling above — every poll). `invoice__in` is a
  * DOCUMENTADO **and** OBSERVADO Provet filter for this collection
  * (EVIDENCIA_APIS.md §2.9: `invoice__in=11,48` → 8 rows vs 223 unfiltered),
  * unlike `consultationitem?consultation=` on the sibling collection, which is
@@ -402,7 +422,7 @@ export async function fetchInvoicesForConsultation(
     provetInvoiceRawSchema,
     false,
     `&consultation__is=${encodeURIComponent(consultationId)}`,
-    DEFAULT_PAGE_SIZE,
+    undefined,
     deadline,
   );
   return invoices.filter((inv) => extractId(inv.consultation) === consultationId);
@@ -542,7 +562,7 @@ export const fetchCreditNotesInProvet = (token: string, deadline?: Deadline) =>
     provetInvoiceRawSchema,
     true,
     "&credit_note__is=true",
-    DEFAULT_PAGE_SIZE,
+    undefined,
     deadline,
   );
 /**
@@ -571,7 +591,7 @@ export async function fetchCreditNotes(
     provetInvoiceRawSchema,
     false,
     "&credit_note__is=true",
-    DEFAULT_PAGE_SIZE,
+    undefined,
     deadline,
   );
   return creditNotes.filter((inv) => inv.credit_note === true);

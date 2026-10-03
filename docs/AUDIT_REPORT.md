@@ -965,7 +965,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       vacía → 0 llamadas. El test «filas idénticas al join entero» ahora
       compara contra clientes/pacientes/teléfonos enteros (300 ajenos).
 
-- [ ] **2.12 — `page_size` por endpoint (H-15)**
+- [x] **2.12 — `page_size` por endpoint (H-15)**
   - Modelo: **Sonnet** — constantes con origen medido; los tests de paginación lo cubren.
   - Desbloqueada por 2.1, **con un hueco**: el default 50 está medido en `/invoice/`, `/invoicerow/` y `/consultationitem/`; en `/consultation/`, `/client/`, `/patient/` y `/phonenumber/` no es concluyente (tenant demo pequeño). Para esas cuatro se usa el 50 documentado y se anota como no medido; el peso real solo se cierra capturando un 429 (Provet no expone cabeceras).
   - Archivos: `src/services/provetApi.ts` (+ test).
@@ -979,6 +979,38 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Aceptación: tests de paginación y de techo; con 3 dispositivos, el peso
     queda ≤ 25 % del límite de cada endpoint.
   - Commit: `perf(provet): request default page sizes to cut rate-limit weight`
+  - **Resultado:**
+    - `provetApi.ts`: `ENDPOINT_PAGE_SIZE` (7 endpoints, todos 50; MEDIDO en
+      `/invoice/`, `/invoicerow/`, `/consultationitem/`; NO MEDIDO en
+      `/consultation/`, `/client/`, `/patient/`, `/phonenumber/`, anotado en el
+      código). `DEFAULT_PAGE_SIZE = 1000` eliminada; los llamadores ya no pasan
+      tamaño. `CATALOG_PAGE_SIZE = 100` (H-16) no se toca: es otro diseño, peso 2.
+    - Techo en registros: `MAX_RECORDS = 50_000` → `ceil(50.000 / page_size)` =
+      1.000 páginas con 50 (antes 50 × 1000). Tests: 1.000 páginas pasan; la 1.001
+      lanza `too_many_pages`.
+    - **Peso recalculado** (1 por llamada; sondeo 20 s = 3/min/dispositivo; por
+      sondeo, 1 página por colección): `/invoice/` = 2 llamadas
+      (`consultation__in` + `credit_note__is`) → 6/min por dispositivo; el resto 3/min.
+
+      | Endpoint | Límite/min | 1 disp. | 3 disp. | % con 3 |
+      |---|---|---|---|---|
+      | `/invoice/` | 60 | 6 | **18** | **30 %** |
+      | `/consultation/`, `/invoicerow/` | 100 | 3 | 9 | 9 % |
+      | `/client/` | 125 | 3 | 9 | 7 % |
+      | `/patient/` | 300 | 3 | 9 | 3 % |
+      | `/phonenumber/` | 900 | 3 | 9 | 1 % |
+
+      **El criterio «≤ 25 % con 3 dispositivos» NO se cumple en `/invoice/`
+      (30 %)** y no se cumple con una sola página: el suelo son 2 llamadas por
+      sondeo. Antes, con peso 20 por página, eran 60–180 de 60 (§4.1.1).
+      Cerrarlo es decisión de 2.13/§H (single-flight de la cola, o espaciar el
+      sondeo), no de esta microtarea.
+    - **Consecuencia no trivial:** las NC se leen sin ventana
+      (`credit_note__is`), así que las llamadas de `/invoice/` ahora crecen con
+      `ceil(N_NC / 50)` (antes `/ 1000`). Los 4 tests «N = 50 vs N = 5.000» (2.8,
+      2.9 ×2, 2.10) tenían 500/50 NC históricas; se bajó a 1 de cada 200 (≤ 25 NC,
+      una página) para que sigan midiendo lo que decían: independencia del
+      **nº de facturas ordinarias**. La dependencia de N_NC es real y queda en §H.
 
 - [ ] **2.13 — Cierre de T2**
   - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso y el peso.
@@ -1022,6 +1054,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | 2.9 | (este commit) | 1.291 | 2026-10-03 | `fetchCreditNotes` (NC sin ventana, filtro en cliente) y `fetchInvoicesForConsultations` (`consultation__in`, techo 800 fail-loud); `fetchInvoicesForConsultation` filtra en cliente (cierra §H 2.8). NC parcial: NC por la lista de NC + ordinaria por `consultation__is` (desvío: sin `GET /invoice/{id}/`, no observado). Cola de NC: NC sin ventana (§1B: la ventana escondía NC pendientes antiguas) + ordinarias por `consultation__in`. 0 `/invoice/` sin filtro; nº de llamadas independiente de N; peso 40 con < 1000 facturas hasta 2.12. `/code-review high`: 7 hallazgos, 1 aplicado (#6), #1/#2 → 2.12, #3/#4/#5/#7 → §H. Gates: 70 archivos / 1.291 tests, `tsc` 0, build exit 0 |
 | 2.10 | (este commit) | 1.306 | 2026-10-03 | `fetchQueueInvoices`: ordinarias por `consultation__in` (ventana) ∥ NC sin ventana filtradas en cliente por `original_consultation` en la ventana (`hasRealCreditNote`); unión disjunta por construcción. La cola deja de llamar a `fetchInvoices`; `invoice__in` con los ids de esa unión → el techo de 800 cuenta la ventana, no la historia. Filas idénticas al join entero (test con fetchers y mapper reales); N = 50 frente a 5.000 → mismas llamadas. Peso `/invoice/` 40 por sondeo hasta 2.12. `/code-review high`: 9 hallazgos, 2 aplicados (#3, #6), #2 → 2.12, #1/#4/#5/#7 → §H, #8 → 2.11, #9 descartado. Gates: 71 archivos / 1.306 tests, `tsc` 0, build exit 0 |
 | 2.11 | (este commit) | 1.321 | 2026-10-03 | `fetchByIds` común (dedupe + techo 800, reusado por filas y `consultation__in`); `fetchClientsByIds`/`fetchPatientsByIds` (`id__in`) y `fetchPhoneNumbersByClients` (`client__in`) por los ids de la ventana, sin `modified__gte`. `fetchClients`/`fetchPatients`/`fetchPhoneNumbers` sin llamadores de producción (§H → 2.13) |
+| 2.12 | (este commit) | 1.323 | 2026-10-03 | `ENDPOINT_PAGE_SIZE` = 50 por endpoint (peso 1), techo `MAX_RECORDS` = 50.000 en registros (1.000 páginas); peso `/invoice/` con 3 dispositivos 18/60 = **30 % (> 25 %, no cumple)**; 4 fixtures de historia con menos NC |
 
 ## H. Hallazgos durante la ejecución
 
