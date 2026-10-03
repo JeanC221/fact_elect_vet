@@ -1279,7 +1279,7 @@ desde Provet en el servidor y queda **fuera**.
 | D1 | **El claim no se vincula a la factura del payload.** `acquireAnnulmentClaim(consultationId)` pasa `emitted → annulling` filtrando solo por consulta; `payload.invoice` (el GUID de Siigo contra el que va la NC) **no se compara** con `invoice_claims.invoice_id` | `invoiceClaims.ts:194,226`; `credit-notes/route.ts:127,135,144` | Un cliente con sesión puede bloquear la consulta A y emitir una NC **contra la factura de B**. B queda anulada en la DIAN sin que su claim cambie (sigue `emitted`); A queda `annulled` y facturable de nuevo con su factura viva. **Doble error fiscal timbrado** |
 | D2 | **Ítems y pagos los arma el navegador.** `page.tsx` reconstruye la factura original con `buildInvoicePayloadFromQuickEdit` a partir de la fila **actual** de la cola o del `formSnapshot` local, con `enforceTotalMatch: false`; el servidor solo valida la forma (`siigoCreditNoteSchema`) | `page.tsx:333,335`; `credit-notes/route.ts:29` | Si Provet cambió desde la emisión, o el `formSnapshot` falta o no cuadra, la NC **no espeja** la factura timbrada: se acredita de más o de menos. El servidor no puede detectarlo. Además, cualquier sesión puede enviar ítems e importes arbitrarios |
 | D3 | **`stamp`/`mail` y `documentTypeId` los decide el cliente.** El mapper pone `stamp.send: true`, pero el servidor acepta el valor que llegue (default `false`) y el tipo de comprobante lo lee el navegador | `creditNote.ts:218-219`; `page.tsx:335` | Una NC sin timbrar (`stamp.send: false`) deja la factura viva en la DIAN y el claim `annulled` → re-facturación = **doble declaración**. El parcial ya lo fuerza en el servidor (`partial-credit-notes/route.ts`, `stamp: { send: true }`) |
-| D4 | **La anulación la hace cualquier sesión.** `requireSession`, sin regla en `ADMIN_ONLY_RULES`; el botón Anular se muestra a todos | `credit-notes/route.ts:100`; `proxy.ts` (sin `/api/credit-notes`); `InvoiceHistory.tsx:160` | Con credenciales compartidas, cualquier recepcionista anula un documento DIAN sin rastro de quién |
+| D4 (**aceptado**, ver 12.3) | **La anulación la hace cualquier sesión.** `requireSession`, sin regla en `ADMIN_ONLY_RULES`; el botón Anular se muestra a todos | `credit-notes/route.ts:100`; `proxy.ts` (sin `/api/credit-notes`); `InvoiceHistory.tsx:160` | Con credenciales compartidas, cualquier recepcionista anula un documento DIAN sin rastro de quién |
 | D5 | **Estado fijo `Accepted`.** La fila de historial de la NC se escribe con `status: "Accepted"` aunque Siigo responda `Draft`/`Rejected` (`siigoCreditNoteResponseSchema` cae a `Draft` sin `stamp`) | `page.tsx:351` | El historial dice «aceptada» con una NC no timbrada; nadie revisa el rechazo |
 
 **Hechos que el diseño usa (verificados en el código):**
@@ -1355,7 +1355,13 @@ se puede parsear la factura) y de 12.2.
     `AnnulmentBlockedByCreditNoteError`, cambiar el `SELECT … FOR UPDATE` toca C-19;
     #8 (el payload sigue siendo del cliente) = D2, es 12.4.
 
-- [x] **12.3 — Anulación solo admin (D4)**
+- [x] ~~**12.3 — Anulación solo admin (D4)**~~ — **DESCARTADA (Jean, 2026-10-03):**
+  anular es tarea de recepción; cualquier persona que maneje la app debe poder
+  hacerlo. Se ejecutó (`5f3d3e5`) y se revirtió. D4 queda como **riesgo aceptado**:
+  con credenciales compartidas no hay rastro de quién anuló. Lo que sí acota el daño
+  de una anulación errónea o maliciosa son 12.2 (claim vinculado a la factura) y 12.4
+  (la NC se arma en el servidor desde la factura timbrada). `proxy.test.ts` fija que
+  `POST /api/credit-notes` sigue siendo de sesión.
   - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
   - **Premisa a confirmar por Jean antes de ejecutar:** con 2 credenciales
     compartidas, si la dueña no está nadie puede anular. Lo pide la fila de T12 en §2;
@@ -1369,24 +1375,6 @@ se puede parsear la factura) y de 12.2.
   - Aceptación: empleado → 403 en el proxy y en la ruta; admin → 200; el botón no se
     muestra a un empleado; `proxy.test.ts` cubre el caso; gates en verde.
   - Commit: `fix(credit-notes): restrict full annulment to admins`
-  - **Premisa confirmada por Jean (2026-10-03):** se acepta que, con 2 credenciales
-    compartidas, si la dueña no está nadie puede anular (la factura espera o se
-    anula en Siigo Nube).
-  - **Resultado:** `ADMIN_ONLY_RULES` gana `{ prefix: "/api/credit-notes" }` (todos
-    los métodos; el prefijo no alcanza `/api/credit-note-queue` ni
-    `/api/partial-credit-notes`, que siguen de sesión, test incluido). La ruta pasa de
-    `requireSession` a `requireAdmin`: el 403 sale antes de leer el cuerpo → sin
-    token de Siigo, sin claim, sin POST. UI: `isAdminRoleCookie` (nuevo, en
-    `sessionCookies.ts`, reusado por `NavBar`) y `page.tsx` pasa `onAnnul` solo si la
-    cookie `vet_role` dice admin; `InvoiceHistory` ya ocultaba el botón sin `onAnnul`
-    (test nuevo con `renderToStaticMarkup`). `forbidden` en `errorTranslator` (sin
-    él, un 403 se mostraba como error genérico de Siigo). Mutación: quitar la regla
-    del proxy rompe su test; volver a `requireSession` rompe el de la ruta.
-    `/code-review high`: 7 hallazgos, 1 aplicado (#3 traducción de `forbidden`);
-    #1/#2 (mensajes que mandan a un empleado al botón Anular) y #4 (rol leído una
-    vez por pestaña) → §H; #5 (prefijo sin límite de segmento) → §H, es de todas las
-    reglas; #6 (hook compartido para 2 líneas) y #7 (`document.cookie` siempre usa
-    `"; "`) descartados.
 
 - [ ] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)**
   - Modelo: **Opus** — montos e impuestos del documento DIAN. Salvaguarda:
@@ -1494,7 +1482,8 @@ se puede parsear la factura) y de 12.2.
 | 12.1 | (este commit) | 1.404 | 2026-10-03 | `scripts/medir-t12.ts` (solo lectura; sin `src/`): forma de `GET /v1/invoices/{id}` (≤ 5 peticiones) y cuadre Σ(ítems) = Σ(pagos) = `total`, en estructura sin datos. Probado contra un Siigo simulado en local; **no ejecutado contra Siigo** (lo corre Jean). 12.4 sigue bloqueada |
 | T12 orden | (este commit) | 1.404 | 2026-10-03 | Solo docs. Decisión de Jean: 12.4 se hace con la forma documentada y fallando cerrado (condiciones en 12.4); la medición real de 12.1 pasa a ser requisito de producción. Orden: 12.2 → 12.3 (requiere que Jean confirme la premisa de dos credenciales compartidas) → 12.4 → 12.5 → 12.6, cada una en su sesión con el modelo que declara |
 | 12.2 | (este commit) | 1.413 | 2026-10-03 | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`: `AND invoice_id = $2` en el `UPDATE` + chequeo tras el lock antes de las NC parciales → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch`, 0 llamadas a Siigo, claim sigue `emitted`. Código en `errorTranslator`. `/code-review high`: 8 hallazgos, 4 aplicados, #2 → §H, #6/#7 descartados, #8 = 12.4. Gates: 78 archivos / 1.413 tests, `tsc` 0, build exit 0 |
-| 12.3 | (este commit) | 1.420 | 2026-10-03 | `/api/credit-notes` solo admin: `ADMIN_ONLY_RULES` (todos los métodos) + `requireAdmin` en la ruta (403 antes de token/claim/POST); botón Anular oculto a empleados (`isAdminRoleCookie` → `onAnnul`); `forbidden` en `errorTranslator`. Premisa de 2 credenciales confirmada por Jean. `/code-review high`: 7 hallazgos, 1 aplicado, #1/#2/#4/#5 → §H, #6/#7 descartados. Gates: 79 archivos / 1.420 tests, `tsc` 0, build exit 0 |
+| 12.3 | `5f3d3e5` | 1.420 | 2026-10-03 | Ejecutada (solo admin en proxy + ruta + UI) |
+| 12.3 revert | (este commit) | 1.414 | 2026-10-03 | **Revertida por decisión de Jean:** la anulación es para todo el personal. D4 = riesgo aceptado. Test en `proxy.test.ts`: empleado → `POST /api/credit-notes` 200 en el proxy. Orden restante: 12.4 → 12.5 → 12.6 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1641,20 +1630,3 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   las entradas o dejar pasar el mensaje del servidor como hace
   `consultation_already_claimed`. Encaja con 12.5 (cliente de anulación). Del
   `/code-review high` de 12.2.
-- **(12.3) Mensajes que mandan a un empleado al botón Anular.** Tras 12.3 el
-  botón y `POST /api/credit-notes` son solo admin, pero siguen diciendo «use
-  Anular» sin mencionar el rol: `creditNoteQueue.ts:192` (fila «Reversión total →
-  Anular» de la cola, visible a empleados), `partial-credit-notes/route.ts:101,134`
-  (400 `reason_not_allowed` y 409 `full_reversal_use_annulment`),
-  `PartialCreditNoteDrawer.tsx:95`, `partialCreditNote.ts:60`,
-  `creditNoteClaims.ts:103`. 12.3 no toca esas rutas por spec (C-19). Añadir «(lo
-  hace un administrador)». Encaja con 12.5. Del `/code-review high` de 12.3.
-- **(12.3) El rol de la UI se lee una vez por pestaña.** `page.tsx` y `NavBar`
-  leen `vet_role` al montar; si en otra pestaña se inicia sesión con la otra
-  credencial, la primera sigue mostrando (u ocultando) el botón hasta recargar. El
-  servidor sigue mandando (403 traducido); es solo UI. Releer en `focus` si molesta.
-- **(12.3) `ADMIN_ONLY_RULES` compara con `startsWith` sin límite de segmento.**
-  Una ruta futura `/api/credit-notes-xyz` (o `/api/stale-pending-xyz`, etc.) sería
-  admin sin que falle ningún test. Falla cerrado (403 de más, nunca de menos).
-  Cambiar a `pathname === prefix || pathname.startsWith(prefix + "/")` afecta a
-  todas las reglas: hacerlo con su propio test.

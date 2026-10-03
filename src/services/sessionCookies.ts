@@ -69,15 +69,6 @@ export function createRoleCookie(isAdmin: boolean) {
   };
 }
 
-/**
- * Reads the role cookie from a `document.cookie` string (UI display only).
- * Anything other than an exact `vet_role=admin` pair is not admin, so a
- * missing or tampered cookie hides admin UI; the proxy enforces the real guard.
- */
-export function isAdminRoleCookie(cookieHeader: string): boolean {
-  return cookieHeader.split("; ").some((c) => c === `${ROLE_COOKIE_NAME}=admin`);
-}
-
 /** Cookie descriptor that expires the role cookie immediately on logout. */
 export function clearRoleCookie() {
   return {
