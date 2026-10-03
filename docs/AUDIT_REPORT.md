@@ -1315,7 +1315,8 @@ se puede parsear la factura) y de 12.2.
     salida de Jean registrada.
   - Commit: `chore(scripts): measure the Siigo invoice detail shape for credit notes`
   - **Resultado (script):** `scripts/medir-t12.ts`, solo lectura y sin importar nada de `src/` (convención de `medir-t2.ts`). 1 `POST /auth` + 1 `GET /v1/invoices?created_start=<90 d>&page_size=100` + ≤ 3 `GET /v1/invoices/{id}` = **≤ 5 peticiones** (50 % del límite de sandbox, 10/min). Elige facturas con la marca `FEV:` en `observations` (las de la app); si el listado trae `items`, prefiere variedad (con/sin impuestos); si ninguna lleva marca, lo avisa y mide las primeras. Por factura imprime **solo estructura**: ruta · tipos · presencia k/n de todo el documento; valores únicamente de catálogo/enumerados (`document.id`, `prefix`, `currency.code`, ids de impuesto y de medio de pago, `taxes[].type/percentage`, `stamp.status`); y el cuadre: `items[].total` frente a la fórmula de Siigo (`round2(cantidad×precio−descuento)` + IVA), si `price` de la respuesta es **neto** (`taxes[].base_value` = base), si `taxes[].value` sale de `base×%`, forma de `discount` (número u objeto), si la respuesta trae `taxed_price`, y Σ(ítems) − Σ(pagos) − `total` **en centavos** (0 = cuadra). Sin nombres, documentos, descripciones, códigos ni importes. Probado contra un Siigo simulado en local (2 facturas: con IVA y descuento + `stamp`, y sin impuestos ni `stamp` con un pago descuadrado 1 centavo → el informe marca el descuadre y la ausencia de `stamp`) y contra falta de variables de entorno. `tsc` limpio.
-  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla). **12.4 sigue bloqueada** hasta registrar ese resultado en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
+  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla), registrada luego en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
+  - **Actualización 2026-10-03:** el script se corrió y Siigo respondió **401** en `/auth` (credenciales del sandbox compartido rotadas o reiniciadas); Jean pidió credenciales nuevas, idealmente una empresa de pruebas propia. La colección de Postman de Siigo no trae respuestas guardadas. **12.4 ya no espera esta medición** (decisión en 12.4, a prueba de fallos); la medición pasa a ser condición para producción.
 
 - [ ] **12.2 — Vincular el claim de anulación a la factura (D1)**
   - Modelo: **Opus** — estados de `invoice_claims`. Salvaguarda: `/code-review high`.
@@ -1348,7 +1349,8 @@ se puede parsear la factura) y de 12.2.
 
 - [ ] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)**
   - Modelo: **Opus** — montos e impuestos del documento DIAN. Salvaguarda:
-    `/code-review high`. **Bloqueada por 12.1.**
+    `/code-review high`. **Desbloqueada con condiciones (decisión de Jean,
+    2026-10-03): forma DOCUMENTADA + a prueba de fallos.** Ver «Decisión» abajo.
   - Archivos: `src/services/invoiceReconciliation.ts` (esquema de detalle con
     `items`/`payments` según 12.1, o una función hermana), un mapper puro nuevo
     (`src/mappers/creditNoteFromSiigo.ts`), `src/app/api/credit-notes/route.ts`
@@ -1369,6 +1371,29 @@ se puede parsear la factura) y de 12.2.
     pagos); un cliente que manda `payload` → 400; `stamp.send` siempre `true`;
     descuadre → 409 sin POST; detalle con timeout → 503 sin claim; gates en verde.
   - Commit: `fix(credit-notes): build the full credit note server-side from the stamped invoice`
+  - **Decisión (2026-10-03, Jean): se hace SIN esperar la medición 12.1.** Contexto: las
+    credenciales del sandbox de Siigo dejaron de funcionar (POST /auth → 401; Jean
+    escribió a `soporteapi@siigo.com`) y la colección de Postman que Siigo envía **no
+    trae respuestas guardadas** (solo peticiones), así que la forma de
+    `GET /v1/invoices/{id}` queda en lo DOCUMENTADO (`API_SIIGO_REFERENCIA_COMPLETA.md`
+    §3.1, respuesta 201). Condiciones, todas obligatorias:
+    1. **Esquema Zod estricto sobre los campos que se usan** (`items[].code`,
+       `quantity`, `price`, `discount`, `taxes[].id/percentage/value/base_value`,
+       `total`; `payments[].id/value`; `total`), el resto `passthrough`. Si la
+       respuesta no parsea → 409 `credit_note_source_unverified`, **sin claim ni
+       POST**. Nunca se rellena un campo ausente con un valor por defecto.
+    2. **Invariantes comprobadas por ítem** antes de espejar: `taxes[].base_value` =
+       `round2(cantidad × price − descuento)` y `taxes[].value` = `round2(base × % / 100)`;
+       si alguna falla → mismo 409. (Esto confirma que `price` de la respuesta es
+       neto, que es lo que la NC espeja.)
+    3. El guard de Σ de arriba se mantiene al céntimo.
+    4. **No se despliega a producción con DIAN real hasta correr `medir-t12.ts`
+       contra Siigo** y registrar el resultado en `EVIDENCIA_APIS.md`; si la forma
+       real difiere de la documentada, se ajusta el esquema (o falla cerrado, como
+       arriba) antes de usarlo. Mientras tanto fallar cerrado es el comportamiento
+       seguro: la NC se emite a mano en Siigo Nube.
+    5. Test con un fixture que replica la forma documentada **y** con variantes que
+       rompen cada condición (campo ausente, tipo distinto, base ≠ cálculo, Σ ≠ total).
 
 - [ ] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
   - Modelo: **Sonnet** — UI; el contrato de seguridad lo fija 12.4.
@@ -1426,6 +1451,7 @@ se puede parsear la factura) y de 12.2.
 | T2 cierre | (este commit) | 1.404 | 2026-10-03 | Solo docs (§4.5). T2 cerrada **con excepción**: criterios de llamadas, techo, single-flight, ≤ 300 s y fuera-de-ventana cumplidos; peso recalculado con caché de 30 s y ventana de 5 d: `/invoice/` 20 % ✅ y **`/invoicerow/` ≈ 44 % ❌ (no se había contado antes)**, todo × nº de instancias calientes, sin medir. H-15 abierto |
 | T12 plan | (este commit) | 1.404 | 2026-10-03 | Solo docs (§5). Diagnóstico D1–D5 (claim no vinculado a `payload.invoice`, ítems armados en el navegador, `stamp.send` del cliente, anulación por cualquier sesión, estado `Accepted` fijo); 6 microtareas 12.1–12.6; 12.4 bloqueada por la medición 12.1 (lo ejecuta Jean) |
 | 12.1 | (este commit) | 1.404 | 2026-10-03 | `scripts/medir-t12.ts` (solo lectura; sin `src/`): forma de `GET /v1/invoices/{id}` (≤ 5 peticiones) y cuadre Σ(ítems) = Σ(pagos) = `total`, en estructura sin datos. Probado contra un Siigo simulado en local; **no ejecutado contra Siigo** (lo corre Jean). 12.4 sigue bloqueada |
+| T12 orden | (este commit) | 1.404 | 2026-10-03 | Solo docs. Decisión de Jean: 12.4 se hace con la forma documentada y fallando cerrado (condiciones en 12.4); la medición real de 12.1 pasa a ser requisito de producción. Orden: 12.2 → 12.3 (requiere que Jean confirme la premisa de dos credenciales compartidas) → 12.4 → 12.5 → 12.6, cada una en su sesión con el modelo que declara |
 
 ## H. Hallazgos durante la ejecución
 
