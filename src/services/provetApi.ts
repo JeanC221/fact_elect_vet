@@ -57,9 +57,20 @@ function toProvetDateParam(d: Date): string {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}+00:00`;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Start of the sync window, truncated to the minute exactly as
+ * `toProvetDateParam` sends it. Task 2.18: the ONE source of the boundary
+ * shared by the queue (`modified__gte`) and `staleRange` (its `to`), so the
+ * two reads abut and never leave a gap between them.
+ */
+export function windowStart(now: number = Date.now()): Date {
+  return new Date(Math.floor((now - syncWindowDays() * DAY_MS) / 60_000) * 60_000);
+}
+
 function modifiedSinceParam(): string {
-  const since = new Date(Date.now() - syncWindowDays() * 24 * 60 * 60 * 1000);
-  return toProvetDateParam(since);
+  return toProvetDateParam(windowStart());
 }
 
 /**
@@ -284,6 +295,42 @@ async function firstPage<S extends z.ZodTypeAny>(
 
 export const fetchConsultations = (token: string, deadline?: Deadline) =>
   firstPage("/consultation/", token, provetConsultationRawSchema, true, "", undefined, deadline);
+
+/**
+ * Task 2.18 — width of the stale-pending range, in days, BEFORE the sync
+ * window: `[windowStart − 30 d, windowStart]`. This is the ceiling the task
+ * sets — never the whole history. A consultation last modified before it is
+ * out of reach of both the queue and this view.
+ */
+export const STALE_RANGE_DAYS = 30;
+
+/** Task 2.18 — bounds of the stale-pending range; `to` IS the queue's `modified__gte`. */
+export function staleRange(now: number = Date.now()): { from: Date; to: Date } {
+  const to = windowStart(now);
+  return { from: new Date(to.getTime() - STALE_RANGE_DAYS * DAY_MS), to };
+}
+
+/**
+ * Task 2.18 — consultations modified since `from` (OBSERVADO on
+ * `/consultation/`, 2.1), for the stale-pending view. Deliberately NO
+ * `modified__lte`: it is neither declared nor measured, and with it a row
+ * edited mid-read LEAVES the set under `ordering=-modified`, shifting the
+ * later pages up and skipping one row at a page boundary (a silent false
+ * negative). Without it an edited row moves to page 1 (already read): the
+ * later pages shift down and repeat a row, which the caller dedupes. The cost
+ * is the queue window's pages too; `staleConsultationsInRange` drops them
+ * before any child read.
+ */
+export const fetchConsultationsModifiedSince = (from: Date, token: string, deadline?: Deadline) =>
+  firstPage(
+    "/consultation/",
+    token,
+    provetConsultationRawSchema,
+    false,
+    `&modified__gte=${encodeURIComponent(toProvetDateParam(from))}`,
+    undefined,
+    deadline,
+  );
 
 /**
  * H-16 — Provet's master item catalog.

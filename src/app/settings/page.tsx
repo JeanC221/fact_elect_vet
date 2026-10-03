@@ -6,6 +6,7 @@ import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
+import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { verifySessionToken } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
@@ -58,6 +59,7 @@ export default async function SettingsPage() {
         */}
         {isAdmin && <InvoiceClaimsPanel />}
         {isAdmin && <AnnulmentDetectorPanel />}
+        {isAdmin && <StalePendingPanel />}
 
         <nav className="w-full max-w-md space-y-2">
           <Link href="/settings/profile" className={`${linkBase} w-full`}>

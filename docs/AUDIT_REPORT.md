@@ -1190,7 +1190,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
     gates en verde. Actualiza el peso: las llamadas por endpoint = lotes × páginas.
   - Commit: `perf(provet): batch id filters instead of failing above 800`
 
-- [ ] **2.18 — Vista de pendientes antiguos (bajo demanda)**
+- [x] **2.18 — Vista de pendientes antiguos (bajo demanda)**
   - Modelo: **Opus** — decide qué consultas «faltan por facturar»; un falso
     negativo oculta una consulta sin documento DIAN. Salvaguarda:
     `/code-review high`.
@@ -1210,6 +1210,12 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
     hijos; gates en verde.
   - Qué cierra: el riesgo de 2.16 (consultas que salen de la ventana).
   - Commit: `feat(queue): on-demand view of stale unbilled consultations`
+  - **Hecho (2026-10-03).** `GET /api/stale-pending` (admin, `requireAdmin` + `ADMIN_ONLY_RULES`), `src/mappers/stalePending.ts` (clasificación pura), `src/mappers/stalePendingAdmin.ts` (parseo/redacción), `StalePendingPanel.tsx` en Ajustes (botón «Buscar», sin carga al montar ni sondeo, sin `queueReadCache`). Rango `[windowStart − 30 d, windowStart]`; `windowStart()` es ahora la **única** fuente del borde de la cola (`modified__gte`) y del `to` del rango → sin hueco entre ambas lecturas.
+  - **Desvío 1 — regla de «pendiente antigua» (Jean debe validarlo).** El texto pedía excluir las consultas **con factura ordinaria en Provet**. Eso es un falso negativo: la app **nunca escribe en Provet**, y la factura de Provet es justo de lo que la cola emite; excluirla ocultaría el caso principal (facturada en Provet, nunca timbrada en la DIAN). Regla aplicada: solo el claim `emitted` oculta; `annulled` o sin claim → «Sin documento DIAN»; cualquier otro estado → sección aparte. La factura de Provet se **muestra** por fila (número, total, «varias facturas», «con nota crédito»).
+  - **Desvío 2 — `pending`/`annulling` no ocultan.** El texto los trataba como «no pendiente». En una consulta con > 5 d de antigüedad son claims huérfanos (lambda muerta a mitad de vuelo, `invoiceClaims.ts`): van a la sección «Emisión sin confirmar» junto con `unknown` y cualquier estado no reconocido. Del `/code-review high`.
+  - **Desvío 3 — sin `modified__lte`.** No está declarado ni medido en `/consultation/`, y con `ordering=-modified` una fila editada a mitad de lectura **sale** del conjunto y desplaza las páginas siguientes hacia arriba → salta una fila en el borde (falso negativo silencioso). Solo `modified__gte` (OBSERVADO): una fila editada sube a la página 1 ya leída → repetición, deduplicada. El límite superior y el dedupe se aplican en `staleConsultationsInRange` **antes** de pedir facturas, NC o claims. Coste: las páginas de la ventana de la cola (~5 con 50/día).
+  - **Peso por carga (bajo demanda, 50 consultas/día):** `/consultation/` ≈ 35 páginas (35 d), `/invoice/` ≈ 8 lotes × páginas (`consultation__in`, 1.500 ids) + `credit_note__is` (crece con las NC). Presupuesto 280 s, `maxDuration` 300.
+  - `/code-review high`: 10 hallazgos, 9 aplicados (#1 claims huérfanos, #2 salto de página, #4 filtrar antes de hijos, #5 NC de Provet, #6 varias facturas, #7 `??` como la cola, #8 orden cronológico, #9 `windowStart` única, #10 mensaje 401); #3 → §H.
 
 ---
 
@@ -1241,6 +1247,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
 | 2.13 | (este commit) | 1.318 | 2026-10-03 | Cierre de T2 **con excepción**: borradas `fetchClients/Patients/Invoices/PhoneNumbers` (sin llamadores); criterio de nº de llamadas cumplido (independiente del histórico, pero crece con la ventana); peor caso ≤ 300 s; **peso ≤ 25 % con 3 dispositivos NO cumplido** (`/invoice/` 30 %; 105 % con 300 consultas en ventana). H-1 cerrado; H-15 sigue abierto (sin cabeceras ni 429) |
 | 2.16 | (este commit) | 1.365 | 2026-10-03 | Default de `PROVET_SYNC_WINDOW_DAYS` 30 → 5 (`DEFAULT_SYNC_WINDOW_DAYS`); `.env.example`, `README.md`; UI «últimos N días» desde `meta.syncWindowDays`. 4 archivos de código (`provetApi.ts` + hook + página + componente) por la cláusula de UI de la propia tarea. El detector de anulaciones pierde alcance (§H). Peso real: leer `provet_queue_poll` tras desplegar |
 | 2.17 | (este commit) | 1.373 | 2026-10-03 | `fetchByIds`: > 200 ids únicos → lotes en serie de ≤ 200 con el mismo `deadline` (comprobado entre lotes → `request_budget_exhausted`), concatenados; techo 20 lotes (4.000 ids) fail-loud sin truncar; un lote que falla falla toda la lectura. Peso: llamadas por endpoint = lotes × páginas. Tests: 1.500 ids → 8 lotes en serie, 4.001 → error. |
+| 2.18 | (este commit) | 1.404 | 2026-10-03 | `GET /api/stale-pending` (admin) + `stalePending.ts` + `stalePendingAdmin.ts` + `StalePendingPanel.tsx` (Ajustes, bajo demanda). Rango `[windowStart − 30 d, windowStart]`, solo `modified__gte`; facturas por `consultation__in`, NC, cruce con `invoice_claims` en servidor. Solo `emitted` oculta; `annulled`/sin claim → sin documento DIAN; resto → «sin confirmar». **Desvío:** una factura de Provet no oculta (no es documento DIAN). `/code-review high`: 10 hallazgos, 9 aplicados, #3 → §H. Gates: 78 archivos / 1.404 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1358,3 +1365,20 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `postToSiigo`.** El hallazgo (1.5) del body sigue abierto para
   `invoiceReconciliation.ts`, `provetApi.ts`, `provetAuth.ts`, `siigoCatalogs.ts`;
   ya cerrado en `creditNoteReconciliation.ts`. Un helper compartido cubriría todos.
+- **(2.18) Techo de 4.000 ids en el rango de pendientes antiguos.** `fetchByIds`
+  (2.17) falla con `consultation_batch_too_large` por encima de 20 lotes × 200;
+  2.18 le pasa ~30 d de consultas. Con 50/día = 1.500 (8 lotes); el techo llega
+  con ≈ 133/día. Falla con un 502 visible (nunca una lista truncada). Si la
+  premisa de volumen sube, partir el rango en tramos o subir el techo solo para
+  esta ruta. Del `/code-review high` de 2.18.
+- **(2.18) No hay forma de emitir una consulta que salió de la ventana.** La
+  vista solo informa; la cola no la muestra. Hoy el camino es ampliar
+  `PROVET_SYNC_WINDOW_DAYS` temporalmente. Decidir si hace falta una acción
+  «traer a la cola» (fuera del alcance: 2.18 es solo lectura).
+- **(2.18) La lista no está paginada.** `03_UI_UX_DESIGN_SPEC` pide paginación
+  explícita; con la premisa (consultas facturadas al momento) la lista debería
+  estar casi vacía. Truncarla sería un falso negativo; paginar si crece.
+- **(2.18) Una consulta revertida del todo por una NC de Provet sale como
+  pendiente** (marcada «con nota crédito»), aunque no quede nada que facturar:
+  decidir la reversión total exige las filas (`findFullReversal`), que la vista
+  no pide. Falso positivo, no negativo.

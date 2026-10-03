@@ -106,6 +106,11 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/annulment-detector", "GET", ADMIN)).status).toBe(200);
   });
 
+  it("keeps /api/stale-pending (2.18) admin-only on GET", async () => {
+    expect((await request("/api/stale-pending", "GET", EMPLOYEE)).status).toBe(403);
+    expect((await request("/api/stale-pending", "GET", ADMIN)).status).toBe(200);
+  });
+
   it("keeps /settings/mapping and /settings/credentials admin-only on GET, redirecting the employee to the dashboard", async () => {
     for (const path of ["/settings/mapping", "/settings/credentials"]) {
       const res = await request(path, "GET", EMPLOYEE);

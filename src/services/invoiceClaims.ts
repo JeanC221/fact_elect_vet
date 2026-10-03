@@ -339,6 +339,21 @@ export async function listOpenClaims(): Promise<InvoiceClaim[]> {
 }
 
 /**
+ * Task 2.18 — the claims (any status) of a set of consultations, for the
+ * stale-pending view. An empty set returns `[]` without touching the DB.
+ */
+export async function listClaimsForConsultations(consultationIds: string[]): Promise<InvoiceClaim[]> {
+  if (consultationIds.length === 0) return [];
+  const result = await getPool().query<InvoiceClaimRow>(
+    `SELECT consultation_id, status, invoice_id, claimed_at, last_error
+     FROM invoice_claims
+     WHERE consultation_id = ANY($1::text[])`,
+    [consultationIds],
+  );
+  return result.rows.map(rowToClaim);
+}
+
+/**
  * Admin unblock for a stuck consultation — an `unknown` left by a timeout, or
  * a `pending` orphaned by a lambda that died mid-flight. Without this, a
  * single dropped connection wedges a consultation permanently and the only
