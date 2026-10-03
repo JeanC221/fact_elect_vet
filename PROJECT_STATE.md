@@ -1498,6 +1498,14 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   `ceil(N_ventana / 50)`. Cálculo en `AUDIT_REPORT.md §4.3` (2.13). Decisión de Jean:
   single-flight con TTL entre dispositivos, espaciar el sondeo, o acotar dispositivos.
 - Hallazgos abiertos tras T2: `AUDIT_REPORT.md §H`.
+- **Extensión 2.14–2.18 y cierre definitivo (2026-10-03, `AUDIT_REPORT.md §4.4/§4.5`):**
+  log de llamadas/429 por endpoint (2.14), caché de 30 s entre dispositivos de una
+  instancia (2.15), ventana por defecto de 5 d (2.16), lotes de 200 ids con techo de
+  4.000 (2.17) y vista admin bajo demanda de consultas fuera de la ventana sin
+  documento DIAN (2.18). Peso recalculado por instancia caliente: `/invoice/` 20 % ✅;
+  **`/invoicerow/` ≈ 44 % ❌** (no se había contado). **Sin medir:** depende de que Jean
+  fije `PROVET_SYNC_WINDOW_DAYS` en Vercel y lea `provet_queue_poll` tras desplegar.
+  Siguiente: **T12 adelantada** (`AUDIT_REPORT.md §5`).
 
 ## Last Update
 

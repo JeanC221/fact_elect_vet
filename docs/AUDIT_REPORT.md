@@ -151,7 +151,7 @@ antes de terminar el bloque C.
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 12 | Nota crédito completa segura | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; anulación solo admin; estado real de la respuesta | C-10 (endurecimiento) |
+| 12 | Nota crédito completa segura (**desglose en §5**) | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; anulación solo admin; estado real de la respuesta | C-10 (endurecimiento) |
 | 13 | Descargas, historial y limpieza | PDF/XML de NC por su endpoint; historial paginado; mocks fuera del bundle de producción; README reescrito; validación Zod de filas de BD; CSP en modo enforce | P-5, CSP fase 2 |
 
 ---
@@ -1217,6 +1217,179 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
   - **Peso por carga (bajo demanda, 50 consultas/día):** `/consultation/` ≈ 35 páginas (35 d), `/invoice/` ≈ 8 lotes × páginas (`consultation__in`, 1.500 ids) + `credit_note__is` (crece con las NC). Presupuesto 280 s, `maxDuration` 300.
   - `/code-review high`: 10 hallazgos, 9 aplicados (#1 claims huérfanos, #2 salto de página, #4 filtrar antes de hijos, #5 NC de Provet, #6 varias facturas, #7 `??` como la cola, #8 orden cronológico, #9 `windowStart` única, #10 mensaje 401); #3 → §H.
 
+
+### 4.5 Cierre de T2 (2026-10-03, tras 2.18)
+
+**T2 queda cerrada con excepción.** Lo que se cerró y lo que sigue abierto se
+comprobó contra el código de `ab0e37f`. El peso es **cálculo**, no una medición.
+
+| Criterio (§2, fila T2) | Estado | Evidencia |
+|---|---|---|
+| Ninguna colección sin ventana o sin filtro por ids en cola y emisión | ✅ | 2.2, 2.8–2.11; la única lista abierta es `/consultation/` con ventana (y las NC con `credit_note__is`, que crecen con las NC, no con el histórico) |
+| Nº de llamadas por sondeo independiente del histórico | ✅ | `route.tenant.test.ts` (N = 50 frente a 5.000). Crece con la **ventana**: `ceil(N_ventana / 50)` por colección |
+| Single-flight en servidor | ✅ | 2.6/2.7 y, entre dispositivos de una misma instancia, la caché con TTL de 2.15 |
+| Peor caso global ≤ 300 s | ✅ | §3.1.1, sin cambios desde 2.13 |
+| Techo de lote sin 502 permanente | ✅ | 2.17: lotes de 200, techo de 4.000 ids, fallo ruidoso sin truncar |
+| Consultas fuera de la ventana visibles | ✅ | 2.18 (vista bajo demanda; desvío pendiente de validar por Jean) |
+| **Peso ≤ 25 % del límite por endpoint** | ⚠️ **Parcial, sin medir** | Tabla de abajo |
+
+**Peso recalculado.** Premisas: 50 consultas/día, ventana de 5 d (N_ventana ≈ 250),
+caché de 30 s (2.15) → **2 abanicos por minuto por instancia caliente**,
+independientemente del nº de dispositivos. Cada llamada pesa 1 (`page_size` = 50).
+Filas por factura ≈ 4,3 (223 filas / 52 facturas en el tenant, §2.9).
+
+| Endpoint (límite/min) | Llamadas por abanico | Por minuto y por instancia | % |
+|---|---|---|---|
+| `/invoice/` (60) | `consultation__in` 2 lotes ≈ 5 páginas + NC ≥ 1 ≈ **6** | 12 | **20 %** ✅ |
+| `/consultation/` (100) | ceil(250/50) = 5 | 10 | 10 % ✅ |
+| `/invoicerow/` (100) | `invoice__in` ≈ 250 ids → ≈ 1.075 filas ≈ **22 páginas** | **44** | **44 %** ❌ |
+| `/client/` (125) | ≤ 5 | ≤ 10 | ≤ 8 % ✅ |
+| `/patient/` (300) | ≤ 5 | ≤ 10 | ≤ 4 % ✅ |
+| `/phonenumber/` (900) | ≈ 6 | ≈ 12 | ≈ 2 % ✅ |
+
+- **Cosa nueva:** `/invoicerow/` **no se había contado** en las tablas de 2.13–2.16
+  (que daban 1 página). Con la ventana de 5 d es el endpoint más cargado: **44 %,
+  por encima del 25 %**. Arreglos posibles (sin decidir, §H): pedir solo las filas
+  de las consultas sin documento DIAN (la cola sigue mostrando las ya facturadas),
+  o alargar el TTL.
+- **Multiplicador sin medir:** todo se multiplica por el **nº de instancias
+  calientes** (Fluid). Ese número se lee en el log de 2.14 (`provet_queue_poll`
+  por minuto).
+- **Sigue abierto, depende de Jean:** (1) fijar `PROVET_SYNC_WINDOW_DAYS` en Vercel
+  (si allí sigue en 30, la ventana de 5 d no se aplica y `/invoice/` vuelve al 103 %);
+  (2) leer `provet_queue_poll` tras desplegar, **antes de 1 h** (retención de
+  Hobby); (3) que el contador confirme el plazo; (4) validar el desvío de 2.18.
+- **H-15:** sigue abierto. 0 × 429 capturados; se cierra solo con el log de 2.14.
+- **Siguiente tarea:** T12, adelantada según §2 («T12 es de seguridad y puede
+  adelantarse»). T3 sigue sin desglosar.
+
+
+---
+
+## 5. Tarea 12 — Nota crédito completa segura (desglose)
+
+Adelantada según §2. **Alcance:** solo la anulación **total** (`POST /api/credit-notes`,
+C-10). La NC parcial (C-19, `/api/partial-credit-notes`) ya re-deriva su contenido
+desde Provet en el servidor y queda **fuera**.
+
+### 5.1 Diagnóstico (medido en el código, 2026-10-03, `ab0e37f`)
+
+| # | Defecto | Evidencia | Consecuencia |
+|---|---|---|---|
+| D1 | **El claim no se vincula a la factura del payload.** `acquireAnnulmentClaim(consultationId)` pasa `emitted → annulling` filtrando solo por consulta; `payload.invoice` (el GUID de Siigo contra el que va la NC) **no se compara** con `invoice_claims.invoice_id` | `invoiceClaims.ts:194,226`; `credit-notes/route.ts:127,135,144` | Un cliente con sesión puede bloquear la consulta A y emitir una NC **contra la factura de B**. B queda anulada en la DIAN sin que su claim cambie (sigue `emitted`); A queda `annulled` y facturable de nuevo con su factura viva. **Doble error fiscal timbrado** |
+| D2 | **Ítems y pagos los arma el navegador.** `page.tsx` reconstruye la factura original con `buildInvoicePayloadFromQuickEdit` a partir de la fila **actual** de la cola o del `formSnapshot` local, con `enforceTotalMatch: false`; el servidor solo valida la forma (`siigoCreditNoteSchema`) | `page.tsx:333,335`; `credit-notes/route.ts:29` | Si Provet cambió desde la emisión, o el `formSnapshot` falta o no cuadra, la NC **no espeja** la factura timbrada: se acredita de más o de menos. El servidor no puede detectarlo. Además, cualquier sesión puede enviar ítems e importes arbitrarios |
+| D3 | **`stamp`/`mail` y `documentTypeId` los decide el cliente.** El mapper pone `stamp.send: true`, pero el servidor acepta el valor que llegue (default `false`) y el tipo de comprobante lo lee el navegador | `creditNote.ts:218-219`; `page.tsx:335` | Una NC sin timbrar (`stamp.send: false`) deja la factura viva en la DIAN y el claim `annulled` → re-facturación = **doble declaración**. El parcial ya lo fuerza en el servidor (`partial-credit-notes/route.ts`, `stamp: { send: true }`) |
+| D4 | **La anulación la hace cualquier sesión.** `requireSession`, sin regla en `ADMIN_ONLY_RULES`; el botón Anular se muestra a todos | `credit-notes/route.ts:100`; `proxy.ts` (sin `/api/credit-notes`); `InvoiceHistory.tsx:160` | Con credenciales compartidas, cualquier recepcionista anula un documento DIAN sin rastro de quién |
+| D5 | **Estado fijo `Accepted`.** La fila de historial de la NC se escribe con `status: "Accepted"` aunque Siigo responda `Draft`/`Rejected` (`siigoCreditNoteResponseSchema` cae a `Draft` sin `stamp`) | `page.tsx:351` | El historial dice «aceptada» con una NC no timbrada; nadie revisa el rechazo |
+
+**Hechos que el diseño usa (verificados en el código):**
+- `invoice_claims.invoice_id` guarda el **id de Siigo** de la factura (`markClaimEmitted(consultationId, response.id)`, `invoices/route.ts:444,466,473`): es el mismo espacio de valores que `payload.invoice`. Una comparación de texto basta.
+- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`API_SIIGO_REFERENCIA_COMPLETA.md:208`; `EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`.clinerules §1B`).
+- El tipo de comprobante de NC se guarda en el servidor (`/api/catalog-mapping`, `creditNoteDocumentTypeId`): el servidor puede leerlo sin pasar por el cliente.
+
+### 5.2 Diseño
+
+1. **La fuente de verdad de la NC es la factura timbrada en Siigo**, no Provet ni el navegador: `GET /v1/invoices/{invoice_id del claim}` → ítems, impuestos y pagos espejados con el mismo campo de precio (regla de `toCreditNotePayload`). Es el documento que la DIAN tiene; espejarlo anula exactamente lo declarado.
+2. **El cliente solo dice qué y por qué:** `{ consultationId, invoiceId, reason }`. El servidor comprueba `invoiceId === claim.invoice_id`, lee la factura, arma el payload, fuerza `stamp.send: true` y `reason: 2` y lee el `documentTypeId` de su propio almacén.
+3. **El claim se vincula en la misma sentencia atómica:** `UPDATE … WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2`. Si no coincide, 409 **antes** de llamar a Siigo.
+4. **Orden en la ruta:** auth → lectura de la factura y armado (sin claim: un fallo aquí no deja nada bloqueado) → compuerta de tiempo → claim vinculado → POST → reconciliación (sin cambios: ya usa `payload.invoice`, que ahora es por construcción el del claim).
+
+### 5.3 Microtareas
+
+Orden de ejecución = numeración. **12.4 depende de 12.1** (sin la forma medida no
+se puede parsear la factura) y de 12.2.
+
+- [ ] **12.1 — Medición: forma real de `GET /v1/invoices/{id}` en Siigo**
+  - Modelo: **Sonnet** — script de solo lectura, sin `src/`.
+  - Archivos: `scripts/medir-t12.ts` (patrón de `medir-t2.ts`).
+  - Cambio: con credenciales de **sandbox**, 1 `GET /v1/invoices?…` + ≤ 3
+    `GET /v1/invoices/{id}` de facturas emitidas por la app (al menos una con IVA y una
+    con `taxed_price` si existe). Imprime **solo la estructura** (claves, tipos,
+    presencia) de `items[]` (`code`, `description`, `quantity`, `price`/`taxed_price`,
+    `taxes[].id`, descuentos), `payments[]` (`id`, `value`), `total` y `stamp`, y si
+    Σ(ítems) = Σ(pagos) = `total`. Sin nombres, documentos ni importes de clientes en
+    la salida. ≤ 4 llamadas (Siigo: 100/min).
+  - **Lo ejecuta Jean** (desde aquí no hay salida a Siigo). Resultado →
+    `EVIDENCIA_APIS.md` (nueva §1.x, clase OBSERVADO) y la nota de esta microtarea.
+  - Aceptación: script con `tsc` limpio; probado contra un Siigo simulado en local;
+    salida de Jean registrada.
+  - Commit: `chore(scripts): measure the Siigo invoice detail shape for credit notes`
+
+- [ ] **12.2 — Vincular el claim de anulación a la factura (D1)**
+  - Modelo: **Opus** — estados de `invoice_claims`. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts` (`acquireAnnulmentClaim`),
+    `src/app/api/credit-notes/route.ts` + tests.
+  - Cambio: `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`; el `UPDATE` añade
+    `AND invoice_id = $2` en la misma sentencia (sin leer y luego decidir). Si no
+    coincide, `AnnulmentInvoiceMismatchError` (subclase de `AnnulmentNotAllowedError`)
+    → 409 `annulment_invoice_mismatch`, **sin POST**. La ruta pasa `payload.invoice`.
+    Código nuevo en `errorTranslator`.
+  - Aceptación: claim de A + `payload.invoice` de B → 409 y 0 llamadas a Siigo, claim
+    de A sigue `emitted`; coincidencia → igual que hoy; los tests de C-10/C-19
+    (`AnnulmentBlockedByCreditNoteError`) siguen verdes; gates en verde.
+  - Commit: `fix(credit-notes): bind the annulment claim to the invoice being credited`
+
+- [ ] **12.3 — Anulación solo admin (D4)**
+  - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
+  - **Premisa a confirmar por Jean antes de ejecutar:** con 2 credenciales
+    compartidas, si la dueña no está nadie puede anular. Lo pide la fila de T12 en §2;
+    confirmar que se acepta esa consecuencia.
+  - Archivos: `src/proxy.ts` (`ADMIN_ONLY_RULES`: `/api/credit-notes`, todos los
+    métodos), `src/app/api/credit-notes/route.ts` (`requireAdmin`),
+    `src/components/InvoiceHistory.tsx` / `page.tsx` (sin `onAnnul` para empleados)
+    + tests.
+  - Cambio: defensa en profundidad como `/api/annulment-detector`. **No** toca
+    `/api/partial-credit-notes` ni `/api/credit-note-queue` (siguen de sesión, C-19).
+  - Aceptación: empleado → 403 en el proxy y en la ruta; admin → 200; el botón no se
+    muestra a un empleado; `proxy.test.ts` cubre el caso; gates en verde.
+  - Commit: `fix(credit-notes): restrict full annulment to admins`
+
+- [ ] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)**
+  - Modelo: **Opus** — montos e impuestos del documento DIAN. Salvaguarda:
+    `/code-review high`. **Bloqueada por 12.1.**
+  - Archivos: `src/services/invoiceReconciliation.ts` (esquema de detalle con
+    `items`/`payments` según 12.1, o una función hermana), un mapper puro nuevo
+    (`src/mappers/creditNoteFromSiigo.ts`), `src/app/api/credit-notes/route.ts`
+    + tests. El cliente pasa a 12.5.
+  - Cambio:
+    - Petición: `{ consultationId, invoiceId, reason: AnnulmentReason }`. El campo
+      `payload` deja de aceptarse (400): es justo la puerta de D2.
+    - Antes del claim: `GET /v1/invoices/{invoiceId}` con el deadline;
+      `documentTypeId` desde el almacén del servidor (sin configurar →
+      `MissingCreditNoteSettingError` → 409); mapper puro que espeja ítems (mismo
+      campo de precio, `taxes` incluidos) y pagos, `reason: 2`, `stamp.send: true`
+      forzado.
+    - Guard fail-loud (§1B): Σ(ítems) ≠ Σ(pagos) o ≠ `total` de la factura (en
+      céntimos) → 409 `credit_note_source_mismatch`, sin claim ni POST. Nunca se
+      «arregla» un descuadre.
+    - Lectura fallida → 502/503 sin claim (patrón 2.5).
+  - Aceptación: NC = espejo exacto de la factura de Siigo de prueba (ítems, IVA,
+    pagos); un cliente que manda `payload` → 400; `stamp.send` siempre `true`;
+    descuadre → 409 sin POST; detalle con timeout → 503 sin claim; gates en verde.
+  - Commit: `fix(credit-notes): build the full credit note server-side from the stamped invoice`
+
+- [ ] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
+  - Modelo: **Sonnet** — UI; el contrato de seguridad lo fija 12.4.
+  - Archivos: `src/app/page.tsx` (`handleAnnulConfirm`) + el mapper que construya la
+    fila de historial, con su test.
+  - Cambio: envía `{ consultationId, invoiceId, reason }`; desaparecen
+    `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino
+    de anulación. La fila de la NC toma `status`/`cufe` de la respuesta
+    (`siigoCreditNoteResponseSchema`) y la factura original pasa a `Annulled` **solo
+    si** la NC no volvió `Rejected`. **Nota:** T4 llevará el historial al servidor;
+    esto es el mínimo hasta entonces.
+  - Aceptación: respuesta `Draft` → la fila dice `Draft`, no `Accepted`; test del
+    mapper; gates en verde. `toCreditNotePayload` sin llamadores → borrarlo aquí o
+    anotarlo en §H.
+  - Commit: `fix(credit-notes): send only the annulment intent and keep Siigo's real status`
+
+- [ ] **12.6 — Cierre de T12**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar D1–D5 contra el código, §R, `PROJECT_STATE.md` (C-10:
+    endurecimiento) y abrir en §H lo que quede (p. ej. `mail.send` ligado a
+    `stamp.send` → T10).
+  - Commit: `docs: close task 12 (safe full credit note)`
+
 ---
 
 ## R. Registro de ejecución
@@ -1248,6 +1421,8 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
 | 2.16 | (este commit) | 1.365 | 2026-10-03 | Default de `PROVET_SYNC_WINDOW_DAYS` 30 → 5 (`DEFAULT_SYNC_WINDOW_DAYS`); `.env.example`, `README.md`; UI «últimos N días» desde `meta.syncWindowDays`. 4 archivos de código (`provetApi.ts` + hook + página + componente) por la cláusula de UI de la propia tarea. El detector de anulaciones pierde alcance (§H). Peso real: leer `provet_queue_poll` tras desplegar |
 | 2.17 | (este commit) | 1.373 | 2026-10-03 | `fetchByIds`: > 200 ids únicos → lotes en serie de ≤ 200 con el mismo `deadline` (comprobado entre lotes → `request_budget_exhausted`), concatenados; techo 20 lotes (4.000 ids) fail-loud sin truncar; un lote que falla falla toda la lectura. Peso: llamadas por endpoint = lotes × páginas. Tests: 1.500 ids → 8 lotes en serie, 4.001 → error. |
 | 2.18 | (este commit) | 1.404 | 2026-10-03 | `GET /api/stale-pending` (admin) + `stalePending.ts` + `stalePendingAdmin.ts` + `StalePendingPanel.tsx` (Ajustes, bajo demanda). Rango `[windowStart − 30 d, windowStart]`, solo `modified__gte`; facturas por `consultation__in`, NC, cruce con `invoice_claims` en servidor. Solo `emitted` oculta; `annulled`/sin claim → sin documento DIAN; resto → «sin confirmar». **Desvío:** una factura de Provet no oculta (no es documento DIAN). `/code-review high`: 10 hallazgos, 9 aplicados, #3 → §H. Gates: 78 archivos / 1.404 tests, `tsc` 0, build exit 0 |
+| T2 cierre | (este commit) | 1.404 | 2026-10-03 | Solo docs (§4.5). T2 cerrada **con excepción**: criterios de llamadas, techo, single-flight, ≤ 300 s y fuera-de-ventana cumplidos; peso recalculado con caché de 30 s y ventana de 5 d: `/invoice/` 20 % ✅ y **`/invoicerow/` ≈ 44 % ❌ (no se había contado antes)**, todo × nº de instancias calientes, sin medir. H-15 abierto |
+| T12 plan | (este commit) | 1.404 | 2026-10-03 | Solo docs (§5). Diagnóstico D1–D5 (claim no vinculado a `payload.invoice`, ítems armados en el navegador, `stamp.send` del cliente, anulación por cualquier sesión, estado `Accepted` fijo); 6 microtareas 12.1–12.6; 12.4 bloqueada por la medición 12.1 (lo ejecuta Jean) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1382,3 +1557,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   pendiente** (marcada «con nota crédito»), aunque no quede nada que facturar:
   decidir la reversión total exige las filas (`findFullReversal`), que la vista
   no pide. Falso positivo, no negativo.
+- **(T2 cierre) `/invoicerow/` es el endpoint más cargado de la cola** (≈ 22
+  páginas por abanico con 250 consultas en la ventana → ≈ 44 % de 100/min por
+  instancia). Opciones: pedir filas solo de las consultas sin documento DIAN, o un
+  TTL mayor. Decidir con el log de 2.14.
