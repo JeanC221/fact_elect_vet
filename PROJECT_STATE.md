@@ -1506,6 +1506,14 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   **`/invoicerow/` ≈ 44 % ❌** (no se había contado). **Sin medir:** depende de que Jean
   fije `PROVET_SYNC_WINDOW_DAYS` en Vercel y lea `provet_queue_poll` tras desplegar.
   Siguiente: **T12 adelantada** (`AUDIT_REPORT.md §5`).
+- **T12 cerrada con excepción (2026-10-03, `AUDIT_REPORT.md §5.4`) — C-10 endurecido:**
+  el claim de anulación se vincula a `invoice_id` (12.2); la NC total se arma en el
+  servidor desde `GET /v1/invoices/{id}` con `stamp.send: true`, `reason: 2` y tipo de
+  comprobante propios, fallando cerrado (12.4); el cliente solo manda
+  `{ consultationId, invoiceId, reason }` y el historial refleja el estado real de
+  Siigo (12.5). **Excepciones:** la forma de la factura de Siigo no está medida →
+  correr `scripts/medir-t12.ts` antes de producción con DIAN real; la anulación sigue
+  abierta a todo el personal (D4, decisión de Jean). 1.480 tests.
 
 ## Last Update
 

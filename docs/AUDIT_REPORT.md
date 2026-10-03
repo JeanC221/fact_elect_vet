@@ -151,7 +151,7 @@ antes de terminar el bloque C.
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 12 | Nota crédito completa segura (**desglose en §5**) | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; anulación solo admin; estado real de la respuesta | C-10 (endurecimiento) |
+| 12 | Nota crédito completa segura (**desglose en §5**) | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; ~~anulación solo admin~~ (revertida, riesgo aceptado); estado real de la respuesta | C-10 (endurecimiento) — **cerrada con excepción, §5.4** |
 | 13 | Descargas, historial y limpieza | PDF/XML de NC por su endpoint; historial paginado; mocks fuera del bundle de producción; README reescrito; validación Zod de filas de BD; CSP en modo enforce | P-5, CSP fase 2 |
 
 ---
@@ -1493,12 +1493,35 @@ se puede parsear la factura) y de 12.2.
     anotarlo en §H.
   - Commit: `fix(credit-notes): send only the annulment intent and keep Siigo's real status`
 
-- [ ] **12.6 — Cierre de T12**
+- [x] **12.6 — Cierre de T12**
   - Modelo: **Sonnet** — documentación.
   - Cambio: comprobar D1–D5 contra el código, §R, `PROJECT_STATE.md` (C-10:
     endurecimiento) y abrir en §H lo que quede (p. ej. `mail.send` ligado a
     `stamp.send` → T10).
   - Commit: `docs: close task 12 (safe full credit note)`
+  - **Resultado (2026-10-03, solo docs):** T12 cerrada **con excepción** (ver §5.4).
+
+### 5.4 Cierre de T12 (2026-10-03, tras 12.5)
+
+D1–D5 comprobados contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| D1 claim no vinculado a la factura | ✅ cerrado (12.2) | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)` con `AND invoice_id = $2` + chequeo tras el lock → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch` antes de tocar Siigo (`invoiceClaims.ts`, `credit-notes/route.ts`) |
+| D2 ítems/pagos armados en el navegador | ✅ cerrado (12.4 + 12.5) | petición `{ consultationId, invoiceId, reason }` con `.strict()`; la NC sale de `GET /v1/invoices/{id}` vía `creditNoteFromSiigoInvoice`; el cliente ya no construye ítems |
+| D3 `stamp`/`documentTypeId` los decide el cliente | ✅ cerrado (12.4) | `stamp: { send: true }`, `reason: 2` y `documentTypeId` de `catalog_mapping` fijados en el servidor (`creditNoteFromSiigo.ts`, `credit-notes/route.ts`) |
+| D4 anulación por cualquier sesión | ⚠️ **riesgo aceptado** (12.3 revertida) | decisión de Jean: la anulación es para todo el personal; `requireSession` sin regla de rol |
+| D5 estado fijo `Accepted` | ✅ cerrado (12.5) | `buildAnnulmentHistory`: la fila toma `status`/`cufe` de la respuesta; el original pasa a `Annulled` solo si la NC no es `Rejected` |
+
+**Excepciones (T12 no está «cerrada limpia»):**
+- **Forma de `GET /v1/invoices/{id}` sin medir.** 12.1 devolvió 401 (credenciales del
+  sandbox caídas); el espejo usa la forma documentada y falla cerrado. **Requisito de
+  producción con DIAN real:** correr `scripts/medir-t12.ts` y registrar el resultado
+  en `EVIDENCIA_APIS.md`. Sin eso, la NC se emite a mano en Siigo Nube.
+- **D4 abierto por decisión.** Sin identidad individual no hay rastro de quién anula.
+- Obsequios y descuentos ≠ 0 no se anulan desde la app (409) — §H.
+
+Verificado: 79 archivos / 1.480 tests, 0 fallos.
 
 ---
 
@@ -1540,6 +1563,7 @@ se puede parsear la factura) y de 12.2.
 | 12.3 revert | (este commit) | 1.414 | 2026-10-03 | **Revertida por decisión de Jean:** la anulación es para todo el personal. D4 = riesgo aceptado. Test en `proxy.test.ts`: empleado → `POST /api/credit-notes` 200 en el proxy. Orden restante: 12.4 → 12.5 → 12.6 |
 | 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
 | 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
+| 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1684,8 +1708,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   emitir la factura… intente nuevamente», y se pierde el motivo del servidor (p. ej.
   «ya tiene nota(s) crédito parcial(es)… cree la nota crédito en Provet»). Añadir
   las entradas o dejar pasar el mensaje del servidor como hace
-  `consultation_already_claimed`. Encaja con 12.5 (cliente de anulación). Del
-  `/code-review high` de 12.2.
+  `consultation_already_claimed`. Del `/code-review high` de 12.2. **CERRADO en 12.5**
+  (el cliente pasa el mensaje del servidor).
 - **(12.4) Forma de `GET /v1/invoices/{id}` sin medir.** El espejo usa la forma
   DOCUMENTADA (§3.1) y falla cerrado. Antes de producción con DIAN real: correr
   `scripts/medir-t12.ts` contra Siigo y registrar en `EVIDENCIA_APIS.md`; si
@@ -1701,5 +1725,12 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   contrato de NC); borrar junto con sus tests.
 - **(12.4) `retryWithBackoff` del cliente reintenta un 400.** Visto en el
   `/code-review high` de 12.4 (#1): con el cliente viejo, el 400 de `payload` se repite
-  hasta 5 veces. Lo cierra 12.5 al cambiar la petición; revisar allí que un 4xx no se
-  reintente.
+  hasta 5 veces. **CERRADO en 12.5** (`retryWithBackoff` solo reintenta
+  `requests_limit`/`service_unavailable`).
+- **(12.6) `mail.send: true` fijo en la NC de anulación** (`creditNoteFromSiigo.ts`),
+  igual que `stamp.send`: siempre se envía correo al cliente al timbrar. Si T10 hace
+  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo).
+- **(12.6) D4 aceptado:** sin identidad individual (credenciales compartidas), la
+  anulación no deja rastro de quién la pidió. Revisar cuando exista login por persona.
+- **(12.6) Las NC parciales (C-19) y la reconciliación con `null` que libera el claim**
+  (1.6/1.10, «T12 / C-19») **siguen ABIERTOS**: T12 solo cubrió la anulación total.
