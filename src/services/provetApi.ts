@@ -33,11 +33,22 @@ function requireBaseUrl(): string {
   return value;
 }
 
+/**
+ * Default sync window (task 2.16): 5 days, down from 30. The clinic bills at the
+ * moment of sale (Decreto 1625 de 2016, art. 1.6.1.4.1 num. 5 — pending
+ * confirmation with the accountant), so an unbilled consultation older than a
+ * long weekend (Fri → Tue) is an anomaly, not queue work; those are task 2.18's
+ * job. The window sets how many `/invoice/` calls one queue read costs
+ * (≈ 6 at 5 d vs ≈ 31 at 30 d for ~50 consultations/day). `PROVET_SYNC_WINDOW_DAYS`
+ * still overrides it.
+ */
+export const DEFAULT_SYNC_WINDOW_DAYS = 5;
+
 /** Days of history the queue is scoped to. Exported so the API can report it. */
 export function syncWindowDays(): number {
   const raw = process.env.PROVET_SYNC_WINDOW_DAYS;
   const parsed = raw ? Number(raw) : NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_WINDOW_DAYS;
 }
 
 /** Format a Date as Provet's documented filter format: `YYYY-MM-DD hh:mm+00:00` (UTC). */

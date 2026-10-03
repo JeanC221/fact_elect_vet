@@ -11,6 +11,8 @@ import {
   fetchCreditNotes,
   fetchInvoicesForConsultations,
   fetchQueueInvoices,
+  syncWindowDays,
+  DEFAULT_SYNC_WINDOW_DAYS,
   ProvetApiError,
 } from "./provetApi";
 import { createDeadline } from "./httpTimeout";
@@ -36,6 +38,43 @@ const fakeRes = (body: unknown, status = 200, headers: Record<string, string> = 
   }) as unknown as Response;
 
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
+
+describe("syncWindowDays (task 2.16)", () => {
+  const saved = process.env.PROVET_SYNC_WINDOW_DAYS;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    else process.env.PROVET_SYNC_WINDOW_DAYS = saved;
+    vi.useRealTimers();
+  });
+
+  it("defaults to 5 days when the variable is unset", () => {
+    delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    expect(DEFAULT_SYNC_WINDOW_DAYS).toBe(5);
+    expect(syncWindowDays()).toBe(5);
+  });
+
+  it("lets PROVET_SYNC_WINDOW_DAYS override the default", () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    expect(syncWindowDays()).toBe(30);
+    process.env.PROVET_SYNC_WINDOW_DAYS = "7";
+    expect(syncWindowDays()).toBe(7);
+  });
+
+  it.each(["", "abc", "0", "-3", "NaN"])("falls back to the 5-day default for the unusable value %j", (raw) => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = raw;
+    expect(syncWindowDays()).toBe(5);
+  });
+
+  it("scopes /consultation/ to modified__gte = now - 5 days by default", async () => {
+    delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-10T12:00:00Z"));
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchConsultations("tok");
+    const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+    expect(url).toContain("modified__gte=2026-10-05 12:00+00:00");
+  });
+});
 
 describe("fetchConsultations", () => {
   it("authenticates via Authorization: Bearer header and returns the most-recent page", async () => {

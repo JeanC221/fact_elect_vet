@@ -81,6 +81,8 @@ export interface UseConsultationQueueResult {
   isInitialLoading: boolean;
   isRefreshing: boolean;
   fetchError: TranslatedError | null;
+  /** Days of history behind the queue (server `meta`); null until the first live fetch. Display only. */
+  syncWindowDays: number | null;
   handleRefresh: () => Promise<RefreshResult>;
   setRowStatus: (id: string, status: InvoiceStatus) => void;
   clearFetchError: () => void;
@@ -91,6 +93,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<TranslatedError | null>(null);
+  const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const fetchedOnce = useRef(false);
   const inFlight = useRef(false);
   const rowsRef = useRef<ConsultationQueueRow[]>([]);
@@ -135,6 +138,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       setRows(next);
       if (!isNetworkError) {
         writeQueueCache(next);
+        if (meta) setSyncWindowDays(meta.syncWindowDays);
         // An empty list is ambiguous on screen; say which kind of empty it is.
         const notice = diagnoseEmptyQueue(next.length, meta);
         if (notice) {
@@ -227,6 +231,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     isInitialLoading,
     isRefreshing,
     fetchError,
+    syncWindowDays,
     handleRefresh,
     setRowStatus,
     clearFetchError,

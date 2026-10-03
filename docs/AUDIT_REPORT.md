@@ -1153,7 +1153,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
     - **Alcance real:** por instancia (Fluid). Peso = 2 abanicos/min **× nº de instancias calientes**, independiente del nº de dispositivos. Con la ventana actual de 30 d (≈ 31 llamadas a `/invoice/` por abanico) una instancia = 62/min = **103 %** de 60/min → sigue sin cumplir hasta 2.16; con 5 d (≈ 6) = **12/min = 20 %** por instancia. El nº real de instancias se lee en el log de 2.14 (líneas `provet_queue_poll` por minuto).
     - **Riesgos aceptados:** (a) tras una emisión, **otros** dispositivos pueden ver la fila pendiente hasta TTL + su intervalo de sondeo (≤ 50 s; antes ≤ 20 s); la pestaña que emite la oculta sola y un segundo intento lo frenan `invoice_claims` y la relectura de Provet de `POST /api/invoices` (C-18/C-19). (b) Un hit no pide token: una credencial de Provet rota se nota hasta 30 s después.
 
-- [ ] **2.16 — Ventana por defecto de 5 días**
+- [x] **2.16 — Ventana por defecto de 5 días**
   - Modelo: **Sonnet** — constante y documentación.
   - **Fundamento (Jean, 2026-10-03):** la norma es expedir la factura **en el
     momento de la venta o de la prestación del servicio** (Decreto 1625 de 2016,
@@ -1173,6 +1173,9 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
   - Riesgo declarado: consultas sin facturar con más de 5 d salen de la cola →
     las cubre 2.18; **no se cierra T2 sin 2.18**.
   - Commit: `perf(queue): default sync window to 5 days`
+  - **Resultado:** `DEFAULT_SYNC_WINDOW_DAYS = 5` exportada en `provetApi.ts`; `syncWindowDays()` la usa cuando `PROVET_SYNC_WINDOW_DAYS` falta o no es un número > 0 (el override sigue mandando). `.env.example` y `README.md` actualizados (5, antes 30; advierte que una consulta con más días que la ventana sale de la cola). 6 tests nuevos (default, override, 5 valores inutilizables, `modified__gte` = ahora − 5 d con reloj falso); los demás tests ya fijaban `"30"` explícito y no cambian. UI: `meta.syncWindowDays` → hook (`syncWindowDays`) → `ConsultationQueue` muestra «N consultas · últimos 5 días» (solo texto; null hasta el primer fetch vivo). Suite 1365 verde, `tsc` limpio, `next build` exit 0.
+  - **Efectos laterales (la función se comparte):** `syncWindowDays()` también la leen `/api/credit-note-queue` (solo el filtro de historia previa a la app: una NC sin factura nuestra y con fecha anterior a la ventana se omite; **las NC de facturas emitidas por la app siguen visibles**) y `/api/annulment-detector`, que **sí** pierde alcance: pide NC con `modified__gte` de la ventana, así que una anulación hecha en Provet hace **más de 5 días** y sin reconciliar ya no aparece (§H).
+  - **Pendiente de Jean:** fijar `PROVET_SYNC_WINDOW_DAYS` en Vercel (si ya está en 30 allí, el default nuevo no se aplica) y confirmar el plazo con el contador. Anotar el peso real con el log de 2.14 (`provet_queue_poll`) tras desplegar.
 
 - [ ] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
   - Modelo: **Sonnet** — refactor con tests que cubren el comportamiento.
@@ -1236,6 +1239,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
 | 2.11 | (este commit) | 1.321 | 2026-10-03 | `fetchByIds` común (dedupe + techo 800, reusado por filas y `consultation__in`); `fetchClientsByIds`/`fetchPatientsByIds` (`id__in`) y `fetchPhoneNumbersByClients` (`client__in`) por los ids de la ventana, sin `modified__gte`. `fetchClients`/`fetchPatients`/`fetchPhoneNumbers` sin llamadores de producción (§H → 2.13) |
 | 2.12 | (este commit) | 1.323 | 2026-10-03 | `ENDPOINT_PAGE_SIZE` = 50 por endpoint (peso 1), techo `MAX_RECORDS` = 50.000 en registros (1.000 páginas); peso `/invoice/` con 3 dispositivos 18/60 = **30 % (> 25 %, no cumple)**; 4 fixtures de historia con menos NC |
 | 2.13 | (este commit) | 1.318 | 2026-10-03 | Cierre de T2 **con excepción**: borradas `fetchClients/Patients/Invoices/PhoneNumbers` (sin llamadores); criterio de nº de llamadas cumplido (independiente del histórico, pero crece con la ventana); peor caso ≤ 300 s; **peso ≤ 25 % con 3 dispositivos NO cumplido** (`/invoice/` 30 %; 105 % con 300 consultas en ventana). H-1 cerrado; H-15 sigue abierto (sin cabeceras ni 429) |
+| 2.16 | (este commit) | 1.365 | 2026-10-03 | Default de `PROVET_SYNC_WINDOW_DAYS` 30 → 5 (`DEFAULT_SYNC_WINDOW_DAYS`); `.env.example`, `README.md`; UI «últimos N días» desde `meta.syncWindowDays`. 4 archivos de código (`provetApi.ts` + hook + página + componente) por la cláusula de UI de la propia tarea. El detector de anulaciones pierde alcance (§H). Peso real: leer `provet_queue_poll` tras desplegar |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1260,6 +1264,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.5, nuevo) Tramo previo con el deadline entero (280 s), no con el útil | **ABIERTO** | mismo refactor que (1.6) «Presupuesto…» |
 | (2.5, nuevo) `fetchInvoicesForConsultation` redundante con `fetchInvoices` | **CERRADO**: la emisión dejó de llamar a `fetchInvoices` en 2.8; desde 2.9 ninguna ruta de NC lo llama | — |
 | (2.5, nuevo) `request_budget_exhausted` como string en 3 clases | **ABIERTO** | mismo refactor que (1.6) |
+| (2.16, nuevo) `/api/annulment-detector` usa `fetchCreditNotesInProvet` con `modified__gte` = ventana: con 5 d no ve una anulación hecha en Provet hace más de 5 días sin reconciliar (el detector existe justo para eso). Salida honesta: usar `fetchCreditNotes` (NC sin ventana, ya existe desde 2.9) en el detector, o una constante propia de 30 d | **ABIERTO** | decisión de Jean; microtarea propia (Opus: toca H-14) |
 | (1.9, nuevo) Fluid compute sin confirmar | **ABIERTO** (mitad de producción de P-3) | acción de Jean en el dashboard |
 | (2.8, nuevo) Las dos lecturas de Provet de la emisión (`consultation__is` y NC) van en serie: hasta 2 × 30 s del tramo previo | **ABIERTO** (`Promise.all` las solaparía; cambia el orden de errores y los tests de reloj) | mismo refactor que (1.6) «Presupuesto…» |
 | (2.8, nuevo) `unionById` existe porque `fetchInvoicesForConsultation` devuelve la respuesta sin filtrar; cualquier otro llamador que una dos lecturas de `/invoice/` debe deduplicar | **CERRADO** en 2.9: `fetchInvoicesForConsultation` filtra en cliente por `consultation`; los conjuntos son disjuntos. `unionById` queda como defensa redundante (ver (2.9) abajo) | — |
