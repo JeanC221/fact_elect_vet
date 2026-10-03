@@ -79,6 +79,17 @@ function requireEnv(name: string): string {
   return v;
 }
 
+/** « · Código: mensaje» del error de Siigo (`{Errors:[{Code,Message}]}`, `{code,message}` o texto); nunca incluye credenciales. */
+function siigoErrorDetail(body: unknown): string {
+  if (typeof body === "string" && body.trim()) return ` · ${body.trim().slice(0, 200)}`;
+  if (!isRec(body)) return "";
+  const first = Array.isArray(body.Errors) && isRec(body.Errors[0]) ? body.Errors[0] : body;
+  const code = first.Code ?? first.code;
+  const message = first.Message ?? first.message;
+  const parts = [code, message].filter((x): x is string => typeof x === "string" && x.length > 0);
+  return parts.length ? ` · ${parts.join(": ").slice(0, 200)}` : "";
+}
+
 function baseUrl(): string {
   return (process.env.SIIGO_API_BASE_URL ?? process.env.SIIGO_BASE_URL ?? "https://api.siigo.com").replace(/\/$/, "");
 }
@@ -306,7 +317,12 @@ async function main(): Promise<void> {
   log("Autenticando contra Siigo...");
   const auth = await http("POST", "/auth", { "Partner-Id": partnerId }, { username: requireEnv("SIIGO_USERNAME"), access_key: requireEnv("SIIGO_ACCESS_KEY") });
   const token = isRec(auth.json) ? auth.json.access_token : undefined;
-  if (auth.status !== 200 || typeof token !== "string") throw new Error(`POST /auth respondió HTTP ${auth.status}; no se pudo obtener el token.`);
+  if (auth.status !== 200 || typeof token !== "string") {
+    throw new Error(
+      `POST /auth respondió HTTP ${auth.status}${siigoErrorDetail(auth.json)}; no se pudo obtener el token. ` +
+        `Revise SIIGO_USERNAME / SIIGO_ACCESS_KEY / SIIGO_PARTNER_ID y que ${new URL(baseUrl()).host} sea el entorno de esas credenciales.`,
+    );
+  }
   const headers = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
 
   L("=".repeat(78));
