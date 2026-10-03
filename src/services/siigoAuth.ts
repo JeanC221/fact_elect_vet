@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { siigoErrorSchema } from "@/schemas/siigo";
 import { SiigoApiError, SIIGO_POST_TIMEOUT_MS } from "./siigoApi";
+import { singleFlight } from "./singleFlight";
 import {
   fetchWithTimeout,
   HttpTimeoutError,
@@ -32,6 +33,9 @@ interface AuthCache {
 }
 
 const tokenCache = new Map<string, AuthCache>();
+
+/** Concurrent cache misses per credential key share one token POST. */
+const tokenFlight = singleFlight<string, SiigoAuthResult>();
 
 /** Reset the in-memory token cache (test hook). */
 export function resetSiigoAuthCache(): void {
@@ -122,12 +126,32 @@ export async function getSiigoAccessToken(
   const { username, accessKey, partnerId } = resolveCreds(credentials);
   const key = cacheKeyFor(partnerId, username, accessKey);
 
-  const now = Date.now();
   const cached = tokenCache.get(key);
-  if (cached && now < cached.expiresAt - 60_000) {
+  if (cached && Date.now() < cached.expiresAt - 60_000) {
     return { accessToken: cached.accessToken, partnerId };
   }
 
+  return tokenFlight.run(
+    key,
+    () => requestSiigoToken(baseUrl, { username, accessKey, partnerId }, key, deadline),
+    {
+      deadline,
+      onExhausted: () =>
+        new SiigoAuthError(
+          "request_budget_exhausted",
+          "Se agotó el tiempo disponible de la petición esperando la autenticación con Siigo.",
+        ),
+    },
+  );
+}
+
+async function requestSiigoToken(
+  baseUrl: string,
+  { username, accessKey, partnerId }: SiigoCredentials,
+  key: string,
+  deadline?: Deadline,
+): Promise<SiigoAuthResult> {
+  const now = Date.now();
   const remaining = deadline?.remainingMs();
   if (remaining !== undefined && remaining <= 0) {
     throw new SiigoAuthError(

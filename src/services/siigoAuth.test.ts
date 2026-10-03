@@ -203,4 +203,45 @@ describe("getSiigoAccessToken (explicit credentials)", () => {
     expect(second.accessToken).toBe("tok-new-key");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  describe("single-flight (task 2.6)", () => {
+    const okRes = () => fakeRes({ access_token: "tok", expires_in: 86400 });
+
+    it("5 concurrent misses -> 1 fetch", async () => {
+      fetchMock.mockImplementation(async () => okRes());
+      const out = await Promise.all([1, 2, 3, 4, 5].map(() => getSiigoAccessToken()));
+      expect(out.every((r) => r.accessToken === "tok")).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("different credentials do not share a flight", async () => {
+      fetchMock.mockImplementation(async () => okRes());
+      await Promise.all([
+        getSiigoAccessToken(),
+        getSiigoAccessToken({ username: "b@vet.com", accessKey: "k2", partnerId: "P2" }),
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("a rejected flight is not cached: the next call retries", async () => {
+      fetchMock.mockRejectedValueOnce(new Error("net")).mockImplementation(async () => okRes());
+      await expect(getSiigoAccessToken()).rejects.toMatchObject({ code: "service_unavailable" });
+      await expect(getSiigoAccessToken()).resolves.toMatchObject({ accessToken: "tok" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("a joiner with a short deadline gets its own error; the flight serves the others", async () => {
+      vi.useFakeTimers();
+      let release!: (r: Response) => void;
+      fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));
+      const leader = getSiigoAccessToken();
+      const joiner = getSiigoAccessToken(undefined, createDeadline(1_000, () => Date.now()));
+      const joinerErr = joiner.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await joinerErr).toMatchObject({ code: "request_budget_exhausted" });
+      release(okRes());
+      await expect(leader).resolves.toMatchObject({ accessToken: "tok" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });

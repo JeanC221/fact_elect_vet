@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { singleFlight } from "./singleFlight";
 import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
 
 /** Custom error class for Provet OAuth failures. */
@@ -34,6 +35,10 @@ interface AuthCache {
 
 let cache: AuthCache | null = null;
 
+/** Concurrent cache misses share one token POST. */
+const tokenFlight = singleFlight<string, string>();
+const FLIGHT_KEY = "provet-token";
+
 /** Reset the in-memory token cache (test hook). */
 export function resetProvetAuthCache(): void {
   cache = null;
@@ -66,15 +71,31 @@ function bodyTimeout(): ProvetAuthError {
  * header on Provet REST resource requests (see provetApi.ts).
  */
 export async function getProvetAccessToken(deadline?: Deadline): Promise<string> {
-  const tokenUrl = requireEnv("PROVET_TOKEN_URL");
-  const clientId = requireEnv("PROVET_CLIENT_ID");
-  const clientSecret = requireEnv("PROVET_CLIENT_SECRET");
+  requireEnv("PROVET_TOKEN_URL");
+  requireEnv("PROVET_CLIENT_ID");
+  requireEnv("PROVET_CLIENT_SECRET");
 
   const now = Date.now();
   if (cache && now < cache.expiresAt - 60_000) {
     return cache.accessToken;
   }
 
+  return tokenFlight.run(FLIGHT_KEY, () => requestProvetToken(deadline), {
+    deadline,
+    onExhausted: () =>
+      new ProvetAuthError(
+        "request_budget_exhausted",
+        "Se agotó el tiempo disponible de la petición esperando la autenticación con Provet.",
+      ),
+  });
+}
+
+async function requestProvetToken(deadline?: Deadline): Promise<string> {
+  const tokenUrl = requireEnv("PROVET_TOKEN_URL");
+  const clientId = requireEnv("PROVET_CLIENT_ID");
+  const clientSecret = requireEnv("PROVET_CLIENT_SECRET");
+
+  const now = Date.now();
   const remaining = deadline?.remainingMs();
   if (remaining !== undefined && remaining <= 0) {
     throw new ProvetAuthError(

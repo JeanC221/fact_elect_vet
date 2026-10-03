@@ -645,7 +645,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Commit: `fix(api): apply request deadline to pre-claim Provet and Siigo auth`
   - **Resultado:** las 3 rutas pasan el `deadline` a `getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices` y `getSiigoAccessToken(undefined, deadline)`. Sin tiempo antes del claim → 503 `emission_not_started_time_budget` / `credit_note_not_started_time_budget`, sin claim y sin POST. **Desviación deliberada de la spec (review):** un `request_timeout` con el deadline ya vencido es un timeout **recortado** por el deadline (`min(tope, restante)` dispara justo en `t0 + 280 s`), no de Provet/Siigo → también 503 (mismo criterio que 1.6 en `partial-credit-notes`). Un `request_timeout` con tiempo restante sigue 502, como pide la spec. Guarda `!claimHeld` defensiva. Test con el `fetchInvoices` real y un transporte falso que respeta el timeout recortado: 503, 0 claims, 0 llamadas a Siigo. §3.1.1 recalculada: peor caso global ≤ 300 s.
 
-- [ ] **2.6 — Single-flight en el servidor para tokens**
+- [x] **2.6 — Single-flight en el servidor para tokens**
   - Modelo: **Sonnet** — helper nuevo y aislado + dos consumidores con tests.
   - Archivos: `src/services/singleFlight.ts` (nuevo), `src/services/provetAuth.ts`,
     `src/services/siigoAuth.ts` (+ tests).
@@ -663,6 +663,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - quien se une con un deadline corto recibe su propio error y el vuelo
       sigue para los demás.
   - Commit: `perf(auth): dedupe concurrent token requests`
+  - **Resultado:** `singleFlight<K,T>().run(key, fn, join?)` en `src/services/singleFlight.ts` (borra la entrada al resolver o rechazar; no cachea errores). `getProvetAccessToken` (clave fija) y `getSiigoAccessToken` (clave `cacheKeyFor`) lo usan tras el miss de caché: N misses → 1 POST. Quien se une con `deadline` corre una carrera contra su restante → `request_budget_exhausted` propio, sin cancelar el vuelo. El deadline del líder sigue acotando el POST compartido.
 
 - [ ] **2.7 — La cola: presupuesto y single-flight**
   - Modelo: **Sonnet** — configuración + reuso del helper de 2.6; la ruta es de solo lectura.

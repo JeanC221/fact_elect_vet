@@ -142,4 +142,36 @@ describe("getProvetAccessToken", () => {
       await expect(getProvetAccessToken()).rejects.toMatchObject({ code: "request_timeout" });
     });
   });
+
+  describe("single-flight (task 2.6)", () => {
+    const okRes = () => ({ ok: true, status: 200, json: async () => ({ access_token: "tok", expires_in: 3600 }) } as unknown as Response);
+
+    it("5 concurrent misses -> 1 fetch", async () => {
+      fetchMock.mockImplementation(async () => okRes());
+      const out = await Promise.all([1, 2, 3, 4, 5].map(() => getProvetAccessToken()));
+      expect(new Set(out)).toEqual(new Set(["tok"]));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("a rejected flight is not cached: the next call retries", async () => {
+      fetchMock.mockRejectedValueOnce(new Error("net")).mockImplementation(async () => okRes());
+      await expect(getProvetAccessToken()).rejects.toMatchObject({ code: "service_unavailable" });
+      await expect(getProvetAccessToken()).resolves.toBe("tok");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("a joiner with a short deadline gets its own error; the flight serves the others", async () => {
+      vi.useFakeTimers();
+      let release!: (r: Response) => void;
+      fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = r)));
+      const leader = getProvetAccessToken();
+      const joiner = getProvetAccessToken(createDeadline(1_000, () => Date.now()));
+      const joinerErr = joiner.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await joinerErr).toMatchObject({ code: "request_budget_exhausted" });
+      release(okRes());
+      await expect(leader).resolves.toBe("tok");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
 });
