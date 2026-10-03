@@ -6,7 +6,7 @@ import { analyzeProvetCreditNote, PARTIAL_ALLOWED_DIAN_REASONS } from "@/mappers
 import { extractId } from "@/mappers/provetToQueue";
 import { toCents } from "@/schemas/provet";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
@@ -107,11 +107,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // Task 2.5 — every read consumes the request deadline (§H 1.9).
   try {
     const token = await getProvetAccessToken(deadline);
-    const invoices = await fetchInvoices(token, deadline);
-    const creditNote = invoices.find((i) => i.credit_note && (extractId(i.url) ?? i.id) === provetCreditNoteId);
+    // Task 2.9 — not the whole of `/invoice/` any more: every credit note
+    // (unwindowed, `credit_note__is=true`) plus the consultation's own
+    // invoices (`consultation__is`). Both fetchers filter client-side, so a
+    // Provet that ignored either filter returns the same sets. A lookup that
+    // fails throws (→ 502/503 below); only a COMPLETE credit-note list that
+    // lacks this id is a 404.
+    const creditNote = (await fetchCreditNotes(token, deadline)).find((i) => (extractId(i.url) ?? i.id) === provetCreditNoteId);
     if (!creditNote) return fail(404, "credit_note_not_found", `No se encontró en Provet la nota crédito #${provetCreditNoteId}.`);
     const consultationId = extractId(creditNote.original_consultation);
-    const ordinary = consultationId ? invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId) : [];
+    const ordinary = consultationId ? (await fetchInvoicesForConsultation(consultationId, token, deadline)).filter((i) => !i.credit_note) : [];
     const originalInvoice = ordinary.length === 1 ? ordinary[0] : null;
     const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
     const rows = await fetchInvoiceRowsForInvoices(rowIds, token, deadline);

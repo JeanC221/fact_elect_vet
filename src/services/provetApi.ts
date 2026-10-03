@@ -11,6 +11,7 @@ import {
 } from "@/schemas/provetApi";
 import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
 import { hasRealCreditNote } from "@/mappers/consultationInvoiceTotal";
+import { extractId } from "@/mappers/provetToQueue";
 
 /** Custom error class wrapping Provet REST API failures. */
 export class ProvetApiError extends Error {
@@ -343,20 +344,23 @@ export async function fetchInvoiceRowsForInvoices(
  *
  * `consultation__is` is DOCUMENTADO (declared in the OpenAPI schema,
  * `EVIDENCIA_APIS.md` §2.9) but not OBSERVADO — nobody has measured it
- * against a live response, unlike `/invoicerow/?invoice__in=` on the same
- * page. This function does NOT assume the filter narrowed the result: it
- * returns whatever Provet answers verbatim. Correctness depends on the
- * caller (`resolveConsultationInvoiceTotal`) filtering client-side by
- * `consultation` regardless of whether the server-side filter worked — if it
- * is silently ignored (as `consultationitem?consultation=` is), this just
- * costs more bytes on one page (223 invoices today, well under page_size).
+ * against a live response (its sibling `consultation__in` is: 3 of 52,
+ * §2.14). This function does NOT assume the filter narrowed the result.
+ *
+ * Task 2.9 — it now filters client-side itself, by `consultation` → this id
+ * (§H 2.8): if Provet ignores the filter, this pays bytes and returns the same
+ * set, never a different one. A credit note always carries
+ * `consultation: null` (C-1), so this set is DISJOINT from the
+ * `credit_note__is` fetchers below: no caller has to dedupe their union.
+ * Callers that need the total still filter again
+ * (`resolveConsultationInvoiceTotal`); that is harmless.
  */
-export const fetchInvoicesForConsultation = (
+export async function fetchInvoicesForConsultation(
   consultationId: string,
   token: string,
   deadline?: Deadline,
-) =>
-  firstPage(
+): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
+  const invoices = await firstPage(
     "/invoice/",
     token,
     provetInvoiceRawSchema,
@@ -365,6 +369,47 @@ export const fetchInvoicesForConsultation = (
     DEFAULT_PAGE_SIZE,
     deadline,
   );
+  return invoices.filter((inv) => extractId(inv.consultation) === consultationId);
+}
+
+/**
+ * Task 2.9 (C-19) — the invoices of a SET of consultations, for the
+ * credit-note queue (the ordinaries its credit notes reverse). Task 2.10 is
+ * meant to reuse it for the sync window.
+ *
+ * `consultation__in` is DOCUMENTADO and OBSERVADO (`EVIDENCIA_APIS.md §2.14`,
+ * 3 of 52). Same shape as `fetchInvoiceRowsForInvoices`: ids deduped and
+ * blank ones dropped; an EMPTY set returns `[]` without calling Provet (an
+ * empty `consultation__in=` was never measured); more than
+ * `MAX_INVOICE_BATCH_IDS` ids throws — never a truncated batch. The
+ * client-side filter by `consultation` always runs, so a Provet that ignores
+ * the filter costs bytes, not a different answer.
+ */
+export async function fetchInvoicesForConsultations(
+  consultationIds: string[],
+  token: string,
+  deadline?: Deadline,
+): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
+  const uniqueIds = Array.from(new Set(consultationIds.map((id) => id.trim()).filter((id) => id.length > 0)));
+  if (uniqueIds.length === 0) return [];
+  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
+    throw new ProvetApiError(
+      "consultation_batch_too_large",
+      `El lote de consultation__in (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
+    );
+  }
+  const wanted = new Set(uniqueIds);
+  const invoices = await firstPage(
+    "/invoice/",
+    token,
+    provetInvoiceRawSchema,
+    false,
+    `&consultation__in=${encodeURIComponent(uniqueIds.join(","))}`,
+    DEFAULT_PAGE_SIZE,
+    deadline,
+  );
+  return invoices.filter((inv) => wanted.has(extractId(inv.consultation) ?? ""));
+}
 
 /**
  * H-14 — credit notes recorded in Provet within the sync window, for the
@@ -391,32 +436,22 @@ export const fetchCreditNotesInProvet = (token: string, deadline?: Deadline) =>
     deadline,
   );
 /**
- * Task 2.8 (C-18/C-19) — the credit notes that reverse ONE consultation, for
- * the emission route's `hasRealCreditNote` + `findFullReversal`, replacing the
- * unfiltered `fetchInvoices` that cost 20 · ceil(N / 1000) of `/invoice/`'s
- * weight per emission.
+ * Task 2.9 (C-19) — EVERY credit note in Provet, unwindowed: the base of
+ * `fetchCreditNotesForConsultation` (emission), the partial credit note's
+ * re-derivation and the credit-note queue.
  *
- * Provet has no server-side filter for "credit notes of this consultation":
- * the link is `original_consultation` (a credit note's own `consultation` is
- * always null, C-1), and both `original_consultation__is|in` and
- * `credit_note_original_invoice__is|in` are accepted and IGNORED — measured
- * 2026-10-02, `EVIDENCIA_APIS.md §2.14`. The only working narrowing is
- * `credit_note__is=true` (8 of 52 there), so this grows with the tenant's
- * credit notes, never with its invoices.
+ * `credit_note__is=true` is the only working narrowing (OBSERVADO, 8 of 52,
+ * `EVIDENCIA_APIS.md §2.14`), so this grows with the tenant's credit notes,
+ * never with its invoices. Deliberately UNWINDOWED, unlike
+ * `fetchCreditNotesInProvet`: a credit note last modified before the sync
+ * window can still reverse an invoice this app emitted (C-18) or still be
+ * pending in the queue — dropping it is the silent over-declaration C-19
+ * exists to prevent.
  *
- * Deliberately UNWINDOWED, unlike `fetchCreditNotesInProvet`: a credit note
- * last modified before the sync window still reverses this consultation, and
- * missing it here is a C-18 false negative — the gross invoice emitted with
- * no human confirmation.
- *
- * The client-side filter IS `hasRealCreditNote`'s predicate, called per row
- * rather than copied (`credit_note === true` AND `original_consultation` →
- * this id): the fetcher can never drop a credit note the gate would count.
- * It runs ALWAYS: if Provet ever ignores `credit_note__is` too, this pays bytes and
- * returns the same set, never a different one.
+ * Filtered client-side by `credit_note === true` ALWAYS: if Provet ever
+ * ignores the filter, this pays bytes and returns the same set.
  */
-export async function fetchCreditNotesForConsultation(
-  consultationId: string,
+export async function fetchCreditNotes(
   token: string,
   deadline?: Deadline,
 ): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
@@ -429,5 +464,32 @@ export async function fetchCreditNotesForConsultation(
     DEFAULT_PAGE_SIZE,
     deadline,
   );
+  return creditNotes.filter((inv) => inv.credit_note === true);
+}
+
+/**
+ * Task 2.8 (C-18/C-19) — the credit notes that reverse ONE consultation, for
+ * the emission route's `hasRealCreditNote` + `findFullReversal`, replacing the
+ * unfiltered `fetchInvoices` that cost 20 · ceil(N / 1000) of `/invoice/`'s
+ * weight per emission.
+ *
+ * Provet has no server-side filter for "credit notes of this consultation":
+ * the link is `original_consultation` (a credit note's own `consultation` is
+ * always null, C-1), and both `original_consultation__is|in` and
+ * `credit_note_original_invoice__is|in` are accepted and IGNORED — measured
+ * 2026-10-02, `EVIDENCIA_APIS.md §2.14`. So this is `fetchCreditNotes` (all
+ * of them, unwindowed: missing one here is a C-18 false negative — the gross
+ * invoice emitted with no human confirmation) narrowed client-side.
+ *
+ * The client-side filter IS `hasRealCreditNote`'s predicate, called per row
+ * rather than copied (`credit_note === true` AND `original_consultation` →
+ * this id): the fetcher can never drop a credit note the gate would count.
+ */
+export async function fetchCreditNotesForConsultation(
+  consultationId: string,
+  token: string,
+  deadline?: Deadline,
+): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
+  const creditNotes = await fetchCreditNotes(token, deadline);
   return creditNotes.filter((inv) => hasRealCreditNote(consultationId, [inv]));
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoiceRowsForInvoices, fetchInvoices, ProvetApiError, syncWindowDays } from "@/services/provetApi";
+import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { alertBusinessDays, buildCreditNoteQueue, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { extractId } from "@/mappers/provetToQueue";
@@ -15,11 +15,16 @@ export const dynamic = "force-dynamic";
  * Session-level, not admin: the staff who bill are the ones who must see a
  * pending credit note and its alert.
  *
- * Credit notes are fetched UNWINDOWED (whole `/invoice/` table, the same call
- * `POST /api/invoices` already makes on every emission): a credit note whose
- * invoice this app emitted must stay visible however old it gets — dropping it
- * after `PROVET_SYNC_WINDOW_DAYS` would be exactly the silent over-declaration
- * the alert exists to prevent. The window only filters pre-app history.
+ * Credit notes are fetched UNWINDOWED (`fetchCreditNotes`: every credit note,
+ * `credit_note__is=true`, no `modified__gte`): a credit note whose invoice this
+ * app emitted must stay visible however old it gets — dropping it after
+ * `PROVET_SYNC_WINDOW_DAYS` would be exactly the silent over-declaration the
+ * alert exists to prevent. The window only filters pre-app history, by the
+ * credit note's own date, inside `buildCreditNoteQueue`.
+ *
+ * Task 2.9 — the ordinaries come from `consultation__in` with the consultations
+ * those credit notes reverse, not from the whole of `/invoice/`: the queue only
+ * ever looks at an ordinary through its credit note's `original_consultation`.
  *
  * Any failure is an error response, never an empty list: "nothing pending"
  * must only ever mean nothing is pending.
@@ -43,12 +48,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   try {
     const token = await getProvetAccessToken();
-    const invoices = await fetchInvoices(token);
-    const creditNotes = invoices.filter((i) => i.credit_note && extractId(i.original_consultation));
-    const consultations = new Set(creditNotes.map((i) => extractId(i.original_consultation)!));
-    const related = invoices.filter((i) => creditNotes.includes(i) || (!i.credit_note && consultations.has(extractId(i.consultation) ?? "")));
-    const rows = related.length
-      ? await fetchInvoiceRowsForInvoices(related.map((i) => extractId(i.url) ?? i.id), token)
+    const creditNotes = (await fetchCreditNotes(token)).filter((i) => extractId(i.original_consultation));
+    const consultations = Array.from(new Set(creditNotes.map((i) => extractId(i.original_consultation)!)));
+    const ordinaries = (await fetchInvoicesForConsultations(consultations, token)).filter((i) => !i.credit_note);
+    const invoices = [...creditNotes, ...ordinaries];
+    const rows = invoices.length
+      ? await fetchInvoiceRowsForInvoices(invoices.map((i) => extractId(i.url) ?? i.id), token)
       : [];
     const now = new Date();
     const threshold = alertBusinessDays();
