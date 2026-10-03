@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getPool } from "@/services/db";
 import { invoiceHistoryEntrySchema, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { requireSession } from "@/services/routeGuard";
+import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryStore";
 
 export const dynamic = "force-dynamic";
 
@@ -14,35 +15,6 @@ const putBodySchema = z.union([
   z.object({ entry: invoiceHistoryEntrySchema }),
 ]);
 
-interface InvoiceRow {
-  invoice_id: string;
-  invoice_number: string | null;
-  cufe: string;
-  status: string;
-  consultation_id: string;
-  payment_method: string;
-  observations: string | null;
-  emitted_at: Date;
-  patient_name: string | null;
-  form_snapshot: unknown;
-  created_at: Date;
-}
-
-function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
-  return {
-    invoiceId: row.invoice_id,
-    invoiceNumber: row.invoice_number ?? undefined,
-    cufe: row.cufe,
-    status: row.status as InvoiceHistoryEntry["status"],
-    consultationId: row.consultation_id,
-    paymentMethod: row.payment_method,
-    observations: row.observations ?? undefined,
-    emittedAt: row.emitted_at,
-    patientName: row.patient_name ?? undefined,
-    formSnapshot: (row.form_snapshot ?? undefined) as InvoiceHistoryEntry["formSnapshot"],
-  };
-}
-
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
@@ -51,7 +23,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // created_at ASC preserves original insertion order — matches the old
     // Blob array's append order and what the UI/tests expect.
     const result = await pool.query<InvoiceRow>(
-      "SELECT invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at FROM invoices ORDER BY created_at ASC",
+      `SELECT ${INVOICE_COLUMNS} FROM invoices ORDER BY created_at ASC`,
     );
     const entries = result.rows.map(rowToEntry);
     const parsed = z.array(invoiceHistoryEntrySchema).safeParse(entries);
@@ -121,7 +93,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
 
   try {
     const result = await pool.query<InvoiceRow>(
-      "SELECT invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at FROM invoices ORDER BY created_at ASC",
+      `SELECT ${INVOICE_COLUMNS} FROM invoices ORDER BY created_at ASC`,
     );
     return NextResponse.json(result.rows.map(rowToEntry));
   } catch {

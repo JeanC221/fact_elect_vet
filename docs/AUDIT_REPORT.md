@@ -1715,7 +1715,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: —.
   - **Resultado:** `historySnapshotSchema`, `buildEmissionEntry` (Σ pagos en centavos; `identificationNumber` del payload; `patientName` vacío → ausente), `buildAnnulmentHistory({consultationId, invoiceId}, original, …)` (campos de visualización copiados de la fila original, no de la fila de tabla), `buildPartialCreditNoteEntry` (mismo texto que `page.tsx`) y `sanitizeEntryForStore` (descarta `invoiceNumber`/`observations`/`patientName`/`formSnapshot` inválidos; `null` solo si falla un campo obligatorio). `page.tsx` usa (c) y (d). `buildEmissionEntry` y `sanitizeEntryForStore` aún sin llamadores (4.2/4.3). Cambio menor: NC total sin fila original en el historial local → `paymentMethod: ""` (antes copiaba «Pendiente» de la fila de tabla). Gates: tsc y 1488 tests en verde.
 
-- [ ] **4.2 — Escritura transaccional (claim + fila) con fallback**
+- [x] **4.2 — Escritura transaccional (claim + fila) con fallback**
   - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` en transacción. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/services/invoiceHistoryStore.ts` (nuevo) + tests.
   - Cambio: `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan un `client` opcional (sin él,
@@ -1730,6 +1730,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     tests; gates.
   - Commit: `feat(history): write the history row and the claim transition in one transaction`
   - Depende de: 4.1 y de la verificación SQL de Jean.
+  - **Resultado:** `invoiceHistoryStore.ts` con `insertHistoryRow` (`ON CONFLICT (invoice_id) DO NOTHING`; en conflicto devuelve la fila de BD saneada), `recordInvoiceEmission`, `recordAnnulment` y `recordPartialCreditNote` sobre un esqueleto común `writeInTransaction` (BEGIN → cuerpo → COMMIT; fallo → ROLLBACK, cliente destruido si el ROLLBACK falla, y fallback de solo claim en el pool). Nunca lanzan; devuelven `{ persisted, entry }` (+ `annulledOriginal` en la anulación). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan `client?: Queryable` (nuevo tipo en `db.ts`) y devuelven si actualizaron una fila (sin filas → la fila del historial se escribe igual y se loguea, §6.2-D). `INVOICE_COLUMNS`/`InvoiceRow`/`rowToEntry` se mueven de `invoice-history/route.ts` al store (la ruta los importa). D5: comentario de `invoiceClaims.ts:8-9` corregido. **Desvío de §6.2-D:** en la NC total el claim se actualiza **antes** del `SELECT … FOR UPDATE` del original (mismo orden de locks claim → `invoices` en los tres escritores; evita ciclos). Sin llamadores aún. Mutación: quitar el ROLLBACK o el fallback rompe 5 tests cada uno. `/code-review high`: 9 hallazgos, 5 aplicados (#2 `annulledOriginal` saneado, #3 log si la fila existente es inválida, #4 docstring, #5 log genérico de la transacción, #9 tests), #1/#6/#7/#8 → §H. **La verificación SQL de Jean (`docs/SQL_T4_verificacion.sql`, consulta 1) no consta en este informe:** 4.2 no tiene llamadores, pero **4.3 no se despliega sin ella**. Gates: 80 archivos / 1.513 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.3 — La emisión de factura escribe su fila (D1, D3)**
   - Modelo: **Opus** — claims, idempotencia y respuesta tras Siigo. Salvaguarda: `/code-review high`.
@@ -1932,6 +1933,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
 | T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
+| 4.2 | (este commit) | 1.513 | 2026-10-03 | `invoiceHistoryStore.ts`: claim + fila en una transacción con fallback de solo claim; nunca lanza tras Siigo OK. Sin llamadores (4.3/4.4). `/code-review high`: 9 hallazgos, 5 aplicados, 4 → §H. Verificación SQL de Jean pendiente de registrar (bloquea el despliegue de 4.3) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2112,3 +2114,13 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(T4 plan) `releaseClaimAsAdmin` libera `pending`/`unknown`/`annulling`** aunque el
   documento pueda existir; solo `emitted` está protegido. T4 deja de producir `unknown`
   por un fallo de BD tras Siigo OK (4.3), pero el resto sigue → T6.
+- **(4.2) `markClaimEmitted` no tiene guard de estado** (`WHERE consultation_id = $1`): si un admin libera el
+  claim y otra emisión crea uno `pending` nuevo, la emisión vieja que vuelve de Siigo lo pisa (`emitted` con su
+  factura) sin log. Preexistente; 4.2 conserva el guard actual (§6.2-G). **ABIERTO** → T6 (o junto a 4.9/4.10).
+- **(4.2) `INVOICE_COLUMNS`/`rowToEntry` viven en `invoiceHistoryStore.ts`:** el `GET` de solo lectura de
+  `invoice-history/route.ts` arrastra los módulos de claims. Moverlos a un módulo de filas propio. Refactor menor.
+- **(4.2) INSERT duplicado:** el `PUT` de `invoice-history/route.ts` mantiene su propia lista de columnas y
+  mapeo de parámetros. Desaparece con 4.6.
+- **(4.2) Saneado repetido:** `recordAnnulment`/`recordPartialCreditNote` construyen y sanean la fila fuera y
+  dentro de la transacción, e `insertHistoryRow` vuelve a sanear (hasta 3 `safeParse`). Coste despreciable frente
+  al POST a Siigo; simplificable.

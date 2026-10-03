@@ -1,0 +1,301 @@
+import type { PoolClient } from "pg";
+import { getPool, type Queryable } from "@/services/db";
+import { markClaimAnnulled, markClaimEmitted } from "@/services/invoiceClaims";
+import { markCreditNoteResolved } from "@/services/creditNoteClaims";
+import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
+import {
+  buildAnnulmentHistory,
+  buildEmissionEntry,
+  buildPartialCreditNoteEntry,
+  sanitizeEntryForStore,
+  type AnnulmentResponse,
+  type HistorySnapshot,
+  type InvoiceHistoryEntry,
+  type PartialCreditNoteResponse,
+} from "@/mappers/invoiceHistory";
+
+/**
+ * Task 4.2 — the server writes the `invoices` row of every DIAN document it
+ * creates, in ONE transaction with the claim transition that confirms it
+ * (`docs/AUDIT_REPORT.md` §6.2-A/D).
+ *
+ * Every `record*` runs AFTER Siigo already returned a document, so none of them
+ * ever throws: a database failure must never be reported as a failure of a
+ * document that exists (D3).
+ *   1. Transaction: claim transition + `INSERT … ON CONFLICT DO NOTHING` (+ the
+ *      original's `Annulled` in a full annulment) → `persisted: true`.
+ *   2. Any failure → ROLLBACK, then fallback = the claim transition alone,
+ *      outside the transaction, so the claim reaches the state that protects
+ *      the document (`emitted` is not releasable by an admin). The row is then
+ *      missing and the document shows up as an orphan for the admin repair.
+ *   3. Fallback failed too (database down) → the claim stays where it was
+ *      (`pending`/`annulling`, which also blocks); logged. `persisted: false`.
+ * A COMMIT that fails may have committed anyway (connection lost after the
+ * server applied it): `persisted: false` is then a false negative, and the
+ * repair answers `already_present`. Never the other way around.
+ *
+ * Lock order: claim row first, then `invoices` — the same in all three, so two
+ * of these transactions never wait on each other in a cycle. (Until task 4.6
+ * the browser's multi-row PUT can still deadlock with an annulment; Postgres
+ * aborts one side and, here, that is just `persisted: false`.)
+ */
+
+export interface HistoryWriteResult {
+  /** The row (and the claim transition) committed together. */
+  persisted: boolean;
+  /**
+   * The row as stored — the pre-existing one if `invoice_id` already had a row —
+   * or, with `persisted: false`, as it would have been. Sanitized (D4) unless a
+   * REQUIRED field is invalid (e.g. a blank Siigo id): then it is returned as
+   * built, never `null`.
+   */
+  entry: InvoiceHistoryEntry;
+}
+
+export interface AnnulmentWriteResult extends HistoryWriteResult {
+  /** The original invoice's row after the annulment, or null if it was not changed (no row, NC `Rejected`, already `Annulled`, rolled back). */
+  annulledOriginal: InvoiceHistoryEntry | null;
+}
+
+/** Columns of `invoices`, in the order `rowToEntry` expects. */
+export const INVOICE_COLUMNS =
+  "invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at";
+
+export interface InvoiceRow {
+  invoice_id: string;
+  invoice_number: string | null;
+  cufe: string;
+  status: string;
+  consultation_id: string;
+  payment_method: string;
+  observations: string | null;
+  emitted_at: Date;
+  patient_name: string | null;
+  form_snapshot: unknown;
+  created_at: Date;
+}
+
+export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
+  return {
+    invoiceId: row.invoice_id,
+    invoiceNumber: row.invoice_number ?? undefined,
+    cufe: row.cufe,
+    status: row.status as InvoiceHistoryEntry["status"],
+    consultationId: row.consultation_id,
+    paymentMethod: row.payment_method,
+    observations: row.observations ?? undefined,
+    emittedAt: row.emitted_at,
+    patientName: row.patient_name ?? undefined,
+    formSnapshot: (row.form_snapshot ?? undefined) as InvoiceHistoryEntry["formSnapshot"],
+  };
+}
+
+/** A row that fails a REQUIRED field of `invoiceHistoryEntrySchema`: never stored. */
+export class InvalidHistoryEntryError extends Error {
+  constructor(public readonly invoiceId: string) {
+    super(`Fila de historial inválida para ${invoiceId}`);
+    this.name = "InvalidHistoryEntryError";
+  }
+}
+
+/**
+ * Insert one history row; an existing row with the same `invoice_id` is left
+ * untouched (`DO NOTHING`: a repeated write never rewrites `cufe`/`status`)
+ * and is what comes back, with `inserted: false`. Invalid optional display
+ * fields are dropped first (D4).
+ */
+export async function insertHistoryRow(
+  client: Queryable,
+  entry: InvoiceHistoryEntry,
+): Promise<{ entry: InvoiceHistoryEntry; inserted: boolean }> {
+  const clean = sanitizeEntryForStore(entry);
+  if (!clean) throw new InvalidHistoryEntryError(entry.invoiceId);
+  const result = await client.query(
+    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (invoice_id) DO NOTHING`,
+    [
+      clean.invoiceId,
+      clean.invoiceNumber ?? null,
+      clean.cufe,
+      clean.status,
+      clean.consultationId,
+      clean.paymentMethod,
+      clean.observations ?? null,
+      clean.emittedAt,
+      clean.patientName ?? null,
+      clean.formSnapshot ? JSON.stringify(clean.formSnapshot) : null,
+    ],
+  );
+  if (result.rowCount) return { entry: clean, inserted: true };
+  const existing = await readHistoryRow(client, clean.invoiceId, false);
+  const stored = existing && sanitizeEntryForStore(existing);
+  if (!stored) {
+    console.error(`[history] la fila existente de ${clean.invoiceId} no es válida o no se pudo leer; se devuelve la construida (la de BD no se toca).`);
+  }
+  return { entry: stored || clean, inserted: false };
+}
+
+/** What the caller gets back when nothing could be stored: sanitized, never `null`. */
+function storable(entry: InvoiceHistoryEntry): InvoiceHistoryEntry {
+  return sanitizeEntryForStore(entry) ?? entry;
+}
+
+async function readHistoryRow(client: Queryable, invoiceId: string, forUpdate: boolean): Promise<InvoiceHistoryEntry | undefined> {
+  const result = await client.query<InvoiceRow>(
+    `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE invoice_id = $1${forUpdate ? " FOR UPDATE" : ""}`,
+    [invoiceId],
+  );
+  return result.rows[0] ? rowToEntry(result.rows[0]) : undefined;
+}
+
+/**
+ * The transaction skeleton shared by the three writers: BEGIN → `body` →
+ * COMMIT; on any failure ROLLBACK and run `fallback` (the claim transition
+ * alone, on the pool). Never throws.
+ */
+async function writeInTransaction(
+  label: string,
+  documentId: string,
+  body: (client: PoolClient) => Promise<void>,
+  fallback: () => Promise<boolean>,
+): Promise<boolean> {
+  let client: PoolClient | undefined;
+  let broken = false;
+  try {
+    client = await getPool().connect();
+    await client.query("BEGIN");
+    await body(client);
+    await client.query("COMMIT");
+    return true;
+  } catch (err) {
+    console.error(`[history] ${label}: falló la transacción (conexión, claim, fila o COMMIT) de ${documentId}; se intenta solo el claim.`, err);
+    if (client) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // The connection may still hold an open transaction: destroy it
+        // instead of handing it back to the pool.
+        broken = true;
+      }
+    }
+  } finally {
+    client?.release(broken || undefined);
+  }
+  try {
+    const updated = await fallback();
+    if (!updated) console.error(`[history] ${label}: el claim de ${documentId} no cambió en el fallback (estado ya distinto).`);
+  } catch (err) {
+    console.error(`[history] ${label}: falló también el claim de ${documentId}; queda en su estado previo (bloquea).`, err);
+  }
+  return false;
+}
+
+function warnClaimUnchanged(label: string, documentId: string, updated: boolean): void {
+  // §6.2-D: the row describes a document that exists, so it is written anyway.
+  if (!updated) console.error(`[history] ${label}: el claim de ${documentId} no cambió (sin fila en el estado esperado); la fila se escribe igual.`);
+}
+
+export interface RecordInvoiceEmissionInput {
+  consultationId: string;
+  response: SiigoInvoiceResponse;
+  payload: Pick<SiigoInvoicePayload, "payments" | "customer">;
+  snapshot?: HistorySnapshot;
+  paymentMethod: string;
+  emittedAt?: Date;
+}
+
+/** Invoice emission: `markClaimEmitted` + the invoice's row. */
+export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<HistoryWriteResult> {
+  const { consultationId, response } = input;
+  let entry = storable(
+    buildEmissionEntry(response, consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
+  );
+  const persisted = await writeInTransaction(
+    "factura",
+    response.id,
+    async (client) => {
+      warnClaimUnchanged("factura", response.id, await markClaimEmitted(consultationId, response.id, client));
+      entry = (await insertHistoryRow(client, entry)).entry;
+    },
+    () => markClaimEmitted(consultationId, response.id),
+  );
+  return { persisted, entry };
+}
+
+export interface RecordAnnulmentInput {
+  consultationId: string;
+  /** The Siigo id of the invoice being annulled. */
+  invoiceId: string;
+  response: AnnulmentResponse;
+  emittedAt?: Date;
+}
+
+/**
+ * Full annulment: `markClaimAnnulled` + the credit note's row + the original
+ * row → `Annulled` unless the credit note came back `Rejected` (rule of
+ * `buildAnnulmentHistory`). The original is read `FOR UPDATE`; without a row
+ * the credit note's display fields stay empty.
+ */
+export async function recordAnnulment(input: RecordAnnulmentInput): Promise<AnnulmentWriteResult> {
+  const { consultationId, invoiceId, response } = input;
+  const target = { consultationId, invoiceId };
+  const emittedAt = input.emittedAt ?? new Date();
+  // Without the transaction there is no original row: display fields stay empty.
+  let built = buildAnnulmentHistory(target, undefined, response, emittedAt);
+  let entry = storable(built.creditNoteEntry);
+  let originalAnnulled = false;
+  const persisted = await writeInTransaction(
+    "anulación",
+    response.id,
+    async (client) => {
+      warnClaimUnchanged("anulación", response.id, await markClaimAnnulled(consultationId, response.id, client));
+      const original = await readHistoryRow(client, invoiceId, true);
+      built = buildAnnulmentHistory(target, original, response, emittedAt);
+      // Kept if a later statement fails: the caller still gets the original's display fields.
+      entry = storable(built.creditNoteEntry);
+      entry = (await insertHistoryRow(client, entry)).entry;
+      if (built.annulledOriginal) {
+        const updated = await client.query(
+          `UPDATE invoices SET status = 'Annulled', observations = $2
+           WHERE invoice_id = $1 AND status <> 'Annulled'`,
+          [invoiceId, built.annulledOriginal.observations ?? null],
+        );
+        originalAnnulled = Boolean(updated.rowCount);
+      }
+    },
+    () => markClaimAnnulled(consultationId, response.id),
+  );
+  return { persisted, entry, annulledOriginal: persisted && originalAnnulled && built.annulledOriginal ? storable(built.annulledOriginal) : null };
+}
+
+export interface RecordPartialCreditNoteInput {
+  provetCreditNoteId: string;
+  /** Re-derived from Provet by the route (`analysis.consultationId`). */
+  consultationId: string;
+  /** The Siigo invoice the credit note was issued against (`payload.invoice`). */
+  siigoInvoiceId: string;
+  response: PartialCreditNoteResponse;
+  emittedAt?: Date;
+}
+
+/** Partial credit note: `markCreditNoteResolved` + the credit note's row (display fields from the original). */
+export async function recordPartialCreditNote(input: RecordPartialCreditNoteInput): Promise<HistoryWriteResult> {
+  const { provetCreditNoteId, consultationId, siigoInvoiceId, response } = input;
+  const target = { consultationId, provetCreditNoteId, siigoInvoiceId };
+  const emittedAt = input.emittedAt ?? new Date();
+  let entry = storable(buildPartialCreditNoteEntry(response, target, undefined, emittedAt));
+  const persisted = await writeInTransaction(
+    "NC parcial",
+    response.id,
+    async (client) => {
+      warnClaimUnchanged("NC parcial", response.id, await markCreditNoteResolved(provetCreditNoteId, response.id, client));
+      const original = await readHistoryRow(client, siigoInvoiceId, false);
+      // Kept if the INSERT fails: the caller still gets the original's display fields.
+      entry = storable(buildPartialCreditNoteEntry(response, target, original, emittedAt));
+      entry = (await insertHistoryRow(client, entry)).entry;
+    },
+    () => markCreditNoteResolved(provetCreditNoteId, response.id),
+  );
+  return { persisted, entry };
+}

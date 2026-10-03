@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { attachDatabasePool } from "@vercel/functions";
 
 /**
@@ -74,6 +74,9 @@ export function createPool(): Pool {
   attachDatabasePool(pool);
   return pool;
 }
+
+/** A pool or a client inside an open transaction (task 4.2). */
+export type Queryable = Pick<PoolClient, "query">;
 
 /** Reuse the pool across hot invocations; create once per cold start. */
 export function getPool(): Pool {

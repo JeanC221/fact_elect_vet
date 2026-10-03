@@ -1,4 +1,4 @@
-import { getPool } from "@/services/db";
+import { getPool, type Queryable } from "@/services/db";
 
 /**
  * C-19 — claims for PARTIAL credit notes mirrored from Provet.
@@ -217,14 +217,22 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
   }
 }
 
-/** Siigo returned the credit note — pin the claim to it. */
-export async function markCreditNoteResolved(provetCreditNoteId: string, siigoCreditNoteId: string): Promise<void> {
-  await getPool().query(
+/**
+ * Siigo returned the credit note — pin the claim to it. `client` = run inside
+ * the caller's transaction (task 4.2). Returns whether a claim row was updated.
+ */
+export async function markCreditNoteResolved(
+  provetCreditNoteId: string,
+  siigoCreditNoteId: string,
+  client?: Queryable,
+): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE credit_note_claims
      SET status = 'resolved', siigo_credit_note_id = $2, resolved_at = now(), last_error = NULL
      WHERE provet_credit_note_id = $1 AND status = 'pending'`,
     [provetCreditNoteId, siigoCreditNoteId],
   );
+  return Boolean(result.rowCount);
 }
 
 /** The call failed without proving nothing was created. Keep blocking. */

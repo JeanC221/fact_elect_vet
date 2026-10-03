@@ -1,4 +1,4 @@
-import { getPool } from "@/services/db";
+import { getPool, type Queryable } from "@/services/db";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -6,7 +6,8 @@ import { getPool } from "@/services/db";
  *
  * Why this exists as its own table rather than a UNIQUE constraint on
  * `invoices.consultation_id`: the `invoices` row is only written AFTER Siigo
- * responds (from the client, via POST /api/invoice-history). A constraint
+ * responds (by the browser via PUT /api/invoice-history until task 4.3; then by
+ * the emission route itself, `invoiceHistoryStore.ts`). A constraint
  * there fires one step too late — both invoices would already be stamped, and
  * the constraint would merely discard the record of the second one, leaving a
  * duplicate legal document that is invisible in the history table.
@@ -304,14 +305,19 @@ export async function releaseAnnulmentClaim(consultationId: string): Promise<voi
   );
 }
 
-/** Siigo returned a document — pin the claim permanently to that invoice. */
-export async function markClaimEmitted(consultationId: string, invoiceId: string): Promise<void> {
-  await getPool().query(
+/**
+ * Siigo returned a document — pin the claim permanently to that invoice.
+ * `client` = run inside the caller's transaction (task 4.2). Returns whether a
+ * claim row was updated.
+ */
+export async function markClaimEmitted(consultationId: string, invoiceId: string, client?: Queryable): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'emitted', invoice_id = $2, resolved_at = now(), last_error = NULL
      WHERE consultation_id = $1`,
     [consultationId, invoiceId],
   );
+  return Boolean(result.rowCount);
 }
 
 /**
@@ -342,15 +348,17 @@ export async function releaseInvoiceClaim(consultationId: string): Promise<void>
  * a row (rather than deleting) so the last known invoice id stays visible to
  * the admin claims view. The full audit trail lives in `invoices`, which
  * retains both the annulled invoice and the credit note.
+ * `client` and the return value: as in `markClaimEmitted`.
  */
-export async function markClaimAnnulled(consultationId: string, creditNoteId: string): Promise<void> {
-  await getPool().query(
+export async function markClaimAnnulled(consultationId: string, creditNoteId: string, client?: Queryable): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'annulled', resolved_at = now(), last_error = NULL,
          invoice_id = $2
      WHERE consultation_id = $1 AND status = 'annulling'`,
     [consultationId, creditNoteId],
   );
+  return Boolean(result.rowCount);
 }
 
 /** Result of an admin-initiated claim release. */
