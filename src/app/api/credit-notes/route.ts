@@ -16,7 +16,7 @@ import {
   markClaimAnnulled,
   releaseAnnulmentClaim,
 } from "@/services/invoiceClaims";
-import { requireSession } from "@/services/routeGuard";
+import { requireAdmin } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -96,9 +96,14 @@ const creditNoteNotStartedTimeBudget = () =>
     { status: 503 },
   );
 
+/**
+ * Task 12.3 (D4) — admin-only: `requireAdmin` here AND `ADMIN_ONLY_RULES` in
+ * `proxy.ts`, same defense-in-depth pattern as `/api/annulment-detector`.
+ * Rejected before the body is read: no claim, no Siigo call.
+ */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
-  const guard = await requireSession(req);
+  const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
   let claimHeld = false;

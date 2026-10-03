@@ -70,6 +70,7 @@ import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/se
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
+  EMPLOYEE_SESSION,
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
@@ -199,6 +200,23 @@ describe("POST /api/credit-notes", () => {
     expect(res.status).toBe(400);
     expect(json.error.code).toBe("invalid_payload");
     expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 to an employee session (12.3, D4) without claiming or calling Siigo", async () => {
+    const employeeCookie = await issueSessionCookie(EMPLOYEE_SESSION);
+    const req = requestWithCookie("http://localhost/api/credit-notes", employeeCookie, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Idempotency-Key": "IDEM-NC-EMP" },
+      body: JSON.stringify({ consultationId: CONSULTATION_ID, payload: validCreditNote }),
+    });
+
+    const res = await POST(req);
+
+    expect(res.status).toBe(403);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitCreditNote).not.toHaveBeenCalled();
+    expect(txQueryMock).not.toHaveBeenCalled();
+    expect(queryMock).not.toHaveBeenCalled();
   });
 
   it("returns 502 with a Spanish message when SiigoAuthError is thrown", async () => {

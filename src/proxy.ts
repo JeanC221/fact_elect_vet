@@ -82,6 +82,13 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // C-19 — same reasoning as /api/invoice-claims: releasing a credit-note
   // claim can re-open a second DIAN document.
   { prefix: "/api/credit-note-claims" },
+  // Task 12.3 (D4) — a full annulment voids a DIAN document; admin-only on
+  // every method, with `requireAdmin` in the handler as defense in depth.
+  // The prefix does NOT match `/api/credit-note-queue` nor
+  // `/api/partial-credit-notes`, which stay session-level (C-19). Accepted
+  // consequence (Jean, 2026-10-03): with two shared credentials, nobody can
+  // annul while the owner is away; the invoice waits or is voided in Siigo Nube.
+  { prefix: "/api/credit-notes" },
 ];
 
 /** True when this path+method pair is reserved to the admin role. */

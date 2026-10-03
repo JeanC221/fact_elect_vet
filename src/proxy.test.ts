@@ -106,6 +106,16 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/annulment-detector", "GET", ADMIN)).status).toBe(200);
   });
 
+  it("keeps /api/credit-notes (12.3, D4) admin-only on every method — a full annulment voids a DIAN document", async () => {
+    for (const method of ["POST", "GET"]) {
+      expect((await request("/api/credit-notes", method, EMPLOYEE)).status, `credit-notes ${method}`).toBe(403);
+    }
+    expect((await request("/api/credit-notes", "POST", ADMIN)).status).toBe(200);
+    // The prefix must not swallow the C-19 staff routes.
+    expect((await request("/api/credit-note-queue", "GET", EMPLOYEE)).status).toBe(200);
+    expect((await request("/api/partial-credit-notes", "POST", EMPLOYEE)).status).toBe(200);
+  });
+
   it("keeps /api/stale-pending (2.18) admin-only on GET", async () => {
     expect((await request("/api/stale-pending", "GET", EMPLOYEE)).status).toBe(403);
     expect((await request("/api/stale-pending", "GET", ADMIN)).status).toBe(200);

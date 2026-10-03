@@ -5,6 +5,7 @@ import { type LucideIcon, Cog, Home, LogOut, Settings, User } from "lucide-react
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
+import { isAdminRoleCookie } from "@/services/sessionCookies";
 
 interface NavItem {
   href: string;
@@ -24,7 +25,7 @@ const NAV_ITEMS: NavItem[] = [
 /** Reads the client-readable vet_role cookie (UI display only — non-HttpOnly). */
 function readIsAdmin(): boolean {
   if (typeof document === "undefined") return false;
-  return document.cookie.split("; ").some((c) => c === "vet_role=admin");
+  return isAdminRoleCookie(document.cookie);
 }
 
 /**

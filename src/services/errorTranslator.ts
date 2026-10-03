@@ -204,6 +204,14 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  forbidden: {
+    // Task 12.3. Our own role refusal (`ACCESS_DENIED.forbidden`), not a Siigo
+    // code: the proxy or `requireAdmin` rejected the request before any work.
+    message: "Esta acción requiere rol de administrador. No se envió nada a Siigo; pida a un administrador que la realice.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   queue_time_budget_exhausted: {
     // Task 2.7. Read-only poll: nothing was written, the next poll retries.
     message:

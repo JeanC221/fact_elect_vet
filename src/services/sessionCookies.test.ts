@@ -6,6 +6,7 @@ import {
   clearSessionCookie,
   createRoleCookie,
   createSessionCookie,
+  isAdminRoleCookie,
 } from "@/services/sessionCookies";
 
 describe("session cookie", () => {
@@ -65,5 +66,19 @@ describe("role cookie (client-readable, UI display only)", () => {
     expect(cookie.value).toBe("");
     expect(cookie.maxAge).toBe(0);
     expect(cookie.httpOnly).toBe(false);
+  });
+});
+
+describe("isAdminRoleCookie (UI display only)", () => {
+  it("is true only for an exact vet_role=admin pair", () => {
+    expect(isAdminRoleCookie("vet_role=admin")).toBe(true);
+    expect(isAdminRoleCookie("theme=dark; vet_role=admin; x=1")).toBe(true);
+  });
+
+  it("is false for the employee value, a missing cookie or a lookalike", () => {
+    expect(isAdminRoleCookie("vet_role=user")).toBe(false);
+    expect(isAdminRoleCookie("")).toBe(false);
+    expect(isAdminRoleCookie("vet_role=admin2")).toBe(false);
+    expect(isAdminRoleCookie("xvet_role=admin")).toBe(false);
   });
 });

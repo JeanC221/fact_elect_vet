@@ -44,6 +44,12 @@ describe("translateSiigoError", () => {
     expect(r.message).toContain("No se envió nada a Siigo");
   });
 
+  it("task 12.3 — forbidden (our admin-only refusal) names the role and is not retryable", () => {
+    const r = translateSiigoError(new SiigoApiError("forbidden", "Se requiere rol de administrador."));
+    expect(r).toMatchObject({ code: "forbidden", severity: "error", retryable: false });
+    expect(r.message).toContain("administrador");
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");
