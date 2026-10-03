@@ -1699,7 +1699,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 `docs/SQL_T4_verificacion.sql`** (solo lectura); si la consulta 1 sale vacía, se para.
 **No hay DDL en T4.**
 
-- [ ] **4.1 — Constructores puros de filas (servidor y cliente comparten)**
+- [x] **4.1 — Constructores puros de filas (servidor y cliente comparten)**
   - Modelo: **Sonnet** — mappers puros con tests; no toca claims ni BD.
   - Archivos: `src/mappers/invoiceHistory.ts`, `src/app/page.tsx` + `invoiceHistory.test.ts`.
   - Cambio: (a) `historySnapshotSchema` = `{ formSnapshot?: quickEditFormSchema, patientName?: string(1..200) }`
@@ -1713,6 +1713,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     descartado, fila válida; NC `Rejected` → original intacto); historial del cliente sin cambios visibles; gates.
   - Commit: `refactor(history): pure history-row builders shared by server and client`
   - Depende de: —.
+  - **Resultado:** `historySnapshotSchema`, `buildEmissionEntry` (Σ pagos en centavos; `identificationNumber` del payload; `patientName` vacío → ausente), `buildAnnulmentHistory({consultationId, invoiceId}, original, …)` (campos de visualización copiados de la fila original, no de la fila de tabla), `buildPartialCreditNoteEntry` (mismo texto que `page.tsx`) y `sanitizeEntryForStore` (descarta `invoiceNumber`/`observations`/`patientName`/`formSnapshot` inválidos; `null` solo si falla un campo obligatorio). `page.tsx` usa (c) y (d). `buildEmissionEntry` y `sanitizeEntryForStore` aún sin llamadores (4.2/4.3). Cambio menor: NC total sin fila original en el historial local → `paymentMethod: ""` (antes copiaba «Pendiente» de la fila de tabla). Gates: tsc y 1488 tests en verde.
 
 - [ ] **4.2 — Escritura transaccional (claim + fila) con fallback**
   - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` en transacción. Salvaguarda: `/code-review high`.

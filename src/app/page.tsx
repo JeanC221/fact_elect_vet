@@ -23,6 +23,7 @@ import {
 import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
+  buildPartialCreditNoteEntry,
   toInvoiceHistoryEntry,
   mapSiigoInvoiceStatus,
   serializeInvoiceHistory,
@@ -288,7 +289,7 @@ export default function HomePage() {
         return data;
       }, { maxRetries: 5 });
       const { creditNoteEntry, annulledOriginal, creditNoteStatus } = buildAnnulmentHistory(
-        annulTarget,
+        { consultationId: annulTarget.consultationId, invoiceId: annulTarget.invoiceId },
         history.find((e) => e.invoiceId === annulTarget.invoiceId),
         response,
         new Date(),
@@ -335,17 +336,7 @@ export default function HomePage() {
         return;
       }
       const original = history.find((e) => e.invoiceId === cnTarget.siigoInvoiceId);
-      const entry: InvoiceHistoryEntry = {
-        invoiceId: data.id,
-        cufe: data.cufe ?? "",
-        status: mapSiigoInvoiceStatus(data.status ?? "Draft"),
-        consultationId: cnTarget.consultationId,
-        paymentMethod: original?.paymentMethod ?? "",
-        observations: `Nota crédito parcial (NC Provet #${cnTarget.provetCreditNoteId}) sobre ${cnTarget.siigoInvoiceId}`,
-        emittedAt: new Date(),
-        patientName: original?.patientName,
-        formSnapshot: original?.formSnapshot,
-      };
+      const entry = buildPartialCreditNoteEntry(data as { id: string; cufe?: string; status?: string }, cnTarget, original, new Date());
       updateHistory((prev) => [...prev, entry], [entry]);
       setCnTarget(null);
       showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildAnnulmentHistory, buildInvoiceHistory, filterInvoiceHistory, invoiceHistoryEntrySchema,
-  paginateHistory, toInvoiceHistoryEntry, type InvoiceHistoryEntry,
+  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, filterInvoiceHistory,
+  historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, sanitizeEntryForStore, toInvoiceHistoryEntry,
+  type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
@@ -115,7 +116,7 @@ describe("paginateHistory", () => {
   });
 });
 describe("buildAnnulmentHistory (12.5)", () => {
-  const target = historyRows[0];
+  const target = { consultationId: historyRows[0].consultationId, invoiceId: historyRows[0].invoiceId };
   const original = seedEntries[0];
   const at = new Date("2026-09-01T10:00:00.000Z");
 
@@ -142,5 +143,71 @@ describe("buildAnnulmentHistory (12.5)", () => {
     expect(r.creditNoteEntry.status).toBe("Draft");
     expect(r.creditNoteEntry.cufe).toBe("");
     expect(r.annulledOriginal).toBeNull();
+  });
+});
+
+
+const snap = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 1, netConfirmed: false };
+const payload = { customer: { identification: "9876544331" }, payments: [{ id: 1, value: 0.1 }, { id: 2, value: 0.2 }, { id: 3, value: 70 }] } as never;
+const at0 = new Date("2026-09-01T10:00:00.000Z");
+
+describe("historySnapshotSchema (4.1a)", () => {
+  it("accepts an empty object and a valid snapshot; rejects a malformed formSnapshot or a >200 patientName", () => {
+    expect(historySnapshotSchema.safeParse({}).success).toBe(true);
+    expect(historySnapshotSchema.safeParse({ formSnapshot: snap, patientName: "Bart" }).success).toBe(true);
+    expect(historySnapshotSchema.safeParse({ formSnapshot: { ...snap, email: "x" } }).success).toBe(false);
+    expect(historySnapshotSchema.safeParse({ patientName: "a".repeat(201) }).success).toBe(false);
+  });
+});
+
+describe("buildEmissionEntry (4.1b)", () => {
+  it("forces paidAmount = Σ payments and identificationNumber = customer.identification", () => {
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { formSnapshot: snap, patientName: "Bart" }, "Efectivo");
+    expect(e.formSnapshot?.paidAmount).toBe(70.3);
+    expect(e.formSnapshot?.identificationNumber).toBe("9876544331");
+    expect(e.formSnapshot?.name).toBe("Adam Love");
+    expect(e.paymentMethod).toBe("Efectivo");
+    expect(e.patientName).toBe("Bart");
+  });
+  it('patientName "" or blank → absent; no snapshot → formSnapshot absent', () => {
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "" }).patientName).toBeUndefined();
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "   " }).patientName).toBeUndefined();
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined);
+    expect(e.formSnapshot).toBeUndefined();
+    expect(e.paymentMethod).toBe("");
+  });
+});
+
+describe("buildPartialCreditNoteEntry (4.1d)", () => {
+  const t = { consultationId: "C9", provetCreditNoteId: "60", siigoInvoiceId: "GUID-50" };
+  it("same text as before and copies display fields from the original", () => {
+    const orig = { ...seedEntries[0], paymentMethod: "Efectivo", patientName: "Bart", formSnapshot: snap };
+    const e = buildPartialCreditNoteEntry({ id: "NC-7", cufe: "CU", status: "Accepted" }, t, orig, at0);
+    expect(e).toEqual({
+      invoiceId: "NC-7", cufe: "CU", status: "Accepted", consultationId: "C9", paymentMethod: "Efectivo",
+      observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50", emittedAt: at0, patientName: "Bart", formSnapshot: snap,
+    });
+  });
+  it("no original / no status → empty payment method, Draft", () => {
+    const e = buildPartialCreditNoteEntry({ id: "NC-8" }, t, undefined, at0);
+    expect(e).toMatchObject({ status: "Draft", cufe: "", paymentMethod: "" });
+  });
+});
+
+describe("sanitizeEntryForStore (4.1e)", () => {
+  it("a valid row passes unchanged", () => {
+    expect(sanitizeEntryForStore(seedEntries[0])).toEqual(seedEntries[0]);
+  });
+  it("an invalid snapshot is dropped but the row survives", () => {
+    const bad = { ...mk(0, "CON-1"), patientName: "Bart", formSnapshot: { ...snap, email: "nope" } } as InvoiceHistoryEntry;
+    const r = sanitizeEntryForStore(bad);
+    expect(r).not.toBeNull();
+    expect(r?.formSnapshot).toBeUndefined();
+    expect(r?.patientName).toBe("Bart");
+    expect(invoiceHistoryEntrySchema.safeParse(r).success).toBe(true);
+  });
+  it("an empty patientName is dropped; an invalid required field → null", () => {
+    expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), patientName: "" })?.patientName).toBeUndefined();
+    expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), consultationId: "" })).toBeNull();
   });
 });
