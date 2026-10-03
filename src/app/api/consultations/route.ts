@@ -13,7 +13,7 @@ import {
 } from "@/services/provetApi";
 import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
-import { singleFlight } from "@/services/singleFlight";
+import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
 import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import { translateSiigoError } from "@/services/errorTranslator";
@@ -24,18 +24,25 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 80;
 
 /**
- * Task 2.7 — concurrent polls of the same instance share one Provet fan-out.
- * Key = sync window, so a window change never serves another window's data.
- * Only in-flight requests are shared (no TTL); across instances it does not
- * dedupe. `requireSession` and the token stay per request.
+ * Task 2.7 + 2.15 — polls of the same instance share one Provet fan-out: while
+ * it is in flight (single-flight) and for QUEUE_CACHE_TTL_MS after it started
+ * (`queueReadCache`). Key = sync window. Per instance only (Vercel Fluid), not
+ * across instances. `requireSession` stays per request; the Provet token is
+ * asked for only by the leader, so a cache hit touches neither Provet nor its
+ * token endpoint. Errors are never cached.
+ *
+ * RULE (T5): the cache holds Provet data ONLY. When the queue is crossed with
+ * `invoice_claims`, that cross runs per request, AFTER `queueReadCache.run`,
+ * never inside the cached function — a claim taken seconds ago must show up on
+ * the next poll, not 30 s later — and it builds new rows: the cached payload is
+ * shared by every request and frozen (`freezeDeep`).
+ *
+ * Accepted trade-offs: (a) after an emission, OTHER devices may see the row as
+ * pending for up to TTL + their poll interval (the emitting tab hides it
+ * itself; a second emission is stopped by `invoice_claims` and the Provet
+ * re-read of `POST /api/invoices`, C-18/C-19). (b) A hit does not ask for the
+ * token, so a broken Provet credential surfaces up to 30 s later.
  */
-const queueFlight = singleFlight<number, QueuePayload>();
-
-interface QueuePayload {
-  rows: ReturnType<typeof buildQueueFromProvet>;
-  provetConsultations: number;
-}
-
 const ranOutOfBudget = (code: string, deadline: Deadline) =>
   code === "request_budget_exhausted" || (code === "request_timeout" && deadline.expired());
 
@@ -52,7 +59,9 @@ const ranOutOfBudget = (code: string, deadline: Deadline) =>
  * = 3 requests/min against each of these endpoints — 6 against `/invoice/` —
  * plus the sequential `/invoicerow/` call below. With the real team (owner +
  * receptionists, ~4 devices) that is ~12 requests/min per endpoint, ~24
- * against `/invoice/` (limit 60/min), before the weight below.
+ * against `/invoice/` (limit 60/min), before the weight below. Since task
+ * 2.15 that is the cost per INSTANCE, not per device: at most 2 fan-outs/min
+ * (TTL 30 s) whatever the number of devices polling the same instance.
  *
  * The unresolved multiplier is the per-call WEIGHT: a custom page_size counts
  * as `ceil(requested_page_size / endpoint_default_page_size)` requests.
@@ -74,10 +83,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   try {
-    const token = await getProvetAccessToken(deadline);
-    const { rows, provetConsultations } = await queueFlight.run(
+    const { rows, provetConsultations } = await queueReadCache.run(
       syncWindowDays(),
-      () => measuredFetchQueue(token, deadline),
+      async () => freezeDeep(await measuredFetchQueue(await getProvetAccessToken(deadline), deadline)),
       {
         deadline,
         onExhausted: () =>

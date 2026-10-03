@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 
 vi.mock("@/services/provetAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetAuth")>("@/services/provetAuth");
@@ -23,6 +23,7 @@ vi.mock("@/mappers/provetToQueue", async () => {
   return { ...actual, buildQueueFromProvet: vi.fn(() => []) };
 });
 
+import { NextRequest } from "next/server";
 import { GET } from "./route";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import {
@@ -32,9 +33,12 @@ import {
   fetchQueueInvoices,
   fetchPhoneNumbersByClients,
   fetchInvoiceRowsForInvoices,
+  syncWindowDays,
   ProvetApiError,
 } from "@/services/provetApi";
+import { buildQueueFromProvet } from "@/mappers/provetToQueue";
 
+import { queueReadCache, QUEUE_CACHE_TTL_MS } from "@/services/queueReadCache";
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
@@ -47,6 +51,9 @@ beforeAll(async () => {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   sessionCookie = await issueSessionCookie(ADMIN_SESSION);
 });
+
+// Task 2.15 — the queue read is cached per instance; every test starts cold.
+beforeEach(() => queueReadCache.clear());
 
 function authed(url: string) {
   return requestWithCookie(url, sessionCookie);
@@ -199,5 +206,90 @@ describe("GET /api/consultations — 2.7 (budget and single-flight)", () => {
     expect(json.error.code).toBe("queue_time_budget_exhausted");
     expect(json.error.message).toMatch(/próximo sondeo/);
     expect(json.rows).toEqual([]);
+  });
+});
+
+describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)", () => {
+  const savedWindow = process.env.PROVET_SYNC_WINDOW_DAYS;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (savedWindow === undefined) delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    else process.env.PROVET_SYNC_WINDOW_DAYS = savedWindow;
+  });
+
+  it("TTL is 30 s", () => {
+    expect(QUEUE_CACHE_TTL_MS).toBe(30_000);
+  });
+
+  it("5 sequential GETs within 30 s → 1 fan-out and 1 token; at 31 s, another", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    for (let i = 0; i < 5; i++) {
+      const res = await GET(authed("http://localhost/api/consultations"));
+      expect(res.status).toBe(200);
+      vi.setSystemTime(Date.now() + 5_000);
+    }
+    expect(fetchConsultations).toHaveBeenCalledTimes(1);
+    expect(fetchQueueInvoices).toHaveBeenCalledTimes(1);
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
+    // A hit touches neither Provet nor its token endpoint.
+    expect(getProvetAccessToken).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(t0 + 31_000);
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    expect(fetchConsultations).toHaveBeenCalledTimes(2);
+    expect(getProvetAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed read leaves no entry: the next GET retries", async () => {
+    vi.mocked(fetchConsultations).mockRejectedValueOnce(new ProvetApiError("provet_error", "x"));
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(502);
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    expect(fetchConsultations).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed token request is not cached either", async () => {
+    vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new Error("auth down"));
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(502);
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    expect(getProvetAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("changing PROVET_SYNC_WINDOW_DAYS never serves the other window's data", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    vi.mocked(fetchConsultations).mockResolvedValueOnce(
+      [{ id: "7", client: "https://p/client/1/", patients: [] }] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
+    );
+    const a = await (await GET(authed("http://localhost/api/consultations"))).json();
+    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30 });
+    process.env.PROVET_SYNC_WINDOW_DAYS = "5";
+    const b = await (await GET(authed("http://localhost/api/consultations"))).json();
+    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5 });
+    expect(fetchConsultations).toHaveBeenCalledTimes(2);
+  });
+
+  it("the cached payload is frozen: a per-request step cannot mutate it for others", async () => {
+    vi.mocked(buildQueueFromProvet).mockReturnValueOnce([{ id: "7" }] as unknown as ReturnType<typeof buildQueueFromProvet>);
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    const cached = await queueReadCache.run(syncWindowDays(), () => Promise.reject(new Error("must be a hit")));
+    expect(Object.isFrozen(cached)).toBe(true);
+    expect(Object.isFrozen(cached.rows[0])).toBe(true);
+  });
+
+  it("the session is still checked on a cache hit", async () => {
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    const anon = await GET(new NextRequest("http://localhost/api/consultations"));
+    expect(anon.status).toBe(401);
+    expect(fetchConsultations).toHaveBeenCalledTimes(1);
   });
 });

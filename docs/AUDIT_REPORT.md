@@ -1124,7 +1124,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
   - Commit: `chore(provet): log per-endpoint calls, 429s and latency`
   - **Resultado:** `provetMetrics.ts` (contador por sondeo con `AsyncLocalStorage`, claves = path del endpoint, nunca URL) + `recordProvetCall` en `fetchProvetPage` (cada intento HTTP, reintentos 429 incluidos). `measuredFetchQueue` en `/api/consultations` emite un `console.info` JSON `provet_queue_poll` por abanico (solo el líder del single-flight; quien se une no suma línea): `provetConsultations`, `totalMs`, `pages`, `rateLimited` y por endpoint `calls/pages/rateLimited/retryAfterSeconds/totalMs/maxMs`. Sin cambio de respuesta ni de errores. 4 tests nuevos; suite 1322 verde, `tsc` limpio. **H-15 sigue abierto:** falta leer el log en preview/producción.
 
-- [ ] **2.15 — Caché compartida con TTL de la cola (solo la parte de Provet)**
+- [x] **2.15 — Caché compartida con TTL de la cola (solo la parte de Provet)**
   - Modelo: **Opus** — frontera entre la cola y `invoice_claims`; salvaguarda:
     `/code-review high` antes del push.
   - Archivos: `src/services/singleFlight.ts` (o un `ttlFlight.ts` nuevo),
@@ -1149,6 +1149,9 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
     - Peso recalculado con TTL: `/invoice/` ≤ 12 llamadas/min con 30 s,
       independiente del nº de dispositivos.
   - Commit: `perf(queue): share the Provet queue read across devices with a short TTL`
+  - **Resultado:** `ttlFlight.ts` (single-flight + caché por clave del último valor **resuelto**; TTL contado desde el **inicio** del abanico, así un hit nunca sirve datos de más de 30 s; errores y lecturas más lentas que el TTL no se guardan; `clear()` con generación para que un vuelo en curso no reescriba). `queueReadCache.ts`: `QUEUE_CACHE_TTL_MS = 30_000` exportada, sin env var; clave = `syncWindowDays()`; payload congelado en profundidad (`freezeDeep`) porque todos los hits comparten el mismo objeto. La ruta pide el token **dentro** del líder: un hit no toca Provet ni su endpoint de token; `requireSession` sigue por petición. Regla T5 en comentario de la ruta: el cruce con `invoice_claims` va **después** de `queueReadCache.run`, construyendo filas nuevas. Test de grafo de importaciones: **solo** `consultations/route.ts` alcanza la caché (recorre todas las `route.ts` de `src/app/api`, transitivamente). 18 tests nuevos; suite 1357 verde, `tsc` limpio. `/code-review high` hecho: aplicados congelado, generación en `clear()`, no guardar entradas expiradas y test invertido; rechazado «la caché se apaga si el abanico tarda > 30 s» (single-flight impide solapes: sigue ≤ 2 abanicos/min).
+    - **Alcance real:** por instancia (Fluid). Peso = 2 abanicos/min **× nº de instancias calientes**, independiente del nº de dispositivos. Con la ventana actual de 30 d (≈ 31 llamadas a `/invoice/` por abanico) una instancia = 62/min = **103 %** de 60/min → sigue sin cumplir hasta 2.16; con 5 d (≈ 6) = **12/min = 20 %** por instancia. El nº real de instancias se lee en el log de 2.14 (líneas `provet_queue_poll` por minuto).
+    - **Riesgos aceptados:** (a) tras una emisión, **otros** dispositivos pueden ver la fila pendiente hasta TTL + su intervalo de sondeo (≤ 50 s; antes ≤ 20 s); la pestaña que emite la oculta sola y un segundo intento lo frenan `invoice_claims` y la relectura de Provet de `POST /api/invoices` (C-18/C-19). (b) Un hit no pide token: una credencial de Provet rota se nota hasta 30 s después.
 
 - [ ] **2.16 — Ventana por defecto de 5 días**
   - Modelo: **Sonnet** — constante y documentación.
