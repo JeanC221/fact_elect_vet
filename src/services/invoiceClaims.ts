@@ -190,13 +190,19 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
  * Only transitions FROM `emitted`: a claim in any other state (already
  * `annulling`, already `annulled`, still `pending`/`unknown`) is refused —
  * see `annulmentConflictMessage` for the staff-facing reason.
+ *
+ * Task 12.2 — and only for the invoice this consultation actually emitted:
+ * `siigoInvoiceId` (the `invoice` the credit note will be sent against) must
+ * equal `invoice_id`, checked inside the same UPDATE. Otherwise a session could
+ * lock consultation A and void invoice B at the DIAN (B's claim untouched, A
+ * re-billable with its invoice still alive) → `AnnulmentInvoiceMismatchError`.
  */
-export async function acquireAnnulmentClaim(consultationId: string): Promise<void> {
+export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string): Promise<void> {
   // C-19 — shared mutex with the partial credit-note flow
   // (`creditNoteClaims.ts`, module header). The row lock comes first, so the
   // credit-note check below runs on a snapshot taken AFTER any concurrent
-  // partial claim committed. The UPDATE itself is byte-for-byte the one C-10
-  // always sent: the table, its states and its guards are unchanged.
+  // partial claim committed. Task 12.2 added one guard to C-10's UPDATE:
+  // `AND invoice_id = $2`, the claim's binding to the invoice being credited.
   const client = await getPool().connect();
   let updated = false;
   try {
@@ -206,6 +212,15 @@ export async function acquireAnnulmentClaim(consultationId: string): Promise<voi
       [consultationId],
     );
     const invoiceId = locked.rows[0]?.invoice_id ?? null;
+    // Task 12.2 — checked first: the partial-credit-note check below is about
+    // the claim's invoice, which is irrelevant if the request targets another.
+    // Same answer as the UPDATE guard (the row is locked), but explicit.
+    if (locked.rows[0]?.status === "emitted" && invoiceId !== siigoInvoiceId) {
+      throw new AnnulmentInvoiceMismatchError(
+        rowToClaim({ consultation_id: consultationId, status: "emitted", invoice_id: invoiceId, claimed_at: new Date(), last_error: null }),
+        consultationId,
+      );
+    }
     if (invoiceId) {
       const active = await client.query<{ provet_credit_note_id: string; status: string }>(
         `SELECT provet_credit_note_id, status FROM credit_note_claims
@@ -223,9 +238,9 @@ export async function acquireAnnulmentClaim(consultationId: string): Promise<voi
     const result = await client.query<{ consultation_id: string }>(
       `UPDATE invoice_claims
      SET status = 'annulling', resolved_at = NULL, last_error = NULL
-     WHERE consultation_id = $1 AND status = 'emitted'
+     WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2
      RETURNING consultation_id`,
-      [consultationId],
+      [consultationId, siigoInvoiceId],
     );
     await client.query("COMMIT");
     updated = Boolean(result.rowCount);
@@ -257,6 +272,20 @@ export class AnnulmentBlockedByCreditNoteError extends AnnulmentNotAllowedError 
     this.message =
       `Esta factura ya tiene nota(s) crédito parcial(es) (Provet ${provetCreditNoteIds.map((id) => `#${id}`).join(", ")}). ` +
       "Anularla completa acreditaría más de lo facturado. Para devolver el resto, cree la nota crédito en Provet y emítala desde Notas crédito pendientes.";
+  }
+}
+
+/**
+ * Task 12.2 (D1) — the invoice the credit note targets is not the one this
+ * consultation's claim emitted. Refused before any POST; the claim stays `emitted`.
+ */
+export class AnnulmentInvoiceMismatchError extends AnnulmentNotAllowedError {
+  constructor(claim: InvoiceClaim | null, consultationId: string) {
+    super(claim, consultationId);
+    this.name = "AnnulmentInvoiceMismatchError";
+    this.message =
+      "La factura que intenta anular no es la factura vigente de esta consulta. No se envió nada a Siigo; " +
+      "recargue el historial y anule desde la factura correcta.";
   }
 }
 

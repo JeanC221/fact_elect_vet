@@ -195,6 +195,15 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  annulment_invoice_mismatch: {
+    // Task 12.2. The credit note targeted an invoice other than the one this
+    // consultation emitted. Refused before the claim moved and before any POST.
+    message:
+      "La factura que intenta anular no es la factura vigente de esta consulta. No se envió nada a Siigo; recargue el historial y anule desde la factura correcta.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   queue_time_budget_exhausted: {
     // Task 2.7. Read-only poll: nothing was written, the next poll retries.
     message:

@@ -11,6 +11,7 @@ import {
   acquireAnnulmentClaim,
   annulmentConflictMessage,
   AnnulmentBlockedByCreditNoteError,
+  AnnulmentInvoiceMismatchError,
   AnnulmentNotAllowedError,
   markClaimAnnulled,
   releaseAnnulmentClaim,
@@ -124,7 +125,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device is already annulling this same
     // consultation, we never reach Siigo — the losing request stops here.
-    await acquireAnnulmentClaim(consultationId);
+    // Task 12.2 — bound to `payload.invoice`: the claim only moves if that is
+    // the invoice this consultation emitted, so the POST and the reconciliation
+    // below (both keyed on `payload.invoice`) always target the claimed invoice.
+    await acquireAnnulmentClaim(consultationId, payload.invoice);
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of
     // the POST, never out of the reconciliation reserve.
@@ -182,6 +186,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (err instanceof AnnulmentBlockedByCreditNoteError) {
       return NextResponse.json(
         { error: { code: "annulment_blocked_by_credit_note", message: err.message } },
+        { status: 409 },
+      );
+    }
+    // Task 12.2 — also a subclass: checked before the generic 409.
+    if (err instanceof AnnulmentInvoiceMismatchError) {
+      return NextResponse.json(
+        { error: { code: "annulment_invoice_mismatch", message: err.message } },
         { status: 409 },
       );
     }

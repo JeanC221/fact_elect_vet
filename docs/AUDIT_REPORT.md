@@ -1318,7 +1318,7 @@ se puede parsear la factura) y de 12.2.
   - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla), registrada luego en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
   - **Actualización 2026-10-03:** el script se corrió y Siigo respondió **401** en `/auth` (credenciales del sandbox compartido rotadas o reiniciadas); Jean pidió credenciales nuevas, idealmente una empresa de pruebas propia. La colección de Postman de Siigo no trae respuestas guardadas. **12.4 ya no espera esta medición** (decisión en 12.4, a prueba de fallos); la medición pasa a ser condición para producción.
 
-- [ ] **12.2 — Vincular el claim de anulación a la factura (D1)**
+- [x] **12.2 — Vincular el claim de anulación a la factura (D1)**
   - Modelo: **Opus** — estados de `invoice_claims`. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceClaims.ts` (`acquireAnnulmentClaim`),
     `src/app/api/credit-notes/route.ts` + tests.
@@ -1331,6 +1331,29 @@ se puede parsear la factura) y de 12.2.
     de A sigue `emitted`; coincidencia → igual que hoy; los tests de C-10/C-19
     (`AnnulmentBlockedByCreditNoteError`) siguen verdes; gates en verde.
   - Commit: `fix(credit-notes): bind the annulment claim to the invoice being credited`
+  - **Resultado:** `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`; el `UPDATE`
+    lleva `AND invoice_id = $2` (guard atómico; `NULL` nunca coincide → falla cerrado).
+    Además, tras el `FOR UPDATE` y **antes** de la consulta de NC parciales, un claim
+    `emitted` con otra factura lanza `AnnulmentInvoiceMismatchError` (la consulta de
+    parciales es sobre la factura del claim y daría un motivo falso). La ruta pasa
+    `payload.invoice` y responde 409 `annulment_invoice_mismatch` sin POST ni
+    reconciliación; claim intacto (ROLLBACK). Código en `errorTranslator`.
+    `scripts/verificar-lock-nc.ts`: llamada ajustada a la firma nueva (1 línea, la
+    exige `tsc`). Mutación: quitar el guard del `UPDATE` rompe 3 tests.
+    **Compuerta §1B:** (1) no es comportamiento de proveedor sino invariante propio:
+    `invoice_id` = `response.id` de Siigo (`markClaimEmitted`), mismo espacio que
+    `payload.invoice`; (2) sin campo nativo; (3) solo dispara con un cliente que
+    manda una factura ajena o con un historial local desfasado; (4) radio: bloquea
+    **solo la anulación** (no la emisión), con 409 y nada enviado; la salida es
+    anular desde la factura correcta o en Siigo Nube.
+    `/code-review high`: 8 hallazgos, 4 aplicados (#1 orden frente a parciales,
+    #3 mismo texto en error y traductor, #4 comentario obsoleto «byte-for-byte», #5
+    chequeo explícito tras el lock); #2 → §H; #6 (claim `emitted` sin `invoice_id`
+    → mensaje de «factura equivocada») descartado: no es una forma que produzca el
+    código (`markClaimEmitted` siempre fija el id) y falla cerrado; #7 (claim
+    sintetizado con `claimed_at` = ahora) descartado: mismo patrón que
+    `AnnulmentBlockedByCreditNoteError`, cambiar el `SELECT … FOR UPDATE` toca C-19;
+    #8 (el payload sigue siendo del cliente) = D2, es 12.4.
 
 - [ ] **12.3 — Anulación solo admin (D4)**
   - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
@@ -1452,6 +1475,7 @@ se puede parsear la factura) y de 12.2.
 | T12 plan | (este commit) | 1.404 | 2026-10-03 | Solo docs (§5). Diagnóstico D1–D5 (claim no vinculado a `payload.invoice`, ítems armados en el navegador, `stamp.send` del cliente, anulación por cualquier sesión, estado `Accepted` fijo); 6 microtareas 12.1–12.6; 12.4 bloqueada por la medición 12.1 (lo ejecuta Jean) |
 | 12.1 | (este commit) | 1.404 | 2026-10-03 | `scripts/medir-t12.ts` (solo lectura; sin `src/`): forma de `GET /v1/invoices/{id}` (≤ 5 peticiones) y cuadre Σ(ítems) = Σ(pagos) = `total`, en estructura sin datos. Probado contra un Siigo simulado en local; **no ejecutado contra Siigo** (lo corre Jean). 12.4 sigue bloqueada |
 | T12 orden | (este commit) | 1.404 | 2026-10-03 | Solo docs. Decisión de Jean: 12.4 se hace con la forma documentada y fallando cerrado (condiciones en 12.4); la medición real de 12.1 pasa a ser requisito de producción. Orden: 12.2 → 12.3 (requiere que Jean confirme la premisa de dos credenciales compartidas) → 12.4 → 12.5 → 12.6, cada una en su sesión con el modelo que declara |
+| 12.2 | (este commit) | 1.413 | 2026-10-03 | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`: `AND invoice_id = $2` en el `UPDATE` + chequeo tras el lock antes de las NC parciales → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch`, 0 llamadas a Siigo, claim sigue `emitted`. Código en `errorTranslator`. `/code-review high`: 8 hallazgos, 4 aplicados, #2 → §H, #6/#7 descartados, #8 = 12.4. Gates: 78 archivos / 1.413 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1590,3 +1614,11 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   páginas por abanico con 250 consultas en la ventana → ≈ 44 % de 100/min por
   instancia). Opciones: pedir filas solo de las consultas sin documento DIAN, o un
   TTL mayor. Decidir con el log de 2.14.
+- **(12.2) Los 409 de anulación no tienen traducción.** `annulment_not_allowed` y
+  `annulment_blocked_by_credit_note` no están en `ERROR_TRANSLATIONS`; el cliente
+  (`page.tsx`, `translateSiigoError`) los muestra con el texto genérico «No se pudo
+  emitir la factura… intente nuevamente», y se pierde el motivo del servidor (p. ej.
+  «ya tiene nota(s) crédito parcial(es)… cree la nota crédito en Provet»). Añadir
+  las entradas o dejar pasar el mensaje del servidor como hace
+  `consultation_already_claimed`. Encaja con 12.5 (cliente de anulación). Del
+  `/code-review high` de 12.2.

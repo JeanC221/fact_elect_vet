@@ -38,6 +38,12 @@ describe("translateSiigoError", () => {
     }
   });
 
+  it("task 12.2 — annulment_invoice_mismatch says nothing was sent and is not retryable", () => {
+    const r = translateSiigoError(new SiigoApiError("annulment_invoice_mismatch", "x"));
+    expect(r).toMatchObject({ code: "annulment_invoice_mismatch", severity: "error", retryable: false });
+    expect(r.message).toContain("No se envió nada a Siigo");
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");

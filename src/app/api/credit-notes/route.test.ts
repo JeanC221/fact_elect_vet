@@ -23,16 +23,25 @@ vi.mock("@/services/db", () => ({
   getPool: () => ({ query: queryMock, connect: async () => ({ query: txQueryMock, release: vi.fn() }) }),
 }));
 
-/** Default transaction behavior: lock finds the emitted row, no partial NC, UPDATE succeeds. */
-function txDefault(opts: { updated?: boolean; activeCreditNotes?: string[] } = {}) {
-  txQueryMock.mockImplementation(async (sql: string) => {
+/**
+ * Default transaction behavior: lock finds the emitted row of INV-1, no
+ * partial NC, UPDATE succeeds. Task 12.2 — the UPDATE honours its
+ * `AND invoice_id = $2` guard against the locked row's invoice.
+ */
+function txDefault(opts: { lockedStatus?: string; claimInvoiceId?: string; activeCreditNotes?: string[] } = {}) {
+  const status = opts.lockedStatus ?? "emitted";
+  const claimInvoiceId = opts.claimInvoiceId ?? "INV-1";
+  txQueryMock.mockImplementation(async (sql: string, params: unknown[] = []) => {
     const q = sql.trim();
-    if (q.startsWith("SELECT status, invoice_id FROM invoice_claims")) return { rowCount: 1, rows: [{ status: "emitted", invoice_id: "INV-1" }] };
+    if (q.startsWith("SELECT status, invoice_id FROM invoice_claims")) return { rowCount: 1, rows: [{ status, invoice_id: claimInvoiceId }] };
     if (q.includes("FROM credit_note_claims")) {
       const ids = opts.activeCreditNotes ?? [];
       return { rowCount: ids.length, rows: ids.map((id) => ({ provet_credit_note_id: id, status: "resolved" })) };
     }
-    if (q.startsWith("UPDATE invoice_claims")) return { rowCount: opts.updated === false ? 0 : 1, rows: [] };
+    if (q.startsWith("UPDATE invoice_claims")) {
+      const bound = !/AND invoice_id = \$2/.test(q) || params[1] === claimInvoiceId;
+      return { rowCount: status === "emitted" && bound ? 1 : 0, rows: [] };
+    }
     return { rowCount: 0, rows: [] };
   });
 }
@@ -123,7 +132,7 @@ describe("POST /api/credit-notes", () => {
   });
 
   it("returns 409 annulment_not_allowed when the claim cannot move to annulling (already annulling/annulled/pending/unknown)", async () => {
-    txDefault({ updated: false }); // acquireAnnulmentClaim: no row updated
+    txDefault({ lockedStatus: "annulling" }); // acquireAnnulmentClaim: no row updated
     queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ consultation_id: CONSULTATION_ID, status: "annulling", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }] });
 
     const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
@@ -132,6 +141,32 @@ describe("POST /api/credit-notes", () => {
     expect(res.status).toBe(409);
     expect(json.error.code).toBe("annulment_not_allowed");
     expect(submitCreditNote).not.toHaveBeenCalled();
+  });
+
+  // Task 12.2 (D1) — claim of consultation A + payload.invoice of B.
+  it("binds the claim to payload.invoice: the UPDATE carries it as $2", async () => {
+    vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-1", cufe: "CUFE-1", status: "Accepted", observations: undefined, invoice: { id: "INV-1" } });
+
+    await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+
+    const [sql, params] = txQueryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
+    expect(sql).toContain("AND invoice_id = $2");
+    expect(params).toEqual([CONSULTATION_ID, validCreditNote.invoice]);
+  });
+
+  it("returns 409 annulment_invoice_mismatch when payload.invoice is not the consultation's invoice — Siigo is never called and the claim is untouched", async () => {
+    txDefault({ claimInvoiceId: "INV-A" }); // consultation A emitted INV-A; payload credits INV-1
+
+    const res = await POST(postCreditNote({ consultationId: CONSULTATION_ID, payload: validCreditNote }));
+    const json = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("annulment_invoice_mismatch");
+    expect(submitCreditNote).not.toHaveBeenCalled();
+    expect(reconcileCreditNote).not.toHaveBeenCalled();
+    // No release / mark-annulled / re-read: claim A stays `emitted`.
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(txQueryMock.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
   });
 
   it("C-19: returns 409 with the partial-credit-note reason when the invoice already has one — Siigo is never called", async () => {
@@ -387,9 +422,9 @@ describe("POST /api/credit-notes — task 1.6: request deadline", () => {
       return { accessToken: mockAccessToken, partnerId: mockPartnerId };
     });
     const txDefaultImpl = txQueryMock.getMockImplementation()!;
-    txQueryMock.mockImplementation(async (sql: string) => {
+    txQueryMock.mockImplementation(async (sql: string, params?: unknown[]) => {
       if (sql.trim().startsWith("SELECT status, invoice_id FROM invoice_claims")) advance(40_000);
-      return txDefaultImpl(sql);
+      return txDefaultImpl(sql, params);
     });
     vi.mocked(submitCreditNote).mockResolvedValueOnce({ id: "NC-1", cufe: "C", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
 
