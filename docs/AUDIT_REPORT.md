@@ -1085,6 +1085,118 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       atribuirse a un 429 capturado. Se cierra solo con una medición posterior.
     - `EVIDENCIA_APIS.md`: no se toca; 2.1 ya está en §2.14 (y las notas de §2.4/§2.10).
 
+### 4.4 Extensión de T2 — peso real de la cola (2.14–2.18)
+
+Abierta tras el cierre con excepción de 2.13. **Premisas de Jean (2026-10-03):**
+hasta ~50 consultas/día y 2–5 dispositivos simultáneos, **ambas pueden subir**; la
+clínica factura casi de inmediato (el plazo máximo lo confirma el contador, sin
+confirmar: ver §H «ventana»). Cuentas (peso 1, sin caché → con caché TTL 30 s):
+
+| Ventana | N_ventana | Llamadas a `/invoice/` por sondeo | 5 disp. sin caché | 5 disp. con caché | % de 60/min |
+|---|---|---|---|---|---|
+| 30 d (hoy) | 1.500 | ≈ 31 | 465/min | 62/min | 775 % → 103 % |
+| 14 d | 700 | ≈ 15 | 225/min | 30/min | 375 % → 50 % |
+| 7 d | 350 | ≈ 8 | 120/min | 16/min | 200 % → 27 % |
+
+Con 30 d la cola **ya falla hoy** (1.500 > techo de 800 → `consultation_batch_too_large`).
+Orden de ejecución = numeración. **Fuera de T2.14–2.18, a propósito:** sincronización
+incremental (`modified__gte` = último sondeo): no se sabe si `consultation.modified`
+cambia al facturar o al llegar una NC; sin esa medición un cambio quedaría invisible
+(riesgo fiscal). **Corrección a lo dicho en la conversación:** la cola de NC
+(`/api/credit-note-queue`) **ya no se sondea** (`page.tsx`: al montar, tras cada
+emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9).
+
+- [ ] **2.14 — Medición en servidor: 429 y latencia por endpoint (H-15)**
+  - Modelo: **Sonnet** — logging aislado, sin lógica de negocio.
+  - Archivos: `src/services/provetApi.ts` (en `fetchProvetPage`), un contador
+    pequeño nuevo (`src/services/provetMetrics.ts`) + tests.
+  - Cambio: por endpoint, contar llamadas, 429 y `Retry-After`, y la duración de
+    cada llamada; un `console.info` JSON por sondeo de la cola
+    (`/api/consultations`) con totales por endpoint, nº de páginas y duración total,
+    más `meta.provetConsultations`. Sin cabeceras ni datos de pacientes/clientes en
+    el log. No cambia ningún comportamiento ni respuesta.
+  - Aceptación: test de que un 429 incrementa su contador y que el log no contiene
+    ids ni nombres; gates en verde.
+  - Qué cierra: nada por sí solo. Da a Jean los datos (N_ventana real, 429 reales)
+    que cierran H-15 y fijan la ventana de 2.16. **Cerrar H-15 exige leer ese log
+    en preview/producción, no esta microtarea.**
+  - Commit: `chore(provet): log per-endpoint calls, 429s and latency`
+
+- [ ] **2.15 — Caché compartida con TTL de la cola (solo la parte de Provet)**
+  - Modelo: **Opus** — frontera entre la cola y `invoice_claims`; salvaguarda:
+    `/code-review high` antes del push.
+  - Archivos: `src/services/singleFlight.ts` (o un `ttlFlight.ts` nuevo),
+    `src/app/api/consultations/route.ts` + tests.
+  - Cambio:
+    - Resultado de `fetchQueue` cacheado por clave de ventana, TTL **30 s**
+      (constante exportada; sin env var). Errores **nunca** se cachean.
+    - **Solo `QueuePayload` (Provet).** Cuando T5 cruce la cola con
+      `invoice_claims`, el cruce se hace por petición, **fuera** de la caché
+      (dejar un comentario con la regla en la ruta).
+    - `POST /api/invoices`, `credit-notes`, `partial-credit-notes` y
+      `annulment-detector` **no** usan esta caché (releen Provet; C-18/C-19).
+    - La sesión (`requireSession`) y el token siguen por petición; un hit no
+      toca Provet ni pide token.
+    - Alcance real: por instancia (Fluid); documentarlo.
+  - Aceptación:
+    - 5 peticiones secuenciales dentro de 30 s → 1 abanico a Provet; a los 31 s,
+      otro.
+    - Una petición fallida no deja entrada; la siguiente reintenta.
+    - Cambiar la ventana (`PROVET_SYNC_WINDOW_DAYS`) no sirve datos de otra.
+    - Ninguna ruta de emisión importa la caché (test de `grep`/importaciones).
+    - Peso recalculado con TTL: `/invoice/` ≤ 12 llamadas/min con 30 s,
+      independiente del nº de dispositivos.
+  - Commit: `perf(queue): share the Provet queue read across devices with a short TTL`
+
+- [ ] **2.16 — Ventana por defecto de 7 días**
+  - Modelo: **Sonnet** — constante y documentación; **antes**: Jean confirma con el
+    contador el plazo máximo para facturar una consulta y con el log de 2.14 el
+    N_ventana real. Si el contador exige más de 7 d, la ventana es ese plazo.
+  - Archivos: `src/services/provetApi.ts` (`syncWindowDays`), `.env.example` y la
+    configuración de Vercel (la hace Jean), + tests que fijan el 30 por defecto.
+  - Cambio: default 30 → 7 (`PROVET_SYNC_WINDOW_DAYS` sigue mandando). El
+    `meta.syncWindowDays` ya informa a la UI; la UI debe poder decir «solo se
+    muestran las últimas N días» (texto, no lógica).
+  - Aceptación: tests actualizados; con 50 consultas/día, N_ventana ≈ 350 < 800.
+    Recalcular y anotar el peso (tabla de §4.4).
+  - Riesgo declarado: consultas sin facturar con más de 7 d salen de la cola →
+    las cubre 2.18; **no se cierra T2 sin 2.18**.
+  - Commit: `perf(queue): default sync window to 7 days`
+
+- [ ] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
+  - Modelo: **Sonnet** — refactor con tests que cubren el comportamiento.
+  - Archivos: `src/services/provetApi.ts` (`fetchByIds`) + tests.
+  - Cambio: por encima de 200 ids únicos, lotes **en serie** de ≤ 200 con el mismo
+    deadline, concatenando; el techo duro pasa a un nº de lotes (p. ej. 20 = 4.000
+    ids) con el mismo error fail-loud, sin truncar. 200 se justifica con la
+    medición de `medir-h1.ts` (1–1.000 ids, URL ≤ 4.926 caracteres) con margen.
+    Un lote que falla falla toda la lectura (nunca datos parciales).
+  - Aceptación: 1.500 ids → 8 lotes en serie, mismas filas que un lote único;
+    4.001 ids → error; deadline agotado entre lotes → `request_budget_exhausted`;
+    gates en verde. Actualiza el peso: las llamadas por endpoint = lotes × páginas.
+  - Commit: `perf(provet): batch id filters instead of failing above 800`
+
+- [ ] **2.18 — Vista de pendientes antiguos (bajo demanda)**
+  - Modelo: **Opus** — decide qué consultas «faltan por facturar»; un falso
+    negativo oculta una consulta sin documento DIAN. Salvaguarda:
+    `/code-review high`.
+  - Archivos: nueva ruta `GET /api/stale-pending` (admin-only, patrón de
+    `annulment-detector`), un mapper puro nuevo, componente de panel + tests.
+  - Cambio:
+    - Rango acotado `[ventana, ventana + 30 d]` por `modified__gte`/`__lte` en
+      `/consultation/` (nunca historia entera; el techo lo fija esta tarea),
+      facturas por `consultation__in` (lotes de 2.17) y cruce con
+      `invoice_claims` en el servidor.
+    - Una consulta es «pendiente antigua» si no tiene factura ordinaria en Provet
+      **ni** claim `emitted`/`pending`/`unknown`; las `unknown` se muestran aparte.
+    - **Sin sondeo:** carga a demanda con botón; sin caché de 2.15.
+    - Solo lectura: no emite ni libera nada.
+  - Aceptación: test con consulta de hace 10 d sin factura → aparece; con factura
+    o claim → no; con claim `unknown` → en su sección; rango vacío → 0 llamadas a
+    hijos; gates en verde.
+  - Qué cierra: el riesgo de 2.16 (consultas que salen de la ventana).
+  - Commit: `feat(queue): on-demand view of stale unbilled consultations`
+
 ---
 
 ## R. Registro de ejecución
