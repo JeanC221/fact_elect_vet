@@ -1299,7 +1299,7 @@ desde Provet en el servidor y queda **fuera**.
 Orden de ejecución = numeración. **12.4 depende de 12.1** (sin la forma medida no
 se puede parsear la factura) y de 12.2.
 
-- [ ] **12.1 — Medición: forma real de `GET /v1/invoices/{id}` en Siigo**
+- [x] **12.1 — Medición: forma real de `GET /v1/invoices/{id}` en Siigo** (script listo; **medición pendiente de Jean**)
   - Modelo: **Sonnet** — script de solo lectura, sin `src/`.
   - Archivos: `scripts/medir-t12.ts` (patrón de `medir-t2.ts`).
   - Cambio: con credenciales de **sandbox**, 1 `GET /v1/invoices?…` + ≤ 3
@@ -1314,6 +1314,8 @@ se puede parsear la factura) y de 12.2.
   - Aceptación: script con `tsc` limpio; probado contra un Siigo simulado en local;
     salida de Jean registrada.
   - Commit: `chore(scripts): measure the Siigo invoice detail shape for credit notes`
+  - **Resultado (script):** `scripts/medir-t12.ts`, solo lectura y sin importar nada de `src/` (convención de `medir-t2.ts`). 1 `POST /auth` + 1 `GET /v1/invoices?created_start=<90 d>&page_size=100` + ≤ 3 `GET /v1/invoices/{id}` = **≤ 5 peticiones** (50 % del límite de sandbox, 10/min). Elige facturas con la marca `FEV:` en `observations` (las de la app); si el listado trae `items`, prefiere variedad (con/sin impuestos); si ninguna lleva marca, lo avisa y mide las primeras. Por factura imprime **solo estructura**: ruta · tipos · presencia k/n de todo el documento; valores únicamente de catálogo/enumerados (`document.id`, `prefix`, `currency.code`, ids de impuesto y de medio de pago, `taxes[].type/percentage`, `stamp.status`); y el cuadre: `items[].total` frente a la fórmula de Siigo (`round2(cantidad×precio−descuento)` + IVA), si `price` de la respuesta es **neto** (`taxes[].base_value` = base), si `taxes[].value` sale de `base×%`, forma de `discount` (número u objeto), si la respuesta trae `taxed_price`, y Σ(ítems) − Σ(pagos) − `total` **en centavos** (0 = cuadra). Sin nombres, documentos, descripciones, códigos ni importes. Probado contra un Siigo simulado en local (2 facturas: con IVA y descuento + `stamp`, y sin impuestos ni `stamp` con un pago descuadrado 1 centavo → el informe marca el descuadre y la ausencia de `stamp`) y contra falta de variables de entorno. `tsc` limpio.
+  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla). **12.4 sigue bloqueada** hasta registrar ese resultado en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
 
 - [ ] **12.2 — Vincular el claim de anulación a la factura (D1)**
   - Modelo: **Opus** — estados de `invoice_claims`. Salvaguarda: `/code-review high`.
@@ -1423,6 +1425,7 @@ se puede parsear la factura) y de 12.2.
 | 2.18 | (este commit) | 1.404 | 2026-10-03 | `GET /api/stale-pending` (admin) + `stalePending.ts` + `stalePendingAdmin.ts` + `StalePendingPanel.tsx` (Ajustes, bajo demanda). Rango `[windowStart − 30 d, windowStart]`, solo `modified__gte`; facturas por `consultation__in`, NC, cruce con `invoice_claims` en servidor. Solo `emitted` oculta; `annulled`/sin claim → sin documento DIAN; resto → «sin confirmar». **Desvío:** una factura de Provet no oculta (no es documento DIAN). `/code-review high`: 10 hallazgos, 9 aplicados, #3 → §H. Gates: 78 archivos / 1.404 tests, `tsc` 0, build exit 0 |
 | T2 cierre | (este commit) | 1.404 | 2026-10-03 | Solo docs (§4.5). T2 cerrada **con excepción**: criterios de llamadas, techo, single-flight, ≤ 300 s y fuera-de-ventana cumplidos; peso recalculado con caché de 30 s y ventana de 5 d: `/invoice/` 20 % ✅ y **`/invoicerow/` ≈ 44 % ❌ (no se había contado antes)**, todo × nº de instancias calientes, sin medir. H-15 abierto |
 | T12 plan | (este commit) | 1.404 | 2026-10-03 | Solo docs (§5). Diagnóstico D1–D5 (claim no vinculado a `payload.invoice`, ítems armados en el navegador, `stamp.send` del cliente, anulación por cualquier sesión, estado `Accepted` fijo); 6 microtareas 12.1–12.6; 12.4 bloqueada por la medición 12.1 (lo ejecuta Jean) |
+| 12.1 | (este commit) | 1.404 | 2026-10-03 | `scripts/medir-t12.ts` (solo lectura; sin `src/`): forma de `GET /v1/invoices/{id}` (≤ 5 peticiones) y cuadre Σ(ítems) = Σ(pagos) = `total`, en estructura sin datos. Probado contra un Siigo simulado en local; **no ejecutado contra Siigo** (lo corre Jean). 12.4 sigue bloqueada |
 
 ## H. Hallazgos durante la ejecución
 
