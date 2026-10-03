@@ -196,7 +196,7 @@ Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
 |---|---|---|---|
 | `getProvetAccessToken` (si no hay token en caché) | `min(15 s, restante)` (`provetAuth.ts`, 2.3) | termina como tarde en el deadline | **Sí (2.5)** |
 | `fetchInvoicesForConsultation` | `min(30 s, restante)` por intento (`provetApi.ts`, 2.3); `Retry-After`/backoff ≥ restante no se duerme | termina como tarde en el deadline, con cualquier nº de páginas | **Sí (2.5)** |
-| `fetchInvoices` | ídem | ídem | **Sí (2.5)** |
+| `fetchCreditNotesForConsultation` (NC sin ventana, 2.8; sustituyó a `fetchInvoices`) | ídem | ídem | **Sí (2.5, verificado en 2.13)** |
 | `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem | **Sí (2.5)** |
 | `getSiigoAccessToken` (si no hay token en caché) | `min(120 s, restante)` (`fetchWithTimeout`, 2.4) | termina como tarde en el deadline | **Sí (2.5)** |
 | Tramo previo sin tiempo | — | `request_budget_exhausted`, o `request_timeout` con el deadline vencido (timeout recortado) → 503 `emission_not_started_time_budget`, **sin claim y sin POST** | **Sí (2.5)** |
@@ -232,6 +232,13 @@ Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
   desde 1.6; desde 2.5 su tramo previo (Provet en la parcial,
   `getSiigoAccessToken` en ambas) también consume el deadline → 503
   `credit_note_not_started_time_budget` sin claim.
+
+*2.13 releyó esta tabla contra `invoices/route.ts:316-364`: el tramo previo es
+`getProvetAccessToken(deadline)` → `fetchInvoicesForConsultation(…, deadline)` →
+`fetchCreditNotesForConsultation(…, deadline)` → (solo con NC)
+`fetchInvoiceRowsForInvoices(…, deadline)` → `getSiigoAccessToken(deadline)`; las
+cinco llevan `min(tope, restante)`. `fetchInvoices` ya no existe (borrada en 2.13).
+El peor caso global sigue siendo **≤ 300 s** con los mismos supuestos (BD sana).*
 
 Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida** (2.5) en las 3
 rutas de emisión, con los supuestos de BD sana (C ≤ 60 s, D ≤ 20 s). Las cifras
@@ -1012,7 +1019,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       una página) para que sigan midiendo lo que decían: independencia del
       **nº de facturas ordinarias**. La dependencia de N_NC es real y queda en §H.
 
-- [ ] **2.13 — Cierre de T2**
+- [x] **2.13 — Cierre de T2**
   - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso y el peso.
   - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de H-1, por el
     techo de 800 sobre la ventana, y de H-15) + `EVIDENCIA_APIS.md` si nadie
@@ -1027,6 +1034,56 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     H-15 solo se cierra si, tras el cambio, hay medición de cabeceras/429; si
     no, queda abierto con la causa ya acotada.
   - Commit: `docs: close task 2 (bounded Provet load)`
+  - **Resultado (2026-10-03):**
+    1. **`grep` de colecciones sin ventana/ids:** `fetchClients`, `fetchPatients`,
+       `fetchInvoices` y `fetchPhoneNumbers` no tenían llamadores de producción
+       (solo exportadas y en tests): **borradas** de `provetApi.ts` (destino fijado en
+       §H por 2.10/2.11). Sus tests genéricos pasaron a `fetchConsultations`; el de
+       `page_size` cubre ahora `fetchClientsByIds`/`fetchPatientsByIds`/
+       `fetchPhoneNumbersByClients`/`fetchQueueInvoices`; el bucle «never windows»
+       se eliminó (lo cubren los de 2.11 y `route.tenant.test.ts`, que miran
+       `id__in`/`client__in` sin `modified__gte`); las 2 aserciones
+       `expect(fetchInvoices).not.toHaveBeenCalled()` de `invoices/route.test.ts`
+       carecían de objeto. Tests **1.323 → 1.318** (−5). Queda `fetchConsultations`
+       (ventana) como única lista abierta de la cola y `fetchCreditNotes*` (NC sin
+       ventana, solo crece con las NC) en emisión/NC. `fetchCatalogItems`
+       (catálogo, H-16) y `fetchCreditNotesInProvet` (H-14, ventana) fuera de T2.
+    2. **Criterio del nº de llamadas: cumplido** para lo que prometía (independiente
+       del histórico): `route.tenant.test.ts` (N = 50 frente a 5.000 de facturas,
+       clientes, pacientes y teléfonos fuera de ventana → mismas llamadas y filas) y
+       `provetApi.test.ts` (2.10/2.11). **Matiz que 2.12 no dijo:** con
+       `page_size = 50` el nº de llamadas **sí crece con la ventana**
+       (`ceil(N_ventana / 50)` por colección, más `ceil(N_NC / 50)` en `/invoice/`);
+       la tabla de peso de 2.12 («1 página por colección») vale solo con ≤ 50
+       consultas en ventana y ≤ 50 NC.
+    3. **Peor caso global de §3.1.1: ≤ 300 s**, releído contra el código (ver la
+       nota de 2.13 en §3.1.1). Sin cambios.
+    4. **Peso por endpoint (recalculado, 3 dispositivos, sondeo 20 s = 3/min/disp.,
+       peso 1 por llamada, sin single-flight entre instancias):**
+
+       | Endpoint (límite/min) | N_ventana ≤ 50, N_NC ≤ 50 | N_ventana = 300 |
+       |---|---|---|
+       | `/invoice/` (60) | 2 llamadas → 18 → **30 %** | 6 + 1 = 7 → 63 → **105 %** |
+       | `/consultation/` (100) | 1 → 9 → 9 % | 6 → 54 → **54 %** |
+       | `/client/` (125) | 1 → 9 → 7 % | ≤ 6 → ≤ 54 → ≤ 43 % |
+       | `/invoicerow/` (100) | 1 → 9 → 9 % | ≈ 6 → ≈ 54 → ≈ 54 % |
+       | `/patient/` (300) | 1 → 9 → 3 % | ≤ 6 → ≤ 54 → ≤ 18 % |
+       | `/phonenumber/` (900) | 1 → 9 → 1 % | ≤ 6 → ≤ 54 → ≤ 6 % |
+
+       **El criterio «≤ 25 % con 3 dispositivos» NO se cumple** en `/invoice/`
+       (30 % en el mejor caso; el suelo son 2 llamadas por sondeo: 9 · 2 = 18 > 15),
+       ni en `/consultation/`/`/invoicerow/`/`/client/` con una ventana de cientos
+       de consultas. Sin cifras reales de N_ventana (la medición de 2.1 es de un
+       tenant demo) no se puede decir en qué zona está la clínica. T2 queda **cerrada
+       con excepción** (como T1): lo cerrado es la independencia del histórico, los
+       deadlines y el single-flight (2.3–2.7); lo abierto es el peso, §H.
+    - **H-1:** cerrado en `PROJECT_STATE.md` también por el techo de 800 sobre la
+      **ventana** (2.10), con el riesgo residual de §H (2.10) abierto.
+    - **H-15:** **sigue abierto**, causa acotada: `page_size=1000` (peso 20) ya no
+      se pide; **no hay cabeceras de rate limit y 0 × 429 en la medición de 2.1**, así
+      que el peso sigue siendo DOCUMENTADO y la degradación 3,8 s → 44 s sigue sin
+      atribuirse a un 429 capturado. Se cierra solo con una medición posterior.
+    - `EVIDENCIA_APIS.md`: no se toca; 2.1 ya está en §2.14 (y las notas de §2.4/§2.10).
 
 ---
 
@@ -1055,6 +1112,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | 2.10 | (este commit) | 1.306 | 2026-10-03 | `fetchQueueInvoices`: ordinarias por `consultation__in` (ventana) ∥ NC sin ventana filtradas en cliente por `original_consultation` en la ventana (`hasRealCreditNote`); unión disjunta por construcción. La cola deja de llamar a `fetchInvoices`; `invoice__in` con los ids de esa unión → el techo de 800 cuenta la ventana, no la historia. Filas idénticas al join entero (test con fetchers y mapper reales); N = 50 frente a 5.000 → mismas llamadas. Peso `/invoice/` 40 por sondeo hasta 2.12. `/code-review high`: 9 hallazgos, 2 aplicados (#3, #6), #2 → 2.12, #1/#4/#5/#7 → §H, #8 → 2.11, #9 descartado. Gates: 71 archivos / 1.306 tests, `tsc` 0, build exit 0 |
 | 2.11 | (este commit) | 1.321 | 2026-10-03 | `fetchByIds` común (dedupe + techo 800, reusado por filas y `consultation__in`); `fetchClientsByIds`/`fetchPatientsByIds` (`id__in`) y `fetchPhoneNumbersByClients` (`client__in`) por los ids de la ventana, sin `modified__gte`. `fetchClients`/`fetchPatients`/`fetchPhoneNumbers` sin llamadores de producción (§H → 2.13) |
 | 2.12 | (este commit) | 1.323 | 2026-10-03 | `ENDPOINT_PAGE_SIZE` = 50 por endpoint (peso 1), techo `MAX_RECORDS` = 50.000 en registros (1.000 páginas); peso `/invoice/` con 3 dispositivos 18/60 = **30 % (> 25 %, no cumple)**; 4 fixtures de historia con menos NC |
+| 2.13 | (este commit) | 1.318 | 2026-10-03 | Cierre de T2 **con excepción**: borradas `fetchClients/Patients/Invoices/PhoneNumbers` (sin llamadores); criterio de nº de llamadas cumplido (independiente del histórico, pero crece con la ventana); peor caso ≤ 300 s; **peso ≤ 25 % con 3 dispositivos NO cumplido** (`/invoice/` 30 %; 105 % con 300 consultas en ventana). H-1 cerrado; H-15 sigue abierto (sin cabeceras ni 429) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1084,7 +1142,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.8, nuevo) `unionById` existe porque `fetchInvoicesForConsultation` devuelve la respuesta sin filtrar; cualquier otro llamador que una dos lecturas de `/invoice/` debe deduplicar | **CERRADO** en 2.9: `fetchInvoicesForConsultation` filtra en cliente por `consultation`; los conjuntos son disjuntos. `unionById` queda como defensa redundante (ver (2.9) abajo) | — |
 | (2.8, nuevo) La clave de identidad de factura `extractId(url) ?? id` está en 3 sitios (`invoiceIdOf` privado en `partialCreditNote.ts`, `relatedIds` y `unionById` en `invoices/route.ts`) | **ABIERTO** | mismo refactor |
 | (2.8, nuevo) `provetApi.ts` (servicio) importa un mapper (`hasRealCreditNote`); ya había precedente en otros servicios, sin ciclo hoy | **ABIERTO** (riesgo de ciclo si un mapper importa `provetApi`) | mismo refactor |
-| (2.9, nuevo) Cola de NC: los lotes `consultation__in` e `invoice__in` crecen con **todas** las NC (resueltas, anuladas, historia previa a la app); el de filas ya lo hacía antes de 2.9. Con > ~400 consultas con NC → `invoice_batch_too_large` → 502 en cada GET | **ABIERTO**: 2.10 acotó solo la cola de consultas; `credit-note-queue` sigue igual (no se puede filtrar por NC antes del fetch: `findFullReversal` necesita todas las NC de una consulta; habría que filtrar por consulta) | fuera de 2.10 (no está en sus archivos); decidir destino en 2.13 |
+| (2.9, nuevo) Cola de NC: los lotes `consultation__in` e `invoice__in` crecen con **todas** las NC (resueltas, anuladas, historia previa a la app); el de filas ya lo hacía antes de 2.9. Con > ~400 consultas con NC → `invoice_batch_too_large` → 502 en cada GET | **ABIERTO**: 2.10 acotó solo la cola de consultas; `credit-note-queue` sigue igual (no se puede filtrar por NC antes del fetch: `findFullReversal` necesita todas las NC de una consulta; habría que filtrar por consulta) | fuera de 2.10; 2.13 no lo cierra: **sin tarea asignada**, decisión de Jean (filtrar por consulta, subir el techo con medición o acotar la ventana de NC) |
 | (2.9, nuevo) `GET /api/credit-note-queue` sin deadline ni `maxDuration`; desde 2.9 hace 4 lecturas en serie (token, NC, ordinarias, filas) | **ABIERTO** | patrón de 2.7 |
 | (2.9, nuevo) `unionById` y su comentario en `invoices/route.ts` (líneas ~341-347) son redundantes: los conjuntos ya son disjuntos | **ABIERTO** (fuera de los archivos de 2.9; inocuo) | mismo refactor que (1.6) |
 | (2.9, nuevo) `fetchCreditNotes` ≈ `fetchCreditNotesInProvet` (solo cambian la ventana y el filtro en cliente, que el de H-14 no tiene); `fetchInvoicesForConsultations` copia dedupe + techo de `fetchInvoiceRowsForInvoices` | **ABIERTO** | **2.11** (helper `fetchByIds`) |
@@ -1092,8 +1150,10 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.10, nuevo) La lectura de NC de la cola (`credit_note__is`, sin ventana) va encadenada a `/consultation/` aunque no necesita sus ids: suma un salto si tarda más que la de `consultation__in` (ambas 1 página con < 1000 registros) | **ABIERTO** (lanzarla en paralelo obliga a pedirla también con ventana vacía) | mismo refactor que (1.6) «Presupuesto…» |
 | (2.10, nuevo) Techo de 800 sobre las consultas **de la ventana**: ≈ 27 consultas/día con 30 d → `consultation_batch_too_large` en cada sondeo. Antes el techo caía con > 800 facturas en toda la historia | **ABIERTO** (el diseño pide lote único; `medir-h1.ts` midió 8000 ids sin error de servidor; opciones: lotes, subir el techo con medición o acortar la ventana) | decisión de Jean |
 | (2.10, nuevo) Paginación con `ordering=-modified`: un registro editado durante la lectura puede salir en dos páginas (o faltar). Con NC parciales repetidas, `findFullReversal` las sumaría dos veces | **ABIERTO** (preexistente en todas las lecturas paginadas, también en el `fetchInvoices` anterior; imposible con 1 página) | mismo refactor que (2.8) «clave de identidad» |
-| (2.10, nuevo) `fetchInvoices` (lee `/invoice/` entero) sin llamadores de producción; solo exportado y en tests | **ABIERTO** | **2.13** (borrarlo en el `grep` de cierre) |
-| (2.11, nuevo) `fetchClients`, `fetchPatients`, `fetchPhoneNumbers` (tablas enteras) sin llamadores de producción; solo exportados y en tests | **ABIERTO** | **2.13** (borrarlos en el `grep` de cierre, con `fetchInvoices`) |
+| (2.10, nuevo) `fetchInvoices` (lee `/invoice/` entero) sin llamadores de producción; solo exportado y en tests | **CERRADO** en 2.13 (borrada) | — |
+| (2.11, nuevo) `fetchClients`, `fetchPatients`, `fetchPhoneNumbers` (tablas enteras) sin llamadores de producción; solo exportados y en tests | **CERRADO** en 2.13 (borradas) | — |
+| (2.13, nuevo) **Criterio de peso de T2 no cumplido**: `/invoice/` 30 % con 3 dispositivos aun con una sola página (2 llamadas por sondeo), y el nº de llamadas por colección crece con `ceil(N_ventana / 50)` (105 % en `/invoice/` con 300 consultas en ventana) | **ABIERTO** | decisión de Jean: single-flight por clave de ventana **con TTL** entre dispositivos (T2 lo excluyó, §4.2), espaciar el sondeo (`NEXT_PUBLIC_QUEUE_POLL_MS`), o aceptar 1–2 dispositivos; medir N_ventana real y capturar un 429 |
+| (2.13, nuevo) H-15: sin cabeceras de rate limit ni 429 capturados; el peso sigue siendo documentado | **ABIERTO** | medición de Jean en producción/preview |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
   (`firstPage`: 30 s/página, ≤ 50 páginas, ≤ 4 esperas de 10 s por página) y

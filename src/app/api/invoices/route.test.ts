@@ -106,7 +106,7 @@ vi.mock("@/services/provetAuth", async () => {
 
 vi.mock("@/services/provetApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchInvoices: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
+  return { ...actual, fetchInvoicesForConsultation: vi.fn(), fetchCreditNotesForConsultation: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
 });
 
 vi.mock("@/services/httpTimeout", async () => {
@@ -127,7 +127,7 @@ vi.mock("@/services/siigoApi", async () => {
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoicesForConsultation, fetchInvoices, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
+import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
@@ -1074,7 +1074,6 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
     const res = await POST(makeRequest(validBody));
     expect(res.status).toBe(200);
     expect(fetchCreditNotesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, "provet-tok-live", anyDeadline);
-    expect(fetchInvoices).not.toHaveBeenCalled();
   });
 });
 
@@ -1344,7 +1343,6 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     for (const u of invoiceCalls(calls)) {
       expect(u.searchParams.has("consultation__is") || u.searchParams.get("credit_note__is") === "true").toBe(true);
     }
-    expect(fetchInvoices).not.toHaveBeenCalled();
     expect(submitInvoice).not.toHaveBeenCalled();
   });
 

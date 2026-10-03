@@ -264,14 +264,6 @@ async function firstPage<S extends z.ZodTypeAny>(
 
 export const fetchConsultations = (token: string, deadline?: Deadline) =>
   firstPage("/consultation/", token, provetConsultationRawSchema, true, "", undefined, deadline);
-export const fetchClients = (token: string, deadline?: Deadline) =>
-  firstPage("/client/", token, provetClientRawSchema, false, "", undefined, deadline);
-export const fetchPatients = (token: string, deadline?: Deadline) =>
-  firstPage("/patient/", token, provetPatientRawSchema, false, "", undefined, deadline);
-export const fetchInvoices = (token: string, deadline?: Deadline) =>
-  firstPage("/invoice/", token, provetInvoiceRawSchema, false, "", undefined, deadline);
-export const fetchPhoneNumbers = (token: string, deadline?: Deadline) =>
-  firstPage("/phonenumber/", token, provetPhoneNumberRawSchema, false, "", undefined, deadline);
 
 /**
  * H-16 — Provet's master item catalog.

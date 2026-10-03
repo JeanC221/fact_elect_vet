@@ -1,10 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   fetchConsultations,
-  fetchClients,
-  fetchPatients,
-  fetchInvoices,
-  fetchPhoneNumbers,
   fetchInvoiceRowsForInvoices,
   fetchClientsByIds,
   fetchPatientsByIds,
@@ -99,10 +95,10 @@ describe("fetchConsultations", () => {
   it("requests every endpoint at its default page size (weight 1), never 1000", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchConsultations("tok");
-    await fetchClients("tok");
-    await fetchPatients("tok");
-    await fetchInvoices("tok");
-    await fetchPhoneNumbers("tok");
+    await fetchClientsByIds(["1"], "tok");
+    await fetchPatientsByIds(["1"], "tok");
+    await fetchPhoneNumbersByClients(["1"], "tok");
+    await fetchQueueInvoices(["1"], "tok");
     await fetchInvoiceRowsForInvoices(["1"], "tok");
     for (const [u] of fetchMock.mock.calls as [string][]) {
       expect(u).toContain("page_size=50&");
@@ -116,7 +112,7 @@ describe("fetchConsultations", () => {
       n++;
       return Promise.resolve(fakeRes({ count: 50000, next: n < 1000 ? `https://api.provet.test/client/?page=${n + 1}` : null, previous: null, results: [] }));
     });
-    await expect(fetchClients("tok")).resolves.toEqual([]);
+    await expect(fetchConsultations("tok")).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(1000);
   });
 
@@ -128,7 +124,7 @@ describe("fetchConsultations", () => {
 
   it("maps a network failure to service_unavailable", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-    const err = await fetchClients("tok").catch((e: unknown) => e);
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
     expect((err as ProvetApiError).code).toBe("service_unavailable");
   });
 
@@ -157,7 +153,7 @@ describe("fetchConsultations", () => {
             init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
           }),
       );
-      const pending = fetchClients("tok").catch((e: unknown) => e);
+      const pending = fetchConsultations("tok").catch((e: unknown) => e);
       const err = await pending;
       expect((err as ProvetApiError).code).toBe("request_timeout");
     } finally {
@@ -210,40 +206,6 @@ describe("the modified__gte window applies ONLY to consultations", () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchConsultations("tok");
     expect(url()).toContain("modified__gte=");
-  });
-
-  /**
-   * A consultation edited yesterday can have lines that were last touched
-   * months ago. Windowing the CHILD resources by their own `modified` date
-   * drops those lines, and the consultation then appears in the queue with
-   * an incomplete item list — billed short, with nothing on screen to show
-   * it. Measured against the live tenant: a 2000-day window returned 178 of
-   * 223 invoicerows.
-   */
-  for (const [label, fn] of [
-    ["invoice", fetchInvoices],
-    ["client", fetchClients],
-    ["patient", fetchPatients],
-    ["phonenumber", fetchPhoneNumbers],
-  ] as const) {
-    it(`never windows ${label} — a stale child would silently shrink an invoice`, async () => {
-      process.env.PROVET_SYNC_WINDOW_DAYS = "30";
-      fetchMock.mockResolvedValue(fakeRes(page([])));
-      await fn("tok");
-      expect(url()).not.toContain("modified__gte");
-      expect(url()).toContain("page_size=50");
-      // H-2 — a bare collection path without a trailing slash gets a 301 from
-      // Provet, doubling every request. `/${label}?` (no slash) would mean
-      // the fix regressed.
-      expect(url()).toContain(`/${label}/?`);
-    });
-  }
-
-  it("still orders and paginates the unwindowed resources", async () => {
-    fetchMock.mockResolvedValue(fakeRes(page([])));
-    await fetchInvoices("tok");
-    expect(url()).toContain("/invoice");
-    expect(url()).toContain("page=1");
   });
 });
 
@@ -611,7 +573,7 @@ describe("deadline (task 2.3)", () => {
       fetchMock.mockResolvedValue(fakeRes(page([])));
       let t = 0;
       const deadline = createDeadline(5_000, () => t);
-      await fetchClients("tok", deadline);
+      await fetchConsultations("tok", deadline);
       expect(timeoutSpy).toHaveBeenCalledWith(5_000);
     } finally {
       timeoutSpy.mockRestore();
@@ -622,7 +584,7 @@ describe("deadline (task 2.3)", () => {
     let t = 0;
     const deadline = createDeadline(1_000, () => t);
     t = 1_000;
-    const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+    const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProvetApiError);
     expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -635,7 +597,7 @@ describe("deadline (task 2.3)", () => {
       t = 1_000;
       return fakeRes({ count: 2, next: "https://api.provet.test/client?page=2", previous: null, results: [] });
     });
-    const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+    const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
     expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -645,7 +607,7 @@ describe("deadline (task 2.3)", () => {
     try {
       fetchMock.mockResolvedValue(fakeRes({}, 429, { "retry-after": "8" }));
       const deadline = createDeadline(3_000, () => 0);
-      const err = await fetchClients("tok", deadline).catch((e: unknown) => e);
+      const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
       expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 8_000);
@@ -660,7 +622,7 @@ describe("deadline (task 2.3)", () => {
       fetchMock
         .mockResolvedValueOnce(fakeRes({}, 429, { "retry-after": "8" }))
         .mockResolvedValueOnce(fakeRes(page([])));
-      const pending = fetchClients("tok");
+      const pending = fetchConsultations("tok");
       await vi.advanceTimersByTimeAsync(8_000);
       await expect(pending).resolves.toEqual([]);
     } finally {
@@ -675,7 +637,7 @@ describe("deadline (task 2.3)", () => {
         throw timeoutError();
       },
     });
-    const err = await fetchClients("tok").catch((e: unknown) => e);
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProvetApiError);
     expect((err as ProvetApiError).code).toBe("request_timeout");
   });

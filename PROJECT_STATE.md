@@ -483,7 +483,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 
 | # | Origen | Qué |
 |---|---|---|
-| **H-1** ✅ **CERRADO 2026-09-16 (sesión 15)** — ver `### Resolved — sesión 15, H-1/H-11` | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. **Medición del tamaño de lote hecha en sesión 14** (`scripts/medir-h1.ts`, tenant real de Jean): 10/50/100/200/500/1000 ids todos devolvieron 200 (URL de hasta 4926 caracteres); no se encontró techo real dentro del rango probado. `type_code` en `/consultationitem/` confirmado que SÍ filtra server-side (Σ=199=total), pero no resuelve el filtrado por consulta padre — no cambia el veredicto sobre esa colección. **Diseño confirmado por Jean, sesión 14: un solo `invoice__in` por poll, SIN loteo múltiple; techo de seguridad ~800 ids, falla loud por encima, no trunca.** **Implementado sesión 15**: `fetchInvoiceRowsForInvoices` (`provetApi.ts`) + consumidor secuencial en `consultations/route.ts`. **Sonnet 5 Medium** |
+| **H-1** ✅ **CERRADO 2026-09-16 (sesión 15)** — ver `### Resolved — sesión 15, H-1/H-11` | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. **Medición del tamaño de lote hecha en sesión 14** (`scripts/medir-h1.ts`, tenant real de Jean): 10/50/100/200/500/1000 ids todos devolvieron 200 (URL de hasta 4926 caracteres); no se encontró techo real dentro del rango probado. `type_code` en `/consultationitem/` confirmado que SÍ filtra server-side (Σ=199=total), pero no resuelve el filtrado por consulta padre — no cambia el veredicto sobre esa colección. **Diseño confirmado por Jean, sesión 14: un solo `invoice__in` por poll, SIN loteo múltiple; techo de seguridad ~800 ids, falla loud por encima, no trunca.** **Implementado sesión 15**: `fetchInvoiceRowsForInvoices` (`provetApi.ts`) + consumidor secuencial en `consultations/route.ts`. **Sonnet 5 Medium**. **Techo de 800 corregido en Tarea 2 (2.10, cierre 2.13, 2026-10-03)**: se aplicaba a los ids de TODA la historia de `/invoice/` y ahora a los de la ventana — ver `### Resolved — Tarea 2` |
 | **H-2** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | nuevo 2026-09-10 | **`provetApi.ts` pedía 7 colecciones sin barra final → 301.** Cada página, dos viajes de red. Recontado en sesión 7: son 7 literales, no 6 (`/consultation`, `/client`, `/patient`, `/invoice` ×2, `/phonenumber`, `/consultationitem`, `/invoicerow`) |
 | **H-3** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N1 | `Partner-Id` acepta guiones que Siigo rechaza |
 | **H-4** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N2 **BAJO→MODERADO** | Decimales invertidos. Ya no es latente: `Amoxicillin 250mg` tiene `quantity 0.028` en el tenant y Siigo admite 2 decimales |
@@ -782,7 +782,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | # | Qué | Evidencia |
 |---|---|---|
-| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar | `EVIDENCIA_APIS.md §2.4` |
+| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar. **ABIERTO, causa acotada en Tarea 2 (2.12/2.13, 2026-10-03): ya no se pide `page_size=1000`; el default 50 está medido en 3 de 7 endpoints; Provet NO devuelve cabeceras de rate limit y la medición dio 0 × 429, así que el peso sigue siendo documentado — ver `### Resolved — Tarea 2`** | `EVIDENCIA_APIS.md §2.4`, `§2.14` |
 | **H-16** | ✅ **CERRADO 2026-09-21.** La pantalla de mapeo usa el catálogo maestro `GET /item/` (una llamada, no siete: `/item/` es la base polimórfica de los seis tipos, medido en `EVIDENCIA_APIS.md §2.11-quater`), más los `ROW-` de la cola marcados como "Sin ítem en Provet"; archivados y ocultos se muestran con distintivo. **Cero migración:** la clave `provetCode` guarda el id del item, el mismo espacio que `/item/`. **Cierra un defecto que estaba ahí desde siempre:** `reconcileMapping` borraba sin aviso el mapeo de todo ítem no facturado dentro de `PROVET_SYNC_WINDOW_DAYS`. Al implementar aparecieron dos más, también cerrados: el catálogo caído reabría ese borrado por la puerta del error (`preserveSavedCodes`), y elegir producto para un ítem ausente del mapeo guardado era un no-op silencioso (`setItemMapping`). Diseño en `docs/DISENO_H16_CATALOGO.md`. Historia previa: **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `EVIDENCIA_APIS.md §2.3`, §2.11-bis |
 | **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `01_PROJECT_REQUIREMENTS.md §1.2.1`. **Abierto, sin decidir:** Provet registra su propio `payment_type` y la app lo ignora para preguntarle a la recepcionista; si eligen distinto, el documento DIAN y el registro clínico divergen en silencio. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
 
@@ -1461,6 +1461,43 @@ excepción:** el criterio «ninguna ruta puede superar 300 s» **no se cumple** 
   antes/después de `cle1` (1.8). Los topes de 15/30/60/120 s son valores de diseño, no
   latencias medidas.
 - Hallazgos abiertos tras T1: `AUDIT_REPORT.md §H` (tabla de estado).
+
+### Resolved — Tarea 2, H-1 (techo sobre la ventana) y H-15 parcial (carga de Provet acotada, 2026-10-03)
+
+Plan y registro en `docs/AUDIT_REPORT.md` (§4, microtareas 2.1–2.13). **Cerrada con
+excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple**.
+
+- **Hecho (verificado contra el código el 2026-10-03):**
+  - Cola: `/consultation/` con ventana es la única lista abierta; facturas
+    (`consultation__in` + NC `credit_note__is` filtradas en cliente), filas
+    (`invoice__in`), clientes y pacientes (`id__in`) y teléfonos (`client__in`) por ids
+    de la ventana. `/consultationitem/` ya no se descarga (2.2). Nº de llamadas
+    independiente del histórico (tests N = 50 frente a 5.000).
+  - Emisión, NC parcial y cola de NC sin `/invoice/` entero (2.8/2.9).
+  - Deadline en Provet, auth de Siigo y tramo previo de las rutas de emisión
+    (2.3–2.5); single-flight de tokens y de la cola (2.6/2.7); peor caso global
+    ≤ 300 s (`AUDIT_REPORT.md §3.1.1`).
+  - `page_size` por endpoint = 50 (peso 1, antes 20), techo en 50.000 registros (2.12).
+  - Borradas `fetchClients`, `fetchPatients`, `fetchInvoices`, `fetchPhoneNumbers`
+    (sin llamadores de producción).
+- **H-1 — cerrado también por el techo.** `MAX_INVOICE_BATCH_IDS = 800` ya no se
+  compara con el total histórico (> 800 facturas en toda la historia dejaba la cola
+  en 502 permanente) sino con las consultas de la **ventana**. Riesgo residual
+  ABIERTO (`AUDIT_REPORT.md §H`, 2.10): ≈ 27 consultas/día con ventana de 30 d lo
+  alcanzan → `consultation_batch_too_large`; y los lotes de la cola de NC crecen con
+  todas las NC (2.9).
+- **H-15 — NO se cierra.** Se pedía una medición de cabeceras/429 tras el cambio y no
+  existe: Provet no expone cabeceras de rate limit y la medición de 2.1 (35 GET) dio
+  0 × 429. Causa acotada: el `page_size=1000` (peso 20 × 7 endpoints) era el consumo
+  dominante documentado; el default 50 está medido en `/invoice/`, `/invoicerow/` y
+  `/consultationitem/`, **no** en `/consultation/`, `/client/`, `/patient/`,
+  `/phonenumber/`. Falta capturar un 429 o la latencia real con la cola abierta.
+- **NO cumplido:** peso con 3 dispositivos (sondeo 20 s): `/invoice/` **30 %** (mínimo
+  2 llamadas por sondeo) con ≤ 50 consultas en ventana; con 300, **105 %** de
+  `/invoice/` y 54 % de `/consultation/`/`/invoicerow/`. El nº de llamadas crece con
+  `ceil(N_ventana / 50)`. Cálculo en `AUDIT_REPORT.md §4.3` (2.13). Decisión de Jean:
+  single-flight con TTL entre dispositivos, espaciar el sondeo, o acotar dispositivos.
+- Hallazgos abiertos tras T2: `AUDIT_REPORT.md §H`.
 
 ## Last Update
 
