@@ -1767,22 +1767,25 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Commit: `feat(history): stop writing the invoice history from the browser`
   - Depende de: 4.3 y 4.4 (desplegados juntos o antes).
 
-- [ ] **4.6 — `PUT /api/invoice-history` solo admin y sin `cufe`/`status` (D2)**
-  - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
-  - Archivos: `src/app/api/invoice-history/route.ts`, `src/proxy.ts` + `route.test.ts`, `proxy.test.ts`.
-  - Cambio: regla `{ prefix: "/api/invoice-history", sessionOnlyMethods: ["GET"] }`; `PUT` con `requireAdmin` y el
-    cuerpo de §6.2-F (`.strict()`, solo `UPDATE`, 404 si no existe).
-  - Aceptación: empleado → 403 en proxy y ruta; admin con `cufe`/`status`/`entries` → 400; admin con fila
-    inexistente → 404 y 0 INSERT; admin `patientName` → 200; `GET` de empleado → 200; gates.
-  - Commit: `fix(history): restrict history edits to admins and freeze fiscal fields`
-  - Depende de: 4.5.
+- [ ] **4.6 — Borrar `PUT /api/invoice-history` (D2)**
+  - **Decisión de Jean (2026-10-03, §6.5 pregunta 2): se borra**, no se restringe. Sustituye al diseño de §6.2-F.
+  - Modelo: **Sonnet** — quita superficie de escritura (no añade lógica ni roles); la cubren el test de 405 y el
+    grep de llamadores. Salvaguarda: grep de `invoice-history` con método `PUT` en todo `src/` = 0 antes del commit.
+  - Archivos: `src/app/api/invoice-history/route.ts` (se elimina el handler `PUT` y lo que solo él usa) +
+    `route.test.ts`.
+  - Cambio: sin export `PUT`, Next.js responde **405** a cualquier rol. `GET` queda igual (sesión). No se toca
+    `proxy.ts`.
+  - Aceptación: `PUT` de empleado y de admin → 405 y 0 escrituras en BD; `GET` de empleado → 200; ningún llamador
+    de `PUT` en `src/` (grep); gates.
+  - Commit: `fix(history): remove the history write endpoint`
+  - Depende de: 4.5 (el cliente ya no llama al `PUT`).
 
 - [ ] **4.7 — Reparación de huérfanos (servidor)**
   - Modelo: **Opus** — reconciliación con Siigo + claims + autorización. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceHistoryRepair.ts` (nuevo), `src/app/api/invoice-history/repair/route.ts`
     (nuevo), `src/proxy.ts` + tests.
   - Cambio: `GET` = huérfanos (3a–3c del SQL); `POST { documentId }` según §6.2-C, reusando 4.2. Regla de proxy
-    `{ prefix: "/api/invoice-history/repair" }` (todo admin; `some` hace que gane sobre el `GET` de sesión de 4.6) +
+    `{ prefix: "/api/invoice-history/repair" }` (todo admin; `/api/invoice-history` no tiene regla de admin, así que solo afecta a `/repair`) +
     `requireAdmin`. Deadline (`createDeadline`) en las lecturas de Siigo. Marca de la NC parcial: leer el cuerpo
     crudo (§6.1, `observations` se pisa en el parseo) o validar solo por `invoice.id`.
   - Aceptación: huérfano → 1 lectura de Siigo + fila; segunda llamada → `already_present`, 0 lecturas; documento
@@ -1800,13 +1803,49 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Commit: `feat(settings): history repair panel`
   - Depende de: 4.7.
 
-- [ ] **4.9 — Cierre de T4**
+- [ ] **4.9 — NC completa `Rejected` no anula el claim**
+  - **Decisión de Jean (2026-10-03, §6.5 pregunta 3): microtarea propia, antes de producción.**
+  - Modelo: **Opus** — semántica de `invoice_claims` y riesgo de doble declaración ante la DIAN. Salvaguarda:
+    `/code-review high`. **§1B obligatorio** (preguntas 1–4 por escrito).
+  - Defecto: `credit-notes/route.ts` llama a `markClaimAnnulled` sin mirar el estado del `stamp` de la respuesta
+    (§6.4). Una NC rechazada por la DIAN deja la consulta **re-facturable** con la factura original **viva**.
+  - Archivos: `src/app/api/credit-notes/route.ts`, `src/services/invoiceClaims.ts` + tests.
+  - Requisitos (el diseño concreto lo decide la sesión, sin relajarlos):
+    - `stamp.status === "Rejected"` → el claim **no** pasa a `annulled`; la consulta **no** queda re-facturable.
+    - El estado del claim debe decir la verdad (la factura sigue vigente) y dejar rastro visible para el admin
+      (`last_error` con el id de la NC rechazada y «corríjala y reenvíela en Siigo Nube»).
+    - Un reintento desde la app **no** puede crear a ciegas una segunda NC mientras la rechazada exista: o se
+      bloquea con un 409 explicado, o se documenta por qué es seguro.
+    - Estado ausente (sandbox: `stamp` no llega) o desconocido: decidir por escrito con §1B; en duda, la dirección
+      que no deja la consulta re-facturable.
+    - El historial ya respeta `Rejected` desde 12.5: no se toca.
+  - Aceptación: NC `Rejected` → claim no `annulled`, 409 en una nueva emisión de esa consulta, admin ve el
+    motivo; NC `Accepted` → igual que hoy; tests de C-10/C-19 y de 12.2 siguen verdes; gates.
+  - Commit: `fix(credit-notes): keep the claim when the DIAN rejects the credit note`
+  - Depende de: — (independiente de 4.1–4.8; puede ir antes).
+
+- [ ] **4.10 — NC parcial `Rejected` no cuenta como resuelta**
+  - **Añadida al aplicar la decisión anterior:** el mismo defecto existe en la NC parcial, verificado en el código:
+    `partial-credit-notes/route.ts:180` llama a `markCreditNoteResolved` sin mirar el `stamp`. Consecuencia: la NC
+    rechazada cuenta para el tope acumulado de la factura y sale de la cola de NC pendientes como si se hubiera
+    declarado. Antes de producción, igual que 4.9.
+  - Modelo: **Opus** — estados de `credit_note_claims` (C-19) y tope acumulado. Salvaguarda: `/code-review high`.
+    **§1B obligatorio.**
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`, `src/services/creditNoteClaims.ts` + tests.
+  - Requisitos: `Rejected` → no `resolved`; no suma al tope; la NC vuelve a verse en la cola con el motivo; un
+    reintento no crea una segunda NC a ciegas (mismo criterio que 4.9).
+  - Aceptación: NC parcial `Rejected` → claim no `resolved`, el tope no la cuenta, visible en la cola con el motivo;
+    `Accepted` → igual que hoy; tests de C-19 verdes; gates.
+  - Commit: `fix(credit-notes): do not count a DIAN-rejected partial credit note as resolved`
+  - Depende de: 4.9 (mismo criterio).
+
+- [ ] **4.11 — Cierre de T4**
   - Modelo: **Sonnet** — documentación.
   - Cambio: comprobar D1–D5 contra el código con una tabla estilo §5.4 (`# | Estado | Dónde está en el código`),
     §R, `PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
     consultas 3a–3c tras desplegar (deben salir vacías o repararse).
   - Commit: `docs: close task 4 (server-written invoice history)`
-  - Depende de: 4.1–4.8.
+  - Depende de: 4.1–4.10.
 
 ### 6.4 Riesgos y abiertos
 
@@ -1815,17 +1854,17 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   individual) se podría registrar quién los envió.
 - **Factura reparada sin `formSnapshot`/`patientName`:** el historial cae a la fila viva de la cola y, fuera de la
   ventana, muestra «Cliente desconocido». Evitarlo exige guardar el snapshot antes del POST (tabla o columna
-  nueva → DDL): ver Preguntas.
+  nueva → DDL). **Decidido (Jean, 2026-10-03): no se hace.** Riesgo aceptado: caso raro y sin pérdida fiscal.
 - **NC `Rejected` marca el claim `annulled`** (`credit-notes/route.ts:264` llama a `markClaimAnnulled` sin mirar el
   estado; el historial ya respeta `Rejected` desde 12.5, el claim no). Consecuencia: la consulta queda re-facturable
   con la factura **viva** en la DIAN → posible doble declaración. Preexistente, fuera del alcance de T4 (cambia la
-  semántica de claims; encaja en T11). 4.4 **no** lo cambia; queda en §H.
+  semántica de claims). 4.4 **no** lo cambia. **Decidido (Jean, 2026-10-03): microtarea propia antes de producción → 4.9**; el mismo defecto en la NC parcial → 4.10.
 - **Factura `Rejected` deja el claim `emitted`** (no re-emitible, no anulable desde la app). Preexistente → T11.
 - **Claims `pending`/`unknown`/`annulling` liberables por admin** aunque el documento pueda existir
   (`releaseClaimAsAdmin`). T4 reduce el caso (ya no se marca `unknown` por un fallo de BD), no lo elimina → T6.
 - **Lectura de `catalog_mapping` antes del claim** = 1 consulta de BD más por emisión. Lector duplicado con
   `catalog-mapping/route.ts` y `credit-notes/route.ts` → §H (refactor).
-- **Hasta 4.6, el PUT sigue abierto** (D2 vigente entre 4.3 y 4.6). Desplegar 4.3–4.6 juntas reduce la ventana.
+- **Hasta 4.6, el PUT sigue abierto** (D2 vigente entre 4.3 y 4.6). Desplegar 4.3–4.6 juntas reduce la ventana. 4.6 lo **borra** (decisión de Jean).
 - La forma de `GET /v1/invoices/{id}` sigue **sin medir** (12.1 → 401): la reparación de facturas lee
   `payments[0].id` con la forma DOCUMENTADA y, si no parsea, deja `paymentMethod: ""` (la fila se escribe igual;
   la NC parcial de esa factura fallará con `UnmappedPaymentMethodError`, visible).
@@ -1842,6 +1881,12 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
    (`405`). Sin respuesta, 4.6 lo deja admin con solo `patientName`/`observations`, que es lo que pide §2.
 3. **NC `Rejected` → claim `annulled`** (§6.4): ¿se abre ya como microtarea propia (Opus) antes de producción, o se
    deja para T11?
+
+**Respuestas de Jean (2026-10-03):**
+1. **No** a `invoice_history_drafts`. La reparación funciona sin snapshot (riesgo aceptado en §6.4).
+2. **Borrar el `PUT`** → 4.6 reescrita (405, sin llamadores).
+3. **Microtarea propia antes de producción** → 4.9 (NC completa). Al aplicarla se verificó el mismo defecto en la NC
+   parcial → 4.10. El cierre pasa a 4.11.
 
 ---
 
@@ -1885,6 +1930,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
 | T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
+| T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
 
 ## H. Hallazgos durante la ejecución
 
