@@ -3,15 +3,15 @@ import type { NextRequest } from "next/server";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import {
   fetchConsultations,
-  fetchClients,
-  fetchPatients,
+  fetchClientsByIds,
+  fetchPatientsByIds,
   fetchQueueInvoices,
-  fetchPhoneNumbers,
+  fetchPhoneNumbersByClients,
   fetchInvoiceRowsForInvoices,
   syncWindowDays,
   ProvetApiError,
 } from "@/services/provetApi";
-import { buildQueueFromProvet } from "@/mappers/provetToQueue";
+import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
 import { singleFlight } from "@/services/singleFlight";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
@@ -116,16 +116,19 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
   // Task 2.10 — `/invoice/` is scoped to the window's consultations
   // (`fetchQueueInvoices`: their invoices + the credit notes reversing them),
   // so the H-1 ceiling below counts this window, not the clinic's history.
-  // Chained on `consultations` because it needs their ids; still concurrent
-  // with the other collections.
+  // Task 2.11 — clients, patients and phones are likewise read by the ids the
+  // window's consultations reference (`id__in` / `client__in`), not whole.
+  // Chained on `consultations` because they need their ids; still concurrent
+  // with each other.
   const consultationsP = fetchConsultations(token, deadline);
   const [consultations, clients, patients, invoices, phoneNumbers] =
     await Promise.all([
       consultationsP,
-      fetchClients(token, deadline),
-      fetchPatients(token, deadline),
+      consultationsP.then((cs) => fetchClientsByIds(cs.map((c) => extractId(c.client)), token, deadline)),
+      consultationsP.then((cs) =>
+        fetchPatientsByIds(cs.flatMap((c) => c.patients.map((p) => extractId(p))), token, deadline)),
       consultationsP.then((cs) => fetchQueueInvoices(cs.map((c) => c.id), token, deadline)),
-      fetchPhoneNumbers(token, deadline),
+      consultationsP.then((cs) => fetchPhoneNumbersByClients(cs.map((c) => extractId(c.client)), token, deadline)),
     ]);
   // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
   // MAX_PAGES) in the same Promise.all as everything else above. It now

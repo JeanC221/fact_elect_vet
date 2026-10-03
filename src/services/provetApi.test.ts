@@ -6,6 +6,9 @@ import {
   fetchInvoices,
   fetchPhoneNumbers,
   fetchInvoiceRowsForInvoices,
+  fetchClientsByIds,
+  fetchPatientsByIds,
+  fetchPhoneNumbersByClients,
   fetchInvoicesForConsultation,
   fetchCreditNotesInProvet,
   fetchCreditNotesForConsultation,
@@ -649,5 +652,42 @@ describe("deadline (task 2.3)", () => {
     const err = await fetchClients("tok").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProvetApiError);
     expect((err as ProvetApiError).code).toBe("request_timeout");
+  });
+});
+
+describe("fetchClientsByIds / fetchPatientsByIds / fetchPhoneNumbersByClients — task 2.11", () => {
+  const cases = [
+    ["client", "id__in", fetchClientsByIds, "client_batch_too_large"],
+    ["patient", "id__in", fetchPatientsByIds, "patient_batch_too_large"],
+    ["phonenumber", "client__in", fetchPhoneNumbersByClients, "phone_batch_too_large"],
+  ] as const;
+  const url = () => fetchMock.mock.calls[0][0] as string;
+  for (const [label, filter, fn, code] of cases) {
+    it(`${label}: one ${filter} call, deduped, blanks and nulls dropped, unwindowed`, async () => {
+      process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fn(["3", null, " ", "3", "5"], "tok");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(url()).toContain(`/${label}/?`);
+      expect(url()).toContain(`${filter}=3%2C5`);
+      expect(url()).not.toContain("modified__gte");
+    });
+    it(`${label}: empty set → [] without calling Provet`, async () => {
+      await expect(fn([null, ""], "tok")).resolves.toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it(`${label}: more than 800 ids → ${code}, no call`, async () => {
+      const many = Array.from({ length: 801 }, (_, i) => String(i));
+      await expect(fn(many, "tok")).rejects.toMatchObject({ code });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+  it("phones: a phone of another client (filter ignored) is dropped", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([
+      { id: 1, client: "https://p/client/1/", phone_number: "300" },
+      { id: 2, client: "https://p/client/9/", phone_number: "301" },
+    ])));
+    const out = await fetchPhoneNumbersByClients(["1"], "tok");
+    expect(out.map((p) => p.id)).toEqual(["1"]);
   });
 });

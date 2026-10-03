@@ -921,7 +921,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       lecturas de `/invoice/` encadenadas salen aunque `Promise.all` ya haya
       fallado) descartado: mismo comportamiento que el resto del abanico.
 
-- [ ] **2.11 — Cola: clientes, pacientes y teléfonos por id**
+- [x] **2.11 — Cola: clientes, pacientes y teléfonos por id**
   - Modelo: **Sonnet** — sin montos; un cliente ausente ya se ve en pantalla («Cliente desconocido»), no se pierde en silencio. Si 2.1 no encuentra un filtro que funcione, la microtarea se limita a documentarlo; no se inventa un sustituto (§1B, pregunta 2).
   - Desbloqueada por 2.1: `/client/?id__in`, `/patient/?id__in` y `/phonenumber/?client__in` funcionan; `/phonenumber/?id__in` **no** (no usarlo).
   - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
@@ -935,6 +935,35 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Aceptación: N = 50 frente a N = 5.000 clientes → mismo nº de llamadas; con
     el fixture actual, la cola es idéntica.
   - Commit: `perf(queue): fetch clients, patients and phones by id`
+  - **Resultado:**
+    - `fetchByIds(path, filterName, ids, schema, errorCode, token, deadline?, keep?)`
+      (privado, `provetApi.ts`): trim + descarte de vacíos/`null` + dedupe;
+      conjunto vacío → `[]` sin llamar; > `MAX_INVOICE_BATCH_IDS` (800) → error
+      con código propio, sin truncar; sin `modified__gte`. **Reusado** por
+      `fetchInvoiceRowsForInvoices` y `fetchInvoicesForConsultations`
+      (refactor sin cambio de códigos ni mensajes) → cierra el hallazgo
+      «dedupe + techo copiados» de 2.9 y la «normalización repetida» de 2.10.
+    - Nuevos: `fetchClientsByIds` (`id__in`), `fetchPatientsByIds` (`id__in`),
+      `fetchPhoneNumbersByClients` (`client__in`, filtro en cliente por
+      `client`). `/phonenumber/?id__in` no se usa (2.1).
+    - Ruta: ids de `client` y de **todos** los `patients` de las consultas de
+      la ventana (`extractId`), encadenados a `/consultation/`, concurrentes
+      con `fetchQueueInvoices`. Ventana vacía → 0 llamadas a hijos.
+    - Un cliente/paciente ausente sale como «Cliente/Paciente desconocido» en
+      pantalla (no se pierde en silencio); filtro ignorado → más bytes, mismas
+      filas (el mapper busca por id).
+    - Techos nuevos: `client_batch_too_large`, `patient_batch_too_large`,
+      `phone_batch_too_large` (800 ids únicos; con ≤ 800 consultas en ventana
+      nunca se alcanzan).
+    - **Peso:** mismo nº de llamadas por endpoint (1 página con < 1000
+      registros); ahora independiente de N.
+    - Tests: 11 en `provetApi.test.ts` (3 × URL/dedupe/sin ventana, vacío,
+      techo; teléfono ajeno descartado), 1 de cableado en `route.test.ts`, 4 de
+      ruta con fetchers y mapper reales (`route.tenant.test.ts`): ids exactos
+      sin `modified__gte`; N = 50 frente a 5.000 ajenos → mismas llamadas y
+      mismas filas (con teléfono); filtros ignorados → mismas filas; ventana
+      vacía → 0 llamadas. El test «filas idénticas al join entero» ahora
+      compara contra clientes/pacientes/teléfonos enteros (300 ajenos).
 
 - [ ] **2.12 — `page_size` por endpoint (H-15)**
   - Modelo: **Sonnet** — constantes con origen medido; los tests de paginación lo cubren.
@@ -992,6 +1021,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | 2.8 | (este commit) | 1.274 | 2026-10-03 | `fetchCreditNotesForConsultation` (`credit_note__is=true` sin ventana + `hasRealCreditNote` por fila); la emisión deja de llamar a `fetchInvoices` y une ordinarias + NC deduplicadas por id. Firma sin `ordinaryInvoiceIds` (ver la microtarea). Peso `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), independiente de N; igual que hoy con < 1000 facturas hasta 2.12. `/code-review high`: 8 hallazgos, 2 aplicados (#5, #8), #1 descartado por spec, #2 → 2.12, #3/#4/#6/#7 → §H. Gates: 70 archivos / 1.274 tests, `tsc` 0, build exit 0 |
 | 2.9 | (este commit) | 1.291 | 2026-10-03 | `fetchCreditNotes` (NC sin ventana, filtro en cliente) y `fetchInvoicesForConsultations` (`consultation__in`, techo 800 fail-loud); `fetchInvoicesForConsultation` filtra en cliente (cierra §H 2.8). NC parcial: NC por la lista de NC + ordinaria por `consultation__is` (desvío: sin `GET /invoice/{id}/`, no observado). Cola de NC: NC sin ventana (§1B: la ventana escondía NC pendientes antiguas) + ordinarias por `consultation__in`. 0 `/invoice/` sin filtro; nº de llamadas independiente de N; peso 40 con < 1000 facturas hasta 2.12. `/code-review high`: 7 hallazgos, 1 aplicado (#6), #1/#2 → 2.12, #3/#4/#5/#7 → §H. Gates: 70 archivos / 1.291 tests, `tsc` 0, build exit 0 |
 | 2.10 | (este commit) | 1.306 | 2026-10-03 | `fetchQueueInvoices`: ordinarias por `consultation__in` (ventana) ∥ NC sin ventana filtradas en cliente por `original_consultation` en la ventana (`hasRealCreditNote`); unión disjunta por construcción. La cola deja de llamar a `fetchInvoices`; `invoice__in` con los ids de esa unión → el techo de 800 cuenta la ventana, no la historia. Filas idénticas al join entero (test con fetchers y mapper reales); N = 50 frente a 5.000 → mismas llamadas. Peso `/invoice/` 40 por sondeo hasta 2.12. `/code-review high`: 9 hallazgos, 2 aplicados (#3, #6), #2 → 2.12, #1/#4/#5/#7 → §H, #8 → 2.11, #9 descartado. Gates: 71 archivos / 1.306 tests, `tsc` 0, build exit 0 |
+| 2.11 | (este commit) | 1.321 | 2026-10-03 | `fetchByIds` común (dedupe + techo 800, reusado por filas y `consultation__in`); `fetchClientsByIds`/`fetchPatientsByIds` (`id__in`) y `fetchPhoneNumbersByClients` (`client__in`) por los ids de la ventana, sin `modified__gte`. `fetchClients`/`fetchPatients`/`fetchPhoneNumbers` sin llamadores de producción (§H → 2.13) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1030,6 +1060,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.10, nuevo) Techo de 800 sobre las consultas **de la ventana**: ≈ 27 consultas/día con 30 d → `consultation_batch_too_large` en cada sondeo. Antes el techo caía con > 800 facturas en toda la historia | **ABIERTO** (el diseño pide lote único; `medir-h1.ts` midió 8000 ids sin error de servidor; opciones: lotes, subir el techo con medición o acortar la ventana) | decisión de Jean |
 | (2.10, nuevo) Paginación con `ordering=-modified`: un registro editado durante la lectura puede salir en dos páginas (o faltar). Con NC parciales repetidas, `findFullReversal` las sumaría dos veces | **ABIERTO** (preexistente en todas las lecturas paginadas, también en el `fetchInvoices` anterior; imposible con 1 página) | mismo refactor que (2.8) «clave de identidad» |
 | (2.10, nuevo) `fetchInvoices` (lee `/invoice/` entero) sin llamadores de producción; solo exportado y en tests | **ABIERTO** | **2.13** (borrarlo en el `grep` de cierre) |
+| (2.11, nuevo) `fetchClients`, `fetchPatients`, `fetchPhoneNumbers` (tablas enteras) sin llamadores de producción; solo exportados y en tests | **ABIERTO** | **2.13** (borrarlos en el `grep` de cierre, con `fetchInvoices`) |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
   (`firstPage`: 30 s/página, ≤ 50 páginas, ≤ 4 esperas de 10 s por página) y

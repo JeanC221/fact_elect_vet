@@ -10,10 +10,10 @@ vi.mock("@/services/provetApi", async () => {
   return {
     ...actual,
     fetchConsultations: vi.fn(),
-    fetchClients: vi.fn(),
-    fetchPatients: vi.fn(),
+    fetchClientsByIds: vi.fn(),
+    fetchPatientsByIds: vi.fn(),
     fetchQueueInvoices: vi.fn(),
-    fetchPhoneNumbers: vi.fn(),
+    fetchPhoneNumbersByClients: vi.fn(),
     fetchInvoiceRowsForInvoices: vi.fn(),
   };
 });
@@ -27,10 +27,10 @@ import { GET } from "./route";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import {
   fetchConsultations,
-  fetchClients,
-  fetchPatients,
+  fetchClientsByIds,
+  fetchPatientsByIds,
   fetchQueueInvoices,
-  fetchPhoneNumbers,
+  fetchPhoneNumbersByClients,
   fetchInvoiceRowsForInvoices,
   ProvetApiError,
 } from "@/services/provetApi";
@@ -71,9 +71,9 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
     vi.clearAllMocks();
     vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
     vi.mocked(fetchConsultations).mockResolvedValue([]);
-    vi.mocked(fetchClients).mockResolvedValue([]);
-    vi.mocked(fetchPatients).mockResolvedValue([]);
-    vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
   });
 
@@ -87,12 +87,27 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
 
   it("2.10 — /invoice/ is scoped to the window: fetchQueueInvoices gets the window's consultation ids", async () => {
     vi.mocked(fetchConsultations).mockResolvedValue(
-      [{ id: "7" }, { id: "9" }] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
+      [{ id: "7", client: "https://p/client/1/", patients: ["https://p/patient/2/"] }, { id: "9", client: "https://p/client/1/", patients: [] }] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
     );
     vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
     const res = await GET(authed("http://localhost/api/consultations"));
     expect(res.status).toBe(200);
     expect(fetchQueueInvoices).toHaveBeenCalledWith(["7", "9"], "tok-123", expect.anything());
+  });
+
+  it("2.11 — clients, patients and phones get the ids the window's consultations reference", async () => {
+    vi.mocked(fetchConsultations).mockResolvedValue(
+      [
+        { id: "7", client: "https://p/client/1/", patients: ["https://p/patient/2/", "https://p/patient/3/"] },
+        { id: "9", client: "https://p/client/4/", patients: [] },
+      ] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
+    );
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(fetchClientsByIds).toHaveBeenCalledWith(["1", "4"], "tok-123", expect.anything());
+    expect(fetchPatientsByIds).toHaveBeenCalledWith(["2", "3"], "tok-123", expect.anything());
+    expect(fetchPhoneNumbersByClients).toHaveBeenCalledWith(["1", "4"], "tok-123", expect.anything());
   });
 
   it("passes an empty id array through when there are no invoices this poll, rather than skipping the call or fetching unfiltered", async () => {
@@ -120,10 +135,10 @@ describe("GET /api/consultations — 2.2 (no consultationitem download)", () => 
     vi.clearAllMocks();
     vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
     vi.mocked(fetchConsultations).mockResolvedValue([]);
-    vi.mocked(fetchClients).mockResolvedValue([]);
-    vi.mocked(fetchPatients).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
     vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
-    vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const res = await GET(authed("http://localhost/api/consultations"));
@@ -138,10 +153,10 @@ describe("GET /api/consultations — 2.7 (budget and single-flight)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
-    vi.mocked(fetchClients).mockResolvedValue([]);
-    vi.mocked(fetchPatients).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
     vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
-    vi.mocked(fetchPhoneNumbers).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
   });
 
@@ -158,10 +173,10 @@ describe("GET /api/consultations — 2.7 (budget and single-flight)", () => {
     const res = await Promise.all(polls);
     expect(res.map((r) => r.status)).toEqual([200, 200, 200]);
     expect(fetchConsultations).toHaveBeenCalledTimes(1);
-    expect(fetchClients).toHaveBeenCalledTimes(1);
-    expect(fetchPatients).toHaveBeenCalledTimes(1);
+    expect(fetchClientsByIds).toHaveBeenCalledTimes(1);
+    expect(fetchPatientsByIds).toHaveBeenCalledTimes(1);
     expect(fetchQueueInvoices).toHaveBeenCalledTimes(1);
-    expect(fetchPhoneNumbers).toHaveBeenCalledTimes(1);
+    expect(fetchPhoneNumbersByClients).toHaveBeenCalledTimes(1);
   });
 
   it("a rejected flight is not cached: the next poll retries", async () => {

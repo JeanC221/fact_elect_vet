@@ -5,6 +5,7 @@ import {
   provetPatientRawSchema,
   provetInvoiceRawSchema,
   provetInvoiceRowRawSchema,
+  provetPhoneNumberRawSchema,
   type ProvetInvoiceRaw,
   type ProvetInvoiceRowRaw,
 } from "@/schemas/provetApi";
@@ -58,7 +59,18 @@ const WINDOW_ROWS = [
 ];
 const lastSegment = (rel: string | null | undefined) => rel?.split("/").filter(Boolean).pop() ?? null;
 
-function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTATIONS } = {}) {
+function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTATIONS, strangers = 0 } = {}) {
+  // `strangers`: clients/patients/phones of other people, never referenced by the window.
+  const clients = [...CLIENTS];
+  const patients = [...PATIENTS];
+  const phones: unknown[] = [{ id: "1", url: `${B}/phonenumber/1/`, client: `${B}/client/1/`, phone_number: "3001112233" }];
+  for (let i = 0; i < strangers; i++) {
+    const id = 1000 + i;
+    clients.push(provetClientRawSchema.parse({ id, url: `${B}/client/${id}/`, firstname: `X${i}`, lastname: "Y", organization_name: "", id_number: String(id) }));
+    patients.push(provetPatientRawSchema.parse({ id: id + 50_000, url: `${B}/patient/${id + 50_000}/`, client: `${B}/client/${id}/`, name: `P${i}`, species: "Felino" }));
+    phones.push({ id: String(id), url: `${B}/phonenumber/${id}/`, client: `${B}/client/${id}/`, phone_number: `300${i}` });
+  }
+  const idsOf = (v: string | null) => (v ?? "").split(",");
   const invoices: ProvetInvoiceRaw[] = [...WINDOW_INVOICES];
   const rows: ProvetInvoiceRowRaw[] = [...WINDOW_ROWS];
   for (let i = 0; i < history; i++) {
@@ -75,9 +87,15 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
     const q = url.searchParams;
     let results: unknown[];
     if (url.pathname.endsWith("/consultation/")) results = consultations;
-    else if (url.pathname.endsWith("/client/")) results = CLIENTS;
-    else if (url.pathname.endsWith("/patient/")) results = PATIENTS;
-    else if (url.pathname.endsWith("/phonenumber/")) results = [];
+    else if (url.pathname.endsWith("/client/")) {
+      results = honorFilters ? clients.filter((c) => idsOf(q.get("id__in")).includes(String(c.id))) : clients;
+    } else if (url.pathname.endsWith("/patient/")) {
+      results = honorFilters ? patients.filter((p) => idsOf(q.get("id__in")).includes(String(p.id))) : patients;
+    } else if (url.pathname.endsWith("/phonenumber/")) {
+      results = honorFilters
+        ? phones.filter((ph) => idsOf(q.get("client__in")).includes(lastSegment((ph as { client: string }).client) ?? ""))
+        : phones;
+    }
     else if (url.pathname.endsWith("/invoicerow/")) {
       const ids = (q.get("invoice__in") ?? "").split(",");
       results = honorFilters ? rows.filter((r) => ids.includes(lastSegment(r.invoice) ?? "")) : rows;
@@ -98,7 +116,7 @@ function fakeTenant({ history = 0, honorFilters = true, consultations = CONSULTA
       status: 200, headers: { "Content-Type": "application/json" },
     });
   });
-  return { calls, invoices, rows };
+  return { calls, invoices, rows, clients, patients, phones };
 }
 const byPath = (calls: URL[]) => {
   const out: Record<string, number> = {};
@@ -175,9 +193,12 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
   });
 
   it("same rows as the old whole-table join (every invoice, every row)", async () => {
-    const { invoices, rows } = fakeTenant({ history: 1_200 });
+    const { invoices, rows, clients, patients, phones } = fakeTenant({ history: 1_200, strangers: 300 });
     const res = await get();
-    const before = buildQueueFromProvet(CONSULTATIONS, CLIENTS, PATIENTS, invoices, [], rows);
+    const before = buildQueueFromProvet(
+      CONSULTATIONS, clients, patients, invoices,
+      phones.map((p) => provetPhoneNumberRawSchema.parse(p)), rows,
+    );
     expect(res.json.rows).toEqual(asJson(before));
     const [c7, c9, c11] = res.json.rows;
     expect(c7).toMatchObject({ id: "7", total: 300, hasCreditNote: true, fullyReversed: false });
@@ -214,5 +235,52 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     expect(res.status).toBe(502);
     expect(res.json.error.code).toBe("consultation_batch_too_large");
     expect(res.json.rows).toEqual([]);
+  });
+});
+
+const childCalls = (calls: URL[]) =>
+  calls.filter((u) => /\/(client|patient|phonenumber)\/$/.test(u.pathname));
+
+describe("GET /api/consultations — task 2.11 (clients, patients and phones by id)", () => {
+  it("asks for the ids the window references, never a whole table, never windowed", async () => {
+    const { calls } = fakeTenant({ strangers: 200 });
+    expect((await get()).status).toBe(200);
+    const [client, patient, phone] = ["/client/", "/patient/", "/phonenumber/"].map(
+      (p) => calls.filter((u) => u.pathname.endsWith(p)),
+    );
+    expect(client).toHaveLength(1);
+    expect(client[0].searchParams.get("id__in")).toBe("1");
+    expect(patient).toHaveLength(1);
+    expect(patient[0].searchParams.get("id__in")).toBe("2");
+    expect(phone).toHaveLength(1);
+    expect(phone[0].searchParams.get("client__in")).toBe("1");
+    expect(phone[0].searchParams.has("id__in")).toBe(false);
+    for (const u of childCalls(calls)) expect(u.searchParams.has("modified__gte")).toBe(false);
+  });
+
+  it("N = 50 vs N = 5.000 other clients → same calls, same rows (phone included)", async () => {
+    const small = fakeTenant({ strangers: 50 });
+    const a = await get();
+    fetchMock.mockReset();
+    const big = fakeTenant({ strangers: 5_000 });
+    const b = await get();
+    expect(byPath(big.calls)).toEqual(byPath(small.calls));
+    expect(b.json.rows).toEqual(a.json.rows);
+    expect(a.json.rows[0]).toMatchObject({ clientName: "Ana Ruiz", patientName: "Rex", phone: "3001112233" });
+  });
+
+  it("a Provet that ignores the id filters yields the same rows", async () => {
+    fakeTenant({ strangers: 100 });
+    const honoured = await get();
+    fetchMock.mockReset();
+    fakeTenant({ strangers: 100, honorFilters: false });
+    const ignored = await get();
+    expect(ignored.json.rows).toEqual(honoured.json.rows);
+  });
+
+  it("an empty window asks clients, patients and phones nothing", async () => {
+    const { calls } = fakeTenant({ consultations: [] });
+    expect((await get()).status).toBe(200);
+    expect(childCalls(calls)).toHaveLength(0);
   });
 });

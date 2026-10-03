@@ -288,6 +288,50 @@ export const fetchCatalogItems = (token: string, deadline?: Deadline) =>
 const MAX_INVOICE_BATCH_IDS = 800;
 
 /**
+ * Task 2.11 — the one place that builds an `<filter>=<id,id,…>` read: ids
+ * trimmed, blanks dropped, deduped; an EMPTY set returns `[]` without calling
+ * Provet (an empty value was never measured); more than
+ * `MAX_INVOICE_BATCH_IDS` throws `errorCode` — never a truncated batch.
+ * `fetchInvoiceRowsForInvoices`, `fetchInvoicesForConsultations` and the
+ * client/patient/phone fetchers below all go through it, so the dedupe and the
+ * ceiling are not copied. Unwindowed on purpose (no `modified__gte`: trap #1).
+ * `keep` is the optional client-side filter for a filter Provet may ignore.
+ */
+async function fetchByIds<S extends z.ZodTypeAny>(
+  path: string,
+  filterName: string,
+  ids: ReadonlyArray<string | null | undefined>,
+  schema: S,
+  errorCode: string,
+  token: string,
+  deadline?: Deadline,
+  keep?: (record: z.infer<S>, wanted: Set<string>) => boolean,
+): Promise<z.infer<S>[]> {
+  const uniqueIds = Array.from(
+    new Set(ids.map((id) => (id ?? "").trim()).filter((id) => id.length > 0)),
+  );
+  if (uniqueIds.length === 0) return [];
+  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
+    throw new ProvetApiError(
+      errorCode,
+      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
+    );
+  }
+  const records = await firstPage(
+    path,
+    token,
+    schema,
+    false,
+    `&${filterName}=${encodeURIComponent(uniqueIds.join(","))}`,
+    DEFAULT_PAGE_SIZE,
+    deadline,
+  );
+  if (!keep) return records;
+  const wanted = new Set(uniqueIds);
+  return records.filter((r) => keep(r, wanted));
+}
+
+/**
  * H-1 — filtered fetch of invoice lines, replacing the old unfiltered
  * `fetchInvoiceRows` (which pulled `/invoicerow/` whole — up to 50,000 rows
  * per the MAX_PAGES ceiling above — every poll). `invoice__in` is a
@@ -318,21 +362,13 @@ export async function fetchInvoiceRowsForInvoices(
   token: string,
   deadline?: Deadline,
 ): Promise<z.infer<typeof provetInvoiceRowRawSchema>[]> {
-  const uniqueIds = Array.from(new Set(invoiceIds.map((id) => id.trim()).filter((id) => id.length > 0)));
-  if (uniqueIds.length === 0) return [];
-  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
-    throw new ProvetApiError(
-      "invoice_batch_too_large",
-      `El lote de invoice__in (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
-    );
-  }
-  return firstPage(
+  return fetchByIds(
     "/invoicerow/",
-    token,
+    "invoice__in",
+    invoiceIds,
     provetInvoiceRowRawSchema,
-    false,
-    `&invoice__in=${encodeURIComponent(uniqueIds.join(","))}`,
-    DEFAULT_PAGE_SIZE,
+    "invoice_batch_too_large",
+    token,
     deadline,
   );
 }
@@ -390,25 +426,16 @@ export async function fetchInvoicesForConsultations(
   token: string,
   deadline?: Deadline,
 ): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
-  const uniqueIds = Array.from(new Set(consultationIds.map((id) => id.trim()).filter((id) => id.length > 0)));
-  if (uniqueIds.length === 0) return [];
-  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
-    throw new ProvetApiError(
-      "consultation_batch_too_large",
-      `El lote de consultation__in (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
-    );
-  }
-  const wanted = new Set(uniqueIds);
-  const invoices = await firstPage(
+  return fetchByIds(
     "/invoice/",
-    token,
+    "consultation__in",
+    consultationIds,
     provetInvoiceRawSchema,
-    false,
-    `&consultation__in=${encodeURIComponent(uniqueIds.join(","))}`,
-    DEFAULT_PAGE_SIZE,
+    "consultation_batch_too_large",
+    token,
     deadline,
+    (inv, wanted) => wanted.has(extractId(inv.consultation) ?? ""),
   );
-  return invoices.filter((inv) => wanted.has(extractId(inv.consultation) ?? ""));
 }
 
 /**
@@ -466,6 +493,33 @@ export async function fetchQueueInvoices(
   });
   return [...ordinary, ...windowCreditNotes];
 }
+
+/**
+ * Task 2.11 — the queue's children, by id instead of whole tables.
+ * `/client/?id__in`, `/patient/?id__in` and `/phonenumber/?client__in` are
+ * OBSERVADOS (2.1); `/phonenumber/?id__in` is NOT (never use it). No
+ * `modified__gte` on any of them (trap #1: a client untouched for months still
+ * owns today's consultation). A client or patient missing from the answer
+ * shows as «Cliente desconocido» / «Paciente desconocido» on screen, so a
+ * filter Provet ignored costs bytes only: the mapper looks records up by id.
+ * Callers pass `extractId(...)` of the consultations' relations; `null`s and
+ * blanks are dropped by `fetchByIds`.
+ */
+export const fetchClientsByIds = (ids: ReadonlyArray<string | null>, token: string, deadline?: Deadline) =>
+  fetchByIds("/client/", "id__in", ids, provetClientRawSchema, "client_batch_too_large", token, deadline);
+export const fetchPatientsByIds = (ids: ReadonlyArray<string | null>, token: string, deadline?: Deadline) =>
+  fetchByIds("/patient/", "id__in", ids, provetPatientRawSchema, "patient_batch_too_large", token, deadline);
+export const fetchPhoneNumbersByClients = (clientIds: ReadonlyArray<string | null>, token: string, deadline?: Deadline) =>
+  fetchByIds(
+    "/phonenumber/",
+    "client__in",
+    clientIds,
+    provetPhoneNumberRawSchema,
+    "phone_batch_too_large",
+    token,
+    deadline,
+    (ph, wanted) => wanted.has(extractId(ph.client) ?? ""),
+  );
 
 /**
  * H-14 — credit notes recorded in Provet within the sync window, for the
