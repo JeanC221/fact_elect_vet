@@ -21,7 +21,6 @@ import {
   acquireInvoiceClaim,
   claimConflictMessage,
   ConsultationAlreadyClaimedError,
-  markClaimEmitted,
   markClaimUnknown,
   releaseInvoiceClaim,
 } from "@/services/invoiceClaims";
@@ -32,6 +31,10 @@ import {
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { getPool } from "@/services/db";
+import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
+import { historySnapshotSchema } from "@/mappers/invoiceHistory";
+import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -75,7 +78,43 @@ const invoiceRequestSchema = z.object({
    * cannot, by itself, replicate what C-12 already closed.
    */
   netConfirmed: z.boolean().default(false),
+  /**
+   * Task 4.3 (§6.2-B) — what only the browser knows (form snapshot, patient
+   * name), for the history row the server now writes. Display only: nothing
+   * here decides a claim, and `paidAmount`/`identificationNumber` are
+   * overwritten from `payload`. Optional so a cached old client (which does not
+   * send it) still emits; a malformed `formSnapshot` → the Zod 400 below,
+   * before any claim. `patientName` never blocks (§6.2-B compuerta §1B): blank,
+   * over-long or not a string → dropped (stored as NULL).
+   */
+  history: historySnapshotSchema
+    .extend({ patientName: historySnapshotSchema.shape.patientName.catch(undefined) })
+    .optional(),
 });
+
+/**
+ * Task 4.3 (§6.2-B) — `catalog_mapping.payments`, read BEFORE the claim to
+ * label the history row's payment method. A query failure throws (→ 503, no
+ * claim). No row or an invalid stored value → `[]` (the label falls back to
+ * `""` and is logged): it never blocks an emission.
+ */
+async function readPaymentMappings(): Promise<PaymentMapping[]> {
+  const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return [];
+  const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
+  if (!parsed.success) {
+    console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
+    return [];
+  }
+  return parsed.data;
+}
+
+class PaymentMappingUnavailableError extends Error {
+  constructor(readonly dbError: unknown) {
+    super("catalog_mapping no disponible");
+    this.name = "PaymentMappingUnavailableError";
+  }
+}
 
 /** Thrown before the claim is taken — see the call site for why the order matters. */
 class EmissionTotalMismatchError extends Error {
@@ -302,7 +341,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let claimHeld = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload, netConfirmed } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // C-12 (session 4). Independently re-derive Provet's header total for
@@ -413,6 +452,37 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const marker = buildEmissionMarker(emissionKey);
     const markedPayload = { ...payload, observations: buildObservations(consultationId, emissionKey) };
 
+    // Task 4.3 — the history row's payment label, resolved before the claim:
+    // without the database there would be no claim either, so a failure here
+    // is a clean 503 with nothing sent.
+    const paymentMappings = await readPaymentMappings().catch((dbErr: unknown) => {
+      throw new PaymentMappingUnavailableError(dbErr);
+    });
+    const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
+    if (!paymentMethod) {
+      console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
+    }
+    // The stored snapshot records the confirmation this request actually
+    // carried, like `paidAmount`/`identificationNumber` (overwritten from
+    // `payload` by `buildEmissionEntry`).
+    const snapshot = history && {
+      ...history,
+      formSnapshot: history.formSnapshot && { ...history.formSnapshot, netConfirmed },
+    };
+    /**
+     * Task 4.3 (§6.2-A, D3) — Siigo returned a document: claim `emitted` + its
+     * history row in one transaction. `recordInvoiceEmission` never throws: a
+     * database failure here is NOT a failure of the emission, so the answer is
+     * always 200 with the document and `history.persisted` says whether the
+     * row was stored. Never `markClaimUnknown` for a database error after a
+     * Siigo OK.
+     */
+    const emitted = async (response: SiigoInvoiceResponse) =>
+      NextResponse.json({
+        ...response,
+        history: await recordInvoiceEmission({ consultationId: id, response, payload, snapshot, paymentMethod }),
+      });
+
     // Authenticate BEFORE claiming: an auth failure is unrelated to this
     // consultation and must not leave a claim behind that blocks the retry.
     const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
@@ -441,8 +511,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
-        await markClaimEmitted(consultationId, existing.id);
-        return NextResponse.json(existing);
+        return await emitted(existing);
       }
 
       // Siigo answered and the document is genuinely absent, so exactly one
@@ -462,16 +531,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         if (provablyCreatedNothing(second)) throw second;
         await sleep(reconcileDelayMs());
         const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
-        if (afterRetry) {
-          await markClaimEmitted(consultationId, afterRetry.id);
-          return NextResponse.json(afterRetry);
-        }
+        if (afterRetry) return await emitted(afterRetry);
         throw second;
       }
     }
 
-    await markClaimEmitted(consultationId, response.id);
-    return NextResponse.json(response);
+    return await emitted(response);
   } catch (err) {
     if (err instanceof ConsultationAlreadyClaimedError) {
       return NextResponse.json(
@@ -500,6 +565,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // defensive: a held claim must go through the cleanup below, never be
     // reported as "nothing was created".
     if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
+    if (err instanceof PaymentMappingUnavailableError) {
+      console.error("[history] no se pudo leer catalog_mapping antes del claim:", err.dbError);
+      return NextResponse.json(
+        {
+          error: {
+            code: "database_unavailable",
+            message: "No se pudo leer la configuración de la base de datos. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
+          },
+        },
+        { status: 503 },
+      );
+    }
     if (err instanceof ProvetAuthError) {
       return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Provet." } }, { status: 502 });
     }

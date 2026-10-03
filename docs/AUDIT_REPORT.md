@@ -1732,7 +1732,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: 4.1 y de la verificación SQL de Jean.
   - **Resultado:** `invoiceHistoryStore.ts` con `insertHistoryRow` (`ON CONFLICT (invoice_id) DO NOTHING`; en conflicto devuelve la fila de BD saneada), `recordInvoiceEmission`, `recordAnnulment` y `recordPartialCreditNote` sobre un esqueleto común `writeInTransaction` (BEGIN → cuerpo → COMMIT; fallo → ROLLBACK, cliente destruido si el ROLLBACK falla, y fallback de solo claim en el pool). Nunca lanzan; devuelven `{ persisted, entry }` (+ `annulledOriginal` en la anulación). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan `client?: Queryable` (nuevo tipo en `db.ts`) y devuelven si actualizaron una fila (sin filas → la fila del historial se escribe igual y se loguea, §6.2-D). `INVOICE_COLUMNS`/`InvoiceRow`/`rowToEntry` se mueven de `invoice-history/route.ts` al store (la ruta los importa). D5: comentario de `invoiceClaims.ts:8-9` corregido. **Desvío de §6.2-D:** en la NC total el claim se actualiza **antes** del `SELECT … FOR UPDATE` del original (mismo orden de locks claim → `invoices` en los tres escritores; evita ciclos). Sin llamadores aún. Mutación: quitar el ROLLBACK o el fallback rompe 5 tests cada uno. `/code-review high`: 9 hallazgos, 5 aplicados (#2 `annulledOriginal` saneado, #3 log si la fila existente es inválida, #4 docstring, #5 log genérico de la transacción, #9 tests), #1/#6/#7/#8 → §H. **La verificación SQL de Jean (`docs/SQL_T4_verificacion.sql`, consulta 1) no consta en este informe:** 4.2 no tiene llamadores, pero **4.3 no se despliega sin ella**. Gates: 80 archivos / 1.513 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.3 — La emisión de factura escribe su fila (D1, D3)**
+- [x] **4.3 — La emisión de factura escribe su fila (D1, D3)**
   - Modelo: **Opus** — claims, idempotencia y respuesta tras Siigo. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/invoices/route.ts` + `route.test.ts`.
   - Cambio: petición con `history?: historySnapshotSchema` (antes del claim; malformado → 400). Lectura de
@@ -1745,6 +1745,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     malformado → 400 y 0 claims/0 Siigo; tests de reconciliación existentes verdes; gates.
   - Commit: `feat(invoices): persist the history row server-side with the emission claim`
   - Depende de: 4.2.
+  - **Resultado:** petición con `history?` (`historySnapshotSchema`; `formSnapshot` malformado → 400 `invalid_payload` antes de Provet, claim y Siigo). `catalog_mapping.payments` se lee antes del claim (fallo de consulta → 503 `database_unavailable`, sin claim ni Siigo; sin fila o valor inválido → `[]`, no bloquea). Los tres `markClaimEmitted` (camino feliz, reconciliado tras el primer POST, reconciliado tras el reintento) → `recordInvoiceEmission`; respuesta = Siigo + `history: { persisted, entry }`. Un fallo de BD tras Siigo OK ya no llega al `catch` (nunca `markClaimUnknown` + 500). **Desvíos:** (1) `historyPaymentMethod` (§6.2-B) vive en `src/mappers/catalogMapping.ts` (+ tests), fuera de los archivos listados, para que la reparación (4.7) lo reutilice con `declared` ausente; el *fallback* solo devuelve una etiqueta que `resolvePaymentTypeId` resuelva al mismo id (con etiquetas duplicadas, la «primera con ese id» podía resolver a otro pago); (2) con `persisted: false` la respuesta también trae `entry` (superset de §6.2-A.3: el cliente de 4.5 la usa como fila local); (3) `patientName` vacío, > 200 o no-string se descarta (`.catch(undefined)`) en vez de dar 400 (compuerta §1B: solo el snapshot bloquea); (4) `formSnapshot.netConfirmed` se sobrescribe con el `netConfirmed` de la petición (como `paidAmount`/`identificationNumber`). Mock de BD de `route.test.ts` ampliado: tabla `invoices`, `catalog_mapping`, transacción con ROLLBACK real. Mutación: escribir solo el claim sin fila rompe 8 tests. `/code-review high`: 9 hallazgos, 6 aplicados (#1 etiqueta duplicada, #2 `patientName`, #5 `netConfirmed`, #7 `catalogMappingSchema.shape.payments`, #8 un solo cierre, #9 sin campo `cause`), #3/#4/#6 → §H. **Sigue sin constar la verificación SQL de Jean (consulta 1): 4.3 no se despliega sin ella.** Gates: 80 archivos / 1.530 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.4 — Las dos NC escriben su fila**
   - Modelo: **Opus** — claims de anulación y de NC parcial. Salvaguarda: `/code-review high`.
@@ -1934,6 +1935,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
 | 4.2 | (este commit) | 1.513 | 2026-10-03 | `invoiceHistoryStore.ts`: claim + fila en una transacción con fallback de solo claim; nunca lanza tras Siigo OK. Sin llamadores (4.3/4.4). `/code-review high`: 9 hallazgos, 5 aplicados, 4 → §H. Verificación SQL de Jean pendiente de registrar (bloquea el despliegue de 4.3) |
+| 4.3 | (este commit) | 1.530 | 2026-10-03 | `POST /api/invoices` escribe la fila con `recordInvoiceEmission` en los 3 caminos de éxito; fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en la factura). `history?` en la petición; `paymentMethod` por `historyPaymentMethod` (nuevo, `catalogMapping.ts`). `/code-review high`: 9 hallazgos, 6 aplicados, 3 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2121,6 +2123,18 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `invoice-history/route.ts` arrastra los módulos de claims. Moverlos a un módulo de filas propio. Refactor menor.
 - **(4.2) INSERT duplicado:** el `PUT` de `invoice-history/route.ts` mantiene su propia lista de columnas y
   mapeo de parámetros. Desaparece con 4.6.
+- **(4.3) Escritura del historial tras Siigo sin deadline:** `recordInvoiceEmission` (connect + transacción y, si
+  falla, un segundo connect del fallback) no consume `deadline`. Con `connectionTimeoutMillis` del pool, un BD lento
+  tras una reconciliación que agotó el presupuesto (280 s) puede pasar `maxDuration` (300 s): factura timbrada,
+  claim `pending`, el cliente no ve el CUFE. Antes de 4.3 ya había 1 escritura sin deadline (`markClaimEmitted`);
+  4.3 la duplica en el peor caso. Arreglo posible: reservar tiempo de BD en `reconcileReserveMs` o acotar el
+  `connect` con el tiempo restante. **ABIERTO** (afecta igual a 4.4).
+- **(4.3) Lectura de `catalog_mapping` en serie y sin deadline** antes del claim (1 consulta, hasta el
+  `connectionTimeoutMillis` si la BD tarda) resta tiempo al primer POST. Aceptado en §6.4 (1 consulta más); se
+  podría lanzar en paralelo con las lecturas de Provet. Menor.
+- **(4.3) Hasta 4.5, el `PUT` del navegador pisa la fila del servidor** (`DO UPDATE`), incluido el
+  `payment_method` corregido por `historyPaymentMethod`, con `values.paymentMethod` del drawer. Es el caso de §6.2-E
+  («inocuo y temporal») pero no del todo inocuo: la etiqueta decide la NC parcial. **Desplegar 4.3–4.5 juntas.**
 - **(4.2) Saneado repetido:** `recordAnnulment`/`recordPartialCreditNote` construyen y sanean la fila fuera y
   dentro de la transacción, e `insertHistoryRow` vuelve a sanear (hasta 3 `safeParse`). Coste despreciable frente
   al POST a Siigo; simplificable.

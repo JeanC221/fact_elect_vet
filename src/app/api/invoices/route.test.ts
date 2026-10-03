@@ -56,10 +56,52 @@ const mockPartnerId = "PARTNER-LIVE";
  * against the real database. (Port 6543 is unreachable from the test sandbox,
  * so pg is always mocked in this project.)
  */
-const { queryMock, claims } = vi.hoisted(() => {
+const { queryMock, claims, db } = vi.hoisted(() => {
   const claims = new Map<string, { status: string; invoice_id: string | null; claimed_at: Date; last_error: string | null }>();
+  /**
+   * Task 4.3 — the rest of the database the route now touches: the
+   * `invoices` table (UNIQUE invoice_id), `catalog_mapping.payments`, and a
+   * one-at-a-time transaction (BEGIN snapshots claims + rows, ROLLBACK
+   * restores them). `failOn` makes any statement containing that text throw.
+   */
+  const db = {
+    invoices: new Map<string, unknown[]>(),
+    payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }] as unknown,
+    failOn: [] as string[],
+    connectFails: false,
+    snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
+    log: [] as string[],
+  };
   const queryMock = vi.fn(async (sql: string, params: unknown[] = []) => {
     const id = String(params[0] ?? "");
+    const head = sql.trim().split(/\s+/).slice(0, 3).join(" ");
+    db.log.push(head);
+    if (db.failOn.some((f) => sql.includes(f))) throw new Error(`simulated DB failure on: ${head}`);
+    if (sql === "BEGIN") {
+      db.snapshot = { claims: new Map(claims), invoices: new Map(db.invoices) };
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql === "COMMIT") {
+      db.snapshot = null;
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql === "ROLLBACK") {
+      if (db.snapshot) {
+        claims.clear();
+        for (const [k, v] of db.snapshot.claims) claims.set(k, v as never);
+        db.invoices = db.snapshot.invoices;
+      }
+      db.snapshot = null;
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql.includes("FROM catalog_mapping")) {
+      return { rowCount: 1, rows: [{ payments: db.payments }] };
+    }
+    if (sql.includes("INSERT INTO invoices")) {
+      if (db.invoices.has(id)) return { rowCount: 0, rows: [] };
+      db.invoices.set(id, params);
+      return { rowCount: 1, rows: [] };
+    }
     if (sql.includes("INSERT INTO invoice_claims")) {
       // Mirrors the conditional DO UPDATE: an `annulled` claim is taken over,
       // anything else wins the conflict and blocks the caller.
@@ -89,10 +131,18 @@ const { queryMock, claims } = vi.hoisted(() => {
     }
     throw new Error(`Unexpected SQL in test: ${sql}`);
   });
-  return { queryMock, claims };
+  return { queryMock, claims, db };
 });
 
-vi.mock("@/services/db", () => ({ getPool: () => ({ query: queryMock }) }));
+vi.mock("@/services/db", () => ({
+  getPool: () => ({
+    query: queryMock,
+    connect: async () => {
+      if (db.connectFails) throw new Error("simulated: no connection");
+      return { query: queryMock, release: () => {} };
+    },
+  }),
+}));
 
 vi.mock("@/services/siigoAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoAuth")>("@/services/siigoAuth");
@@ -140,6 +190,15 @@ import {
 } from "@/services/invoiceReconciliation";
 
 
+function resetDb() {
+  db.invoices.clear();
+  db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
+  db.failOn = [];
+  db.connectFails = false;
+  db.snapshot = null;
+  db.log = [];
+}
+
 function makeRequest(body: unknown, idempotencyKey?: string): NextRequest {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
@@ -181,6 +240,7 @@ describe("POST /api/invoices", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
@@ -203,7 +263,7 @@ describe("POST /api/invoices", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(json).toEqual(siigoResponse);
+    expect(json).toEqual({ ...siigoResponse, history: expect.objectContaining({ persisted: true }) });
     expect(submitInvoice).toHaveBeenCalledWith(
       expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${CONSULTATION_ID}`) }),
       mockAccessToken, mockPartnerId, "IDEMKEY123", 120_000,
@@ -484,7 +544,7 @@ describe("POST /api/invoices", () => {
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(stamped);
+    expect(await res.json()).toEqual({ ...stamped, history: expect.objectContaining({ persisted: true }) });
     expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
     expect(submitInvoice).toHaveBeenCalledTimes(1);
   });
@@ -602,7 +662,7 @@ describe("POST /api/invoices", () => {
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(existing);
+    expect(await res.json()).toEqual({ ...existing, history: expect.objectContaining({ persisted: true }) });
     expect(reconcileInvoice).toHaveBeenCalled();
     expect(submitInvoice).toHaveBeenCalledTimes(1);
     expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-DUP" });
@@ -653,6 +713,7 @@ describe("POST /api/invoices — task 1.5: retry gated on the remaining request 
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     clock = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
@@ -827,6 +888,7 @@ describe("POST /api/invoices — C-12: server-side re-fetch closes the client-co
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
@@ -920,6 +982,7 @@ describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credi
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
@@ -1092,6 +1155,7 @@ describe("POST /api/invoices — task 2.5: pre-claim phase under the request dea
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     clock = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
@@ -1320,6 +1384,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     process.env.PROVET_BASE_URL = PROVET_BASE;
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
@@ -1352,6 +1417,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     const smallWeight = invoiceWeight(small.calls);
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     const large = await emit(5_000);
 
     expect(invoiceCalls(large.calls)).toHaveLength(smallCalls);
@@ -1364,6 +1430,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     const honored = await emit(50);
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     const ignored = await emit(50, false);
 
     expect([ignored.status, ignored.code]).toEqual([honored.status, honored.code]);
@@ -1380,6 +1447,7 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     const honored = await emit(50, true, -40_000);
     vi.clearAllMocks();
     claims.clear();
+    resetDb();
     vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     const ignored = await emit(50, false, -40_000);
@@ -1387,5 +1455,197 @@ describe("POST /api/invoices — task 2.8: Provet load does not grow with the te
     expect(honored.status).toBe(200);
     expect(ignored.status).toBe(200);
     expect(submitInvoice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/invoices — task 4.3: the server writes the history row with the emission claim", () => {
+  /** What the drawer confirmed; `paidAmount`/`identificationNumber` deliberately disagree with the payload. */
+  const formSnapshot = {
+    name: "María García López",
+    identificationType: "CC" as const,
+    identificationNumber: "999999999",
+    email: "maria.garcia@email.com",
+    phone: "3105550101",
+    paymentMethod: "Efectivo",
+    paidAmount: 1,
+    netConfirmed: false,
+  };
+  const withHistory = { ...validBody, history: { formSnapshot, patientName: "Luna" } };
+  const stamped = { id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted" as const, observations: undefined };
+
+  /** `invoices` row as inserted: [invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot]. */
+  function storedRow(invoiceId: string) {
+    const p = db.invoices.get(invoiceId);
+    if (!p) return undefined;
+    return {
+      invoiceId: p[0], invoiceNumber: p[1], cufe: p[2], status: p[3], consultationId: p[4],
+      paymentMethod: p[5], patientName: p[8], formSnapshot: p[9] === null ? null : JSON.parse(String(p[9])),
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+
+  it("Siigo OK → one transaction (claim, then row) with Siigo's cufe/status and paidAmount/identification from the payload", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+    const res = await POST(makeRequest(withHistory));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted", history: { persisted: true } });
+    expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", cufe: "CUFE-H1", status: "Accepted", paymentMethod: "Efectivo", patientName: "Luna" });
+    expect(storedRow("INV-H1")).toEqual({
+      invoiceId: "INV-H1", invoiceNumber: "501", cufe: "CUFE-H1", status: "Accepted", consultationId: CONSULTATION_ID,
+      paymentMethod: "Efectivo", patientName: "Luna",
+      formSnapshot: { ...formSnapshot, paidAmount: 80000, identificationNumber: "1234567890" },
+    });
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+    const tx = db.log.slice(db.log.indexOf("BEGIN"));
+    expect(tx).toEqual(["BEGIN", "UPDATE invoice_claims SET", "INSERT INTO invoices", "COMMIT"]);
+  });
+
+  it("the INSERT fails → 200 with the document, persisted: false, claim still `emitted` (fallback), no row", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    db.failOn = ["INSERT INTO invoices"];
+
+    const res = await POST(makeRequest(withHistory));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ id: "INV-H1", cufe: "CUFE-H1", history: { persisted: false } });
+    expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", paymentMethod: "Efectivo" });
+    expect(db.log).toContain("ROLLBACK");
+    expect(db.invoices.size).toBe(0);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+  });
+
+  it("the database is gone after Siigo OK → 200 with the document, persisted: false, claim stays `pending` (never `unknown`)", async () => {
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      db.connectFails = true;
+      db.failOn = ["UPDATE invoice_claims"];
+      return stamped;
+    });
+
+    const res = await POST(makeRequest(withHistory));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ id: "INV-H1", history: { persisted: false } });
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending" });
+    expect(db.invoices.size).toBe(0);
+  });
+
+  it("a reconciled emission (response lost) writes its row too", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("server_error", "boom", 500));
+    vi.mocked(reconcileInvoice).mockResolvedValue({ ...stamped, id: "INV-REC" });
+
+    const res = await POST(makeRequest(withHistory));
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).history.persisted).toBe(true);
+    expect(storedRow("INV-REC")).toMatchObject({ cufe: "CUFE-H1", patientName: "Luna" });
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REC" });
+  });
+
+  it("an old client without `history` → row with no snapshot/patient, payment label from the catalog", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+    const res = await POST(makeRequest(validBody));
+
+    expect(res.status).toBe(200);
+    expect(storedRow("INV-H1")).toMatchObject({ paymentMethod: "Efectivo", patientName: null, formSnapshot: null });
+  });
+
+  it("a declared payment label that maps to another Siigo payment is replaced by the first label of the real one", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    db.payments = [
+      { provetMethod: "Tarjeta", siigoPaymentTypeId: 77 },
+      { provetMethod: "Contado", siigoPaymentTypeId: 5636 },
+      { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 },
+    ];
+    const tarjeta = { ...withHistory, history: { formSnapshot: { ...formSnapshot, paymentMethod: "Tarjeta" } } };
+
+    await POST(makeRequest(tarjeta));
+    expect(storedRow("INV-H1")?.paymentMethod).toBe("Contado");
+
+    claims.clear();
+    resetDb();
+    db.payments = [{ provetMethod: "Contado", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
+    await POST(makeRequest(withHistory));
+    expect(storedRow("INV-H1")?.paymentMethod).toBe("Efectivo");
+  });
+
+  it("no label maps to the payment → the row is still written, with an empty payment method", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: null }];
+
+    const res = await POST(makeRequest(withHistory));
+
+    expect(res.status).toBe(200);
+    expect(storedRow("INV-H1")?.paymentMethod).toBe("");
+  });
+
+  it("a malformed `history` → 400 before Provet, the claim and Siigo", async () => {
+    const bad = { ...validBody, history: { formSnapshot: { ...formSnapshot, email: "no-es-correo" }, patientName: "" } };
+
+    const res = await POST(makeRequest(bad));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
+    expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+    expect(claims.size).toBe(0);
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("a blank or over-long patientName never blocks the emission: dropped, stored as NULL", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    for (const patientName of ["   ", "x".repeat(201)]) {
+      claims.clear();
+      resetDb();
+      const res = await POST(makeRequest({ ...validBody, history: { formSnapshot, patientName } }));
+      expect(res.status).toBe(200);
+      expect(storedRow("INV-H1")).toMatchObject({ patientName: null, formSnapshot: expect.objectContaining({ name: formSnapshot.name }) });
+    }
+  });
+
+  it("the stored snapshot carries the request's netConfirmed, not the one the client declared in it", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+    await POST(makeRequest({ ...validBody, netConfirmed: false, history: { formSnapshot: { ...formSnapshot, netConfirmed: true } } }));
+
+    expect(storedRow("INV-H1")?.formSnapshot).toMatchObject({ netConfirmed: false });
+  });
+
+  it("catalog_mapping cannot be read → 503 with no claim and nothing sent to Siigo", async () => {
+    db.failOn = ["FROM catalog_mapping"];
+
+    const res = await POST(makeRequest(withHistory));
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("database_unavailable");
+    expect(claims.size).toBe(0);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("an invalid stored mapping does not block the emission (row without payment label)", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    db.payments = "corrupto";
+
+    const res = await POST(makeRequest(withHistory));
+
+    expect(res.status).toBe(200);
+    expect(storedRow("INV-H1")?.paymentMethod).toBe("");
   });
 });
