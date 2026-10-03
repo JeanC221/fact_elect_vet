@@ -2,7 +2,7 @@ import { z } from "zod";
 import { siigoErrorSchema, siigoInvoicePayloadSchema, siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
-  siigoCreditNoteResponseSchema, siigoCreditNoteSchema,
+  siigoCreditNoteResponseSchema, siigoCreditNoteSchema, siigoMirroredCreditNoteSchema,
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
@@ -174,6 +174,21 @@ export function submitCreditNote(
   idempotencyKey: string = generateIdempotencyKey(), timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<SiigoCreditNoteResponse> {
   return postToSiigo("/v1/credit-notes", payload, siigoCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
+}
+
+/**
+ * Task 12.4 — the full-annulment credit note built server-side from the
+ * stamped invoice (`creditNoteFromSiigoInvoice`). Validated against
+ * `siigoMirroredCreditNoteSchema`: the mirror's net `price` + tax-id lines
+ * cannot satisfy the client-payload cuadre refine, and the mapper already
+ * proved the cuadre against the invoice. Same transport contract as
+ * `submitCreditNote`.
+ */
+export function submitMirroredCreditNote(
+  payload: SiigoCreditNotePayload, accessToken: string, partnerId: string,
+  idempotencyKey: string = generateIdempotencyKey(), timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
+): Promise<SiigoCreditNoteResponse> {
+  return postToSiigo("/v1/credit-notes", payload, siigoMirroredCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
 }
 
 /** Siigo file-download shape: base64-encoded document. */

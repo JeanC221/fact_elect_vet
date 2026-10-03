@@ -116,18 +116,19 @@ export const siigoCreditNoteReasonSchema = z.number().int().min(1).max(6);
  * one. Linked to the original invoice by GUID (`invoice`), not by a
  * `base_document` object, which does not exist in Siigo's contract.
  */
-export const siigoCreditNoteSchema = z
-  .object({
-    document: siigoDocumentTypeSchema,
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
-    invoice: z.string().trim().min(1),
-    reason: siigoCreditNoteReasonSchema,
-    items: z.array(siigoCreditNoteItemSchema).min(1),
-    payments: z.array(siigoCreditNotePaymentSchema).min(1),
-    observations: z.string().max(500).optional(),
-    stamp: z.object({ send: z.boolean().default(false) }),
-    mail: z.object({ send: z.boolean().default(false) }),
-  })
+const siigoCreditNoteObjectSchema = z.object({
+  document: siigoDocumentTypeSchema,
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
+  invoice: z.string().trim().min(1),
+  reason: siigoCreditNoteReasonSchema,
+  items: z.array(siigoCreditNoteItemSchema).min(1),
+  payments: z.array(siigoCreditNotePaymentSchema).min(1),
+  observations: z.string().max(500).optional(),
+  stamp: z.object({ send: z.boolean().default(false) }),
+  mail: z.object({ send: z.boolean().default(false) }),
+});
+
+export const siigoCreditNoteSchema = siigoCreditNoteObjectSchema
   .refine(
     (cn) => {
       const itemsTotal = cn.items.reduce((s, i) => s + unitPriceOf(i) * i.quantity, 0);
@@ -141,6 +142,19 @@ export const siigoCreditNoteSchema = z
   );
 
 export type SiigoCreditNotePayload = z.infer<typeof siigoCreditNoteSchema>;
+
+/**
+ * Task 12.4 — contract of the full credit note MIRRORED from a stamped invoice
+ * (`creditNoteFromSiigoInvoice`). Same fields as `siigoCreditNoteSchema`
+ * without its Σ(unit price × qty) = Σ(payments) refine: the mirror re-sends
+ * the invoice's NET `price` plus tax ids, and Siigo adds the IVA from the
+ * tax's percentage, which the payload does not carry — that refine would
+ * reject every taxed line. The cuadre is proven instead by the mapper, against
+ * the stamped invoice, to the cent (line arithmetic + Σ items = Σ payments =
+ * total). Only server-built payloads go through this schema; client payloads
+ * (partial NC) keep the refined one.
+ */
+export const siigoMirroredCreditNoteSchema = siigoCreditNoteObjectSchema;
 
 /**
  * Credit-note emission response from Siigo.

@@ -7,6 +7,7 @@ import {
   generateIdempotencyKey,
   submitCreditNote,
   submitInvoice,
+  submitMirroredCreditNote,
 } from "./siigoApi";
 import { toCreditNotePayload } from "@/mappers/creditNote";
 import { mockSiigoInvoicePayloads, mockSiigoInvoiceResponses } from "@/mocks/siigo";
@@ -409,5 +410,31 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     await assertion;
     vi.useRealTimers();
+  });
+});
+/** Task 12.4 — the server-built mirror: net `price` + tax ids, IVA added by Siigo. */
+describe("submitMirroredCreditNote", () => {
+  const mirror = {
+    document: { id: 3001 }, date: "2026-10-03", invoice: "INV-7751", reason: 2, observations: "Motivo: Otro",
+    items: [{ code: "SRV-001", description: "Consulta", quantity: 1, price: 100000, taxes: [{ id: 13156 }] }],
+    payments: [{ id: 5636, value: 119000 }],
+    stamp: { send: true }, mail: { send: true },
+  };
+
+  it("POSTs a net-price + tax-id line whose payments include the IVA", async () => {
+    fetchMock.mockResolvedValue(fakeRes(cnOkBody));
+    await submitMirroredCreditNote(mirror, "tok-9", "PARTNER1");
+    expect(callAt(0)[0]).toBe(`${SIIGO_API_BASE_URL}/v1/credit-notes`);
+    expect(JSON.parse(String(callAt(0)[1].body)).items[0]).toEqual(mirror.items[0]);
+  });
+
+  it("the same payload is refused by the client-payload contract (submitCreditNote) before any network call", async () => {
+    await expect(submitCreditNote(mirror, "tok-9", "PARTNER1")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still enforces the field contract (negative price) before any network call", async () => {
+    await expect(submitMirroredCreditNote({ ...mirror, items: [{ ...mirror.items[0], price: -1 }] }, "t", "PARTNER1")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

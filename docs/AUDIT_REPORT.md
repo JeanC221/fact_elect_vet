@@ -1376,7 +1376,7 @@ se puede parsear la factura) y de 12.2.
     muestra a un empleado; `proxy.test.ts` cubre el caso; gates en verde.
   - Commit: `fix(credit-notes): restrict full annulment to admins`
 
-- [ ] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)**
+- [x] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)** (forma DOCUMENTADA; medición 12.1 pendiente = requisito de producción)
   - Modelo: **Opus** — montos e impuestos del documento DIAN. Salvaguarda:
     `/code-review high`. **Desbloqueada con condiciones (decisión de Jean,
     2026-10-03): forma DOCUMENTADA + a prueba de fallos.** Ver «Decisión» abajo.
@@ -1423,6 +1423,60 @@ se puede parsear la factura) y de 12.2.
        seguro: la NC se emite a mano en Siigo Nube.
     5. Test con un fixture que replica la forma documentada **y** con variantes que
        rompen cada condición (campo ausente, tipo distinto, base ≠ cálculo, Σ ≠ total).
+  - **Resultado:** petición `{ consultationId, invoiceId, reason }` con `.strict()`
+    (un `payload` → 400 sin leer, reclamar ni enviar nada). Orden en la ruta:
+    sesión → tipo de comprobante de NC desde `catalog_mapping` (sin configurar →
+    409 `missing_credit_note_document_type`; ilegible o no es id válido → 503
+    `credit_note_settings_unavailable`; Siigo no se toca) → token → `fetchInvoiceSource`
+    (`invoiceReconciliation.ts`, función hermana de `fetchInvoiceDetail`, mismo
+    transporte: min(30 s, restante)) → `creditNoteFromSiigoInvoice`
+    (`src/mappers/creditNoteFromSiigo.ts`, puro) → compuerta de tiempo → claim
+    vinculado a `invoiceId` (12.2) → POST → reconciliación (sin cambios).
+    - **Condición 1:** Zod estricto sobre `id`, `items[].code/description/quantity/price/discount{percentage,value}/taxes[].id/percentage/value/base_value/total`,
+      `payments[].id/value`, `total`; resto `passthrough`; nada ausente se rellena.
+      Además `id` devuelto ≠ `invoiceId` → rechazo. → 409 `credit_note_source_unverified`.
+    - **Condición 2:** por ítem, en céntimos: `base_value` = round2(cant × precio − desc.),
+      `value` = round2(base × % / 100), `total` = base + Σ impuestos. Un `price` bruto
+      (semántica `taxed_price`) rompe la base → 409.
+    - **Condición 3:** Σ(`items[].total`) = Σ(`payments`) = `total` al céntimo → si no,
+      409 `credit_note_source_mismatch`.
+    - **Espejo:** mismas líneas con el `price` **neto** + ids de impuesto, mismos pagos;
+      `reason: 2`, `stamp.send: true`, `mail.send: true`, `documentTypeId` del servidor,
+      motivo del personal en `observations`. Validado contra
+      `siigoMirroredCreditNoteSchema` (mismo objeto que `siigoCreditNoteSchema` **sin**
+      su refine Σ(precio × cant) = Σ(pagos), que no puede ver el IVA de una línea neta) y
+      enviado con `submitMirroredCreditNote`; el contrato de payloads de cliente (NC
+      parcial) no cambia. Lo que no cabe en el contrato de NC (precio con > 6 decimales,
+      descripción > 200) → 409, nunca se redondea ni se trunca.
+    - **Lectura fallida (sin claim):** corte por el deadline → 503
+      `credit_note_not_started_time_budget`; timeout propio de 30 s → 503
+      `credit_note_source_unavailable`; HTTP/red → 502 `credit_note_source_unavailable`
+      (nunca se reenvía el 401/404 de Siigo; un 4xx dice «verifique en Siigo Nube», no
+      «reintente»); cuerpo no JSON → 502 reintentable.
+    - **Compuerta §1B:** (1) documentado: forma §3.1 «Respuesta 201», regla de cuadre §3.1,
+      contrato de NC §4.1; implementa el mecanismo documentado (NC con `invoice` GUID que
+      espeja la factura), no una defensa inventada. (2) Campo nativo: `GET /v1/invoices/{id}`
+      es la fuente; no hay endpoint de «anular» que lo evite. (3) La forma real **no está
+      medida** (12.1 → 401); por eso todo falla cerrado. Descuento ≠ 0 y línea de obsequio
+      (`price` 0) → 409: la app nunca emite descuentos (`provetToSiigo.ts`, `discount: 0`)
+      y la respuesta documentada no trae `tax_base`/`taxpayer`. (4) Radio: solo la
+      **anulación total**, siempre antes del claim, sin nada enviado; la salida es la NC
+      manual en Siigo Nube. La emisión de facturas no se toca.
+    - `/code-review high`: 9 hallazgos, 6 aplicados (#2 el refine relajado era una
+      escotilla global en el contrato compartido → esquema y `submit` propios del espejo;
+      #3 un 4xx de la lectura ya no invita a reintentar; #4 cuerpo no JSON → 502
+      reintentable, no «factura no verificable»; #5 `credit_note_document_type_id` validado
+      como en `catalogMappingSchema`; #7 descripción sin sanear/truncar en el mapper; #8
+      precondición del tipo de comprobante solo en la ruta). #1 (el cliente sigue mandando
+      `payload` → 400) = **12.5**, por diseño; #6 (Siigo recalcula el IVA con el % actual
+      del id) descartado: los pagos se copian y Siigo valida Σ pagos = Σ ítems
+      (`invalid_total_payments`), así que un % cambiado se rechaza (4xx → claim liberado),
+      no acredita otro IVA en silencio; #9 (BD y token en paralelo) descartado: el orden
+      en serie evita tocar Siigo sin configuración y el coste es una consulta de BD.
+    - **⚠️ 12.4 y 12.5 se despliegan juntas.** Hasta 12.5, el botón Anular de `page.tsx`
+      recibe 400 (manda `payload`).
+    - Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0. Mutación: quitar
+      `.strict()`, el chequeo de base, el de Σ o forzar `stamp.send: false` rompe tests.
 
 - [ ] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
   - Modelo: **Sonnet** — UI; el contrato de seguridad lo fija 12.4.
@@ -1484,6 +1538,7 @@ se puede parsear la factura) y de 12.2.
 | 12.2 | (este commit) | 1.413 | 2026-10-03 | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`: `AND invoice_id = $2` en el `UPDATE` + chequeo tras el lock antes de las NC parciales → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch`, 0 llamadas a Siigo, claim sigue `emitted`. Código en `errorTranslator`. `/code-review high`: 8 hallazgos, 4 aplicados, #2 → §H, #6/#7 descartados, #8 = 12.4. Gates: 78 archivos / 1.413 tests, `tsc` 0, build exit 0 |
 | 12.3 | `5f3d3e5` | 1.420 | 2026-10-03 | Ejecutada (solo admin en proxy + ruta + UI) |
 | 12.3 revert | (este commit) | 1.414 | 2026-10-03 | **Revertida por decisión de Jean:** la anulación es para todo el personal. D4 = riesgo aceptado. Test en `proxy.test.ts`: empleado → `POST /api/credit-notes` 200 en el proxy. Orden restante: 12.4 → 12.5 → 12.6 |
+| 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1630,3 +1685,17 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   las entradas o dejar pasar el mensaje del servidor como hace
   `consultation_already_claimed`. Encaja con 12.5 (cliente de anulación). Del
   `/code-review high` de 12.2.
+- **(12.4) Forma de `GET /v1/invoices/{id}` sin medir.** El espejo usa la forma
+  DOCUMENTADA (§3.1) y falla cerrado. Antes de producción con DIAN real: correr
+  `scripts/medir-t12.ts` contra Siigo y registrar en `EVIDENCIA_APIS.md`; si
+  `description`, `discount` (objeto), `taxes[].base_value` o `price` neto difieren, ajustar
+  `siigoInvoiceSourceSchema`. Condición 4 de 12.4.
+- **(12.4) Descuentos y obsequios no se pueden anular desde la app.** Una línea con
+  descuento ≠ 0 o `price` 0 → 409 (NC manual). Hoy la app no emite ninguna de las dos
+  (descuento 0; un obsequio sí: H-18, `price: 0` + `tax_base`), así que **una factura
+  con obsequio no se puede anular desde la app**. Resolver cuando 12.1 muestre si la
+  respuesta trae `tax_base`/`taxpayer`.
+- **(12.4) `retryWithBackoff` del cliente reintenta un 400.** Visto en el
+  `/code-review high` de 12.4 (#1): con el cliente viejo, el 400 de `payload` se repite
+  hasta 5 veces. Lo cierra 12.5 al cambiar la petición; revisar allí que un 4xx no se
+  reintente.

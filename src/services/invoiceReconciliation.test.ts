@@ -4,6 +4,7 @@ import {
   buildObservations,
   findInvoiceByMarker,
   fetchInvoiceDetail,
+  fetchInvoiceSource,
   reconcileInvoice,
   AmbiguousReconciliationError,
   ReconciliationBudgetExhaustedError,
@@ -314,5 +315,43 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     } as unknown as Response);
     const err = await fetchInvoiceDetail("inv-1", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+  });
+});
+
+/** Task 12.4 — the stamped invoice a full credit note mirrors, read raw. */
+describe("fetchInvoiceSource", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("GETs /v1/invoices/{id} with Partner-Id + Bearer and returns the body UNPARSED (the mapper owns its shape)", async () => {
+    const body = { id: "INV-1", items: "lo que sea", extra: 1 };
+    fetchMock.mockResolvedValue(res(body));
+
+    await expect(fetchInvoiceSource("INV 1", "tok", "P1")).resolves.toEqual(body);
+    const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+    expect(url).toMatch(/\/v1\/invoices\/INV%201$/);
+    expect(init.headers).toMatchObject({ "Partner-Id": "P1", Authorization: "Bearer tok" });
+  });
+
+  it("an HTTP error keeps its status and names the invoice being annulled", async () => {
+    fetchMock.mockResolvedValue(res({ error: "x" }, 404));
+    const err = await fetchInvoiceSource("INV-1", "tok", "P1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).status).toBe(404);
+    expect((err as SiigoApiError).message).toContain("la factura a anular");
+  });
+
+  it("a hung GET throws a status-less request_timeout", async () => {
+    const err = await withHungFetch(() => fetchInvoiceSource("INV-1", "tok", "P1"));
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("a spent deadline throws ReconciliationBudgetExhaustedError without calling Siigo", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    t = 1_000;
+    const err = await fetchInvoiceSource("INV-1", "tok", "P1", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

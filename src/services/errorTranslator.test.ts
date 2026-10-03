@@ -44,6 +44,18 @@ describe("translateSiigoError", () => {
     expect(r.message).toContain("No se envió nada a Siigo");
   });
 
+  it.each([
+    "credit_note_source_unverified",
+    "credit_note_source_mismatch",
+    "credit_note_source_unavailable",
+    "credit_note_settings_unavailable",
+    "missing_credit_note_document_type",
+  ])("task 12.4 — %s has its own Spanish entry, says nothing was sent and is not retryable", (code) => {
+    const r = translateSiigoError(new SiigoApiError(code, "x"));
+    expect(r).toMatchObject({ code, retryable: false });
+    expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");

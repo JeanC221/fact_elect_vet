@@ -204,6 +204,48 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  credit_note_source_unverified: {
+    // Task 12.4. The stamped invoice did not have the documented shape or its
+    // line arithmetic: nothing is mirrored from a document the app cannot read
+    // with certainty. Refused before the claim; retrying gives the same answer.
+    message:
+      "No se pudo verificar la factura en Siigo para armar la nota crédito. No se envió nada y la factura no quedó bloqueada. Emita la nota crédito manualmente en Siigo Nube.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_source_mismatch: {
+    // Task 12.4. Σ items / payments / total of the stamped invoice disagree to
+    // the cent. Never "fixed": the credit note is issued by hand.
+    message:
+      "La factura en Siigo no cuadra (ítems, pagos y total no coinciden). No se envió nada y la factura no quedó bloqueada. Emita la nota crédito manualmente en Siigo Nube.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_source_unavailable: {
+    // Task 12.4. The invoice could not be read; nothing was claimed or sent.
+    // Neutral on retrying: a 404 repeats; the route's own message says which.
+    message: "No se pudo leer la factura en Siigo para armar la nota crédito. No se envió nada y la factura no quedó bloqueada.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_settings_unavailable: {
+    // Task 12.4. The NC document type could not be read from the server store.
+    message: "No se pudo leer la configuración de la nota crédito. No se envió nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  missing_credit_note_document_type: {
+    // Task 12.4. Server-side twin of MissingCreditNoteSettingError (same remedy).
+    message:
+      "Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de anular.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   queue_time_budget_exhausted: {
     // Task 2.7. Read-only poll: nothing was written, the next poll retries.
     message:

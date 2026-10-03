@@ -273,7 +273,39 @@ export async function fetchInvoiceDetail(
   partnerId: string,
   deadline?: Deadline,
 ): Promise<SiigoInvoiceResponse> {
-  const what = "leer la factura verificada";
+  const body = await getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura verificada");
+  const parsed = siigoInvoiceResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new SiigoApiError("invalid_payload", "La factura verificada en Siigo no tiene el formato esperado.");
+  }
+  return parsed.data;
+}
+
+/**
+ * Task 12.4 — the stamped invoice a full credit note mirrors, as Siigo
+ * returned it. Unparsed on purpose: its shape is validated (and refused,
+ * fail-closed) by `creditNoteFromSiigoInvoice`, which owns the fields it uses.
+ * Same transport rules as `fetchInvoiceDetail`: min(30 s, time left), a
+ * timeout is a status-less `request_timeout`, never "absent".
+ */
+export async function fetchInvoiceSource(
+  invoiceId: string,
+  accessToken: string,
+  partnerId: string,
+  deadline?: Deadline,
+): Promise<unknown> {
+  return getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura a anular");
+}
+
+/** GET /v1/invoices/{id} → JSON body. `subject` names the document in the Spanish errors. */
+async function getInvoiceBody(
+  invoiceId: string,
+  accessToken: string,
+  partnerId: string,
+  deadline: Deadline | undefined,
+  subject: string,
+): Promise<unknown> {
+  const what = `leer ${subject}`;
   const timeoutMs = lookupTimeoutMs(deadline);
   if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
   let res: Response;
@@ -285,16 +317,12 @@ export async function fetchInvoiceDetail(
     );
   } catch (err) {
     if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
-    throw new SiigoApiError("service_unavailable", "No se pudo leer la factura verificada en Siigo.");
+    throw new SiigoApiError("service_unavailable", `No se pudo leer ${subject} en Siigo.`);
   }
   if (!res.ok) {
-    throw new SiigoApiError("default", `No se pudo leer la factura verificada (HTTP ${res.status}).`, res.status);
+    throw new SiigoApiError("default", `No se pudo leer ${subject} (HTTP ${res.status}).`, res.status);
   }
-  const parsed = siigoInvoiceResponseSchema.safeParse(await readJson(res, timeoutMs, what));
-  if (!parsed.success) {
-    throw new SiigoApiError("invalid_payload", "La factura verificada en Siigo no tiene el formato esperado.");
-  }
-  return parsed.data;
+  return readJson(res, timeoutMs, what);
 }
 
 /**
