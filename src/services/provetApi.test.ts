@@ -8,6 +8,7 @@ import {
   fetchInvoiceRowsForInvoices,
   fetchInvoicesForConsultation,
   fetchCreditNotesInProvet,
+  fetchCreditNotesForConsultation,
   ProvetApiError,
 } from "./provetApi";
 import { createDeadline } from "./httpTimeout";
@@ -335,6 +336,70 @@ describe("fetchCreditNotesInProvet — H-14", () => {
     );
     const rows = await fetchCreditNotesInProvet("tok");
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("fetchCreditNotesForConsultation — task 2.8 (C-18/C-19)", () => {
+  const B = "https://api.provet.test/api/0.1";
+  const inv = (id: string, over: Record<string, unknown>) => ({
+    id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
+    consultation: null, credit_note: false, original_consultation: null, ...over,
+  });
+  // What a full `/invoice/` looks like: ordinaries, this consultation's credit
+  // notes (URI and bare-id links), another consultation's, an orphan one, and
+  // an ordinary carrying `original_consultation` (never measured, but it must
+  // not count as a credit note).
+  const everything = [
+    inv("18", { consultation: `${B}/consultation/38/`, total_with_vat: 100 }),
+    inv("19", { credit_note: true, original_consultation: `${B}/consultation/38/`, total_with_vat: -100 }),
+    inv("20", { credit_note: true, original_consultation: "38", total_with_vat: -5 }),
+    inv("21", { credit_note: true, original_consultation: `${B}/consultation/380/`, total_with_vat: -7 }),
+    inv("22", { credit_note: true, original_consultation: null, total_with_vat: 29.22 }),
+    inv("23", { consultation: `${B}/consultation/40/`, original_consultation: `${B}/consultation/38/` }),
+  ];
+  const creditNotesOnly = everything.filter((i) => i.credit_note);
+
+  it("asks Provet for credit_note__is=true, unwindowed, with no other filter (the original_consultation filters are ignored by Provet, §2.14)", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fetchCreditNotesForConsultation("38", "tok");
+      const url = fetchMock.mock.calls[0][0] as string;
+      expect(url).toContain("/invoice/?");
+      expect(url).toContain("credit_note__is=true");
+      expect(url).not.toContain("modified__gte");
+      expect(url).not.toContain("original_consultation");
+      expect(url).not.toContain("consultation__");
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("keeps only this consultation's credit notes — same join as hasRealCreditNote", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page(creditNotesOnly)));
+    const rows = await fetchCreditNotesForConsultation("38", "tok");
+    expect(rows.map((r) => r.id)).toEqual(["19", "20"]);
+  });
+
+  it("returns the same set when Provet ignores the filter and answers the whole /invoice/", async () => {
+    fetchMock.mockResolvedValueOnce(fakeRes(page(creditNotesOnly)));
+    const filtered = await fetchCreditNotesForConsultation("38", "tok");
+    fetchMock.mockResolvedValueOnce(fakeRes(page(everything)));
+    const ignored = await fetchCreditNotesForConsultation("38", "tok");
+    expect(ignored).toEqual(filtered);
+  });
+
+  it("follows every page — a credit note on page 2 is not dropped", async () => {
+    fetchMock
+      .mockResolvedValueOnce(fakeRes({ count: 2, next: `${B}/invoice/?page=2`, previous: null, results: [everything[1]] }))
+      .mockResolvedValueOnce(fakeRes(page([everything[2]])));
+    const rows = await fetchCreditNotesForConsultation("38", "tok");
+    expect(rows.map((r) => r.id)).toEqual(["19", "20"]);
+  });
+
+  it("a Provet failure propagates — never an empty \"no credit note\" answer", async () => {
+    fetchMock.mockResolvedValue(fakeRes({}, 503));
+    await expect(fetchCreditNotesForConsultation("38", "tok")).rejects.toMatchObject({ code: "request_failed" });
   });
 });
 

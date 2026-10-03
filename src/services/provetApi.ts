@@ -10,6 +10,7 @@ import {
   provetCatalogItemRawSchema,
 } from "@/schemas/provetApi";
 import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
+import { hasRealCreditNote } from "@/mappers/consultationInvoiceTotal";
 
 /** Custom error class wrapping Provet REST API failures. */
 export class ProvetApiError extends Error {
@@ -389,3 +390,44 @@ export const fetchCreditNotesInProvet = (token: string, deadline?: Deadline) =>
     DEFAULT_PAGE_SIZE,
     deadline,
   );
+/**
+ * Task 2.8 (C-18/C-19) — the credit notes that reverse ONE consultation, for
+ * the emission route's `hasRealCreditNote` + `findFullReversal`, replacing the
+ * unfiltered `fetchInvoices` that cost 20 · ceil(N / 1000) of `/invoice/`'s
+ * weight per emission.
+ *
+ * Provet has no server-side filter for "credit notes of this consultation":
+ * the link is `original_consultation` (a credit note's own `consultation` is
+ * always null, C-1), and both `original_consultation__is|in` and
+ * `credit_note_original_invoice__is|in` are accepted and IGNORED — measured
+ * 2026-10-02, `EVIDENCIA_APIS.md §2.14`. The only working narrowing is
+ * `credit_note__is=true` (8 of 52 there), so this grows with the tenant's
+ * credit notes, never with its invoices.
+ *
+ * Deliberately UNWINDOWED, unlike `fetchCreditNotesInProvet`: a credit note
+ * last modified before the sync window still reverses this consultation, and
+ * missing it here is a C-18 false negative — the gross invoice emitted with
+ * no human confirmation.
+ *
+ * The client-side filter IS `hasRealCreditNote`'s predicate, called per row
+ * rather than copied (`credit_note === true` AND `original_consultation` →
+ * this id): the fetcher can never drop a credit note the gate would count.
+ * It runs ALWAYS: if Provet ever ignores `credit_note__is` too, this pays bytes and
+ * returns the same set, never a different one.
+ */
+export async function fetchCreditNotesForConsultation(
+  consultationId: string,
+  token: string,
+  deadline?: Deadline,
+): Promise<z.infer<typeof provetInvoiceRawSchema>[]> {
+  const creditNotes = await firstPage(
+    "/invoice/",
+    token,
+    provetInvoiceRawSchema,
+    false,
+    "&credit_note__is=true",
+    DEFAULT_PAGE_SIZE,
+    deadline,
+  );
+  return creditNotes.filter((inv) => hasRealCreditNote(consultationId, [inv]));
+}

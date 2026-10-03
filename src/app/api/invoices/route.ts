@@ -4,7 +4,7 @@ import { z } from "zod";
 import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoiceRowsForInvoices, fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
@@ -33,6 +33,7 @@ import {
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
 import { toCents } from "@/schemas/provet";
+import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -238,6 +239,16 @@ function reconcileDelayMs(): number {
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Task 2.8 — union of two Provet `/invoice/` reads, one entry per invoice (same key as `relatedIds` below). */
+function unionById(...sets: ProvetInvoiceRaw[][]): ProvetInvoiceRaw[] {
+  const byId = new Map<string, ProvetInvoiceRaw>();
+  for (const inv of sets.flat()) {
+    const key = extractId(inv.url) ?? inv.id;
+    if (!byId.has(key)) byId.set(key, inv);
+  }
+  return Array.from(byId.values());
+}
+
 /**
  * Task 1.5 — time reserved for the reconciliation that follows the retry: one
  * list page + one detail GET at their 30 s ceiling (task 1.3). Design value,
@@ -307,8 +318,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
     const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
 
-    // C-18 / C-15 layer D. Re-verified from a fresh, unfiltered Provet fetch
-    // on EVERY request now — not only when `netConfirmed` is true. Before
+    // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
+    // request now — not only when `netConfirmed` is true. Before
     // C-18(a) (provetToQueue.ts), skipping this fetch when `netConfirmed` was
     // false was safe: a payload that mixed a credit note's rows with the
     // ordinaria's never agreed with `provetTotal` anyway, so
@@ -323,7 +334,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // it filters by `consultation__is`, and a Provet credit note always
     // carries `consultation: null` (C-1) — the link back is
     // `original_consultation`, which that filter never sees.
-    const allProvetInvoices = await fetchInvoices(provetToken, deadline);
+    //
+    // Task 2.8 — no longer the whole of `/invoice/`: the credit notes come
+    // from `credit_note__is=true` filtered client-side by
+    // `original_consultation` (no server filter exists for that link,
+    // EVIDENCIA_APIS.md §2.14). Union with the consultation's own invoices,
+    // deduped by id: if Provet ignored `consultation__is`, the first set
+    // already holds these credit notes, and a duplicate would be counted
+    // twice by `findFullReversal`'s partial sum.
+    const allProvetInvoices = unionById(
+      consultationInvoices,
+      await fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
+    );
     const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
     // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native

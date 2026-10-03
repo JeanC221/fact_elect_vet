@@ -690,7 +690,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Commit: `perf(queue): bound and dedupe concurrent Provet polls`
   - **Resultado:** `QUEUE_BUDGET_MS = 60_000` en `httpTimeout.ts`; `maxDuration = 80` en la ruta. Deadline en token y las 6 lecturas; agotado → 503 `queue_time_budget_exhausted` (texto en `errorTranslator`). El abanico (incl. `invoicerow` y `buildQueueFromProvet`) corre bajo `singleFlight` con clave `syncWindowDays()`; el deadline del líder acota el vuelo compartido y quien se une usa el suyo. `requireSession` y el token siguen por petición. Los 60 s siguen sin confirmarse contra H-15.
 
-- [ ] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
+- [x] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
   - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).
   - Desbloqueada por 2.1: el único filtro de NC que funciona es `credit_note__is=true` (candidato (c)); `original_consultation` y `credit_note_original_invoice` no filtran (`EVIDENCIA_APIS.md §2.14`).
   - Archivos: `src/services/provetApi.ts` (fetcher nuevo
@@ -709,6 +709,53 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - Test de ruta: 0 llamadas a `/invoice/` sin filtro; el peso en
       `/invoice/` por emisión no depende de N.
   - Commit: `perf(invoices): fetch only the consultation's invoices and credit notes`
+  - **Resultado:**
+    - `fetchCreditNotesForConsultation(consultationId, token, deadline?)`:
+      `/invoice/?credit_note__is=true`, **sin ventana**, todas las páginas;
+      filtro en cliente = `hasRealCreditNote(id, [fila])` (el mismo predicado
+      que el chequeo de C-18, llamado, no copiado).
+    - **Desvío de la firma del plan:** sin `ordinaryInvoiceIds`. El único uso
+      posible era casar NC por `credit_note_original_invoice`, que no está en
+      el esquema y cambiaría la unión de C-18 (hoy un salto por
+      `original_consultation`, «no fallback», `schemas/provetApi.ts`). Eso no
+      es una optimización: no entra aquí.
+    - Ruta: `allProvetInvoices = unionById(consultationInvoices, NC)`,
+      deduplicado por `extractId(url) ?? id`. Si Provet ignorase
+      `consultation__is`, la NC llegaría por las dos lecturas y
+      `findFullReversal` la sumaría dos veces (test: −40.000 × 2 bloquearía
+      una factura de 80.000 legítima). `fetchInvoices` ya no se llama.
+    - Peso en `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), antes
+      20 + 20 · ceil(N / 1000). **No depende de N**, pero con < 1000 facturas
+      el peso es el mismo de hoy (40): el ahorro real llega con 2.12
+      (`page_size`).
+    - **§1B (por escrito):**
+      1. *¿Documentado?* `credit_note__is` está declarado en el OpenAPI y
+         OBSERVADO como funcional (§2.14). Devolvió **8**, y el tenant tiene 8
+         NC (las 6 con consulta + #13 y #14, medidas en C-1): filtra **y**
+         está completo, no solo estrecha. El vínculo `original_consultation`
+         está medido desde C-1.
+      2. *¿Nativo?* No hay filtro por `original_consultation` ni por
+         `credit_note_original_invoice` (aceptados e ignorados, §2.14). Se usa
+         el nativo que funciona; el filtro en cliente reutiliza el predicado
+         del chequeo, no inventa otro.
+      3. *¿Forma posible en la clínica?* No hay guard nuevo: C-18/C-19 no
+         cambian de rama ni de umbral. El dedupe responde a un comportamiento
+         del servidor (ignorar filtros), clase A, no a datos del demo.
+      4. *Radio si falla:* si `credit_note__is` deja de filtrar → más bytes,
+         mismo resultado (test). Si devolviera **de menos** → falso negativo
+         de C-18 (bruta sin confirmación); es el riesgo aceptado del candidato
+         (c) de §4.2, acotado por la medición 8/8. Provet caído o sin tiempo →
+         `ProvetApiError` → 502/503 antes del claim, nunca «no hay NC».
+    - Tests: 5 del fetcher (URL sin ventana ni otros filtros, unión exacta,
+      servidor que ignora el filtro → mismo conjunto, página 2, fallo
+      propaga) + 4 de ruta con los fetchers reales tras `fetchWithTimeout` y
+      un tenant falso: 0 `/invoice/` sin filtro; N = 50 frente a N = 5.000 →
+      mismas llamadas, mismo peso, mismo veredicto; servidor que ignora todo
+      → mismo veredicto; NC parcial vista dos veces → se cuenta una. Mutación
+      comprobada: sin el dedupe, el último test falla.
+    - `/code-review high`: 8 hallazgos, 2 aplicados (#5 predicado copiado →
+      llamada a `hasRealCreditNote`; #8 env var del test en `try/finally`);
+      #1 descartado por spec (§1B, punto 4); #2 → 2.12; #3, #4, #6, #7 → §H.
 
 - [ ] **2.9 — NC parcial y cola de NC sin `/invoice/` entero**
   - Modelo: **Opus** — `partial-credit-notes` re-deriva la NC antes del claim (C-19): un fallo de lookup no puede convertirse en un «no existe» que libere o emita. `/code-review high`.
@@ -813,6 +860,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 | 2.3 | (este commit) | 1.225 | 2026-10-02 | `provetApi.ts`/`provetAuth.ts`: `deadline?: Deadline` opcional en `fetchProvetPage`, `firstPage`, todos los `fetch*` y `getProvetAccessToken`; timeout = `min(tope, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `Retry-After`/backoff ≥ restante no se duerme; `res.json()` con `TimeoutError` → `request_timeout` (`isTimeoutError` en `httpTimeout.ts`). Ningún llamador pasa aún el deadline (2.5) |
 | 2.4 | `862a4fb` | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
 | 2.5 | (este commit) | 1.248 | 2026-10-02 | Las 3 rutas de emisión pasan el `deadline` a Provet (`getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices`) y a `getSiigoAccessToken`; sin tiempo antes del claim → 503 de los códigos existentes, sin claim ni POST. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 `request_timeout` con deadline vencido → 503, no 502; #8 el test realista devolvía éxito fuera del timeout recortado → transporte falso que respeta el timeout; #9 `PROVET_BASE_URL` restaurado); #3/#4/#5, #6, #7 → §H. §3.1.1: peor caso global ≤ 300 s (BD sana). §H (1.9) «Fases previas» CERRADO. Gates: 69 archivos / 1.248 tests, `tsc` 0, build exit 0 |
+| 2.8 | (este commit) | 1.274 | 2026-10-03 | `fetchCreditNotesForConsultation` (`credit_note__is=true` sin ventana + `hasRealCreditNote` por fila); la emisión deja de llamar a `fetchInvoices` y une ordinarias + NC deduplicadas por id. Firma sin `ordinaryInvoiceIds` (ver la microtarea). Peso `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), independiente de N; igual que hoy con < 1000 facturas hasta 2.12. `/code-review high`: 8 hallazgos, 2 aplicados (#5, #8), #1 descartado por spec, #2 → 2.12, #3/#4/#6/#7 → §H. Gates: 70 archivos / 1.274 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -838,6 +886,10 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (2.5, nuevo) `fetchInvoicesForConsultation` redundante con `fetchInvoices` | **ABIERTO** | **2.9** |
 | (2.5, nuevo) `request_budget_exhausted` como string en 3 clases | **ABIERTO** | mismo refactor que (1.6) |
 | (1.9, nuevo) Fluid compute sin confirmar | **ABIERTO** (mitad de producción de P-3) | acción de Jean en el dashboard |
+| (2.8, nuevo) Las dos lecturas de Provet de la emisión (`consultation__is` y NC) van en serie: hasta 2 × 30 s del tramo previo | **ABIERTO** (`Promise.all` las solaparía; cambia el orden de errores y los tests de reloj) | mismo refactor que (1.6) «Presupuesto…» |
+| (2.8, nuevo) `unionById` existe porque `fetchInvoicesForConsultation` devuelve la respuesta sin filtrar; cualquier otro llamador que una dos lecturas de `/invoice/` debe deduplicar | **ABIERTO** (filtrar por `consultation` dentro del fetcher haría los conjuntos disjuntos) | **2.9** (ya toca ese fetcher) |
+| (2.8, nuevo) La clave de identidad de factura `extractId(url) ?? id` está en 3 sitios (`invoiceIdOf` privado en `partialCreditNote.ts`, `relatedIds` y `unionById` en `invoices/route.ts`) | **ABIERTO** | mismo refactor |
+| (2.8, nuevo) `provetApi.ts` (servicio) importa un mapper (`hasRealCreditNote`); ya había precedente en otros servicios, sin ciclo hoy | **ABIERTO** (riesgo de ciclo si un mapper importa `provetApi`) | mismo refactor |
 
 - **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
   (`firstPage`: 30 s/página, ≤ 50 páginas, ≤ 4 esperas de 10 s por página) y
