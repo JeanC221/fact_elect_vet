@@ -229,8 +229,8 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     expect(rowCalls(calls)).toHaveLength(0);
   });
 
-  it("more than 800 consultations IN the window still fail loud (502), never a truncated batch", async () => {
-    const many = Array.from({ length: 801 }, (_, i) =>
+  it("more than 4,000 consultations IN the window still fail loud (502), never a truncated batch", async () => {
+    const many = Array.from({ length: 4_001 }, (_, i) =>
       provetConsultationRawSchema.parse({ id: `W${i}`, status: "finished", created: "2026-10-01T09:00:00Z", modified: "2026-10-01T10:00:00Z" }),
     );
     fakeTenant({ consultations: many });

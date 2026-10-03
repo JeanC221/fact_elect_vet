@@ -1177,7 +1177,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
   - **Efectos laterales (la función se comparte):** `syncWindowDays()` también la leen `/api/credit-note-queue` (solo el filtro de historia previa a la app: una NC sin factura nuestra y con fecha anterior a la ventana se omite; **las NC de facturas emitidas por la app siguen visibles**) y `/api/annulment-detector`, que **sí** pierde alcance: pide NC con `modified__gte` de la ventana, así que una anulación hecha en Provet hace **más de 5 días** y sin reconciliar ya no aparece (§H).
   - **Pendiente de Jean:** fijar `PROVET_SYNC_WINDOW_DAYS` en Vercel (si ya está en 30 allí, el default nuevo no se aplica) y confirmar el plazo con el contador. Anotar el peso real con el log de 2.14 (`provet_queue_poll`) tras desplegar.
 
-- [ ] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
+- [x] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
   - Modelo: **Sonnet** — refactor con tests que cubren el comportamiento.
   - Archivos: `src/services/provetApi.ts` (`fetchByIds`) + tests.
   - Cambio: por encima de 200 ids únicos, lotes **en serie** de ≤ 200 con el mismo
@@ -1240,6 +1240,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
 | 2.12 | (este commit) | 1.323 | 2026-10-03 | `ENDPOINT_PAGE_SIZE` = 50 por endpoint (peso 1), techo `MAX_RECORDS` = 50.000 en registros (1.000 páginas); peso `/invoice/` con 3 dispositivos 18/60 = **30 % (> 25 %, no cumple)**; 4 fixtures de historia con menos NC |
 | 2.13 | (este commit) | 1.318 | 2026-10-03 | Cierre de T2 **con excepción**: borradas `fetchClients/Patients/Invoices/PhoneNumbers` (sin llamadores); criterio de nº de llamadas cumplido (independiente del histórico, pero crece con la ventana); peor caso ≤ 300 s; **peso ≤ 25 % con 3 dispositivos NO cumplido** (`/invoice/` 30 %; 105 % con 300 consultas en ventana). H-1 cerrado; H-15 sigue abierto (sin cabeceras ni 429) |
 | 2.16 | (este commit) | 1.365 | 2026-10-03 | Default de `PROVET_SYNC_WINDOW_DAYS` 30 → 5 (`DEFAULT_SYNC_WINDOW_DAYS`); `.env.example`, `README.md`; UI «últimos N días» desde `meta.syncWindowDays`. 4 archivos de código (`provetApi.ts` + hook + página + componente) por la cláusula de UI de la propia tarea. El detector de anulaciones pierde alcance (§H). Peso real: leer `provet_queue_poll` tras desplegar |
+| 2.17 | (este commit) | 1.373 | 2026-10-03 | `fetchByIds`: > 200 ids únicos → lotes en serie de ≤ 200 con el mismo `deadline` (comprobado entre lotes → `request_budget_exhausted`), concatenados; techo 20 lotes (4.000 ids) fail-loud sin truncar; un lote que falla falla toda la lectura. Peso: llamadas por endpoint = lotes × páginas. Tests: 1.500 ids → 8 lotes en serie, 4.001 → error. |
 
 ## H. Hallazgos durante la ejecución
 

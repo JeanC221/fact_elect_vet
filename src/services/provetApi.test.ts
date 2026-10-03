@@ -287,18 +287,64 @@ describe("fetchInvoiceRowsForInvoices — H-1", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("fails loud (no network call) when the batch exceeds the ~800-id safety ceiling, instead of silently truncating it", async () => {
-    const manyIds = Array.from({ length: 801 }, (_, i) => String(i + 1));
+  it("fails loud (no network call) when the ids exceed the 20-batch ceiling (4,000), instead of silently truncating", async () => {
+    const manyIds = Array.from({ length: 4001 }, (_, i) => String(i + 1));
     await expect(fetchInvoiceRowsForInvoices(manyIds, "tok")).rejects.toMatchObject({
       code: "invoice_batch_too_large",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("accepts exactly 800 unique ids — the ceiling is inclusive", async () => {
+  it("accepts exactly 4,000 unique ids — the ceiling is inclusive (20 batches)", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
-    const exactly800 = Array.from({ length: 800 }, (_, i) => String(i + 1));
-    await expect(fetchInvoiceRowsForInvoices(exactly800, "tok")).resolves.toEqual([]);
+    const exactly4000 = Array.from({ length: 4000 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(exactly4000, "tok")).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+  });
+
+  it("exactly 200 ids stay in a single request; 1,500 ids go in 8 serial batches with the same rows as one batch", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(Array.from({ length: 200 }, (_, i) => String(i + 1)), "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockReset();
+    const ids = Array.from({ length: 1500 }, (_, i) => String(i + 1));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    fetchMock.mockImplementation(async (input: unknown) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight--;
+      const wanted = decodeURIComponent(new URL(String(input)).searchParams.get("invoice__in") ?? "").split(",");
+      return fakeRes(page(wanted.map((id) => ({ url: null, invoice: id, sum_total: 1 }))));
+    });
+    const rows = await fetchInvoiceRowsForInvoices(ids, "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(maxInFlight).toBe(1);
+    expect(rows.map((r) => String(r.invoice))).toEqual(ids);
+  });
+
+  it("a batch that fails fails the whole read — never partial rows", async () => {
+    fetchMock
+      .mockResolvedValueOnce(fakeRes(page([{ url: null, invoice: "1", sum_total: 1 }])))
+      .mockResolvedValue(fakeRes({}, 503));
+    const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+
+  it("a deadline spent between batches → request_budget_exhausted, no further batch", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    fetchMock.mockImplementationOnce(async () => {
+      t = 1_000;
+      return fakeRes(page([]));
+    });
+    const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok", deadline)).rejects.toMatchObject({
+      code: "request_budget_exhausted",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns rows verbatim on success", async () => {
@@ -400,8 +446,8 @@ describe("fetchInvoicesForConsultations — task 2.9", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("more than 800 ids throws instead of truncating, without calling Provet", async () => {
-    const ids = Array.from({ length: 801 }, (_, i) => String(i));
+  it("more than 4,000 ids throws instead of truncating, without calling Provet", async () => {
+    const ids = Array.from({ length: 4001 }, (_, i) => String(i));
     await expect(fetchInvoicesForConsultations(ids, "tok")).rejects.toMatchObject({ code: "consultation_batch_too_large" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -496,9 +542,9 @@ describe("fetchQueueInvoices — task 2.10", () => {
     expect(ignored.map((r) => r.id).sort()).toEqual(honoured.map((r) => r.id).sort());
   });
 
-  it("more than 800 window consultations fail loud — never a truncated batch", async () => {
+  it("more than 4,000 window consultations fail loud — never a truncated batch", async () => {
     tenant(true);
-    const ids = Array.from({ length: 801 }, (_, i) => String(i));
+    const ids = Array.from({ length: 4001 }, (_, i) => String(i));
     await expect(fetchQueueInvoices(ids, "tok")).rejects.toMatchObject({ code: "consultation_batch_too_large" });
   });
 
@@ -703,8 +749,8 @@ describe("fetchClientsByIds / fetchPatientsByIds / fetchPhoneNumbersByClients �
       await expect(fn([null, ""], "tok")).resolves.toEqual([]);
       expect(fetchMock).not.toHaveBeenCalled();
     });
-    it(`${label}: more than 800 ids → ${code}, no call`, async () => {
-      const many = Array.from({ length: 801 }, (_, i) => String(i));
+    it(`${label}: more than 4,000 ids → ${code}, no call`, async () => {
+      const many = Array.from({ length: 4001 }, (_, i) => String(i));
       await expect(fn(many, "tok")).rejects.toMatchObject({ code });
       expect(fetchMock).not.toHaveBeenCalled();
     });

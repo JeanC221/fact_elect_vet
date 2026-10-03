@@ -303,27 +303,32 @@ export const fetchCatalogItems = (token: string, deadline?: Deadline) =>
   firstPage("/item/", token, provetCatalogItemRawSchema, false, "", CATALOG_PAGE_SIZE, deadline);
 
 /**
- * H-1 — safety ceiling for `fetchInvoiceRowsForInvoices`'s `invoice__in`
- * batch. `scripts/medir-h1.ts` measured 10 through 8000 real (repeated) ids
- * against the live tenant, all HTTP 200, up to the script's own 8000-char
- * querystring safety stop — no real server-side ceiling was found in that
- * range. That does NOT mean no ceiling exists beyond it (a sandbox
- * measurement never fixes semantics — PROTOCOLO_HALLAZGOS.md). 800 is a
- * conservative DESIGN ceiling, confirmed with Jean in sesión 14, not a
- * measured server limit: a real clinic is never expected to have 800
- * invoices inside one sync window, so hitting this is itself a signal
- * something else is wrong (e.g. a misconfigured `PROVET_SYNC_WINDOW_DAYS`).
- * Same fail-loud pattern as `MAX_RECORDS` above — never truncate a batch
- * silently, which would under-bill a consultation with nothing on screen to
- * show it.
+ * Task 2.17 — ids per request. `scripts/medir-h1.ts` measured 1–1,000 real
+ * (repeated) ids against the live tenant, all HTTP 200, URL ≤ 4,926 characters;
+ * 200 ids leaves a wide margin under that. Above it, `fetchByIds` reads in
+ * SERIAL batches of at most this many ids (never in parallel: the rate limit
+ * counts calls, not time).
  */
-const MAX_INVOICE_BATCH_IDS = 800;
+const ID_BATCH_SIZE = 200;
+
+/**
+ * Task 2.17 — hard ceiling in BATCHES (20 × 200 = 4,000 ids), replacing the
+ * old 800-id ceiling that failed the whole read. A real clinic is never
+ * expected to reach it inside one sync window, so hitting it is itself a signal
+ * something else is wrong (e.g. a misconfigured `PROVET_SYNC_WINDOW_DAYS`).
+ * Same fail-loud pattern as `MAX_RECORDS` above — never truncate silently,
+ * which would under-bill a consultation with nothing on screen to show it.
+ */
+const MAX_ID_BATCHES = 20;
 
 /**
  * Task 2.11 — the one place that builds an `<filter>=<id,id,…>` read: ids
  * trimmed, blanks dropped, deduped; an EMPTY set returns `[]` without calling
- * Provet (an empty value was never measured); more than
- * `MAX_INVOICE_BATCH_IDS` throws `errorCode` — never a truncated batch.
+ * Provet (an empty value was never measured). Task 2.17: above `ID_BATCH_SIZE`
+ * unique ids the read goes in serial batches sharing the same deadline, results
+ * concatenated; more than `MAX_ID_BATCHES` batches throws `errorCode` — never a
+ * truncated read. A batch that fails fails the whole read (never partial data).
+ * Calls per endpoint = batches × pages.
  * `fetchInvoiceRowsForInvoices`, `fetchInvoicesForConsultations` and the
  * client/patient/phone fetchers below all go through it, so the dedupe and the
  * ceiling are not copied. Unwindowed on purpose (no `modified__gte`: trap #1).
@@ -343,21 +348,27 @@ async function fetchByIds<S extends z.ZodTypeAny>(
     new Set(ids.map((id) => (id ?? "").trim()).filter((id) => id.length > 0)),
   );
   if (uniqueIds.length === 0) return [];
-  if (uniqueIds.length > MAX_INVOICE_BATCH_IDS) {
+  const batchCount = Math.ceil(uniqueIds.length / ID_BATCH_SIZE);
+  if (batchCount > MAX_ID_BATCHES) {
     throw new ProvetApiError(
       errorCode,
-      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_INVOICE_BATCH_IDS} — ver H-1 en PROJECT_STATE.md.`,
+      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_ID_BATCHES * ID_BATCH_SIZE} (${MAX_ID_BATCHES} lotes de ${ID_BATCH_SIZE}) — ver H-1 en PROJECT_STATE.md.`,
     );
   }
-  const records = await firstPage(
-    path,
-    token,
-    schema,
-    false,
-    `&${filterName}=${encodeURIComponent(uniqueIds.join(","))}`,
-    undefined,
-    deadline,
-  );
+  const records: z.infer<S>[] = [];
+  for (let i = 0; i < uniqueIds.length; i += ID_BATCH_SIZE) {
+    if (deadline && deadline.remainingMs() <= 0) throw budgetExhausted(path);
+    const batch = await firstPage(
+      path,
+      token,
+      schema,
+      false,
+      `&${filterName}=${encodeURIComponent(uniqueIds.slice(i, i + ID_BATCH_SIZE).join(","))}`,
+      undefined,
+      deadline,
+    );
+    records.push(...batch);
+  }
   if (!keep) return records;
   const wanted = new Set(uniqueIds);
   return records.filter((r) => keep(r, wanted));
@@ -372,10 +383,9 @@ async function fetchByIds<S extends z.ZodTypeAny>(
  * unlike `consultationitem?consultation=` on the sibling collection, which is
  * accepted and silently ignored.
  *
- * Design confirmed with Jean in sesión 14, with `medir-h1.ts` data in hand: a
- * SINGLE call per poll, no multi-batch loop — the measured batch sizes (up to
- * 8000 ids) never hit a real ceiling, so there is nothing to loop over. See
- * `MAX_INVOICE_BATCH_IDS` for the fail-loud ceiling this still enforces.
+ * Design (sesión 14, `medir-h1.ts` data): one call per poll for a normal
+ * window; task 2.17 batches above 200 ids in series. See `ID_BATCH_SIZE` and
+ * `MAX_ID_BATCHES` for the batching and the fail-loud ceiling.
  *
  * Deliberately unwindowed (no `modified__gte`), same reasoning as
  * `fetchInvoicesForConsultation`/`fetchCreditNotesInProvet`: an invoice row
@@ -449,7 +459,7 @@ export async function fetchInvoicesForConsultation(
  * 3 of 52). Same shape as `fetchInvoiceRowsForInvoices`: ids deduped and
  * blank ones dropped; an EMPTY set returns `[]` without calling Provet (an
  * empty `consultation__in=` was never measured); more than
- * `MAX_INVOICE_BATCH_IDS` ids throws — never a truncated batch. The
+ * `MAX_ID_BATCHES` batches throws — never a truncated batch. The
  * client-side filter by `consultation` always runs, so a Provet that ignores
  * the filter costs bytes, not a different answer.
  */
@@ -495,7 +505,7 @@ export async function fetchInvoicesForConsultations(
  * Not covered, same as the measured invariant the mapper already relies on
  * (C-1, 52 of 52): an ORDINARY invoice carrying `original_consultation`.
  *
- * Empty window → `[]` without calling Provet. Over `MAX_INVOICE_BATCH_IDS`
+ * Empty window → `[]` without calling Provet. Over `MAX_ID_BATCHES` batches of
  * consultations → `consultation_batch_too_large` (fail-loud, never
  * truncated); the ceiling now means what its comment says — a window, not
  * the clinic's history.
