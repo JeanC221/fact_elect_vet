@@ -330,7 +330,11 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // attempt could not be confirmed). Replacing it with a table entry would
     // surface the generic "verifique los datos e intente nuevamente" — advice
     // to do exactly the wrong thing when the consultation is already invoiced.
-    if (error.code === "consultation_already_claimed") {
+    if (
+      error.code === "consultation_already_claimed" ||
+      error.code === "annulment_not_allowed" ||
+      error.code === "annulment_blocked_by_credit_note"
+    ) {
       return {
         code: error.code,
         message: error.message,

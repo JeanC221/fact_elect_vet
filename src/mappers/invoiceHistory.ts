@@ -113,6 +113,45 @@ export function toInvoiceHistoryEntry(
   };
 }
 
+/** The fields of the server's credit-note response the history needs. */
+export interface AnnulmentResponse {
+  id: string;
+  cufe?: string;
+  status?: string;
+}
+
+/**
+ * Task 12.5 (D5) — history rows produced by a full annulment. The credit-note
+ * row takes `status`/`cufe` from Siigo's response (a `Draft` stays `Draft`, it
+ * is never promoted to `Accepted`), and the original invoice becomes `Annulled`
+ * ONLY if the credit note did not come back `Rejected`: a rejected NC annuls
+ * nothing at the DIAN. A missing status is `Draft` (mirrors `mapSiigoInvoiceStatus`).
+ */
+export function buildAnnulmentHistory(
+  target: InvoiceHistoryRow,
+  original: InvoiceHistoryEntry | undefined,
+  response: AnnulmentResponse,
+  emittedAt: Date,
+): { creditNoteEntry: InvoiceHistoryEntry; annulledOriginal: InvoiceHistoryEntry | null; creditNoteStatus: InvoiceStatus } {
+  const creditNoteStatus = mapSiigoInvoiceStatus(response.status ?? "Draft");
+  const creditNoteEntry: InvoiceHistoryEntry = {
+    invoiceId: response.id,
+    cufe: response.cufe ?? "",
+    status: creditNoteStatus,
+    consultationId: target.consultationId,
+    paymentMethod: target.paymentMethod,
+    observations: `Nota crédito que anula ${target.invoiceId}`,
+    emittedAt,
+    patientName: target.patientName,
+    formSnapshot: target.formSnapshot,
+  };
+  const annulledOriginal: InvoiceHistoryEntry | null =
+    original && creditNoteStatus !== "Rejected"
+      ? { ...original, status: "Annulled", observations: `Anulada vía nota crédito ${response.id}` }
+      : null;
+  return { creditNoteEntry, annulledOriginal, creditNoteStatus };
+}
+
 /** Pure O(n) join of persisted entries with consultation rows via a Map lookup. */
 export function buildInvoiceHistory(
   entries: InvoiceHistoryEntry[],

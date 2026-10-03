@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildInvoiceHistory, filterInvoiceHistory, invoiceHistoryEntrySchema,
+  buildAnnulmentHistory, buildInvoiceHistory, filterInvoiceHistory, invoiceHistoryEntrySchema,
   paginateHistory, toInvoiceHistoryEntry, type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
@@ -112,5 +112,35 @@ describe("paginateHistory", () => {
   });
   it("handles page overflow safely", () => {
     expect(paginateHistory(historyRows, 5, 2).slice).toHaveLength(0);
+  });
+});
+describe("buildAnnulmentHistory (12.5)", () => {
+  const target = historyRows[0];
+  const original = seedEntries[0];
+  const at = new Date("2026-09-01T10:00:00.000Z");
+
+  it("a Draft credit note stays Draft (never promoted to Accepted) and still annuls the original", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "", status: "Draft" }, at);
+    expect(r.creditNoteEntry.status).toBe("Draft");
+    expect(r.annulledOriginal?.status).toBe("Annulled");
+  });
+
+  it("takes status and cufe from the response", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "CUFE-9", status: "Accepted" }, at);
+    expect(r.creditNoteEntry).toMatchObject({ invoiceId: "NC-1", cufe: "CUFE-9", status: "Accepted", consultationId: target.consultationId });
+    expect(r.annulledOriginal?.observations).toContain("NC-1");
+  });
+
+  it("a Rejected credit note leaves the original untouched", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-2", status: "Rejected" }, at);
+    expect(r.creditNoteEntry.status).toBe("Rejected");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it("missing status → Draft; no original entry → nothing to annul", () => {
+    const r = buildAnnulmentHistory(target, undefined, { id: "NC-3" }, at);
+    expect(r.creditNoteEntry.status).toBe("Draft");
+    expect(r.creditNoteEntry.cufe).toBe("");
+    expect(r.annulledOriginal).toBeNull();
   });
 });

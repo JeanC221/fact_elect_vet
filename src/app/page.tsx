@@ -17,12 +17,12 @@ import {
   buildInvoicePayloadFromQuickEdit,
   buildPaymentOptions,
   buildQuickEditDetail,
-  type InvoiceStatus,
   type QuickEditDetail,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 import {
   buildInvoiceHistory,
+  buildAnnulmentHistory,
   toInvoiceHistoryEntry,
   mapSiigoInvoiceStatus,
   serializeInvoiceHistory,
@@ -31,7 +31,7 @@ import {
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
 } from "@/mappers/invoiceHistory";
-import { toCreditNotePayload, siigoCreditNoteSchema, type AnnulmentReason } from "@/mappers/creditNote";
+import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import { translateSiigoError, retryWithBackoff, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
@@ -271,75 +271,14 @@ export default function HomePage() {
     // a legally required annulment for a reason that does not apply to it.
     setIsAnnulling(true); setAnnulError(null);
     try {
-      // Same real-data-first, synthetic-fallback strategy as selectedDetail/handleSubmit:
-      // try the real Provet-backed consultation first, and only fall back to a
-      // synthetic reconstruction (from the queue row + the exact form values
-      // confirmed by staff at emission time) when the consultation isn't in the
-      // in-memory Provet cache. Never falls back to the unrelated `mockConsultations`
-      // fixture, which never matches a real Provet id.
-      const row = rows.find((r) => r.id === annulTarget.consultationId);
-      const fallbackDetail: QuickEditDetail | undefined = row
-        ? {
-            id: row.id,
-            clientName: row.clientName,
-            identificationType: row.identificationType,
-            identificationNumber: row.identificationNumber,
-            email: row.email,
-            phone: row.phone,
-            patientName: row.patientName,
-            paymentMethod: "",
-            paymentMethodOptions: buildPaymentOptions(options.mapping),
-            total: row.total,
-            items: row.items,
-            createdAt: row.createdAt,
-            totalMismatch: row.totalMismatch,
-            fullyReversed: row.fullyReversed,
-            hasCreditNote: row.hasCreditNote,
-          }
-        : annulTarget.formSnapshot
-        ? {
-            id: annulTarget.consultationId,
-            clientName: annulTarget.formSnapshot.name,
-            identificationType: annulTarget.formSnapshot.identificationType,
-            identificationNumber: annulTarget.formSnapshot.identificationNumber,
-            email: annulTarget.formSnapshot.email,
-            phone: annulTarget.formSnapshot.phone,
-            patientName: annulTarget.patientName,
-            paymentMethod: "",
-            paymentMethodOptions: buildPaymentOptions(options.mapping),
-            total: annulTarget.total,
-            items: [],
-            createdAt: annulTarget.emittedAt,
-            totalMismatch: null,
-            fullyReversed: false,
-          }
-        : undefined;
-      if (!fallbackDetail) throw new Error("missing_source_data");
-      const formValues: QuickEditFormValues = annulTarget.formSnapshot ?? {
-        name: fallbackDetail.clientName,
-        identificationType: fallbackDetail.identificationType,
-        identificationNumber: fallbackDetail.identificationNumber,
-        email: fallbackDetail.email,
-        phone: fallbackDetail.phone,
-        paymentMethod: annulTarget.paymentMethod || fallbackDetail.paymentMethodOptions[0]?.provetMethod || "",
-        paidAmount: fallbackDetail.total,
-        // Irrelevant here: this path always passes enforceTotalMatch: false
-        // explicitly below (the annulment exemption), never via netConfirmed.
-        netConfirmed: false,
-      };
-      // enforceTotalMatch: false — see QuickEditPayloadOptions. The invoice is
-      // already stamped at the DIAN; blocking its credit note over a Provet
-      // total disagreement would leave the wrong document legally alive.
-      const original = buildInvoicePayloadFromQuickEdit(mockConsultations, mockClients, mockPatients, annulTarget.consultationId, formValues, options, fallbackDetail, { enforceTotalMatch: false });
-      if (!original) throw new Error("missing_source_data");
-      const cn = toCreditNotePayload(original, { id: annulTarget.invoiceId }, reason, { documentTypeId: await readCreditNoteDocumentTypeId() });
-      siigoCreditNoteSchema.parse(cn);
+      // Task 12.5 (D2) — the client sends only the intent. The credit note is
+      // built server-side from the invoice Siigo stamped (12.4).
       const idemKey = generateIdempotencyKey();
       const response = await retryWithBackoff(async () => {
-        const { ok, data } = await apiRequest<{ id: string; cufe: string; status: "Accepted"; observations?: string; error?: { code?: string; message?: string } }>("/api/credit-notes", {
+        const { ok, data } = await apiRequest<{ id: string; cufe?: string; status?: string; observations?: string; error?: { code?: string; message?: string } }>("/api/credit-notes", {
           method: "POST",
           idempotencyKey: idemKey,
-          body: { consultationId: annulTarget.consultationId, payload: cn },
+          body: { consultationId: annulTarget.consultationId, invoiceId: annulTarget.invoiceId, reason },
         });
         if (!ok) throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? "Error al generar la nota crédito.");
         // A 2xx with an unparseable/empty body is a server bug, not "no credit
@@ -348,17 +287,27 @@ export default function HomePage() {
         if (data === null) throw new Error("Respuesta 2xx de /api/credit-notes sin cuerpo JSON válido.");
         return data;
       }, { maxRetries: 5 });
-      const creditNoteEntry: InvoiceHistoryEntry = { invoiceId: response.id, cufe: response.cufe, status: "Accepted" as InvoiceStatus, consultationId: annulTarget.consultationId, paymentMethod: annulTarget.paymentMethod, observations: `Nota crédito que anula ${annulTarget.invoiceId}`, emittedAt: new Date(), patientName: annulTarget.patientName, formSnapshot: annulTarget.formSnapshot };
-      const annulledOriginal: InvoiceHistoryEntry = { ...(history.find((e) => e.invoiceId === annulTarget.invoiceId) as InvoiceHistoryEntry), status: "Annulled" as InvoiceStatus, observations: `Anulada vía nota crédito ${response.id}` };
+      const { creditNoteEntry, annulledOriginal, creditNoteStatus } = buildAnnulmentHistory(
+        annulTarget,
+        history.find((e) => e.invoiceId === annulTarget.invoiceId),
+        response,
+        new Date(),
+      );
       updateHistory(
-        (prev) => prev.map((e) => e.invoiceId === annulTarget.invoiceId ? annulledOriginal : e).concat(creditNoteEntry),
-        [annulledOriginal, creditNoteEntry],
+        (prev) => prev.map((e) => (annulledOriginal && e.invoiceId === annulTarget.invoiceId ? annulledOriginal : e)).concat(creditNoteEntry),
+        annulledOriginal ? [annulledOriginal, creditNoteEntry] : [creditNoteEntry],
       );
       setAnnulTarget(null);
-      showToast(`Nota crédito ${response.id} generada · Factura ${annulTarget.invoiceId} anulada`);
+      showToast(
+        creditNoteStatus === "Rejected"
+          ? `La DIAN rechazó la nota crédito ${response.id}; la factura ${annulTarget.invoiceId} NO quedó anulada.`
+          : creditNoteStatus === "Accepted"
+          ? `Nota crédito ${response.id} generada · Factura ${annulTarget.invoiceId} anulada`
+          : `Nota crédito ${response.id} generada con estado ${creditNoteStatus}; la factura ${annulTarget.invoiceId} se marcó anulada.`,
+      );
       void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
-  }, [annulTarget, showToast, updateHistory, history, rows, options, loadCreditNoteQueue]);
+  }, [annulTarget, showToast, updateHistory, history, loadCreditNoteQueue]);
 
   // C-19 — emit a PARTIAL credit note mirrored from Provet. One attempt, no
   // automatic retry: an ambiguous failure leaves the claim `unknown` on the
