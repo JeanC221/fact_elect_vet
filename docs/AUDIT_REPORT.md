@@ -1478,7 +1478,7 @@ se puede parsear la factura) y de 12.2.
     - Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0. Mutación: quitar
       `.strict()`, el chequeo de base, el de Σ o forzar `stamp.send: false` rompe tests.
 
-- [ ] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
+- [x] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
   - Modelo: **Sonnet** — UI; el contrato de seguridad lo fija 12.4.
   - Archivos: `src/app/page.tsx` (`handleAnnulConfirm`) + el mapper que construya la
     fila de historial, con su test.
@@ -1539,6 +1539,7 @@ se puede parsear la factura) y de 12.2.
 | 12.3 | `5f3d3e5` | 1.420 | 2026-10-03 | Ejecutada (solo admin en proxy + ruta + UI) |
 | 12.3 revert | (este commit) | 1.414 | 2026-10-03 | **Revertida por decisión de Jean:** la anulación es para todo el personal. D4 = riesgo aceptado. Test en `proxy.test.ts`: empleado → `POST /api/credit-notes` 200 en el proxy. Orden restante: 12.4 → 12.5 → 12.6 |
 | 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
+| 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1695,6 +1696,9 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (descuento 0; un obsequio sí: H-18, `price: 0` + `tax_base`), así que **una factura
   con obsequio no se puede anular desde la app**. Resolver cuando 12.1 muestre si la
   respuesta trae `tax_base`/`taxpayer`.
+- **(12.5) `toCreditNotePayload` sin llamadores de producción.** Solo lo usan
+  `creditNote.test.ts` y `siigoApi.test.ts`. No se borró aquí (arrastra tests del
+  contrato de NC); borrar junto con sus tests.
 - **(12.4) `retryWithBackoff` del cliente reintenta un 400.** Visto en el
   `/code-review high` de 12.4 (#1): con el cliente viejo, el 400 de `payload` se repite
   hasta 5 veces. Lo cierra 12.5 al cambiar la petición; revisar allí que un 4xx no se
