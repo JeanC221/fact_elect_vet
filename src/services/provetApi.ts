@@ -12,6 +12,7 @@ import {
 import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "./httpTimeout";
 import { hasRealCreditNote } from "@/mappers/consultationInvoiceTotal";
 import { extractId } from "@/mappers/provetToQueue";
+import { recordProvetCall } from "./provetMetrics";
 
 /** Custom error class wrapping Provet REST API failures. */
 export class ProvetApiError extends Error {
@@ -151,13 +152,21 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
   let res: Response;
   for (let attempt = 0; ; attempt++) {
     const timeoutMs = requestTimeoutMs(path, deadline);
+    const startedAt = Date.now();
     try {
       res = await fetchWithTimeout(
         url,
         { headers: { Accept: "application/json", Authorization: `Bearer ${token}` } },
         timeoutMs,
       );
+      recordProvetCall(
+        path,
+        Date.now() - startedAt,
+        res.status,
+        res.headers?.get?.("Retry-After") ?? res.headers?.get?.("retry-after"),
+      );
     } catch (err) {
+      recordProvetCall(path, Date.now() - startedAt, null);
       if (err instanceof HttpTimeoutError) {
         throw new ProvetApiError(
           "request_timeout",

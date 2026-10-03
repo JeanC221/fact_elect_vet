@@ -14,6 +14,7 @@ import {
 import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
 import { singleFlight } from "@/services/singleFlight";
+import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import { translateSiigoError } from "@/services/errorTranslator";
 import { SiigoApiError } from "@/services/siigoApi";
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const token = await getProvetAccessToken(deadline);
     const { rows, provetConsultations } = await queueFlight.run(
       syncWindowDays(),
-      () => fetchQueue(token, deadline),
+      () => measuredFetchQueue(token, deadline),
       {
         deadline,
         onExhausted: () =>
@@ -110,6 +111,28 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
     return NextResponse.json({ error: { code, message }, rows: [], count: 0 }, { status: 502 });
   }
+}
+
+/**
+ * Task 2.14 (H-15) — one `console.info` JSON line per fan-out with per-endpoint
+ * calls, 429s, `Retry-After` and latency. Only the flight leader runs this, so
+ * joiners (2.7) add no line. Measurement only: result and errors pass through.
+ */
+async function measuredFetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {
+  const startedAt = Date.now();
+  const outcome = await withPollMetrics(() => fetchQueue(token, deadline));
+  const ok = "value" in outcome;
+  console.info(
+    JSON.stringify(
+      summarizePoll(outcome.metrics, {
+        provetConsultations: ok ? outcome.value.provetConsultations : null,
+        totalMs: Date.now() - startedAt,
+        ok,
+      }),
+    ),
+  );
+  if (!ok) throw outcome.error;
+  return outcome.value;
 }
 
 async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {

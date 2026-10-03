@@ -1107,7 +1107,7 @@ cambia al facturar o al llegar una NC; sin esa medición un cambio quedaría inv
 (`/api/credit-note-queue`) **ya no se sondea** (`page.tsx`: al montar, tras cada
 emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9).
 
-- [ ] **2.14 — Medición en servidor: 429 y latencia por endpoint (H-15)**
+- [x] **2.14 — Medición en servidor: 429 y latencia por endpoint (H-15)**
   - Modelo: **Sonnet** — logging aislado, sin lógica de negocio.
   - Archivos: `src/services/provetApi.ts` (en `fetchProvetPage`), un contador
     pequeño nuevo (`src/services/provetMetrics.ts`) + tests.
@@ -1122,6 +1122,7 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
     que cierran H-15 y fijan la ventana de 2.16. **Cerrar H-15 exige leer ese log
     en preview/producción, no esta microtarea.**
   - Commit: `chore(provet): log per-endpoint calls, 429s and latency`
+  - **Resultado:** `provetMetrics.ts` (contador por sondeo con `AsyncLocalStorage`, claves = path del endpoint, nunca URL) + `recordProvetCall` en `fetchProvetPage` (cada intento HTTP, reintentos 429 incluidos). `measuredFetchQueue` en `/api/consultations` emite un `console.info` JSON `provet_queue_poll` por abanico (solo el líder del single-flight; quien se une no suma línea): `provetConsultations`, `totalMs`, `pages`, `rateLimited` y por endpoint `calls/pages/rateLimited/retryAfterSeconds/totalMs/maxMs`. Sin cambio de respuesta ni de errores. 4 tests nuevos; suite 1322 verde, `tsc` limpio. **H-15 sigue abierto:** falta leer el log en preview/producción.
 
 - [ ] **2.15 — Caché compartida con TTL de la cola (solo la parte de Provet)**
   - Modelo: **Opus** — frontera entre la cola y `invoice_claims`; salvaguarda:
