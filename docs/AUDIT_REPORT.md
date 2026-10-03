@@ -1097,6 +1097,7 @@ confirmar: ver §H «ventana»). Cuentas (peso 1, sin caché → con caché TTL 
 | 30 d (hoy) | 1.500 | ≈ 31 | 465/min | 62/min | 775 % → 103 % |
 | 14 d | 700 | ≈ 15 | 225/min | 30/min | 375 % → 50 % |
 | 7 d | 350 | ≈ 8 | 120/min | 16/min | 200 % → 27 % |
+| **5 d (2.16)** | 250 | ≈ 6 | 90/min | 12/min | 150 % → **20 %** |
 
 Con 30 d la cola **ya falla hoy** (1.500 > techo de 800 → `consultation_batch_too_large`).
 Orden de ejecución = numeración. **Fuera de T2.14–2.18, a propósito:** sincronización
@@ -1148,20 +1149,26 @@ emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9)
       independiente del nº de dispositivos.
   - Commit: `perf(queue): share the Provet queue read across devices with a short TTL`
 
-- [ ] **2.16 — Ventana por defecto de 7 días**
-  - Modelo: **Sonnet** — constante y documentación; **antes**: Jean confirma con el
-    contador el plazo máximo para facturar una consulta y con el log de 2.14 el
-    N_ventana real. Si el contador exige más de 7 d, la ventana es ese plazo.
+- [ ] **2.16 — Ventana por defecto de 5 días**
+  - Modelo: **Sonnet** — constante y documentación.
+  - **Fundamento (Jean, 2026-10-03):** la norma es expedir la factura **en el
+    momento de la venta o de la prestación del servicio** (Decreto 1625 de 2016,
+    art. 1.6.1.4.1 num. 5; hallado en búsqueda, DIAN `normograma`, sin plazo de
+    gracia ni «cierre del día»). Una consulta sin facturar tras 1 día ya es
+    irregular. 5 días cubren un fin de semana con festivo (viernes → martes) con
+    margen operativo; lo más viejo es, por definición, una alerta y va a 2.18.
+    **Pendiente de confirmar con el contador** (hospitalización facturada al alta u
+    otro caso especial): si exige más, la ventana es ese plazo.
   - Archivos: `src/services/provetApi.ts` (`syncWindowDays`), `.env.example` y la
-    configuración de Vercel (la hace Jean), + tests que fijan el 30 por defecto.
-  - Cambio: default 30 → 7 (`PROVET_SYNC_WINDOW_DAYS` sigue mandando). El
-    `meta.syncWindowDays` ya informa a la UI; la UI debe poder decir «solo se
-    muestran las últimas N días» (texto, no lógica).
-  - Aceptación: tests actualizados; con 50 consultas/día, N_ventana ≈ 350 < 800.
-    Recalcular y anotar el peso (tabla de §4.4).
-  - Riesgo declarado: consultas sin facturar con más de 7 d salen de la cola →
+    variable de Vercel (la actualiza Jean), + tests que fijan el 30 por defecto.
+  - Cambio: default 30 → 5 (`PROVET_SYNC_WINDOW_DAYS` sigue mandando). La UI
+    muestra «últimos N días» con `meta.syncWindowDays` (texto, no lógica).
+  - Aceptación: tests actualizados; con 50 consultas/día N_ventana ≈ 250 < 800 y
+    `/invoice/` ≈ 6 llamadas/sondeo → con caché de 2.15 ≈ 12/min = **20 %** de 60/min
+    con 5 dispositivos. Anotar el peso real con el log de 2.14.
+  - Riesgo declarado: consultas sin facturar con más de 5 d salen de la cola →
     las cubre 2.18; **no se cierra T2 sin 2.18**.
-  - Commit: `perf(queue): default sync window to 7 days`
+  - Commit: `perf(queue): default sync window to 5 days`
 
 - [ ] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
   - Modelo: **Sonnet** — refactor con tests que cubren el comportamiento.
