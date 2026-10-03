@@ -665,7 +665,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
   - Commit: `perf(auth): dedupe concurrent token requests`
   - **Resultado:** `singleFlight<K,T>().run(key, fn, join?)` en `src/services/singleFlight.ts` (borra la entrada al resolver o rechazar; no cachea errores). `getProvetAccessToken` (clave fija) y `getSiigoAccessToken` (clave `cacheKeyFor`) lo usan tras el miss de caché: N misses → 1 POST. Quien se une con `deadline` corre una carrera contra su restante → `request_budget_exhausted` propio, sin cancelar el vuelo. El deadline del líder sigue acotando el POST compartido.
 
-- [ ] **2.7 — La cola: presupuesto y single-flight**
+- [x] **2.7 — La cola: presupuesto y single-flight**
   - Modelo: **Sonnet** — configuración + reuso del helper de 2.6; la ruta es de solo lectura.
   - Archivos: `src/app/api/consultations/route.ts`, `src/services/httpTimeout.ts`
     (constante), `src/services/errorTranslator.ts` (un código) (+ tests,
@@ -688,6 +688,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     - presupuesto agotado → 503 JSON, no el 504 de la plataforma;
     - `maxDuration.test.ts` cubre la ruta.
   - Commit: `perf(queue): bound and dedupe concurrent Provet polls`
+  - **Resultado:** `QUEUE_BUDGET_MS = 60_000` en `httpTimeout.ts`; `maxDuration = 80` en la ruta. Deadline en token y las 6 lecturas; agotado → 503 `queue_time_budget_exhausted` (texto en `errorTranslator`). El abanico (incl. `invoicerow` y `buildQueueFromProvet`) corre bajo `singleFlight` con clave `syncWindowDays()`; el deadline del líder acota el vuelo compartido y quien se une usa el suyo. `requireSession` y el token siguen por petición. Los 60 s siguen sin confirmarse contra H-15.
 
 - [ ] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
   - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).

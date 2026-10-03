@@ -55,3 +55,12 @@ export async function fetchWithTimeout(
  * (AUDIT_REPORT §3.2). Keep in sync with the routes' `maxDuration`.
  */
 export const REQUEST_BUDGET_MS = 280_000;
+
+/**
+ * Time budget for one queue poll (GET /api/consultations) — AUDIT_REPORT 2.7.
+ * Design value, not a measurement: the client polls every 20 s, and a poll that
+ * takes more than 3 cycles no longer helps the receptionist. Confirm against
+ * the latency measured in H-15. The route's `maxDuration` is this + 20 s
+ * margin (same pattern as REQUEST_BUDGET_MS); keep them in sync.
+ */
+export const QUEUE_BUDGET_MS = 60_000;

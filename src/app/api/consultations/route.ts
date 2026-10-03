@@ -13,8 +13,30 @@ import {
 } from "@/services/provetApi";
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
+import { singleFlight } from "@/services/singleFlight";
+import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
+import { translateSiigoError } from "@/services/errorTranslator";
+import { SiigoApiError } from "@/services/siigoApi";
 
 export const dynamic = "force-dynamic";
+// QUEUE_BUDGET_MS (60 s) + 20 s margin for serialization (same pattern as 1.4).
+export const maxDuration = 80;
+
+/**
+ * Task 2.7 — concurrent polls of the same instance share one Provet fan-out.
+ * Key = sync window, so a window change never serves another window's data.
+ * Only in-flight requests are shared (no TTL); across instances it does not
+ * dedupe. `requireSession` and the token stay per request.
+ */
+const queueFlight = singleFlight<number, QueuePayload>();
+
+interface QueuePayload {
+  rows: ReturnType<typeof buildQueueFromProvet>;
+  provetConsultations: number;
+}
+
+const ranOutOfBudget = (code: string, deadline: Deadline) =>
+  code === "request_budget_exhausted" || (code === "request_timeout" && deadline.expired());
 
 /**
  * Rate limits are enforced per endpoint over a rolling 60-second window, not
@@ -44,32 +66,22 @@ export const dynamic = "force-dynamic";
  * useConsultationQueue.ts.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(QUEUE_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   try {
-    const token = await getProvetAccessToken();
-    const [consultations, clients, patients, invoices, phoneNumbers] =
-      await Promise.all([
-        fetchConsultations(token),
-        fetchClients(token),
-        fetchPatients(token),
-        fetchInvoices(token),
-        fetchPhoneNumbers(token),
-      ]);
-    // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
-    // MAX_PAGES) in the same Promise.all as everything else above. It now
-    // waits on `invoices` because the `invoice__in` filter needs their ids —
-    // a real dependency, not an accidental serialization. This trades one
-    // parallel unfiltered call for one sequential filtered call that returns
-    // only the rows these invoices actually have (8 rows vs 223 measured
-    // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
-    // though this one step is no longer concurrent with the rest.
-    const invoiceRows = await fetchInvoiceRowsForInvoices(
-      invoices.map((inv) => inv.id),
-      token,
-    );
-    const rows = buildQueueFromProvet(
-      consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
+    const token = await getProvetAccessToken(deadline);
+    const { rows, provetConsultations } = await queueFlight.run(
+      syncWindowDays(),
+      () => fetchQueue(token, deadline),
+      {
+        deadline,
+        onExhausted: () =>
+          new ProvetApiError(
+            "request_budget_exhausted",
+            "Se agotó el tiempo disponible de la petición esperando la cola de Provet.",
+          ),
+      },
     );
     // `meta` exists so an empty queue is never ambiguous. Provet returning
     // zero consultations looks identical, on screen, to "nothing left to
@@ -81,14 +93,46 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       rows,
       count: rows.length,
-      meta: {
-        provetConsultations: consultations.length,
-        syncWindowDays: syncWindowDays(),
-      },
+      meta: { provetConsultations, syncWindowDays: syncWindowDays() },
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
+    if (ranOutOfBudget(code, deadline)) {
+      const t = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", ""));
+      return NextResponse.json(
+        { error: { code: t.code, message: t.message }, rows: [], count: 0 },
+        { status: 503 },
+      );
+    }
     const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
     return NextResponse.json({ error: { code, message }, rows: [], count: 0 }, { status: 502 });
   }
+}
+
+async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {
+  const [consultations, clients, patients, invoices, phoneNumbers] =
+    await Promise.all([
+      fetchConsultations(token, deadline),
+      fetchClients(token, deadline),
+      fetchPatients(token, deadline),
+      fetchInvoices(token, deadline),
+      fetchPhoneNumbers(token, deadline),
+    ]);
+  // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
+  // MAX_PAGES) in the same Promise.all as everything else above. It now
+  // waits on `invoices` because the `invoice__in` filter needs their ids —
+  // a real dependency, not an accidental serialization. This trades one
+  // parallel unfiltered call for one sequential filtered call that returns
+  // only the rows these invoices actually have (8 rows vs 223 measured
+  // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
+  // though this one step is no longer concurrent with the rest.
+  const invoiceRows = await fetchInvoiceRowsForInvoices(
+    invoices.map((inv) => inv.id),
+    token,
+    deadline,
+  );
+  const rows = buildQueueFromProvet(
+    consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
+  );
+  return { rows, provetConsultations: consultations.length };
 }

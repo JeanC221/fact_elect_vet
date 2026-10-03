@@ -38,6 +38,12 @@ describe("translateSiigoError", () => {
     }
   });
 
+  it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
+    const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
+    expect(r.code).toBe("queue_time_budget_exhausted");
+    expect(r.message).toMatch(/No se modificó nada/);
+  });
+
   it("task 1.6 — credit_note_not_started_time_budget says nothing was created", () => {
     const r = translateSiigoError(new SiigoApiError("credit_note_not_started_time_budget", "x"));
     expect(r.message).toContain("No se creó nada");

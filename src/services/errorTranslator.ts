@@ -195,6 +195,14 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  queue_time_budget_exhausted: {
+    // Task 2.7. Read-only poll: nothing was written, the next poll retries.
+    message:
+      "Provet tardó demasiado en responder y no se pudo actualizar la cola. No se modificó nada; se reintentará en el próximo sondeo.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
     message: "Servidor de facturación ocupado. Reintento automático en curso...",
     severity: "warning",
