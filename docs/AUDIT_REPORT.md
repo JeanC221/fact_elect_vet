@@ -117,9 +117,11 @@ de ellos**):
 
 ## 2. Roadmap — 13 tareas en 4 bloques
 
-**Orden de ejecución = numeración**, salvo una excepción recomendada: **T12 es
+**Orden de ejecución = numeración**, salvo dos excepciones: **T12 es
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
-antes de terminar el bloque C.
+antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
+ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
+T1 ✓ → T2 ✓ → T12 ✓ → **T4** → T3 → T5 → …
 
 ### Bloque A — Arquitectura y límites Free
 
@@ -133,7 +135,7 @@ antes de terminar el bloque C.
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 4 | Historial escrito en el servidor | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled`; `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
+| 4 | Historial escrito en el servidor (**desglose en §6**, se ejecuta antes que T3) | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled` (y `markCreditNoteResolved` de la NC parcial); `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
 | 5 | Cola autoritativa + bloqueo blando | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
 | 6 | Reconciliación automática de claims huérfanos | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
@@ -1525,6 +1527,324 @@ Verificado: 79 archivos / 1.480 tests, 0 fallos.
 
 ---
 
+## 6. Tarea 4 — Historial escrito en el servidor (desglose)
+
+Se ejecuta **antes que T3** (§2). **Alcance:** las tres rutas que crean un documento
+DIAN (factura, NC total, NC parcial) escriben su fila de `invoices` en la misma
+transacción que cierra su claim; el navegador deja de escribir; `PUT
+/api/invoice-history` pasa a admin y no puede tocar `cufe`/`status`; un camino
+admin idempotente reconstruye la fila cuando el documento existe y la fila no.
+**Fuera:** reconciliar claims `pending`/`unknown` (T6), cola autoritativa (T5),
+paginación del historial (T13), las 2 filas sin claim (limpieza del corte).
+
+### 6.1 Diagnóstico (medido en el código, 2026-10-03, `ac5926f`)
+
+**Quién escribe `invoices` hoy.** Solo `PUT /api/invoice-history`
+(`invoice-history/route.ts:65-120`, `INSERT … ON CONFLICT (invoice_id) DO UPDATE`
+de **todas** las columnas, `requireSession`, sin regla en `ADMIN_ONLY_RULES` de
+`proxy.ts:72`). Su único llamador es `updateHistory` (`page.tsx:165-178`): estado
+React + `localStorage` y luego `apiRequest(PUT)` **sin `await`**, con
+`.catch(() => {})`. El servidor nunca escribe la fila.
+
+| # | Defecto | Evidencia | Consecuencia |
+|---|---|---|---|
+| D1 | **Fila escrita por el navegador, fire-and-forget, después de Siigo** | `page.tsx:398` (factura), `:296` (NC total), `:349` (NC parcial) → `updateHistory` → PUT sin esperar | Pestaña cerrada / red caída / sesión vencida entre la respuesta y el PUT → documento timbrado **sin fila**: sin PDF/XML ni Anular (botones salen de `history`, `InvoiceHistory.tsx:157-161`), sin NC parcial (`buildPartialPayloadFromQueueItem` lanza `OriginalInvoiceNotInHistoryError`, `creditNoteQueueView.ts:112-113`), y la consulta **reaparece en la cola** (`pendingRows` filtra por `history`, `page.tsx:226-233`; el claim sí bloquea la reemisión con 409) |
+| D2 | **`PUT` de cualquier sesión reescribe cualquier fila** | `invoice-history/route.ts:66` (`requireSession`), `:89-98` (`DO UPDATE SET cufe, status, consultation_id, …`) | Cualquier sesión cambia `cufe`/`status`/`consultation_id` o inventa filas. `status` decide si se ofrece Anular y el detector H-14 (`annulment-detector/route.ts:48`) lee `status` |
+| D3 | **Fallo de BD tras Siigo OK = error al usuario por una factura que existe** | `invoices/route.ts:444,466,473`: `markClaimEmitted` sin `try`; si lanza, el `catch` (`:510-517`) lo trata como ambiguo → `markClaimUnknown` + **500 `default`** | La recepcionista ve «error» con la factura timbrada. Claim `unknown` = **liberable por admin** (`releaseClaimAsAdmin`, `invoiceClaims.ts:396-406`, solo protege `emitted`) → una liberación de buena fe abre la **doble factura**. NC total: el camino feliz ya lo envuelve (`credit-notes/route.ts:263-270`), el de reconciliación no (`:252`). NC parcial: envuelto (`partial-credit-notes/route.ts:179-185`) |
+| D4 | **Una fila inválida tumba todo el historial** | `GET`: `z.array(invoiceHistoryEntrySchema).safeParse` → 503 + `[]` si **una** fila falla (`invoice-history/route.ts:57-58`); el `PUT` no relee con schema | Una fila escrita por el servidor que no cumpla el schema (p. ej. `patientName: ""`, `formSnapshot` incompleto) deja a todo el personal sin historial. **Restricción de diseño**, no defecto actual: el cliente hoy valida antes del PUT (`page.tsx:174`) |
+| D5 | **Comentario obsoleto en el guard fiscal** | `invoiceClaims.ts:8-9`: «written … via POST /api/invoice-history» | Es PUT, y tras T4 lo escribe el servidor |
+
+**Qué escribe hoy el cliente y de dónde saldría cada campo en el servidor:**
+
+| Campo (`InvoiceHistoryEntry`) | Factura (`toInvoiceHistoryEntry`, `page.tsx:397`) | NC total (`buildAnnulmentHistory`, `:290`) | NC parcial (literal, `:338-348`) | Fuente en el servidor |
+|---|---|---|---|---|
+| `invoiceId` | `response.id` | `response.id` | `data.id` | **Respuesta de Siigo** (ya en la ruta) |
+| `invoiceNumber` | `number ?? name` | — (no se escribe) | — | Respuesta de Siigo (factura); NC: igual que hoy, vacío |
+| `cufe` / `status` | `response.cufe`/`status` (`siigoInvoiceResponseSchema`) | `response.cufe ?? ""` / `mapSiigoInvoiceStatus` | ídem | **Respuesta de Siigo** + `mapSiigoInvoiceStatus`. Nunca del cliente |
+| `consultationId` | `selectedId` | `annulTarget.consultationId` | `cnTarget.consultationId` | Factura: `consultationId` validado + claim. NC total: `consultationId` del claim vinculado (12.2). NC parcial: `analysis.consultationId` (re-derivado de Provet, `partial-credit-notes/route.ts:167`) |
+| `observations` | `response.observations` | `Nota crédito que anula {id}` | `Nota crédito parcial (NC Provet #…) sobre {id}` | Mismos textos, armados en el servidor |
+| `emittedAt` | `new Date()` del navegador | ídem | ídem | `new Date()` del servidor |
+| `paymentMethod` | `values.paymentMethod` (etiqueta de Provet elegida a mano) | `target.paymentMethod` (de la fila original) | `original.paymentMethod` | Factura: **del cliente, validado** contra `payload.payments[0].id` (§6.2-B). NC: **copiado de la fila original en BD** |
+| `patientName` | `selectedDetail.patientName` | `target.patientName` | `original.patientName` | Factura: **del cliente** (solo visualización, §6.2-B). NC: copiado de la fila original |
+| `formSnapshot` | `values` (form del Quick-Edit) | `target.formSnapshot` | `original.formSnapshot` | Factura: **del cliente**, con `paidAmount` e `identificationNumber` **forzados desde el payload validado** (§6.2-B). NC: copiado de la fila original |
+| original → `Annulled` | — | solo si la NC no es `Rejected` | — | Misma regla, en la transacción de la anulación |
+
+**Lectores de `invoices` (verificado):**
+- `GET /api/invoice-history` → `page.tsx` (historial, filtro de cola, NC parcial, Anular, descargas).
+- `GET /api/annulment-detector` (`route.ts:48`): `consultation_id, invoice_id, status`. Gana con T4: el `Annulled` se escribe junto al claim.
+- **Corrección a la premisa:** `GET /api/credit-note-queue` **no** lee `invoices`: lee `invoice_claims` (`route.ts:40`) y `credit_note_claims`. Quien depende de `invoices` es el **cliente** al armar la NC parcial (`creditNoteQueueView.ts:112-114`: `paymentMethod` de la fila original → `resolvePaymentTypeId`). Por eso `paymentMethod` **no es solo visualización**: decide el medio de pago de la NC parcial.
+
+**Hechos que el diseño usa:**
+- El pooler es transaccional (`db.ts`, :6543); `BEGIN … COMMIT` en un `client` ya se usa (`acquireAnnulmentClaim`, `acquireCreditNoteClaim`). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` usan `getPool().query` y hay que darles un `client` opcional.
+- `ON CONFLICT (invoice_id)` del PUT actual implica una restricción única en `invoice_id`; no está en el repo (DDL «del Project»). **Se verifica, no se supone:** `docs/SQL_T4_verificacion.sql` (consulta 1).
+- `markClaimAnnulled` reescribe `invoice_claims.invoice_id` con el **id de la NC** (`invoiceClaims.ts:346-354`): tras anular, el id de la factura original solo queda en `invoices` y en `response.invoice.id` de la NC (`siigoCreditNoteRawResponseSchema.invoice`, `creditNote.ts:181`).
+- `siigoCreditNoteResponseSchema` **sobrescribe** `observations` con `stamp.observations` (`creditNote.ts:191-196`): la marca `NC Provet #…` de la NC parcial no sobrevive al parseo; quien la necesite lee el cuerpo crudo.
+
+### 6.2 Diseño
+
+**A. Siigo OK + fallo de BD — nunca se reporta fallo de un documento que existe.**
+
+1. Tras la respuesta de Siigo, **una** transacción: transición del claim + `INSERT` de la
+   fila (+ `UPDATE` del original en la NC total). Si confirma → `200` con la respuesta de
+   Siigo + `history: { persisted: true, entry }`.
+2. Si la transacción falla (ROLLBACK): **fallback** = solo la transición del claim, fuera
+   de transacción (`markClaimEmitted` / `markClaimAnnulled` / `markCreditNoteResolved`).
+   Así el claim queda en el estado que **protege** (`emitted` no es liberable por admin;
+   `annulled` y `resolved` reflejan la verdad) y el documento aparece en la lista de
+   huérfanos (C). Si también falla (BD caída), el claim se queda donde estaba
+   (`pending`/`annulling`): bloquea, igual que hoy; se loguea.
+3. En los tres casos la respuesta es **2xx con el documento** y
+   `history: { persisted: false }`. **Nunca** `markClaimUnknown` por un fallo de BD
+   posterior a un Siigo OK (hoy pasa: D3). Mensaje en pantalla: «Factura {número}
+   emitida (CUFE …). No se pudo registrar en el historial: NO la vuelva a emitir; un
+   administrador debe usar *Reparar historial* en Ajustes».
+4. **Qué ve el personal mientras tanto:** en la pestaña que emitió, la fila local
+   (optimista) hasta el siguiente refresco de 20 s; luego desaparece del historial y la
+   consulta vuelve a la cola de todas las pestañas (F6, se arregla en T5). Si alguien
+   intenta emitirla: **409 del claim** («ya fue facturada (factura X)…», o «en curso» si
+   quedó `pending`). Nunca se llega a Siigo.
+
+**B. Qué viene del cliente y cómo se valida.** Regla: lo que existe en el payload ya
+validado por el servidor **se deriva de él**; lo que solo existe en el navegador es
+**declarativo** (visualización) y pasa por Zod; nada del cliente decide un claim.
+
+| Dato | Origen | Validación | Si no cuadra |
+|---|---|---|---|
+| `cufe`, `status`, `invoiceId`, `invoiceNumber` | Siigo | — | — |
+| `consultationId` | Petición, ya ligado al claim | existente | — |
+| `formSnapshot` | Cliente, campo nuevo **opcional** `history.formSnapshot` | `quickEditFormSchema` **antes del claim** | Malformado → 400 sin claim (cliente actual no puede producirlo: ya valida en el drawer). Ausente (cliente viejo) → `null` |
+| `formSnapshot.paidAmount` | **Derivado:** Σ `payload.payments[].value` | — | Se sobrescribe siempre (es el «Total» del historial, `buildInvoiceHistory`) |
+| `formSnapshot.identificationNumber` | **Derivado:** `payload.customer.identification` | — | Se sobrescribe siempre |
+| `formSnapshot.name/email/phone/identificationType` | Cliente | Zod | Declarativos: no alimentan nada fiscal. Riesgo aceptado (§6.4) |
+| `patientName` | Cliente, `history.patientName` opcional | `z.string().trim().min(1).max(200)` | Vacío o ausente → `null` (nunca `""`: D4) |
+| `paymentMethod` | Cliente (`formSnapshot.paymentMethod`) | `catalog_mapping.payments`: `resolvePaymentTypeId(etiqueta) === payload.payments[0].id` | Si no cuadra o no está mapeada → la **primera** etiqueta cuyo id = `payments[0].id`; si ninguna → `""` + log. **No bloquea** la emisión. Lectura de `catalog_mapping` antes del claim; fallo de BD → 503 sin claim (sin BD tampoco hay claim) |
+
+Antes de insertar, el servidor valida la fila completa con `invoiceHistoryEntrySchema`;
+si un campo **opcional de visualización** la invalida, se descarta ese campo (`null`) y se
+loguea; nunca se omite la fila (D4).
+
+**Compuerta §1B** (solo el 400 del snapshot está en la ruta de emisión; lo demás no
+bloquea): (1) no es comportamiento de proveedor: es el contrato propio
+`quickEditFormSchema`; (2) sin campo nativo; (3) el cliente actual siempre lo cumple, el
+viejo no lo envía (opcional); (4) radio: 400 **antes del claim**, nada enviado; solo
+dispara con un cliente modificado.
+
+**C. Reparación (admin, idempotente).** Solo para «documento confirmado, falta fila»:
+- **Huérfanos** = claim `emitted` sin fila con su `invoice_id` · claim `annulled` sin fila
+  de la NC (`invoice_id` = id de la NC) · `credit_note_claims` `resolved` sin fila con su
+  `siigo_credit_note_id`. Son exactamente las consultas 3a–3c de
+  `docs/SQL_T4_verificacion.sql`; detectan también huecos **históricos** del
+  fire-and-forget.
+- `POST /api/invoice-history/repair { documentId }`: el servidor deduce el tipo desde
+  **sus** tablas (nunca del cliente), lee el documento en Siigo
+  (`fetchInvoiceDetail` / `fetchCreditNoteDetail`), comprueba que es el del claim
+  (id; en NC total, `invoice.id` de la respuesta = factura original; en parcial,
+  `invoice.id` = `siigo_invoice_id` del claim) y escribe con las mismas funciones de A.
+  `paymentMethod` de una factura reparada: id de pago de `fetchInvoiceSource`
+  (`payments[0].id`, forma DOCUMENTADA §3.1, Zod mínimo) → etiqueta por
+  `catalog_mapping`; `formSnapshot`/`patientName` = `null` (no se pueden reconstruir;
+  el historial cae a la fila viva de la cola). Fila de NC: campos copiados del original.
+- `pending`/`unknown` **no** se reparan aquí: no hay documento confirmado. Es T6
+  (reconciliación por marca); hasta entonces, el panel de Emisiones Bloqueadas.
+
+**D. Transacción — qué va dentro y qué no.**
+
+| Ruta | Dentro de la transacción (un `client`, `BEGIN … COMMIT`) | Fuera |
+|---|---|---|
+| Factura | `markClaimEmitted(…, client)` + `INSERT invoices … ON CONFLICT (invoice_id) DO NOTHING` | Auth, lecturas Provet, `catalog_mapping`, claim (`acquireInvoiceClaim`), **POST a Siigo**, reconciliación |
+| NC total | `SELECT` fila original `FOR UPDATE` + `markClaimAnnulled(…, client)` + `INSERT` fila NC (`DO NOTHING`) + `UPDATE invoices SET status='Annulled', observations=… WHERE invoice_id=$orig AND status <> 'Annulled'` **solo si** la NC no es `Rejected` | Lectura de la factura, claim, POST, reconciliación |
+| NC parcial | `SELECT` fila original + `markCreditNoteResolved(…, client)` + `INSERT` fila NC (`DO NOTHING`) | Lecturas Provet, claim, POST |
+
+**La llamada a Siigo nunca va dentro:** una transacción abierta durante un POST de
+hasta 120 s retiene una de las 5 conexiones del pool (`max: 5`) y un lock de fila. Si la
+transición del claim no afecta filas (p. ej. un admin ya cambió el claim), **la fila se
+inserta igual**: describe un documento que existe; se loguea la discrepancia.
+
+**E. Compatibilidad.**
+- **Filas existentes:** no se migran ni se reescriben. `DO NOTHING` no las toca.
+- **Las 2 filas sin claim:** fuera de T4 (limpieza del corte, SQL preparado según
+  `PROJECT_STATE.md` «Decidido NO hacer»). La consulta 4 del SQL las lista; la reparación
+  no las ve (parte de claims, no de filas).
+- **Cliente viejo en caché** (no envía `history`, sigue haciendo PUT): hasta 4.6 su PUT
+  sigue aceptado y hace `DO UPDATE` con sus valores sobre la fila del servidor (mismos
+  `cufe`/`status`; `paidAmount` puede diferir) — inocuo y temporal. Desde 4.6 el proxy le
+  responde 403 y su `.catch` lo ignora: la fila ya la escribió el servidor. Nada se rompe.
+- **Estado optimista del cliente:** usa `history.entry` de la respuesta (lo que el
+  servidor guardó) en vez de construir la fila; con `persisted: false` mantiene una fila
+  local con el aviso de A.3. `updateHistory` queda local (estado + `localStorage`), sin
+  red. El refresco de 20 s sigue siendo la verdad.
+
+**F. `PUT /api/invoice-history`.** Admin (proxy + `requireAdmin`). Cuerpo
+`{ invoiceId, patch: { patientName?, observations? } }` con `.strict()`: **solo
+`UPDATE`**, nunca `INSERT` (fila inexistente → 404); `cufe`, `status`,
+`consultation_id`, `invoice_number`, `emitted_at`, `payment_method` (decide la NC
+parcial) y `form_snapshot` **no** son editables. El `GET` sigue siendo de sesión.
+
+**G. Idempotencia.**
+- Dos reintentos del mismo POST / dos pestañas: el **claim** elige un ganador antes de
+  Siigo (sin cambios); el perdedor recibe 409 y no escribe nada.
+- `INSERT … ON CONFLICT (invoice_id) DO NOTHING`: una segunda escritura del mismo
+  documento (reconciliación, reparación repetida, carrera reparación↔ruta) no duplica ni
+  pisa `cufe`/`status`.
+- `UPDATE` del original con `AND status <> 'Annulled'`; transiciones de claim con su
+  guard actual (`markClaimAnnulled`: `status = 'annulling'`; `markCreditNoteResolved`:
+  `status = 'pending'`).
+- Reparación: si la fila ya existe → 200 `already_present`, sin llamar a Siigo.
+
+### 6.3 Microtareas
+
+Orden = numeración. Cada commit deja los 3 gates en verde y la app funcionando: el
+servidor empieza a escribir (4.3–4.4) **antes** de que el cliente deje de hacerlo (4.5), y
+el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
+`docs/SQL_T4_verificacion.sql`** (solo lectura); si la consulta 1 sale vacía, se para.
+**No hay DDL en T4.**
+
+- [ ] **4.1 — Constructores puros de filas (servidor y cliente comparten)**
+  - Modelo: **Sonnet** — mappers puros con tests; no toca claims ni BD.
+  - Archivos: `src/mappers/invoiceHistory.ts`, `src/app/page.tsx` + `invoiceHistory.test.ts`.
+  - Cambio: (a) `historySnapshotSchema` = `{ formSnapshot?: quickEditFormSchema, patientName?: string(1..200) }`
+    (campo `history` de la petición de emisión); (b) `buildEmissionEntry(response, consultationId, emittedAt, payload, snapshot, paymentMethod)`
+    que fuerza `paidAmount` = Σ pagos e `identificationNumber` = `customer.identification` y pone `null` en lo vacío;
+    (c) `buildAnnulmentHistory` pasa a recibir `{ consultationId, invoiceId }` + `original` (fila de BD) en vez de
+    `InvoiceHistoryRow` del cliente; (d) `buildPartialCreditNoteEntry` extraído del literal de `page.tsx:338-348`
+    (mismo texto); (e) `sanitizeEntryForStore(entry)`: valida con `invoiceHistoryEntrySchema` y descarta campos
+    opcionales inválidos (D4). `page.tsx` usa (c) y (d): comportamiento idéntico.
+  - Aceptación: tests de cada constructor (pagos múltiples → Σ; `patientName: ""` → ausente; snapshot inválido →
+    descartado, fila válida; NC `Rejected` → original intacto); historial del cliente sin cambios visibles; gates.
+  - Commit: `refactor(history): pure history-row builders shared by server and client`
+  - Depende de: —.
+
+- [ ] **4.2 — Escritura transaccional (claim + fila) con fallback**
+  - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` en transacción. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/services/invoiceHistoryStore.ts` (nuevo) + tests.
+  - Cambio: `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan un `client` opcional (sin él,
+    igual que hoy). `invoiceHistoryStore.ts`: `insertHistoryRow(client, entry)` (`DO NOTHING`, pasa por
+    `sanitizeEntryForStore`), `recordInvoiceEmission`, `recordAnnulment` (lee original `FOR UPDATE`, regla
+    `Rejected`), `recordPartialCreditNote`; cada una = transacción → si falla, ROLLBACK + fallback de solo claim
+    (§6.2-A.2) → devuelve `{ persisted, entry }`; **nunca lanza** tras un Siigo OK (solo loguea). D5: corregir el
+    comentario de `invoiceClaims.ts:8-9`. Sin llamadores aún.
+  - Aceptación: orden `BEGIN → UPDATE claim → INSERT → COMMIT` verificado con `client` simulado; fallo del INSERT →
+    ROLLBACK + `markClaimEmitted` sin `client` + `persisted: false`; fallo de ambos → `persisted: false`, sin
+    excepción; claim sin filas afectadas → fila insertada igual; mutación: quitar el ROLLBACK o el fallback rompe
+    tests; gates.
+  - Commit: `feat(history): write the history row and the claim transition in one transaction`
+  - Depende de: 4.1 y de la verificación SQL de Jean.
+
+- [ ] **4.3 — La emisión de factura escribe su fila (D1, D3)**
+  - Modelo: **Opus** — claims, idempotencia y respuesta tras Siigo. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/invoices/route.ts` + `route.test.ts`.
+  - Cambio: petición con `history?: historySnapshotSchema` (antes del claim; malformado → 400). Lectura de
+    `catalog_mapping.payments` antes del claim para resolver `paymentMethod` (§6.2-B; fallo → 503 sin claim). Los
+    tres `markClaimEmitted` (`:444`, `:466`, `:473`) → `recordInvoiceEmission`. Respuesta = respuesta de Siigo +
+    `history`. Un fallo de BD tras Siigo OK ya no cae en el `catch` (no más `markClaimUnknown` + 500).
+  - Aceptación: Siigo OK → fila con `cufe`/`status` de Siigo y `paidAmount` = Σ pagos aunque el cliente mande otro;
+    INSERT falla → 200 + `persisted: false` + claim `emitted`; BD caída del todo → 200 + `persisted: false` + claim
+    `pending` (nunca `unknown`); petición sin `history` (cliente viejo) → fila con snapshot `null`; `history`
+    malformado → 400 y 0 claims/0 Siigo; tests de reconciliación existentes verdes; gates.
+  - Commit: `feat(invoices): persist the history row server-side with the emission claim`
+  - Depende de: 4.2.
+
+- [ ] **4.4 — Las dos NC escriben su fila**
+  - Modelo: **Opus** — claims de anulación y de NC parcial. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/credit-notes/route.ts`, `src/app/api/partial-credit-notes/route.ts` + tests.
+  - Cambio: total: `markClaimAnnulled` de `:252` y `:264` → `recordAnnulment` (el de `:252` hoy no está envuelto:
+    D3). Parcial: `markCreditNoteResolved` de `:180` → `recordPartialCreditNote` con `analysis.consultationId` y
+    `payload.invoice`. Respuestas + `history`.
+  - Aceptación: NC `Accepted` → fila NC + original `Annulled` en la misma transacción; NC `Rejected` → fila NC,
+    original intacto (el claim sigue la regla actual, ver §6.4); original sin fila → fila NC con campos vacíos, sin
+    error; fallo de BD → 200 + `persisted: false`; parcial: fila con `paymentMethod` del original en BD; gates.
+  - Commit: `feat(credit-notes): persist credit-note history rows server-side`
+  - Depende de: 4.2 (independiente de 4.3).
+
+- [ ] **4.5 — El cliente deja de escribir el historial**
+  - Modelo: **Sonnet** — UI; el contrato lo fijan 4.3/4.4.
+  - Archivos: `src/app/page.tsx`, `src/mappers/invoiceHistory.ts` (parser de `history` de la respuesta) + test.
+  - Cambio: `handleSubmit` envía `history: { formSnapshot: values, patientName }`; las tres acciones usan
+    `history.entry` de la respuesta; `persisted: false` → fila local + aviso de §6.2-A.3 (toast/`ErrorBanner` que no
+    se autodescarte). `updateHistory` sin `PUT` (solo estado + `localStorage`).
+  - Aceptación: 0 llamadas a `PUT /api/invoice-history` desde `page.tsx` (grep); parser: respuesta sin `history`
+    (servidor viejo) → construye la fila como hoy; test del aviso; gates.
+  - Commit: `feat(history): stop writing the invoice history from the browser`
+  - Depende de: 4.3 y 4.4 (desplegados juntos o antes).
+
+- [ ] **4.6 — `PUT /api/invoice-history` solo admin y sin `cufe`/`status` (D2)**
+  - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/invoice-history/route.ts`, `src/proxy.ts` + `route.test.ts`, `proxy.test.ts`.
+  - Cambio: regla `{ prefix: "/api/invoice-history", sessionOnlyMethods: ["GET"] }`; `PUT` con `requireAdmin` y el
+    cuerpo de §6.2-F (`.strict()`, solo `UPDATE`, 404 si no existe).
+  - Aceptación: empleado → 403 en proxy y ruta; admin con `cufe`/`status`/`entries` → 400; admin con fila
+    inexistente → 404 y 0 INSERT; admin `patientName` → 200; `GET` de empleado → 200; gates.
+  - Commit: `fix(history): restrict history edits to admins and freeze fiscal fields`
+  - Depende de: 4.5.
+
+- [ ] **4.7 — Reparación de huérfanos (servidor)**
+  - Modelo: **Opus** — reconciliación con Siigo + claims + autorización. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceHistoryRepair.ts` (nuevo), `src/app/api/invoice-history/repair/route.ts`
+    (nuevo), `src/proxy.ts` + tests.
+  - Cambio: `GET` = huérfanos (3a–3c del SQL); `POST { documentId }` según §6.2-C, reusando 4.2. Regla de proxy
+    `{ prefix: "/api/invoice-history/repair" }` (todo admin; `some` hace que gane sobre el `GET` de sesión de 4.6) +
+    `requireAdmin`. Deadline (`createDeadline`) en las lecturas de Siigo. Marca de la NC parcial: leer el cuerpo
+    crudo (§6.1, `observations` se pisa en el parseo) o validar solo por `invoice.id`.
+  - Aceptación: huérfano → 1 lectura de Siigo + fila; segunda llamada → `already_present`, 0 lecturas; documento
+    cuyo `invoice.id` no es el del claim → 409 sin escribir; claim `pending`/`unknown` → 409 «no reparable, T6»;
+    empleado → 403; gates.
+  - Commit: `feat(history): admin repair for stamped documents missing their history row`
+  - Depende de: 4.2 y 4.4.
+
+- [ ] **4.8 — Reparación (UI)**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/components/HistoryRepairPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx` + test del mapper de vista si lo hay.
+  - Cambio: panel admin junto a `InvoiceClaimsPanel` (`settings/page.tsx:60`): lista de huérfanos bajo demanda,
+    botón «Reparar historial» por fila, resultado por fila. Estilo de `03_UI_UX_DESIGN_SPEC.md`.
+  - Aceptación: solo admin; lista vacía dice «sin huérfanos», error dice error (nunca lista vacía falsa); gates.
+  - Commit: `feat(settings): history repair panel`
+  - Depende de: 4.7.
+
+- [ ] **4.9 — Cierre de T4**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar D1–D5 contra el código con una tabla estilo §5.4 (`# | Estado | Dónde está en el código`),
+    §R, `PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
+    consultas 3a–3c tras desplegar (deben salir vacías o repararse).
+  - Commit: `docs: close task 4 (server-written invoice history)`
+  - Depende de: 4.1–4.8.
+
+### 6.4 Riesgos y abiertos
+
+- **Datos declarativos del snapshot** (nombre, email, teléfono tal como se teclearon): siguen viniendo del cliente.
+  Solo afectan la vista «ojo» del historial; el documento DIAN tiene los suyos. Aceptado; con T8 (identidad
+  individual) se podría registrar quién los envió.
+- **Factura reparada sin `formSnapshot`/`patientName`:** el historial cae a la fila viva de la cola y, fuera de la
+  ventana, muestra «Cliente desconocido». Evitarlo exige guardar el snapshot antes del POST (tabla o columna
+  nueva → DDL): ver Preguntas.
+- **NC `Rejected` marca el claim `annulled`** (`credit-notes/route.ts:264` llama a `markClaimAnnulled` sin mirar el
+  estado; el historial ya respeta `Rejected` desde 12.5, el claim no). Consecuencia: la consulta queda re-facturable
+  con la factura **viva** en la DIAN → posible doble declaración. Preexistente, fuera del alcance de T4 (cambia la
+  semántica de claims; encaja en T11). 4.4 **no** lo cambia; queda en §H.
+- **Factura `Rejected` deja el claim `emitted`** (no re-emitible, no anulable desde la app). Preexistente → T11.
+- **Claims `pending`/`unknown`/`annulling` liberables por admin** aunque el documento pueda existir
+  (`releaseClaimAsAdmin`). T4 reduce el caso (ya no se marca `unknown` por un fallo de BD), no lo elimina → T6.
+- **Lectura de `catalog_mapping` antes del claim** = 1 consulta de BD más por emisión. Lector duplicado con
+  `catalog-mapping/route.ts` y `credit-notes/route.ts` → §H (refactor).
+- **Hasta 4.6, el PUT sigue abierto** (D2 vigente entre 4.3 y 4.6). Desplegar 4.3–4.6 juntas reduce la ventana.
+- La forma de `GET /v1/invoices/{id}` sigue **sin medir** (12.1 → 401): la reparación de facturas lee
+  `payments[0].id` con la forma DOCUMENTADA y, si no parsea, deja `paymentMethod: ""` (la fila se escribe igual;
+  la NC parcial de esa factura fallará con `UnmappedPaymentMethodError`, visible).
+
+### 6.5 Preguntas para Jean
+
+1. **¿Snapshot recuperable en la reparación?** Hoy, si la BD falla justo entre la respuesta de Siigo y el COMMIT,
+   la fila reparada pierde cliente/paciente de la vista. Opción: tabla `invoice_history_drafts`
+   (`consultation_id` PK, `idempotency_key`, `payment_method`, `patient_name`, `form_snapshot`) escrita **antes**
+   del claim, usada por la reparación solo si `idempotency_key` coincide con el del claim. Coste: 1 escritura de BD
+   más por emisión + DDL + ~1 microtarea Opus. **Recomendación: no** (caso raro, no pierde nada fiscal). Sin
+   respuesta, se ejecuta sin ella.
+2. **¿El `PUT` admin debe seguir existiendo?** Tras 4.5 no tiene llamadores. La alternativa a 4.6 es borrarlo
+   (`405`). Sin respuesta, 4.6 lo deja admin con solo `patientName`/`observations`, que es lo que pide §2.
+3. **NC `Rejected` → claim `annulled`** (§6.4): ¿se abre ya como microtarea propia (Opus) antes de producción, o se
+   deja para T11?
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -1564,6 +1884,7 @@ Verificado: 79 archivos / 1.480 tests, 0 fallos.
 | 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
 | 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
+| T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -1734,3 +2055,13 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   anulación no deja rastro de quién la pidió. Revisar cuando exista login por persona.
 - **(12.6) Las NC parciales (C-19) y la reconciliación con `null` que libera el claim**
   (1.6/1.10, «T12 / C-19») **siguen ABIERTOS**: T12 solo cubrió la anulación total.
+- **(T4 plan) NC `Rejected` marca el claim `annulled`.** `credit-notes/route.ts`
+  llama a `markClaimAnnulled(consultationId, response.id)` sea cual sea el estado de la
+  NC; 12.5 solo corrigió el historial (el original no pasa a `Annulled` si la NC es
+  `Rejected`). Con el claim `annulled`, `acquireInvoiceClaim` deja re-facturar una
+  consulta cuya factura sigue **viva** en la DIAN → doble declaración. T4 (4.4) mantiene
+  la regla actual del claim por alcance. **ABIERTO** → T11 o microtarea propia (Opus),
+  pregunta 3 de §6.5.
+- **(T4 plan) `releaseClaimAsAdmin` libera `pending`/`unknown`/`annulling`** aunque el
+  documento pueda existir; solo `emitted` está protegido. T4 deja de producir `unknown`
+  por un fallo de BD tras Siigo OK (4.3), pero el resto sigue → T6.
