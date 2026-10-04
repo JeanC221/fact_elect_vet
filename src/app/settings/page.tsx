@@ -5,6 +5,7 @@ import { ArrowLeft, Cog, Lock, User } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
+import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { verifySessionToken } from "@/services/auth";
@@ -58,6 +59,7 @@ export default async function SettingsPage() {
           request would 403.
         */}
         {isAdmin && <InvoiceClaimsPanel />}
+        {isAdmin && <HistoryRepairPanel />}
         {isAdmin && <AnnulmentDetectorPanel />}
         {isAdmin && <StalePendingPanel />}
 
