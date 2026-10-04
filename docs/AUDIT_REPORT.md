@@ -2671,6 +2671,12 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     de fallo; gates.
   - Commit: `docs: restore drill and failure notifications for the nightly backup`
   - Depende de: 3.13 y 3.14, y del merge a `main`.
+  - **Avance (2026-10-04):** parte de redacción hecha: `docs/RESTAURACION_T3.md` (simulacro de 7 pasos con las flags
+    de `backup.yml`, desastre real, y checklist de notificaciones). **Abierta, 👤 Jean:** (a) tras el merge y con 3.13
+    en verde (falta `vars.BACKUP_AGE_RECIPIENT`), deshabilitar/rehabilitar el workflow, `simulate_failure: true` y
+    confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
+    **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
+    desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
 
 - [ ] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
