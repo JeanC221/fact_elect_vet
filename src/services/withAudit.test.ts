@@ -154,6 +154,16 @@ describe("withAudit", () => {
     expect(errors()).toEqual([]);
   });
 
+  it("hands the describer the URL query (task 3.5): first value per key, as `searchParams.get` reads it", async () => {
+    const seen = vi.fn<AuditDescriber>(() => null);
+    const req = requestWithCookie("http://localhost/api/x?consultationId=A&consultationId=B&__proto__=p&constructor=c", adminCookie, { method: "DELETE" });
+
+    await withAudit(seen, async () => NextResponse.json({}))(req);
+    await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
+
+    expect(Object.entries(seen.mock.calls[0][0].query ?? {})).toEqual([["consultationId", "A"], ["__proto__", "p"], ["constructor", "c"]]);
+  });
+
   it("a describer returning null writes nothing", async () => {
     await withAudit(() => null, async () => NextResponse.json({}))(post(adminCookie));
     await new Promise((r) => setTimeout(r, 10));

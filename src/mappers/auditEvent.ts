@@ -2,6 +2,7 @@ import { z } from "zod";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 import { partialCreditNoteRequestSchema } from "@/schemas/partialCreditNoteRequest";
+import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 import { toCents } from "@/schemas/provet";
 
 /**
@@ -97,6 +98,8 @@ export function sanitizeAuditEvent(input: unknown): AuditEvent | null {
 export interface AuditExchange {
   /** Request body as JSON, or `undefined` if it was not JSON. */
   request: unknown;
+  /** Query parameters of the request URL — the FIRST value per key, as `searchParams.get` reads it. */
+  query?: Readonly<Record<string, string>>;
   /** Response status, or `null` when the handler threw (nothing was answered). */
   status: number | null;
   /** Response body as JSON, or `undefined`. */
@@ -398,4 +401,48 @@ export const describePartialCreditNoteEmit: AuditDescriber = ({ request, status,
   const code = errorCode(body);
   const outcome = refusedAtSchema(parsed.success, status, code) ? "blocked" : creditNoteOutcome(PARTIAL_CREDIT_NOTE_EMIT_RULES, status, code);
   return { ...base, outcome, code, amount_cents: outcome === "blocked" ? null : base.amount_cents };
+};
+
+// --- Admin claim releases (task 3.5) --------------------------------------------------------
+
+/**
+ * `DELETE /api/invoice-claims` error code → `code` recorded and outcome, valid
+ * only at the status the route answers it with. `not_found`/`refused_emitted`
+ * are the service's own outcomes (§7.2-A1): nothing was deleted. A 500 is
+ * `uncertain`: the `DELETE` may have committed before the connection dropped.
+ */
+export const CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
+  claim_not_found: { status: 404, code: "not_found" },
+  claim_emitted: { status: 409, code: "refused_emitted" },
+  invalid_consultation_id: { status: 400, code: "invalid_consultation_id" },
+  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, { status, code }])),
+};
+
+/**
+ * `claim.admin_release` (§7.2-A1): the consultation (from the query, only if
+ * the route's own schema accepts it), and on a release the invoice id and
+ * status the deleted row held — `document_id` and `detail.previousStatus`.
+ */
+export const describeInvoiceClaimRelease: AuditDescriber = ({ query, status, response }) => {
+  const parsed = consultationIdSchema.safeParse(query?.consultationId ?? "");
+  const base = { event: "claim.admin_release", http_status: status, consultation_id: parsed.success ? parsed.data : null };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200 && body.released === true) {
+    return {
+      ...base,
+      outcome: "ok",
+      code: "released",
+      document_id: typeof body.previousInvoiceId === "string" ? body.previousInvoiceId : null,
+      detail: { previousStatus: body.previousStatus },
+    };
+  }
+  const code = errorCode(body);
+  const refusal = code !== null && Object.prototype.hasOwnProperty.call(CLAIM_RELEASE_REFUSALS, code)
+    ? CLAIM_RELEASE_REFUSALS[code]
+    : undefined;
+  if (refusal && refusal.status === status) {
+    return { ...base, outcome: "blocked", code: refusal.code };
+  }
+  return { ...base, outcome: "uncertain", code };
 };

@@ -5,6 +5,9 @@ import {
   INVOICE_EMIT_CODE_OUTCOMES,
   describeAnnulmentEmit,
   describePartialCreditNoteEmit,
+  describeInvoiceClaimRelease,
+  CLAIM_RELEASE_REFUSALS,
+  UNHANDLED_EXCEPTION_CODE,
   ANNULMENT_EMIT_RULES,
   PARTIAL_CREDIT_NOTE_EMIT_RULES,
 } from "./auditEvent";
@@ -274,5 +277,70 @@ describe("describePartialCreditNoteEmit (task 3.4)", () => {
     });
     const written = JSON.stringify([sanitizeAuditEvent({ ...ok, actor_role: "employee" }), sanitizeAuditEvent({ ...failure(400, "x"), actor_role: "employee" })]);
     expect(written).not.toMatch(/1234567890|Luna|María|CUFE/);
+  });
+});
+
+describe("describeInvoiceClaimRelease (task 3.5)", () => {
+  const query = { consultationId: " C-9 " };
+  const err = (code: string) => ({ error: { code, message: "Esta consulta ya tiene una factura emitida ante la DIAN." } });
+
+  it("200 released → ok with the prior state and invoice id; the consultation is the trimmed one the route used", () => {
+    const response = { released: true, consultationId: "C-9", previousStatus: "annulling", previousInvoiceId: "INV-4" };
+    expect(describeInvoiceClaimRelease({ request: undefined, query, status: 200, response })).toEqual({
+      event: "claim.admin_release", outcome: "ok", http_status: 200, code: "released", consultation_id: "C-9",
+      document_id: "INV-4", detail: { previousStatus: "annulling" },
+    });
+  });
+
+  it("a release without prior state (null fields) is still `ok`; the sanitizer drops the null previousStatus", () => {
+    const response = { released: true, consultationId: "C-9", previousStatus: null, previousInvoiceId: null };
+    const described = describeInvoiceClaimRelease({ request: undefined, query, status: 200, response });
+    expect(described).toMatchObject({ outcome: "ok", code: "released", document_id: null });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
+  });
+
+  it.each([
+    [404, "claim_not_found", "not_found"],
+    [409, "claim_emitted", "refused_emitted"],
+    [401, "unauthorized", "unauthorized"],
+    [403, "forbidden", "forbidden"],
+  ])("%i %s → blocked / %s", (status, code, recorded) => {
+    expect(describeInvoiceClaimRelease({ request: undefined, query, status, response: err(code) })).toEqual({
+      event: "claim.admin_release", outcome: "blocked", http_status: status, code: recorded, consultation_id: "C-9",
+    });
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(Object.fromEntries(Object.entries(CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
+      claim_not_found: 404, claim_emitted: 409, invalid_consultation_id: 400, unauthorized: 401, forbidden: 403,
+    });
+  });
+
+  it("400 → blocked, and a query the route refused is never recorded as a consultation", () => {
+    for (const bad of [{}, { consultationId: "   " }, { consultationId: "x".repeat(101) }] as Record<string, string>[]) {
+      expect(describeInvoiceClaimRelease({ request: undefined, query: bad, status: 400, response: err("invalid_consultation_id") }))
+        .toMatchObject({ outcome: "blocked", code: "invalid_consultation_id", consultation_id: null });
+    }
+  });
+
+  it.each([
+    ["a 500 (the DELETE may have committed)", 500, err("default")],
+    ["a refusal code at another status", 500, err("claim_emitted")],
+    ["an unknown code", 409, err("something_new")],
+    ["a 200 that does not say released", 200, {}],
+    ["no readable body", 502, undefined],
+  ])("%s → uncertain", (_label, status, response) => {
+    expect(describeInvoiceClaimRelease({ request: undefined, query, status, response })).toMatchObject({ outcome: "uncertain" });
+  });
+
+  it("a handler exception → uncertain / unhandled_exception", () => {
+    expect(describeInvoiceClaimRelease({ request: undefined, query, status: null, response: undefined })).toEqual({
+      event: "claim.admin_release", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE, consultation_id: "C-9",
+    });
+  });
+
+  it("no query at all → no consultation, never a throw", () => {
+    expect(describeInvoiceClaimRelease({ request: undefined, status: 404, response: err("claim_not_found") }))
+      .toMatchObject({ outcome: "blocked", consultation_id: null });
   });
 });

@@ -63,6 +63,17 @@ async function readJson(copy: Request | Response | null): Promise<unknown> {
   }
 }
 
+/** The URL's query (task 3.5: a `DELETE` carries its target there, not in a body). */
+function queryOf(req: NextRequest): Record<string, string> {
+  // No prototype: a `__proto__`/`constructor` key is just a key.
+  const query: Record<string, string> = Object.create(null);
+  // First value per key: what a route's `searchParams.get()` acted on.
+  for (const [key, value] of req.nextUrl.searchParams) {
+    if (!Object.prototype.hasOwnProperty.call(query, key)) query[key] = value;
+  }
+  return query;
+}
+
 /** Never rejects: a session that cannot be verified is `anonymous`. */
 async function actorRole(req: NextRequest): Promise<AuditActorRole> {
   try {
@@ -91,7 +102,12 @@ async function record(
     // session the guard refused it before anything happened, and recording it
     // would let anyone fill the table (§7.2-A5).
     if (role === "anonymous") return;
-    const described = describe({ request: await readJson(requestCopy), status, response: await readJson(responseCopy) });
+    const described = describe({
+      request: await readJson(requestCopy),
+      query: queryOf(req),
+      status,
+      response: await readJson(responseCopy),
+    });
     if (!described) return;
     event = described.event;
     await writeAuditEvent({ ...described, actor_role: role, vercel_id: req.headers.get("x-vercel-id") });

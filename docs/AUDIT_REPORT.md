@@ -2355,7 +2355,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     estrecho (el describer debe reproducir el rechazo del esquema de la ruta). Gates: `tsc` ✅,
     `vitest` 2012 ✅, `next build` ✅.
 
-- [ ] **3.5 — Liberación admin de `invoice_claims` con estado previo (D5)**
+- [x] **3.5 — Liberación admin de `invoice_claims` con estado previo (D5)**
   - Modelo: **Opus** — toca `invoice_claims` y la acción que puede abrir una doble factura. Salvaguarda:
     `/code-review high`.
   - Archivos: `src/services/invoiceClaims.ts`, `src/app/api/invoice-claims/route.ts`,
@@ -2369,6 +2369,35 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     gates.
   - Commit: `feat(audit): record admin releases of emission claims with their prior state`
   - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `releaseClaimAsAdmin` → `DELETE … WHERE … AND status <> 'emitted' RETURNING
+    status, invoice_id` (misma condición; una sola sentencia: el estado registrado es el de la fila borrada,
+    no el de una lectura previa) y devuelve `{ outcome: "released", previous: { status, invoiceId } }` o
+    `{ outcome: "not_found" | "refused_emitted" }`. 200 = cuerpo previo + `previousStatus` +
+    `previousInvoiceId`; 404/409/400/500 sin cambios. `export const DELETE = withAudit(describeInvoiceClaimRelease,
+    releaseClaim)`. `claim.admin_release`: 200 → `ok` / `released`, `document_id` = `invoice_id` previo,
+    `detail.previousStatus`; `claim_not_found` 404 → `blocked` / `not_found`; `claim_emitted` 409 → `blocked` /
+    `refused_emitted`; `invalid_consultation_id` 400 y `unauthorized`/`forbidden` del guard → `blocked`
+    (tabla `CLAIM_RELEASE_REFUSALS`, código válido solo con su status); 500 y todo lo demás → `uncertain` (el
+    `DELETE` pudo confirmarse antes de caer la conexión). **Desvío (archivo fuera de la lista):** el `DELETE`
+    lleva su objetivo en la *query*, no en el cuerpo → `withAudit` pasa `query` al describer (primer valor por
+    clave, como `searchParams.get`; objeto sin prototipo). `consultation_id` sale de la *query* solo si el
+    esquema de la ruta la acepta; el esquema pasa a `src/schemas/invoiceClaimRelease.ts` (sin cambios; mismo
+    motivo que 3.3). Tests: la suite `DELETE` previa corre **dos veces** (escritor que lanza / que cuelga) con
+    aserciones intactas salvo los 2 campos nuevos del 200; 7 nuevos en la ruta (`unknown` → evento con
+    `previousStatus: 'unknown'`; `emitted` → 409, sin borrar, 2 consultas: `DELETE` + `SELECT`; `GET` sin
+    evento; ningún `message` en el evento), 1 en el servicio, tabla completa en `auditEvent.test.ts`, 1 en
+    `withAudit.test.ts`, 1 en `invoiceClaimsAdmin.test.ts` (el panel ignora los extras). Mutaciones
+    comprobadas: exportar el handler sin `withAudit` (6 rotos), volver a `RETURNING consultation_id` (1),
+    aceptar un código de rechazo con cualquier status (1). `/code-review high`: 8 hallazgos → aplicados 3 (#4
+    `previous` obligatorio, se decide por la fila devuelta; #5 `req.nextUrl.searchParams`; #8 indentación del
+    `describe.each`). Descartados: #1 liberar `annulling` (semántica previa a propósito, 4.9: «un administrador
+    libera este bloqueo» cuando la DIAN acepta la NC; la tarea pide no cambiarla — ahora queda rastro con
+    `previousStatus` y la factura); #3 datos en la respuesta 200 (exigido por §7.2-A8 y la tarea; ruta solo
+    admin y el `GET` ya expone `invoiceId`); #6 coste de construir `query` en los POST (despreciable); #7 doble
+    verificación del token (diseño de 3.3). **Abierto (previo, bajo):** #2 si el `DELETE` no borra nada y entre
+    él y el `SELECT` otra emisión toma el claim, la ruta responde 409 `claim_emitted` y el evento dice
+    `refused_emitted` sobre un claim `pending`; el `outcome` (`blocked`, nada borrado) sigue siendo cierto.
+    Gates: `tsc` ✅, `vitest` 2044 ✅, `next build` ✅.
 
 - [ ] **3.6 — Liberación admin de `credit_note_claims` con estado previo (D5)**
   - Modelo: **Opus** — estados de `credit_note_claims`. Salvaguarda: `/code-review high`.
@@ -2520,7 +2549,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
 | D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
 | D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
-| D5 liberación admin sin rastro | ⏳ | `RETURNING` + `*.admin_release` (3.5, 3.6) |
+| D5 liberación admin sin rastro | ⏳ | `RETURNING` + `*.admin_release` (3.5 ✅ `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 pendiente) |
 | D6 reparación sin rastro | ⏳ | `history.repair` (3.8) |
 | D7 configuración sin historial | ⏳ | `config.*` (3.7) |
 | D8 login sin historial | ⏳ | `auth.*` (3.9) |

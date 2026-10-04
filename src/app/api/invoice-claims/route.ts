@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { z } from "zod";
 import { listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
 import { requireAdmin } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeInvoiceClaimRelease } from "@/mappers/auditEvent";
+import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +22,6 @@ export const dynamic = "force-dynamic";
  * the only remedy is hand-written SQL against the production database.
  */
 
-const consultationIdSchema = z
-  .string()
-  .trim()
-  .min(1, "consultationId requerido.")
-  .max(100, "consultationId demasiado largo.");
-
 /** GET — list every claim an admin might need to act on (anything not cleanly emitted). */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
@@ -39,8 +35,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/** DELETE ?consultationId=… — release a stuck claim so the consultation can be billed again. */
-export async function DELETE(req: NextRequest): Promise<NextResponse> {
+/**
+ * DELETE ?consultationId=… — release a stuck claim so the consultation can be
+ * billed again. Task 3.5 (D5): the 200 also names the state and invoice id the
+ * deleted row held (`previousStatus`, `previousInvoiceId`) — the panel ignores
+ * them; `claim.admin_release` records them.
+ */
+async function releaseClaim(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   const raw = new URL(req.url).searchParams.get("consultationId");
@@ -53,11 +54,16 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const outcome = await releaseClaimAsAdmin(parsed.data);
-    if (outcome === "released") {
-      return NextResponse.json({ released: true, consultationId: parsed.data });
+    const result = await releaseClaimAsAdmin(parsed.data);
+    if (result.outcome === "released") {
+      return NextResponse.json({
+        released: true,
+        consultationId: parsed.data,
+        previousStatus: result.previous.status,
+        previousInvoiceId: result.previous.invoiceId,
+      });
     }
-    if (outcome === "not_found") {
+    if (result.outcome === "not_found") {
       return NextResponse.json(
         { error: { code: "claim_not_found", message: "Esta consulta no tiene ninguna emisión bloqueada." } },
         { status: 404 },
@@ -79,3 +85,5 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
 }
+
+export const DELETE = withAudit(describeInvoiceClaimRelease, releaseClaim);

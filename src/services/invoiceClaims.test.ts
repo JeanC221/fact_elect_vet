@@ -118,7 +118,7 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
         return { rowCount: 0, rows: [] };
       }
       claims.delete(id);
-      return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id }] : [] };
+      return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id, status: current.status, invoice_id: current.invoice_id }] : [] };
     }
 
     if (sql.startsWith("SELECT consultation_id")) {
@@ -540,18 +540,25 @@ describe("releaseClaimAsAdmin", () => {
 
   it("releases a stuck 'pending' or 'unknown' claim", async () => {
     seed(ID, { status: "pending" });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toBe("released");
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "pending", invoiceId: null } });
     expect(claims.has(ID)).toBe(false);
+  });
+
+  it("task 3.5 — returns the state and invoice id the deleted row held, read by the DELETE itself", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: "La DIAN rechazó la nota crédito NC-1" });
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "annulling", invoiceId: "INV-7" } });
+    expect(queryMock.mock.calls[0][0]).toContain("RETURNING status, invoice_id");
+    expect(queryMock).toHaveBeenCalledTimes(1); // no read before or after: the RETURNING is the state that was deleted
   });
 
   it("refuses to release an 'emitted' claim — the one state that must stay protected", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toBe("refused_emitted");
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "refused_emitted" });
     expect(claims.get(ID)?.status).toBe("emitted");
   });
 
   it("reports 'not_found' when there is no claim for that consultation", async () => {
-    await expect(releaseClaimAsAdmin(ID)).resolves.toBe("not_found");
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "not_found" });
   });
 });
 
