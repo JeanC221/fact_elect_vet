@@ -2524,7 +2524,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     recuento pendiente de una instancia reciclada antes de cerrar su ventana se pierde (≤ 1 min de fallos).
     Gates: `tsc` ✅, `vitest` 2157 ✅, `next build` ✅.
 
-- [ ] **3.10 — Lectura admin (`GET /api/audit-events`) + consultas SQL documentadas**
+- [x] **3.10 — Lectura admin (`GET /api/audit-events`) + consultas SQL documentadas**
   - Modelo: **Opus** — nueva regla de autorización en `proxy.ts`. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/auditLog.ts` (`listAuditEvents`), `src/app/api/audit-events/route.ts`
     (nuevo), `src/proxy.ts` + tests; `docs/SQL_T3_auditoria.sql` (sección «Consultas»: últimos 7 días,
@@ -2534,6 +2534,33 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Aceptación: empleado → 403 (proxy y handler); admin → 200; filtros combinados; gates.
   - Commit: `feat(audit): admin read endpoint for audit events`
   - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `GET /api/audit-events` (nuevo): `requireAdmin` en el handler + regla
+    `{ prefix: "/api/audit-events" }` en `ADMIN_ONLY_RULES` (admin en **todo** método). Query `.partial().strict()`:
+    `since` (ISO 8601 con offset; se rechaza el Invalid Date que Zod deja pasar con `+99:99`), `event` (prefijo,
+    `^[a-z_]+(\.[a-z_]*)*$`, comparado con `starts_with`: `_` no es comodín de `LIKE`; `auth.login` incluye
+    `auth.login_failed`, documentado), `consultationId` (`consultationIdSchema`), `before` (cursor, ≤ 18 dígitos:
+    siempre cabe en `bigint`), `limit` 1–200 (por defecto 50). Clave desconocida **o repetida** → 400
+    `invalid_query` sin tocar la BD (un filtro mal escrito nunca devuelve el rastro sin filtrar). 200 =
+    `{ events, count, nextCursor }`, orden `id DESC`, `limit + 1` filas leídas para el cursor; `id` como texto
+    (bigint); sin `vercel_id`. `listAuditEvents` (`auditLog.ts`): una sola consulta parametrizada dentro de
+    `BEGIN READ ONLY` + `SET LOCAL statement_timeout = 5000` (un filtro estrecho recorre la PK hacia atrás fila a
+    fila; no puede retener una de las 5 conexiones del pool que usan las rutas fiscales); fallo → `ROLLBACK`,
+    conexión descartada (`release(true)`) y excepción → la ruta responde **503** `audit_unavailable` **sin** clave
+    `events` (nunca lista vacía); el log lleva solo el SQLSTATE/código (`42P01`, `57014`, `ECONNREFUSED`), nunca el
+    mensaje. Leer no genera evento (no está en la tabla de §7.2-A1). `docs/SQL_T3_auditoria.sql`: sección
+    «Consultas» Q1 últimos 7 días, Q2 por consulta, Q3 liberaciones admin con `previousStatus`, Q4 por semana
+    (lunes, hora Bogotá) y documento: `rechazos_siigo` (`outcome = 'failed'`), `rechazos_dian` (`code =
+    'Rejected'`), `inciertos`. Tests: ruta (empleado 403 y anónimo 401 sin leer la tabla; admin 200 con forma
+    exacta y transacción BEGIN/SET/SELECT/COMMIT; filtros combinados en una consulta con 5 parámetros y ningún
+    valor en el texto SQL; prefijo literal; cursor; 14 queries inválidas → 400; BD caída → 503 + `ROLLBACK` +
+    `release(true)` + log sin mensaje), servicio (tope 200, `NaN` → tope, mapeo bigint/timestamptz, el error se
+    propaga), proxy (empleado 403 en GET/POST/DELETE y con query; anónimo 401; admin 200). Mutaciones comprobadas:
+    sin la regla del proxy (1 roto), sin `requireAdmin` (3), sin `.strict()` (2), sin rechazo de repetidas (2),
+    lista vacía en el `catch` (2), sin el `refine` de `since` (1), sin `statement_timeout` (1). `/code-review high`:
+    6 hallazgos → aplicados 5 (#1 Invalid Date en `since` → 400; #2 `statement_timeout` en transacción de solo
+    lectura; #4 SQLSTATE en el log; #5 `limit` no finito; #6 tipos de fila como los devuelve `pg`). Descartado: #3
+    filtro exacto por evento (§7.2-A9 define prefijo; el solape `auth.login`/`auth.login_failed` queda documentado
+    y se separa por `outcome`). Gates: `tsc` ✅, `vitest` 2183 ✅, `next build` ✅.
 
 - [ ] **3.11 — Panel «Auditoría» en Ajustes**
   - Modelo: **Sonnet** — UI.

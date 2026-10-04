@@ -85,6 +85,9 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // Task 4.7 — rebuilds history rows from Siigo. Only `/repair`: the GET of
   // `/api/invoice-history` stays session-only (the dashboard reads it).
   { prefix: "/api/invoice-history/repair" },
+  // Task 3.10 — the audit trail names consultations, documents and who
+  // released which claim; reading it is admin-only on every method.
+  { prefix: "/api/audit-events" },
 ];
 
 /** True when this path+method pair is reserved to the admin role. */

@@ -113,3 +113,58 @@ SELECT pg_size_pretty(pg_total_relation_size('public.audit_events')) AS audit_si
 -- SET LOCAL app.audit_purge = 'on';
 -- DELETE FROM audit_events WHERE occurred_at < now() - interval '24 months';
 -- COMMIT;
+
+-- ---------------------------------------------------------------------------
+-- Consultas (task 3.10, §7.2-A9-c). Solo lectura; para el SQL Editor.
+-- Horas en America/Bogota. Cambiar los valores entre comillas antes de correr.
+-- La misma lectura desde la app: GET /api/audit-events (admin).
+-- ---------------------------------------------------------------------------
+
+-- Q1: últimos 7 días, lo más reciente primero.
+SELECT id,
+       occurred_at AT TIME ZONE 'America/Bogota' AS hora_bogota,
+       event, outcome, actor_role, http_status, code,
+       consultation_id, document_id, related_id, amount_cents, detail
+FROM audit_events
+WHERE occurred_at >= now() - interval '7 days'
+ORDER BY id DESC
+LIMIT 500;
+
+-- Q2: todo lo ocurrido con una consulta de Provet (emisión, notas crédito,
+-- liberaciones), en orden cronológico. Usa audit_events_consultation_idx.
+SELECT id,
+       occurred_at AT TIME ZONE 'America/Bogota' AS hora_bogota,
+       event, outcome, actor_role, http_status, code,
+       document_id, related_id, amount_cents, detail
+FROM audit_events
+WHERE consultation_id = 'ID-DE-LA-CONSULTA'
+ORDER BY id;
+
+-- Q3: liberaciones admin de claims (factura y nota crédito), con el estado
+-- que tenía el claim antes de liberarlo. Últimos 90 días.
+SELECT id,
+       occurred_at AT TIME ZONE 'America/Bogota' AS hora_bogota,
+       event, outcome, code,
+       detail ->> 'previousStatus' AS estado_previo,
+       consultation_id, document_id, related_id
+FROM audit_events
+WHERE event IN ('claim.admin_release', 'credit_note_claim.admin_release')
+  AND occurred_at >= now() - interval '90 days'
+ORDER BY id DESC;
+
+-- Q4: rechazos por semana (lunes, hora Bogotá), por tipo de documento.
+--   rechazos_siigo: Siigo respondió 4xx a la creación (outcome 'failed':
+--                   probado que no se creó nada).
+--   rechazos_dian:  Siigo creó el documento y la DIAN lo rechazó (code 'Rejected').
+--   inciertos:      timeout/5xx; el documento PUEDE existir (revisar el claim).
+SELECT date_trunc('week', occurred_at AT TIME ZONE 'America/Bogota')::date AS semana,
+       event,
+       count(*) FILTER (WHERE outcome = 'failed')     AS rechazos_siigo,
+       count(*) FILTER (WHERE code = 'Rejected')      AS rechazos_dian,
+       count(*) FILTER (WHERE outcome = 'uncertain')  AS inciertos,
+       count(*)                                       AS total
+FROM audit_events
+WHERE event IN ('invoice.emit', 'annulment.emit', 'partial_credit_note.emit')
+  AND occurred_at >= now() - interval '12 weeks'
+GROUP BY 1, 2
+ORDER BY 1 DESC, 2;

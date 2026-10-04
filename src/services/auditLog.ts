@@ -94,3 +94,119 @@ export function resetLoginFailureAggregator(): void {
   pending = 0;
   lockedOut = false;
 }
+
+// --- admin read (task 3.10, §7.2-A9) -------------------------------------------------------
+/** Hard ceiling of one page; the route validates `limit` against it. */
+export const AUDIT_LIST_MAX_LIMIT = 200;
+/**
+ * Server-side bound of one admin read (`SET LOCAL statement_timeout`). A narrow
+ * filter (`event` prefix, a `since` with few matches) walks the primary key
+ * backwards row by row; on a large table that must not hold one of the pool's
+ * 5 connections the fiscal routes need. Project choice, like the writer's 3 s.
+ */
+export const AUDIT_READ_TIMEOUT_MS = 5_000;
+
+export interface AuditEventFilters {
+  /** Only events at or after this instant. */
+  since?: Date;
+  /** Event-name prefix, compared literally (`_` is not a wildcard). */
+  eventPrefix?: string;
+  consultationId?: string;
+  /** Cursor: only ids strictly below this one (digits, bigint as text). */
+  beforeId?: string;
+  limit: number;
+}
+
+/** One stored row as the admin sees it. `id` stays text: it is a bigint. */
+export interface AuditEventRow {
+  id: string;
+  occurredAt: string;
+  event: string;
+  outcome: string;
+  actorRole: string;
+  httpStatus: number | null;
+  code: string | null;
+  consultationId: string | null;
+  documentId: string | null;
+  relatedId: string | null;
+  amountCents: number | null;
+  detail: Record<string, unknown> | null;
+}
+
+/** As node-postgres returns it: bigint as text, timestamptz as Date. */
+interface AuditEventDbRow {
+  id: string;
+  occurred_at: Date;
+  event: string;
+  outcome: string;
+  actor_role: string;
+  http_status: number | null;
+  code: string | null;
+  consultation_id: string | null;
+  document_id: string | null;
+  related_id: string | null;
+  amount_cents: string | null;
+  detail: Record<string, unknown> | null;
+}
+
+/**
+ * Newest first (`id DESC`), one page plus a cursor. Reads `limit + 1` rows to
+ * know whether another page exists. Throws on a DB failure: the route answers
+ * 503, never an empty list that would read as "nothing happened". `vercel_id`
+ * is not returned (an operational id, not needed to read the trail). Runs in a
+ * read-only transaction so `statement_timeout` applies to this query only.
+ */
+export async function listAuditEvents(
+  filters: AuditEventFilters,
+): Promise<{ events: AuditEventRow[]; nextCursor: string | null }> {
+  const limit = Number.isFinite(filters.limit)
+    ? Math.min(Math.max(Math.trunc(filters.limit), 1), AUDIT_LIST_MAX_LIMIT)
+    : AUDIT_LIST_MAX_LIMIT;
+  const where: string[] = [];
+  const params: unknown[] = [];
+  const add = (sql: (n: string) => string, value: unknown) => {
+    params.push(value);
+    where.push(sql(`$${params.length}`));
+  };
+  if (filters.since) add((n) => `occurred_at >= ${n}`, filters.since);
+  if (filters.eventPrefix) add((n) => `starts_with(event, ${n})`, filters.eventPrefix);
+  if (filters.consultationId) add((n) => `consultation_id = ${n}`, filters.consultationId);
+  if (filters.beforeId) add((n) => `id < ${n}::bigint`, filters.beforeId);
+  params.push(limit + 1);
+  const sql = `SELECT id, occurred_at, event, outcome, actor_role, http_status, code, consultation_id,
+  document_id, related_id, amount_cents, detail
+  FROM audit_events${where.length ? `\n  WHERE ${where.join(" AND ")}` : ""}
+  ORDER BY id DESC
+  LIMIT $${params.length}`;
+  const client = await getPool().connect();
+  let rows: AuditEventDbRow[];
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query(`SET LOCAL statement_timeout = ${AUDIT_READ_TIMEOUT_MS}`);
+    rows = (await client.query<AuditEventDbRow>(sql, params)).rows;
+    await client.query("COMMIT");
+  } catch (err) {
+    // The connection may be broken: drop it instead of returning it to the pool.
+    await client.query("ROLLBACK").catch(() => undefined);
+    client.release(true);
+    throw err;
+  }
+  client.release();
+  const page = rows.slice(0, limit).map(
+    (r): AuditEventRow => ({
+      id: r.id,
+      occurredAt: r.occurred_at.toISOString(),
+      event: r.event,
+      outcome: r.outcome,
+      actorRole: r.actor_role,
+      httpStatus: r.http_status,
+      code: r.code,
+      consultationId: r.consultation_id,
+      documentId: r.document_id,
+      relatedId: r.related_id,
+      amountCents: r.amount_cents === null ? null : Number(r.amount_cents),
+      detail: r.detail,
+    }),
+  );
+  return { events: page, nextCursor: rows.length > limit ? page[page.length - 1].id : null };
+}

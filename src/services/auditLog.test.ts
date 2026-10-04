@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock("@/services/db", () => ({ getPool: () => ({ query }) }));
+const { query, release } = vi.hoisted(() => ({ query: vi.fn(), release: vi.fn() }));
+vi.mock("@/services/db", () => ({ getPool: () => ({ query, connect: async () => ({ query, release }) }) }));
 
 import {
   writeAuditEvent, recordLoginFailure, flushLoginFailures, resetLoginFailureAggregator,
-  AUDIT_WRITE_TIMEOUT_MS, LOGIN_FAILED_WINDOW_MS,
+  AUDIT_WRITE_TIMEOUT_MS, LOGIN_FAILED_WINDOW_MS, listAuditEvents, AUDIT_LIST_MAX_LIMIT,
 } from "./auditLog";
 
 const ev = { event: "invoice.emit", outcome: "ok", actor_role: "employee" } as const;
@@ -120,5 +120,35 @@ describe("auth.login_failed aggregation", () => {
     expect(query).toHaveBeenCalledTimes(1);
     await flushLoginFailures();
     expect(query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("listAuditEvents (task 3.10)", () => {
+  const row = (id: string) => ({
+    id, occurred_at: new Date("2026-10-04T10:00:00-05:00"), event: "invoice.emit", outcome: "ok", actor_role: "employee",
+    http_status: 200, code: "Accepted", consultation_id: "C-1", document_id: "D-1", related_id: null,
+    amount_cents: "9007199254740", detail: null, vercel_id: "x",
+  });
+
+  it("caps the page at 200 whatever the caller asks, and reads one extra row for the cursor", async () => {
+    query.mockResolvedValue({ rows: [] });
+    await listAuditEvents({ limit: 10_000 });
+    expect(query.mock.calls[2][1]).toEqual([AUDIT_LIST_MAX_LIMIT + 1]);
+    query.mockClear();
+    await listAuditEvents({ limit: Number.NaN });
+    expect(query.mock.calls[2][1]).toEqual([AUDIT_LIST_MAX_LIMIT + 1]);
+  });
+
+  it("maps bigint text and timestamp text into the admin shape, without vercel_id", async () => {
+    query.mockResolvedValue({ rows: [row("5")] });
+    const { events, nextCursor } = await listAuditEvents({ limit: 1 });
+    expect(nextCursor).toBeNull();
+    expect(events[0]).toMatchObject({ id: "5", occurredAt: "2026-10-04T15:00:00.000Z", amountCents: 9007199254740 });
+    expect(events[0]).not.toHaveProperty("vercelId");
+  });
+
+  it("lets a DB failure throw (the route turns it into 503), never an empty page", async () => {
+    query.mockRejectedValue(new Error("down"));
+    await expect(listAuditEvents({ limit: 5 })).rejects.toThrow("down");
   });
 });
