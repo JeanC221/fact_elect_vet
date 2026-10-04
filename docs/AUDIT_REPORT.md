@@ -1772,7 +1772,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: 4.3 y 4.4 (desplegados juntos o antes).
   - **Resultado:** `invoiceHistory.ts`: `parseHistoryResult(response)` (lee `history` de la respuesta: `persisted`, `entry`, `annulledOriginal`; un `entry` inválido se descarta pero `persisted` sobrevive; ausente/malformado → `null` = servidor viejo) y `historyNotPersistedMessage` (texto de §6.2-A.3). `page.tsx`: `handleSubmit` envía `history: { formSnapshot: values, patientName }`; las tres acciones usan `history.entry` (y `annulledOriginal` en la anulación) y, sin `history`, construyen la fila como hoy; `updateHistory` ya no hace `PUT` (solo estado + `localStorage`, y sustituye por `invoiceId` en vez de duplicar si el sondeo ya la trajo). `persisted: false` → `ErrorBanner` `warning` propio (`historyWarning`) que no se autodescarta, con «NO la vuelva a emitir… Reparar historial». Grep: 0 `PUT` a `/api/invoice-history` en `src/` salvo el handler (4.6). Tests: 7 nuevos de `parseHistoryResult`/aviso. Gates: 80 archivos / 1.545 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.6 — Borrar `PUT /api/invoice-history` (D2)**
+- [x] **4.6 — Borrar `PUT /api/invoice-history` (D2)**
   - **Decisión de Jean (2026-10-03, §6.5 pregunta 2): se borra**, no se restringe. Sustituye al diseño de §6.2-F.
   - Modelo: **Sonnet** — quita superficie de escritura (no añade lógica ni roles); la cubren el test de 405 y el
     grep de llamadores. Salvaguarda: grep de `invoice-history` con método `PUT` en todo `src/` = 0 antes del commit.
@@ -1784,6 +1784,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     de `PUT` en `src/` (grep); gates.
   - Commit: `fix(history): remove the history write endpoint`
   - Depende de: 4.5 (el cliente ya no llama al `PUT`).
+  - **Resultado:** `route.ts`: eliminados el handler `PUT` y `putBodySchema`; solo queda `GET`. `route.test.ts`: los 9 tests de `PUT` se sustituyen por uno que comprueba que `PUT` no se exporta (Next.js → 405 a cualquier rol) y 0 acceso a BD. Grep: 0 llamadores `PUT` a `/api/invoice-history` en `src/`. Comentario de `invoiceClaims.ts` actualizado. Gates: 80 archivos / 1.537 tests, `tsc` 0.
 
 - [ ] **4.7 — Reparación de huérfanos (servidor)**
   - Modelo: **Opus** — reconciliación con Siigo + claims + autorización. Salvaguarda: `/code-review high`.

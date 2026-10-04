@@ -13,7 +13,9 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
-import { GET, PUT } from "./route";
+import * as route from "./route";
+
+const { GET } = route;
 
 import {
   TEST_JWT_SECRET,
@@ -104,119 +106,10 @@ describe("GET /api/invoice-history", () => {
 });
 
 describe("PUT /api/invoice-history", () => {
-  it("upserts a single entry into an empty history", async () => {
-    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf(entryA, "2026-08-31T00:00:00.000Z")] }); // confirmation read after write
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [entryA] }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json).toEqual([entryA]);
-    expect(clientQueryMock).toHaveBeenCalledWith("BEGIN");
-    expect(clientQueryMock).toHaveBeenCalledWith(expect.stringMatching(/INSERT INTO invoices/), expect.arrayContaining([entryA.invoiceId]));
-    expect(clientQueryMock).toHaveBeenCalledWith("COMMIT");
-  });
-
-  it("merges a new entry alongside an existing one written by another device — never overwrites it", async () => {
-    // Confirmation read reflects both rows after the upsert; entryA keeps its original created_at (earlier), entryB is newer.
-    queryMock.mockResolvedValueOnce({
-      rowCount: 2,
-      rows: [rowOf(entryA, "2026-08-31T00:00:00.000Z"), rowOf(entryB, "2026-08-31T01:00:00.000Z")],
-    });
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [entryB] }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json).toEqual([entryA, entryB]);
-  });
-
-  it("updates an existing entry in place by invoiceId (e.g. annulment status change) without moving its position", async () => {
-    const annulled = { ...entryA, status: "Annulled" as const, observations: "Anulada vía nota crédito NC-1" };
-    // created_at for entryA's row is untouched by ON CONFLICT DO UPDATE, so it still sorts before entryB.
-    queryMock.mockResolvedValueOnce({
-      rowCount: 2,
-      rows: [rowOf(annulled, "2026-08-31T00:00:00.000Z"), rowOf(entryB, "2026-08-31T01:00:00.000Z")],
-    });
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [annulled] }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json).toEqual([annulled, entryB]);
-  });
-
-  it("accepts the single-entry shorthand shape", async () => {
-    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf(entryA, "2026-08-31T00:00:00.000Z")] });
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entry: entryA }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json).toEqual([entryA]);
-  });
-
-  it("persists and returns patientName (frozen at emission time, must not be lost on write/read)", async () => {
-    const entryWithPatient = { ...entryA, patientName: "Bart Simpson" };
-    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf(entryWithPatient, "2026-08-31T00:00:00.000Z")] });
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entry: entryWithPatient }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json[0].patientName).toBe("Bart Simpson");
-    // The INSERT must actually carry patient_name through to Postgres, not just accept it in memory.
-    expect(clientQueryMock).toHaveBeenCalledWith(expect.stringMatching(/patient_name/), expect.arrayContaining(["Bart Simpson"]));
-  });
-
-  it("returns 400 for a schema-invalid body without opening a transaction", async () => {
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [{ invoiceId: "" }] }),
-    });
-    const res = await PUT(req);
-    expect(res.status).toBe(400);
+  // Without an exported PUT handler, Next.js answers 405 to every role.
+  it("is not exported (405 for any role) and never touches the database", async () => {
+    expect("PUT" in route).toBe(false);
     expect(connectMock).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 for a raw array body (old pre-merge contract is no longer accepted)", async () => {
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([entryA]),
-    });
-    const res = await PUT(req);
-    expect(res.status).toBe(400);
-    expect(connectMock).not.toHaveBeenCalled();
-  });
-
-  it("rolls back and returns 500 when the INSERT fails mid-transaction", async () => {
-    clientQueryMock.mockReset();
-    clientQueryMock
-      .mockResolvedValueOnce({}) // BEGIN
-      .mockRejectedValueOnce(new Error("constraint violation")); // INSERT fails
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [entryA] }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(500);
-    expect(json.error.message).toContain("constraint violation");
-    expect(clientQueryMock).toHaveBeenCalledWith("ROLLBACK");
-    expect(clientReleaseMock).toHaveBeenCalled();
-  });
-
-  it("returns 503 when the write succeeds but the confirmation read fails — never claims the write itself failed", async () => {
-    queryMock.mockRejectedValueOnce(new Error("network blip")); // confirmation read after a successful write
-    const req = authed("http://localhost/api/invoice-history", {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entries: [entryA] }),
-    });
-    const res = await PUT(req);
-    const json = await res.json();
-    expect(res.status).toBe(503);
-    expect(json.error.code).toBe("storage_unavailable");
-    expect(clientQueryMock).toHaveBeenCalledWith("COMMIT"); // the write itself did succeed
+    expect(queryMock).not.toHaveBeenCalled();
   });
 });

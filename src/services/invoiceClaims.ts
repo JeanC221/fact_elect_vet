@@ -6,8 +6,8 @@ import { getPool, type Queryable } from "@/services/db";
  *
  * Why this exists as its own table rather than a UNIQUE constraint on
  * `invoices.consultation_id`: the `invoices` row is only written AFTER Siigo
- * responds (by the browser via PUT /api/invoice-history until task 4.3; then by
- * the emission route itself, `invoiceHistoryStore.ts`). A constraint
+ * responds (by the emission route itself, via `invoiceHistoryStore.ts`; the
+ * browser PUT was removed in 4.6). A constraint
  * there fires one step too late — both invoices would already be stamped, and
  * the constraint would merely discard the record of the second one, leaving a
  * duplicate legal document that is invisible in the history table.
