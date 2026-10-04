@@ -2630,6 +2630,13 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     restaurar; gates.
   - Commit: `feat(ops): nightly encrypted pg_dump with restore check`
   - Depende de: 3.12.
+  - **Avance (2026-10-04):** `backup.yml` + `src/test/backupWorkflow.test.ts` (9 tests) escritos y subidos (`7a68341`;
+    `actions/checkout`/`upload-artifact` v7 verificadas con `git ls-remote`). **Primera ejecución
+    ([run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131)) ❌ en «Check configuration»:
+    `BACKUP_AGE_RECIPIENT` llega vacía** (`vars.BACKUP_AGE_RECIPIENT` no existe como variable de repositorio visible para
+    este workflow). Los dos secretos sí llegan con valor. Nada más se ejecutó (ni `pg_dump`). **Pregunta para Jean:** ¿se
+    creó como *secreto* en vez de *variable*, con otro nombre, o dentro de un *Environment*? Debe ser variable de
+    **repositorio** (Settings → Secrets and variables → Actions → *Variables*). Tarea abierta hasta una ejecución en verde.
 
 - [ ] **3.14 — Keep-alive y retirada del disparador temporal**
   - Modelo: **Sonnet** — workflow.
