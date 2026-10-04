@@ -478,7 +478,7 @@ describe("POST /api/credit-notes", () => {
       expect(txQueryMock.mock.calls.find(([sql]) => String(sql).includes("FROM invoices WHERE"))?.[0]).toContain("FOR UPDATE");
     });
 
-    it("NC Rejected → NC row written, original left intact (claim follows the current rule, §6.4 → 4.9)", async () => {
+    it("NC Rejected → NC row written, original left intact, claim NOT annulled (task 4.9)", async () => {
       stamped("Rejected");
 
       const res = await POST(postCreditNote(annulRequest));
@@ -490,7 +490,34 @@ describe("POST /api/credit-notes", () => {
       expect(invoicesTable.get("NC-1")?.status).toBe("Rejected");
       expect(invoicesTable.get("INV-1")).toMatchObject({ status: "Accepted", observations: null });
       expect(txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoices"))).toBe(false);
-      expect(annulCalls()).toHaveLength(1);
+      // Task 4.9 — the claim keeps `annulling` (+ reason in last_error): the consultation is not re-billable.
+      expect(annulCalls()).toHaveLength(0);
+      const kept = txQueryMock.mock.calls.filter(([sql]) => String(sql).includes("last_error = $2"));
+      expect(kept).toHaveLength(1);
+      expect(kept[0][0]).toContain("AND status = 'annulling'");
+      expect(kept[0][1]?.[0]).toBe(CONSULTATION_ID);
+      expect(String(kept[0][1]?.[1])).toContain("La DIAN rechazó la nota crédito NC-1");
+    });
+
+    it.each(["Draft", "Rejected"] as const)("NC %s → the client still gets 200 with the document (it exists in Siigo)", async (status) => {
+      stamped(status);
+      const res = await POST(postCreditNote(annulRequest));
+      expect(res.status).toBe(200);
+      expect((await res.json()).id).toBe("NC-1");
+      expect(annulCalls()).toHaveLength(0);
+    });
+
+    it("a second annulment after a Rejected credit note → 409 with the stored reason; Siigo is never called", async () => {
+      const reason = "La DIAN rechazó la nota crédito NC-1: la factura INV-1 sigue vigente. Corríjala y reenvíela en Siigo Nube.";
+      txDefault({ lockedStatus: "annulling" });
+      queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ consultation_id: CONSULTATION_ID, status: "annulling", invoice_id: "INV-1", claimed_at: new Date(), last_error: reason }] });
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error).toEqual({ code: "annulment_not_allowed", message: reason });
+      expect(submitMirroredCreditNote).not.toHaveBeenCalled();
     });
 
     it("original invoice without a row → NC row with empty display fields, no error", async () => {

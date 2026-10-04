@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 
 interface Db {
-  invoiceClaims: Map<string, { status: string; invoice_id: string | null }>;
+  invoiceClaims: Map<string, { status: string; invoice_id: string | null; last_error?: string }>;
   cnClaims: Map<string, { status: string; siigo_credit_note_id: string | null }>;
   invoices: Map<string, Record<string, unknown>>;
 }
@@ -61,8 +61,16 @@ const { fake } = vi.hoisted(() => {
       const row = fake.db.invoiceClaims.get(String(params[0]));
       const guard = s.match(/AND status = '(\w+)'/)?.[1];
       if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
-      row.status = s.match(/SET status = '(\w+)'/)![1];
-      row.invoice_id = String(params[1]);
+      const set = s.match(/SET status = '(\w+)'/)?.[1];
+      if (set) {
+        row.status = set;
+        row.invoice_id = String(params[1]);
+      } else if (s.includes("last_error = $2")) {
+        // Task 4.9 — `markAnnulmentUnconfirmed`: status and invoice_id untouched.
+        row.last_error = String(params[1]);
+      } else {
+        throw new Error(`UPDATE de claim no simulado: ${s}`);
+      }
       return { rowCount: 1, rows: [] };
     }
     if (s.startsWith("UPDATE credit_note_claims")) {
@@ -332,13 +340,40 @@ describe("recordAnnulment", () => {
     expect(result.annulledOriginal).toMatchObject({ invoiceId: "INV-1", status: "Annulled" });
   });
 
-  it("Rejected → NC row written, original untouched", async () => {
+  it("Rejected → NC row written, original untouched; claim stays annulling on INV-1 with the reason (task 4.9), same transaction", async () => {
     fake.db.invoices.set("INV-1", originalRow());
     const result = await annul("Rejected");
+    expect(result.persisted).toBe(true);
     expect(fake.db.invoices.get("NC-1")).toMatchObject({ status: "Rejected" });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
     expect(result.annulledOriginal).toBeNull();
     expect(fake.log).not.toContain("client: UPDATE invoices SET");
+    expect(fake.log.slice(0, 2)).toEqual(["client: BEGIN", "client: UPDATE invoice_claims SET"]);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("La DIAN rechazó la nota crédito NC-1");
+  });
+
+  it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); history rule unchanged", async (status) => {
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    expect(result.persisted).toBe(true);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("no confirmó que la DIAN aceptara la nota crédito NC-1");
+    // 12.5's history rule is not touched here: only `Rejected` keeps the original row.
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled" });
+  });
+
+  it("Rejected + INSERT fails → ROLLBACK; the fallback also keeps the claim annulling with the reason (never annulled)", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await annul("Rejected");
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE invoice_claims SET"]);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("NC-1");
   });
 
   it("original without a row → NC row with empty display fields, no error", async () => {

@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
-import { markClaimAnnulled, markClaimEmitted } from "@/services/invoiceClaims";
+import { closeAnnulmentClaim, markClaimEmitted } from "@/services/invoiceClaims";
 import { markCreditNoteResolved } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
@@ -232,10 +232,12 @@ export interface RecordAnnulmentInput {
 }
 
 /**
- * Full annulment: `markClaimAnnulled` + the credit note's row + the original
+ * Full annulment: `closeAnnulmentClaim` + the credit note's row + the original
  * row → `Annulled` unless the credit note came back `Rejected` (rule of
  * `buildAnnulmentHistory`). The original is read `FOR UPDATE`; without a row
- * the credit note's display fields stay empty.
+ * the credit note's display fields stay empty. Task 4.9 — the claim becomes
+ * `annulled` only for an `Accepted` credit note; otherwise it stays
+ * `annulling` with the reason (`markAnnulmentUnconfirmed`).
  */
 export async function recordAnnulment(input: RecordAnnulmentInput): Promise<AnnulmentWriteResult> {
   const { consultationId, invoiceId, response } = input;
@@ -245,11 +247,12 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
   let built = buildAnnulmentHistory(target, undefined, response, emittedAt);
   let entry = storable(built.creditNoteEntry);
   let originalAnnulled = false;
+  const closeClaim = { creditNoteId: response.id, invoiceId, creditNoteStatus: response.status };
   const persisted = await writeInTransaction(
     "anulación",
     response.id,
     async (client) => {
-      warnClaimUnchanged("anulación", response.id, await markClaimAnnulled(consultationId, response.id, client));
+      warnClaimUnchanged("anulación", response.id, await closeAnnulmentClaim(consultationId, closeClaim, client));
       const original = await readHistoryRow(client, invoiceId, true);
       built = buildAnnulmentHistory(target, original, response, emittedAt);
       // Kept if a later statement fails: the caller still gets the original's display fields.
@@ -264,7 +267,7 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
         originalAnnulled = Boolean(updated.rowCount);
       }
     },
-    () => markClaimAnnulled(consultationId, response.id),
+    () => closeAnnulmentClaim(consultationId, closeClaim),
   );
   return { persisted, entry, annulledOriginal: persisted && originalAnnulled && built.annulledOriginal ? storable(built.annulledOriginal) : null };
 }

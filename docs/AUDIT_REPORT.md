@@ -1811,7 +1811,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: 4.7.
   - **Resultado:** `HistoryRepairPanel.tsx` (134 líneas) bajo `InvoiceClaimsPanel` en `settings/page.tsx`, solo con `isAdmin` (el servidor ya exige admin: `requireAdmin` + proxy). Bajo demanda (botón «Buscar», sin carga al montar ni sondeo, como `StalePendingPanel`); por fila: documento Siigo, tipo (factura / NC total / NC parcial con id Provet), consulta y antigüedad, botón «Reparar historial» y resultado en la propia fila (`ok` deshabilita el botón; `409`/error lo deja para reintentar). Sin confirmación: la reparación es idempotente (4.7). Lógica en `src/mappers/historyRepairAdmin.ts` (nuevo, fuera de los archivos listados: mismo reparto que `stalePendingAdmin.ts`, testeable sin jsdom): `parseHistoryOrphansResponse` (cuerpo inesperado → `null`, nunca `[]`), `describeOrphan`, `historyOrphansErrorMessage` (503 → «la base de datos no respondió», nunca «sin huérfanos») e `interpretRepairResponse` (usa el `message` del servidor, §4.7). Lista vacía → «Sin huérfanos…»; error → `role="alert"`. Mutación: devolver `[]` ante un cuerpo inválido rompe 1 test. Gates: 83 archivos / 1.595 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.9 — NC completa `Rejected` no anula el claim**
+- [x] **4.9 — NC completa `Rejected` no anula el claim**
   - **Decisión de Jean (2026-10-03, §6.5 pregunta 3): microtarea propia, antes de producción.**
   - Modelo: **Opus** — semántica de `invoice_claims` y riesgo de doble declaración ante la DIAN. Salvaguarda:
     `/code-review high`. **§1B obligatorio** (preguntas 1–4 por escrito).
@@ -1831,6 +1831,44 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     motivo; NC `Accepted` → igual que hoy; tests de C-10/C-19 y de 12.2 siguen verdes; gates.
   - Commit: `fix(credit-notes): keep the claim when the DIAN rejects the credit note`
   - Depende de: — (independiente de 4.1–4.8; puede ir antes).
+  - **Compuerta §1B (por escrito):**
+    1. **¿Documentado?** Sí. `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 «Estados de factura electrónica» [DOC]: solo
+       `Accepted` = recibido por la DIAN; `Draft` = no enviado (sin CUFE); `Rejected` = «debe corregirse y reenviarse
+       desde Siigo Nube». §4.1: una NC no enviada a la DIAN deja la factura **vigente**. Se implementa la regla
+       documentada: solo `Accepted` anula.
+    2. **¿Campo nativo?** `stamp.status` de la respuesta de `POST /v1/credit-notes` (ya parseado por
+       `siigoCreditNoteResponseSchema`; `stamp` ausente → `"Draft"`). No hay endpoint de reintento en la API: la
+       corrección se hace en Siigo Nube (doc).
+    3. **¿Puede darse en datos de la clínica?** `Rejected`: sí, es el ciclo documentado. `stamp` ausente/`Draft` con
+       `stamp.send: true`: **nunca observado** (§4.1 [OBS]: no se ha emitido una NC real); la ausencia solo se midió
+       con `send: false` (facturas, sandbox). Decisión con la regla de la microtarea («en duda, la dirección que no deja
+       la consulta re-facturable»): ausente, `Draft` o desconocido = **no anula**.
+    4. **Radio si dispara mal:** no está en la ruta de emisión ni bloquea el POST: actúa **después** de que Siigo
+       devolvió la NC (respuesta 200 igual). Si producción devolviera siempre algo distinto de `Accepted`, **cada**
+       anulación quedaría `annulling` y re-facturar exigiría que un admin libere el bloqueo tras verificar en Siigo
+       Nube (fricción operativa, sin error fiscal). El error contrario (re-facturar con la factura viva) es doble
+       declaración ante la DIAN. **A medir con la primera NC real** (→ §H).
+  - **Resultado:** `closeAnnulmentClaim` (nuevo, `invoiceClaims.ts`) decide al cerrar: `creditNoteVoidsInvoice`
+    (solo `"Accepted"`) → `markClaimAnnulled` (igual que hoy); si no → `markAnnulmentUnconfirmed` (nuevo): el claim
+    **sigue `annulling`** con su `invoice_id` = factura original (vigente) y `last_error` = «La DIAN rechazó la nota
+    crédito X: la factura Y sigue vigente. Corríjala y reenvíela en Siigo Nube. No la anule otra vez desde la app.
+    Cuando la DIAN la acepte, un administrador libera este bloqueo…» (`Draft`/ausente: «Siigo no confirmó que la DIAN
+    aceptara…»). Guard `AND status = 'annulling'`, ≤ 500 caracteres. Sin estado nuevo: el DDL de `invoice_claims`
+    no está en el repo y un `CHECK` sobre `status` rompería en producción. Efectos: re-emisión → 409
+    `consultation_already_claimed` (`acquireInvoiceClaim` solo toma `annulled`) y 2.ª anulación → 409
+    `annulment_not_allowed` (`acquireAnnulmentClaim` solo mueve `emitted`), ambos con el `last_error` como mensaje
+    (`claimConflictMessage`/`annulmentConflictMessage`: `annulling` + `last_error` = NC no aceptada; sin él, texto de
+    siempre); el admin lo ve en Emisiones Bloqueadas (`listOpenClaims`, «Último error»). Mismo cierre en la
+    transacción y en el *fallback* de `recordAnnulment` (**desvío:** `invoiceHistoryStore.ts`, fuera de los archivos
+    listados, porque es quien llama a `markClaimAnnulled` desde 4.4; 3 archivos de código). Historial sin tocar
+    (regla de 12.5). `route.ts`: solo el comentario. Tests: tabla de `creditNoteVoidsInvoice`; `Accepted` →
+    `annulled`; `Rejected`/`Draft`/ausente → `annulling` + motivo; no-op fuera de `annulling`; ciclo completo
+    (rechazo → 409 de emisión y de anulación con el motivo → visible en `listOpenClaims`); `recordAnnulment` en
+    transacción y en *fallback*; ruta: `Rejected` sin `SET status = 'annulled'`, 200 con el documento, 2.ª anulación →
+    409 con el motivo y sin POST. Mutación: anular siempre rompe 13 tests. `/code-review high`: 8 hallazgos, 2
+    aplicados (#6 `Draft` por `stamp` ausente se leía como «nunca enviada» → texto «Draft o sin estado de la DIAN»;
+    #7 `??` vs truthiness entre los dos mensajes 409), 1 descartado (#8 log duplicado en el *fallback*: son dos
+    intentos reales), #1/#2/#3/#4/#5 → §H. Gates: 83 archivos / 1.622 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.10 — NC parcial `Rejected` no cuenta como resuelta**
   - **Añadida al aplicar la decisión anterior:** el mismo defecto existe en la NC parcial, verificado en el código:
@@ -1945,6 +1983,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 4.5 | (este commit) | 1.545 | 2026-10-04 | El navegador deja de escribir el historial: envía `history` en la emisión, usa `history.entry`/`annulledOriginal` del servidor (fallback local si falta) y avisa de `persisted: false` con un banner persistente. Sin `PUT` en `page.tsx`. Sonnet, sin salvaguarda extra |
 | 4.7 | (este commit) | 1.589 | 2026-10-04 | `GET`/`POST /api/invoice-history/repair` (admin): huérfanos 3a–3c y reparación idempotente con 1 lectura de Siigo, verificación de ids y transacción que re-bloquea el claim. `/code-review high`: 9 hallazgos, 4 aplicados, 1 descartado, 1 = 4.8, 3 → §H |
 | 4.8 | (este commit) | 1.595 | 2026-10-04 | Panel admin «Reparar historial» en Ajustes: lista bajo demanda de huérfanos, botón y resultado por fila; error nunca se muestra como lista vacía. Mapper `historyRepairAdmin.ts` + 6 tests. Sonnet, sin salvaguarda extra |
+| 4.9 | (este commit) | 1.622 | 2026-10-04 | NC completa: solo `Accepted` pasa el claim a `annulled`; `Rejected`/`Draft`/sin estado lo dejan `annulling` sobre la factura original con el motivo en `last_error` → re-emisión y 2.ª anulación dan 409 con ese motivo, visible en Emisiones Bloqueadas. `closeAnnulmentClaim` en `recordAnnulment` (transacción y *fallback*). §1B por escrito. `/code-review high`: 8 hallazgos, 2 aplicados, 1 descartado, 5 → §H |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2178,3 +2217,23 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(4.7) Lecturas duplicadas:** `readRow` de `invoiceHistoryRepair.ts` copia el `readHistoryRow` privado del store, y
   `readPaymentMappings` copia la de `invoices/route.ts` (ya eran 2 lectores de `catalog_mapping`, §6.4). Exportarlas
   del store / de un servicio de `catalog_mapping`. Refactor menor.
+- **(4.9) Sin camino de salida automático para una NC no aceptada.** El claim queda `annulling` hasta que un admin lo
+  libera (borra) tras verificar en Siigo Nube que la NC corregida fue aceptada; nada vuelve a consultar el estado
+  DIAN. Si producción devuelve la NC sin `stamp` o en `Draft` (nunca medido, §4.1 [OBS]), **toda** anulación pasa
+  por ese paso admin. **ABIERTO** → medir con la primera NC real; T6/T11 (reconsulta de `GET /v1/credit-notes/{id}`
+  y transición a `annulled`).
+- **(4.9) Panel admin no distingue «NC no aceptada» de «anulación muerta».** `invoiceClaimsAdmin.ts:60` muestra la
+  pista genérica de `annulling` (`releasable: true`); el motivo sí sale en «Último error». Liberar antes de que la
+  DIAN acepte la NC corregida reabre la doble declaración. **ABIERTO** → pista específica cuando `last_error` existe
+  (UI, Sonnet) o T6.
+- **(4.9) Historial y claim discrepan con NC `Draft`/sin estado.** `buildAnnulmentHistory` (12.5) marca el original
+  `Annulled` salvo `Rejected`, y el toast dice «la factura … se marcó anulada»; el claim ahora la trata como vigente.
+  Seguro en lo fiscal (bloquea), confuso en pantalla. **ABIERTO** → decisión de Jean: alinear el historial a «solo
+  `Accepted` anula» (mapper + `page.tsx`) en 4.11/T11.
+- **(4.9) NC no aceptada + fallo de BD → la reparación no la encuentra.** Con `persisted: false` la NC `Rejected`
+  queda sin fila y el claim conserva el id de la factura (el de la NC solo está en `last_error`): 3b solo mira
+  claims `annulled` → `not_found`. Requiere dos fallos seguidos. **ABIERTO**, mismo arreglo que (4.7) «Huérfanos…».
+- **(4.9) `annulling` + `last_error` es un subestado implícito.** Los demás lectores lo tratan como anulación en curso
+  (`stalePendingAdmin` «anulación sin terminar»; `creditNoteClaims.ts:102` rechaza la NC parcial con «anulada o en
+  anulación», lo que es seguro). Un estado propio (`annulment_unconfirmed`) o una columna con el id de la NC exige DDL.
+  **ABIERTO** → T6/T11.

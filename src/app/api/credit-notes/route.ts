@@ -212,7 +212,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
      * is `Rejected`) in one transaction. `recordAnnulment` never throws: a
      * database failure here is NOT a failure of the annulment, so the answer is
      * always 200 with the document and `history.persisted` says whether the
-     * rows were stored. The claim rule itself is unchanged (§6.4 → 4.9).
+     * rows were stored. Task 4.9 — the claim becomes `annulled` (consultation
+     * re-billable) only for an `Accepted` credit note; a `Rejected`, `Draft` or
+     * absent status keeps it `annulling` with the reason in `last_error`, so
+     * neither a re-emission nor a second annulment of this invoice gets past
+     * the claim (409 with that reason).
      */
     const annulled = async (response: SiigoCreditNoteResponse) => {
       claimResolved = true;
