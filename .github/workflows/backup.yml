@@ -1,0 +1,178 @@
+name: Nightly backup
+
+# T3 §7.2-B. pg_dump of `public` through the Supabase session pooler (IPv4) as the
+# read-only `backup_reader` role, restored into a throwaway postgres:17 BEFORE it is
+# encrypted with age (public key only), then uploaded as a workflow artifact.
+
+"on":
+  schedule:
+    # 02:17 America/Bogota. Odd minute on purpose: the :00 queue is congested.
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Fail on purpose to check that the failure e-mail arrives'
+        type: boolean
+        default: false
+  # TEMPORARY (task 3.13): schedule/workflow_dispatch resolve from main, so the first
+  # real run is a push limited to this branch and this file. Removed in task 3.14.
+  push:
+    branches: [claude/great-ride-8ekqyr]
+    paths: ['.github/workflows/backup.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: pg_dump, restore check, age
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: restore-check
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      SUPABASE_DB_CA_CERT: ${{ secrets.SUPABASE_DB_CA_CERT }}
+      BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+      RESTORE_URL: postgresql://postgres:restore-check@localhost:5432/restored
+    steps:
+      - name: Simulated failure
+        if: ${{ inputs.simulate_failure }}
+        run: |
+          echo "::error::simulate_failure was set: failing on purpose."
+          exit 1
+
+      - name: Check configuration
+        run: |
+          for v in BACKUP_DATABASE_URL SUPABASE_DB_CA_CERT BACKUP_AGE_RECIPIENT; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v is empty or missing"
+              exit 1
+            fi
+          done
+
+      - name: Install postgresql-client-17 (PGDG) and age
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17 age
+          major="$(/usr/lib/postgresql/17/bin/pg_dump --version | awk '{print $3}' | cut -d. -f1)"
+          if [ "$major" -lt 17 ]; then
+            echo "::error::pg_dump $major is older than the 17.x server"
+            exit 1
+          fi
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Write the CA certificate
+        run: |
+          printf '%s\n' "$SUPABASE_DB_CA_CERT" > "$RUNNER_TEMP/supabase-ca.pem"
+          echo "PGSSLMODE=verify-full" >> "$GITHUB_ENV"
+          echo "PGSSLROOTCERT=$RUNNER_TEMP/supabase-ca.pem" >> "$GITHUB_ENV"
+
+      - name: Count rows at the source
+        run: |
+          mkdir -p backup
+          tables="$(psql "$BACKUP_DATABASE_URL" -At -c \
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")"
+          if [ -z "$tables" ]; then
+            echo "::error::no tables found in public at the source"
+            exit 1
+          fi
+          : > backup/counts.txt
+          for t in $tables; do
+            n="$(psql "$BACKUP_DATABASE_URL" -At -c "SELECT count(*) FROM public.\"$t\"")"
+            printf '%s\t%s\n' "$t" "$n" >> backup/counts.txt
+          done
+          cat backup/counts.txt
+
+      - name: pg_dump
+        run: |
+          pg_dump "$BACKUP_DATABASE_URL" \
+            --schema=public --format=custom --no-owner --no-privileges \
+            --file=backup/db.dump
+          test -s backup/db.dump
+
+      - name: Restore into a throwaway postgres:17 and compare
+        run: |
+          # The service container is local and plain-text: libpq's default (prefer) applies.
+          unset PGSSLMODE PGSSLROOTCERT
+          psql "postgresql://postgres:restore-check@localhost:5432/postgres" \
+            -v ON_ERROR_STOP=1 -c 'CREATE DATABASE restored'
+          # --schema=public makes pg_dump emit CREATE SCHEMA public; start without it.
+          psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE'
+          pg_restore --dbname="$RESTORE_URL" --no-owner --no-privileges --exit-on-error backup/db.dump
+
+          : > restored-counts.txt
+          while IFS="$(printf '\t')" read -r t _; do
+            n="$(psql "$RESTORE_URL" -At -c "SELECT count(*) FROM public.\"$t\"")"
+            printf '%s\t%s\n' "$t" "$n" >> restored-counts.txt
+          done < backup/counts.txt
+          if ! diff -u backup/counts.txt restored-counts.txt; then
+            echo "::error::row counts differ between source and restored copy"
+            exit 1
+          fi
+
+          without_rls="$(psql "$RESTORE_URL" -At -c \
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity")"
+          if [ -n "$without_rls" ]; then
+            echo "::error::tables without RLS after restore: $without_rls"
+            exit 1
+          fi
+          total="$(psql "$RESTORE_URL" -At -c \
+            "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity")"
+          echo "$total" > rls-tables.txt
+
+      - name: Encrypt, checksum and remove the clear dump
+        id: pack
+        run: |
+          stamp="$(date -u +%Y-%m-%d)"
+          age -r "$BACKUP_AGE_RECIPIENT" -o "backup/db-$stamp.dump.age" backup/db.dump
+          shred -u backup/db.dump || rm -f backup/db.dump
+          (cd backup && sha256sum "db-$stamp.dump.age" > "db-$stamp.dump.age.sha256")
+          if [ "$(date -u +%d)" = "01" ]; then days=400; else days=35; fi
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          echo "retention=$days" >> "$GITHUB_OUTPUT"
+          ls -l backup
+
+      - name: Summary (counts only, never content)
+        run: |
+          {
+            echo "### Backup ${{ steps.pack.outputs.stamp }} (retention ${{ steps.pack.outputs.retention }} d)"
+            echo
+            echo "| table | rows (source = restored) |"
+            echo "|---|---|"
+            while IFS="$(printf '\t')" read -r t n; do echo "| $t | $n |"; done < backup/counts.txt
+            echo
+            echo "Tables with RLS after restore: $(cat rls-tables.txt)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload (encrypted dump, checksum, counts)
+        uses: actions/upload-artifact@v7
+        with:
+          name: backup-${{ steps.pack.outputs.stamp }}
+          path: |
+            backup/*.dump.age
+            backup/*.dump.age.sha256
+            backup/counts.txt
+          if-no-files-found: error
+          retention-days: ${{ fromJSON(steps.pack.outputs.retention) }}
+
+      - name: Remove anything in clear
+        if: ${{ always() }}
+        run: |
+          rm -f backup/db.dump "$RUNNER_TEMP/supabase-ca.pem"
