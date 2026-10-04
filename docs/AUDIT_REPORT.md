@@ -1925,13 +1925,45 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     #7 su 409 muestra el motivo y no «resultado incierto», #9 regla y etiqueta de estado compartidas con 4.9, #10 *fake*
     de `invoiceHistoryStore.test.ts`), #1/#2/#3/#6/#8 → §H. Gates: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.11 — Cierre de T4**
+- [x] **4.11 — Cierre de T4**
   - Modelo: **Sonnet** — documentación.
   - Cambio: comprobar D1–D5 contra el código con una tabla estilo §5.4 (`# | Estado | Dónde está en el código`),
     §R, `PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
     consultas 3a–3c tras desplegar (deben salir vacías o repararse).
   - Commit: `docs: close task 4 (server-written invoice history)`
   - Depende de: 4.1–4.10.
+
+### 6.3b Cierre de T4 (2026-10-04, tras 4.10)
+
+D1–D5 de §6.1 comprobados contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| D1 fila escrita por el navegador, fire-and-forget | ✅ cerrado (4.3, 4.4, 4.5) | las 3 rutas llaman a `recordInvoiceEmission` / `recordAnnulment` / `recordPartialCreditNote` (`invoiceHistoryStore.ts`; `invoices/route.ts:483`, `credit-notes/route.ts:223`, `partial-credit-notes/route.ts:187`): claim + fila en una transacción (`writeInTransaction`, `BEGIN … COMMIT`). `page.tsx` ya no llama a la red: `updateHistory` solo refleja en estado + `localStorage` la fila que devolvió el servidor |
+| D2 `PUT` de cualquier sesión reescribe cualquier fila | ✅ cerrado (4.6, variante «borrar») | `invoice-history/route.ts` solo exporta `GET` → Next responde 405 a todo rol; `route.test.ts:108-111` lo fija (`"PUT" in route === false`). No queda escritor del navegador |
+| D3 fallo de BD tras Siigo OK = error por un documento que existe | ✅ cerrado (4.3, 4.4) | `recordInvoiceEmission`/`recordAnnulment`/`recordPartialCreditNote` nunca lanzan: ROLLBACK + *fallback* de solo claim → 200 con el documento y `history.persisted: false`. `markClaimUnknown` (`invoices/route.ts:593`) solo se alcanza por errores de Siigo, no de BD posterior. `page.tsx:184` muestra el aviso «NO la vuelva a emitir» |
+| D4 una fila inválida tumba todo el historial | ⚠️ **mitigado en la escritura, no en la lectura** | el servidor valida con `invoiceHistoryEntrySchema` antes de insertar, descarta campos opcionales inválidos (`null`) y rechaza la fila si falla un campo requerido (`InvalidHistoryEntryError`, `invoiceHistoryStore.ts:94`). El `GET` conserva el `safeParse` de todo el arreglo → 503 + `[]` (`invoice-history/route.ts:23-24`): una fila mala **ya existente** (p. ej. de antes de T4) sigue tumbando el historial. → §H |
+| D5 comentario obsoleto en el guard fiscal | ✅ cerrado (4.6) | `invoiceClaims.ts:6-9`: «by the emission route itself, via `invoiceHistoryStore.ts`; the browser PUT was removed in 4.6» |
+
+**Además de D1–D5:** reparación admin idempotente de huérfanos 3a–3c (`GET`/`POST /api/invoice-history/repair`,
+admin en `proxy.ts`; panel «Reparar historial» en Ajustes, 4.7–4.8); una NC total o parcial **no aceptada** por la DIAN
+ya no cierra el claim como resuelto (4.9, 4.10).
+
+**Excepciones (T4 no está «cerrada limpia»):**
+- **D4 abierto en lectura** (arriba).
+- **Verificación SQL de Jean pendiente.** `docs/SQL_T4_verificacion.sql` (consultas 1–2) bloquea el despliegue de 4.3;
+  no consta su resultado en este informe.
+- **NC no aceptada:** sin camino de salida automático (T6/T11) y con decisiones abiertas de Jean (§H, 4.9/4.10).
+- **Decididos no hacer:** `invoice_history_drafts` (§6.4).
+
+**Pendiente de Jean tras desplegar:** volver a correr las consultas **3a, 3b y 3c** de `docs/SQL_T4_verificacion.sql`
+en el SQL Editor de Supabase. Deben salir **vacías**; si traen filas son documentos timbrados sin fila de historial
+(huecos del *fire-and-forget* anterior o `persisted: false`) y se reparan desde Ajustes → «Reparar historial».
+La 4 sigue listando las 2 filas sin claim (limpieza del corte, fuera de T4).
+
+Verificado: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
+
+---
 
 ### 6.4 Riesgos y abiertos
 
@@ -2025,6 +2057,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 4.8 | (este commit) | 1.595 | 2026-10-04 | Panel admin «Reparar historial» en Ajustes: lista bajo demanda de huérfanos, botón y resultado por fila; error nunca se muestra como lista vacía. Mapper `historyRepairAdmin.ts` + 6 tests. Sonnet, sin salvaguarda extra |
 | 4.9 | (este commit) | 1.622 | 2026-10-04 | NC completa: solo `Accepted` pasa el claim a `annulled`; `Rejected`/`Draft`/sin estado lo dejan `annulling` sobre la factura original con el motivo en `last_error` → re-emisión y 2.ª anulación dan 409 con ese motivo, visible en Emisiones Bloqueadas. `closeAnnulmentClaim` en `recordAnnulment` (transacción y *fallback*). §1B por escrito. `/code-review high`: 8 hallazgos, 2 aplicados, 1 descartado, 5 → §H |
 | 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
+| T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2296,3 +2329,14 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(4.10) Toast «emitida» para una NC rechazada.** `page.tsx` (`handlePartialCreditNoteConfirm`) trata cualquier 200 con
   `id` como éxito; la cola se recarga al instante y la muestra `rejected`, pero el toast miente. **ABIERTO** → UI
   (Sonnet): toast/banner según `status`, junto con el toast de (4.9) «Historial y claim discrepan».
+
+**Estado tras T4 (revisado en 4.11 contra el código, 2026-10-04):**
+
+- **(4.11) D4 sigue abierto en la lectura.** `GET /api/invoice-history` (`route.ts:23-24`) valida el arreglo entero
+  con `safeParse`: una sola fila inválida **ya guardada** devuelve 503 + `[]` y deja a todo el personal sin
+  historial. T4 solo evita que el servidor escriba filas así. **ABIERTO** → validar fila por fila (descartar y
+  loguear la mala, devolver el resto) o T13 (paginación del historial). Sonnet, sin salvaguarda extra.
+- **(4.11) Verificación SQL de Jean sin registrar.** Consultas 1–2 de `docs/SQL_T4_verificacion.sql` (restricción
+  única en `invoices.invoice_id`, columnas) y, tras desplegar, 3a–3c vacías. **ABIERTO** → Jean.
+- **(4.9/4.10) Decisiones de Jean pendientes** (alinear historial a «solo `Accepted` anula»; `rejected` fuera del
+  tope y de C-10): ver los hallazgos 4.9/4.10 de arriba. No se resolvieron en el cierre.

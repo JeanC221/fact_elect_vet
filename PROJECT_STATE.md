@@ -1514,6 +1514,14 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   Siigo (12.5). **Excepciones:** la forma de la factura de Siigo no está medida →
   correr `scripts/medir-t12.ts` antes de producción con DIAN real; la anulación sigue
   abierta a todo el personal (D4, decisión de Jean). 1.480 tests.
+- **T4 cerrada con excepción (2026-10-04, `AUDIT_REPORT.md §6.3b`) — historial escrito en el servidor:**
+  las 3 rutas que crean un documento DIAN (factura, NC total, NC parcial) escriben su fila de `invoices` en la
+  misma transacción que cierra el claim; un fallo de BD tras Siigo OK responde 200 con `history.persisted: false`
+  (nunca `unknown`); el navegador dejó de escribir y el `PUT /api/invoice-history` se borró (405); admin repara
+  huérfanos desde Ajustes → «Reparar historial»; una NC no aceptada por la DIAN no cierra el claim. **Excepciones:**
+  el `GET` del historial sigue siendo todo-o-nada ante una fila inválida ya guardada (D4); falta registrar la
+  verificación SQL previa de Jean. **Pendiente de Jean tras desplegar:** re-correr 3a–3c de
+  `docs/SQL_T4_verificacion.sql` (deben salir vacías o repararse). 1.654 tests.
 
 ## Last Update
 
