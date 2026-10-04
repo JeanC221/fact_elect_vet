@@ -8,17 +8,14 @@ name: Nightly backup
   schedule:
     # 02:17 America/Bogota. Odd minute on purpose: the :00 queue is congested.
     - cron: '17 7 * * *'
+    # Keep-alive at 14:43 America/Bogota: one read, nothing uploaded.
+    - cron: '43 19 * * *'
   workflow_dispatch:
     inputs:
       simulate_failure:
         description: 'Fail on purpose to check that the failure e-mail arrives'
         type: boolean
         default: false
-  # TEMPORARY (task 3.13): schedule/workflow_dispatch resolve from main, so the first
-  # real run is a push limited to this branch and this file. Removed in task 3.14.
-  push:
-    branches: [claude/great-ride-8ekqyr]
-    paths: ['.github/workflows/backup.yml']
 
 permissions:
   contents: read
@@ -30,6 +27,7 @@ concurrency:
 jobs:
   backup:
     name: pg_dump, restore check, age
+    if: ${{ github.event.schedule != '43 19 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -176,3 +174,28 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -f backup/db.dump "$RUNNER_TEMP/supabase-ca.pem"
+
+  keep-alive:
+    name: Daily read (keeps the free database awake)
+    if: ${{ github.event.schedule == '43 19 * * *' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      SUPABASE_DB_CA_CERT: ${{ secrets.SUPABASE_DB_CA_CERT }}
+    steps:
+      - name: Count rows with backup_reader
+        run: |
+          for v in BACKUP_DATABASE_URL SUPABASE_DB_CA_CERT; do
+            if [ -z "${!v}" ]; then
+              echo "::error::$v is empty or missing"
+              exit 1
+            fi
+          done
+          printf '%s\n' "$SUPABASE_DB_CA_CERT" > "$RUNNER_TEMP/supabase-ca.pem"
+          export PGSSLMODE=verify-full PGSSLROOTCERT="$RUNNER_TEMP/supabase-ca.pem"
+          for t in invoice_claims audit_events; do
+            n="$(psql "$BACKUP_DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.$t")"
+            echo "$t: $n rows"
+          done
+          rm -f "$RUNNER_TEMP/supabase-ca.pem"

@@ -66,8 +66,8 @@ describe("backup workflow", () => {
 
   it("runs nightly at an odd minute and can simulate a failure", () => {
     const crons = [...noComments.matchAll(/cron:\s*'([^']+)'/g)].map((m) => m[1]);
-    expect(crons).toEqual(["17 7 * * *"]);
-    expect(Number(crons[0].split(" ")[0])).not.toBe(0);
+    expect(crons).toEqual(["17 7 * * *", "43 19 * * *"]);
+    for (const c of crons) expect(Number(c.split(" ")[0])).not.toBe(0);
     expect(noComments).toMatch(/workflow_dispatch:/);
     expect(noComments).toMatch(/simulate_failure:/);
   });
@@ -88,10 +88,15 @@ describe("backup workflow", () => {
     expect(noComments).not.toMatch(/postgres(ql)?:\/\/backup_reader/);
   });
 
-  it("limits the temporary push trigger to this branch and this file", () => {
-    // Removed in task 3.14; until then it must stay this narrow.
-    expect(noComments).toMatch(
-      /push:\n\s+branches: \[claude\/great-ride-8ekqyr\]\n\s+paths: \['\.github\/workflows\/backup\.yml'\]/,
-    );
+  it("has no push trigger and a keep-alive that uploads nothing", () => {
+    expect(noComments).not.toMatch(/^\s+push:/m);
+    const [before, keepAlive] = noComments.split(/^  keep-alive:/m);
+    expect(keepAlive).toBeDefined();
+    expect(keepAlive).not.toContain("upload-artifact");
+    expect(keepAlive).toContain("github.event.schedule == '43 19 * * *'");
+    expect(keepAlive).toMatch(/invoice_claims/);
+    expect(keepAlive).toMatch(/audit_events/);
+    expect(keepAlive).toContain("PGSSLMODE=verify-full");
+    expect(before).toContain("github.event.schedule != '43 19 * * *'");
   });
 });

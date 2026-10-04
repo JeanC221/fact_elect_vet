@@ -2647,6 +2647,11 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Aceptación: test de forma (2 crons, keep-alive sin `upload-artifact`, sin `push`); gates.
   - Commit: `feat(ops): keep the free database awake with a daily read`
   - Depende de: 3.13.
+  - **Avance (2026-10-04):** segundo `cron` + job `keep-alive` (solo `SELECT count(*)` de `invoice_claims` y
+    `audit_events`, `verify-full`, sin subida) y job `backup` condicionado a `schedule != '43 19 * * *'`; `push`
+    temporal retirado; test de forma ampliado (9 tests, `tsc` limpio). **Abierta:** 3.13 sigue sin ejecución en
+    verde (falta `vars.BACKUP_AGE_RECIPIENT`) y, sin el `push`, el workflow solo se puede validar tras el merge a
+    `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
 
 - [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
