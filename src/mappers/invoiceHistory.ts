@@ -243,6 +243,44 @@ export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistor
   return retry.success ? retry.data : null;
 }
 
+/**
+ * Task 4.5 — the `history` block the server appends to the emission, full
+ * annulment and partial credit-note responses (4.3/4.4). `persisted: false`
+ * means the document exists in Siigo but its row is not in the database.
+ */
+export interface HistoryResult {
+  persisted: boolean;
+  entry: InvoiceHistoryEntry | undefined;
+  annulledOriginal: InvoiceHistoryEntry | undefined;
+}
+
+const historyResultSchema = z.object({
+  persisted: z.boolean(),
+  entry: invoiceHistoryEntrySchema.optional().catch(undefined),
+  annulledOriginal: invoiceHistoryEntrySchema.nullish().catch(undefined),
+});
+
+/**
+ * Reads `history` off a server response. `null` when absent or malformed (an
+ * older server, or a shape this client does not know): the caller then builds
+ * the row locally, as it did before the server wrote the history.
+ */
+export function parseHistoryResult(response: unknown): HistoryResult | null {
+  if (typeof response !== "object" || response === null) return null;
+  const parsed = historyResultSchema.safeParse((response as { history?: unknown }).history);
+  if (!parsed.success) return null;
+  return { persisted: parsed.data.persisted, entry: parsed.data.entry, annulledOriginal: parsed.data.annulledOriginal ?? undefined };
+}
+
+/**
+ * Task 4.5 (§6.2-A.3) — the notice shown when Siigo accepted the document but
+ * the server could not record it. It must stay on screen until dismissed: the
+ * one thing the user must not do is emit it again.
+ */
+export function historyNotPersistedMessage(documentLabel: string): string {
+  return `${documentLabel} emitida. No se pudo registrar en el historial: NO la vuelva a emitir; un administrador debe usar «Reparar historial» en Ajustes.`;
+}
+
 /** Pure O(n) join of persisted entries with consultation rows via a Map lookup. */
 export function buildInvoiceHistory(
   entries: InvoiceHistoryEntry[],

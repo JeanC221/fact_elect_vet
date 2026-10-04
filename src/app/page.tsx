@@ -28,6 +28,8 @@ import {
   mapSiigoInvoiceStatus,
   serializeInvoiceHistory,
   parseInvoiceHistory,
+  parseHistoryResult,
+  historyNotPersistedMessage,
   invoiceHistoryEntrySchema,
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
@@ -57,6 +59,9 @@ export default function HomePage() {
   const [translatedError, setTranslatedError] = useState<TranslatedError | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  // Task 4.5 — Siigo accepted the document but the server could not record it.
+  // Not a timed toast: it stays until dismissed (the user must not re-emit).
+  const [historyWarning, setHistoryWarning] = useState<TranslatedError | null>(null);
   const [annulTarget, setAnnulTarget] = useState<InvoiceHistoryRow | null>(null);
   const [snapshotTarget, setSnapshotTarget] = useState<InvoiceHistoryRow | null>(null);
   const [isAnnulling, setIsAnnulling] = useState(false);
@@ -163,19 +168,20 @@ export default function HomePage() {
     };
   }, [refreshHistoryIfIdle]);
 
-  const updateHistory = useCallback((updater: (prev: InvoiceHistoryEntry[]) => InvoiceHistoryEntry[], changedEntries: InvoiceHistoryEntry[]) => {
+  // Task 4.5 — the server writes the history (4.3/4.4); this only mirrors the
+  // row it returned into local state + the localStorage cache. An entry with the
+  // same invoiceId replaces the existing one (a poll may have loaded it first).
+  const updateHistory = useCallback((updater: (prev: InvoiceHistoryEntry[]) => InvoiceHistoryEntry[]) => {
     setHistory((prev) => {
       const next = updater(prev);
       try { window.localStorage.setItem(HISTORY_STORAGE_KEY, serializeInvoiceHistory(next)); }
       catch { /* localStorage unavailable/full — history still updates in memory */ }
-      // Fire-and-forget: push only the changed entries; the server merges by
-      // invoiceId. UI already reflects `next` optimistically.
-      apiRequest("/api/invoice-history", {
-        method: "PUT",
-        body: { entries: z.array(invoiceHistoryEntrySchema).parse(changedEntries) },
-      }).catch(() => { /* offline/network error — local state + cache still updated */ });
       return next;
     });
+  }, []);
+
+  const warnHistoryNotPersisted = useCallback((documentLabel: string) => {
+    setHistoryWarning({ code: "history_not_persisted", message: historyNotPersistedMessage(documentLabel), severity: "warning", quickAction: "none", retryable: false });
   }, []);
 
   const selectedDetail = useMemo(() => {
@@ -288,16 +294,20 @@ export default function HomePage() {
         if (data === null) throw new Error("Respuesta 2xx de /api/credit-notes sin cuerpo JSON válido.");
         return data;
       }, { maxRetries: 5 });
-      const { creditNoteEntry, annulledOriginal, creditNoteStatus } = buildAnnulmentHistory(
+      // The server's rows win; without them (older server) the row is built
+      // here, as before 4.4.
+      const server = parseHistoryResult(response);
+      const local = buildAnnulmentHistory(
         { consultationId: annulTarget.consultationId, invoiceId: annulTarget.invoiceId },
         history.find((e) => e.invoiceId === annulTarget.invoiceId),
         response,
         new Date(),
       );
-      updateHistory(
-        (prev) => prev.map((e) => (annulledOriginal && e.invoiceId === annulTarget.invoiceId ? annulledOriginal : e)).concat(creditNoteEntry),
-        annulledOriginal ? [annulledOriginal, creditNoteEntry] : [creditNoteEntry],
-      );
+      const creditNoteEntry = server?.entry ?? local.creditNoteEntry;
+      const annulledOriginal = server?.annulledOriginal ?? local.annulledOriginal;
+      const creditNoteStatus = creditNoteEntry.status;
+      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== creditNoteEntry.invoiceId).map((e) => (annulledOriginal && e.invoiceId === annulledOriginal.invoiceId ? annulledOriginal : e)), creditNoteEntry]);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
       showToast(
         creditNoteStatus === "Rejected"
@@ -308,7 +318,7 @@ export default function HomePage() {
       );
       void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
-  }, [annulTarget, showToast, updateHistory, history, loadCreditNoteQueue]);
+  }, [annulTarget, showToast, updateHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);
 
   // C-19 — emit a PARTIAL credit note mirrored from Provet. One attempt, no
   // automatic retry: an ambiguous failure leaves the claim `unknown` on the
@@ -335,9 +345,11 @@ export default function HomePage() {
         void loadCreditNoteQueue();
         return;
       }
-      const original = history.find((e) => e.invoiceId === cnTarget.siigoInvoiceId);
-      const entry = buildPartialCreditNoteEntry(data as { id: string; cufe?: string; status?: string }, cnTarget, original, new Date());
-      updateHistory((prev) => [...prev, entry], [entry]);
+      const server = parseHistoryResult(data);
+      const entry = server?.entry
+        ?? buildPartialCreditNoteEntry(data as { id: string; cufe?: string; status?: string }, cnTarget, history.find((e) => e.invoiceId === cnTarget.siigoInvoiceId), new Date());
+      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== entry.invoiceId), entry]);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${data.id}`);
       setCnTarget(null);
       showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);
       void loadCreditNoteQueue();
@@ -346,7 +358,7 @@ export default function HomePage() {
     } finally {
       setCnSubmitting(false);
     }
-  }, [cnTarget, history, options, updateHistory, showToast, loadCreditNoteQueue]);
+  }, [cnTarget, history, options, updateHistory, warnHistoryNotPersisted, showToast, loadCreditNoteQueue]);
 
   const handleSubmit = useCallback(async (values: QuickEditFormValues) => {
     if (!selectedId) return;
@@ -366,7 +378,7 @@ export default function HomePage() {
       const expectedTotal = selectedDetail?.total;
       if (expectedTotal === undefined) throw new Error("No se pudo determinar el total de Provet para esta consulta.");
       const idemKey = generateIdempotencyKey();
-      const response = await retryWithBackoff(async () => {
+      const { response, server } = await retryWithBackoff(async () => {
         const { ok, data } = await apiRequest<{ error?: { code?: string; message?: string } }>("/api/invoices", {
           method: "POST",
           idempotencyKey: idemKey,
@@ -376,17 +388,20 @@ export default function HomePage() {
           // (hasRealCreditNote). Sending it here does not by itself skip
           // anything: it does the same on the client side (enforceTotalMatch
           // above), which is exactly why layer D exists.
-          body: { consultationId: selectedId, expectedTotal, payload, netConfirmed: values.netConfirmed },
+          // Task 4.5 — `history` is display-only; the server derives the rest
+          // from the validated payload and writes the history row itself.
+          body: { consultationId: selectedId, expectedTotal, payload, netConfirmed: values.netConfirmed, history: { formSnapshot: values, patientName: selectedDetail?.patientName } },
         });
         if (!ok) throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? "Error al emitir la factura.");
         // siigoInvoiceResponseSchema.parse(null) already throws loudly on an
         // unparseable 2xx body — same fail-loud outcome as the original
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
-        return siigoInvoiceResponseSchema.parse(data);
+        return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
       }, { maxRetries: 5, onRetry: (n) => setRetryAttempt(n) });
       setRowStatus(selectedId, mapSiigoInvoiceStatus(response.status));
-      const newEntry = toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
-      updateHistory((prev) => [...prev, newEntry], [newEntry]);
+      const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
+      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
+      if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
       // C-19 — a consultation with a partial credit note just got its
       // invoice: its credit note may now be ready to emit.
       void loadCreditNoteQueue();
@@ -403,7 +418,7 @@ export default function HomePage() {
       setTranslatedError(te);
       if (te.quickAction === "save_draft") setRowStatus(selectedId, "Draft");
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory, loadCreditNoteQueue]);
+  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
@@ -417,6 +432,7 @@ export default function HomePage() {
             <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}</button>
           ))}
         </nav>
+        <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={displayError} retryAttempt={retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
         {tab === "queue" ? (
           <>

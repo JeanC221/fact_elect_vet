@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, filterInvoiceHistory,
-  historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, sanitizeEntryForStore, toInvoiceHistoryEntry,
+  historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
@@ -209,5 +209,44 @@ describe("sanitizeEntryForStore (4.1e)", () => {
   it("an empty patientName is dropped; an invalid required field → null", () => {
     expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), patientName: "" })?.patientName).toBeUndefined();
     expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), consultationId: "" })).toBeNull();
+  });
+});
+
+describe("parseHistoryResult (4.5)", () => {
+  const wire = { ...seedEntries[0], emittedAt: seedEntries[0].emittedAt.toISOString() };
+  it("a response without `history` (older server) → null, the caller builds the row", () => {
+    expect(parseHistoryResult({ id: "x" })).toBeNull();
+    expect(parseHistoryResult(null)).toBeNull();
+    expect(parseHistoryResult("x")).toBeNull();
+  });
+  it("persisted: true with its entry → entry parsed, date revived", () => {
+    const r = parseHistoryResult({ id: "x", history: { persisted: true, entry: wire } });
+    expect(r?.persisted).toBe(true);
+    expect(r?.entry).toEqual(seedEntries[0]);
+    expect(r?.annulledOriginal).toBeUndefined();
+  });
+  it("persisted: false keeps the entry the server would have written", () => {
+    const r = parseHistoryResult({ history: { persisted: false, entry: wire } });
+    expect(r?.persisted).toBe(false);
+    expect(r?.entry?.invoiceId).toBe(seedEntries[0].invoiceId);
+  });
+  it("annulledOriginal: null → undefined; a row present is parsed", () => {
+    expect(parseHistoryResult({ history: { persisted: true, entry: wire, annulledOriginal: null } })?.annulledOriginal).toBeUndefined();
+    expect(parseHistoryResult({ history: { persisted: true, entry: wire, annulledOriginal: { ...wire, status: "Annulled" } } })?.annulledOriginal?.status).toBe("Annulled");
+  });
+  it("an invalid entry is dropped but `persisted` survives; a malformed block → null", () => {
+    const r = parseHistoryResult({ history: { persisted: false, entry: { ...wire, consultationId: "" } } });
+    expect(r).toEqual({ persisted: false, entry: undefined, annulledOriginal: undefined });
+    expect(parseHistoryResult({ history: { entry: wire } })).toBeNull();
+    expect(parseHistoryResult({ history: "x" })).toBeNull();
+  });
+});
+
+describe("historyNotPersistedMessage (4.5)", () => {
+  it("names the document and tells staff not to emit it again", () => {
+    const m = historyNotPersistedMessage("Factura 1234");
+    expect(m).toContain("Factura 1234");
+    expect(m).toContain("NO la vuelva a emitir");
+    expect(m).toContain("Reparar historial");
   });
 });
