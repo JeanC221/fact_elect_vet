@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
 
@@ -144,6 +144,62 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
+/**
+ * Task 3.3 — the audit side of the route. `after()` (which throws outside a
+ * request scope) is replaced by "start the task now and keep it", so a test can
+ * wait for the event and `afterEach` drains it. The writer is a fake whose
+ * failure mode each suite picks (`records`, `throws`, `hangs`); it notes
+ * whether a transaction was open and what SQL had run when it was called.
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as { event: Record<string, unknown>; inTransaction: boolean; logAtCall: string[] }[],
+    inflight: [] as Promise<unknown>[],
+    /** `deferred`: `after()` only queues the task in `scheduled`, as Next does until the response is sent. */
+    deferred: false,
+    scheduled: [] as (() => Promise<unknown>)[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.deferred = false;
+      state.scheduled = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    if (audit.deferred) audit.scheduled.push(task);
+    else audit.inflight.push(task());
+  },
+}));
+
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push({ event, inTransaction: db.snapshot !== null, logAtCall: [...db.log] });
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+
+/** Wait for the scheduled audit task(s) of the request just made. */
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events.map((e) => e.event);
+}
+
 vi.mock("@/services/siigoAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoAuth")>("@/services/siigoAuth");
   return { ...actual, getSiigoAccessToken: vi.fn() };
@@ -236,102 +292,776 @@ function serveCreditNotes(served: ProvetInvoiceRaw[]) {
   );
 }
 
-describe("POST /api/invoices", () => {
+/**
+ * Task 3.3 (§7.2-A7) — every suite below runs twice: with an audit writer that
+ * THROWS and with one that never answers. Their assertions are unchanged, so
+ * the status, the body and the claim state cannot depend on the audit.
+ */
+describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    // C-18. The credit-note fetch (task 2.8: `fetchCreditNotesForConsultation`,
-    // formerly the unfiltered `fetchInvoices`) is called on EVERY request, not
-    // only when `netConfirmed` is true — default to "no credit note anywhere"
-    // so tests unrelated to C-18/C-15 don't need to know about it. Tests that
-    // DO care override this explicitly.
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    audit.mode = mode;
   });
 
-  it("returns the Siigo response on success and pins the claim to the emitted invoice", async () => {
-    const siigoResponse = { id: "INV-1", number: 123, cufe: "CUFE-123", status: "Accepted" as const, observations: undefined };
-    vi.mocked(submitInvoice).mockResolvedValue(siigoResponse);
-
-    const res = await POST(makeRequest(validBody, "IDEMKEY123"));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toEqual({ ...siigoResponse, history: expect.objectContaining({ persisted: true }) });
-    expect(submitInvoice).toHaveBeenCalledWith(
-      expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${CONSULTATION_ID}`) }),
-      mockAccessToken, mockPartnerId, "IDEMKEY123", 120_000,
-    );
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
-  });
-
-  it("returns 409 and never calls Siigo when the consultation was already invoiced", async () => {
-    claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-EXISTING", claimed_at: new Date(), last_error: null });
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("consultation_already_claimed");
-    expect(json.error.message).toContain("INV-EXISTING");
-    expect(json.error.message).toContain("No se emitió una segunda factura");
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("serializes two concurrent requests for the same consultation: exactly one reaches Siigo", async () => {
-    let resolveSiigo: ((v: unknown) => void) | undefined;
-    const inFlight = new Promise((resolve) => { resolveSiigo = resolve; });
-    vi.mocked(submitInvoice).mockImplementation(async () => {
-      await inFlight;
-      return { id: "INV-RACE", number: 1, cufe: "CUFE-RACE", status: "Accepted" as const, observations: undefined };
+  describe("POST /api/invoices", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      // C-18. The credit-note fetch (task 2.8: `fetchCreditNotesForConsultation`,
+      // formerly the unfiltered `fetchInvoices`) is called on EVERY request, not
+      // only when `netConfirmed` is true — default to "no credit note anywhere"
+      // so tests unrelated to C-18/C-15 don't need to know about it. Tests that
+      // DO care override this explicitly.
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
 
-    // Both devices fire before either has finished talking to Siigo.
-    const first = POST(makeRequest(validBody, "IDEMKEYAAA"));
-    const second = POST(makeRequest(validBody, "IDEMKEYBBB"));
-    await Promise.resolve();
-    resolveSiigo?.(null);
+    it("returns the Siigo response on success and pins the claim to the emitted invoice", async () => {
+      const siigoResponse = { id: "INV-1", number: 123, cufe: "CUFE-123", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockResolvedValue(siigoResponse);
 
-    const [resA, resB] = await Promise.all([first, second]);
-    const statuses = [resA.status, resB.status].sort();
+      const res = await POST(makeRequest(validBody, "IDEMKEY123"));
+      const json = await res.json();
 
-    expect(statuses).toEqual([200, 409]);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(200);
+      expect(json).toEqual({ ...siigoResponse, history: expect.objectContaining({ persisted: true }) });
+      expect(submitInvoice).toHaveBeenCalledWith(
+        expect.objectContaining({ ...validPayload, observations: expect.stringContaining(`Consulta Provet #${CONSULTATION_ID}`) }),
+        mockAccessToken, mockPartnerId, "IDEMKEY123", 120_000,
+      );
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
+    });
 
-    const conflicted = resA.status === 409 ? resA : resB;
-    expect((await conflicted.json()).error.code).toBe("consultation_already_claimed");
+    it("returns 409 and never calls Siigo when the consultation was already invoiced", async () => {
+      claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-EXISTING", claimed_at: new Date(), last_error: null });
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("consultation_already_claimed");
+      expect(json.error.message).toContain("INV-EXISTING");
+      expect(json.error.message).toContain("No se emitió una segunda factura");
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("serializes two concurrent requests for the same consultation: exactly one reaches Siigo", async () => {
+      let resolveSiigo: ((v: unknown) => void) | undefined;
+      const inFlight = new Promise((resolve) => { resolveSiigo = resolve; });
+      vi.mocked(submitInvoice).mockImplementation(async () => {
+        await inFlight;
+        return { id: "INV-RACE", number: 1, cufe: "CUFE-RACE", status: "Accepted" as const, observations: undefined };
+      });
+
+      // Both devices fire before either has finished talking to Siigo.
+      const first = POST(makeRequest(validBody, "IDEMKEYAAA"));
+      const second = POST(makeRequest(validBody, "IDEMKEYBBB"));
+      await Promise.resolve();
+      resolveSiigo?.(null);
+
+      const [resA, resB] = await Promise.all([first, second]);
+      const statuses = [resA.status, resB.status].sort();
+
+      expect(statuses).toEqual([200, 409]);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+
+      const conflicted = resA.status === 409 ? resA : resB;
+      expect((await conflicted.json()).error.code).toBe("consultation_already_claimed");
+    });
+
+    it("returns 409 for a later request once the consultation is already emitted", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-2", number: 2, cufe: "C", status: "Accepted" as const, observations: undefined });
+      expect((await POST(makeRequest(validBody))).status).toBe(200);
+      expect((await POST(makeRequest(validBody))).status).toBe(409);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns 400 for a Zod-invalid payload and takes no claim", async () => {
+      const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: { ...validPayload, seller: -1 } }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 total_mismatch when the payload lines do not add up to Provet's header total", async () => {
+      // Invoice 12 of the live tenant, in the shape it reaches the route:
+      // Provet's header says 158.28, the lines built from the filtered rows say
+      // 187.50. Neither may be stamped. Provet's total is now independently
+      // fetched (C-12) — expectedTotal in the body is no longer what's compared.
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
+      const res = await POST(makeRequest({
+        consultationId: CONSULTATION_ID,
+        expectedTotal: 158.28,
+        payload: siigoInvoicePayloadSchema.parse({
+          ...validPayload,
+          items: [
+            { code: "SERV-CG-01", description: "Consulta general", quantity: 1, taxed_price: 100 },
+            { code: "SERV-AMX-01", description: "Amoxicillin 250mg", quantity: 1, taxed_price: 87.5 },
+          ],
+          payments: [{ id: 5636, value: 187.5 }],
+        }),
+      }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("total_mismatch");
+      expect(json.error.message).toContain("158.28");
+      expect(json.error.message).toContain("187.50");
+      // The check runs BEFORE the claim is taken and before Siigo is touched:
+      // a refused request must not wedge the consultation in `unknown`.
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("catches the mismatch across several lines, not just a single wrong one", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 300)]);
+      const res = await POST(makeRequest({
+        consultationId: CONSULTATION_ID,
+        expectedTotal: 300,
+        payload: siigoInvoicePayloadSchema.parse({
+          ...validPayload,
+          items: [
+            { code: "A", description: "A", quantity: 2, taxed_price: 100 },
+            { code: "B", description: "B", quantity: 3, taxed_price: 33.34 },
+          ],
+          payments: [{ id: 5636, value: 300.02 }],
+        }),
+      }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("total_mismatch");
+    });
+
+    it("accepts cent-level float drift, because both sides are compared as whole cents", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-DRIFT", number: 1, cufe: "CUFE-DRIFT", status: "Accepted" as const, observations: undefined });
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 0.3)]);
+      const res = await POST(makeRequest({
+        consultationId: CONSULTATION_ID,
+        expectedTotal: 0.3,
+        payload: siigoInvoicePayloadSchema.parse({
+          ...validPayload,
+          items: [
+            { code: "A", description: "A", quantity: 1, taxed_price: 0.1 },
+            { code: "B", description: "B", quantity: 1, taxed_price: 0.2 },
+          ],
+          payments: [{ id: 5636, value: 0.3 }],
+        }),
+      }));
+      expect(res.status).toBe(200);
+    });
+
+    it("refuses a VAT-exclusive `price` payload rather than comparing it wrongly", async () => {
+      const res = await POST(makeRequest({
+        consultationId: CONSULTATION_ID,
+        expectedTotal: 80000,
+        payload: siigoInvoicePayloadSchema.parse(mockSiigoInvoicePayloads[0]),
+      }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("total_mismatch");
+      expect(json.error.message).toContain("taxed_price");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when expectedTotal is missing: the check cannot be skipped by omission", async () => {
+      const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, payload: validPayload }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_payload");
+      expect(json.error.message).toContain("expectedTotal");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when consultationId is missing, so an unlinked invoice can never be stamped", async () => {
+      // `expectedTotal` is supplied so the only thing wrong with this request is
+      // the missing consultationId — otherwise the test would pass for the wrong
+      // reason once the C-11/D field became mandatory.
+      const res = await POST(makeRequest({ expectedTotal: EXPECTED_TOTAL, payload: validPayload }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 502 with a Spanish message when SiigoAuthError is thrown, and takes no claim", async () => {
+      vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("missing_credentials", "SIIGO_USERNAME no configurada."));
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("missing_credentials");
+      expect(json.error.message).toContain("Error de autenticacion");
+      expect(json.error.message).not.toContain("SIIGO_USERNAME");
+      expect(claims.size).toBe(0);
+    });
+
+    it("releases the claim on a Siigo 4xx rejection, so staff can correct the data and retry", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_identification");
+      expect(json.error.message).toBe("NIT invalido");
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("releases the claim on a Siigo rate-limit error (429 creates no document)", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("requests_limit", "Límite excedido.", 429));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(429);
+      expect((await res.json()).error.code).toBe("requests_limit");
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("KEEPS the claim as `unknown` on a status-less network failure — a dropped connection is not proof the invoice was not created", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API."));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("service_unavailable");
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("KEEPS the claim as `unknown` on a Siigo timeout, and blocks a blind retry with 409", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
+
+      expect((await POST(makeRequest(validBody))).status).toBe(502);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+
+      const retry = await POST(makeRequest(validBody));
+      expect(retry.status).toBe(409);
+      expect((await retry.json()).error.message).toContain("no se pudo confirmar");
+    });
+
+    it("KEEPS the claim as `unknown` when Siigo returns 5xx", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("default", "Siigo request failed with HTTP 500.", 500));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(500);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("KEEPS the claim as `unknown` when the Siigo response body fails validation after a successful POST", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new Error("Invalid response shape"));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(500);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("lets an ANNULLED consultation be invoiced again — voiding an invoice so a corrected one can be issued is the point of a credit note", async () => {
+      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-5", claimed_at: new Date(), last_error: null });
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-REBILL", number: 9, cufe: "CUFE-9", status: "Accepted" as const, observations: undefined });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REBILL" });
+    });
+
+    it("still blocks a second device while the re-billing of an annulled consultation is in flight", async () => {
+      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-6", claimed_at: new Date(), last_error: null });
+      let resolveSiigo: ((v: unknown) => void) | undefined;
+      const inFlight = new Promise((resolve) => { resolveSiigo = resolve; });
+      vi.mocked(submitInvoice).mockImplementation(async () => {
+        await inFlight;
+        return { id: "INV-REBILL-RACE", number: 10, cufe: "C", status: "Accepted" as const, observations: undefined };
+      });
+
+      const first = POST(makeRequest(validBody, "IDEMKEYCCC"));
+      const second = POST(makeRequest(validBody, "IDEMKEYDDD"));
+      await Promise.resolve();
+      resolveSiigo?.(null);
+
+      const [resA, resB] = await Promise.all([first, second]);
+      expect([resA.status, resB.status].sort()).toEqual([200, 409]);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports SUCCESS when Siigo 500s but the document turns out to exist — only the response was lost", async () => {
+      // Measured on the Siigo sandbox: ~1 POST in 10 returns HTTP 500 with an
+      // identical payload. Without this, 10% of emissions wedge a consultation.
+      const stamped = { id: "INV-RECON", number: 42, cufe: "CUFE-R", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockResolvedValue(stamped);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ...stamped, history: expect.objectContaining({ persisted: true }) });
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries with a FRESH idempotency key once Siigo confirms nothing was created", async () => {
+      // Siigo records an idempotency key even on a failed request and rejects
+      // its reuse with 400 documents_service, so the retry must not reuse it.
+      vi.mocked(submitInvoice)
+        .mockRejectedValueOnce(new SiigoApiError("unhandled_error", "Unhandled error", 500))
+        .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      const firstKey = vi.mocked(submitInvoice).mock.calls[0][3];
+      const secondKey = vi.mocked(submitInvoice).mock.calls[1][3];
+      expect(firstKey).toBe("IDEMKEYFIRST");
+      expect(secondKey).not.toBe(firstKey);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
+    });
+
+    it("keeps the SAME marker on the retry, so the second reconciliation can still find it", async () => {
+      vi.mocked(submitInvoice)
+        .mockRejectedValueOnce(new SiigoApiError("unhandled_error", "Unhandled error", 500))
+        .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+      await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      const obsA = (vi.mocked(submitInvoice).mock.calls[0][0] as { observations?: string }).observations;
+      const obsB = (vi.mocked(submitInvoice).mock.calls[1][0] as { observations?: string }).observations;
+      expect(obsA).toBe(obsB);
+      expect(obsA).toContain("FEV:IDEMKEYFIRST");
+    });
+
+    it("falls back to `unknown` when the retry also fails and the document still cannot be found", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(500);
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("does NOT retry when the reconciliation lookup itself fails — a failed check is not evidence of absence", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("service_unavailable", "No se pudo verificar."));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(502);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("a reconciliation TIMEOUT is unresolved: no retry, claim stays `unknown`, never released", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió."));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(502);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("returns 409 and blocks when the marker matches more than one document", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockRejectedValue(new AmbiguousReconciliationError(2));
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("ambiguous_reconciliation");
+      expect(json.error.message).toContain("nota crédito");
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    it("C-7: returns 409 (not a silent retry) when the reconciliation search is truncated — absence is unconfirmed, not proven", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+      vi.mocked(reconcileInvoice).mockRejectedValue(new ReconciliationTruncatedError(5));
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("reconciliation_truncated");
+      // Must NOT read like "the invoice does not exist" — that reading is
+      // exactly what caused the double-emission this guard exists to prevent.
+      expect(json.error.message).not.toContain("no existe");
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("never reconciles on a 4xx — Siigo already proved nothing was created", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(400);
+      expect(reconcileInvoice).not.toHaveBeenCalled();
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("C-5: RECONCILES instead of failing immediately on `duplicated_document` — that 400 means the OPPOSITE of 'nothing was created'", async () => {
+      const existing = { id: "INV-DUP", number: 99, cufe: "CUFE-DUP", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("duplicated_document", "El documento ya existe.", 400));
+      vi.mocked(reconcileInvoice).mockResolvedValue(existing);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ...existing, history: expect.objectContaining({ persisted: true }) });
+      expect(reconcileInvoice).toHaveBeenCalled();
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-DUP" });
+    });
+
+    it("C-5: parks the claim as `unknown`, NOT released, when `duplicated_document` persists and reconciliation can't find the marker — releasing it would let a receptionist retry and genuinely double-stamp", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("duplicated_document", "El documento ya existe.", 400));
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(400);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.has(CONSULTATION_ID)).toBe(true);
+    });
+
+    it("C-5: same treatment for `already_exists` — also a 4xx that proves creation, not absence", async () => {
+      const existing = { id: "INV-AE", number: 100, cufe: "CUFE-AE", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("already_exists", "Ya existe.", 400));
+      vi.mocked(reconcileInvoice).mockResolvedValue(existing);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-AE" });
+    });
+
+    it("C-6: a malformed Idempotency-Key is rejected BEFORE the claim is taken — no consultation is left wedged in `unknown` for a request that never touched Siigo", async () => {
+      const res = await POST(makeRequest(validBody, "clave-con-guiones"));
+
+      expect(res.status).toBe(400);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
   });
 
-  it("returns 409 for a later request once the consultation is already emitted", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-2", number: 2, cufe: "C", status: "Accepted" as const, observations: undefined });
-    expect((await POST(makeRequest(validBody))).status).toBe(200);
-    expect((await POST(makeRequest(validBody))).status).toBe(409);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
+  /**
+   * Task 1.5 — the internal retry is gated on the request budget (280 s). The
+   * route's deadline reads `Date.now`, so a fake clock is advanced from inside
+   * the mocked Siigo/Provet calls to simulate where the time went. The clock
+   * starts at the real time so the session cookie still verifies.
+   */
+  describe("POST /api/invoices — task 1.5: retry gated on the remaining request budget", () => {
+    let clock = 0;
+    const advance = (ms: number) => { clock += ms; };
+    const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      clock = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+    afterEach(() => vi.mocked(Date.now).mockRestore());
+
+    it("(a) retries when a full POST + reconciliation still fits in the remaining budget", async () => {
+      // 50 s spent → 230 s left ≥ 120 s POST + 60 s reconciliation estimate (delay 0).
+      vi.mocked(submitInvoice)
+        .mockImplementationOnce(async () => { advance(50_000); throw siigo500(); })
+        .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(120_000);
+      expect(vi.mocked(submitInvoice).mock.calls[1][4]).toBe(120_000);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
+    });
+
+    it("(b) does NOT retry when it no longer fits: claim stays `unknown`, never released, with an honest Spanish message", async () => {
+      // 101 s spent → 179 s left < 120 s POST + 60 s reconciliation estimate (delay 0).
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(101_000); throw siigo500(); });
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+      const json = await res.json();
+
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(reconcileInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(504);
+      expect(json.error.code).toBe("emission_time_budget_exhausted");
+      expect(json.error.message).toContain("no se reintentó por tiempo");
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no se reintentó por tiempo");
+    });
+
+    it("(c) a 4xx still releases the claim, even with the budget almost spent", async () => {
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => {
+        advance(270_000);
+        throw new SiigoApiError("invalid_reference", "Cliente inexistente.", 400);
+      });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(400);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(reconcileInvoice).not.toHaveBeenCalled();
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("clamps the first POST's timeout so a reconciliation still fits after it", async () => {
+      // Provet ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(150_000); return []; });
+      vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(70_000);
+    });
+
+    it("refuses BEFORE the claim when not even a short first POST fits — nothing sent, consultation not wedged", async () => {
+      // Provet ate 200 s → 80 s left − 60 s reserve = 20 s < 30 s minimum POST.
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(200_000); return []; });
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(503);
+      expect(json.error.code).toBe("emission_not_started_time_budget");
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
+    const reconcileUntilDeadline = async (_m: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
+      advance(deadline?.remainingMs() ?? 0);
+      throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
+    };
+
+    it("passes the request deadline to the reconciliation", async () => {
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
+      vi.mocked(reconcileInvoice).mockResolvedValueOnce({ id: "INV-R", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      const deadline = vi.mocked(reconcileInvoice).mock.calls[0][3];
+      expect(deadline?.remainingMs()).toBe(270_000);
+    });
+
+    it("(1.10) budget runs out during the reconciliation after POST #1: claim `unknown`, never released, no extra POST", async () => {
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+      vi.mocked(reconcileInvoice).mockImplementationOnce(reconcileUntilDeadline);
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(504);
+      expect(json.error.code).toBe("emission_time_budget_exhausted");
+      expect(json.error.message).toContain("no quedó tiempo en la petición para verificar");
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(reconcileInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("error original del POST"), CONSULTATION_ID, expect.any(SiigoApiError));
+      errSpy.mockRestore();
+    });
+
+    it("(1.10) budget runs out during the reconciliation after POST #2: claim `unknown`, never released, no third POST", async () => {
+      vi.mocked(submitInvoice)
+        .mockImplementationOnce(async () => { advance(10_000); throw siigo500(); })
+        .mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+      vi.mocked(reconcileInvoice)
+        .mockResolvedValueOnce(null)
+        .mockImplementationOnce(reconcileUntilDeadline);
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(504);
+      expect(json.error.code).toBe("emission_time_budget_exhausted");
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      expect(reconcileInvoice).toHaveBeenCalledTimes(2);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no quedó tiempo");
+      errSpy.mockRestore();
+    });
+
+    it("(1.10) the invoice was FOUND but its CUFE could not be read in time: claim `unknown` whose last_error names the id and the POST error", async () => {
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
+      vi.mocked(reconcileInvoice).mockImplementationOnce(async () => {
+        throw new ReconciliationBudgetExhaustedError("leer la factura verificada", { id: "INV-9", number: 77 });
+      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(504);
+      expect(json.error.code).toBe("emission_time_budget_exhausted");
+      expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
+      expect(json.error.message).toContain("NO la reemita");
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("INV-9");
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Error original de Siigo: Unhandled error");
+      errSpy.mockRestore();
+    });
+
+    it("a plain reconciliation timeout (own 30 s, not the deadline) keeps its previous 502 and `unknown` claim", async () => {
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
+      vi.mocked(reconcileInvoice).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió."));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(502);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
   });
 
-  it("returns 400 for a Zod-invalid payload and takes no claim", async () => {
-    const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOTAL, payload: { ...validPayload, seller: -1 } }));
-    const json = await res.json();
+  describe("POST /api/invoices — C-12: server-side re-fetch closes the client-controlled total gap", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      // C-18. See the identical comment in the top-level `beforeEach` above.
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
 
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("invalid_payload");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
+    it("the check can no longer be evaded by a client whose expectedTotal and payload merely agree with EACH OTHER — this is exactly the C-11/D gap C-12 closes", async () => {
+      // Client sends payload + expectedTotal that are internally consistent
+      // (both say 80000), same as C-11/D would accept. But Provet's actual
+      // header for this consultation is 1 — a stale/tampered client. The
+      // old check (comparing payload against the client's own expectedTotal)
+      // would have passed this; the new one, comparing against a fetched
+      // value, must not.
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 1)]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("total_mismatch");
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+    });
+
+    it("fetches Provet's total BEFORE acquiring the claim and BEFORE touching Siigo", async () => {
+      await POST(makeRequest(validBody));
+      expect(fetchInvoicesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, "provet-tok-live", anyDeadline);
+      expect(getSiigoAccessToken).toHaveBeenCalled();
+      // Call order: Provet fetch resolves before Siigo auth is even requested.
+      const provetCallOrder = vi.mocked(fetchInvoicesForConsultation).mock.invocationCallOrder[0];
+      const siigoCallOrder = vi.mocked(getSiigoAccessToken).mock.invocationCallOrder[0];
+      expect(provetCallOrder).toBeLessThan(siigoCallOrder);
+    });
+
+    it("returns 409 no_provet_invoice when Provet reports nothing for the consultation, and takes no claim", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("no_provet_invoice");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 409 ambiguous_consultation_invoice when Provet reports more than one non-credit-note invoice — fails loud rather than guessing which is authoritative", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
+        provetInvoice(CONSULTATION_ID, 200),
+      ]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("ambiguous_consultation_invoice");
+      expect(json.error.message).toContain("Provet Cloud");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 502 when Provet auth fails during this check, without touching Siigo or the claims table", async () => {
+      const { ProvetAuthError } = await import("@/services/provetAuth");
+      vi.mocked(getProvetAccessToken).mockRejectedValue(new ProvetAuthError("missing_credentials", "PROVET_CLIENT_ID no configurada."));
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("missing_credentials");
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("returns 502 when the Provet invoice fetch itself fails, without touching Siigo or the claims table", async () => {
+      const { ProvetApiError } = await import("@/services/provetApi");
+      vi.mocked(fetchInvoicesForConsultation).mockRejectedValue(new ProvetApiError("service_unavailable", "No se pudo contactar la API de Provet (/invoice)."));
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("service_unavailable");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
   });
 
-  it("returns 400 total_mismatch when the payload lines do not add up to Provet's header total", async () => {
-    // Invoice 12 of the live tenant, in the shape it reaches the route:
-    // Provet's header says 158.28, the lines built from the filtered rows say
-    // 187.50. Neither may be stamped. Provet's total is now independently
-    // fetched (C-12) — expectedTotal in the body is no longer what's compared.
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
-    const res = await POST(makeRequest({
+  describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credit note, verified server-side", () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
+      // C-18. See the identical comment in the top-level `beforeEach` above.
+      // Individual tests below override this to supply a real/fake credit note.
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+
+    /** Same mismatch fixture as the C-11/D test above (158.28 header vs 187.50 lines). */
+    const mismatchedBody = (netConfirmed?: boolean) => ({
       consultationId: CONSULTATION_ID,
       expectedTotal: 158.28,
       payload: siigoInvoicePayloadSchema.parse({
@@ -342,1310 +1072,781 @@ describe("POST /api/invoices", () => {
         ],
         payments: [{ id: 5636, value: 187.5 }],
       }),
-    }));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("total_mismatch");
-    expect(json.error.message).toContain("158.28");
-    expect(json.error.message).toContain("187.50");
-    // The check runs BEFORE the claim is taken and before Siigo is touched:
-    // a refused request must not wedge the consultation in `unknown`.
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("catches the mismatch across several lines, not just a single wrong one", async () => {
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 300)]);
-    const res = await POST(makeRequest({
-      consultationId: CONSULTATION_ID,
-      expectedTotal: 300,
-      payload: siigoInvoicePayloadSchema.parse({
-        ...validPayload,
-        items: [
-          { code: "A", description: "A", quantity: 2, taxed_price: 100 },
-          { code: "B", description: "B", quantity: 3, taxed_price: 33.34 },
-        ],
-        payments: [{ id: 5636, value: 300.02 }],
-      }),
-    }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("total_mismatch");
-  });
-
-  it("accepts cent-level float drift, because both sides are compared as whole cents", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-DRIFT", number: 1, cufe: "CUFE-DRIFT", status: "Accepted" as const, observations: undefined });
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 0.3)]);
-    const res = await POST(makeRequest({
-      consultationId: CONSULTATION_ID,
-      expectedTotal: 0.3,
-      payload: siigoInvoicePayloadSchema.parse({
-        ...validPayload,
-        items: [
-          { code: "A", description: "A", quantity: 1, taxed_price: 0.1 },
-          { code: "B", description: "B", quantity: 1, taxed_price: 0.2 },
-        ],
-        payments: [{ id: 5636, value: 0.3 }],
-      }),
-    }));
-    expect(res.status).toBe(200);
-  });
-
-  it("refuses a VAT-exclusive `price` payload rather than comparing it wrongly", async () => {
-    const res = await POST(makeRequest({
-      consultationId: CONSULTATION_ID,
-      expectedTotal: 80000,
-      payload: siigoInvoicePayloadSchema.parse(mockSiigoInvoicePayloads[0]),
-    }));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("total_mismatch");
-    expect(json.error.message).toContain("taxed_price");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when expectedTotal is missing: the check cannot be skipped by omission", async () => {
-    const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, payload: validPayload }));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("invalid_payload");
-    expect(json.error.message).toContain("expectedTotal");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 when consultationId is missing, so an unlinked invoice can never be stamped", async () => {
-    // `expectedTotal` is supplied so the only thing wrong with this request is
-    // the missing consultationId — otherwise the test would pass for the wrong
-    // reason once the C-11/D field became mandatory.
-    const res = await POST(makeRequest({ expectedTotal: EXPECTED_TOTAL, payload: validPayload }));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("invalid_payload");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 502 with a Spanish message when SiigoAuthError is thrown, and takes no claim", async () => {
-    vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("missing_credentials", "SIIGO_USERNAME no configurada."));
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(502);
-    expect(json.error.code).toBe("missing_credentials");
-    expect(json.error.message).toContain("Error de autenticacion");
-    expect(json.error.message).not.toContain("SIIGO_USERNAME");
-    expect(claims.size).toBe(0);
-  });
-
-  it("releases the claim on a Siigo 4xx rejection, so staff can correct the data and retry", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("invalid_identification");
-    expect(json.error.message).toBe("NIT invalido");
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  it("releases the claim on a Siigo rate-limit error (429 creates no document)", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("requests_limit", "Límite excedido.", 429));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(429);
-    expect((await res.json()).error.code).toBe("requests_limit");
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  it("KEEPS the claim as `unknown` on a status-less network failure — a dropped connection is not proof the invoice was not created", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API."));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("service_unavailable");
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("KEEPS the claim as `unknown` on a Siigo timeout, and blocks a blind retry with 409", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
-
-    expect((await POST(makeRequest(validBody))).status).toBe(502);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-
-    const retry = await POST(makeRequest(validBody));
-    expect(retry.status).toBe(409);
-    expect((await retry.json()).error.message).toContain("no se pudo confirmar");
-  });
-
-  it("KEEPS the claim as `unknown` when Siigo returns 5xx", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("default", "Siigo request failed with HTTP 500.", 500));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(500);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("KEEPS the claim as `unknown` when the Siigo response body fails validation after a successful POST", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new Error("Invalid response shape"));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(500);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("lets an ANNULLED consultation be invoiced again — voiding an invoice so a corrected one can be issued is the point of a credit note", async () => {
-    claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-5", claimed_at: new Date(), last_error: null });
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-REBILL", number: 9, cufe: "CUFE-9", status: "Accepted" as const, observations: undefined });
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REBILL" });
-  });
-
-  it("still blocks a second device while the re-billing of an annulled consultation is in flight", async () => {
-    claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "NC-6", claimed_at: new Date(), last_error: null });
-    let resolveSiigo: ((v: unknown) => void) | undefined;
-    const inFlight = new Promise((resolve) => { resolveSiigo = resolve; });
-    vi.mocked(submitInvoice).mockImplementation(async () => {
-      await inFlight;
-      return { id: "INV-REBILL-RACE", number: 10, cufe: "C", status: "Accepted" as const, observations: undefined };
+      ...(netConfirmed !== undefined ? { netConfirmed } : {}),
     });
 
-    const first = POST(makeRequest(validBody, "IDEMKEYCCC"));
-    const second = POST(makeRequest(validBody, "IDEMKEYDDD"));
-    await Promise.resolve();
-    resolveSiigo?.(null);
+    function creditNoteInvoice(originalConsultationId: string) {
+      return {
+        id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
+        total_with_vat: -29.22, consultation: null, credit_note: true,
+        original_consultation: originalConsultationId, client: null, invoice_number: null,
+      };
+    }
 
-    const [resA, resB] = await Promise.all([first, second]);
-    expect([resA.status, resB.status].sort()).toEqual([200, 409]);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-  });
+    it("bypasses the mismatch when netConfirmed is true AND a real credit note backs this consultation", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-NC", number: 1, cufe: "CUFE-NC", status: "Accepted" as const, observations: undefined });
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
 
-  it("reports SUCCESS when Siigo 500s but the document turns out to exist — only the response was lost", async () => {
-    // Measured on the Siigo sandbox: ~1 POST in 10 returns HTTP 500 with an
-    // identical payload. Without this, 10% of emissions wedge a consultation.
-    const stamped = { id: "INV-RECON", number: 42, cufe: "CUFE-R", status: "Accepted" as const, observations: undefined };
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockResolvedValue(stamped);
+      const res = await POST(makeRequest(mismatchedBody(true)));
 
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ...stamped, history: expect.objectContaining({ persisted: true }) });
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-  });
-
-  it("retries with a FRESH idempotency key once Siigo confirms nothing was created", async () => {
-    // Siigo records an idempotency key even on a failed request and rejects
-    // its reuse with 400 documents_service, so the retry must not reuse it.
-    vi.mocked(submitInvoice)
-      .mockRejectedValueOnce(new SiigoApiError("unhandled_error", "Unhandled error", 500))
-      .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-
-    const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
-
-    expect(res.status).toBe(200);
-    expect(submitInvoice).toHaveBeenCalledTimes(2);
-    const firstKey = vi.mocked(submitInvoice).mock.calls[0][3];
-    const secondKey = vi.mocked(submitInvoice).mock.calls[1][3];
-    expect(firstKey).toBe("IDEMKEYFIRST");
-    expect(secondKey).not.toBe(firstKey);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
-  });
-
-  it("keeps the SAME marker on the retry, so the second reconciliation can still find it", async () => {
-    vi.mocked(submitInvoice)
-      .mockRejectedValueOnce(new SiigoApiError("unhandled_error", "Unhandled error", 500))
-      .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
-
-    await POST(makeRequest(validBody, "IDEMKEYFIRST"));
-
-    const obsA = (vi.mocked(submitInvoice).mock.calls[0][0] as { observations?: string }).observations;
-    const obsB = (vi.mocked(submitInvoice).mock.calls[1][0] as { observations?: string }).observations;
-    expect(obsA).toBe(obsB);
-    expect(obsA).toContain("FEV:IDEMKEYFIRST");
-  });
-
-  it("falls back to `unknown` when the retry also fails and the document still cannot be found", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(500);
-    expect(submitInvoice).toHaveBeenCalledTimes(2);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("does NOT retry when the reconciliation lookup itself fails — a failed check is not evidence of absence", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("service_unavailable", "No se pudo verificar."));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(res.status).toBe(502);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("a reconciliation TIMEOUT is unresolved: no retry, claim stays `unknown`, never released", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió."));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(res.status).toBe(502);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("returns 409 and blocks when the marker matches more than one document", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockRejectedValue(new AmbiguousReconciliationError(2));
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("ambiguous_reconciliation");
-    expect(json.error.message).toContain("nota crédito");
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-
-  it("C-7: returns 409 (not a silent retry) when the reconciliation search is truncated — absence is unconfirmed, not proven", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
-    vi.mocked(reconcileInvoice).mockRejectedValue(new ReconciliationTruncatedError(5));
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("reconciliation_truncated");
-    // Must NOT read like "the invoice does not exist" — that reading is
-    // exactly what caused the double-emission this guard exists to prevent.
-    expect(json.error.message).not.toContain("no existe");
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-  });
-
-  it("never reconciles on a 4xx — Siigo already proved nothing was created", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(400);
-    expect(reconcileInvoice).not.toHaveBeenCalled();
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  it("C-5: RECONCILES instead of failing immediately on `duplicated_document` — that 400 means the OPPOSITE of 'nothing was created'", async () => {
-    const existing = { id: "INV-DUP", number: 99, cufe: "CUFE-DUP", status: "Accepted" as const, observations: undefined };
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("duplicated_document", "El documento ya existe.", 400));
-    vi.mocked(reconcileInvoice).mockResolvedValue(existing);
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ...existing, history: expect.objectContaining({ persisted: true }) });
-    expect(reconcileInvoice).toHaveBeenCalled();
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-DUP" });
-  });
-
-  it("C-5: parks the claim as `unknown`, NOT released, when `duplicated_document` persists and reconciliation can't find the marker — releasing it would let a receptionist retry and genuinely double-stamp", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("duplicated_document", "El documento ya existe.", 400));
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(400);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(claims.has(CONSULTATION_ID)).toBe(true);
-  });
-
-  it("C-5: same treatment for `already_exists` — also a 4xx that proves creation, not absence", async () => {
-    const existing = { id: "INV-AE", number: 100, cufe: "CUFE-AE", status: "Accepted" as const, observations: undefined };
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("already_exists", "Ya existe.", 400));
-    vi.mocked(reconcileInvoice).mockResolvedValue(existing);
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-AE" });
-  });
-
-  it("C-6: a malformed Idempotency-Key is rejected BEFORE the claim is taken — no consultation is left wedged in `unknown` for a request that never touched Siigo", async () => {
-    const res = await POST(makeRequest(validBody, "clave-con-guiones"));
-
-    expect(res.status).toBe(400);
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-});
-
-/**
- * Task 1.5 — the internal retry is gated on the request budget (280 s). The
- * route's deadline reads `Date.now`, so a fake clock is advanced from inside
- * the mocked Siigo/Provet calls to simulate where the time went. The clock
- * starts at the real time so the session cookie still verifies.
- */
-describe("POST /api/invoices — task 1.5: retry gated on the remaining request budget", () => {
-  let clock = 0;
-  const advance = (ms: number) => { clock += ms; };
-  const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    clock = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => clock);
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
-  });
-  afterEach(() => vi.mocked(Date.now).mockRestore());
-
-  it("(a) retries when a full POST + reconciliation still fits in the remaining budget", async () => {
-    // 50 s spent → 230 s left ≥ 120 s POST + 60 s reconciliation estimate (delay 0).
-    vi.mocked(submitInvoice)
-      .mockImplementationOnce(async () => { advance(50_000); throw siigo500(); })
-      .mockResolvedValueOnce({ id: "INV-2ND", number: 43, cufe: "C", status: "Accepted" as const, observations: undefined });
-
-    const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
-
-    expect(res.status).toBe(200);
-    expect(submitInvoice).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(120_000);
-    expect(vi.mocked(submitInvoice).mock.calls[1][4]).toBe(120_000);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-2ND" });
-  });
-
-  it("(b) does NOT retry when it no longer fits: claim stays `unknown`, never released, with an honest Spanish message", async () => {
-    // 101 s spent → 179 s left < 120 s POST + 60 s reconciliation estimate (delay 0).
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(101_000); throw siigo500(); });
-
-    const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
-    const json = await res.json();
-
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(reconcileInvoice).toHaveBeenCalledTimes(1);
-    expect(res.status).toBe(504);
-    expect(json.error.code).toBe("emission_time_budget_exhausted");
-    expect(json.error.message).toContain("no se reintentó por tiempo");
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no se reintentó por tiempo");
-  });
-
-  it("(c) a 4xx still releases the claim, even with the budget almost spent", async () => {
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => {
-      advance(270_000);
-      throw new SiigoApiError("invalid_reference", "Cliente inexistente.", 400);
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalled();
     });
 
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(400);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(reconcileInvoice).not.toHaveBeenCalled();
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  it("clamps the first POST's timeout so a reconciliation still fits after it", async () => {
-    // Provet ate 150 s → 130 s left − 60 s reconciliation reserve = 70 s POST.
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(150_000); return []; });
-    vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    expect(vi.mocked(submitInvoice).mock.calls[0][4]).toBe(70_000);
-  });
-
-  it("refuses BEFORE the claim when not even a short first POST fits — nothing sent, consultation not wedged", async () => {
-    // Provet ate 200 s → 80 s left − 60 s reserve = 20 s < 30 s minimum POST.
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(200_000); return []; });
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(503);
-    expect(json.error.code).toBe("emission_not_started_time_budget");
-    expect(submitInvoice).not.toHaveBeenCalled();
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
-  const reconcileUntilDeadline = async (_m: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
-    advance(deadline?.remainingMs() ?? 0);
-    throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
-  };
-
-  it("passes the request deadline to the reconciliation", async () => {
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
-    vi.mocked(reconcileInvoice).mockResolvedValueOnce({ id: "INV-R", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(200);
-    const deadline = vi.mocked(reconcileInvoice).mock.calls[0][3];
-    expect(deadline?.remainingMs()).toBe(270_000);
-  });
-
-  it("(1.10) budget runs out during the reconciliation after POST #1: claim `unknown`, never released, no extra POST", async () => {
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
-    vi.mocked(reconcileInvoice).mockImplementationOnce(reconcileUntilDeadline);
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(504);
-    expect(json.error.code).toBe("emission_time_budget_exhausted");
-    expect(json.error.message).toContain("no quedó tiempo en la petición para verificar");
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(reconcileInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("error original del POST"), CONSULTATION_ID, expect.any(SiigoApiError));
-    errSpy.mockRestore();
-  });
-
-  it("(1.10) budget runs out during the reconciliation after POST #2: claim `unknown`, never released, no third POST", async () => {
-    vi.mocked(submitInvoice)
-      .mockImplementationOnce(async () => { advance(10_000); throw siigo500(); })
-      .mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
-    vi.mocked(reconcileInvoice)
-      .mockResolvedValueOnce(null)
-      .mockImplementationOnce(reconcileUntilDeadline);
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(504);
-    expect(json.error.code).toBe("emission_time_budget_exhausted");
-    expect(submitInvoice).toHaveBeenCalledTimes(2);
-    expect(reconcileInvoice).toHaveBeenCalledTimes(2);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("no quedó tiempo");
-    errSpy.mockRestore();
-  });
-
-  it("(1.10) the invoice was FOUND but its CUFE could not be read in time: claim `unknown` whose last_error names the id and the POST error", async () => {
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(120_000); throw siigo500(); });
-    vi.mocked(reconcileInvoice).mockImplementationOnce(async () => {
-      throw new ReconciliationBudgetExhaustedError("leer la factura verificada", { id: "INV-9", number: 77 });
-    });
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(504);
-    expect(json.error.code).toBe("emission_time_budget_exhausted");
-    expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
-    expect(json.error.message).toContain("NO la reemita");
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("INV-9");
-    expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Error original de Siigo: Unhandled error");
-    errSpy.mockRestore();
-  });
-
-  it("a plain reconciliation timeout (own 30 s, not the deadline) keeps its previous 502 and `unknown` claim", async () => {
-    vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(10_000); throw siigo500(); });
-    vi.mocked(reconcileInvoice).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió."));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(502);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
-  });
-});
-
-describe("POST /api/invoices — C-12: server-side re-fetch closes the client-controlled total gap", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    // C-18. See the identical comment in the top-level `beforeEach` above.
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
-  });
-
-  it("the check can no longer be evaded by a client whose expectedTotal and payload merely agree with EACH OTHER — this is exactly the C-11/D gap C-12 closes", async () => {
-    // Client sends payload + expectedTotal that are internally consistent
-    // (both say 80000), same as C-11/D would accept. But Provet's actual
-    // header for this consultation is 1 — a stale/tampered client. The
-    // old check (comparing payload against the client's own expectedTotal)
-    // would have passed this; the new one, comparing against a fetched
-    // value, must not.
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 1)]);
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("total_mismatch");
-    expect(submitInvoice).not.toHaveBeenCalled();
-    expect(claims.size).toBe(0);
-  });
-
-  it("fetches Provet's total BEFORE acquiring the claim and BEFORE touching Siigo", async () => {
-    await POST(makeRequest(validBody));
-    expect(fetchInvoicesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, "provet-tok-live", anyDeadline);
-    expect(getSiigoAccessToken).toHaveBeenCalled();
-    // Call order: Provet fetch resolves before Siigo auth is even requested.
-    const provetCallOrder = vi.mocked(fetchInvoicesForConsultation).mock.invocationCallOrder[0];
-    const siigoCallOrder = vi.mocked(getSiigoAccessToken).mock.invocationCallOrder[0];
-    expect(provetCallOrder).toBeLessThan(siigoCallOrder);
-  });
-
-  it("returns 409 no_provet_invoice when Provet reports nothing for the consultation, and takes no claim", async () => {
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([]);
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("no_provet_invoice");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 409 ambiguous_consultation_invoice when Provet reports more than one non-credit-note invoice — fails loud rather than guessing which is authoritative", async () => {
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
-      provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
-      provetInvoice(CONSULTATION_ID, 200),
-    ]);
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("ambiguous_consultation_invoice");
-    expect(json.error.message).toContain("Provet Cloud");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 502 when Provet auth fails during this check, without touching Siigo or the claims table", async () => {
-    const { ProvetAuthError } = await import("@/services/provetAuth");
-    vi.mocked(getProvetAccessToken).mockRejectedValue(new ProvetAuthError("missing_credentials", "PROVET_CLIENT_ID no configurada."));
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(502);
-    expect(json.error.code).toBe("missing_credentials");
-    expect(claims.size).toBe(0);
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("returns 502 when the Provet invoice fetch itself fails, without touching Siigo or the claims table", async () => {
-    const { ProvetApiError } = await import("@/services/provetApi");
-    vi.mocked(fetchInvoicesForConsultation).mockRejectedValue(new ProvetApiError("service_unavailable", "No se pudo contactar la API de Provet (/invoice)."));
-    const res = await POST(makeRequest(validBody));
-    const json = await res.json();
-
-    expect(res.status).toBe(502);
-    expect(json.error.code).toBe("service_unavailable");
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/invoices — C-15: netConfirmed bypass requires a REAL credit note, verified server-side", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 158.28)]);
-    // C-18. See the identical comment in the top-level `beforeEach` above.
-    // Individual tests below override this to supply a real/fake credit note.
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
-  });
-
-  /** Same mismatch fixture as the C-11/D test above (158.28 header vs 187.50 lines). */
-  const mismatchedBody = (netConfirmed?: boolean) => ({
-    consultationId: CONSULTATION_ID,
-    expectedTotal: 158.28,
-    payload: siigoInvoicePayloadSchema.parse({
-      ...validPayload,
-      items: [
-        { code: "SERV-CG-01", description: "Consulta general", quantity: 1, taxed_price: 100 },
-        { code: "SERV-AMX-01", description: "Amoxicillin 250mg", quantity: 1, taxed_price: 87.5 },
-      ],
-      payments: [{ id: 5636, value: 187.5 }],
-    }),
-    ...(netConfirmed !== undefined ? { netConfirmed } : {}),
-  });
-
-  function creditNoteInvoice(originalConsultationId: string) {
-    return {
-      id: "PROVET-NC-1", url: null, status: "3", total: -29.22, total_vat: 0,
-      total_with_vat: -29.22, consultation: null, credit_note: true,
-      original_consultation: originalConsultationId, client: null, invoice_number: null,
-    };
-  }
-
-  it("bypasses the mismatch when netConfirmed is true AND a real credit note backs this consultation", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-NC", number: 1, cufe: "CUFE-NC", status: "Accepted" as const, observations: undefined });
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
-
-    const res = await POST(makeRequest(mismatchedBody(true)));
-
-    expect(res.status).toBe(200);
-    expect(submitInvoice).toHaveBeenCalled();
-  });
-
-  it("still returns 400 total_mismatch when netConfirmed is true but NO invoice at all backs this consultation — a client (or a frontend bug) cannot self-certify", async () => {
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    const res = await POST(makeRequest(mismatchedBody(true)));
-    const json = await res.json();
-
-    expect(res.status).toBe(400);
-    expect(json.error.code).toBe("total_mismatch");
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("still returns 400 total_mismatch when netConfirmed is true but the only invoices found are NOT credit notes", async () => {
-    serveCreditNotes([provetInvoice(CONSULTATION_ID, 158.28)]);
-    const res = await POST(makeRequest(mismatchedBody(true)));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("total_mismatch");
-  });
-
-  it("still returns 400 total_mismatch when netConfirmed is true but the only credit note found belongs to a DIFFERENT consultation", async () => {
-    serveCreditNotes([creditNoteInvoice("some-other-consultation")]);
-    const res = await POST(makeRequest(mismatchedBody(true)));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("total_mismatch");
-  });
-
-  it("returns 409 credit_note_confirmation_required when netConfirmed is omitted (defaults false) and a real credit note exists — the human must explicitly check the box", async () => {
-    // C-18. Before C-18(a), this fell through to `total_mismatch` because the
-    // mixed payload never agreed with `provetTotal` either. After C-18(a), a
-    // payload built from the ordinaria's rows alone WOULD agree — so this
-    // check is now what blocks it, with an honest reason instead of a
-    // mismatch that no longer exists.
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
-    const res = await POST(makeRequest(mismatchedBody())); // no netConfirmed field at all
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("closes the C-18(a) gap: a hand-crafted, ordinaria-only payload that WOULD pass assertPayloadMatchesProvetTotal is still blocked when a real credit note exists and netConfirmed is false", async () => {
-    // This is the exact scenario C-18(a) made newly possible: a payload built
-    // from the ordinaria's rows alone (like `validBody`/`EXPECTED_TOTAL`)
-    // agrees with `resolveConsultationInvoiceTotal` (both exclude credit
-    // notes), so `assertPayloadMatchesProvetTotal` alone would let this
-    // through. The client-side `ConsultationHasCreditNoteError`
-    // (consultationQueue.ts) never runs here — this simulates a direct POST
-    // that skips the drawer entirely.
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
-    const res = await POST(makeRequest(validBody)); // no netConfirmed field at all
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  // §8.2 — decided 2026-09-22. A native Provet credit note reversing the
-  // whole consultation BEFORE its invoice exists means there was no sale:
-  // nothing is emitted, and the confirmation checkbox does not change that.
-  describe("full reversal before invoicing (§8.2)", () => {
-    const B = "https://p.test/api/0.1";
-    const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: null };
-    const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
-    const rows = (ncSum: number) => [
-      { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
-      { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
-    ];
-
-    it("returns 409 consultation_fully_reversed even with netConfirmed: true — Siigo is never called, no claim is taken", async () => {
-      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
-      serveCreditNotes([ordinary, nc(-EXPECTED_TOTAL)]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-EXPECTED_TOTAL));
-      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+    it("still returns 400 total_mismatch when netConfirmed is true but NO invoice at all backs this consultation — a client (or a frontend bug) cannot self-certify", async () => {
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      const res = await POST(makeRequest(mismatchedBody(true)));
       const json = await res.json();
-      expect(res.status).toBe(409);
-      expect(json.error.code).toBe("consultation_fully_reversed");
-      expect(json.error.message).toMatch(/#19/);
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("total_mismatch");
       expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("still returns 400 total_mismatch when netConfirmed is true but the only invoices found are NOT credit notes", async () => {
+      serveCreditNotes([provetInvoice(CONSULTATION_ID, 158.28)]);
+      const res = await POST(makeRequest(mismatchedBody(true)));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("total_mismatch");
+    });
+
+    it("still returns 400 total_mismatch when netConfirmed is true but the only credit note found belongs to a DIFFERENT consultation", async () => {
+      serveCreditNotes([creditNoteInvoice("some-other-consultation")]);
+      const res = await POST(makeRequest(mismatchedBody(true)));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("total_mismatch");
+    });
+
+    it("returns 409 credit_note_confirmation_required when netConfirmed is omitted (defaults false) and a real credit note exists — the human must explicitly check the box", async () => {
+      // C-18. Before C-18(a), this fell through to `total_mismatch` because the
+      // mixed payload never agreed with `provetTotal` either. After C-18(a), a
+      // payload built from the ordinaria's rows alone WOULD agree — so this
+      // check is now what blocks it, with an honest reason instead of a
+      // mismatch that no longer exists.
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
+      const res = await POST(makeRequest(mismatchedBody())); // no netConfirmed field at all
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("closes the C-18(a) gap: a hand-crafted, ordinaria-only payload that WOULD pass assertPayloadMatchesProvetTotal is still blocked when a real credit note exists and netConfirmed is false", async () => {
+      // This is the exact scenario C-18(a) made newly possible: a payload built
+      // from the ordinaria's rows alone (like `validBody`/`EXPECTED_TOTAL`)
+      // agrees with `resolveConsultationInvoiceTotal` (both exclude credit
+      // notes), so `assertPayloadMatchesProvetTotal` alone would let this
+      // through. The client-side `ConsultationHasCreditNoteError`
+      // (consultationQueue.ts) never runs here — this simulates a direct POST
+      // that skips the drawer entirely.
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([creditNoteInvoice(CONSULTATION_ID)]);
+      const res = await POST(makeRequest(validBody)); // no netConfirmed field at all
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("credit_note_confirmation_required");
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    // §8.2 — decided 2026-09-22. A native Provet credit note reversing the
+    // whole consultation BEFORE its invoice exists means there was no sale:
+    // nothing is emitted, and the confirmation checkbox does not change that.
+    describe("full reversal before invoicing (§8.2)", () => {
+      const B = "https://p.test/api/0.1";
+      const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: null };
+      const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
+      const rows = (ncSum: number) => [
+        { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
+        { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
+      ];
+
+      it("returns 409 consultation_fully_reversed even with netConfirmed: true — Siigo is never called, no claim is taken", async () => {
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
+        serveCreditNotes([ordinary, nc(-EXPECTED_TOTAL)]);
+        vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-EXPECTED_TOTAL));
+        const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+        const json = await res.json();
+        expect(res.status).toBe(409);
+        expect(json.error.code).toBe("consultation_fully_reversed");
+        expect(json.error.message).toMatch(/#19/);
+        expect(submitInvoice).not.toHaveBeenCalled();
+        expect(claims.has(CONSULTATION_ID)).toBe(false);
+      });
+
+      it("a PARTIAL native credit note does not block: with netConfirmed the gross invoice is emitted and the credit note follows on its own", async () => {
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
+        serveCreditNotes([ordinary, nc(-30000)]);
+        vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-30000));
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+        const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+        expect(res.status).toBe(200);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["18", "19"]), "provet-tok-live", anyDeadline);
+      });
+
+      it("no credit note → no extra row fetch", async () => {
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-O", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+        await POST(makeRequest(validBody));
+        expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+      });
+    });
+
+    it("still checks for a credit note on the ordinary (non-mismatched) path — C-18 closed the round-trip skip that made this evadable", async () => {
+      // Superseded test: this used to assert the credit-note fetch was NEVER called
+      // for an ordinary emission, as an explicit performance optimization
+      // ("no extra Provet round-trip when there is nothing to confirm"). C-18
+      // removed that optimization on purpose — see the `beforeEach` comment —
+      // because it was also the security gap: after C-18(a), an ordinaria-only
+      // payload for a consultation WITH a real credit note passes
+      // `assertPayloadMatchesProvetTotal` too, so skipping this fetch would
+      // have let a direct POST bypass the guard entirely.
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-ORD", number: 1, cufe: "CUFE-ORD", status: "Accepted" as const, observations: undefined });
+      const res = await POST(makeRequest(validBody));
+      expect(res.status).toBe(200);
+      expect(fetchCreditNotesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, "provet-tok-live", anyDeadline);
+    });
+  });
+
+  /**
+   * Task 2.5 — the pre-claim phase (Provet reads + Siigo auth) consumes the
+   * request deadline. Running out there is a 503 with no claim and no Siigo
+   * call, never a function killed by the platform (§H 1.9). Same fake clock as
+   * task 1.5.
+   */
+  describe("POST /api/invoices — task 2.5: pre-claim phase under the request deadline", () => {
+    let clock = 0;
+    const advance = (ms: number) => { clock += ms; };
+    const PROVET_BASE = "https://provet.example/api/0.1";
+    const claimInserts = () => queryMock.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO invoice_claims")).length;
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      clock = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+    const savedBaseUrl = process.env.PROVET_BASE_URL;
+    beforeEach(() => { process.env.PROVET_BASE_URL = PROVET_BASE; });
+    afterEach(async () => {
+      vi.mocked(Date.now).mockRestore();
+      const actual = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
+      vi.mocked(fetchWithTimeout).mockImplementation(actual.fetchWithTimeout);
+      if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
+      else process.env.PROVET_BASE_URL = savedBaseUrl;
+    });
+
+    /**
+     * The REAL `fetchCreditNotesForConsultation` against a Provet whose every page takes 30 s and
+     * always has a `next`: only the route's deadline can stop it. The transport
+     * is faked on the fake clock and honours the timeout it is handed, so a page
+     * clamped to the time left times out exactly as `AbortSignal.timeout` would.
+     */
+    const slowProvet = (pageMs: number) => {
+      let page = 0;
+      return async (url: string | URL, _init: RequestInit | undefined, timeoutMs: number) => {
+        if (pageMs > timeoutMs) {
+          advance(timeoutMs);
+          throw new HttpTimeoutError(String(url), timeoutMs);
+        }
+        advance(pageMs);
+        page++;
+        return new Response(
+          JSON.stringify({ count: 999_999, next: `${PROVET_BASE}/invoice/?page=${page + 1}`, previous: null, results: [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      };
+    };
+
+    it("Provet pages eat the whole budget → 503 emission_not_started_time_budget, 0 claims, 0 Siigo calls", async () => {
+      const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(actual.fetchCreditNotesForConsultation);
+      vi.mocked(fetchWithTimeout).mockImplementation(slowProvet(30_000));
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(503);
+      expect(json.error.code).toBe("emission_not_started_time_budget");
+      // 280 s / 30 s per page: 9 pages answer; the 10th gets the 10 s left and times out at the deadline.
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(10);
+      expect(vi.mocked(fetchWithTimeout).mock.calls[9][2]).toBe(10_000);
+      expect(claimInserts()).toBe(0);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("budget spent exactly between two pages → the next page is never requested, same 503", async () => {
+      const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(actual.fetchCreditNotesForConsultation);
+      vi.mocked(fetchWithTimeout).mockImplementation(slowProvet(28_000));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
+      // 10 × 28 s = 280 s: the 11th page finds 0 s left and is refused without a request.
+      expect(fetchWithTimeout).toHaveBeenCalledTimes(10);
+      expect(claimInserts()).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("Siigo auth cut by the deadline (its clamped timeout fires with no time left) → 503, no claim", async () => {
+      vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
+        advance(deadline?.remainingMs() ?? 0);
+        throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
+      });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
+      expect(claimInserts()).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("hands the same request deadline to every Provet read and to the Siigo auth", async () => {
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(100_000); return []; });
+      vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+
+      await POST(makeRequest(validBody));
+
+      // One deadline object, created at t0: 100 s spent → 180 s left for all of them.
+      const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
+      expect(deadline?.remainingMs()).toBe(180_000);
+      expect(vi.mocked(fetchInvoicesForConsultation).mock.calls[0][2]).toBe(deadline);
+      expect(vi.mocked(fetchCreditNotesForConsultation).mock.calls[0][2]).toBe(deadline);
+      expect(vi.mocked(getSiigoAccessToken).mock.calls[0][0]).toBeUndefined();
+      expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
+    });
+
+    it("the rows read for a related credit note also receives the deadline", async () => {
+      serveCreditNotes([
+        provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
+        { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID },
+      ]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(503);
+      expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(vi.mocked(fetchCreditNotesForConsultation).mock.calls[0][2]);
+      expect(claimInserts()).toBe(0);
+    });
+
+    it("Provet auth with no budget left → 503, no claim, no Siigo call", async () => {
+      vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new ProvetAuthError("request_budget_exhausted", "sin tiempo"));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
+      expect(claimInserts()).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("Siigo auth with no budget left → 503, no claim, no POST", async () => {
+      vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
+      expect(claimInserts()).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("a Provet request_timeout with time still left stays a 502, as before", async () => {
+      vi.mocked(fetchCreditNotesForConsultation).mockRejectedValueOnce(new ProvetApiError("request_timeout", "Provet no respondió."));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("request_timeout");
+      expect(claimInserts()).toBe(0);
+    });
+  });
+
+  /**
+   * Task 2.8 — the emission no longer downloads `/invoice/` whole. The REAL
+   * Provet fetchers run against a fake tenant behind `fetchWithTimeout`, so what
+   * is counted is what would go over the wire.
+   */
+  describe("POST /api/invoices — task 2.8: Provet load does not grow with the tenant's invoice history", () => {
+    const PROVET_BASE = "https://provet.example/api/0.1";
+    const savedBaseUrl = process.env.PROVET_BASE_URL;
+    const inv = (id: string, over: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw => ({
+      id, url: `${PROVET_BASE}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
+      consultation: null, credit_note: false, original_consultation: null, client: null, invoice_number: null, ...over,
+    });
+    const row = (id: string, invoiceId: string, sum: number, credited: string | null) => ({
+      url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/5/`,
+      name: "Consulta", quantity: credited ? -1 : 1, price: 0, price_with_vat: 0, vat_percentage: 0,
+      sum_total: sum, sum: 0, sum_vat: 0, credited_invoicerow: credited ? `${PROVET_BASE}/invoicerow/${credited}/` : null,
+    });
+
+    /**
+     * `history` ordinaries of other consultations, with a 1-in-200 credit
+     * note, plus this consultation's ordinary and the credit note that fully
+     * reverses it. `honorFilters: false` = a Provet that accepts and ignores
+     * every filter (§2.14 shows it does that for undeclared ones).
+     */
+    function fakeTenant(history: number, honorFilters = true, creditNoteTotal = -EXPECTED_TOTAL) {
+      const invoices: ProvetInvoiceRaw[] = [];
+      for (let i = 0; i < history; i++) {
+        invoices.push(inv(`H${i}`, { consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: 50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
+      }
+      invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL }));
+      invoices.push(inv("19", { credit_note: true, original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
+      const rows = [row("48", "18", EXPECTED_TOTAL, null), row("49", "19", creditNoteTotal, "48")];
+
+      const calls: URL[] = [];
+      vi.mocked(fetchWithTimeout).mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        calls.push(url);
+        const q = url.searchParams;
+        let results: unknown[];
+        if (url.pathname.endsWith("/invoicerow/")) {
+          const ids = (q.get("invoice__in") ?? "").split(",");
+          results = honorFilters ? rows.filter((r) => ids.includes(extractId(r.invoice) ?? "")) : rows;
+        } else {
+          results = invoices.filter((i) =>
+            !honorFilters ||
+            ((!q.has("consultation__is") || extractId(i.consultation) === q.get("consultation__is")) &&
+              (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
+        }
+        const pageNo = Number(q.get("page") ?? "1");
+        const size = Number(q.get("page_size") ?? "50");
+        const slice = results.slice((pageNo - 1) * size, pageNo * size);
+        const next = pageNo * size < results.length ? (() => { const n = new URL(url); n.searchParams.set("page", String(pageNo + 1)); return n.toString(); })() : null;
+        return new Response(JSON.stringify({ count: results.length, next, previous: null, results: slice }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      });
+      return calls;
+    }
+
+    const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
+    /** Provet's documented weight: ceil(page_size / 50) per request (EVIDENCIA_APIS.md §2.4). */
+    const invoiceWeight = (calls: URL[]) => invoiceCalls(calls).reduce((w, u) => w + Math.ceil(Number(u.searchParams.get("page_size") ?? "50") / 50), 0);
+
+    async function emit(history: number, honorFilters = true, creditNoteTotal = -EXPECTED_TOTAL) {
+      const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+      vi.mocked(fetchInvoicesForConsultation).mockImplementation(actual.fetchInvoicesForConsultation);
+      vi.mocked(fetchCreditNotesForConsultation).mockImplementation(actual.fetchCreditNotesForConsultation);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
+      const calls = fakeTenant(history, honorFilters, creditNoteTotal);
+      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
+      return { calls, status: res.status, code: (await res.json()).error?.code };
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      process.env.PROVET_BASE_URL = PROVET_BASE;
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+    afterEach(async () => {
+      const actualTimeout = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
+      vi.mocked(fetchWithTimeout).mockImplementation(actualTimeout.fetchWithTimeout);
+      vi.mocked(fetchInvoicesForConsultation).mockReset();
+      vi.mocked(fetchCreditNotesForConsultation).mockReset();
+      vi.mocked(fetchInvoiceRowsForInvoices).mockReset();
+      if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
+      else process.env.PROVET_BASE_URL = savedBaseUrl;
+    });
+
+    it("never sends an unfiltered /invoice/ request", async () => {
+      const { calls, status, code } = await emit(50);
+      expect(status).toBe(409);
+      expect(code).toBe("consultation_fully_reversed");
+      expect(invoiceCalls(calls)).toHaveLength(2);
+      for (const u of invoiceCalls(calls)) {
+        expect(u.searchParams.has("consultation__is") || u.searchParams.get("credit_note__is") === "true").toBe(true);
+      }
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same weight, same outcome", async () => {
+      const small = await emit(50);
+      const smallCalls = invoiceCalls(small.calls).length;
+      const smallWeight = invoiceWeight(small.calls);
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      const large = await emit(5_000);
+
+      expect(invoiceCalls(large.calls)).toHaveLength(smallCalls);
+      expect(invoiceWeight(large.calls)).toBe(smallWeight);
+      expect(large.calls).toHaveLength(small.calls.length);
+      expect([large.status, large.code]).toEqual([small.status, small.code]);
+    });
+
+    it("a Provet that ignores every filter costs more requests but reaches the same verdict (client-side filters, deduped union)", async () => {
+      const honored = await emit(50);
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      const ignored = await emit(50, false);
+
+      expect([ignored.status, ignored.code]).toEqual([honored.status, honored.code]);
+      expect(ignored.code).toBe("consultation_fully_reversed");
       expect(claims.has(CONSULTATION_ID)).toBe(false);
     });
 
-    it("a PARTIAL native credit note does not block: with netConfirmed the gross invoice is emitted and the credit note follows on its own", async () => {
-      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
-      serveCreditNotes([ordinary, nc(-30000)]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows(-30000));
+    it("…and a partial credit note seen by BOTH reads is counted once: half the invoice is not a full reversal", async () => {
+      // If Provet ignores `consultation__is`, the consultation's own read already
+      // holds credit note #19; counted twice, −40,000 × 2 would reach the 80,000
+      // invoice and `findFullReversal` would block a legitimate emission.
       vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-      const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
-      expect(res.status).toBe(200);
-      expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["18", "19"]), "provet-tok-live", anyDeadline);
-    });
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      const honored = await emit(50, true, -40_000);
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      const ignored = await emit(50, false, -40_000);
 
-    it("no credit note → no extra row fetch", async () => {
-      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-O", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-      await POST(makeRequest(validBody));
-      expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+      expect(honored.status).toBe(200);
+      expect(ignored.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("still checks for a credit note on the ordinary (non-mismatched) path — C-18 closed the round-trip skip that made this evadable", async () => {
-    // Superseded test: this used to assert the credit-note fetch was NEVER called
-    // for an ordinary emission, as an explicit performance optimization
-    // ("no extra Provet round-trip when there is nothing to confirm"). C-18
-    // removed that optimization on purpose — see the `beforeEach` comment —
-    // because it was also the security gap: after C-18(a), an ordinaria-only
-    // payload for a consultation WITH a real credit note passes
-    // `assertPayloadMatchesProvetTotal` too, so skipping this fetch would
-    // have let a direct POST bypass the guard entirely.
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-ORD", number: 1, cufe: "CUFE-ORD", status: "Accepted" as const, observations: undefined });
-    const res = await POST(makeRequest(validBody));
-    expect(res.status).toBe(200);
-    expect(fetchCreditNotesForConsultation).toHaveBeenCalledWith(CONSULTATION_ID, "provet-tok-live", anyDeadline);
+  describe("POST /api/invoices — task 4.3: the server writes the history row with the emission claim", () => {
+    /** What the drawer confirmed; `paidAmount`/`identificationNumber` deliberately disagree with the payload. */
+    const formSnapshot = {
+      name: "María García López",
+      identificationType: "CC" as const,
+      identificationNumber: "999999999",
+      email: "maria.garcia@email.com",
+      phone: "3105550101",
+      paymentMethod: "Efectivo",
+      paidAmount: 1,
+      netConfirmed: false,
+    };
+    const withHistory = { ...validBody, history: { formSnapshot, patientName: "Luna" } };
+    const stamped = { id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted" as const, observations: undefined };
+
+    /** `invoices` row as inserted: [invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot]. */
+    function storedRow(invoiceId: string) {
+      const p = db.invoices.get(invoiceId);
+      if (!p) return undefined;
+      return {
+        invoiceId: p[0], invoiceNumber: p[1], cufe: p[2], status: p[3], consultationId: p[4],
+        paymentMethod: p[5], patientName: p[8], formSnapshot: p[9] === null ? null : JSON.parse(String(p[9])),
+      };
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+
+    it("Siigo OK → one transaction (claim, then row) with Siigo's cufe/status and paidAmount/identification from the payload", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+      const res = await POST(makeRequest(withHistory));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({ id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted", history: { persisted: true } });
+      expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", cufe: "CUFE-H1", status: "Accepted", paymentMethod: "Efectivo", patientName: "Luna" });
+      expect(storedRow("INV-H1")).toEqual({
+        invoiceId: "INV-H1", invoiceNumber: "501", cufe: "CUFE-H1", status: "Accepted", consultationId: CONSULTATION_ID,
+        paymentMethod: "Efectivo", patientName: "Luna",
+        formSnapshot: { ...formSnapshot, paidAmount: 80000, identificationNumber: "1234567890" },
+      });
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+      const tx = db.log.slice(db.log.indexOf("BEGIN"));
+      expect(tx).toEqual(["BEGIN", "UPDATE invoice_claims SET", "INSERT INTO invoices", "COMMIT"]);
+    });
+
+    it("the INSERT fails → 200 with the document, persisted: false, claim still `emitted` (fallback), no row", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+      db.failOn = ["INSERT INTO invoices"];
+
+      const res = await POST(makeRequest(withHistory));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({ id: "INV-H1", cufe: "CUFE-H1", history: { persisted: false } });
+      expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", paymentMethod: "Efectivo" });
+      expect(db.log).toContain("ROLLBACK");
+      expect(db.invoices.size).toBe(0);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
+    });
+
+    it("the database is gone after Siigo OK → 200 with the document, persisted: false, claim stays `pending` (never `unknown`)", async () => {
+      vi.mocked(submitInvoice).mockImplementation(async () => {
+        db.connectFails = true;
+        db.failOn = ["UPDATE invoice_claims"];
+        return stamped;
+      });
+
+      const res = await POST(makeRequest(withHistory));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({ id: "INV-H1", history: { persisted: false } });
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending" });
+      expect(db.invoices.size).toBe(0);
+    });
+
+    it("a reconciled emission (response lost) writes its row too", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("server_error", "boom", 500));
+      vi.mocked(reconcileInvoice).mockResolvedValue({ ...stamped, id: "INV-REC" });
+
+      const res = await POST(makeRequest(withHistory));
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).history.persisted).toBe(true);
+      expect(storedRow("INV-REC")).toMatchObject({ cufe: "CUFE-H1", patientName: "Luna" });
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REC" });
+    });
+
+    it("an old client without `history` → row with no snapshot/patient, payment label from the catalog", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(storedRow("INV-H1")).toMatchObject({ paymentMethod: "Efectivo", patientName: null, formSnapshot: null });
+    });
+
+    it("a declared payment label that maps to another Siigo payment is replaced by the first label of the real one", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+      db.payments = [
+        { provetMethod: "Tarjeta", siigoPaymentTypeId: 77 },
+        { provetMethod: "Contado", siigoPaymentTypeId: 5636 },
+        { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 },
+      ];
+      const tarjeta = { ...withHistory, history: { formSnapshot: { ...formSnapshot, paymentMethod: "Tarjeta" } } };
+
+      await POST(makeRequest(tarjeta));
+      expect(storedRow("INV-H1")?.paymentMethod).toBe("Contado");
+
+      claims.clear();
+      resetDb();
+      db.payments = [{ provetMethod: "Contado", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
+      await POST(makeRequest(withHistory));
+      expect(storedRow("INV-H1")?.paymentMethod).toBe("Efectivo");
+    });
+
+    it("no label maps to the payment → the row is still written, with an empty payment method", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+      db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: null }];
+
+      const res = await POST(makeRequest(withHistory));
+
+      expect(res.status).toBe(200);
+      expect(storedRow("INV-H1")?.paymentMethod).toBe("");
+    });
+
+    it("a malformed `history` → 400 before Provet, the claim and Siigo", async () => {
+      const bad = { ...validBody, history: { formSnapshot: { ...formSnapshot, email: "no-es-correo" }, patientName: "" } };
+
+      const res = await POST(makeRequest(bad));
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_payload");
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("a blank or over-long patientName never blocks the emission: dropped, stored as NULL", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+      for (const patientName of ["   ", "x".repeat(201)]) {
+        claims.clear();
+        resetDb();
+        const res = await POST(makeRequest({ ...validBody, history: { formSnapshot, patientName } }));
+        expect(res.status).toBe(200);
+        expect(storedRow("INV-H1")).toMatchObject({ patientName: null, formSnapshot: expect.objectContaining({ name: formSnapshot.name }) });
+      }
+    });
+
+    it("the stored snapshot carries the request's netConfirmed, not the one the client declared in it", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+      await POST(makeRequest({ ...validBody, netConfirmed: false, history: { formSnapshot: { ...formSnapshot, netConfirmed: true } } }));
+
+      expect(storedRow("INV-H1")?.formSnapshot).toMatchObject({ netConfirmed: false });
+    });
+
+    it("catalog_mapping cannot be read → 503 with no claim and nothing sent to Siigo", async () => {
+      db.failOn = ["FROM catalog_mapping"];
+
+      const res = await POST(makeRequest(withHistory));
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("database_unavailable");
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("an invalid stored mapping does not block the emission (row without payment label)", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+      db.payments = "corrupto";
+
+      const res = await POST(makeRequest(withHistory));
+
+      expect(res.status).toBe(200);
+      expect(storedRow("INV-H1")?.paymentMethod).toBe("");
+    });
   });
 });
 
 /**
- * Task 2.5 — the pre-claim phase (Provet reads + Siigo auth) consumes the
- * request deadline. Running out there is a 503 with no claim and no Siigo
- * call, never a function killed by the platform (§H 1.9). Same fake clock as
- * task 1.5.
+ * Task 3.3 (§7.2-A1/A7/A8) — `invoice.emit`: one event per request, written
+ * after the response from copies, outside the claim/history transaction, with
+ * ids, codes and amounts only.
  */
-describe("POST /api/invoices — task 2.5: pre-claim phase under the request deadline", () => {
-  let clock = 0;
-  const advance = (ms: number) => { clock += ms; };
-  const PROVET_BASE = "https://provet.example/api/0.1";
-  const claimInserts = () => queryMock.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO invoice_claims")).length;
+describe("POST /api/invoices — task 3.3: audit event after the response", () => {
+  const formSnapshot = {
+    name: "María García López", identificationType: "CC" as const, identificationNumber: "1234567890",
+    email: "maria.garcia@email.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 80000,
+  };
+  const withHistory = { ...validBody, history: { formSnapshot, patientName: "Luna" } };
+  const stamped = { id: "INV-A1", number: 777, cufe: "CUFE-A1", status: "Accepted" as const, observations: undefined };
+  const paidCents = validPayload.payments.reduce((sum, p) => sum + Math.round(p.value * 100), 0);
 
   beforeEach(() => {
     vi.clearAllMocks();
     claims.clear();
     resetDb();
-    clock = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => clock);
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
     vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
     vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });
-  const savedBaseUrl = process.env.PROVET_BASE_URL;
-  beforeEach(() => { process.env.PROVET_BASE_URL = PROVET_BASE; });
-  afterEach(async () => {
-    vi.mocked(Date.now).mockRestore();
-    const actual = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
-    vi.mocked(fetchWithTimeout).mockImplementation(actual.fetchWithTimeout);
-    if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
-    else process.env.PROVET_BASE_URL = savedBaseUrl;
+
+  it("200 → one `ok` event (stamp status, document, number, persisted, Σ payments), written after the COMMIT and outside it", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+
+    const res = await POST(makeRequest(withHistory));
+
+    expect(res.status).toBe(200);
+    expect(await auditedEvents()).toEqual([{
+      event: "invoice.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
+      consultation_id: CONSULTATION_ID, document_id: "INV-A1", amount_cents: paidCents,
+      detail: { number: "777", persisted: true }, vercel_id: null,
+    }]);
+    expect(paidCents).toBeGreaterThan(0);
+    expect(audit.events[0].inTransaction).toBe(false);
+    expect(audit.events[0].logAtCall.slice(-1)).toEqual(["COMMIT"]);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-A1" });
   });
 
-  /**
-   * The REAL `fetchCreditNotesForConsultation` against a Provet whose every page takes 30 s and
-   * always has a `next`: only the route's deadline can stop it. The transport
-   * is faked on the fake clock and honours the timeout it is handed, so a page
-   * clamped to the time left times out exactly as `AbortSignal.timeout` would.
-   */
-  const slowProvet = (pageMs: number) => {
-    let page = 0;
-    return async (url: string | URL, _init: RequestInit | undefined, timeoutMs: number) => {
-      if (pageMs > timeoutMs) {
-        advance(timeoutMs);
-        throw new HttpTimeoutError(String(url), timeoutMs);
-      }
-      advance(pageMs);
-      page++;
-      return new Response(
-        JSON.stringify({ count: 999_999, next: `${PROVET_BASE}/invoice/?page=${page + 1}`, previous: null, results: [] }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
-    };
-  };
+  it("no customer data reaches the event (identification, names, email, phone, patient)", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
 
-  it("Provet pages eat the whole budget → 503 emission_not_started_time_budget, 0 claims, 0 Siigo calls", async () => {
-    const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(actual.fetchCreditNotesForConsultation);
-    vi.mocked(fetchWithTimeout).mockImplementation(slowProvet(30_000));
+    await POST(makeRequest(withHistory));
+
+    const written = JSON.stringify(await auditedEvents());
+    for (const secret of ["1234567890", "María", "García", "maria.garcia@email.com", "3105550101", "Luna", "CUFE-A1"]) {
+      expect(written).not.toContain(secret);
+    }
+  });
+
+  it("Siigo 4xx → `failed` (the claim was released: nothing was created)", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
 
     const res = await POST(makeRequest(validBody));
-    const json = await res.json();
 
-    expect(res.status).toBe(503);
-    expect(json.error.code).toBe("emission_not_started_time_budget");
-    // 280 s / 30 s per page: 9 pages answer; the 10th gets the 10 s left and times out at the deadline.
-    expect(fetchWithTimeout).toHaveBeenCalledTimes(10);
-    expect(vi.mocked(fetchWithTimeout).mock.calls[9][2]).toBe(10_000);
-    expect(claimInserts()).toBe(0);
+    expect(res.status).toBe(400);
     expect(claims.has(CONSULTATION_ID)).toBe(false);
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("budget spent exactly between two pages → the next page is never requested, same 503", async () => {
-    const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(actual.fetchCreditNotesForConsultation);
-    vi.mocked(fetchWithTimeout).mockImplementation(slowProvet(28_000));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
-    // 10 × 28 s = 280 s: the 11th page finds 0 s left and is refused without a request.
-    expect(fetchWithTimeout).toHaveBeenCalledTimes(10);
-    expect(claimInserts()).toBe(0);
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-  });
-
-  it("Siigo auth cut by the deadline (its clamped timeout fires with no time left) → 503, no claim", async () => {
-    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
-      advance(deadline?.remainingMs() ?? 0);
-      throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
-    });
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
-    expect(claimInserts()).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("hands the same request deadline to every Provet read and to the Siigo auth", async () => {
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementationOnce(async () => { advance(100_000); return []; });
-    vi.mocked(submitInvoice).mockResolvedValueOnce({ id: "INV-1", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-
-    await POST(makeRequest(validBody));
-
-    // One deadline object, created at t0: 100 s spent → 180 s left for all of them.
-    const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
-    expect(deadline?.remainingMs()).toBe(180_000);
-    expect(vi.mocked(fetchInvoicesForConsultation).mock.calls[0][2]).toBe(deadline);
-    expect(vi.mocked(fetchCreditNotesForConsultation).mock.calls[0][2]).toBe(deadline);
-    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][0]).toBeUndefined();
-    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
-  });
-
-  it("the rows read for a related credit note also receives the deadline", async () => {
-    serveCreditNotes([
-      provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),
-      { ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID },
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "failed", http_status: 400, code: "invalid_identification" }),
     ]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(503);
-    expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(vi.mocked(fetchCreditNotesForConsultation).mock.calls[0][2]);
-    expect(claimInserts()).toBe(0);
   });
 
-  it("Provet auth with no budget left → 503, no claim, no Siigo call", async () => {
-    vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new ProvetAuthError("request_budget_exhausted", "sin tiempo"));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
-    expect(claimInserts()).toBe(0);
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-  });
-
-  it("Siigo auth with no budget left → 503, no claim, no POST", async () => {
-    vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
-
-    const res = await POST(makeRequest(validBody));
-
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("emission_not_started_time_budget");
-    expect(claimInserts()).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("a Provet request_timeout with time still left stays a 502, as before", async () => {
-    vi.mocked(fetchCreditNotesForConsultation).mockRejectedValueOnce(new ProvetApiError("request_timeout", "Provet no respondió."));
+  it("Siigo POST timeout → `uncertain` (claim `unknown`)", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
 
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("request_timeout");
-    expect(claimInserts()).toBe(0);
-  });
-});
-
-/**
- * Task 2.8 — the emission no longer downloads `/invoice/` whole. The REAL
- * Provet fetchers run against a fake tenant behind `fetchWithTimeout`, so what
- * is counted is what would go over the wire.
- */
-describe("POST /api/invoices — task 2.8: Provet load does not grow with the tenant's invoice history", () => {
-  const PROVET_BASE = "https://provet.example/api/0.1";
-  const savedBaseUrl = process.env.PROVET_BASE_URL;
-  const inv = (id: string, over: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw => ({
-    id, url: `${PROVET_BASE}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
-    consultation: null, credit_note: false, original_consultation: null, client: null, invoice_number: null, ...over,
-  });
-  const row = (id: string, invoiceId: string, sum: number, credited: string | null) => ({
-    url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/5/`,
-    name: "Consulta", quantity: credited ? -1 : 1, price: 0, price_with_vat: 0, vat_percentage: 0,
-    sum_total: sum, sum: 0, sum_vat: 0, credited_invoicerow: credited ? `${PROVET_BASE}/invoicerow/${credited}/` : null,
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "uncertain", http_status: 502, code: "request_timeout", consultation_id: CONSULTATION_ID }),
+    ]);
   });
 
-  /**
-   * `history` ordinaries of other consultations, with a 1-in-200 credit
-   * note, plus this consultation's ordinary and the credit note that fully
-   * reverses it. `honorFilters: false` = a Provet that accepts and ignores
-   * every filter (§2.14 shows it does that for undeclared ones).
-   */
-  function fakeTenant(history: number, honorFilters = true, creditNoteTotal = -EXPECTED_TOTAL) {
-    const invoices: ProvetInvoiceRaw[] = [];
-    for (let i = 0; i < history; i++) {
-      invoices.push(inv(`H${i}`, { consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: 50 }));
-      if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${PROVET_BASE}/consultation/old-${i}/`, total_with_vat: -50 }));
-    }
-    invoices.push(inv("18", { consultation: CONSULTATION_ID, total_with_vat: EXPECTED_TOTAL }));
-    invoices.push(inv("19", { credit_note: true, original_consultation: CONSULTATION_ID, total_with_vat: creditNoteTotal }));
-    const rows = [row("48", "18", EXPECTED_TOTAL, null), row("49", "19", creditNoteTotal, "48")];
+  it("409 from the claim → `blocked`, Siigo untouched", async () => {
+    claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
 
-    const calls: URL[] = [];
-    vi.mocked(fetchWithTimeout).mockImplementation(async (input) => {
-      const url = new URL(String(input));
-      calls.push(url);
-      const q = url.searchParams;
-      let results: unknown[];
-      if (url.pathname.endsWith("/invoicerow/")) {
-        const ids = (q.get("invoice__in") ?? "").split(",");
-        results = honorFilters ? rows.filter((r) => ids.includes(extractId(r.invoice) ?? "")) : rows;
-      } else {
-        results = invoices.filter((i) =>
-          !honorFilters ||
-          ((!q.has("consultation__is") || extractId(i.consultation) === q.get("consultation__is")) &&
-            (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
-      }
-      const pageNo = Number(q.get("page") ?? "1");
-      const size = Number(q.get("page_size") ?? "50");
-      const slice = results.slice((pageNo - 1) * size, pageNo * size);
-      const next = pageNo * size < results.length ? (() => { const n = new URL(url); n.searchParams.set("page", String(pageNo + 1)); return n.toString(); })() : null;
-      return new Response(JSON.stringify({ count: results.length, next, previous: null, results: slice }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      });
-    });
-    return calls;
-  }
+    const res = await POST(makeRequest(validBody));
 
-  const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
-  /** Provet's documented weight: ceil(page_size / 50) per request (EVIDENCIA_APIS.md §2.4). */
-  const invoiceWeight = (calls: URL[]) => invoiceCalls(calls).reduce((w, u) => w + Math.ceil(Number(u.searchParams.get("page_size") ?? "50") / 50), 0);
-
-  async function emit(history: number, honorFilters = true, creditNoteTotal = -EXPECTED_TOTAL) {
-    const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-    vi.mocked(fetchInvoicesForConsultation).mockImplementation(actual.fetchInvoicesForConsultation);
-    vi.mocked(fetchCreditNotesForConsultation).mockImplementation(actual.fetchCreditNotesForConsultation);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
-    const calls = fakeTenant(history, honorFilters, creditNoteTotal);
-    const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
-    return { calls, status: res.status, code: (await res.json()).error?.code };
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    process.env.PROVET_BASE_URL = PROVET_BASE;
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
-  });
-  afterEach(async () => {
-    const actualTimeout = await vi.importActual<typeof import("@/services/httpTimeout")>("@/services/httpTimeout");
-    vi.mocked(fetchWithTimeout).mockImplementation(actualTimeout.fetchWithTimeout);
-    vi.mocked(fetchInvoicesForConsultation).mockReset();
-    vi.mocked(fetchCreditNotesForConsultation).mockReset();
-    vi.mocked(fetchInvoiceRowsForInvoices).mockReset();
-    if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
-    else process.env.PROVET_BASE_URL = savedBaseUrl;
-  });
-
-  it("never sends an unfiltered /invoice/ request", async () => {
-    const { calls, status, code } = await emit(50);
-    expect(status).toBe(409);
-    expect(code).toBe("consultation_fully_reversed");
-    expect(invoiceCalls(calls)).toHaveLength(2);
-    for (const u of invoiceCalls(calls)) {
-      expect(u.searchParams.has("consultation__is") || u.searchParams.get("credit_note__is") === "true").toBe(true);
-    }
+    expect(res.status).toBe(409);
     expect(submitInvoice).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 409, code: "consultation_already_claimed" }),
+    ]);
   });
 
-  it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same weight, same outcome", async () => {
-    const small = await emit(50);
-    const smallCalls = invoiceCalls(small.calls).length;
-    const smallWeight = invoiceWeight(small.calls);
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    const large = await emit(5_000);
+  it("a request that fails the route's schema → `blocked` invalid_payload, without an amount or its consultation text", async () => {
+    const res = await POST(makeRequest({ ...validBody, expectedTotal: "x" }));
 
-    expect(invoiceCalls(large.calls)).toHaveLength(smallCalls);
-    expect(invoiceWeight(large.calls)).toBe(smallWeight);
-    expect(large.calls).toHaveLength(small.calls.length);
-    expect([large.status, large.code]).toEqual([small.status, small.code]);
+    expect(res.status).toBe(400);
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "blocked", code: "invalid_payload", consultation_id: null, amount_cents: null }),
+    ]);
   });
 
-  it("a Provet that ignores every filter costs more requests but reaches the same verdict (client-side filters, deduped union)", async () => {
-    const honored = await emit(50);
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    const ignored = await emit(50, false);
-
-    expect([ignored.status, ignored.code]).toEqual([honored.status, honored.code]);
-    expect(ignored.code).toBe("consultation_fully_reversed");
-    expect(claims.has(CONSULTATION_ID)).toBe(false);
-  });
-
-  it("…and a partial credit note seen by BOTH reads is counted once: half the invoice is not a full reversal", async () => {
-    // If Provet ignores `consultation__is`, the consultation's own read already
-    // holds credit note #19; counted twice, −40,000 × 2 would reach the 80,000
-    // invoice and `findFullReversal` would block a legitimate emission.
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    const honored = await emit(50, true, -40_000);
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    const ignored = await emit(50, false, -40_000);
-
-    expect(honored.status).toBe(200);
-    expect(ignored.status).toBe(200);
-    expect(submitInvoice).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("POST /api/invoices — task 4.3: the server writes the history row with the emission claim", () => {
-  /** What the drawer confirmed; `paidAmount`/`identificationNumber` deliberately disagree with the payload. */
-  const formSnapshot = {
-    name: "María García López",
-    identificationType: "CC" as const,
-    identificationNumber: "999999999",
-    email: "maria.garcia@email.com",
-    phone: "3105550101",
-    paymentMethod: "Efectivo",
-    paidAmount: 1,
-    netConfirmed: false,
-  };
-  const withHistory = { ...validBody, history: { formSnapshot, patientName: "Luna" } };
-  const stamped = { id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted" as const, observations: undefined };
-
-  /** `invoices` row as inserted: [invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot]. */
-  function storedRow(invoiceId: string) {
-    const p = db.invoices.get(invoiceId);
-    if (!p) return undefined;
-    return {
-      invoiceId: p[0], invoiceNumber: p[1], cufe: p[2], status: p[3], consultationId: p[4],
-      paymentMethod: p[5], patientName: p[8], formSnapshot: p[9] === null ? null : JSON.parse(String(p[9])),
-    };
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    claims.clear();
-    resetDb();
-    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
-    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
-    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
-    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
-    vi.mocked(reconcileInvoice).mockResolvedValue(null);
-    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
-  });
-
-  it("Siigo OK → one transaction (claim, then row) with Siigo's cufe/status and paidAmount/identification from the payload", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-
-    const res = await POST(makeRequest(withHistory));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toMatchObject({ id: "INV-H1", number: 501, cufe: "CUFE-H1", status: "Accepted", history: { persisted: true } });
-    expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", cufe: "CUFE-H1", status: "Accepted", paymentMethod: "Efectivo", patientName: "Luna" });
-    expect(storedRow("INV-H1")).toEqual({
-      invoiceId: "INV-H1", invoiceNumber: "501", cufe: "CUFE-H1", status: "Accepted", consultationId: CONSULTATION_ID,
-      paymentMethod: "Efectivo", patientName: "Luna",
-      formSnapshot: { ...formSnapshot, paidAmount: 80000, identificationNumber: "1234567890" },
-    });
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
-    const tx = db.log.slice(db.log.indexOf("BEGIN"));
-    expect(tx).toEqual(["BEGIN", "UPDATE invoice_claims SET", "INSERT INTO invoices", "COMMIT"]);
-  });
-
-  it("the INSERT fails → 200 with the document, persisted: false, claim still `emitted` (fallback), no row", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-    db.failOn = ["INSERT INTO invoices"];
-
-    const res = await POST(makeRequest(withHistory));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toMatchObject({ id: "INV-H1", cufe: "CUFE-H1", history: { persisted: false } });
-    expect(json.history.entry).toMatchObject({ invoiceId: "INV-H1", paymentMethod: "Efectivo" });
-    expect(db.log).toContain("ROLLBACK");
-    expect(db.invoices.size).toBe(0);
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-H1" });
-  });
-
-  it("the database is gone after Siigo OK → 200 with the document, persisted: false, claim stays `pending` (never `unknown`)", async () => {
-    vi.mocked(submitInvoice).mockImplementation(async () => {
-      db.connectFails = true;
-      db.failOn = ["UPDATE invoice_claims"];
-      return stamped;
-    });
-
-    const res = await POST(makeRequest(withHistory));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toMatchObject({ id: "INV-H1", history: { persisted: false } });
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending" });
-    expect(db.invoices.size).toBe(0);
-  });
-
-  it("a reconciled emission (response lost) writes its row too", async () => {
-    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("server_error", "boom", 500));
-    vi.mocked(reconcileInvoice).mockResolvedValue({ ...stamped, id: "INV-REC" });
-
-    const res = await POST(makeRequest(withHistory));
-
-    expect(res.status).toBe(200);
-    expect((await res.json()).history.persisted).toBe(true);
-    expect(storedRow("INV-REC")).toMatchObject({ cufe: "CUFE-H1", patientName: "Luna" });
-    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-REC" });
-  });
-
-  it("an old client without `history` → row with no snapshot/patient, payment label from the catalog", async () => {
+  it("with the real after() ordering, nothing is written before the response is returned", async () => {
+    audit.deferred = true;
     vi.mocked(submitInvoice).mockResolvedValue(stamped);
 
     const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(200);
-    expect(storedRow("INV-H1")).toMatchObject({ paymentMethod: "Efectivo", patientName: null, formSnapshot: null });
+    expect(audit.events).toEqual([]);
+    expect(audit.scheduled).toHaveLength(1);
+    audit.inflight.push(...audit.scheduled.splice(0).map((task) => task()));
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", document_id: "INV-A1" })]);
   });
 
-  it("a declared payment label that maps to another Siigo payment is replaced by the first label of the real one", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-    db.payments = [
-      { provetMethod: "Tarjeta", siigoPaymentTypeId: 77 },
-      { provetMethod: "Contado", siigoPaymentTypeId: 5636 },
-      { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 },
-    ];
-    const tarjeta = { ...withHistory, history: { formSnapshot: { ...formSnapshot, paymentMethod: "Tarjeta" } } };
+  it("no session → 401 and nothing is recorded (the guard refused it; anyone could flood the table)", async () => {
+    const res = await POST(new NextRequest("http://localhost/api/invoices", { method: "POST", body: JSON.stringify(validBody) }));
 
-    await POST(makeRequest(tarjeta));
-    expect(storedRow("INV-H1")?.paymentMethod).toBe("Contado");
-
-    claims.clear();
-    resetDb();
-    db.payments = [{ provetMethod: "Contado", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
-    await POST(makeRequest(withHistory));
-    expect(storedRow("INV-H1")?.paymentMethod).toBe("Efectivo");
+    expect(res.status).toBe(401);
+    expect(await auditedEvents()).toEqual([]);
   });
 
-  it("no label maps to the payment → the row is still written, with an empty payment method", async () => {
+  it("the response is returned while the writer is still pending", async () => {
+    audit.mode = "hangs";
     vi.mocked(submitInvoice).mockResolvedValue(stamped);
-    db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: null }];
 
-    const res = await POST(makeRequest(withHistory));
+    const res = await POST(makeRequest(validBody));
 
     expect(res.status).toBe(200);
-    expect(storedRow("INV-H1")?.paymentMethod).toBe("");
-  });
-
-  it("a malformed `history` → 400 before Provet, the claim and Siigo", async () => {
-    const bad = { ...validBody, history: { formSnapshot: { ...formSnapshot, email: "no-es-correo" }, patientName: "" } };
-
-    const res = await POST(makeRequest(bad));
-
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("invalid_payload");
-    expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
-    expect(claims.size).toBe(0);
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("a blank or over-long patientName never blocks the emission: dropped, stored as NULL", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-    for (const patientName of ["   ", "x".repeat(201)]) {
-      claims.clear();
-      resetDb();
-      const res = await POST(makeRequest({ ...validBody, history: { formSnapshot, patientName } }));
-      expect(res.status).toBe(200);
-      expect(storedRow("INV-H1")).toMatchObject({ patientName: null, formSnapshot: expect.objectContaining({ name: formSnapshot.name }) });
-    }
-  });
-
-  it("the stored snapshot carries the request's netConfirmed, not the one the client declared in it", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-
-    await POST(makeRequest({ ...validBody, netConfirmed: false, history: { formSnapshot: { ...formSnapshot, netConfirmed: true } } }));
-
-    expect(storedRow("INV-H1")?.formSnapshot).toMatchObject({ netConfirmed: false });
-  });
-
-  it("catalog_mapping cannot be read → 503 with no claim and nothing sent to Siigo", async () => {
-    db.failOn = ["FROM catalog_mapping"];
-
-    const res = await POST(makeRequest(withHistory));
-
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("database_unavailable");
-    expect(claims.size).toBe(0);
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-    expect(submitInvoice).not.toHaveBeenCalled();
-  });
-
-  it("an invalid stored mapping does not block the emission (row without payment label)", async () => {
-    vi.mocked(submitInvoice).mockResolvedValue(stamped);
-    db.payments = "corrupto";
-
-    const res = await POST(makeRequest(withHistory));
-
-    expect(res.status).toBe(200);
-    expect(storedRow("INV-H1")?.paymentMethod).toBe("");
+    expect((await res.json()).id).toBe("INV-A1");
+    await vi.waitFor(() => expect(audit.events).toHaveLength(1));
+    audit.release();
+    await auditedEvents();
   });
 });

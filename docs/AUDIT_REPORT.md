@@ -2272,7 +2272,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Commit: `feat(audit): audit event schema and a writer that never throws`
   - Depende de: — (el DDL hace falta para desplegar, no para los tests).
 
-- [ ] **3.3 — `withAudit` + emisión de factura**
+- [x] **3.3 — `withAudit` + emisión de factura**
   - Modelo: **Opus** — envuelve la ruta que crea el documento DIAN; la respuesta y el claim no pueden
     cambiar. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/withAudit.ts` (nuevo), `src/mappers/auditEvent.ts` (`describeInvoiceEmit`),
@@ -2290,6 +2290,27 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     quitar el `try/catch` del envoltorio rompe tests; gates.
   - Commit: `feat(audit): record invoice emission outcomes after the response`
   - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `withAudit` clona petición/respuesta, devuelve **el mismo objeto** y
+    programa el evento con `after()` (*fallback*: promesa suelta); el rol se toma de la sesión **al inicio**
+    de la petición (una sesión que caduca durante una emisión de 280 s conserva su evento); sin sesión →
+    no se escribe (§7.2-A5). `invoiceRequestSchema` pasa a `src/schemas/invoiceRequest.ts` (sin cambios)
+    porque `describeInvoiceEmit` lo reutiliza: petición rechazada por el esquema → `blocked`, sin
+    `consultation_id` ni importe (podría traer cualquier texto). Tabla `INVOICE_EMIT_CODE_OUTCOMES`:
+    un código por fila **con su status**; `request_timeout`/`service_unavailable` (502),
+    `invalid_payload` (400 con petición válida), `default`, `duplicated_document`/`already_exists` y todo
+    código desconocido → `uncertain`. Tests: la suite previa de la ruta corre **dos veces** (escritor que
+    lanza / que cuelga) con sus aserciones intactas (83 → 166); 9 nuevos en la ruta, 9 en
+    `withAudit.test.ts`, tabla completa en `auditEvent.test.ts`. Mutaciones comprobadas: quitar el
+    `try/catch` de `record` rompe 2 tests (y deja rechazos sin manejar); leer el rol en el `after` rompe
+    el test de caducidad. `/code-review high`: 9 hallazgos → aplicados 4 (rol al inicio, `blocked` solo con
+    la respuesta propia del esquema, sin `consultation_id` de una petición rechazada, test del orden real
+    de `after()`). **Abiertos:** (a) `detail.reconciled` no se rellena: la respuesta 200 no distingue una
+    factura encontrada por conciliación y 3.3 no puede cambiar la respuesta; (b) **bug previo, fuera de
+    alcance:** tras un POST ambiguo, un 4xx del GET de conciliación (p. ej. 429/401) hace que la ruta
+    **libere** el claim (`provablyCreatedNothing`) aunque la factura pueda existir → riesgo de doble
+    factura; el evento queda `uncertain` (`default` 4xx). Propuesto como tarea aparte. Descartado: que el
+    handler informe el estado del claim en vez de la tabla (contradice §7.2-A8: la ruta solo cambia el
+    `export`). Gates: `tsc` ✅, `vitest` 1826 ✅, `next build` ✅.
 
 - [ ] **3.4 — Auditoría de NC total y NC parcial**
   - Modelo: **Opus** — rutas que crean documentos DIAN. Salvaguarda: `/code-review high`.
@@ -2464,8 +2485,8 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 
 | # | Estado | Dónde está en el código |
 |---|---|---|
-| D1 éxito sin hora/rol/reconciliación | ⏳ | `withAudit` + `describe*Emit` (3.3, 3.4) |
-| D2 4xx de factura borra el claim sin rastro | ⏳ | `invoice.emit` `failed` (3.3) |
+| D1 éxito sin hora/rol/reconciliación | ⏳ | `withAudit` + `describe*Emit` (3.3 ✅ factura, sin `reconciled`; 3.4 NC) |
+| D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
 | D3 4xx de NC total borra `last_error` | ⏳ | `annulment.emit` `failed` (3.4) |
 | D4 4xx de NC parcial borra el claim | ⏳ | `partial_credit_note.emit` `failed` (3.4) |
 | D5 liberación admin sin rastro | ⏳ | `RETURNING` + `*.admin_release` (3.5, 3.6) |
