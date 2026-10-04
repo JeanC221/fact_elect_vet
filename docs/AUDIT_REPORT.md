@@ -2562,7 +2562,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     filtro exacto por evento (§7.2-A9 define prefijo; el solape `auth.login`/`auth.login_failed` queda documentado
     y se separa por `outcome`). Gates: `tsc` ✅, `vitest` 2183 ✅, `next build` ✅.
 
-- [ ] **3.11 — Panel «Auditoría» en Ajustes**
+- [x] **3.11 — Panel «Auditoría» en Ajustes**
   - Modelo: **Sonnet** — UI.
   - Archivos: `src/components/AuditPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx`,
     `src/mappers/auditAdmin.ts` (nuevo, parser/vista testeable sin jsdom) + tests.
@@ -2571,6 +2571,13 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Aceptación: cuerpo inesperado → error (nunca lista vacía falsa); vacío → «Sin eventos»; gates.
   - Commit: `feat(settings): audit events panel`
   - Depende de: 3.10.
+  - **Resultado (2026-10-04):** `AuditPanel` (nuevo) montado en `/settings` solo si `isAdmin`; carga solo con «Buscar»
+    (sin fetch al montar). Filtros: tipo de evento (prefijos de §7.2-A9) y n.º de consulta; filtros vacíos no se envían
+    (la ruta es `.strict()`). «Cargar más» usa `nextCursor` y `mergeAuditPages` evita ids repetidos. Hora en
+    `America/Bogota`. `src/mappers/auditAdmin.ts` (parser + consulta + textos, sin jsdom): cuerpo inesperado o
+    `{error}` → `null` → mensaje de error, nunca «Sin eventos»; 503 → «no se muestra una lista incompleta». Clases de
+    tono como literales completos (Tailwind no ve `status-${tone}-…`). 9 tests nuevos. Gates: `tsc` ✅, `vitest` 2191 ✅,
+    `next build` ✅.
 
 - [ ] **3.12 — 👤 Rol `backup_reader`, clave `age` y secretos de GitHub**
   - Modelo: **Haiku** — solo registro; el SQL ya está escrito (`docs/SQL_T3_rol_respaldo.sql`).

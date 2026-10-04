@@ -8,6 +8,7 @@ import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
+import { AuditPanel } from "@/components/AuditPanel";
 import { verifySessionToken } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
@@ -62,6 +63,7 @@ export default async function SettingsPage() {
         {isAdmin && <HistoryRepairPanel />}
         {isAdmin && <AnnulmentDetectorPanel />}
         {isAdmin && <StalePendingPanel />}
+        {isAdmin && <AuditPanel />}
 
         <nav className="w-full max-w-md space-y-2">
           <Link href="/settings/profile" className={`${linkBase} w-full`}>
