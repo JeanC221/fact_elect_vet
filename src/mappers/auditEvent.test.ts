@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { sanitizeAuditEvent, describeInvoiceEmit, INVOICE_EMIT_CODE_OUTCOMES } from "./auditEvent";
+import {
+  sanitizeAuditEvent,
+  describeInvoiceEmit,
+  INVOICE_EMIT_CODE_OUTCOMES,
+  describeAnnulmentEmit,
+  describePartialCreditNoteEmit,
+  ANNULMENT_EMIT_RULES,
+  PARTIAL_CREDIT_NOTE_EMIT_RULES,
+} from "./auditEvent";
 import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
 
 const base = { event: "invoice.emit", outcome: "ok", actor_role: "employee" } as const;
@@ -117,5 +125,154 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     const e = sanitizeAuditEvent({ ...failure(400, "invalid_identification"), actor_role: "employee" });
     expect(JSON.stringify(e)).not.toContain("1234567890");
     expect(JSON.stringify(e)).not.toContain(payload.customer.identification);
+  });
+});
+
+describe("describeAnnulmentEmit (task 3.4)", () => {
+  const request = { consultationId: " 4242 ", invoiceId: "INV-1", reason: "billing_error" };
+  const failure = (status: number, code: string) =>
+    describeAnnulmentEmit({ request, status, response: { error: { code, message: "datos del cliente 1234567890" } } });
+  const created = (status: string, history: Record<string, unknown>) =>
+    describeAnnulmentEmit({ request, status: 200, response: { id: "NC-1", cufe: "CUFE-NC", status, invoice: { id: "INV-1" }, history } });
+
+  it("200 → ok: the credit note as document, the voided invoice as related_id, history flags", () => {
+    expect(created("Accepted", { persisted: true, entry: { consultationId: "4242" }, annulledOriginal: { invoiceId: "INV-1", status: "Annulled" } })).toEqual({
+      event: "annulment.emit", outcome: "ok", http_status: 200, code: "Accepted", consultation_id: "4242",
+      related_id: "INV-1", document_id: "NC-1", detail: { persisted: true, annulledOriginal: true },
+    });
+  });
+
+  it.each(["Rejected", "Draft"])("a %s credit note is still `ok` — the document exists; the DIAN verdict is the code", (dian) => {
+    expect(created(dian, { persisted: true, annulledOriginal: null })).toMatchObject({
+      outcome: "ok", code: dian, document_id: "NC-1", detail: { persisted: true, annulledOriginal: false },
+    });
+  });
+
+  it("the handler threw → uncertain unhandled_exception", () => {
+    expect(describeAnnulmentEmit({ request, status: null, response: undefined })).toMatchObject({
+      outcome: "uncertain", code: "unhandled_exception", http_status: null, consultation_id: "4242", related_id: "INV-1",
+    });
+  });
+
+  it.each(Object.entries(ANNULMENT_EMIT_RULES.blocked))("%s at its own status → blocked; at another → uncertain", (code, statuses) => {
+    for (const status of statuses) expect(failure(status, code)).toMatchObject({ outcome: "blocked", code, http_status: status });
+    expect(failure(500, code)?.outcome).toBe("uncertain");
+  });
+
+  it.each(ANNULMENT_EMIT_RULES.uncertain.map((code) => [code]))("%s → uncertain at any status, 4xx included", (code) => {
+    for (const status of [400, 404, 409, 429, 500, 502, 504]) expect(failure(status, code)?.outcome).toBe("uncertain");
+  });
+
+  it.each([
+    [400, "invalid_reference", "failed"], // Siigo refused the POST: claim released
+    [422, "some_new_siigo_code", "failed"], // Siigo's codes are open-ended; any other 4xx is the POST's
+    [429, "requests_limit", "failed"], // a reconciliation 429 surfaces as `default`
+    [401, "default", "uncertain"], // the reconciliation GET failed: claim kept `annulling`
+    [409, "ambiguous_reconciliation", "uncertain"],
+    [504, "annulment_time_budget_exhausted", "uncertain"],
+    [502, "request_timeout", "uncertain"], // the POST's own error, or a reconciliation that failed
+    [502, "service_unavailable", "uncertain"],
+    [503, "service_unavailable", "uncertain"],
+    [502, "missing_credentials", "blocked"], // Siigo auth, before the claim
+    [502, "auth_failed", "blocked"],
+    [500, "default", "uncertain"],
+  ])("%i %s → %s", (status, code, outcome) => {
+    expect(failure(status, code)?.outcome).toBe(outcome);
+  });
+
+  it("a request the route's schema refuses → blocked, without its consultation or invoice text", () => {
+    const bad = { consultationId: "María García 1234567890", invoiceId: "INV-1", reason: "billing_error", payload: {} };
+    expect(describeAnnulmentEmit({ request: bad, status: 400, response: { error: { code: "invalid_payload" } } })).toMatchObject({
+      outcome: "blocked", code: "invalid_payload", consultation_id: null, related_id: null,
+    });
+    expect(describeAnnulmentEmit({ request: undefined, status: 500, response: { error: { code: "default" } } })?.outcome).toBe("blocked");
+  });
+
+  it("never copies the error message, the CUFE or the reason", () => {
+    const e = sanitizeAuditEvent({ ...failure(400, "invalid_reference"), actor_role: "admin" });
+    const ok = sanitizeAuditEvent({ ...created("Accepted", { persisted: true, annulledOriginal: null }), actor_role: "admin" });
+    expect(JSON.stringify([e, ok])).not.toMatch(/1234567890|CUFE-NC|billing_error/);
+  });
+});
+
+describe("describePartialCreditNoteEmit (task 3.4)", () => {
+  const payload = {
+    document: { id: 162 }, date: "2026-10-04", invoice: "GUID-50", reason: 1,
+    items: [{ code: "CONS-01", description: "Consulta", quantity: 1, taxed_price: 100.25 }],
+    payments: [{ id: 5, value: 60.15 }, { id: 6, value: 40.1 }],
+    stamp: { send: true }, mail: { send: false },
+  };
+  const request = { provetCreditNoteId: "60", payload };
+  const failure = (status: number, code: string) =>
+    describePartialCreditNoteEmit({ request, status, response: { error: { code, message: "datos del cliente 1234567890" } } });
+
+  it("200 → ok: the credit note, the Provet credit note as related_id, Σ payments in cents, the consultation the route stored", () => {
+    const response = {
+      id: "NC-P1", cufe: "CUFE-P", status: "Accepted", provetCreditNoteId: "60",
+      history: { persisted: true, entry: { consultationId: "7", patientName: "Luna", formSnapshot: { name: "María" } } },
+    };
+    expect(describePartialCreditNoteEmit({ request, status: 200, response })).toEqual({
+      event: "partial_credit_note.emit", outcome: "ok", http_status: 200, code: "Accepted", consultation_id: "7",
+      related_id: "60", document_id: "NC-P1", amount_cents: 10_025, detail: { persisted: true },
+    });
+  });
+
+  it.each(["Rejected", "Draft"])("a %s credit note is still `ok` with the DIAN status as code", (dian) => {
+    expect(describePartialCreditNoteEmit({ request, status: 200, response: { id: "NC-P1", status: dian, history: { persisted: false } } }))
+      .toMatchObject({ outcome: "ok", code: dian, consultation_id: null, detail: { persisted: false } });
+  });
+
+  it("the handler threw → uncertain unhandled_exception", () => {
+    expect(describePartialCreditNoteEmit({ request, status: null, response: undefined })).toMatchObject({
+      outcome: "uncertain", code: "unhandled_exception", related_id: "60",
+    });
+  });
+
+  it.each(Object.entries(PARTIAL_CREDIT_NOTE_EMIT_RULES.blocked))("%s at its own status → blocked; at another → uncertain", (code, statuses) => {
+    for (const status of statuses) expect(failure(status, code)).toMatchObject({ outcome: "blocked", code, http_status: status });
+    expect(failure(500, code)?.outcome).toBe("uncertain");
+  });
+
+  it.each(PARTIAL_CREDIT_NOTE_EMIT_RULES.uncertain.map((code) => [code]))("%s → uncertain at any status", (code) => {
+    for (const status of [400, 409, 502, 504]) expect(failure(status, code)?.outcome).toBe("uncertain");
+  });
+
+  it.each([
+    [400, "invalid_reference", "failed"], // Siigo refused the POST: claim released
+    [429, "requests_limit", "failed"],
+    [400, "invalid_payload", "failed"], // valid request: Siigo's own 400 (a 2xx it could not read is `credit_note_unknown`)
+    [502, "credit_note_unknown", "uncertain"],
+    [504, "credit_note_time_budget_exhausted", "uncertain"],
+    [502, "request_timeout", "blocked"], // Provet read before the claim
+    [502, "provet_unavailable", "blocked"],
+    [502, "auth_failed", "blocked"], // Siigo auth before the claim
+    [500, "default", "uncertain"],
+  ])("%i %s → %s", (status, code, outcome) => {
+    expect(failure(status, code)?.outcome).toBe(outcome);
+  });
+
+  it("the amount is recorded only past `blocked`: a refused payload keeps the client's figure out", () => {
+    expect(failure(409, "payload_mismatch")).toMatchObject({ outcome: "blocked", amount_cents: null, related_id: "60" });
+    expect(failure(400, "invalid_reference")).toMatchObject({ outcome: "failed", amount_cents: 10_025 });
+    expect(failure(502, "credit_note_unknown")).toMatchObject({ outcome: "uncertain", amount_cents: 10_025 });
+  });
+
+  it.each([[401, "unauthorized"], [403, "forbidden"]])("the session guard's %i %s → blocked (never a Siigo refusal)", (status, code) => {
+    expect(failure(status, code)?.outcome).toBe("blocked");
+    expect(describeAnnulmentEmit({ request: undefined, status, response: { error: { code } } })?.outcome).toBe("blocked");
+  });
+
+  it("a request the route's schema refuses → blocked, without an amount or its id text", () => {
+    expect(describePartialCreditNoteEmit({ request: { provetCreditNoteId: "María 1234567890" }, status: 400, response: { error: { code: "invalid_payload" } } }))
+      .toMatchObject({ outcome: "blocked", code: "invalid_payload", related_id: null, amount_cents: null });
+  });
+
+  it("never copies the error message or customer fields of the history entry", () => {
+    const ok = describePartialCreditNoteEmit({
+      request, status: 200,
+      response: { id: "NC-P1", status: "Accepted", history: { persisted: true, entry: { consultationId: "7", patientName: "Luna", formSnapshot: { name: "María" } } } },
+    });
+    const written = JSON.stringify([sanitizeAuditEvent({ ...ok, actor_role: "employee" }), sanitizeAuditEvent({ ...failure(400, "x"), actor_role: "employee" })]);
+    expect(written).not.toMatch(/1234567890|Luna|María|CUFE/);
   });
 });

@@ -2312,7 +2312,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     handler informe el estado del claim en vez de la tabla (contradice §7.2-A8: la ruta solo cambia el
     `export`). Gates: `tsc` ✅, `vitest` 1826 ✅, `next build` ✅.
 
-- [ ] **3.4 — Auditoría de NC total y NC parcial**
+- [x] **3.4 — Auditoría de NC total y NC parcial**
   - Modelo: **Opus** — rutas que crean documentos DIAN. Salvaguarda: `/code-review high`.
   - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts` + tests.
@@ -2323,6 +2323,37 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     verdes); `related_id` = factura original / `provetCreditNoteId`; gates.
   - Commit: `feat(audit): record credit-note outcomes`
   - Depende de: 3.3.
+  - **Resultado (2026-10-04):** ambos `POST` → `export const POST = withAudit(describe…, emit…)`; handlers sin
+    cambios. Los esquemas de petición pasan a `src/schemas/creditNoteRequest.ts` y
+    `src/schemas/partialCreditNoteRequest.ts` (sin cambios; mismo motivo que 3.3). `200` → `ok` con `code` =
+    estado DIAN (`Accepted`/`Rejected`/`Draft`), `document_id` = NC, `related_id` = factura original /
+    `provetCreditNoteId`; `annulledOriginal` = la fila original pasó a `Annulled`. **Clasificación sin lista
+    cerrada de códigos Siigo:** en ambas rutas el único 4xx posterior al claim con un código ajeno a la ruta es
+    el rechazo del POST que libera el claim (`provablyCreatedNothing`); la conciliación de NC solo lanza
+    `default`/`invalid_payload`/`service_unavailable`/`request_timeout` (`creditNoteReconciliation.ts`) →
+    «4xx no listado» = `failed` (D3/D4 quedan registrados aunque Siigo invente un código). Listas
+    `ANNULMENT_EMIT_RULES`/`PARTIAL_CREDIT_NOTE_EMIT_RULES`: códigos previos al claim **con su status** →
+    `blocked` (incluye `unauthorized`/`forbidden` del guard); códigos que pueden dejar documento o claim →
+    `uncertain`. NC parcial: todo 502 salvo `credit_note_unknown` es lectura de Provet o auth de Siigo
+    (previos al claim) → `blocked`. `amount_cents` (parcial) solo fuera de `blocked`: la ruta solo reclama
+    tras cotejar Σ pagos con Provet al centavo. Tests: las suites previas corren **dos veces** (escritor que
+    lanza / que cuelga) con aserciones intactas (97 → 194, C-10/C-19/4.9/4.10 incluidas); 17 nuevos en las
+    rutas, tablas completas en `auditEvent.test.ts`. Mutaciones comprobadas: quitar `default` de los
+    inciertos (2 rotos), quitar el 502→`blocked` de la parcial (4), exportar el handler sin `withAudit` (8).
+    `/code-review high`: 9 hallazgos → aplicados 3 (#2 códigos del guard; #5 importe solo tras el cotejo; #8
+    helper `paymentsCents`). **Abiertos:** (a) **bug previo, fuera de alcance:** `/api/credit-notes` no
+    valida `X-Idempotency-Key` antes del claim (la parcial sí, «C-6 lesson»): una clave con guion hace que
+    `postToSiigo` lance `ZodError` **tras** el claim sin enviar nada → se trata como POST ambiguo, concilia
+    y, si la conciliación falla, la factura queda en `annulling` sin motivo; el evento sale `uncertain`.
+    Propuesto como tarea aparte. (b) Falsos `uncertain` (dirección segura): un 4xx de Siigo sin cuerpo
+    legible llega como `default`, y un POST ambiguo cuya conciliación prueba que no hay NC se re-lanza con
+    el error original; ambos liberan el claim pero la respuesta no lo distingue de un claim retenido.
+    (c) NC parcial sin `consultation_id` fuera del 200: la petición no lo trae y la respuesta de error no
+    lo expone; añadirlo cambia la respuesta (§7.2-A8). Descartados: que el handler informe el destino del
+    claim (contradice §7.2-A8, igual que en 3.3); unificar las dos tablas (semántica distinta a propósito:
+    la de factura no puede usar «4xx no listado» por el bug abierto de 3.3); validar con un esquema más
+    estrecho (el describer debe reproducir el rechazo del esquema de la ruta). Gates: `tsc` ✅,
+    `vitest` 2012 ✅, `next build` ✅.
 
 - [ ] **3.5 — Liberación admin de `invoice_claims` con estado previo (D5)**
   - Modelo: **Opus** — toca `invoice_claims` y la acción que puede abrir una doble factura. Salvaguarda:
@@ -2485,10 +2516,10 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 
 | # | Estado | Dónde está en el código |
 |---|---|---|
-| D1 éxito sin hora/rol/reconciliación | ⏳ | `withAudit` + `describe*Emit` (3.3 ✅ factura, sin `reconciled`; 3.4 NC) |
+| D1 éxito sin hora/rol/reconciliación | ⏳ | `withAudit` + `describe*Emit` (3.3 ✅ factura, sin `reconciled`; 3.4 ✅ NC total y parcial) |
 | D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
-| D3 4xx de NC total borra `last_error` | ⏳ | `annulment.emit` `failed` (3.4) |
-| D4 4xx de NC parcial borra el claim | ⏳ | `partial_credit_note.emit` `failed` (3.4) |
+| D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
+| D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
 | D5 liberación admin sin rastro | ⏳ | `RETURNING` + `*.admin_release` (3.5, 3.6) |
 | D6 reparación sin rastro | ⏳ | `history.repair` (3.8) |
 | D7 configuración sin historial | ⏳ | `config.*` (3.7) |

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
+import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
+import { partialCreditNoteRequestSchema } from "@/schemas/partialCreditNoteRequest";
 import { toCents } from "@/schemas/provet";
 
 /**
@@ -175,6 +177,10 @@ function invoiceEmitOutcome(status: number, code: string | null): AuditOutcome {
   return matches ? rule.outcome : "uncertain";
 }
 
+/** Σ payments of a validated payload, in cents. */
+const paymentsCents = (payments: readonly { value: number }[]): number =>
+  payments.reduce((sum, p) => sum + toCents(p.value), 0);
+
 const asRecord = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
@@ -191,7 +197,7 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
     event: "invoice.emit",
     http_status: status,
     consultation_id: parsed.success ? parsed.data.consultationId : null,
-    amount_cents: parsed.success ? parsed.data.payload.payments.reduce((sum, p) => sum + toCents(p.value), 0) : null,
+    amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
   };
   if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
   const body = asRecord(response);
@@ -207,12 +213,189 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
       },
     };
   }
-  const rawCode = asRecord(body.error).code;
-  const code = typeof rawCode === "string" ? rawCode : null;
-  // A request the route's schema refuses ends at its first step: the Zod 400,
-  // or 500 `default` for a body that is not JSON. Anything else (e.g. the copy
-  // could not be read) goes through the table like any other answer.
-  const refusedAtSchema = !parsed.success &&
-    ((status === 400 && code === "invalid_payload") || (status === 500 && code === "default"));
-  return { ...base, outcome: refusedAtSchema ? "blocked" : invoiceEmitOutcome(status, code), code };
+  const code = errorCode(body);
+  return { ...base, outcome: refusedAtSchema(parsed.success, status, code) ? "blocked" : invoiceEmitOutcome(status, code), code };
+};
+
+/**
+ * A request the route's schema refuses ends at its first step: the Zod 400, or
+ * 500 `default` for a body that is not JSON. Anything else (e.g. the copy could
+ * not be read) goes through the route's table like any other answer.
+ */
+function refusedAtSchema(requestValid: boolean, status: number, code: string | null): boolean {
+  return !requestValid && ((status === 400 && code === "invalid_payload") || (status === 500 && code === "default"));
+}
+
+const errorCode = (body: Record<string, unknown>): string | null => {
+  const raw = asRecord(body.error).code;
+  return typeof raw === "string" ? raw : null;
+};
+
+// --- Credit notes (task 3.4) ---------------------------------------------------------------
+
+/**
+ * How a credit-note route's error answer maps to an outcome. Unlike the
+ * invoice route, both credit-note routes release their claim on EXACTLY the
+ * 4xx that `provablyCreatedNothing` accepts, and nothing else they answer
+ * after the claim is a 4xx with another code — so "4xx, not listed below" is
+ * `failed` without a closed list of Siigo's (open-ended) validation codes.
+ */
+export interface CreditNoteEmitRules {
+  /** Refused before the claim and before Siigo, valid only at these statuses (any other → `uncertain`). */
+  blocked: Readonly<Record<string, readonly number[]>>;
+  /** Never `failed`, whatever the status: a document may exist, or the claim was kept. */
+  uncertain: readonly string[];
+  /** Any other code at this status was answered before the claim. */
+  blockedStatus?: number;
+}
+
+/**
+ * The session guard's own refusal (`routeAuthz.ts`): recorded only when the
+ * session verified as `withAudit` began and the guard then refused it.
+ */
+const GUARD_REFUSALS = { unauthorized: [401], forbidden: [403] } as const;
+
+function creditNoteOutcome(rules: CreditNoteEmitRules, status: number, code: string | null): AuditOutcome {
+  if (code === null || rules.uncertain.includes(code)) return "uncertain";
+  if (Object.prototype.hasOwnProperty.call(rules.blocked, code)) {
+    return rules.blocked[code].includes(status) ? "blocked" : "uncertain";
+  }
+  if (status >= 400 && status < 500) return "failed";
+  return status === rules.blockedStatus ? "blocked" : "uncertain";
+}
+
+/**
+ * `POST /api/credit-notes`. Its 4xx after the claim: a Siigo POST refusal
+ * (claim released → `failed`), or a reconciliation GET that failed — whose
+ * errors only ever carry `default`/`invalid_payload`/`service_unavailable`/
+ * `request_timeout` (`creditNoteReconciliation.ts`) and keep the claim
+ * `annulling`. A 502 is NOT blocked by default: the POST's own error, re-thrown
+ * after a reconciliation that found nothing, and a reconciliation that failed
+ * both answer 502 with the same codes.
+ */
+export const ANNULMENT_EMIT_RULES: CreditNoteEmitRules = {
+  blocked: {
+    ...GUARD_REFUSALS,
+    credit_note_settings_unavailable: [503],
+    missing_credit_note_document_type: [409],
+    credit_note_source_unavailable: [502, 503],
+    credit_note_not_started_time_budget: [503],
+    credit_note_source_unverified: [409],
+    credit_note_source_mismatch: [409],
+    annulment_blocked_by_credit_note: [409],
+    annulment_invoice_mismatch: [409],
+    annulment_not_allowed: [409],
+    // Siigo auth runs only before the claim; a SiigoAuthError has no status → 502.
+    missing_credentials: [502],
+    auth_failed: [502],
+  },
+  uncertain: [
+    "default", // also every 4xx of the reconciliation GET
+    "invalid_payload", // also a 2xx answer Zod could not read (POST sent)
+    "duplicated_document",
+    "already_exists",
+    "ambiguous_reconciliation",
+    "reconciliation_truncated",
+    "annulment_time_budget_exhausted",
+  ],
+};
+
+/**
+ * `POST /api/partial-credit-notes`. No reconciliation: after the claim it only
+ * answers a released-claim 4xx (Siigo refused), 502 `credit_note_unknown` or
+ * 504 `credit_note_time_budget_exhausted`. Every other 502 is a Provet read or
+ * the Siigo auth, both before the claim.
+ */
+export const PARTIAL_CREDIT_NOTE_EMIT_RULES: CreditNoteEmitRules = {
+  blocked: {
+    ...GUARD_REFUSALS,
+    invalid_idempotency_key: [400],
+    reason_not_allowed: [400],
+    credit_note_not_found: [404],
+    credit_note_invalid: [409],
+    full_reversal_use_annulment: [409],
+    payload_mismatch: [409],
+    credit_note_precondition: [409],
+    credit_note_already_claimed: [409],
+    credit_note_exceeds_invoice: [409],
+    credit_note_not_started_time_budget: [503],
+  },
+  uncertain: ["credit_note_unknown", "credit_note_time_budget_exhausted", "duplicated_document", "already_exists"],
+  blockedStatus: 502,
+};
+
+/** The response of a created credit note: Siigo's id + DIAN status, and the history write. */
+function creditNoteCreated(body: Record<string, unknown>) {
+  return {
+    outcome: "ok" as const,
+    // `Rejected`/`Draft` are still `ok`: the document exists; the DIAN verdict is the code.
+    code: typeof body.status === "string" ? body.status : null,
+    document_id: typeof body.id === "string" ? body.id : null,
+  };
+}
+
+/**
+ * `annulment.emit` (§7.2-A1): the credit note's id, the invoice it voids as
+ * `related_id`, `persisted` and whether the original row became `Annulled`.
+ */
+export const describeAnnulmentEmit: AuditDescriber = ({ request, status, response }) => {
+  const parsed = creditNoteRequestSchema.safeParse(request);
+  const base = {
+    event: "annulment.emit",
+    http_status: status,
+    consultation_id: parsed.success ? parsed.data.consultationId : null,
+    related_id: parsed.success ? parsed.data.invoiceId : null,
+  };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200) {
+    const history = asRecord(body.history);
+    return {
+      ...base,
+      ...creditNoteCreated(body),
+      detail: {
+        persisted: history.persisted,
+        // `recordAnnulment` answers the original's new row, or null when it was not marked.
+        annulledOriginal: "annulledOriginal" in history ? history.annulledOriginal !== null : undefined,
+      },
+    };
+  }
+  const code = errorCode(body);
+  const outcome = refusedAtSchema(parsed.success, status, code) ? "blocked" : creditNoteOutcome(ANNULMENT_EMIT_RULES, status, code);
+  return { ...base, outcome, code };
+};
+
+/**
+ * `partial_credit_note.emit` (§7.2-A1): the credit note's id, the Provet
+ * credit note it mirrors as `related_id`, its amount and `persisted`. The
+ * amount is Σ payments of the payload, recorded only past `blocked`: the route
+ * claims (and so answers anything but `blocked`) only after checking that sum
+ * against Provet to the cent; a refused request keeps the client's figure out.
+ * The request carries no consultation: it is the one the route re-derived
+ * from Provet, read from the stored history row — so only on a 200.
+ */
+export const describePartialCreditNoteEmit: AuditDescriber = ({ request, status, response }) => {
+  const parsed = partialCreditNoteRequestSchema.safeParse(request);
+  const base = {
+    event: "partial_credit_note.emit",
+    http_status: status,
+    consultation_id: null as string | null,
+    related_id: parsed.success ? parsed.data.provetCreditNoteId : null,
+    amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
+  };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200) {
+    const history = asRecord(body.history);
+    const consultationId = asRecord(history.entry).consultationId;
+    return {
+      ...base,
+      ...creditNoteCreated(body),
+      consultation_id: typeof consultationId === "string" ? consultationId : null,
+      detail: { persisted: history.persisted },
+    };
+  }
+  const code = errorCode(body);
+  const outcome = refusedAtSchema(parsed.success, status, code) ? "blocked" : creditNoteOutcome(PARTIAL_CREDIT_NOTE_EMIT_RULES, status, code);
+  return { ...base, outcome, code, amount_cents: outcome === "blocked" ? null : base.amount_cents };
 };
