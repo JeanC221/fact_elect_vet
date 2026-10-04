@@ -2579,7 +2579,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     tono como literales completos (Tailwind no ve `status-${tone}-…`). 9 tests nuevos. Gates: `tsc` ✅, `vitest` 2191 ✅,
     `next build` ✅.
 
-- [ ] **3.12 — 👤 Rol `backup_reader`, clave `age` y secretos de GitHub**
+- [x] **3.12 — 👤 Rol `backup_reader`, clave `age` y secretos de GitHub**
   - Modelo: **Haiku** — solo registro; el SQL ya está escrito (`docs/SQL_T3_rol_respaldo.sql`).
   - Archivos: este informe.
   - Cambio (Jean, a mano): (1) correr el PASO 1 del SQL; (2) generar la contraseña fuera de Supabase,
@@ -2599,8 +2599,17 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     INSERT/UPDATE/DELETE/TRUNCATE false en las **7** tablas (`audit_events`, `catalog_mapping`, `credentials_config`,
     `credit_note_claims`, `invoice_claims`, `invoices`, `login_rate_limits`; el «6/6» de §7 es previo a `audit_events`).
     **V3** ✅ `can_create_in_public` false. **V4** ✅ `default_transaction_read_only=on`, `statement_timeout=120s`.
-    **Pendiente (Jean):** pasos (2)–(5): contraseña (el rol aún **no tiene**, no puede iniciar sesión), clave `age`,
-    secretos/variable de GitHub, retención 400 días. Casilla sin marcar hasta confirmarlos.
+    **Pasos (2)–(5) hechos por Jean (2026-10-04), confirmados por él en el chat** (nadie pegó valores):
+    (2) contraseña de `backup_reader` generada fuera de Supabase, `ALTER ROLE … PASSWORD` corrido a mano y snippet
+    borrado; (3) clave `age` generada en su equipo (privada guardada fuera de GitHub/Vercel/repo; **se perdió la
+    privada = no se pueden descifrar los respaldos**); (4) en GitHub: secretos `BACKUP_DATABASE_URL`
+    (Session pooler `aws-0-us-east-2.pooler.supabase.com:5432`, usuario `backup_reader.ulnjhviyjcexuvddfepq`) y
+    `SUPABASE_DB_CA_CERT`, y la variable `BACKUP_AGE_RECIPIENT`; (5) retención de artefactos del repo en **400 días**
+    (Settings → Actions → General → «Check, workflow run, status, artifact and log retention»; el nombre de la sección
+    cambió respecto a lo escrito arriba). **No verificable desde aquí:** el contenido de los secretos ni que la
+    contraseña del rol sea la de la URL; lo prueba la primera ejecución de 3.13 (si falla por autenticación, se
+    regenera la contraseña y se repite el paso 2).
+    **§7.6 sin responder:** aplican los valores por defecto (sin purga; **sin** latido; solo GitHub; solo la clave de Jean).
 
 - [ ] **3.13 — Workflow de respaldo nocturno**
   - Modelo: **Sonnet** — workflow y script; sin código de la app.
@@ -2776,6 +2785,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
 | T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
 | T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
+| 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
 
 ## H. Hallazgos durante la ejecución
 
