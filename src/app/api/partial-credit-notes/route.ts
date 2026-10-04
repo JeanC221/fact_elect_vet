@@ -15,11 +15,11 @@ import {
   CreditNoteClaimConflictError,
   CreditNoteExceedsInvoiceError,
   CreditNotePreconditionError,
-  markCreditNoteResolved,
   markCreditNoteUnknown,
   releaseCreditNoteClaim,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
+import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -176,14 +176,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
     const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey, postTimeoutMs);
-    try {
-      await markCreditNoteResolved(provetCreditNoteId, response.id);
-    } catch (claimErr) {
-      // The document IS in Siigo: never report failure. The claim stays
-      // `pending` (blocks a second emission) until an admin looks at it.
-      console.error("[credit_note_claims] NC emitida pero el claim no se resolvió:", provetCreditNoteId, claimErr);
-    }
-    return NextResponse.json({ ...response, provetCreditNoteId });
+    // Task 4.4 (§6.2-A, D3) — claim `resolved` + the credit note's history row
+    // (display fields copied from the original's row in the database) in one
+    // transaction. Never throws: the document IS in Siigo, so a database
+    // failure is `history.persisted: false`, never an error; the claim then
+    // stays `pending` (blocks a second emission) if even the fallback failed.
+    const history = await recordPartialCreditNote({
+      provetCreditNoteId,
+      consultationId: analysis.consultationId,
+      siigoInvoiceId: payload.invoice,
+      response,
+    });
+    return NextResponse.json({ ...response, provetCreditNoteId, history });
   } catch (err) {
     if (err instanceof CreditNotePreconditionError) return fail(409, "credit_note_precondition", err.message);
     if (err instanceof CreditNoteClaimConflictError) return fail(409, "credit_note_already_claimed", err.message);

@@ -24,9 +24,10 @@ import {
   AnnulmentBlockedByCreditNoteError,
   AnnulmentInvoiceMismatchError,
   AnnulmentNotAllowedError,
-  markClaimAnnulled,
   releaseAnnulmentClaim,
 } from "@/services/invoiceClaims";
+import { recordAnnulment } from "@/services/invoiceHistoryStore";
+import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
@@ -205,6 +206,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     const payload = creditNoteFromSiigoInvoice(source, { invoiceId, reason, documentTypeId });
 
+    /**
+     * Task 4.4 (§6.2-A, D3) — Siigo returned a credit note: claim `annulled` +
+     * its history row + the original row → `Annulled` (unless the credit note
+     * is `Rejected`) in one transaction. `recordAnnulment` never throws: a
+     * database failure here is NOT a failure of the annulment, so the answer is
+     * always 200 with the document and `history.persisted` says whether the
+     * rows were stored. The claim rule itself is unchanged (§6.4 → 4.9).
+     */
+    const annulled = async (response: SiigoCreditNoteResponse) => {
+      claimResolved = true;
+      const history = await recordAnnulment({ consultationId: id, invoiceId, response });
+      return NextResponse.json({ ...response, history });
+    };
+
     // Task 1.6 — the POST gets its own 120 s ceiling clamped so that a
     // reconciliation still fits after it. Checked BEFORE the claim: if not
     // even a short POST fits, nothing is sent and nothing is claimed.
@@ -248,11 +263,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
         throw reconcileErr;
       }
-      if (existing) {
-        await markClaimAnnulled(consultationId, existing.id);
-        claimResolved = true;
-        return NextResponse.json(existing);
-      }
+      if (existing) return await annulled(existing);
       // Siigo answered and confirmed the credit note genuinely does not
       // exist: safe to free the consultation for a clean retry.
       await releaseAnnulmentClaim(consultationId);
@@ -260,16 +271,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       throw first;
     }
 
-    try {
-      await markClaimAnnulled(consultationId, response.id);
-    } catch (claimErr) {
-      // The credit note IS stamped; failing here must not report failure to
-      // the user. The consultation simply stays `annulling` until an admin
-      // releases it — the safe direction, and loudly logged.
-      console.error("[claims] nota crédito emitida pero el claim no se marcó como anulado:", consultationId, claimErr);
-    }
-    claimResolved = true;
-    return NextResponse.json(response);
+    return await annulled(response);
   } catch (err) {
     // Task 12.4 — all three are raised BEFORE the claim: nothing sent, nothing locked.
     if (err instanceof MissingCreditNoteSettingError) {

@@ -1747,7 +1747,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: 4.2.
   - **Resultado:** petición con `history?` (`historySnapshotSchema`; `formSnapshot` malformado → 400 `invalid_payload` antes de Provet, claim y Siigo). `catalog_mapping.payments` se lee antes del claim (fallo de consulta → 503 `database_unavailable`, sin claim ni Siigo; sin fila o valor inválido → `[]`, no bloquea). Los tres `markClaimEmitted` (camino feliz, reconciliado tras el primer POST, reconciliado tras el reintento) → `recordInvoiceEmission`; respuesta = Siigo + `history: { persisted, entry }`. Un fallo de BD tras Siigo OK ya no llega al `catch` (nunca `markClaimUnknown` + 500). **Desvíos:** (1) `historyPaymentMethod` (§6.2-B) vive en `src/mappers/catalogMapping.ts` (+ tests), fuera de los archivos listados, para que la reparación (4.7) lo reutilice con `declared` ausente; el *fallback* solo devuelve una etiqueta que `resolvePaymentTypeId` resuelva al mismo id (con etiquetas duplicadas, la «primera con ese id» podía resolver a otro pago); (2) con `persisted: false` la respuesta también trae `entry` (superset de §6.2-A.3: el cliente de 4.5 la usa como fila local); (3) `patientName` vacío, > 200 o no-string se descarta (`.catch(undefined)`) en vez de dar 400 (compuerta §1B: solo el snapshot bloquea); (4) `formSnapshot.netConfirmed` se sobrescribe con el `netConfirmed` de la petición (como `paidAmount`/`identificationNumber`). Mock de BD de `route.test.ts` ampliado: tabla `invoices`, `catalog_mapping`, transacción con ROLLBACK real. Mutación: escribir solo el claim sin fila rompe 8 tests. `/code-review high`: 9 hallazgos, 6 aplicados (#1 etiqueta duplicada, #2 `patientName`, #5 `netConfirmed`, #7 `catalogMappingSchema.shape.payments`, #8 un solo cierre, #9 sin campo `cause`), #3/#4/#6 → §H. **Sigue sin constar la verificación SQL de Jean (consulta 1): 4.3 no se despliega sin ella.** Gates: 80 archivos / 1.530 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.4 — Las dos NC escriben su fila**
+- [x] **4.4 — Las dos NC escriben su fila**
   - Modelo: **Opus** — claims de anulación y de NC parcial. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/credit-notes/route.ts`, `src/app/api/partial-credit-notes/route.ts` + tests.
   - Cambio: total: `markClaimAnnulled` de `:252` y `:264` → `recordAnnulment` (el de `:252` hoy no está envuelto:
@@ -1758,6 +1758,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     error; fallo de BD → 200 + `persisted: false`; parcial: fila con `paymentMethod` del original en BD; gates.
   - Commit: `feat(credit-notes): persist credit-note history rows server-side`
   - Depende de: 4.2 (independiente de 4.3).
+  - **Resultado:** NC total: los dos `markClaimAnnulled` (camino feliz y reconciliado) → `recordAnnulment` vía un único cierre `annulled(response)`; respuesta = Siigo + `history: { persisted, entry, annulledOriginal }`. El reconciliado ya no lanza ante un fallo de BD (cierra D3 en la NC total: antes caía al `catch` con el claim `annulling` y 500). NC parcial: `markCreditNoteResolved` → `recordPartialCreditNote({ provetCreditNoteId, consultationId: analysis.consultationId, siigoInvoiceId: payload.invoice, response })`; respuesta = Siigo + `provetCreditNoteId` + `history`. Regla del claim sin cambios (`Rejected` sigue anulando el claim → 4.9/4.10). Tests: tabla `invoices` en memoria con ROLLBACK real en ambos `route.test.ts` (la parcial no tenía mock de BD: el store intentaba conectar de verdad); `Accepted` → fila NC + original `Annulled` en una transacción (orden `BEGIN → claim → original FOR UPDATE → INSERT → UPDATE → COMMIT`); `Rejected` → fila NC, original intacto; sin fila original → campos vacíos; INSERT falla → ROLLBACK + claim por el *fallback* + 200 `persisted: false`; fila ya presente → `DO NOTHING`; parcial con `paymentMethod` de la fila original en BD y `consultationId` de Provet (no de la fila). Mutación: volver a solo-claim rompe 15 tests. `/code-review high`: 10 hallazgos, 2 aplicados (#9 comentario huérfano en el test, #10 test que no distinguía la fuente de `consultationId`), #6/#7 descartados por spec (NC sin `invoiceNumber`, §6.1; `observations` del original reescritas, §6.2-D), #1/#2/#3/#4/#5/#8 → §H. Gates: 80 archivos / 1.539 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.5 — El cliente deja de escribir el historial**
   - Modelo: **Sonnet** — UI; el contrato lo fijan 4.3/4.4.
@@ -1936,6 +1937,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
 | 4.2 | (este commit) | 1.513 | 2026-10-03 | `invoiceHistoryStore.ts`: claim + fila en una transacción con fallback de solo claim; nunca lanza tras Siigo OK. Sin llamadores (4.3/4.4). `/code-review high`: 9 hallazgos, 5 aplicados, 4 → §H. Verificación SQL de Jean pendiente de registrar (bloquea el despliegue de 4.3) |
 | 4.3 | (este commit) | 1.530 | 2026-10-03 | `POST /api/invoices` escribe la fila con `recordInvoiceEmission` en los 3 caminos de éxito; fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en la factura). `history?` en la petición; `paymentMethod` por `historyPaymentMethod` (nuevo, `catalogMapping.ts`). `/code-review high`: 9 hallazgos, 6 aplicados, 3 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
+| 4.4 | (este commit) | 1.539 | 2026-10-04 | `credit-notes` (2 caminos de éxito) → `recordAnnulment`; `partial-credit-notes` → `recordPartialCreditNote`; respuestas + `history`. Fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en las NC). `/code-review high`: 10 hallazgos, 2 aplicados, 2 descartados por spec, 6 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2135,6 +2137,28 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(4.3) Hasta 4.5, el `PUT` del navegador pisa la fila del servidor** (`DO UPDATE`), incluido el
   `payment_method` corregido por `historyPaymentMethod`, con `values.paymentMethod` del drawer. Es el caso de §6.2-E
   («inocuo y temporal») pero no del todo inocuo: la etiqueta decide la NC parcial. **Desplegar 4.3–4.5 juntas.**
+- **(4.4) Escritura del historial de las NC sin deadline:** mismo hallazgo que (4.3), confirmado en las dos NC.
+  Total: tras una reconciliación que gaste `reconcileReserveMs` (~62 s), `recordAnnulment` (connect + transacción con
+  `FOR UPDATE` + connect del *fallback*) puede pasar `maxDuration`. Parcial: el POST recibe **todo** el restante
+  (sin reserva) y el comentario de `MIN_POST_TIMEOUT_MS` cuenta solo «esa escritura de BD» (antes 1 `UPDATE`, ahora
+  una transacción + *fallback*). Resultado si pasa: NC timbrada, claim `annulling`/`pending`, el cliente no ve el
+  CUDE; en la total, `annulling` es liberable por admin → riesgo de 2.ª NC. **ABIERTO** → mismo refactor de
+  presupuesto que (1.6) (reservar tiempo de BD o acotar el `connect` con el restante).
+- **(4.4) Hasta 4.5, el `PUT` del navegador también pisa las filas de NC** (`page.tsx`: `buildAnnulmentHistory`,
+  `buildPartialCreditNoteEntry` con datos del historial **local**): si el original no está en el historial local, la
+  NC parcial queda con `payment_method = ""` en BD, y es la etiqueta que decide el medio de pago. Mismo caso que
+  (4.3). **Desplegar 4.3–4.5 juntas.**
+- **(4.4) La fila de la NC parcial copia el `formSnapshot` del original** (`buildPartialCreditNoteEntry`, literal de
+  `page.tsx` desde 4.1): el historial muestra como «Total» de la NC el `paidAmount` de la factura entera, no el
+  valor acreditado. Preexistente en el cliente; desde 4.4 queda fijo en BD (`DO NOTHING`, y sin `PUT` desde 4.6).
+  **ABIERTO**: forzar `paidAmount` = Σ `payload.payments` de la NC (como en la factura) en el constructor; menor,
+  sin efecto fiscal.
+- **(4.4) Tras Siigo OK las rutas de NC dependen de que el store nunca lance.** Se quitó el `try/catch` local: si
+  `recordPartialCreditNote` lanzara (hoy no puede: contrato y tests de 4.2), el `catch` exterior marcaría `unknown`
+  + 502 un documento timbrado; en la total, 500. Defensa posible: bandera «timbrado» antes del store. Menor.
+- **(4.4) Mock en memoria de `invoices` repetido** en `invoices`, `credit-notes`, `partial-credit-notes` e
+  `invoiceHistoryStore` (`*.test.ts`), con diferencias (copia superficial vs profunda). Extraer a `src/test/`.
+  Refactor menor.
 - **(4.2) Saneado repetido:** `recordAnnulment`/`recordPartialCreditNote` construyen y sanean la fila fuera y
   dentro de la transacción, e `insertHistoryRow` vuelve a sanear (hasta 3 `safeParse`). Coste despreciable frente
   al POST a Siigo; simplificable.

@@ -30,6 +30,46 @@ vi.mock("@/services/creditNoteClaims", async () => {
     releaseCreditNoteClaim: vi.fn(),
   };
 });
+/**
+ * Task 4.4 — in-memory `invoices` table (UNIQUE invoice_id) for the history
+ * transaction (`recordPartialCreditNote`). The claim transition itself is the
+ * mocked `markCreditNoteResolved`. ROLLBACK restores the BEGIN snapshot;
+ * `failOn` makes a matching statement throw.
+ */
+const { invoicesTable, dbState, dbQuery } = vi.hoisted(() => {
+  const invoicesTable = new Map<string, Record<string, unknown>>();
+  const dbState = { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null };
+  const dbQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
+    const q = sql.trim();
+    if (dbState.failOn.some((f) => q.includes(f))) throw new Error(`simulated DB failure on: ${q.slice(0, 40)}`);
+    if (q === "BEGIN") dbState.snapshot = new Map(invoicesTable);
+    if (q === "COMMIT") dbState.snapshot = null;
+    if (q === "ROLLBACK" && dbState.snapshot) {
+      invoicesTable.clear();
+      for (const [k, v] of dbState.snapshot) invoicesTable.set(k, v);
+      dbState.snapshot = null;
+    }
+    const id = String(params[0] ?? "");
+    if (q.includes("FROM invoices WHERE invoice_id = $1")) {
+      const row = invoicesTable.get(id);
+      return { rowCount: row ? 1 : 0, rows: row ? [row] : [] };
+    }
+    if (q.startsWith("INSERT INTO invoices")) {
+      if (invoicesTable.has(id)) return { rowCount: 0, rows: [] };
+      const [invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot] = params;
+      invoicesTable.set(id, {
+        invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name,
+        form_snapshot: typeof form_snapshot === "string" ? JSON.parse(form_snapshot) : form_snapshot, created_at: new Date(),
+      });
+      return { rowCount: 1, rows: [] };
+    }
+    return { rowCount: 0, rows: [] };
+  });
+  return { invoicesTable, dbState, dbQuery };
+});
+vi.mock("@/services/db", () => ({
+  getPool: () => ({ query: dbQuery, connect: async () => ({ query: dbQuery, release: () => {} }) }),
+}));
 
 import { POST } from "./route";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
@@ -91,6 +131,16 @@ beforeEach(() => {
   vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "siigo-tok", partnerId: "P" });
   vi.mocked(acquireCreditNoteClaim).mockResolvedValue(undefined);
   vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "", status: "Draft", observations: undefined });
+  vi.mocked(markCreditNoteResolved).mockResolvedValue(true);
+  invoicesTable.clear();
+  // The original invoice's row, as the emission (task 4.3) stored it.
+  invoicesTable.set("GUID-50", {
+    invoice_id: "GUID-50", invoice_number: "FV-2-50", cufe: "CUFE-50", status: "Accepted", consultation_id: "7",
+    payment_method: "Tarjeta débito", observations: null, emitted_at: new Date("2026-10-01T15:00:00Z"), patient_name: "Toby",
+    form_snapshot: null, created_at: new Date("2026-10-01T15:00:00Z"),
+  });
+  dbState.failOn = [];
+  dbState.snapshot = null;
 });
 
 describe("POST /api/partial-credit-notes — happy path", () => {
@@ -103,7 +153,7 @@ describe("POST /api/partial-credit-notes — happy path", () => {
       idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
     });
     expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
-    expect(markCreditNoteResolved).toHaveBeenCalledWith("60", "NC-S-1");
+    expect(markCreditNoteResolved).toHaveBeenCalledWith("60", "NC-S-1", expect.objectContaining({ query: expect.any(Function) }));
   });
 
   it("forces stamp.send = true and the Provet marker in observations, whatever the client sent", async () => {
@@ -257,6 +307,11 @@ describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
     vi.mocked(markCreditNoteResolved).mockRejectedValue(new Error("db down"));
     const res = await POST(post(body()));
     expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.id).toBe("NC-S-1");
+    expect(json.history.persisted).toBe(false);
+    expect(invoicesTable.has("NC-S-1")).toBe(false);
+    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
   });
 
   it("Siigo auth failure happens BEFORE the claim — nothing is left behind", async () => {
@@ -265,6 +320,61 @@ describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
     const res = await POST(post(body()));
     expect(res.status).toBe(502);
     expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+  });
+});
+
+/** Task 4.4 — the partial credit note writes its history row server-side (§6.2-A/D). */
+describe("POST /api/partial-credit-notes — task 4.4: history row written with the claim", () => {
+  it("claim resolved + NC row in ONE transaction; paymentMethod and display fields from the original's row in the DB", async () => {
+    const res = await POST(post(body()));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.provetCreditNoteId).toBe("60");
+    expect(json.history.persisted).toBe(true);
+    expect(json.history.entry).toMatchObject({
+      invoiceId: "NC-S-1", status: "Draft", consultationId: "7", paymentMethod: "Tarjeta débito", patientName: "Toby",
+      observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50",
+    });
+    expect(invoicesTable.get("NC-S-1")).toMatchObject({ consultation_id: "7", payment_method: "Tarjeta débito", status: "Draft" });
+    // The original row is never modified by a partial credit note.
+    expect(invoicesTable.get("GUID-50")?.status).toBe("Accepted");
+    // The claim moves on the transaction's client, between BEGIN and COMMIT.
+    const [, , client] = vi.mocked(markCreditNoteResolved).mock.calls[0];
+    expect(client).toBeDefined();
+    const sql = dbQuery.mock.calls.map(([q]) => String(q).trim().split(/\s+/).slice(0, 2).join(" "));
+    expect(sql).toEqual(["BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
+    expect(vi.mocked(markCreditNoteResolved).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
+    expect(vi.mocked(markCreditNoteResolved).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
+  });
+
+  it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
+    invoicesTable.set("GUID-50", { ...invoicesTable.get("GUID-50")!, consultation_id: "999" });
+    const json = await (await POST(post(body()))).json();
+    expect(json.history.entry.consultationId).toBe("7");
+    expect(json.history.entry.paymentMethod).toBe("Tarjeta débito"); // the row WAS read
+    expect(json.history.entry.observations).toBe("Nota crédito parcial (NC Provet #60) sobre GUID-50");
+  });
+
+  it("original without a row → NC row with empty paymentMethod, no error", async () => {
+    invoicesTable.delete("GUID-50");
+    const json = await (await POST(post(body()))).json();
+    expect(json.history.persisted).toBe(true);
+    expect(invoicesTable.get("NC-S-1")).toMatchObject({ payment_method: "", patient_name: null });
+  });
+
+  it("INSERT fails → ROLLBACK, claim resolved by the fallback (no client), 200 + persisted: false", async () => {
+    dbState.failOn = ["INSERT INTO invoices"];
+    const res = await POST(post(body()));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.history).toMatchObject({ persisted: false, entry: { invoiceId: "NC-S-1", paymentMethod: "Tarjeta débito" } });
+    expect(dbQuery.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
+    expect(vi.mocked(markCreditNoteResolved).mock.calls).toHaveLength(2);
+    expect(vi.mocked(markCreditNoteResolved).mock.calls[1]).toEqual(["60", "NC-S-1"]);
+    expect(invoicesTable.has("NC-S-1")).toBe(false);
+    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
   });
 });
 

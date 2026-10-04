@@ -54,6 +54,56 @@ const catalogConfigured = () =>
   catalogQueryMock.mockResolvedValue({ rowCount: 1, rows: [{ credit_note_document_type_id: NC_DOCUMENT_TYPE_ID }] });
 
 /**
+ * Task 4.4 — in-memory `invoices` table (UNIQUE invoice_id) for the history
+ * transaction (`recordAnnulment`), which runs on the same mocked client.
+ * Rows use the column names of `INVOICE_COLUMNS`. ROLLBACK restores the
+ * snapshot taken at BEGIN; `txState.failOn` makes a matching statement throw.
+ */
+const { invoicesTable, txState } = vi.hoisted(() => ({
+  invoicesTable: new Map<string, Record<string, unknown>>(),
+  txState: { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null },
+}));
+
+function originalRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    invoice_id: "INV-1", invoice_number: "FV-2-22", cufe: "CUFE-INV-1", status: "Accepted", consultation_id: CONSULTATION_ID,
+    payment_method: "Efectivo", observations: null, emitted_at: new Date("2026-10-01T15:00:00Z"), patient_name: "Luna",
+    form_snapshot: null, created_at: new Date("2026-10-01T15:00:00Z"), ...overrides,
+  };
+}
+
+function invoicesStatement(q: string, params: unknown[]): { rowCount: number; rows: unknown[] } | undefined {
+  if (q === "BEGIN") txState.snapshot = new Map([...invoicesTable].map(([k, v]) => [k, { ...v }]));
+  if (q === "COMMIT") txState.snapshot = null;
+  if (q === "ROLLBACK" && txState.snapshot) {
+    invoicesTable.clear();
+    for (const [k, v] of txState.snapshot) invoicesTable.set(k, v);
+    txState.snapshot = null;
+  }
+  const id = String(params[0] ?? "");
+  if (q.includes("FROM invoices WHERE invoice_id = $1")) {
+    const row = invoicesTable.get(id);
+    return { rowCount: row ? 1 : 0, rows: row ? [row] : [] };
+  }
+  if (q.startsWith("INSERT INTO invoices")) {
+    if (invoicesTable.has(id)) return { rowCount: 0, rows: [] };
+    const [invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot] = params;
+    invoicesTable.set(id, {
+      invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name,
+      form_snapshot: typeof form_snapshot === "string" ? JSON.parse(form_snapshot) : form_snapshot, created_at: new Date(),
+    });
+    return { rowCount: 1, rows: [] };
+  }
+  if (q.startsWith("UPDATE invoices SET status = 'Annulled'")) {
+    const row = invoicesTable.get(id);
+    if (!row || row.status === "Annulled") return { rowCount: 0, rows: [] };
+    invoicesTable.set(id, { ...row, status: "Annulled", observations: params[1] });
+    return { rowCount: 1, rows: [] };
+  }
+  return undefined;
+}
+
+/**
  * Default transaction behavior: lock finds the emitted row of INV-1, no
  * partial NC, UPDATE succeeds. Task 12.2 — the UPDATE honours its
  * `AND invoice_id = $2` guard against the locked row's invoice.
@@ -63,6 +113,11 @@ function txDefault(opts: { lockedStatus?: string; claimInvoiceId?: string; activ
   const claimInvoiceId = opts.claimInvoiceId ?? "INV-1";
   txQueryMock.mockImplementation(async (sql: string, params: unknown[] = []) => {
     const q = sql.trim();
+    if (txState.failOn.some((f) => q.includes(f))) throw new Error(`simulated DB failure on: ${q.slice(0, 40)}`);
+    const onInvoices = invoicesStatement(q, params);
+    if (onInvoices) return onInvoices;
+    // markClaimAnnulled inside the history transaction (claim already `annulling`).
+    if (q.startsWith("UPDATE invoice_claims") && q.includes("status = 'annulled'")) return { rowCount: 1, rows: [] };
     if (q.startsWith("SELECT status, invoice_id FROM invoice_claims")) return { rowCount: 1, rows: [{ status, invoice_id: claimInvoiceId }] };
     if (q.includes("FROM credit_note_claims")) {
       const ids = opts.activeCreditNotes ?? [];
@@ -121,6 +176,17 @@ beforeAll(async () => {
   sessionCookie = await issueSessionCookie(ADMIN_SESSION);
 });
 
+beforeEach(() => {
+  invoicesTable.clear();
+  invoicesTable.set("INV-1", originalRow());
+  txState.failOn = [];
+  txState.snapshot = null;
+});
+
+/** Any `SET status = 'annulled'` on the claim — in the history transaction or in its pool fallback. */
+const annulCalls = () =>
+  [...txQueryMock.mock.calls, ...queryMock.mock.calls].filter(([sql]) => String(sql).includes("status = 'annulled'"));
+
 function authed(url: string, init: RequestInit = {}) {
   return requestWithCookie(url, sessionCookie, init);
 }
@@ -168,11 +234,12 @@ describe("POST /api/credit-notes", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(json).toEqual(siigoResponse);
+    expect({ ...json, history: undefined }).toEqual(siigoResponse);
+    expect(json.history.persisted).toBe(true);
     expect(submitMirroredCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123", 120_000);
-    const [, markParams] = queryMock.mock.calls[0];
-    expect(queryMock.mock.calls[0][0]).toContain("status = 'annulled'");
-    expect(markParams).toEqual([CONSULTATION_ID, "NC-1"]);
+    // Task 4.4 — the claim moves inside the history transaction, not on the pool.
+    expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1"]]);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 
   it("returns 409 annulment_not_allowed when the claim cannot move to annulling (already annulling/annulled/pending/unknown)", async () => {
@@ -279,7 +346,8 @@ describe("POST /api/credit-notes", () => {
       const json = await res.json();
 
       expect(res.status).toBe(200);
-      expect(json).toEqual(existing);
+      expect({ ...json, history: undefined }).toEqual(existing);
+      expect(json.history.entry.invoiceId).toBe("NC-DUP");
       const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
       expect(releaseCall).toBeUndefined();
     });
@@ -295,10 +363,13 @@ describe("POST /api/credit-notes", () => {
       const json = await res.json();
 
       expect(res.status).toBe(200);
-      expect(json).toEqual(reconciled);
+      expect({ ...json, history: undefined }).toEqual(reconciled);
       expect(reconcileCreditNote).toHaveBeenCalledWith(validCreditNote.invoice, mockAccessToken, mockPartnerId, expect.objectContaining({ remainingMs: expect.any(Function) }));
-      const annulCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("status = 'annulled'"));
-      expect(annulCall?.[1]).toEqual([CONSULTATION_ID, "NC-RECONCILED"]);
+      expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-RECONCILED"]]);
+      // Task 4.4 (D3) — the reconciled path writes its rows too, in the same transaction.
+      expect(json.history.persisted).toBe(true);
+      expect(invoicesTable.get("NC-RECONCILED")?.status).toBe("Accepted");
+      expect(invoicesTable.get("INV-1")?.status).toBe("Annulled");
     });
 
     it("releases the claim and surfaces the original error when reconciliation confirms genuine absence", async () => {
@@ -323,9 +394,9 @@ describe("POST /api/credit-notes", () => {
 
       expect(res.status).toBe(502);
       const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
-      const annulCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'annulled'"));
       expect(releaseCall).toBeUndefined();
-      expect(annulCall).toBeUndefined();
+      expect(annulCalls()).toEqual([]);
+      expect(invoicesTable.get("INV-1")?.status).toBe("Accepted");
     });
 
     it("a reconciliation TIMEOUT leaves the claim `annulling` — not released, not annulled", async () => {
@@ -336,9 +407,9 @@ describe("POST /api/credit-notes", () => {
 
       expect(res.status).toBe(502);
       const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
-      const annulCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'annulled'"));
       expect(releaseCall).toBeUndefined();
-      expect(annulCall).toBeUndefined();
+      expect(annulCalls()).toEqual([]);
+      expect(invoicesTable.get("INV-1")?.status).toBe("Accepted");
     });
 
     it("returns 409 ambiguous_reconciliation without releasing the claim when more than one credit note matches", async () => {
@@ -366,15 +437,103 @@ describe("POST /api/credit-notes", () => {
     });
   });
 
-  it("still reports success when the credit note is stamped but marking the claim annulled fails — the document exists", async () => {
+  it("still reports success when the credit note is stamped but the claim and the rows cannot be written — the document exists", async () => {
     vi.mocked(submitMirroredCreditNote).mockResolvedValue({ id: "NC-10", cufe: "CUDE-10", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
-    queryMock.mockRejectedValueOnce(new Error("connection terminated")); // markClaimAnnulled fails
+    txState.failOn = ["status = 'annulled'"]; // the transaction fails on the claim…
+    queryMock.mockRejectedValueOnce(new Error("connection terminated")); // …and so does the fallback
 
     const res = await POST(postCreditNote(annulRequest));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     expect(json.id).toBe("NC-10");
+    expect(json.history.persisted).toBe(false);
+    // Claim left `annulling` (blocks), never released, never unknown.
+    expect(queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'emitted'"))).toBe(false);
+    expect(invoicesTable.has("NC-10")).toBe(false);
+    expect(invoicesTable.get("INV-1")?.status).toBe("Accepted");
+  });
+
+  /** Task 4.4 — the annulment writes its history rows server-side (§6.2-A/D). */
+  describe("task 4.4: history rows written with the claim", () => {
+    const stamped = (status: "Accepted" | "Rejected" | "Draft", id = "NC-1") =>
+      vi.mocked(submitMirroredCreditNote).mockResolvedValue({ id, cufe: `CUDE-${id}`, status, observations: undefined, invoice: { id: "INV-1" } });
+
+    it("NC Accepted → NC row + original Annulled in ONE transaction, display fields copied from the original row", async () => {
+      stamped("Accepted");
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.history.persisted).toBe(true);
+      expect(json.history.entry).toMatchObject({ invoiceId: "NC-1", cufe: "CUDE-NC-1", status: "Accepted", consultationId: CONSULTATION_ID, paymentMethod: "Efectivo", patientName: "Luna" });
+      expect(json.history.annulledOriginal).toMatchObject({ invoiceId: "INV-1", status: "Annulled" });
+      expect(invoicesTable.get("NC-1")).toMatchObject({ status: "Accepted", cufe: "CUDE-NC-1", payment_method: "Efectivo", observations: "Nota crédito que anula INV-1" });
+      expect(invoicesTable.get("INV-1")?.status).toBe("Annulled");
+      // One transaction after the claim's: BEGIN → claim → original FOR UPDATE → INSERT → UPDATE original → COMMIT.
+      const history = txQueryMock.mock.calls.map(([sql]) => String(sql).trim().split(/\s+/).slice(0, 2).join(" "));
+      const begin = history.lastIndexOf("BEGIN");
+      expect(history.slice(begin)).toEqual(["BEGIN", "UPDATE invoice_claims", "SELECT invoice_id,", "INSERT INTO", "UPDATE invoices", "COMMIT"]);
+      expect(txQueryMock.mock.calls.find(([sql]) => String(sql).includes("FROM invoices WHERE"))?.[0]).toContain("FOR UPDATE");
+    });
+
+    it("NC Rejected → NC row written, original left intact (claim follows the current rule, §6.4 → 4.9)", async () => {
+      stamped("Rejected");
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.history.persisted).toBe(true);
+      expect(json.history.annulledOriginal).toBeNull();
+      expect(invoicesTable.get("NC-1")?.status).toBe("Rejected");
+      expect(invoicesTable.get("INV-1")).toMatchObject({ status: "Accepted", observations: null });
+      expect(txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoices"))).toBe(false);
+      expect(annulCalls()).toHaveLength(1);
+    });
+
+    it("original invoice without a row → NC row with empty display fields, no error", async () => {
+      invoicesTable.delete("INV-1");
+      stamped("Accepted");
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.history.persisted).toBe(true);
+      expect(json.history.annulledOriginal).toBeNull();
+      expect(invoicesTable.get("NC-1")).toMatchObject({ payment_method: "", patient_name: null, form_snapshot: null });
+      expect(invoicesTable.has("INV-1")).toBe(false);
+    });
+
+    it("INSERT fails → ROLLBACK (original untouched), claim annulled by the fallback, 200 + persisted: false", async () => {
+      stamped("Accepted");
+      txState.failOn = ["INSERT INTO invoices"];
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.id).toBe("NC-1");
+      expect(json.history).toMatchObject({ persisted: false, annulledOriginal: null, entry: { invoiceId: "NC-1" } });
+      expect(txQueryMock.mock.calls.map(([sql]) => String(sql).trim())).toContain("ROLLBACK");
+      const fallback = queryMock.mock.calls.filter(([sql]) => String(sql).includes("status = 'annulled'"));
+      expect(fallback.map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1"]]);
+      expect(invoicesTable.has("NC-1")).toBe(false);
+      expect(invoicesTable.get("INV-1")?.status).toBe("Accepted");
+    });
+
+    it("a row already present for the credit note is left untouched (DO NOTHING) and is what comes back", async () => {
+      invoicesTable.set("NC-1", originalRow({ invoice_id: "NC-1", status: "Accepted", cufe: "CUDE-EXISTING", observations: "previa" }));
+      stamped("Accepted");
+
+      const json = await (await POST(postCreditNote(annulRequest))).json();
+
+      expect(json.history.persisted).toBe(true);
+      expect(json.history.entry).toMatchObject({ invoiceId: "NC-1", cufe: "CUDE-EXISTING" });
+      expect(invoicesTable.get("NC-1")?.cufe).toBe("CUDE-EXISTING");
+    });
   });
 });
 
@@ -389,7 +548,7 @@ describe("POST /api/credit-notes — task 1.6: request deadline", () => {
   const advance = (ms: number) => { clock += ms; };
   const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
   const released = () => queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'emitted'"));
-  const annulled = () => queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'annulled'"));
+  const annulled = () => annulCalls().length > 0;
   const claimed = () => txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoice_claims"));
 
   beforeEach(() => {
