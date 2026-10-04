@@ -176,11 +176,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
     const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey, postTimeoutMs);
-    // Task 4.4 (§6.2-A, D3) — claim `resolved` + the credit note's history row
+    // Task 4.4 (§6.2-A, D3) — claim closed + the credit note's history row
     // (display fields copied from the original's row in the database) in one
     // transaction. Never throws: the document IS in Siigo, so a database
     // failure is `history.persisted: false`, never an error; the claim then
     // stays `pending` (blocks a second emission) if even the fallback failed.
+    // Task 4.10 — `resolved` only if the DIAN `Accepted` it; `Rejected` →
+    // `rejected` (out of the cap, back in the queue with the reason), anything
+    // else → `unknown`. Still a 200: the document exists in Siigo either way.
     const history = await recordPartialCreditNote({
       provetCreditNoteId,
       consultationId: analysis.consultationId,

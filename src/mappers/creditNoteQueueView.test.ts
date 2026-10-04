@@ -37,6 +37,11 @@ describe("parseCreditNoteQueueResponse", () => {
     expect(parsed?.meta.alertBusinessDays).toBe(3);
   });
 
+  it("task 4.10 — accepts a `rejected` item (an unknown state would blank the whole panel)", () => {
+    const parsed = parseCreditNoteQueueResponse({ items: [item({ state: "rejected" })], meta: { alertBusinessDays: 3, overdue: 0 } });
+    expect(parsed?.items[0].state).toBe("rejected");
+  });
+
   it("returns null on an unexpected body — never an empty list that reads as 'nothing pending'", () => {
     expect(parseCreditNoteQueueResponse({ items: "nope" })).toBeNull();
     expect(parseCreditNoteQueueResponse(null)).toBeNull();
@@ -45,7 +50,7 @@ describe("parseCreditNoteQueueResponse", () => {
 
 describe("presentation", () => {
   it("only 'ready' is actionable from the queue", () => {
-    for (const s of ["needs_invoice", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown"] as const) {
+    for (const s of ["needs_invoice", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown", "rejected"] as const) {
       expect(creditNoteStatePresentation(s).actionable).toBe(false);
     }
     expect(creditNoteStatePresentation("ready").actionable).toBe(true);

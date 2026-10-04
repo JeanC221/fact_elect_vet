@@ -24,7 +24,7 @@ const lineSchema = z.object({
 const itemSchema = z.object({
   provetCreditNoteId: z.string().min(1),
   consultationId: z.string().min(1),
-  state: z.enum(["ready", "needs_invoice", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown"]),
+  state: z.enum(["ready", "needs_invoice", "invoice_blocked", "full_reversal", "invalid", "in_progress", "unknown", "rejected"]),
   message: z.string(),
   siigoInvoiceId: z.string().nullable(),
   totalCents: z.number().int().nullable(),
@@ -62,6 +62,7 @@ const STATES: Record<CreditNoteQueueState, StatePresentation> = {
   invalid: { label: "Revisar en Provet", tone: "danger", actionable: false },
   in_progress: { label: "Emisión en curso", tone: "neutral", actionable: false },
   unknown: { label: "Resultado incierto", tone: "danger", actionable: false },
+  rejected: { label: "Rechazada por la DIAN", tone: "danger", actionable: false },
 };
 
 export function creditNoteStatePresentation(state: CreditNoteQueueState): StatePresentation {

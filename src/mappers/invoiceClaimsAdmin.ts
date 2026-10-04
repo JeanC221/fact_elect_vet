@@ -185,7 +185,7 @@ export const creditNoteClaimWireSchema = z.object({
   provetCreditNoteId: z.string().min(1),
   originalConsultationId: z.string().min(1),
   siigoInvoiceId: z.string().min(1),
-  status: z.enum(["pending", "resolved", "unknown", "annulled"]),
+  status: z.enum(["pending", "resolved", "unknown", "rejected", "annulled"]),
   siigoCreditNoteId: z.string().nullable(),
   dianReason: z.number().int(),
   amountCents: z.number().int(),
@@ -213,6 +213,12 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
     releasable: true,
     hint: "Siigo falló de forma ambigua. No hay prueba de que la nota crédito NO se haya creado.",
   },
+  rejected: {
+    label: "NC rechazada por la DIAN",
+    tone: "danger",
+    releasable: true,
+    hint: "La DIAN la rechazó: no acredita nada ni cuenta para el tope. Corríjala y reenvíela en Siigo Nube. Desbloquéela solo si esa nota no se va a reenviar: la app la ofrecerá de nuevo para emitir otra.",
+  },
   resolved: {
     label: "NC emitida",
     tone: "neutral",
@@ -227,7 +233,20 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
   },
 };
 
-export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"]): ClaimStatusPresentation {
+/**
+ * Task 4.10 — an `unknown` pinned to a Siigo document (returned without a DIAN
+ * `Accepted`) is not releasable: the document exists, and releasing it would
+ * let the app emit a second one. The server refuses it too.
+ */
+export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"], siigoCreditNoteId: string | null = null): ClaimStatusPresentation {
+  if (status === "unknown" && siigoCreditNoteId) {
+    return {
+      label: "NC sin aceptación de la DIAN",
+      tone: "danger",
+      releasable: false,
+      hint: `Siigo devolvió la nota crédito ${siigoCreditNoteId} sin confirmar que la DIAN la aceptara. El documento existe: cuenta para el tope y no se desbloquea. Verifíquela en Siigo Nube.`,
+    };
+  }
   return CREDIT_NOTE_STATUS[status];
 }
 

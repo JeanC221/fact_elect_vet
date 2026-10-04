@@ -25,7 +25,7 @@ vi.mock("@/services/creditNoteClaims", async () => {
   return {
     ...actual,
     acquireCreditNoteClaim: vi.fn(),
-    markCreditNoteResolved: vi.fn(),
+    closeCreditNoteClaim: vi.fn(),
     markCreditNoteUnknown: vi.fn(),
     releaseCreditNoteClaim: vi.fn(),
   };
@@ -33,7 +33,7 @@ vi.mock("@/services/creditNoteClaims", async () => {
 /**
  * Task 4.4 — in-memory `invoices` table (UNIQUE invoice_id) for the history
  * transaction (`recordPartialCreditNote`). The claim transition itself is the
- * mocked `markCreditNoteResolved`. ROLLBACK restores the BEGIN snapshot;
+ * mocked `closeCreditNoteClaim`. ROLLBACK restores the BEGIN snapshot;
  * `failOn` makes a matching statement throw.
  */
 const { invoicesTable, dbState, dbQuery } = vi.hoisted(() => {
@@ -78,7 +78,7 @@ import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError, submitCreditNote } from "@/services/siigoApi";
 import {
   acquireCreditNoteClaim,
-  markCreditNoteResolved,
+  closeCreditNoteClaim,
   markCreditNoteUnknown,
   releaseCreditNoteClaim,
   CreditNotePreconditionError,
@@ -131,7 +131,7 @@ beforeEach(() => {
   vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "siigo-tok", partnerId: "P" });
   vi.mocked(acquireCreditNoteClaim).mockResolvedValue(undefined);
   vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "", status: "Draft", observations: undefined });
-  vi.mocked(markCreditNoteResolved).mockResolvedValue(true);
+  vi.mocked(closeCreditNoteClaim).mockResolvedValue(true);
   invoicesTable.clear();
   // The original invoice's row, as the emission (task 4.3) stored it.
   invoicesTable.set("GUID-50", {
@@ -153,7 +153,11 @@ describe("POST /api/partial-credit-notes — happy path", () => {
       idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
     });
     expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
-    expect(markCreditNoteResolved).toHaveBeenCalledWith("60", "NC-S-1", expect.objectContaining({ query: expect.any(Function) }));
+    expect(closeCreditNoteClaim).toHaveBeenCalledWith(
+      "60",
+      { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" },
+      expect.objectContaining({ query: expect.any(Function) }),
+    );
   });
 
   it("forces stamp.send = true and the Provet marker in observations, whatever the client sent", async () => {
@@ -304,7 +308,7 @@ describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
   });
 
   it("stamped but the claim could not be resolved → still 200: the document exists", async () => {
-    vi.mocked(markCreditNoteResolved).mockRejectedValue(new Error("db down"));
+    vi.mocked(closeCreditNoteClaim).mockRejectedValue(new Error("db down"));
     const res = await POST(post(body()));
     expect(res.status).toBe(200);
     const json = await res.json();
@@ -340,12 +344,12 @@ describe("POST /api/partial-credit-notes — task 4.4: history row written with 
     // The original row is never modified by a partial credit note.
     expect(invoicesTable.get("GUID-50")?.status).toBe("Accepted");
     // The claim moves on the transaction's client, between BEGIN and COMMIT.
-    const [, , client] = vi.mocked(markCreditNoteResolved).mock.calls[0];
+    const [, , client] = vi.mocked(closeCreditNoteClaim).mock.calls[0];
     expect(client).toBeDefined();
     const sql = dbQuery.mock.calls.map(([q]) => String(q).trim().split(/\s+/).slice(0, 2).join(" "));
     expect(sql).toEqual(["BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
-    expect(vi.mocked(markCreditNoteResolved).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
-    expect(vi.mocked(markCreditNoteResolved).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
+    expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
+    expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
   });
 
   it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
@@ -363,7 +367,7 @@ describe("POST /api/partial-credit-notes — task 4.4: history row written with 
     expect(invoicesTable.get("NC-S-1")).toMatchObject({ payment_method: "", patient_name: null });
   });
 
-  it("INSERT fails → ROLLBACK, claim resolved by the fallback (no client), 200 + persisted: false", async () => {
+  it("INSERT fails → ROLLBACK, claim closed by the fallback (no client), 200 + persisted: false", async () => {
     dbState.failOn = ["INSERT INTO invoices"];
     const res = await POST(post(body()));
     const json = await res.json();
@@ -371,10 +375,35 @@ describe("POST /api/partial-credit-notes — task 4.4: history row written with 
     expect(res.status).toBe(200);
     expect(json.history).toMatchObject({ persisted: false, entry: { invoiceId: "NC-S-1", paymentMethod: "Tarjeta débito" } });
     expect(dbQuery.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
-    expect(vi.mocked(markCreditNoteResolved).mock.calls).toHaveLength(2);
-    expect(vi.mocked(markCreditNoteResolved).mock.calls[1]).toEqual(["60", "NC-S-1"]);
+    expect(vi.mocked(closeCreditNoteClaim).mock.calls).toHaveLength(2);
+    expect(vi.mocked(closeCreditNoteClaim).mock.calls[1]).toEqual(["60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" }]);
     expect(invoicesTable.has("NC-S-1")).toBe(false);
     expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Task 4.10 — the claim transition follows the DIAN status of the returned
+ * credit note (`closeCreditNoteClaim`, tested against the SQL in
+ * `creditNoteClaims.test.ts`). The route passes it through and answers 200
+ * either way: the document exists in Siigo.
+ */
+describe("POST /api/partial-credit-notes — task 4.10: DIAN status of the credit note", () => {
+  it.each(["Accepted", "Rejected"])("%s → closeCreditNoteClaim gets that status; 200 with the document and its history row", async (status) => {
+    vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "CUDE-1", status, observations: undefined });
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ id: "NC-S-1", status, provetCreditNoteId: "60", history: { persisted: true } });
+    expect(closeCreditNoteClaim).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(closeCreditNoteClaim).mock.calls[0].slice(0, 2)).toEqual([
+      "60",
+      { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status },
+    ]);
+    // History rule of 12.5 untouched: the row carries the DIAN status as returned.
+    expect(invoicesTable.get("NC-S-1")).toMatchObject({ status });
+    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
   });
 });
 

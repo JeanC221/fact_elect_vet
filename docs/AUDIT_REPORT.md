@@ -1870,7 +1870,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     #7 `??` vs truthiness entre los dos mensajes 409), 1 descartado (#8 log duplicado en el *fallback*: son dos
     intentos reales), #1/#2/#3/#4/#5 → §H. Gates: 83 archivos / 1.622 tests, `tsc` 0, build exit 0.
 
-- [ ] **4.10 — NC parcial `Rejected` no cuenta como resuelta**
+- [x] **4.10 — NC parcial `Rejected` no cuenta como resuelta**
   - **Añadida al aplicar la decisión anterior:** el mismo defecto existe en la NC parcial, verificado en el código:
     `partial-credit-notes/route.ts:180` llama a `markCreditNoteResolved` sin mirar el `stamp`. Consecuencia: la NC
     rechazada cuenta para el tope acumulado de la factura y sale de la cola de NC pendientes como si se hubiera
@@ -1884,6 +1884,46 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     `Accepted` → igual que hoy; tests de C-19 verdes; gates.
   - Commit: `fix(credit-notes): do not count a DIAN-rejected partial credit note as resolved`
   - Depende de: 4.9 (mismo criterio).
+  - **Compuerta §1B (por escrito):**
+    1. **¿Documentado?** Sí, la misma fuente que 4.9: `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 [DOC] — solo `Accepted`
+       = recibido por la DIAN; `Rejected` = «debe corregirse y reenviarse desde Siigo Nube»; `Draft` = no enviado.
+       Se implementa la regla documentada: solo `Accepted` es crédito declarado (`resolved`).
+    2. **¿Campo nativo?** `stamp.status` de `POST /v1/credit-notes`, ya parseado por `siigoCreditNoteResponseSchema`
+       (`stamp` ausente → `"Draft"`). Sin endpoint de reintento en la API. La regla se **reutiliza** de 4.9
+       (`creditNoteVoidsInvoice`, `dianStatusLabel`), no se copia.
+    3. **¿Puede darse en datos de la clínica?** `Rejected`: sí (ciclo documentado). `Draft`/sin `stamp` con
+       `send: true`: **nunca observado** (§4.1 [OBS], ninguna NC real emitida). Decisión: **no** se trata como
+       `Rejected` (no hay prueba de que la DIAN no la tenga) sino como `unknown` con el id del documento: cuenta para
+       el tope y bloquea — en duda, la dirección que no puede acreditar de más.
+    4. **Radio si dispara mal:** actúa **después** de que Siigo devolvió la NC (sigue siendo 200; no bloquea el POST).
+       Si producción devolviera siempre `Draft`, **cada** NC parcial quedaría `unknown` en la cola sin salida (fricción
+       visible, sin error fiscal; → §H). El error contrario —contar como `resolved` una NC rechazada— sobre-declara un
+       crédito que la DIAN no tiene y oculta la NC pendiente.
+  - **Resultado:** estado nuevo **`rejected`** en `credit_note_claims` (sin DDL: `status` es `text` sin `CHECK` en
+    `docs/SQL_C19_credit_note_claims.sql`, a diferencia de `invoice_claims` en 4.9, cuyo DDL no está en el repo).
+    `closeCreditNoteClaim` (nuevo, `creditNoteClaims.ts`) cierra desde `pending` según `creditNoteDianOutcome`:
+    `Accepted` → `markCreditNoteResolved` (igual que hoy); `Rejected` → `rejected`; otro/ausente → `unknown`; los tres
+    fijan `siigo_credit_note_id` y los dos últimos guardan `last_error` (≤ 500): «La DIAN rechazó la nota crédito X
+    sobre la factura Y: no acredita nada. Corríjala y reenvíela en Siigo Nube. No la emita otra vez desde la app…».
+    Efectos: (a) **tope:** `ACTIVE_SQL` sigue siendo `pending/resolved/unknown` → `rejected` no suma; (b) **cola:**
+    estado `rejected` («Rechazada por la DIAN», no accionable) con el motivo; (c) **reintento:** `acquireCreditNoteClaim`
+    solo retoma `annulled` → 409 `credit_note_already_claimed` con el motivo (`creditNoteClaimConflictMessage`); (d)
+    **admin:** listado en Emisiones Bloqueadas («NC rechazada por la DIAN», liberable con aviso de reenvío).
+    `recordPartialCreditNote` usa `closeCreditNoteClaim` en la transacción y en el *fallback*; ruta: solo comentario.
+    Historial sin tocar (regla de 12.5: la fila lleva el `status` devuelto). **Desvíos** (fuera de los 2 archivos
+    listados, necesarios para los requisitos): `invoiceHistoryStore.ts` (quien cierra el claim desde 4.4, como en 4.9);
+    `creditNoteQueue.ts` + `creditNoteQueueView.ts` (estado `rejected`: sin él la cola lo mostraría `ready`, y el
+    `z.enum` del cliente invalidaría la respuesta entera); `invoiceClaimsAdmin.ts` (sin `rejected` en el `z.enum`, el
+    panel admin entero daría error); `credit-note-queue/route.ts` e `InvoiceClaimsPanel.tsx` (pasan
+    `siigoCreditNoteId`); `invoiceClaims.ts` (exporta `dianStatusLabel`, compartido con 4.9). Tests: tabla de
+    `creditNoteDianOutcome`; `Accepted` → `resolved`; `Rejected` → `rejected` + motivo; `Draft`/ausente/otro →
+    `unknown` + motivo; no-op fuera de `pending`; tope con `rejected` previo (no cuenta) y con `Draft` previo (cuenta);
+    reintento → 409 con el motivo; transacción y *fallback* de `recordPartialCreditNote`; ruta pasa el `status`;
+    cola/vista/panel con `rejected`. Mutación: resolver siempre rompe 9 tests; meter `rejected` en `ACTIVE_SQL` rompe 2.
+    `/code-review high`: 10 hallazgos, 5 aplicados (#4/#5 `unknown` con documento en Siigo **no liberable** —
+    `releaseCreditNoteClaimAsAdmin` lo rechaza, el panel lo muestra sin botón y la cola dice «no se desbloquea»—,
+    #7 su 409 muestra el motivo y no «resultado incierto», #9 regla y etiqueta de estado compartidas con 4.9, #10 *fake*
+    de `invoiceHistoryStore.test.ts`), #1/#2/#3/#6/#8 → §H. Gates: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.11 — Cierre de T4**
   - Modelo: **Sonnet** — documentación.
@@ -1984,6 +2024,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 4.7 | (este commit) | 1.589 | 2026-10-04 | `GET`/`POST /api/invoice-history/repair` (admin): huérfanos 3a–3c y reparación idempotente con 1 lectura de Siigo, verificación de ids y transacción que re-bloquea el claim. `/code-review high`: 9 hallazgos, 4 aplicados, 1 descartado, 1 = 4.8, 3 → §H |
 | 4.8 | (este commit) | 1.595 | 2026-10-04 | Panel admin «Reparar historial» en Ajustes: lista bajo demanda de huérfanos, botón y resultado por fila; error nunca se muestra como lista vacía. Mapper `historyRepairAdmin.ts` + 6 tests. Sonnet, sin salvaguarda extra |
 | 4.9 | (este commit) | 1.622 | 2026-10-04 | NC completa: solo `Accepted` pasa el claim a `annulled`; `Rejected`/`Draft`/sin estado lo dejan `annulling` sobre la factura original con el motivo en `last_error` → re-emisión y 2.ª anulación dan 409 con ese motivo, visible en Emisiones Bloqueadas. `closeAnnulmentClaim` en `recordAnnulment` (transacción y *fallback*). §1B por escrito. `/code-review high`: 8 hallazgos, 2 aplicados, 1 descartado, 5 → §H |
+| 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2237,3 +2278,21 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (`stalePendingAdmin` «anulación sin terminar»; `creditNoteClaims.ts:102` rechaza la NC parcial con «anulada o en
   anulación», lo que es seguro). Un estado propio (`annulment_unconfirmed`) o una columna con el id de la NC exige DDL.
   **ABIERTO** → T6/T11.
+- **(4.10) `rejected` fuera del tope y fuera del guard de C-10 — riesgo de crédito de más si se reenvía.** Por
+  requisito, una NC parcial `rejected` no suma al tope, y `acquireAnnulmentClaim` (`invoiceClaims.ts:235`, lista
+  `pending/resolved/unknown` copiada a mano, no `ACTIVE_CREDIT_NOTE_STATUSES`) tampoco la ve. Pero el documento
+  rechazado **sigue en Siigo** y el mensaje indica «corríjala y reenvíela en Siigo Nube»: si la DIAN la acepta tras el
+  reenvío, el claim sigue `rejected` y otra NC parcial o un Anular pueden pasar → crédito total > factura. **ABIERTO —
+  decisión de Jean:** (a) mantener (riesgo aceptado, requiere que el reenvío nunca se haga sin avisar), (b) contar
+  `rejected` en el tope y en C-10 (contradice el requisito «no suma al tope»), o (c) T6/T11: reconsulta de
+  `GET /v1/credit-notes/{id}` que mueva `rejected`/`unknown` → `resolved`. Unificar las dos listas de estados activos.
+- **(4.10) Sin salida de `unknown`/`rejected` con documento.** Igual que (4.9): nada vuelve a consultar el estado DIAN.
+  Un `unknown` con documento ya no es liberable (cierra la vía de duplicado), así que queda en la cola para siempre
+  aunque la DIAN lo acepte. Si producción devuelve `Draft` tras el POST (nunca medido), **toda** NC parcial queda así.
+  **ABIERTO** → medir con la primera NC real; T6/T11 (misma reconsulta).
+- **(4.10) NC parcial no aceptada + fallo de BD → la reparación no la encuentra.** 3c y `resolveTarget`/
+  `claimStillConfirms` (`invoiceHistoryRepair.ts`) solo aceptan `resolved`; con `persisted: false` una NC `Rejected`/
+  `Draft` queda sin fila y `not_repairable`. Requiere dos fallos seguidos. **ABIERTO**, junto con (4.9) ídem.
+- **(4.10) Toast «emitida» para una NC rechazada.** `page.tsx` (`handlePartialCreditNoteConfirm`) trata cualquier 200 con
+  `id` como éxito; la cola se recarga al instante y la muestra `rejected`, pero el toast miente. **ABIERTO** → UI
+  (Sonnet): toast/banner según `status`, junto con el toast de (4.9) «Historial y claim discrepan».

@@ -293,7 +293,7 @@ function CreditNoteClaimsSection() {
       {claims !== null && claims.length > 0 && (
         <ul className="flex flex-col gap-2">
           {claims.map((c) => {
-            const p = creditNoteClaimPresentation(c.status);
+            const p = creditNoteClaimPresentation(c.status, c.siigoCreditNoteId);
             return (
               <li key={c.provetCreditNoteId} className="flex flex-col gap-1 rounded-md border border-grid-line p-2 text-2xs text-muted">
                 <div className="flex items-center justify-between gap-2">

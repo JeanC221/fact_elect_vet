@@ -40,7 +40,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       "SELECT consultation_id, status, invoice_id FROM invoice_claims",
     );
     invoiceClaims = result.rows.map((r) => ({ consultationId: r.consultation_id, status: r.status, invoiceId: r.invoice_id }));
-    creditNoteClaims = (await listCreditNoteClaims()).map((c) => ({ provetCreditNoteId: c.provetCreditNoteId, status: c.status, lastError: c.lastError }));
+    creditNoteClaims = (await listCreditNoteClaims()).map((c) => ({
+      provetCreditNoteId: c.provetCreditNoteId,
+      status: c.status,
+      lastError: c.lastError,
+      siigoCreditNoteId: c.siigoCreditNoteId,
+    }));
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al consultar la base de datos.";
     return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });

@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 interface Db {
   invoiceClaims: Map<string, { status: string; invoice_id: string | null; last_error?: string }>;
-  cnClaims: Map<string, { status: string; siigo_credit_note_id: string | null }>;
+  cnClaims: Map<string, { status: string; siigo_credit_note_id: string | null; last_error?: string }>;
   invoices: Map<string, Record<string, unknown>>;
 }
 
@@ -77,8 +77,21 @@ const { fake } = vi.hoisted(() => {
       const row = fake.db.cnClaims.get(String(params[0]));
       const guard = s.match(/AND status = '(\w+)'/)?.[1];
       if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
-      row.status = "resolved";
-      row.siigo_credit_note_id = String(params[1]);
+      // Task 4.10 — derived from the SQL text: a literal status (`markCreditNoteResolved`
+      // binds the id as $2, `markCreditNoteUnknown` the reason); `closeCreditNoteClaim`
+      // binds status ($2), id ($3), reason ($4).
+      const literal = s.match(/SET status = '(\w+)'/)?.[1];
+      if (literal) {
+        row.status = literal;
+        if (/siigo_credit_note_id = \$2/.test(s)) row.siigo_credit_note_id = String(params[1]);
+        if (/last_error = \$2/.test(s)) row.last_error = String(params[1]);
+      } else if (/SET status = \$2, siigo_credit_note_id = \$3, .*last_error = \$4/.test(s.replace(/\s+/g, " "))) {
+        row.status = String(params[1]);
+        row.siigo_credit_note_id = String(params[2]);
+        row.last_error = String(params[3]);
+      } else {
+        throw new Error(`UPDATE de credit_note_claims no simulado: ${s}`);
+      }
       return { rowCount: 1, rows: [] };
     }
     if (s.startsWith("INSERT INTO invoices")) {
@@ -418,12 +431,12 @@ describe("recordAnnulment", () => {
 });
 
 describe("recordPartialCreditNote", () => {
-  const partial = () =>
+  const partial = (status = "Accepted") =>
     recordPartialCreditNote({
       provetCreditNoteId: "77",
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
-      response: { id: "NC-P1", cufe: "CUDE-P", status: "Accepted" },
+      response: { id: "NC-P1", cufe: "CUDE-P", status },
       emittedAt: AT,
     });
 
@@ -455,7 +468,38 @@ describe("recordPartialCreditNote", () => {
     expect(fake.db.invoices.get("NC-P1")).toMatchObject({ payment_method: "", patient_name: null });
   });
 
-  it("INSERT fails → ROLLBACK + markCreditNoteResolved alone; persisted: false", async () => {
+  it("task 4.10 — Rejected: claim `rejected` with the reason + the NC row (status Rejected), in the same transaction", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ payment_method: "Tarjeta" }));
+    const result = await partial("Rejected");
+    expect(result.persisted).toBe(true);
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE credit_note_claims SET",
+      "client: SELECT invoice_id, invoice_number,",
+      "client: INSERT INTO invoices",
+      "client: COMMIT",
+    ]);
+    const claim = fake.db.cnClaims.get("77")!;
+    expect(claim).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-P1" });
+    expect(claim.last_error).toContain("La DIAN rechazó la nota crédito NC-P1 sobre la factura INV-1");
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({ status: "Rejected", payment_method: "Tarjeta" });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+  });
+
+  it("task 4.10 — Draft (no DIAN answer): claim `unknown`, never `resolved`", async () => {
+    await partial("Draft");
+    expect(fake.db.cnClaims.get("77")).toMatchObject({ status: "unknown", siigo_credit_note_id: "NC-P1" });
+  });
+
+  it("task 4.10 — Rejected + INSERT fails → the fallback also closes it as `rejected`, never `resolved`", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await partial("Rejected");
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE credit_note_claims SET"]);
+    expect(fake.db.cnClaims.get("77")!.status).toBe("rejected");
+  });
+
+  it("INSERT fails → ROLLBACK + the claim transition alone; persisted: false", async () => {
     fake.failClient = [/INSERT INTO invoices/];
     const result = await partial();
     expect(result.persisted).toBe(false);

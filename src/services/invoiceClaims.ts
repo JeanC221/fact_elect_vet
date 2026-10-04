@@ -386,11 +386,17 @@ export function annulmentUnconfirmedMessage(creditNoteId: string, invoiceId: str
   if (creditNoteStatus === "Rejected") {
     return `La DIAN rechazó la nota crédito ${creditNoteId}: la factura ${invoiceId} sigue vigente. Corríjala y reenvíela en Siigo Nube. ${next}`;
   }
-  // `siigoCreditNoteResponseSchema` turns a missing `stamp` into "Draft": the
-  // text must not read as "never sent to the DIAN" when Siigo simply said nothing.
+  return `Siigo no confirmó que la DIAN aceptara la nota crédito ${creditNoteId} (estado: ${dianStatusLabel(creditNoteStatus)}): la factura ${invoiceId} se trata como vigente. Verifíquela en Siigo Nube. ${next}`;
+}
+
+/**
+ * The DIAN status as shown in a `last_error` (tasks 4.9/4.10).
+ * `siigoCreditNoteResponseSchema` turns a missing `stamp` into "Draft": the
+ * text must not read as "never sent to the DIAN" when Siigo simply said nothing.
+ */
+export function dianStatusLabel(creditNoteStatus: string | undefined): string {
   const raw = creditNoteStatus?.trim().slice(0, 40);
-  const status = !raw ? "sin estado" : raw === "Draft" ? "Draft o sin estado de la DIAN" : raw;
-  return `Siigo no confirmó que la DIAN aceptara la nota crédito ${creditNoteId} (estado: ${status}): la factura ${invoiceId} se trata como vigente. Verifíquela en Siigo Nube. ${next}`;
+  return !raw ? "sin estado" : raw === "Draft" ? "Draft o sin estado de la DIAN" : raw;
 }
 
 /**

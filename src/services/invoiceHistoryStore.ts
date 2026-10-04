@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
 import { closeAnnulmentClaim, markClaimEmitted } from "@/services/invoiceClaims";
-import { markCreditNoteResolved } from "@/services/creditNoteClaims";
+import { closeCreditNoteClaim } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
   buildAnnulmentHistory,
@@ -282,23 +282,28 @@ export interface RecordPartialCreditNoteInput {
   emittedAt?: Date;
 }
 
-/** Partial credit note: `markCreditNoteResolved` + the credit note's row (display fields from the original). */
+/**
+ * Partial credit note: `closeCreditNoteClaim` + the credit note's row (display
+ * fields from the original). Task 4.10 — the claim becomes `resolved` only for
+ * an `Accepted` credit note; `Rejected` → `rejected`, otherwise `unknown`.
+ */
 export async function recordPartialCreditNote(input: RecordPartialCreditNoteInput): Promise<HistoryWriteResult> {
   const { provetCreditNoteId, consultationId, siigoInvoiceId, response } = input;
   const target = { consultationId, provetCreditNoteId, siigoInvoiceId };
   const emittedAt = input.emittedAt ?? new Date();
   let entry = storable(buildPartialCreditNoteEntry(response, target, undefined, emittedAt));
+  const closeClaim = { siigoCreditNoteId: response.id, siigoInvoiceId, creditNoteStatus: response.status };
   const persisted = await writeInTransaction(
     "NC parcial",
     response.id,
     async (client) => {
-      warnClaimUnchanged("NC parcial", response.id, await markCreditNoteResolved(provetCreditNoteId, response.id, client));
+      warnClaimUnchanged("NC parcial", response.id, await closeCreditNoteClaim(provetCreditNoteId, closeClaim, client));
       const original = await readHistoryRow(client, siigoInvoiceId, false);
       // Kept if the INSERT fails: the caller still gets the original's display fields.
       entry = storable(buildPartialCreditNoteEntry(response, target, original, emittedAt));
       entry = (await insertHistoryRow(client, entry)).entry;
     },
-    () => markCreditNoteResolved(provetCreditNoteId, response.id),
+    () => closeCreditNoteClaim(provetCreditNoteId, closeClaim),
   );
   return { persisted, entry };
 }
