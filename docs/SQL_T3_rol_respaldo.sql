@@ -23,8 +23,9 @@ BEGIN
 END
 $$;
 
-ALTER ROLE backup_reader WITH LOGIN BYPASSRLS NOINHERIT
-  NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+-- No repetir NOSUPERUSER/NOREPLICATION en un ALTER: en PG >= 16 solo un superusuario
+-- puede tocar esos atributos (42501), aunque sea para quitarlos. CREATE ROLE ya los
+-- deja en NO*; V1 lo verifica. (Medido 2026-10-04 en el SQL Editor / MCP.)
 ALTER ROLE backup_reader SET default_transaction_read_only = on;
 ALTER ROLE backup_reader SET statement_timeout = '120s';
 ALTER ROLE backup_reader VALID UNTIL 'infinity';

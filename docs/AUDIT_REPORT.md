@@ -2592,6 +2592,15 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     confirma; nadie pega valores aquí).
   - Commit: `docs: record task 3 backup role and secrets setup`
   - Depende de: —.
+  - **Avance (2026-10-04):** hecho el paso (1) en `fact-elect-vet` (ejecutado por Claude vía MCP a petición de Jean).
+    El `ALTER ROLE … NOSUPERUSER … NOREPLICATION` del script falló con 42501 (PG ≥ 16: solo un superusuario toca esos
+    atributos); se quitó del script (`CREATE ROLE` ya los deja en `NO*`). **V1** ✅ login true, bypassrls true,
+    super/createrole/createdb/replication false, inherit false, `valid until infinity`. **V2** ✅ SELECT true y
+    INSERT/UPDATE/DELETE/TRUNCATE false en las **7** tablas (`audit_events`, `catalog_mapping`, `credentials_config`,
+    `credit_note_claims`, `invoice_claims`, `invoices`, `login_rate_limits`; el «6/6» de §7 es previo a `audit_events`).
+    **V3** ✅ `can_create_in_public` false. **V4** ✅ `default_transaction_read_only=on`, `statement_timeout=120s`.
+    **Pendiente (Jean):** pasos (2)–(5): contraseña (el rol aún **no tiene**, no puede iniciar sesión), clave `age`,
+    secretos/variable de GitHub, retención 400 días. Casilla sin marcar hasta confirmarlos.
 
 - [ ] **3.13 — Workflow de respaldo nocturno**
   - Modelo: **Sonnet** — workflow y script; sin código de la app.
