@@ -2248,13 +2248,14 @@ Dos ramas independientes: **auditoría** (3.1–3.11) y **respaldo** (3.12–3.1
 3.12–3.15 primero (proteger los datos antes de añadir escrituras), pero ninguna depende de la otra.
 Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano.
 
-- [ ] **3.1 — 👤 Jean corre `docs/SQL_T3_auditoria.sql` y se registra el resultado**
+- [x] **3.1 — 👤 Jean corre `docs/SQL_T3_auditoria.sql` y se registra el resultado**
   - Modelo: **Haiku** — solo registro en este archivo; el DDL ya está escrito y revisado en el plan.
   - Archivos: este informe.
   - Cambio: Jean corre el script en el SQL Editor de `fact-elect-vet`; pega V1–V5. Se anota en §7.3/§R.
   - Aceptación: V1 = 13 columnas; V2 = `true` y 0 políticas; V3 = 2 triggers; V4 = todo `false`; V5 anotado.
   - Commit: `docs: record task 3 audit table verification`
   - Depende de: —. **Bloquea el despliegue de 3.3** (sin tabla no hay rastro, aunque nada se rompe).
+  - **Resultado (2026-10-04, proyecto `fact-elect-vet`):** DDL aplicado con autorización de Jean, vía MCP de Supabase y en pasos separados (el script completo en una sola llamada agotó los 60 s del MCP; tabla, índices/RLS/REVOKE, función y cada trigger por separado). V1 = **13 columnas** ✅; V2 = `relrowsecurity: true`, **0 políticas** ✅; V3 = **2 triggers** (`audit_events_no_truncate`, `audit_events_no_update_delete`) ✅; V4 = `anon` y `authenticated` con `can_select`/`can_insert` **false** ✅; V5 = `audit_events` **80 kB**, BD **11 MB** (línea base para los 500 MB). 3.3 ya no está bloqueada por la tabla.
 
 - [ ] **3.2 — Evento de auditoría (mapper) y escritor que nunca lanza**
   - Modelo: **Sonnet** — código nuevo aislado, sin claims ni rutas.
