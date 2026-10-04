@@ -95,10 +95,15 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (guard && current.status !== guard[1]) {
         return { rowCount: 0, rows: [] };
       }
+      // Task 12.2 — `AND invoice_id = $2` in the WHERE is a guard, not an
+      // assignment. SQL `=` against NULL is never true, so a NULL never matches.
+      if (/AND\s+invoice_id\s*=\s*\$2/.test(sql) && (current.invoice_id === null || current.invoice_id !== params[1])) {
+        return { rowCount: 0, rows: [] };
+      }
       const setMatch = sql.match(/SET status = '(\w+)'/);
       const updated: FakeRow = { ...current };
       if (setMatch) updated.status = setMatch[1];
-      if (sql.includes("invoice_id = $2")) updated.invoice_id = String(params[1] ?? "");
+      if (/(SET|,)\s*invoice_id\s*=\s*\$2/.test(sql)) updated.invoice_id = String(params[1] ?? "");
       if (sql.includes("last_error = $2")) updated.last_error = String(params[1] ?? "");
       if (sql.includes("last_error = NULL")) updated.last_error = null;
       claims.set(id, updated);
@@ -151,6 +156,8 @@ import {
   markClaimUnknown,
   releaseInvoiceClaim,
   markClaimAnnulled,
+  closeAnnulmentClaim,
+  creditNoteVoidsInvoice,
   listOpenClaims,
   releaseClaimAsAdmin,
   getInvoiceClaim,
@@ -159,6 +166,7 @@ import {
   ConsultationAlreadyClaimedError,
   AnnulmentNotAllowedError,
   AnnulmentBlockedByCreditNoteError,
+  AnnulmentInvoiceMismatchError,
   type InvoiceClaim,
   type InvoiceClaimStatus,
 } from "@/services/invoiceClaims";
@@ -221,7 +229,7 @@ describe("acquireInvoiceClaim", () => {
 describe("acquireAnnulmentClaim", () => {
   it("sends the UPDATE with the emitted-only WHERE guard", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID);
+    await acquireAnnulmentClaim(ID, "INV-1");
     const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toContain("SET status = 'annulling'");
     expect(sql).toContain("AND status = 'emitted'");
@@ -230,7 +238,7 @@ describe("acquireAnnulmentClaim", () => {
   // C-19 — shared mutex with the partial credit-note flow.
   it("takes the invoice_claims row lock (FOR UPDATE) inside a transaction BEFORE the UPDATE", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID);
+    await acquireAnnulmentClaim(ID, "INV-1");
     const sqls = queryMock.mock.calls.map(([q]) => String(q).trim());
     const lockAt = sqls.findIndex((q) => /^SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = \$1 FOR UPDATE$/.test(q));
     const updateAt = sqls.findIndex((q) => q.startsWith("UPDATE invoice_claims"));
@@ -246,7 +254,7 @@ describe("acquireAnnulmentClaim", () => {
     async (ncStatus) => {
       seed(ID, { status: "emitted", invoice_id: "INV-1" });
       creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-1", status: ncStatus });
-      const err = await acquireAnnulmentClaim(ID).catch((e) => e);
+      const err = await acquireAnnulmentClaim(ID, "INV-1").catch((e) => e);
       expect(err).toBeInstanceOf(AnnulmentBlockedByCreditNoteError);
       expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
       expect((err as Error).message).toMatch(/NC-60/);
@@ -260,13 +268,13 @@ describe("acquireAnnulmentClaim", () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     creditNoteClaims.set("NC-61", { siigo_invoice_id: "INV-1", status: "annulled" });
     creditNoteClaims.set("NC-62", { siigo_invoice_id: "INV-OLD", status: "resolved" });
-    await expect(acquireAnnulmentClaim(ID)).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1")).resolves.toBeUndefined();
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
   it("transitions emitted -> annulling", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await expect(acquireAnnulmentClaim(ID)).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1")).resolves.toBeUndefined();
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
@@ -274,13 +282,62 @@ describe("acquireAnnulmentClaim", () => {
     "refuses to start an annulment when the claim is '%s'",
     async (status) => {
       seed(ID, { status });
-      await expect(acquireAnnulmentClaim(ID)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+      await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
       expect(claims.get(ID)?.status).toBe(status);
     },
   );
 
   it("refuses when there is no claim at all", async () => {
-    await expect(acquireAnnulmentClaim(ID)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+  });
+
+  // Task 12.2 (D1) — the claim is bound to the invoice being credited.
+  it("binds the invoice in the SAME UPDATE statement (no read-then-decide)", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    await acquireAnnulmentClaim(ID, "INV-1");
+    const [sql, params] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
+    expect(sql).toMatch(/WHERE consultation_id = \$1 AND status = 'emitted' AND invoice_id = \$2/);
+    expect(params).toEqual([ID, "INV-1"]);
+  });
+
+  it("refuses with AnnulmentInvoiceMismatchError when the invoice is not the one this consultation's claim emitted", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-A" });
+    const err = await acquireAnnulmentClaim(ID, "INV-B").catch((e) => e);
+    expect(err).toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
+    expect((err as AnnulmentInvoiceMismatchError).claim?.invoiceId).toBe("INV-A");
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-A" });
+    expect(queryMock.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mismatch wins over the partial-credit-note check (that check is about the claim's own invoice)", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-A" });
+    creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-A", status: "resolved" });
+    await expect(acquireAnnulmentClaim(ID, "INV-B")).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    expect(queryMock.mock.calls.some(([q]) => String(q).includes("FROM credit_note_claims"))).toBe(false);
+  });
+
+  it("the UPDATE guard alone still refuses a mismatch (defence in depth behind the early check)", async () => {
+    // Lock reports INV-B (passes the early check); the row really holds INV-A.
+    seed(ID, { status: "emitted", invoice_id: "INV-A" });
+    queryMock.mockImplementationOnce(async () => ({ rowCount: 0, rows: [] })); // BEGIN
+    queryMock.mockImplementationOnce(async () => ({ rowCount: 1, rows: [{ status: "emitted", invoice_id: "INV-B" }] }));
+    await expect(acquireAnnulmentClaim(ID, "INV-B")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    expect(claims.get(ID)?.status).toBe("emitted");
+  });
+
+  it("an emitted claim without an invoice id never matches — fails closed", async () => {
+    seed(ID, { status: "emitted", invoice_id: null });
+    await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    expect(claims.get(ID)?.status).toBe("emitted");
+  });
+
+  it("a non-emitted claim keeps the plain AnnulmentNotAllowedError even when the invoice also differs", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-A" });
+    const err = await acquireAnnulmentClaim(ID, "INV-B").catch((e) => e);
+    expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
+    expect(err).not.toBeInstanceOf(AnnulmentInvoiceMismatchError);
   });
 });
 
@@ -366,6 +423,92 @@ describe("markClaimAnnulled", () => {
     const row = claims.get(ID);
     expect(row?.status).toBe("emitted");
     expect(row?.invoice_id).toBe("INV-1");
+  });
+});
+
+/**
+ * Task 4.9 — a credit note the DIAN did not accept must not free the
+ * consultation: its invoice is still alive at the DIAN, so re-billing it would
+ * declare the same sale twice.
+ */
+describe("closeAnnulmentClaim (task 4.9)", () => {
+  it.each([
+    ["Accepted", true],
+    ["Rejected", false],
+    ["Draft", false],
+    [undefined, false],
+    ["", false],
+    ["accepted", false],
+    ["Annulled", false],
+  ] as const)("creditNoteVoidsInvoice(%s) → %s: only an Accepted credit note voids the invoice", (status, voids) => {
+    expect(creditNoteVoidsInvoice(status)).toBe(voids);
+  });
+
+  it("Accepted → annulled, pinned to the credit note (re-billable)", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1" });
+    await expect(closeAnnulmentClaim(ID, { creditNoteId: "NC-1", invoiceId: "INV-1", creditNoteStatus: "Accepted" })).resolves.toBe(true);
+    expect(claims.get(ID)).toMatchObject({ status: "annulled", invoice_id: "NC-1", last_error: null });
+  });
+
+  it("Rejected → stays annulling on the ORIGINAL invoice, last_error names the credit note and what to do", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1" });
+    await expect(closeAnnulmentClaim(ID, { creditNoteId: "NC-9", invoiceId: "INV-1", creditNoteStatus: "Rejected" })).resolves.toBe(true);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).not.toContain("SET status");
+    expect(sql).not.toMatch(/invoice_id\s*=\s*\$/);
+    expect(sql).toContain("AND status = 'annulling'");
+    expect(params?.[0]).toBe(ID);
+    const row = claims.get(ID)!;
+    expect(row).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(row.last_error).toContain("La DIAN rechazó la nota crédito NC-9");
+    expect(row.last_error).toContain("la factura INV-1 sigue vigente");
+    expect(row.last_error).toContain("Corríjala y reenvíela en Siigo Nube");
+    expect(row.last_error).toMatch(/No la anule otra vez desde la app/);
+  });
+
+  it.each([
+    ["Draft", "estado: Draft o sin estado de la DIAN"],
+    [undefined, "estado: sin estado"],
+    ["Pending", "estado: Pending"],
+  ] as const)("status %s (absent / not Accepted) → stays annulling, the reason says the DIAN did not confirm it", async (status, shown) => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1" });
+    await closeAnnulmentClaim(ID, { creditNoteId: "NC-2", invoiceId: "INV-1", creditNoteStatus: status });
+    const row = claims.get(ID)!;
+    expect(row).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(row.last_error).toContain("no confirmó que la DIAN aceptara la nota crédito NC-2");
+    expect(row.last_error).toContain(shown);
+    expect(row.last_error).not.toContain("rechazó");
+  });
+
+  it("an absurdly long status still fits last_error (≤ 500 chars)", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1" });
+    await closeAnnulmentClaim(ID, { creditNoteId: "NC-3", invoiceId: "INV-1", creditNoteStatus: "X".repeat(2000) });
+    expect(claims.get(ID)!.last_error!.length).toBeLessThanOrEqual(500);
+  });
+
+  it.each(["emitted", "annulled", "pending", "unknown"] as const)("is a no-op on a '%s' claim (annulling-only guard)", async (status) => {
+    seed(ID, { status, invoice_id: "INV-1" });
+    await expect(closeAnnulmentClaim(ID, { creditNoteId: "NC-4", invoiceId: "INV-1", creditNoteStatus: "Rejected" })).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status, invoice_id: "INV-1", last_error: null });
+  });
+
+  it("after a Rejected credit note: re-emission and a second annulment are both refused with the reason; the admin list shows it", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1" });
+    await closeAnnulmentClaim(ID, { creditNoteId: "NC-9", invoiceId: "INV-1", creditNoteStatus: "Rejected" });
+
+    const emission = await acquireInvoiceClaim(ID, "IDEM-RETRY").catch((e: unknown) => e);
+    expect(emission).toBeInstanceOf(ConsultationAlreadyClaimedError);
+    const emissionMsg = claimConflictMessage((emission as ConsultationAlreadyClaimedError).claim);
+    expect(emissionMsg).toContain("La DIAN rechazó la nota crédito NC-9");
+    expect(emissionMsg).toContain("No se emitió una segunda factura");
+
+    const annulment = await acquireAnnulmentClaim(ID, "INV-1").catch((e: unknown) => e);
+    expect(annulment).toBeInstanceOf(AnnulmentNotAllowedError);
+    expect(annulmentConflictMessage((annulment as AnnulmentNotAllowedError).claim)).toContain("Corríjala y reenvíela en Siigo Nube");
+
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    const open = await listOpenClaims();
+    expect(open.find((c) => c.consultationId === ID)?.lastError).toContain("NC-9");
   });
 });
 
@@ -479,6 +622,12 @@ describe("claimConflictMessage", () => {
     expect(claimConflictMessage({ ...base, status: "annulling" })).toMatch(/anulación.*curso/i);
   });
 
+  it("task 4.9: an 'annulling' claim carrying a reason (credit note not accepted) explains THAT, not 'another device'", () => {
+    const msg = claimConflictMessage({ ...base, status: "annulling", lastError: "La DIAN rechazó la nota crédito NC-9." });
+    expect(msg).toContain("La DIAN rechazó la nota crédito NC-9.");
+    expect(msg).not.toMatch(/otro dispositivo/);
+  });
+
   it("gives the in-progress message for 'pending'", () => {
     expect(claimConflictMessage({ ...base, status: "pending" })).toMatch(/está emitiendo/i);
   });
@@ -503,6 +652,16 @@ describe("annulmentConflictMessage", () => {
 
   it("says another annulment is already in progress for 'annulling'", () => {
     expect(annulmentConflictMessage({ ...base, status: "annulling" })).toMatch(/ya hay una anulación/i);
+  });
+
+  it("task 4.9: an empty last_error falls back to the in-progress message (same rule as claimConflictMessage)", () => {
+    expect(annulmentConflictMessage({ ...base, status: "annulling", lastError: "" })).toMatch(/ya hay una anulación/i);
+  });
+
+  it("task 4.9: an 'annulling' claim carrying a reason returns that reason verbatim", () => {
+    expect(annulmentConflictMessage({ ...base, status: "annulling", lastError: "La DIAN rechazó la nota crédito NC-9." })).toBe(
+      "La DIAN rechazó la nota crédito NC-9.",
+    );
   });
 
   it("says it was already annulled for 'annulled'", () => {

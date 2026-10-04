@@ -398,6 +398,8 @@ desplazamiento.
 
 Un `page_size` grande **no ahorra presupuesto de rate limit**: lo gasta igual.
 
+**Añadido 2026-10-02 (§2.14):** Provet no devuelve cabeceras de rate limit; el peso sigue siendo DOCUMENTADO.
+
 **Añadido 2026-09-17 — OBSERVADO (clase A): degradación progresiva de latencia en
 `/api/consultations`.** En una sesión de `npm run dev` con la cola abierta, la
 latencia de `/api/consultations` creció de forma monótona de **3,8 s a 44 s** sin
@@ -632,6 +634,8 @@ Con eso el peso del rate limit deja de ser estimación:
 GET /invoice   ->  301
 GET /invoice/  ->  200
 ```
+
+**Añadido 2026-10-02 (§2.14):** el default 50 se confirmó en `/invoice/`, `/invoicerow/` y `/consultationitem/`; en las otras cuatro colecciones sigue sin medirse.
 
 Cada página de la sincronización son **dos viajes de red**. Si Provet contabiliza
 el `301` contra el presupuesto, el peso real es el doble del de la tabla. **No
@@ -908,6 +912,59 @@ una reversión que la cola no refleja. Registrado, sin tarea abierta.
 **Hay un segundo mecanismo de reversión** que tampoco se lee: cancelar un pago
 (`POST /invoicepayment/<id>/cancel_payment/`) **crea un registro de pago
 negativo**; el original no se borra.
+
+### 2.14 OBSERVADO (clase A) — Medición T2: qué filtros de Provet funcionan, y que no hay cabeceras de rate limit
+
+**Medido el 2026-10-02** con `scripts/medir-t2.ts` (solo lectura, 35 GET, peso 54, 0 × 429)
+contra `awstest.provetcloud.com` (el mismo tenant demo US de §2.1; ver el aviso de A′ sobre
+datos). Salida íntegra en `medicion-t2.txt`. Un filtro que «funciona» es un comportamiento del
+servidor, no del volumen de datos: la clase A aplica. Los **conteos** no: describen un tenant
+de 39 consultas, no el de la clínica.
+
+**Filtros: declarado ≠ funcional, y aquí coinciden.** «FUNCIONA» = HTTP 200, `count` filtrado
+menor que el total y toda fila devuelta cumple el filtro.
+
+| endpoint | filtro | declarado en el OpenAPI | veredicto |
+|---|---|---|---|
+| `/client/` | `id__in` | sí | **FUNCIONA** (3 de 11) |
+| `/patient/` | `id__in` | sí | **FUNCIONA** (3 de 16) |
+| `/phonenumber/` | `client__in` | sí | **FUNCIONA** (6 de 13) |
+| `/phonenumber/` | `id__in` | **no** | **NO FILTRA** — aceptado e ignorado: devuelve las 13 |
+| `/invoice/` | `consultation__in` | sí | **FUNCIONA** (3 de 52) |
+| `/invoice/` | `consultation__is` | sí | **FUNCIONA** (1 de 52) — hasta hoy solo DOCUMENTADO; ahora OBSERVADO |
+| `/invoice/` | `credit_note__is=true` | sí | **FUNCIONA** (8 de 52) |
+| `/invoice/` | `original_consultation__is` / `__in` | **no** | **NO FILTRA** — devuelve las 52 |
+| `/invoice/` | `credit_note_original_invoice__is` / `__in` | **no** | **NO FILTRA** — devuelve las 52 |
+
+Consecuencias:
+
+- **No existe filtro por servidor para «las notas crédito de esta consulta».** Una NC lleva
+  `consultation: null` (§2.8); su vínculo es `original_consultation`, y ese campo **no es
+  filtrable**. Los candidatos (a) y (b) de `docs/AUDIT_REPORT.md §4.2` quedan descartados. El
+  único camino es `credit_note__is=true` (funciona) **sin ventana**, más el filtro en el
+  cliente por `original_consultation`. Crece con las NC, no con las facturas (8 de 52 aquí).
+- Provet **acepta e ignora** parámetros desconocidos (200 con la colección entera), como ya
+  pasaba con `consultationitem?consultation=` (§2.9). Un filtro nuevo solo se da por bueno si
+  se verifica que **toda fila devuelta lo cumple**; el filtrado en el cliente se mantiene.
+- Para teléfonos el filtro útil es `client__in`, no `id__in`.
+
+**Rate limit: Provet no expone cabeceras.** Ninguna de las cabeceras de `/patient/` (antes y
+después de `page_size=1000` y de `page_size=50`) casa con `rate|limit|retry|remaining|reset|
+quota|throttl`. El peso `ceil(page_size / 50)` de §2.4 **sigue siendo DOCUMENTADO, no medido**:
+el script gastó peso 54 sin ningún 429, lo que no lo confirma ni lo refuta (el gasto por
+endpoint quedó muy por debajo de su límite). H-15 solo se cierra capturando un 429 real.
+
+**`page_size` por defecto.** 50, **medido** en `/invoice/`, `/invoicerow/` y `/consultationitem/`
+(confirma §2.10). **Sigue sin medirse** en `/consultation/`, `/client/`, `/patient/` y
+`/phonenumber/`: su total cabe en una página (39, 11, 16, 13) y el resultado es «no
+concluyente». No se puede cerrar con este tenant.
+
+**Lo que esta medición NO prueba.**
+
+- **No dimensiona la clínica.** `/consultation/` con ventana de 30 días devuelve **0** (39 en
+  total): los datos son de 2021. Ningún total de aquí predice el volumen real.
+- **No valida el rendimiento a escala.** Que el nº de peticiones no dependa de la historia se
+  prueba con tenant falso en los tests (N = 50 frente a N = 5.000), no con este tenant.
 
 ---
 

@@ -85,8 +85,14 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       const set = s.match(/SET status = '(\w+)'/)?.[1];
       const next = { ...current };
       if (set) next.status = set;
-      if (s.includes("siigo_credit_note_id = $2")) next.siigo_credit_note_id = String(params[1]);
-      if (s.includes("last_error = $2")) next.last_error = String(params[1]);
+      // `col = $N` assignments (not the WHERE's `= $1`), read from the SQL text.
+      const assigned = (col: string) => s.match(new RegExp(`(?:SET|,)\\s+${col}\\s*=\\s*\\$(\\d+)`))?.[1];
+      const st = assigned("status");
+      if (st) next.status = String(params[Number(st) - 1]);
+      const sid = assigned("siigo_credit_note_id");
+      if (sid) next.siigo_credit_note_id = String(params[Number(sid) - 1]);
+      const le = assigned("last_error");
+      if (le) next.last_error = String(params[Number(le) - 1]);
       cn.set(id, next);
       return { rowCount: 1, rows: [] };
     }
@@ -98,6 +104,9 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       if (g && current.status !== g) return { rowCount: 0, rows: [] };
       const n = neqGuard(s);
       if (n && current.status === n) return { rowCount: 0, rows: [] };
+      if (/NOT \(status = 'unknown' AND siigo_credit_note_id IS NOT NULL\)/.test(s) && current.status === "unknown" && current.siigo_credit_note_id !== null) {
+        return { rowCount: 0, rows: [] };
+      }
       cn.delete(id);
       return { rowCount: 1, rows: s.includes("RETURNING") ? [{ provet_credit_note_id: id }] : [] };
     }
@@ -127,6 +136,9 @@ vi.mock("@/services/db", () => ({
 
 import {
   acquireCreditNoteClaim,
+  closeCreditNoteClaim,
+  creditNoteClaimConflictMessage,
+  creditNoteDianOutcome,
   markCreditNoteResolved,
   markCreditNoteUnknown,
   releaseCreditNoteClaim,
@@ -274,6 +286,11 @@ describe("acquireCreditNoteClaim — cumulative cap per invoice", () => {
     await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
   });
 
+  it("task 4.10 — a 'rejected' prior claim does not count: the DIAN credited nothing", async () => {
+    seedCn("61", { status: "rejected", amount_cents: "25000" });
+    await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
+  });
+
   it("an annulled prior claim does not count", async () => {
     seedCn("61", { status: "annulled", amount_cents: "25000" });
     await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
@@ -312,12 +329,102 @@ describe("resolution", () => {
   });
 });
 
+describe("task 4.10 — closeCreditNoteClaim: only a DIAN-Accepted credit note is resolved", () => {
+  const close = (status: string | undefined) =>
+    closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status });
+
+  it.each([
+    ["Accepted", "accepted"],
+    ["Rejected", "rejected"],
+    ["Draft", "unconfirmed"],
+    [undefined, "unconfirmed"],
+    ["", "unconfirmed"],
+    ["accepted", "unconfirmed"],
+    ["Something new", "unconfirmed"],
+  ] as const)("creditNoteDianOutcome(%j) → %s", (status, expected) => {
+    expect(creditNoteDianOutcome(status)).toBe(expected);
+  });
+
+  it("Accepted → resolved with the Siigo id and no error (same as before 4.10)", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    expect(await close("Accepted")).toBe(true);
+    expect(cn.get("60")).toMatchObject({ status: "resolved", siigo_credit_note_id: "NC-S-1", last_error: null });
+  });
+
+  it("Rejected → rejected (not resolved), pinned to the rejected document, reason for the queue and the admin", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    expect(await close("Rejected")).toBe(true);
+    const row = cn.get("60")!;
+    expect(row.status).toBe("rejected");
+    expect(row.siigo_credit_note_id).toBe("NC-S-1");
+    expect(row.last_error).toContain("La DIAN rechazó la nota crédito NC-S-1 sobre la factura GUID-50");
+    expect(row.last_error).toContain("Corríjala y reenvíela en Siigo Nube");
+    expect(row.last_error!.length).toBeLessThanOrEqual(500);
+  });
+
+  it.each(["Draft", undefined, "Pending"])("%j → unknown: may be declared, so it keeps counting and blocking", async (status) => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    expect(await close(status)).toBe(true);
+    expect(cn.get("60")).toMatchObject({ status: "unknown", siigo_credit_note_id: "NC-S-1" });
+    expect(cn.get("60")!.last_error).toContain("Siigo no confirmó que la DIAN aceptara la nota crédito NC-S-1");
+    expect(cn.get("60")!.last_error).toContain(
+      status === "Pending" ? "estado: Pending" : status === "Draft" ? "estado: Draft o sin estado de la DIAN" : "estado: sin estado",
+    );
+  });
+
+  it.each(["Accepted", "Rejected", "Draft"])("%s: never rewrites a claim that is no longer pending", async (status) => {
+    seedCn("60", { status: "unknown", last_error: "timeout" });
+    expect(await close(status)).toBe(false);
+    expect(cn.get("60")).toMatchObject({ status: "unknown", last_error: "timeout" });
+  });
+
+  it("Rejected: out of the cap for the next partial credit note on the same invoice", async () => {
+    seedCn("61", { status: "pending", amount_cents: "25000" });
+    await closeCreditNoteClaim("61", { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
+    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).resolves.toBeUndefined();
+  });
+
+  it("Draft: still in the cap — in doubt, the direction that cannot over-credit", async () => {
+    seedCn("61", { status: "pending", amount_cents: "25000" });
+    await closeCreditNoteClaim("61", { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
+    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).rejects.toBeInstanceOf(CreditNoteExceedsInvoiceError);
+  });
+
+  it("Rejected: a retry of the SAME Provet credit note is a 409 with the reason, nothing written", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    await close("Rejected");
+    const err = await acquireCreditNoteClaim(input()).catch((e) => e);
+    expect(err).toBeInstanceOf(CreditNoteClaimConflictError);
+    expect(err.message).toContain("La DIAN rechazó la nota crédito NC-S-1");
+    expect(err.message).toContain("No se emitió una segunda.");
+    expect(cn.get("60")?.status).toBe("rejected");
+  });
+
+  it("Draft: a retry is a 409 that shows the known document and the reason, not 'resultado incierto'", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    await close("Draft");
+    const err = await acquireCreditNoteClaim(input()).catch((e) => e);
+    expect(err).toBeInstanceOf(CreditNoteClaimConflictError);
+    expect(err.message).toContain("Siigo no confirmó que la DIAN aceptara la nota crédito NC-S-1");
+    expect(err.message).not.toContain("resultado incierto");
+  });
+
+  it("conflict message for a rejected claim without last_error still says what happened", () => {
+    const claim = {
+      provetCreditNoteId: "60", originalConsultationId: "7", siigoInvoiceId: "GUID-50", status: "rejected" as const,
+      siigoCreditNoteId: "NC-S-1", dianReason: 1, amountCents: 100, claimedAt: new Date(), resolvedAt: null, lastError: null,
+    };
+    expect(creditNoteClaimConflictMessage(claim, "60")).toMatch(/La DIAN rechazó la nota crédito de Provet #60.*No se emitió una segunda\./);
+  });
+});
+
 describe("admin", () => {
-  it("listOpenCreditNoteClaims excludes resolved; bigint amount parsed to number", async () => {
+  it("listOpenCreditNoteClaims excludes resolved, lists rejected; bigint amount parsed to number", async () => {
     seedCn("60", { status: "resolved", amount_cents: "100" });
     seedCn("61", { status: "unknown", amount_cents: "2500" });
+    seedCn("62", { status: "rejected", amount_cents: "300" });
     const open = await listOpenCreditNoteClaims();
-    expect(open.map((c) => c.provetCreditNoteId)).toEqual(["61"]);
+    expect(open.map((c) => c.provetCreditNoteId)).toEqual(["61", "62"]);
     expect(open[0].amountCents).toBe(2500);
   });
 
@@ -333,6 +440,15 @@ describe("admin", () => {
     expect(cn.has("60")).toBe(true);
     seedCn("61", { status: "unknown" });
     expect(await releaseCreditNoteClaimAsAdmin("61")).toBe("released");
+    seedCn("62", { status: "rejected", siigo_credit_note_id: "NC-S-2" });
+    expect(await releaseCreditNoteClaimAsAdmin("62")).toBe("released");
+  });
+
+  it("task 4.10 — an `unknown` pinned to a Siigo document is refused like a resolved one: the document exists", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toBe("refused_resolved");
+    expect(cn.get("60")?.status).toBe("unknown");
     expect(await releaseCreditNoteClaimAsAdmin("nope")).toBe("not_found");
   });
 });

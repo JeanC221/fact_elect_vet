@@ -61,7 +61,24 @@ describe("buildCreditNoteQueue — states", () => {
     expect(u.message).toMatch(/timeout Siigo/);
   });
 
-  it("precondition: no invoice emitted by the app yet → needs_invoice ('emita primero la factura'), not an error", () => {
+  it("task 4.10 — a REJECTED claim stays in the queue as `rejected` with the DIAN reason, never `ready`", () => {
+    const reason = "La DIAN rechazó la nota crédito NC-S-1 sobre la factura GUID-50: no acredita nada. Corríjala y reenvíela en Siigo Nube.";
+    const item = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "rejected", lastError: reason }] }));
+    expect(item.state).toBe("rejected");
+    expect(item.message).toBe(reason);
+    expect(item.lines).toEqual([]);
+    const bare = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "rejected", lastError: null }] }));
+    expect(bare.message).toMatch(/La DIAN rechazó la nota crédito\. Corríjala y reenvíela en Siigo Nube/);
+  });
+
+  it("task 4.10 — an `unknown` pinned to a Siigo document says it exists and is not to be released", () => {
+    const item = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "unknown", lastError: "Siigo no confirmó…", siigoCreditNoteId: "NC-S-1" }] }));
+    expect(item.state).toBe("unknown");
+    expect(item.message).toMatch(/^Siigo no confirmó….*No se desbloquea desde Emisiones Bloqueadas: el documento existe en Siigo\.$/);
+    expect(item.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
+  });
+
+    it("precondition: no invoice emitted by the app yet → needs_invoice ('emita primero la factura'), not an error", () => {
     const item = only(input({ invoiceClaims: [] }));
     expect(item.state).toBe("needs_invoice");
     expect(item.message).toMatch(/Emita primero la factura/);

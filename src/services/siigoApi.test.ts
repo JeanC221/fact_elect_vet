@@ -7,6 +7,7 @@ import {
   generateIdempotencyKey,
   submitCreditNote,
   submitInvoice,
+  submitMirroredCreditNote,
 } from "./siigoApi";
 import { toCreditNotePayload } from "@/mappers/creditNote";
 import { mockSiigoInvoicePayloads, mockSiigoInvoiceResponses } from "@/mocks/siigo";
@@ -130,6 +131,26 @@ describe("submitInvoice", () => {
     await expect(submitInvoice(payload, "t", "PARTNER1")).rejects.toMatchObject(
       { code: "service_unavailable", status: 503 },
     );
+  });
+
+  it("honors a caller-supplied timeoutMs: a hung POST becomes a status-less request_timeout", async () => {
+    // Hangs until the timeout signal fires, like a real stalled socket.
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await submitInvoice(payload, "t", "PARTNER1", "TIMEOUTKEY1", 20).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("maps a timeout while reading a 2xx body to a status-less request_timeout (the document may exist)", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("timed out", "TimeoutError"); },
+    } as unknown as Response);
+    const err = await submitInvoice(payload, "t", "PARTNER1", "TIMEOUTKEY2", 1_000).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
   });
 
   it("wraps network failures as service_unavailable (no unhandled rejections)", async () => {
@@ -288,6 +309,25 @@ describe("submitCreditNote", () => {
     fetchMock.mockResolvedValue(fakeRes({ status: "Accepted" }, 200));
     await expect(submitCreditNote(cnPayload, "t", "PARTNER1")).rejects.toThrow();
   });
+
+  it("task 1.6 — honors a caller-supplied timeoutMs: a hung POST becomes a status-less request_timeout", async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    }));
+    const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCTIMEOUT1", 20).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("task 1.6 — a timeout while reading a 2xx body is a status-less request_timeout (the credit note may exist)", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("timed out", "TimeoutError"); },
+    } as unknown as Response);
+    const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCTIMEOUT2", 1_000).catch((e: unknown) => e);
+    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
 });
 
 const fileBody = (b64: string) => ({ id: "INV-7751", base64: b64 });
@@ -370,5 +410,31 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     await assertion;
     vi.useRealTimers();
+  });
+});
+/** Task 12.4 — the server-built mirror: net `price` + tax ids, IVA added by Siigo. */
+describe("submitMirroredCreditNote", () => {
+  const mirror = {
+    document: { id: 3001 }, date: "2026-10-03", invoice: "INV-7751", reason: 2, observations: "Motivo: Otro",
+    items: [{ code: "SRV-001", description: "Consulta", quantity: 1, price: 100000, taxes: [{ id: 13156 }] }],
+    payments: [{ id: 5636, value: 119000 }],
+    stamp: { send: true }, mail: { send: true },
+  };
+
+  it("POSTs a net-price + tax-id line whose payments include the IVA", async () => {
+    fetchMock.mockResolvedValue(fakeRes(cnOkBody));
+    await submitMirroredCreditNote(mirror, "tok-9", "PARTNER1");
+    expect(callAt(0)[0]).toBe(`${SIIGO_API_BASE_URL}/v1/credit-notes`);
+    expect(JSON.parse(String(callAt(0)[1].body)).items[0]).toEqual(mirror.items[0]);
+  });
+
+  it("the same payload is refused by the client-payload contract (submitCreditNote) before any network call", async () => {
+    await expect(submitCreditNote(mirror, "tok-9", "PARTNER1")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still enforces the field contract (negative price) before any network call", async () => {
+    await expect(submitMirroredCreditNote({ ...mirror, items: [{ ...mirror.items[0], price: -1 }] }, "t", "PARTNER1")).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

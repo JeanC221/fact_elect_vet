@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildInvoiceHistory, filterInvoiceHistory, invoiceHistoryEntrySchema,
-  paginateHistory, toInvoiceHistoryEntry, type InvoiceHistoryEntry,
+  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, filterInvoiceHistory,
+  historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
+  type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
@@ -112,5 +113,140 @@ describe("paginateHistory", () => {
   });
   it("handles page overflow safely", () => {
     expect(paginateHistory(historyRows, 5, 2).slice).toHaveLength(0);
+  });
+});
+describe("buildAnnulmentHistory (12.5)", () => {
+  const target = { consultationId: historyRows[0].consultationId, invoiceId: historyRows[0].invoiceId };
+  const original = seedEntries[0];
+  const at = new Date("2026-09-01T10:00:00.000Z");
+
+  it("a Draft credit note stays Draft (never promoted to Accepted) and still annuls the original", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "", status: "Draft" }, at);
+    expect(r.creditNoteEntry.status).toBe("Draft");
+    expect(r.annulledOriginal?.status).toBe("Annulled");
+  });
+
+  it("takes status and cufe from the response", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "CUFE-9", status: "Accepted" }, at);
+    expect(r.creditNoteEntry).toMatchObject({ invoiceId: "NC-1", cufe: "CUFE-9", status: "Accepted", consultationId: target.consultationId });
+    expect(r.annulledOriginal?.observations).toContain("NC-1");
+  });
+
+  it("a Rejected credit note leaves the original untouched", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-2", status: "Rejected" }, at);
+    expect(r.creditNoteEntry.status).toBe("Rejected");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it("missing status → Draft; no original entry → nothing to annul", () => {
+    const r = buildAnnulmentHistory(target, undefined, { id: "NC-3" }, at);
+    expect(r.creditNoteEntry.status).toBe("Draft");
+    expect(r.creditNoteEntry.cufe).toBe("");
+    expect(r.annulledOriginal).toBeNull();
+  });
+});
+
+
+const snap = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 1, netConfirmed: false };
+const payload = { customer: { identification: "9876544331" }, payments: [{ id: 1, value: 0.1 }, { id: 2, value: 0.2 }, { id: 3, value: 70 }] } as never;
+const at0 = new Date("2026-09-01T10:00:00.000Z");
+
+describe("historySnapshotSchema (4.1a)", () => {
+  it("accepts an empty object and a valid snapshot; rejects a malformed formSnapshot or a >200 patientName", () => {
+    expect(historySnapshotSchema.safeParse({}).success).toBe(true);
+    expect(historySnapshotSchema.safeParse({ formSnapshot: snap, patientName: "Bart" }).success).toBe(true);
+    expect(historySnapshotSchema.safeParse({ formSnapshot: { ...snap, email: "x" } }).success).toBe(false);
+    expect(historySnapshotSchema.safeParse({ patientName: "a".repeat(201) }).success).toBe(false);
+  });
+});
+
+describe("buildEmissionEntry (4.1b)", () => {
+  it("forces paidAmount = Σ payments and identificationNumber = customer.identification", () => {
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { formSnapshot: snap, patientName: "Bart" }, "Efectivo");
+    expect(e.formSnapshot?.paidAmount).toBe(70.3);
+    expect(e.formSnapshot?.identificationNumber).toBe("9876544331");
+    expect(e.formSnapshot?.name).toBe("Adam Love");
+    expect(e.paymentMethod).toBe("Efectivo");
+    expect(e.patientName).toBe("Bart");
+  });
+  it('patientName "" or blank → absent; no snapshot → formSnapshot absent', () => {
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "" }).patientName).toBeUndefined();
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "   " }).patientName).toBeUndefined();
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined);
+    expect(e.formSnapshot).toBeUndefined();
+    expect(e.paymentMethod).toBe("");
+  });
+});
+
+describe("buildPartialCreditNoteEntry (4.1d)", () => {
+  const t = { consultationId: "C9", provetCreditNoteId: "60", siigoInvoiceId: "GUID-50" };
+  it("same text as before and copies display fields from the original", () => {
+    const orig = { ...seedEntries[0], paymentMethod: "Efectivo", patientName: "Bart", formSnapshot: snap };
+    const e = buildPartialCreditNoteEntry({ id: "NC-7", cufe: "CU", status: "Accepted" }, t, orig, at0);
+    expect(e).toEqual({
+      invoiceId: "NC-7", cufe: "CU", status: "Accepted", consultationId: "C9", paymentMethod: "Efectivo",
+      observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50", emittedAt: at0, patientName: "Bart", formSnapshot: snap,
+    });
+  });
+  it("no original / no status → empty payment method, Draft", () => {
+    const e = buildPartialCreditNoteEntry({ id: "NC-8" }, t, undefined, at0);
+    expect(e).toMatchObject({ status: "Draft", cufe: "", paymentMethod: "" });
+  });
+});
+
+describe("sanitizeEntryForStore (4.1e)", () => {
+  it("a valid row passes unchanged", () => {
+    expect(sanitizeEntryForStore(seedEntries[0])).toEqual(seedEntries[0]);
+  });
+  it("an invalid snapshot is dropped but the row survives", () => {
+    const bad = { ...mk(0, "CON-1"), patientName: "Bart", formSnapshot: { ...snap, email: "nope" } } as InvoiceHistoryEntry;
+    const r = sanitizeEntryForStore(bad);
+    expect(r).not.toBeNull();
+    expect(r?.formSnapshot).toBeUndefined();
+    expect(r?.patientName).toBe("Bart");
+    expect(invoiceHistoryEntrySchema.safeParse(r).success).toBe(true);
+  });
+  it("an empty patientName is dropped; an invalid required field → null", () => {
+    expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), patientName: "" })?.patientName).toBeUndefined();
+    expect(sanitizeEntryForStore({ ...mk(0, "CON-1"), consultationId: "" })).toBeNull();
+  });
+});
+
+describe("parseHistoryResult (4.5)", () => {
+  const wire = { ...seedEntries[0], emittedAt: seedEntries[0].emittedAt.toISOString() };
+  it("a response without `history` (older server) → null, the caller builds the row", () => {
+    expect(parseHistoryResult({ id: "x" })).toBeNull();
+    expect(parseHistoryResult(null)).toBeNull();
+    expect(parseHistoryResult("x")).toBeNull();
+  });
+  it("persisted: true with its entry → entry parsed, date revived", () => {
+    const r = parseHistoryResult({ id: "x", history: { persisted: true, entry: wire } });
+    expect(r?.persisted).toBe(true);
+    expect(r?.entry).toEqual(seedEntries[0]);
+    expect(r?.annulledOriginal).toBeUndefined();
+  });
+  it("persisted: false keeps the entry the server would have written", () => {
+    const r = parseHistoryResult({ history: { persisted: false, entry: wire } });
+    expect(r?.persisted).toBe(false);
+    expect(r?.entry?.invoiceId).toBe(seedEntries[0].invoiceId);
+  });
+  it("annulledOriginal: null → undefined; a row present is parsed", () => {
+    expect(parseHistoryResult({ history: { persisted: true, entry: wire, annulledOriginal: null } })?.annulledOriginal).toBeUndefined();
+    expect(parseHistoryResult({ history: { persisted: true, entry: wire, annulledOriginal: { ...wire, status: "Annulled" } } })?.annulledOriginal?.status).toBe("Annulled");
+  });
+  it("an invalid entry is dropped but `persisted` survives; a malformed block → null", () => {
+    const r = parseHistoryResult({ history: { persisted: false, entry: { ...wire, consultationId: "" } } });
+    expect(r).toEqual({ persisted: false, entry: undefined, annulledOriginal: undefined });
+    expect(parseHistoryResult({ history: { entry: wire } })).toBeNull();
+    expect(parseHistoryResult({ history: "x" })).toBeNull();
+  });
+});
+
+describe("historyNotPersistedMessage (4.5)", () => {
+  it("names the document and tells staff not to emit it again", () => {
+    const m = historyNotPersistedMessage("Factura 1234");
+    expect(m).toContain("Factura 1234");
+    expect(m).toContain("NO la vuelva a emitir");
+    expect(m).toContain("Reparar historial");
   });
 });

@@ -4,22 +4,23 @@ import { z } from "zod";
 import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchInvoiceRowsForInvoices, fetchInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
+import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
+import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
   buildObservations,
   reconcileInvoice,
   AmbiguousReconciliationError,
+  ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
 import {
   acquireInvoiceClaim,
   claimConflictMessage,
   ConsultationAlreadyClaimedError,
-  markClaimEmitted,
   markClaimUnknown,
   releaseInvoiceClaim,
 } from "@/services/invoiceClaims";
@@ -30,9 +31,15 @@ import {
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { getPool } from "@/services/db";
+import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
+import { historySnapshotSchema } from "@/mappers/invoiceHistory";
+import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
 import { toCents } from "@/schemas/provet";
+import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Emission request. `consultationId` is mandatory: without it the server
@@ -71,7 +78,43 @@ const invoiceRequestSchema = z.object({
    * cannot, by itself, replicate what C-12 already closed.
    */
   netConfirmed: z.boolean().default(false),
+  /**
+   * Task 4.3 (§6.2-B) — what only the browser knows (form snapshot, patient
+   * name), for the history row the server now writes. Display only: nothing
+   * here decides a claim, and `paidAmount`/`identificationNumber` are
+   * overwritten from `payload`. Optional so a cached old client (which does not
+   * send it) still emits; a malformed `formSnapshot` → the Zod 400 below,
+   * before any claim. `patientName` never blocks (§6.2-B compuerta §1B): blank,
+   * over-long or not a string → dropped (stored as NULL).
+   */
+  history: historySnapshotSchema
+    .extend({ patientName: historySnapshotSchema.shape.patientName.catch(undefined) })
+    .optional(),
 });
+
+/**
+ * Task 4.3 (§6.2-B) — `catalog_mapping.payments`, read BEFORE the claim to
+ * label the history row's payment method. A query failure throws (→ 503, no
+ * claim). No row or an invalid stored value → `[]` (the label falls back to
+ * `""` and is logged): it never blocks an emission.
+ */
+async function readPaymentMappings(): Promise<PaymentMapping[]> {
+  const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return [];
+  const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
+  if (!parsed.success) {
+    console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
+    return [];
+  }
+  return parsed.data;
+}
+
+class PaymentMappingUnavailableError extends Error {
+  constructor(readonly dbError: unknown) {
+    super("catalog_mapping no disponible");
+    this.name = "PaymentMappingUnavailableError";
+  }
+}
 
 /** Thrown before the claim is taken — see the call site for why the order matters. */
 class EmissionTotalMismatchError extends Error {
@@ -113,6 +156,60 @@ class EmissionCreditNoteConfirmationRequiredError extends Error {
         `revisado la nota crédito en Provet Cloud.`,
     );
     this.name = "EmissionCreditNoteConfirmationRequiredError";
+  }
+}
+
+/**
+ * Task 1.5 — the internal retry was skipped because the request budget left
+ * too little time for a second POST plus its reconciliation. Task 1.10 — also
+ * thrown when the reconciliation itself ran out of request budget before
+ * answering. Thrown with the claim held and no HTTP status, so the catch block
+ * parks the claim in `unknown` (never released): the POST's outcome is still
+ * unresolved.
+ */
+class EmissionTimeBudgetExhaustedError extends Error {
+  constructor(
+    message = "Siigo falló al emitir y la verificación inmediata no encontró la factura, pero no se reintentó por tiempo " +
+      "(presupuesto de la petición agotado) y la factura aún podría aparecer con retraso. La consulta queda bloqueada: " +
+      "revise en Siigo Nube si la factura existe antes de liberarla.",
+  ) {
+    super(message);
+    this.name = "EmissionTimeBudgetExhaustedError";
+  }
+}
+
+/**
+ * Task 1.10 — reconciliation under the request deadline. Running out of budget
+ * mid-check proves nothing either way, so it becomes the route's 504 with the
+ * claim parked in `unknown`. The 504 replaces the POST's own error: logged so
+ * whoever releases the claim can tell a Siigo 5xx from a hung POST.
+ */
+async function reconcileWithinBudget(
+  marker: string,
+  accessToken: string,
+  partnerId: string,
+  deadline: Deadline,
+  consultationId: string,
+  postError: unknown,
+): Promise<SiigoInvoiceResponse | null> {
+  try {
+    return await reconcileInvoice(marker, accessToken, partnerId, deadline);
+  } catch (err) {
+    if (!(err instanceof ReconciliationBudgetExhaustedError)) throw err;
+    console.error("[claims] emisión sin verificar por tiempo; error original del POST:", consultationId, postError);
+    const found = err.foundInvoice;
+    // The message is also the claim's `last_error` (admin panel): it carries
+    // the found id, if any, and the POST's own error.
+    const original = postError instanceof Error ? postError.message : String(postError);
+    throw new EmissionTimeBudgetExhaustedError(
+      (found
+        ? `Siigo falló al responder, pero la factura SÍ existe en Siigo (id ${found.id}` +
+          `${found.number !== undefined ? `, número ${found.number}` : ""}); no quedó tiempo en la petición para leer su CUFE. ` +
+          "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo."
+        : "Siigo falló al emitir y no quedó tiempo en la petición para verificar si la factura se creó. " +
+          "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.") +
+        ` Error original de Siigo: ${original}`,
+    );
   }
 }
 
@@ -181,14 +278,70 @@ function reconcileDelayMs(): number {
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Task 2.8 — union of two Provet `/invoice/` reads, one entry per invoice (same key as `relatedIds` below). */
+function unionById(...sets: ProvetInvoiceRaw[][]): ProvetInvoiceRaw[] {
+  const byId = new Map<string, ProvetInvoiceRaw>();
+  for (const inv of sets.flat()) {
+    const key = extractId(inv.url) ?? inv.id;
+    if (!byId.has(key)) byId.set(key, inv);
+  }
+  return Array.from(byId.values());
+}
+
+/**
+ * Task 1.5 — time reserved for the reconciliation that follows the retry: one
+ * list page + one detail GET at their 30 s ceiling (task 1.3). Design value,
+ * not a measured Siigo latency; the worst case (5 pages + detail) is longer,
+ * and since task 1.10 it is cut by the deadline itself
+ * (`ReconciliationBudgetExhaustedError` → claim `unknown` + 504).
+ */
+const RECONCILE_ESTIMATE_MS = 60_000;
+
+/**
+ * Task 1.5 — shortest first POST worth sending. Design value (same order as
+ * the 30 s read timeouts of task 1.3), not a measured Siigo latency. Below it
+ * the request is refused BEFORE the claim: a near-zero POST would only time
+ * out and wedge the consultation in `unknown` for a request Siigo barely saw.
+ */
+const MIN_POST_TIMEOUT_MS = 30_000;
+
+/** Time that must stay free after a POST for the sleep + reconciliation that follow an ambiguous failure. */
+const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
+
+/**
+ * Task 2.5 — a pre-claim Provet read or the Siigo auth ran out of request
+ * deadline: either it found it already spent, or its timeout (clamped to the
+ * time left) fired with the deadline gone. A timeout with time still left is
+ * Provet's/Siigo's own and keeps its 502. Only pre-claim calls receive the
+ * deadline: nothing was sent, nothing claimed.
+ */
+function isPreClaimBudgetExhausted(err: unknown, deadline: Deadline): boolean {
+  if (!(err instanceof ProvetAuthError || err instanceof ProvetApiError || err instanceof SiigoAuthError)) return false;
+  return err.code === "request_budget_exhausted" || (err.code === "request_timeout" && deadline.expired());
+}
+
+const emissionNotStartedTimeBudget = () =>
+  NextResponse.json(
+    {
+      error: {
+        code: "emission_not_started_time_budget",
+        message:
+          "No se envió la factura a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. " +
+          "No se creó nada y la consulta no quedó bloqueada; puede reintentar.",
+      },
+    },
+    { status: 503 },
+  );
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
   let claimHeld = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload, netConfirmed } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // C-12 (session 4). Independently re-derive Provet's header total for
@@ -197,12 +350,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // reason: a request refused here must not leave the consultation holding
     // a claim in `unknown`. This is what makes the check non-evadable: the
     // number compared against `payload` no longer comes from the client.
-    const provetToken = await getProvetAccessToken();
-    const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken);
+    //
+    // Task 2.5 — every call before the claim consumes the request deadline,
+    // so this phase can no longer outlive the function (§H 1.9).
+    const provetToken = await getProvetAccessToken(deadline);
+    const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
     const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
 
-    // C-18 / C-15 layer D. Re-verified from a fresh, unfiltered Provet fetch
-    // on EVERY request now — not only when `netConfirmed` is true. Before
+    // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
+    // request now — not only when `netConfirmed` is true. Before
     // C-18(a) (provetToQueue.ts), skipping this fetch when `netConfirmed` was
     // false was safe: a payload that mixed a credit note's rows with the
     // ordinaria's never agreed with `provetTotal` anyway, so
@@ -217,7 +373,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // it filters by `consultation__is`, and a Provet credit note always
     // carries `consultation: null` (C-1) — the link back is
     // `original_consultation`, which that filter never sees.
-    const allProvetInvoices = await fetchInvoices(provetToken);
+    //
+    // Task 2.8 — no longer the whole of `/invoice/`: the credit notes come
+    // from `credit_note__is=true` filtered client-side by
+    // `original_consultation` (no server filter exists for that link,
+    // EVIDENCIA_APIS.md §2.14). Union with the consultation's own invoices,
+    // deduped by id: if Provet ignored `consultation__is`, the first set
+    // already holds these credit notes, and a duplicate would be counted
+    // twice by `findFullReversal`'s partial sum.
+    const allProvetInvoices = unionById(
+      consultationInvoices,
+      await fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
+    );
     const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
     // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
@@ -231,7 +398,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const relatedIds = allProvetInvoices
         .filter((i) => extractId(i.consultation) === consultationId || (i.credit_note && extractId(i.original_consultation) === consultationId))
         .map((i) => extractId(i.url) ?? i.id);
-      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken));
+      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken, deadline));
       if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
     }
 
@@ -285,9 +452,46 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const marker = buildEmissionMarker(emissionKey);
     const markedPayload = { ...payload, observations: buildObservations(consultationId, emissionKey) };
 
+    // Task 4.3 — the history row's payment label, resolved before the claim:
+    // without the database there would be no claim either, so a failure here
+    // is a clean 503 with nothing sent.
+    const paymentMappings = await readPaymentMappings().catch((dbErr: unknown) => {
+      throw new PaymentMappingUnavailableError(dbErr);
+    });
+    const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
+    if (!paymentMethod) {
+      console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
+    }
+    // The stored snapshot records the confirmation this request actually
+    // carried, like `paidAmount`/`identificationNumber` (overwritten from
+    // `payload` by `buildEmissionEntry`).
+    const snapshot = history && {
+      ...history,
+      formSnapshot: history.formSnapshot && { ...history.formSnapshot, netConfirmed },
+    };
+    /**
+     * Task 4.3 (§6.2-A, D3) — Siigo returned a document: claim `emitted` + its
+     * history row in one transaction. `recordInvoiceEmission` never throws: a
+     * database failure here is NOT a failure of the emission, so the answer is
+     * always 200 with the document and `history.persisted` says whether the
+     * row was stored. Never `markClaimUnknown` for a database error after a
+     * Siigo OK.
+     */
+    const emitted = async (response: SiigoInvoiceResponse) =>
+      NextResponse.json({
+        ...response,
+        history: await recordInvoiceEmission({ consultationId: id, response, payload, snapshot, paymentMethod }),
+      });
+
     // Authenticate BEFORE claiming: an auth failure is unrelated to this
     // consultation and must not leave a claim behind that blocks the retry.
-    const { accessToken, partnerId } = await getSiigoAccessToken();
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
+
+    // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
+    // reconciliation still fits after it. Checked BEFORE the claim: if not
+    // even a short POST fits, nothing is sent and nothing is claimed.
+    const firstPostTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
+    if (firstPostTimeoutMs < MIN_POST_TIMEOUT_MS) return emissionNotStartedTimeBudget();
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
@@ -296,7 +500,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     let response: SiigoInvoiceResponse;
     try {
-      response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey);
+      response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs);
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 
@@ -304,32 +508,35 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // returns HTTP 500 on ~1 request in 10 with an identical payload. Do not
       // guess: ask Siigo whether the document exists.
       await sleep(reconcileDelayMs());
-      const existing = await reconcileInvoice(marker, accessToken, partnerId);
+      const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
-        await markClaimEmitted(consultationId, existing.id);
-        return NextResponse.json(existing);
+        return await emitted(existing);
       }
 
       // Siigo answered and the document is genuinely absent, so exactly one
       // more attempt is safe. A NEW key is required (see above); the marker
       // stays the same so the second reconciliation still matches.
+      //
+      // Task 1.5 — only if a full POST plus its reconciliation still fits in
+      // the request budget. Otherwise the platform could kill the function
+      // mid-retry; stopping here leaves the claim `unknown` with an honest
+      // message instead.
+      if (deadline.remainingMs() < SIIGO_POST_TIMEOUT_MS + reconcileReserveMs()) {
+        throw new EmissionTimeBudgetExhaustedError();
+      }
       try {
-        response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey());
+        response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS);
       } catch (second) {
         if (provablyCreatedNothing(second)) throw second;
         await sleep(reconcileDelayMs());
-        const afterRetry = await reconcileInvoice(marker, accessToken, partnerId);
-        if (afterRetry) {
-          await markClaimEmitted(consultationId, afterRetry.id);
-          return NextResponse.json(afterRetry);
-        }
+        const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
+        if (afterRetry) return await emitted(afterRetry);
         throw second;
       }
     }
 
-    await markClaimEmitted(consultationId, response.id);
-    return NextResponse.json(response);
+    return await emitted(response);
   } catch (err) {
     if (err instanceof ConsultationAlreadyClaimedError) {
       return NextResponse.json(
@@ -353,6 +560,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof EmissionCreditNoteConfirmationRequiredError) {
       return NextResponse.json({ error: { code: "credit_note_confirmation_required", message: err.message } }, { status: 409 });
+    }
+    // Task 2.5 — same 503 as the gate before the claim. `!claimHeld` is
+    // defensive: a held claim must go through the cleanup below, never be
+    // reported as "nothing was created".
+    if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
+    if (err instanceof PaymentMappingUnavailableError) {
+      console.error("[history] no se pudo leer catalog_mapping antes del claim:", err.dbError);
+      return NextResponse.json(
+        {
+          error: {
+            code: "database_unavailable",
+            message: "No se pudo leer la configuración de la base de datos. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
+          },
+        },
+        { status: 503 },
+      );
     }
     if (err instanceof ProvetAuthError) {
       return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Provet." } }, { status: 502 });
@@ -386,6 +609,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         },
         { status: 409 },
       );
+    }
+    if (err instanceof EmissionTimeBudgetExhaustedError) {
+      return NextResponse.json({ error: { code: "emission_time_budget_exhausted", message: err.message } }, { status: 504 });
     }
     if (err instanceof ReconciliationTruncatedError) {
       // C-7. Not the same as "no lo encontré, no existe": the search gave up

@@ -1,15 +1,11 @@
 import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
-import { provetInvoiceRawSchema, provetInvoiceRowRawSchema } from "@/schemas/provetApi";
+import { provetInvoiceRawSchema, provetInvoiceRowRawSchema, type ProvetInvoiceRaw } from "@/schemas/provetApi";
 
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ query: queryMock }) }));
 vi.mock("@/services/provetAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetAuth")>("@/services/provetAuth");
   return { ...actual, getProvetAccessToken: vi.fn() };
-});
-vi.mock("@/services/provetApi", async () => {
-  const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-  return { ...actual, fetchInvoices: vi.fn(), fetchInvoiceRowsForInvoices: vi.fn() };
 });
 vi.mock("@/services/creditNoteClaims", async () => {
   const actual = await vi.importActual<typeof import("@/services/creditNoteClaims")>("@/services/creditNoteClaims");
@@ -19,7 +15,6 @@ vi.mock("@/services/creditNoteClaims", async () => {
 import { GET } from "./route";
 import { alertBusinessDays } from "@/mappers/creditNoteQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
-import { fetchInvoices, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
@@ -27,12 +22,60 @@ const B = "https://provet.example/api/0.1";
 const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
 const OTHER = provetInvoiceRawSchema.parse({ id: 80, url: `${B}/invoice/80/`, status: 3, consultation: `${B}/consultation/9/`, total_with_vat: 10, credit_note: false });
 const NC = provetInvoiceRawSchema.parse({ id: 60, url: `${B}/invoice/60/`, status: 3, consultation: null, original_consultation: `${B}/consultation/7/`, total_with_vat: -100, credit_note: true, invoice_date: new Date().toISOString() });
-const rows = [
+const ROWS = [
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/501/`, invoice: `${B}/invoice/50/`, item: `${B}/item/11/`, name: "C", quantity: 1, sum_total: 100 }),
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/502/`, invoice: `${B}/invoice/50/`, item: `${B}/item/12/`, name: "V", quantity: 2, sum_total: 200 }),
   provetInvoiceRowRawSchema.parse({ url: `${B}/invoicerow/601/`, invoice: `${B}/invoice/60/`, name: "C", quantity: -1, sum_total: -100, credited_invoicerow: `${B}/invoicerow/501/` }),
 ];
+const lastSegment = (rel: string | null | undefined) => rel?.split("/").filter(Boolean).pop() ?? null;
 
+/**
+ * Task 2.9 — a fake Provet behind the global `fetch`: the REAL fetchers run,
+ * so what is counted is what would go over the wire. `history` adds ordinaries
+ * of other consultations (1 in 100 with a credit note older than the window,
+ * whose consultation this app never invoiced → filtered out as pre-app
+ * history). `honorFilters: false` = a Provet that accepts and ignores every
+ * filter; `status` ≠ 200 = Provet failing on every request.
+ */
+function fakeTenant(base: ProvetInvoiceRaw[], { history = 0, honorFilters = true, status = 200 } = {}) {
+  const invoices = [...base];
+  for (let i = 0; i < history; i++) {
+    invoices.push(provetInvoiceRawSchema.parse({ id: `H${i}`, url: `${B}/invoice/H${i}/`, status: 3, consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50, credit_note: false }));
+    if (i % 200 === 0) {
+      invoices.push(provetInvoiceRawSchema.parse({ id: `HNC${i}`, url: `${B}/invoice/HNC${i}/`, status: 3, consultation: null, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50, credit_note: true, invoice_date: "2020-01-01T00:00:00Z" }));
+    }
+  }
+  const calls: URL[] = [];
+  fetchMock.mockImplementation(async (input: unknown) => {
+    const url = new URL(String(input));
+    calls.push(url);
+    if (status !== 200) return new Response("{}", { status });
+    const q = url.searchParams;
+    let results: unknown[];
+    if (url.pathname.endsWith("/invoicerow/")) {
+      const ids = (q.get("invoice__in") ?? "").split(",");
+      results = honorFilters ? ROWS.filter((r) => ids.includes(lastSegment(r.invoice) ?? "")) : ROWS;
+    } else {
+      const consultations = q.get("consultation__in")?.split(",");
+      results = invoices.filter((i) =>
+        !honorFilters ||
+        ((!consultations || consultations.includes(lastSegment(i.consultation) ?? "")) &&
+          (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
+    }
+    const pageNo = Number(q.get("page") ?? "1");
+    const size = Number(q.get("page_size") ?? "50");
+    const slice = results.slice((pageNo - 1) * size, pageNo * size);
+    const next = pageNo * size < results.length ? (() => { const n = new URL(url); n.searchParams.set("page", String(pageNo + 1)); return n.toString(); })() : null;
+    return new Response(JSON.stringify({ count: results.length, next, previous: null, results: slice }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  });
+  return calls;
+}
+const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
+const rowCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoicerow/"));
+
+const fetchMock = vi.fn();
 let cookie: string;
 beforeAll(async () => {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
@@ -40,20 +83,26 @@ beforeAll(async () => {
 });
 const get = () => GET(requestWithCookie("http://localhost/api/credit-note-queue", cookie));
 
+const savedBaseUrl = process.env.PROVET_BASE_URL;
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("fetch", fetchMock);
+  process.env.PROVET_BASE_URL = B;
   queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: "7", status: "emitted", invoice_id: "GUID-50" }] });
   vi.mocked(listCreditNoteClaims).mockResolvedValue([]);
   vi.mocked(getProvetAccessToken).mockResolvedValue("tok");
-  vi.mocked(fetchInvoices).mockResolvedValue([ORIGINAL, OTHER, NC]);
-  vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(rows);
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
+  fetchMock.mockReset();
+  if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
+  else process.env.PROVET_BASE_URL = savedBaseUrl;
   delete process.env.CREDIT_NOTE_ALERT_BUSINESS_DAYS;
 });
 
 describe("GET /api/credit-note-queue", () => {
   it("returns the ready credit note with its lines and the alert threshold", async () => {
+    fakeTenant([ORIGINAL, OTHER, NC]);
     const res = await get();
     const json = await res.json();
     expect(res.status).toBe(200);
@@ -63,17 +112,19 @@ describe("GET /api/credit-note-queue", () => {
   });
 
   it("reads invoice_claims read-only and fetches rows only for credit notes and THEIR consultations' invoices", async () => {
+    const calls = fakeTenant([ORIGINAL, OTHER, NC]);
     await get();
     expect(String(queryMock.mock.calls[0][0])).toMatch(/^SELECT consultation_id, status, invoice_id FROM invoice_claims/);
-    const ids = vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][0];
-    expect([...ids].sort()).toEqual(["50", "60"]);
+    expect(rowCalls(calls)).toHaveLength(1);
+    expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60"]);
   });
 
-  it("no credit notes in Provet → empty queue, no row fetch", async () => {
-    vi.mocked(fetchInvoices).mockResolvedValue([ORIGINAL]);
+  it("no credit notes in Provet → empty queue, no ordinary or row fetch", async () => {
+    const calls = fakeTenant([ORIGINAL]);
     const json = await (await get()).json();
     expect(json.items).toEqual([]);
-    expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+    expect(invoiceCalls(calls)).toHaveLength(1);
+    expect(rowCalls(calls)).toHaveLength(0);
   });
 
   it("storage down → 503, never an empty queue that would read as 'nothing pending'", async () => {
@@ -83,9 +134,52 @@ describe("GET /api/credit-note-queue", () => {
   });
 
   it("Provet down → 502, never an empty queue", async () => {
-    vi.mocked(fetchInvoices).mockRejectedValue(new ProvetApiError("request_failed", "boom"));
+    fakeTenant([ORIGINAL, OTHER, NC], { status: 503 });
     const res = await get();
     expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("request_failed");
+  });
+});
+
+describe("GET /api/credit-note-queue — task 2.9: no whole /invoice/ download", () => {
+  it("credit notes by credit_note__is=true WITHOUT the sync window, ordinaries by consultation__in", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      const calls = fakeTenant([ORIGINAL, OTHER, NC]);
+      await get();
+      const [creditNotes, ordinaries] = invoiceCalls(calls);
+      expect(invoiceCalls(calls)).toHaveLength(2);
+      expect(creditNotes.searchParams.get("credit_note__is")).toBe("true");
+      expect(ordinaries.searchParams.get("consultation__in")).toBe("7");
+      for (const u of calls) expect(u.searchParams.has("modified__gte")).toBe(false);
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("a pending credit note older than the sync window stays in the queue (the app invoiced its consultation)", async () => {
+    const old = provetInvoiceRawSchema.parse({ ...NC, invoice_date: "2020-01-02T15:00:00Z", modified: "2020-01-02T15:00:00Z" });
+    fakeTenant([ORIGINAL, OTHER, old]);
+    const json = await (await get()).json();
+    expect(json.items).toHaveLength(1);
+    expect(json.items[0]).toMatchObject({ provetCreditNoteId: "60", state: "ready", alert: "overdue" });
+  });
+
+  it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same items", async () => {
+    const small = fakeTenant([ORIGINAL, OTHER, NC], { history: 50 });
+    const smallItems = (await (await get()).json()).items;
+    const large = fakeTenant([ORIGINAL, OTHER, NC], { history: 5_000 });
+    const largeItems = (await (await get()).json()).items;
+    expect(invoiceCalls(large)).toHaveLength(invoiceCalls(small).length);
+    expect(largeItems).toEqual(smallItems);
+  });
+
+  it("a Provet that ignores every filter → same items (the fetchers filter client-side)", async () => {
+    fakeTenant([ORIGINAL, OTHER, NC], { history: 50 });
+    const honored = (await (await get()).json()).items;
+    fakeTenant([ORIGINAL, OTHER, NC], { history: 50, honorFilters: false });
+    const ignored = (await (await get()).json()).items;
+    expect(ignored).toEqual(honored);
   });
 });
 

@@ -1,33 +1,83 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { siigoCreditNoteSchema } from "@/mappers/creditNote";
+import { ANNULMENT_REASONS, MissingCreditNoteSettingError, type AnnulmentReason } from "@/mappers/creditNote";
+import {
+  creditNoteFromSiigoInvoice,
+  CreditNoteSourceMismatchError,
+  CreditNoteSourceUnverifiedError,
+} from "@/mappers/creditNoteFromSiigo";
+import { getPool } from "@/services/db";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, SiigoApiError, submitCreditNote } from "@/services/siigoApi";
-import { reconcileCreditNote } from "@/services/creditNoteReconciliation";
-import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "@/services/invoiceReconciliation";
+import { generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote } from "@/services/siigoApi";
+import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
+import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import {
+  AmbiguousReconciliationError,
+  fetchInvoiceSource,
+  ReconciliationBudgetExhaustedError as InvoiceReadBudgetExhaustedError,
+  ReconciliationTruncatedError,
+} from "@/services/invoiceReconciliation";
 import {
   acquireAnnulmentClaim,
   annulmentConflictMessage,
   AnnulmentBlockedByCreditNoteError,
+  AnnulmentInvoiceMismatchError,
   AnnulmentNotAllowedError,
-  markClaimAnnulled,
   releaseAnnulmentClaim,
 } from "@/services/invoiceClaims";
+import { recordAnnulment } from "@/services/invoiceHistoryStore";
+import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * `consultationId` is mandatory so the emission claim can be marked annulled
  * once the credit note is accepted. Without it the consultation would stay
  * blocked forever after being voided — and re-billing a voided invoice is the
  * whole point of issuing a credit note.
+ *
+ * Task 12.4 (D2, D3) — the client says only WHAT to annul and WHY. The credit
+ * note itself (lines, taxes, payments, document type, `stamp`) is built here
+ * from the invoice Siigo stamped. `.strict()`: a request still carrying a
+ * `payload` is refused with 400 — that field was exactly the door D2 left open.
  */
-const creditNoteRequestSchema = z.object({
-  consultationId: z.string().trim().min(1).max(100),
-  payload: siigoCreditNoteSchema,
-});
+const creditNoteRequestSchema = z
+  .object({
+    consultationId: z.string().trim().min(1).max(100),
+    invoiceId: z.string().trim().min(1).max(100),
+    reason: z.enum(ANNULMENT_REASONS.map((r) => r.value) as [AnnulmentReason, ...AnnulmentReason[]]),
+  })
+  .strict();
+
+/** Same column contract as `catalogMappingSchema.creditNoteDocumentTypeId`. */
+const creditNoteDocumentTypeIdSchema = z.number().int().positive().nullable();
+
+/**
+ * Server-side NC document type (Ajustes → Mapeo). Not configured → undefined
+ * → MissingCreditNoteSettingError. A stored value that is not a valid id
+ * throws (→ 503 settings), so it is never blamed on the Siigo invoice.
+ */
+async function readCreditNoteDocumentTypeId(): Promise<number | undefined> {
+  const result = await getPool().query<{ credit_note_document_type_id: unknown }>(
+    "SELECT credit_note_document_type_id FROM catalog_mapping WHERE id = 1",
+  );
+  if (result.rowCount === 0) return undefined;
+  return creditNoteDocumentTypeIdSchema.parse(result.rows[0].credit_note_document_type_id) ?? undefined;
+}
+
+const sourceUnavailable = (status: 502 | 503, detail: string, advice = "puede reintentar") =>
+  NextResponse.json(
+    {
+      error: {
+        code: "credit_note_source_unavailable",
+        message: `No se pudo leer la factura en Siigo para armar la nota crédito (${detail}). No se envió nada y la factura no quedó bloqueada; ${advice}.`,
+      },
+    },
+    { status },
+  );
 
 /**
  * Whether Siigo's response PROVES no credit note was created — same
@@ -46,7 +96,55 @@ function reconcileDelayMs(): number {
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * Task 1.6 — time reserved after the POST for the reconciliation that follows
+ * an ambiguous failure: one list page + one detail GET at their 30 s ceiling.
+ * Same design value as `invoices/route.ts` (task 1.5), not a measured Siigo
+ * latency. A longer reconciliation is cut by the deadline itself
+ * (`ReconciliationBudgetExhaustedError`) and leaves the claim `annulling`.
+ */
+const RECONCILE_ESTIMATE_MS = 60_000;
+
+/**
+ * Task 1.6 — shortest POST worth sending (same design value as task 1.5).
+ * Below it the request is refused BEFORE the claim, so the invoice is not
+ * wedged in `annulling` for a POST Siigo barely saw.
+ */
+const MIN_POST_TIMEOUT_MS = 30_000;
+
+/** Time that must stay free after the POST for the sleep + reconciliation of an ambiguous failure. */
+const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
+
+/**
+ * Task 1.6 — the reconciliation after an ambiguous failure ran out of request
+ * budget before answering. Nothing is proven either way, so the claim stays
+ * `annulling` (never released) and the user is told why.
+ */
+class AnnulmentTimeBudgetExhaustedError extends Error {
+  constructor() {
+    super(
+      "Siigo falló al emitir la nota crédito y no quedó tiempo en la petición para verificar si la creó igualmente. " +
+        "La anulación quedó bloqueada: revise en Siigo Nube si la nota crédito existe antes de liberarla.",
+    );
+    this.name = "AnnulmentTimeBudgetExhaustedError";
+  }
+}
+
+const creditNoteNotStartedTimeBudget = () =>
+  NextResponse.json(
+    {
+      error: {
+        code: "credit_note_not_started_time_budget",
+        message:
+          "No se envió la nota crédito a Siigo: la petición se quedó sin tiempo antes de empezar. " +
+          "No se creó nada y la factura no quedó bloqueada; puede reintentar.",
+      },
+    },
+    { status: 503 },
+  );
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
@@ -59,19 +157,95 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let claimResolved = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload } = creditNoteRequestSchema.parse(body);
+    const { consultationId: id, invoiceId, reason } = creditNoteRequestSchema.parse(body);
     consultationId = id;
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
-    const { accessToken, partnerId } = await getSiigoAccessToken();
+
+    let documentTypeId: number | undefined;
+    try {
+      documentTypeId = await readCreditNoteDocumentTypeId();
+    } catch (dbErr) {
+      console.error("[credit-notes] no se pudo leer el tipo de comprobante de NC:", dbErr);
+      return NextResponse.json(
+        {
+          error: {
+            code: "credit_note_settings_unavailable",
+            message: "No se pudo leer la configuración de la nota crédito. No se envió nada; puede reintentar.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+    if (documentTypeId === undefined) throw new MissingCreditNoteSettingError();
+
+    // Task 2.5 — the auth consumes the request deadline: spent → 503 below, no claim.
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
+
+    // Task 12.4 — read the stamped invoice and build the mirror BEFORE the
+    // claim: any failure here (read, shape, arithmetic, cuadre) leaves nothing
+    // locked and nothing sent.
+    let source: unknown;
+    try {
+      source = await fetchInvoiceSource(invoiceId, accessToken, partnerId, deadline);
+    } catch (readErr) {
+      // A non-JSON 200 (a gateway page) says nothing about the invoice.
+      if (readErr instanceof SyntaxError) return sourceUnavailable(502, "la respuesta no es JSON");
+      if (!(readErr instanceof SiigoApiError)) throw readErr;
+      if (readErr instanceof InvoiceReadBudgetExhaustedError || (readErr.code === "request_timeout" && deadline.expired())) {
+        return creditNoteNotStartedTimeBudget();
+      }
+      if (readErr.code === "request_timeout") return sourceUnavailable(503, "Siigo no respondió a tiempo");
+      // Never forward Siigo's own status: a 401 from this GET is not the
+      // user's session expiring.
+      console.error("[credit-notes] lectura de la factura fallida:", invoiceId, readErr);
+      if (readErr.status !== undefined && readErr.status >= 400 && readErr.status < 500) {
+        // A 4xx repeats on retry (e.g. 404: no such invoice in Siigo).
+        return sourceUnavailable(502, `HTTP ${readErr.status}`, "verifique en Siigo Nube que la factura existe antes de reintentar");
+      }
+      return sourceUnavailable(502, readErr.status ? `HTTP ${readErr.status}` : "sin respuesta");
+    }
+    const payload = creditNoteFromSiigoInvoice(source, { invoiceId, reason, documentTypeId });
+
+    /**
+     * Task 4.4 (§6.2-A, D3) — Siigo returned a credit note: claim `annulled` +
+     * its history row + the original row → `Annulled` (unless the credit note
+     * is `Rejected`) in one transaction. `recordAnnulment` never throws: a
+     * database failure here is NOT a failure of the annulment, so the answer is
+     * always 200 with the document and `history.persisted` says whether the
+     * rows were stored. Task 4.9 — the claim becomes `annulled` (consultation
+     * re-billable) only for an `Accepted` credit note; a `Rejected`, `Draft` or
+     * absent status keeps it `annulling` with the reason in `last_error`, so
+     * neither a re-emission nor a second annulment of this invoice gets past
+     * the claim (409 with that reason).
+     */
+    const annulled = async (response: SiigoCreditNoteResponse) => {
+      claimResolved = true;
+      const history = await recordAnnulment({ consultationId: id, invoiceId, response });
+      return NextResponse.json({ ...response, history });
+    };
+
+    // Task 1.6 — the POST gets its own 120 s ceiling clamped so that a
+    // reconciliation still fits after it. Checked BEFORE the claim: if not
+    // even a short POST fits, nothing is sent and nothing is claimed.
+    if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs()) < MIN_POST_TIMEOUT_MS) {
+      return creditNoteNotStartedTimeBudget();
+    }
 
     // Atomic claim. If another device is already annulling this same
     // consultation, we never reach Siigo — the losing request stops here.
-    await acquireAnnulmentClaim(consultationId);
+    // Task 12.2 — bound to `invoiceId`: the claim only moves if that is the
+    // invoice this consultation emitted, so the POST and the reconciliation
+    // below (both keyed on `payload.invoice`, which 12.4 builds from the
+    // `invoiceId` it read) always target the claimed invoice.
+    await acquireAnnulmentClaim(consultationId, invoiceId);
     claimHeld = true;
+    // Re-read AFTER the claim: time spent waiting on its row lock comes out of
+    // the POST, never out of the reconciliation reserve.
+    const postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
 
     let response;
     try {
-      response = await submitCreditNote(payload, accessToken, partnerId, idempotencyKey);
+      response = await submitMirroredCreditNote(payload, accessToken, partnerId, idempotencyKey, postTimeoutMs);
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 
@@ -80,18 +254,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       await sleep(reconcileDelayMs());
       let existing;
       try {
-        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId);
+        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline);
       } catch (reconcileErr) {
         // The CHECK itself failed — genuinely unresolved, not proof of
         // anything. Leave the claim `annulling`, surfaced via the admin panel.
         claimResolved = true;
+        if (reconcileErr instanceof ReconciliationBudgetExhaustedError) {
+          // The 504 replaces the POST's own error: log it so whoever releases
+          // the claim can tell a Siigo 5xx from a hung POST.
+          console.error("[claims] anulación sin verificar por tiempo; error original del POST:", consultationId, first);
+          throw new AnnulmentTimeBudgetExhaustedError();
+        }
         throw reconcileErr;
       }
-      if (existing) {
-        await markClaimAnnulled(consultationId, existing.id);
-        claimResolved = true;
-        return NextResponse.json(existing);
-      }
+      if (existing) return await annulled(existing);
       // Siigo answered and confirmed the credit note genuinely does not
       // exist: safe to free the consultation for a clean retry.
       await releaseAnnulmentClaim(consultationId);
@@ -99,22 +275,40 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       throw first;
     }
 
-    try {
-      await markClaimAnnulled(consultationId, response.id);
-    } catch (claimErr) {
-      // The credit note IS stamped; failing here must not report failure to
-      // the user. The consultation simply stays `annulling` until an admin
-      // releases it — the safe direction, and loudly logged.
-      console.error("[claims] nota crédito emitida pero el claim no se marcó como anulado:", consultationId, claimErr);
-    }
-    claimResolved = true;
-    return NextResponse.json(response);
+    return await annulled(response);
   } catch (err) {
+    // Task 12.4 — all three are raised BEFORE the claim: nothing sent, nothing locked.
+    if (err instanceof MissingCreditNoteSettingError) {
+      return NextResponse.json(
+        { error: { code: "missing_credit_note_document_type", message: err.message } },
+        { status: 409 },
+      );
+    }
+    if (err instanceof CreditNoteSourceUnverifiedError) {
+      console.error("[credit-notes] factura no verificable para la NC:", err.detail);
+      return NextResponse.json(
+        { error: { code: "credit_note_source_unverified", message: err.message } },
+        { status: 409 },
+      );
+    }
+    if (err instanceof CreditNoteSourceMismatchError) {
+      return NextResponse.json(
+        { error: { code: "credit_note_source_mismatch", message: err.message } },
+        { status: 409 },
+      );
+    }
     // C-19 — checked before its parent class: a partial credit note already
     // credits part of this invoice, so a full mirror would over-credit.
     if (err instanceof AnnulmentBlockedByCreditNoteError) {
       return NextResponse.json(
         { error: { code: "annulment_blocked_by_credit_note", message: err.message } },
+        { status: 409 },
+      );
+    }
+    // Task 12.2 — also a subclass: checked before the generic 409.
+    if (err instanceof AnnulmentInvoiceMismatchError) {
+      return NextResponse.json(
+        { error: { code: "annulment_invoice_mismatch", message: err.message } },
         { status: 409 },
       );
     }
@@ -138,6 +332,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
     }
 
+    if (err instanceof AnnulmentTimeBudgetExhaustedError) {
+      return NextResponse.json({ error: { code: "annulment_time_budget_exhausted", message: err.message } }, { status: 504 });
+    }
     if (err instanceof AmbiguousReconciliationError) {
       return NextResponse.json(
         {
@@ -156,6 +353,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 409 },
       );
     }
+    // Task 2.5 — only the pre-claim auth receives the deadline: budget already
+    // spent, or its clamped timeout fired with the deadline gone (a timeout
+    // with time left keeps its 502). `!claimHeld` keeps a held claim from ever
+    // being reported as "nothing was created".
+    if (
+      !claimHeld &&
+      err instanceof SiigoAuthError &&
+      (err.code === "request_budget_exhausted" || (err.code === "request_timeout" && deadline.expired()))
+    ) {
+      return creditNoteNotStartedTimeBudget();
+    }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
         { error: { code: err.code, message: "Error de autenticacion con Siigo." } },
@@ -168,8 +376,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof z.ZodError) {
       const detail = err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | ");
-      console.error("Credit note payload failed Zod validation:", detail);
-      return NextResponse.json({ error: { code: "invalid_payload", message: `Payload inválido para Siigo: ${detail}` } }, { status: 400 });
+      console.error("Credit note request failed Zod validation:", detail);
+      return NextResponse.json({ error: { code: "invalid_payload", message: `Petición de anulación inválida: ${detail}` } }, { status: 400 });
     }
     const message = err instanceof Error ? err.message : "Error inesperado al generar la nota crédito.";
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });

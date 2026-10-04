@@ -1,0 +1,545 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * Task 4.2 — `invoiceHistoryStore`. Same technique as `invoiceClaims.test.ts`:
+ * the fake database derives its behavior from the SQL text (status guards,
+ * `ON CONFLICT … DO NOTHING`, `status <> 'Annulled'`), and BEGIN/ROLLBACK
+ * snapshot/restore its state, so removing a clause, the ROLLBACK or the
+ * fallback from the source changes what the assertions observe.
+ */
+
+interface Db {
+  invoiceClaims: Map<string, { status: string; invoice_id: string | null; last_error?: string }>;
+  cnClaims: Map<string, { status: string; siigo_credit_note_id: string | null; last_error?: string }>;
+  invoices: Map<string, Record<string, unknown>>;
+}
+
+const { fake } = vi.hoisted(() => {
+  const db: Db = { invoiceClaims: new Map(), cnClaims: new Map(), invoices: new Map() };
+  const fake = {
+    db,
+    /** Every statement, prefixed with where it ran ("client" or "pool"). */
+    log: [] as string[],
+    /** Client statements matching one of these throw. */
+    failClient: [] as RegExp[],
+    /** Every pool query and `connect()` throw (database down). */
+    poolDown: false,
+    connectFails: false,
+    snapshot: null as Db | null,
+    releases: [] as unknown[],
+    lockedForUpdate: [] as string[],
+  };
+  const clone = (d: Db): Db => ({
+    invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
+    cnClaims: new Map([...d.cnClaims].map(([k, v]) => [k, { ...v }])),
+    invoices: new Map([...d.invoices].map(([k, v]) => [k, { ...v }])),
+  });
+  const restore = (from: Db) => {
+    for (const key of ["invoiceClaims", "cnClaims", "invoices"] as const) {
+      fake.db[key].clear();
+      for (const [k, v] of from[key]) (fake.db[key] as Map<string, unknown>).set(k, v);
+    }
+  };
+
+  const run = (where: string, sql: string, params: unknown[] = []) => {
+    const s = sql.trim().replace(/\s+/g, " ");
+    fake.log.push(`${where}: ${s.split(" ").slice(0, 3).join(" ")}`);
+    if (s === "BEGIN") {
+      fake.snapshot = clone(fake.db);
+      return { rowCount: 0, rows: [] };
+    }
+    if (s === "COMMIT") {
+      fake.snapshot = null;
+      return { rowCount: 0, rows: [] };
+    }
+    if (s === "ROLLBACK") {
+      if (fake.snapshot) restore(fake.snapshot);
+      fake.snapshot = null;
+      return { rowCount: 0, rows: [] };
+    }
+    if (s.startsWith("UPDATE invoice_claims")) {
+      const row = fake.db.invoiceClaims.get(String(params[0]));
+      const guard = s.match(/AND status = '(\w+)'/)?.[1];
+      if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
+      const set = s.match(/SET status = '(\w+)'/)?.[1];
+      if (set) {
+        row.status = set;
+        row.invoice_id = String(params[1]);
+      } else if (s.includes("last_error = $2")) {
+        // Task 4.9 — `markAnnulmentUnconfirmed`: status and invoice_id untouched.
+        row.last_error = String(params[1]);
+      } else {
+        throw new Error(`UPDATE de claim no simulado: ${s}`);
+      }
+      return { rowCount: 1, rows: [] };
+    }
+    if (s.startsWith("UPDATE credit_note_claims")) {
+      const row = fake.db.cnClaims.get(String(params[0]));
+      const guard = s.match(/AND status = '(\w+)'/)?.[1];
+      if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
+      // Task 4.10 — derived from the SQL text: a literal status (`markCreditNoteResolved`
+      // binds the id as $2, `markCreditNoteUnknown` the reason); `closeCreditNoteClaim`
+      // binds status ($2), id ($3), reason ($4).
+      const literal = s.match(/SET status = '(\w+)'/)?.[1];
+      if (literal) {
+        row.status = literal;
+        if (/siigo_credit_note_id = \$2/.test(s)) row.siigo_credit_note_id = String(params[1]);
+        if (/last_error = \$2/.test(s)) row.last_error = String(params[1]);
+      } else if (/SET status = \$2, siigo_credit_note_id = \$3, .*last_error = \$4/.test(s.replace(/\s+/g, " "))) {
+        row.status = String(params[1]);
+        row.siigo_credit_note_id = String(params[2]);
+        row.last_error = String(params[3]);
+      } else {
+        throw new Error(`UPDATE de credit_note_claims no simulado: ${s}`);
+      }
+      return { rowCount: 1, rows: [] };
+    }
+    if (s.startsWith("INSERT INTO invoices")) {
+      const id = String(params[0]);
+      if (fake.db.invoices.has(id)) {
+        if (/ON CONFLICT \(invoice_id\) DO NOTHING/.test(s)) return { rowCount: 0, rows: [] };
+        throw new Error('duplicate key value violates unique constraint "invoices_pkey"');
+      }
+      const cols = s.match(/INSERT INTO invoices \(([^)]*)\)/)![1].split(",").map((c) => c.trim());
+      const row: Record<string, unknown> = { created_at: new Date() };
+      cols.forEach((c, i) => (row[c] = params[i] === undefined ? null : params[i]));
+      if (typeof row.form_snapshot === "string") row.form_snapshot = JSON.parse(row.form_snapshot);
+      fake.db.invoices.set(id, row);
+      return { rowCount: 1, rows: [] };
+    }
+    if (s.startsWith("SELECT") && s.includes("FROM invoices WHERE invoice_id = $1")) {
+      if (s.endsWith("FOR UPDATE")) fake.lockedForUpdate.push(String(params[0]));
+      const row = fake.db.invoices.get(String(params[0]));
+      return row ? { rowCount: 1, rows: [row] } : { rowCount: 0, rows: [] };
+    }
+    if (s.startsWith("UPDATE invoices")) {
+      const row = fake.db.invoices.get(String(params[0]));
+      if (!row) return { rowCount: 0, rows: [] };
+      if (/AND status <> 'Annulled'/.test(s) && row.status === "Annulled") return { rowCount: 0, rows: [] };
+      row.status = "Annulled";
+      row.observations = params[1];
+      return { rowCount: 1, rows: [] };
+    }
+    throw new Error(`SQL no simulado: ${s}`);
+  };
+
+  return { fake: Object.assign(fake, { run }) };
+});
+
+vi.mock("@/services/db", () => ({
+  getPool: () => ({
+    query: async (sql: string, params?: unknown[]) => {
+      if (fake.poolDown) throw new Error("ECONNREFUSED");
+      return fake.run("pool", sql, params);
+    },
+    connect: async () => {
+      if (fake.poolDown || fake.connectFails) throw new Error("connect timeout");
+      return {
+        query: async (sql: string, params?: unknown[]) => {
+          if (fake.failClient.some((re) => re.test(sql))) {
+            fake.log.push(`client: FAIL ${sql.trim().split(/\s+/).slice(0, 3).join(" ")}`);
+            throw new Error("simulated failure");
+          }
+          return fake.run("client", sql, params);
+        },
+        release: (err?: unknown) => fake.releases.push(err),
+      };
+    },
+  }),
+}));
+
+import {
+  insertHistoryRow,
+  recordAnnulment,
+  recordInvoiceEmission,
+  recordPartialCreditNote,
+  InvalidHistoryEntryError,
+} from "@/services/invoiceHistoryStore";
+import type { SiigoInvoiceResponse } from "@/schemas/siigo";
+
+const AT = new Date("2026-10-03T15:00:00.000Z");
+const RESPONSE = { id: "INV-1", number: 1234, cufe: "CUFE-1", status: "Accepted" } as unknown as SiigoInvoiceResponse;
+const PAYLOAD = {
+  payments: [
+    { id: 10, value: 30000.1 },
+    { id: 11, value: 20000.2 },
+  ],
+  customer: { identification: "900123" },
+} as never;
+const SNAPSHOT = {
+  formSnapshot: {
+    name: "Ana",
+    identificationType: "CC",
+    identificationNumber: "111",
+    email: "ana@example.com",
+    phone: "3001234567",
+    paymentMethod: "Efectivo",
+    paidAmount: 1,
+  },
+  patientName: "Firulais",
+} as never;
+
+const emission = (over: Record<string, unknown> = {}) =>
+  recordInvoiceEmission({
+    consultationId: "C1",
+    response: RESPONSE,
+    payload: PAYLOAD,
+    snapshot: SNAPSHOT,
+    paymentMethod: "Efectivo",
+    emittedAt: AT,
+    ...over,
+  });
+
+const originalRow = (over: Record<string, unknown> = {}) => ({
+  invoice_id: "INV-1",
+  invoice_number: "1234",
+  cufe: "CUFE-1",
+  status: "Accepted",
+  consultation_id: "C1",
+  payment_method: "Efectivo",
+  observations: null,
+  emitted_at: new Date("2026-10-01T10:00:00.000Z"),
+  patient_name: "Firulais",
+  form_snapshot: null,
+  created_at: new Date("2026-10-01T10:00:00.000Z"),
+  ...over,
+});
+
+let errorSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  fake.db.invoiceClaims.clear();
+  fake.db.cnClaims.clear();
+  fake.db.invoices.clear();
+  fake.log.length = 0;
+  fake.failClient = [];
+  fake.poolDown = false;
+  fake.connectFails = false;
+  fake.snapshot = null;
+  fake.releases.length = 0;
+  fake.lockedForUpdate.length = 0;
+  errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("recordInvoiceEmission", () => {
+  beforeEach(() => fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null }));
+
+  it("BEGIN → UPDATE claim → INSERT → COMMIT on one client; claim emitted + row stored", async () => {
+    const result = await emission();
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE invoice_claims SET",
+      "client: INSERT INTO invoices",
+      "client: COMMIT",
+    ]);
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "emitted", invoice_id: "INV-1" });
+    const row = fake.db.invoices.get("INV-1")!;
+    expect(row).toMatchObject({ cufe: "CUFE-1", status: "Accepted", consultation_id: "C1", payment_method: "Efectivo", patient_name: "Firulais" });
+    // paidAmount / identificationNumber derived from the payload, never the client's.
+    expect(row.form_snapshot).toMatchObject({ paidAmount: 50000.3, identificationNumber: "900123" });
+    expect(result.entry.formSnapshot).toMatchObject({ paidAmount: 50000.3 });
+    expect(fake.releases).toEqual([undefined]);
+  });
+
+  it("INSERT fails → ROLLBACK, then markClaimEmitted alone on the pool; persisted: false, no throw", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await emission();
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE invoice_claims SET",
+      "client: FAIL INSERT INTO invoices",
+      "client: ROLLBACK",
+      "pool: UPDATE invoice_claims SET",
+    ]);
+    expect(result.persisted).toBe(false);
+    expect(result.entry.invoiceId).toBe("INV-1");
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "emitted", invoice_id: "INV-1" });
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("COMMIT fails → ROLLBACK + fallback; persisted: false", async () => {
+    fake.failClient = [/^COMMIT$/];
+    const result = await emission();
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE invoice_claims SET"]);
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("emitted");
+  });
+
+  it("connect() fails → fallback on the pool still pins the claim", async () => {
+    fake.connectFails = true;
+    const result = await emission();
+    expect(result.persisted).toBe(false);
+    expect(fake.log).toEqual(["pool: UPDATE invoice_claims SET"]);
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("emitted");
+  });
+
+  it("database down (transaction and fallback fail) → persisted: false, no exception, claim stays pending", async () => {
+    fake.poolDown = true;
+    await expect(emission()).resolves.toMatchObject({ persisted: false, entry: { invoiceId: "INV-1" } });
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("pending");
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("ROLLBACK itself fails → the client is destroyed, not returned to the pool", async () => {
+    fake.failClient = [/INSERT INTO invoices/, /^ROLLBACK$/];
+    await emission();
+    expect(fake.releases).toEqual([true]);
+  });
+
+  it("claim with no affected row (changed by an admin) → the row is inserted anyway and it is logged", async () => {
+    fake.db.invoiceClaims.clear();
+    const result = await emission();
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.has("INV-1")).toBe(true);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("no cambió"));
+  });
+
+  it("existing row with the same invoice_id → DO NOTHING: cufe/status never rewritten, the stored row is returned", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ cufe: "CUFE-ORIG", status: "Annulled" }));
+    const result = await emission();
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ cufe: "CUFE-ORIG", status: "Annulled" });
+    expect(result.entry).toMatchObject({ cufe: "CUFE-ORIG", status: "Annulled" });
+  });
+
+  it("persisted: false still returns a sanitized entry (invalid snapshot dropped)", async () => {
+    fake.poolDown = true;
+    const result = await emission({ snapshot: { formSnapshot: { name: "" }, patientName: "Firulais" } as never });
+    expect(result.persisted).toBe(false);
+    expect(result.entry.formSnapshot).toBeUndefined();
+    expect(result.entry.patientName).toBe("Firulais");
+  });
+
+  it("no snapshot (old client) → row with NULL snapshot and patient", async () => {
+    await emission({ snapshot: undefined });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ form_snapshot: null, patient_name: null });
+  });
+
+  it("invalid optional display field → dropped, row still written (D4)", async () => {
+    await emission({ snapshot: { formSnapshot: { name: "" }, patientName: "Firulais" } as never });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ form_snapshot: null, patient_name: "Firulais" });
+  });
+});
+
+describe("recordAnnulment", () => {
+  const annul = (status = "Accepted") =>
+    recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
+
+  beforeEach(() => fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" }));
+
+  it("Accepted → claim annulled + NC row (fields from the original) + original Annulled, in one transaction", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await annul();
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE invoice_claims SET",
+      "client: SELECT invoice_id, invoice_number,",
+      "client: INSERT INTO invoices",
+      "client: UPDATE invoices SET",
+      "client: COMMIT",
+    ]);
+    expect(fake.lockedForUpdate).toEqual(["INV-1"]);
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "annulled", invoice_id: "NC-1" });
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({
+      cufe: "CUDE-1",
+      status: "Accepted",
+      payment_method: "Efectivo",
+      patient_name: "Firulais",
+      observations: "Nota crédito que anula INV-1",
+    });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", observations: "Anulada vía nota crédito NC-1" });
+    expect(result.annulledOriginal).toMatchObject({ invoiceId: "INV-1", status: "Annulled" });
+  });
+
+  it("Rejected → NC row written, original untouched; claim stays annulling on INV-1 with the reason (task 4.9), same transaction", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await annul("Rejected");
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ status: "Rejected" });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+    expect(result.annulledOriginal).toBeNull();
+    expect(fake.log).not.toContain("client: UPDATE invoices SET");
+    expect(fake.log.slice(0, 2)).toEqual(["client: BEGIN", "client: UPDATE invoice_claims SET"]);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("La DIAN rechazó la nota crédito NC-1");
+  });
+
+  it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); history rule unchanged", async (status) => {
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    expect(result.persisted).toBe(true);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("no confirmó que la DIAN aceptara la nota crédito NC-1");
+    // 12.5's history rule is not touched here: only `Rejected` keeps the original row.
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled" });
+  });
+
+  it("Rejected + INSERT fails → ROLLBACK; the fallback also keeps the claim annulling with the reason (never annulled)", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await annul("Rejected");
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE invoice_claims SET"]);
+    const claim = fake.db.invoiceClaims.get("C1")!;
+    expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
+    expect(claim.last_error).toContain("NC-1");
+  });
+
+  it("original without a row → NC row with empty display fields, no error", async () => {
+    const result = await annul();
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ payment_method: "", patient_name: null, form_snapshot: null });
+    expect(result.annulledOriginal).toBeNull();
+  });
+
+  it("original already Annulled → not rewritten (status <> 'Annulled' guard), annulledOriginal null", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ status: "Annulled", observations: "previa" }));
+    const result = await annul();
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ observations: "previa" });
+    expect(result.annulledOriginal).toBeNull();
+  });
+
+  it("failure after the NC INSERT → ROLLBACK undoes the NC row; fallback marks the claim annulled", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    fake.failClient = [/UPDATE invoices/];
+    const result = await annul();
+    expect(result.persisted).toBe(false);
+    expect(fake.db.invoices.has("NC-1")).toBe(false);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE invoice_claims SET"]);
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "annulled", invoice_id: "NC-1" });
+    expect(result.entry).toMatchObject({ invoiceId: "NC-1", paymentMethod: "Efectivo" });
+    expect(result.annulledOriginal).toBeNull();
+  });
+
+  it("original with an invalid optional field → annulledOriginal comes back sanitized (D4)", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ form_snapshot: { name: "" } }));
+    const result = await annul();
+    expect(result.annulledOriginal).toMatchObject({ invoiceId: "INV-1", status: "Annulled" });
+    expect(result.annulledOriginal!.formSnapshot).toBeUndefined();
+  });
+
+  it("database down → persisted: false, claim stays annulling, no exception", async () => {
+    fake.poolDown = true;
+    await expect(annul()).resolves.toMatchObject({ persisted: false, entry: { invoiceId: "NC-1" } });
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("annulling");
+  });
+});
+
+describe("recordPartialCreditNote", () => {
+  const partial = (status = "Accepted") =>
+    recordPartialCreditNote({
+      provetCreditNoteId: "77",
+      consultationId: "C1",
+      siigoInvoiceId: "INV-1",
+      response: { id: "NC-P1", cufe: "CUDE-P", status },
+      emittedAt: AT,
+    });
+
+  beforeEach(() => fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null }));
+
+  it("claim resolved + NC row with paymentMethod copied from the original row in the DB", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ payment_method: "Tarjeta" }));
+    const result = await partial();
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE credit_note_claims SET",
+      "client: SELECT invoice_id, invoice_number,",
+      "client: INSERT INTO invoices",
+      "client: COMMIT",
+    ]);
+    expect(result.persisted).toBe(true);
+    expect(fake.db.cnClaims.get("77")).toEqual({ status: "resolved", siigo_credit_note_id: "NC-P1" });
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({
+      payment_method: "Tarjeta",
+      consultation_id: "C1",
+      observations: "Nota crédito parcial (NC Provet #77) sobre INV-1",
+    });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+  });
+
+  it("original without a row → NC row with empty paymentMethod, no error", async () => {
+    const result = await partial();
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({ payment_method: "", patient_name: null });
+  });
+
+  it("task 4.10 — Rejected: claim `rejected` with the reason + the NC row (status Rejected), in the same transaction", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ payment_method: "Tarjeta" }));
+    const result = await partial("Rejected");
+    expect(result.persisted).toBe(true);
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE credit_note_claims SET",
+      "client: SELECT invoice_id, invoice_number,",
+      "client: INSERT INTO invoices",
+      "client: COMMIT",
+    ]);
+    const claim = fake.db.cnClaims.get("77")!;
+    expect(claim).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-P1" });
+    expect(claim.last_error).toContain("La DIAN rechazó la nota crédito NC-P1 sobre la factura INV-1");
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({ status: "Rejected", payment_method: "Tarjeta" });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+  });
+
+  it("task 4.10 — Draft (no DIAN answer): claim `unknown`, never `resolved`", async () => {
+    await partial("Draft");
+    expect(fake.db.cnClaims.get("77")).toMatchObject({ status: "unknown", siigo_credit_note_id: "NC-P1" });
+  });
+
+  it("task 4.10 — Rejected + INSERT fails → the fallback also closes it as `rejected`, never `resolved`", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await partial("Rejected");
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE credit_note_claims SET"]);
+    expect(fake.db.cnClaims.get("77")!.status).toBe("rejected");
+  });
+
+  it("INSERT fails → ROLLBACK + the claim transition alone; persisted: false", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await partial();
+    expect(result.persisted).toBe(false);
+    expect(fake.log.slice(-2)).toEqual(["client: ROLLBACK", "pool: UPDATE credit_note_claims SET"]);
+    expect(fake.db.cnClaims.get("77")!.status).toBe("resolved");
+    expect(fake.db.invoices.has("NC-P1")).toBe(false);
+  });
+
+  it("database down → persisted: false, claim stays pending, no exception", async () => {
+    fake.poolDown = true;
+    await expect(partial()).resolves.toMatchObject({ persisted: false });
+    expect(fake.db.cnClaims.get("77")!.status).toBe("pending");
+  });
+});
+
+describe("insertHistoryRow", () => {
+  const entry = { invoiceId: "INV-1", cufe: "CUFE-NEW", status: "Accepted", consultationId: "C1", paymentMethod: "Efectivo", emittedAt: AT } as const;
+  const client = { query: async (sql: string, params?: unknown[]) => fake.run("client", sql, params) } as never;
+
+  it("conflict → returns the stored row (sanitized), not the one built", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ cufe: "CUFE-ORIG", form_snapshot: { name: "" } }));
+    const result = await insertHistoryRow(client, entry);
+    expect(result.inserted).toBe(false);
+    expect(result.entry).toMatchObject({ cufe: "CUFE-ORIG" });
+    expect(result.entry.formSnapshot).toBeUndefined();
+  });
+
+  it("conflict with an invalid stored row → the stored row is left untouched and it is logged", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ cufe: "CUFE-ORIG", consultation_id: "" }));
+    const result = await insertHistoryRow(client, entry);
+    expect(result.inserted).toBe(false);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ cufe: "CUFE-ORIG" });
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("no es válida"));
+  });
+
+  it("a required field invalid → throws (the transaction rolls back), nothing written", async () => {
+    const client = { query: vi.fn() } as never;
+    await expect(
+      insertHistoryRow(client, { invoiceId: "X", cufe: "", status: "Accepted", consultationId: "", paymentMethod: "", emittedAt: AT }),
+    ).rejects.toBeInstanceOf(InvalidHistoryEntryError);
+    expect((client as { query: ReturnType<typeof vi.fn> }).query).not.toHaveBeenCalled();
+  });
+});

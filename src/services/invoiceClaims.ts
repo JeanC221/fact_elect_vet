@@ -1,4 +1,4 @@
-import { getPool } from "@/services/db";
+import { getPool, type Queryable } from "@/services/db";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -6,7 +6,8 @@ import { getPool } from "@/services/db";
  *
  * Why this exists as its own table rather than a UNIQUE constraint on
  * `invoices.consultation_id`: the `invoices` row is only written AFTER Siigo
- * responds (from the client, via POST /api/invoice-history). A constraint
+ * responds (by the emission route itself, via `invoiceHistoryStore.ts`; the
+ * browser PUT was removed in 4.6). A constraint
  * there fires one step too late — both invoices would already be stamped, and
  * the constraint would merely discard the record of the second one, leaving a
  * duplicate legal document that is invisible in the history table.
@@ -39,8 +40,11 @@ import { getPool } from "@/services/db";
  *               transition (emitted → annulled instead of nothing → emitted):
  *               blocks a second, concurrent annulment attempt from another
  *               device, and stays wedged if the process dies mid-flight
- *               exactly like `pending` does for emission.
- * `annulled`  — the invoice was voided by a credit note. The consultation
+ *               exactly like `pending` does for emission. Task 4.9 — also
+ *               the state of a credit note Siigo returned but the DIAN did
+ *               not accept (`Rejected`, `Draft`, no status): the invoice is
+ *               still alive, `last_error` says why (`markAnnulmentUnconfirmed`).
+ * `annulled`  — the invoice was voided by an `Accepted` credit note. The consultation
  *               becomes billable again: voiding an erroneous invoice so a
  *               corrected one can be issued is the entire purpose of a credit
  *               note, and blocking re-emission would make annulment useless
@@ -102,6 +106,9 @@ export function claimConflictMessage(claim: InvoiceClaim | null): string {
       // conditional upsert in acquireInvoiceClaim rather than conflicting.
       return "Esta consulta fue anulada y puede facturarse nuevamente. Recargue e intente otra vez.";
     case "annulling":
+      // Task 4.9 — a `last_error` on `annulling` is a credit note the DIAN did
+      // not accept (`markAnnulmentUnconfirmed`): the invoice is still alive.
+      if (claim.lastError) return `${claim.lastError} No se emitió una segunda factura.`;
       return "Esta consulta tiene una anulación (nota crédito) en curso desde otro dispositivo. Espere a que termine.";
     case "pending":
     default:
@@ -168,7 +175,8 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
   }
   switch (claim.status) {
     case "annulling":
-      return "Ya hay una anulación en curso para esta consulta desde otro dispositivo.";
+      // Task 4.9 — see `claimConflictMessage`: a credit note already exists.
+      return claim.lastError || "Ya hay una anulación en curso para esta consulta desde otro dispositivo.";
     case "annulled":
       return "Esta consulta ya fue anulada con una nota crédito.";
     case "pending":
@@ -190,13 +198,19 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
  * Only transitions FROM `emitted`: a claim in any other state (already
  * `annulling`, already `annulled`, still `pending`/`unknown`) is refused —
  * see `annulmentConflictMessage` for the staff-facing reason.
+ *
+ * Task 12.2 — and only for the invoice this consultation actually emitted:
+ * `siigoInvoiceId` (the `invoice` the credit note will be sent against) must
+ * equal `invoice_id`, checked inside the same UPDATE. Otherwise a session could
+ * lock consultation A and void invoice B at the DIAN (B's claim untouched, A
+ * re-billable with its invoice still alive) → `AnnulmentInvoiceMismatchError`.
  */
-export async function acquireAnnulmentClaim(consultationId: string): Promise<void> {
+export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string): Promise<void> {
   // C-19 — shared mutex with the partial credit-note flow
   // (`creditNoteClaims.ts`, module header). The row lock comes first, so the
   // credit-note check below runs on a snapshot taken AFTER any concurrent
-  // partial claim committed. The UPDATE itself is byte-for-byte the one C-10
-  // always sent: the table, its states and its guards are unchanged.
+  // partial claim committed. Task 12.2 added one guard to C-10's UPDATE:
+  // `AND invoice_id = $2`, the claim's binding to the invoice being credited.
   const client = await getPool().connect();
   let updated = false;
   try {
@@ -206,6 +220,15 @@ export async function acquireAnnulmentClaim(consultationId: string): Promise<voi
       [consultationId],
     );
     const invoiceId = locked.rows[0]?.invoice_id ?? null;
+    // Task 12.2 — checked first: the partial-credit-note check below is about
+    // the claim's invoice, which is irrelevant if the request targets another.
+    // Same answer as the UPDATE guard (the row is locked), but explicit.
+    if (locked.rows[0]?.status === "emitted" && invoiceId !== siigoInvoiceId) {
+      throw new AnnulmentInvoiceMismatchError(
+        rowToClaim({ consultation_id: consultationId, status: "emitted", invoice_id: invoiceId, claimed_at: new Date(), last_error: null }),
+        consultationId,
+      );
+    }
     if (invoiceId) {
       const active = await client.query<{ provet_credit_note_id: string; status: string }>(
         `SELECT provet_credit_note_id, status FROM credit_note_claims
@@ -223,9 +246,9 @@ export async function acquireAnnulmentClaim(consultationId: string): Promise<voi
     const result = await client.query<{ consultation_id: string }>(
       `UPDATE invoice_claims
      SET status = 'annulling', resolved_at = NULL, last_error = NULL
-     WHERE consultation_id = $1 AND status = 'emitted'
+     WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2
      RETURNING consultation_id`,
-      [consultationId],
+      [consultationId, siigoInvoiceId],
     );
     await client.query("COMMIT");
     updated = Boolean(result.rowCount);
@@ -261,6 +284,20 @@ export class AnnulmentBlockedByCreditNoteError extends AnnulmentNotAllowedError 
 }
 
 /**
+ * Task 12.2 (D1) — the invoice the credit note targets is not the one this
+ * consultation's claim emitted. Refused before any POST; the claim stays `emitted`.
+ */
+export class AnnulmentInvoiceMismatchError extends AnnulmentNotAllowedError {
+  constructor(claim: InvoiceClaim | null, consultationId: string) {
+    super(claim, consultationId);
+    this.name = "AnnulmentInvoiceMismatchError";
+    this.message =
+      "La factura que intenta anular no es la factura vigente de esta consulta. No se envió nada a Siigo; " +
+      "recargue el historial y anule desde la factura correcta.";
+  }
+}
+
+/**
  * Revert an `annulling` claim back to `emitted` — used only when Siigo
  * PROVABLY created no credit note (a 4xx rejection before any document was
  * written). The invoice this consultation already has is still valid and
@@ -275,14 +312,19 @@ export async function releaseAnnulmentClaim(consultationId: string): Promise<voi
   );
 }
 
-/** Siigo returned a document — pin the claim permanently to that invoice. */
-export async function markClaimEmitted(consultationId: string, invoiceId: string): Promise<void> {
-  await getPool().query(
+/**
+ * Siigo returned a document — pin the claim permanently to that invoice.
+ * `client` = run inside the caller's transaction (task 4.2). Returns whether a
+ * claim row was updated.
+ */
+export async function markClaimEmitted(consultationId: string, invoiceId: string, client?: Queryable): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'emitted', invoice_id = $2, resolved_at = now(), last_error = NULL
      WHERE consultation_id = $1`,
     [consultationId, invoiceId],
   );
+  return Boolean(result.rowCount);
 }
 
 /**
@@ -313,15 +355,88 @@ export async function releaseInvoiceClaim(consultationId: string): Promise<void>
  * a row (rather than deleting) so the last known invoice id stays visible to
  * the admin claims view. The full audit trail lives in `invoices`, which
  * retains both the annulled invoice and the credit note.
+ * `client` and the return value: as in `markClaimEmitted`.
  */
-export async function markClaimAnnulled(consultationId: string, creditNoteId: string): Promise<void> {
-  await getPool().query(
+export async function markClaimAnnulled(consultationId: string, creditNoteId: string, client?: Queryable): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'annulled', resolved_at = now(), last_error = NULL,
          invoice_id = $2
      WHERE consultation_id = $1 AND status = 'annulling'`,
     [consultationId, creditNoteId],
   );
+  return Boolean(result.rowCount);
+}
+
+/**
+ * Task 4.9 — only an `Accepted` credit note voids the invoice at the DIAN
+ * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: `Draft` never reached the DIAN,
+ * `Rejected` must be corrected and resent from Siigo Nube). Anything else —
+ * rejected, draft, absent (`stamp` missing → "Draft"), unknown — leaves the
+ * invoice alive, so the consultation must not become re-billable.
+ */
+export function creditNoteVoidsInvoice(creditNoteStatus: string | undefined): boolean {
+  return creditNoteStatus === "Accepted";
+}
+
+/** Task 4.9 — `last_error` of a claim whose credit note the DIAN did not accept (admin panel + 409s). */
+export function annulmentUnconfirmedMessage(creditNoteId: string, invoiceId: string, creditNoteStatus: string | undefined): string {
+  const next =
+    "No la anule otra vez desde la app. Cuando la DIAN la acepte, un administrador libera este bloqueo para volver a facturar la consulta.";
+  if (creditNoteStatus === "Rejected") {
+    return `La DIAN rechazó la nota crédito ${creditNoteId}: la factura ${invoiceId} sigue vigente. Corríjala y reenvíela en Siigo Nube. ${next}`;
+  }
+  return `Siigo no confirmó que la DIAN aceptara la nota crédito ${creditNoteId} (estado: ${dianStatusLabel(creditNoteStatus)}): la factura ${invoiceId} se trata como vigente. Verifíquela en Siigo Nube. ${next}`;
+}
+
+/**
+ * The DIAN status as shown in a `last_error` (tasks 4.9/4.10).
+ * `siigoCreditNoteResponseSchema` turns a missing `stamp` into "Draft": the
+ * text must not read as "never sent to the DIAN" when Siigo simply said nothing.
+ */
+export function dianStatusLabel(creditNoteStatus: string | undefined): string {
+  const raw = creditNoteStatus?.trim().slice(0, 40);
+  return !raw ? "sin estado" : raw === "Draft" ? "Draft o sin estado de la DIAN" : raw;
+}
+
+/**
+ * Task 4.9 — Siigo returned a credit note the DIAN did not accept. The claim
+ * stays `annulling` with its `invoice_id` (the original invoice, still alive):
+ * re-emission is refused (`acquireInvoiceClaim` only takes over `annulled`), a
+ * second annulment is refused (`acquireAnnulmentClaim` only moves `emitted`),
+ * and the admin panel lists it (`listOpenClaims`) with the reason in
+ * `last_error`. `client` and the return value: as in `markClaimEmitted`.
+ */
+export async function markAnnulmentUnconfirmed(
+  consultationId: string,
+  creditNoteId: string,
+  invoiceId: string,
+  creditNoteStatus: string | undefined,
+  client?: Queryable,
+): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
+    `UPDATE invoice_claims
+     SET resolved_at = now(), last_error = $2
+     WHERE consultation_id = $1 AND status = 'annulling'`,
+    [consultationId, annulmentUnconfirmedMessage(creditNoteId, invoiceId, creditNoteStatus).slice(0, 500)],
+  );
+  return Boolean(result.rowCount);
+}
+
+/**
+ * Task 4.9 — closes the annulment claim once Siigo returned a credit note:
+ * `annulled` only when `creditNoteVoidsInvoice`, `markAnnulmentUnconfirmed`
+ * otherwise. Returns whether a claim row was updated.
+ */
+export async function closeAnnulmentClaim(
+  consultationId: string,
+  creditNote: { creditNoteId: string; invoiceId: string; creditNoteStatus: string | undefined },
+  client?: Queryable,
+): Promise<boolean> {
+  const { creditNoteId, invoiceId, creditNoteStatus } = creditNote;
+  if (creditNoteVoidsInvoice(creditNoteStatus)) return markClaimAnnulled(consultationId, creditNoteId, client);
+  console.error("[claims] nota crédito no aceptada por la DIAN; el claim sigue en anulación:", consultationId, creditNoteId, creditNoteStatus);
+  return markAnnulmentUnconfirmed(consultationId, creditNoteId, invoiceId, creditNoteStatus, client);
 }
 
 /** Result of an admin-initiated claim release. */
@@ -334,6 +449,21 @@ export async function listOpenClaims(): Promise<InvoiceClaim[]> {
      FROM invoice_claims
      WHERE status <> 'emitted'
      ORDER BY claimed_at ASC`,
+  );
+  return result.rows.map(rowToClaim);
+}
+
+/**
+ * Task 2.18 — the claims (any status) of a set of consultations, for the
+ * stale-pending view. An empty set returns `[]` without touching the DB.
+ */
+export async function listClaimsForConsultations(consultationIds: string[]): Promise<InvoiceClaim[]> {
+  if (consultationIds.length === 0) return [];
+  const result = await getPool().query<InvoiceClaimRow>(
+    `SELECT consultation_id, status, invoice_id, claimed_at, last_error
+     FROM invoice_claims
+     WHERE consultation_id = ANY($1::text[])`,
+    [consultationIds],
   );
   return result.rows.map(rowToClaim);
 }

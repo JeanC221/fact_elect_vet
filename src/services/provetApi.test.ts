@@ -1,16 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   fetchConsultations,
-  fetchClients,
-  fetchPatients,
-  fetchInvoices,
-  fetchPhoneNumbers,
-  fetchConsultationItems,
   fetchInvoiceRowsForInvoices,
+  fetchClientsByIds,
+  fetchPatientsByIds,
+  fetchPhoneNumbersByClients,
   fetchInvoicesForConsultation,
   fetchCreditNotesInProvet,
+  fetchCreditNotesForConsultation,
+  fetchCreditNotes,
+  fetchInvoicesForConsultations,
+  fetchQueueInvoices,
+  syncWindowDays,
+  DEFAULT_SYNC_WINDOW_DAYS,
   ProvetApiError,
 } from "./provetApi";
+import { createDeadline } from "./httpTimeout";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -34,6 +39,43 @@ const fakeRes = (body: unknown, status = 200, headers: Record<string, string> = 
 
 const page = (results: unknown[]) => ({ count: results.length, next: null, previous: null, results });
 
+describe("syncWindowDays (task 2.16)", () => {
+  const saved = process.env.PROVET_SYNC_WINDOW_DAYS;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    else process.env.PROVET_SYNC_WINDOW_DAYS = saved;
+    vi.useRealTimers();
+  });
+
+  it("defaults to 5 days when the variable is unset", () => {
+    delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    expect(DEFAULT_SYNC_WINDOW_DAYS).toBe(5);
+    expect(syncWindowDays()).toBe(5);
+  });
+
+  it("lets PROVET_SYNC_WINDOW_DAYS override the default", () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    expect(syncWindowDays()).toBe(30);
+    process.env.PROVET_SYNC_WINDOW_DAYS = "7";
+    expect(syncWindowDays()).toBe(7);
+  });
+
+  it.each(["", "abc", "0", "-3", "NaN"])("falls back to the 5-day default for the unusable value %j", (raw) => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = raw;
+    expect(syncWindowDays()).toBe(5);
+  });
+
+  it("scopes /consultation/ to modified__gte = now - 5 days by default", async () => {
+    delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-10T12:00:00Z"));
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchConsultations("tok");
+    const url = decodeURIComponent(fetchMock.mock.calls[0][0] as string);
+    expect(url).toContain("modified__gte=2026-10-05 12:00+00:00");
+  });
+});
+
 describe("fetchConsultations", () => {
   it("authenticates via Authorization: Bearer header and returns the most-recent page", async () => {
     fetchMock.mockResolvedValue(
@@ -50,12 +92,12 @@ describe("fetchConsultations", () => {
     expect(init.headers).toMatchObject({ Authorization: "Bearer tok" });
   });
 
-  it("filters by modified__gte using the configured sync window and page_size=1000", async () => {
+  it("filters by modified__gte using the configured sync window and page_size=50", async () => {
     process.env.PROVET_SYNC_WINDOW_DAYS = "30";
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchConsultations("tok");
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("page_size=1000");
+    expect(url).toContain("page_size=50");
     expect(url).toMatch(/modified__gte=\d{4}-\d{2}-\d{2}%20\d{2}%3A\d{2}%2B00%3A00/);
     delete process.env.PROVET_SYNC_WINDOW_DAYS;
   });
@@ -85,6 +127,32 @@ describe("fetchConsultations", () => {
     );
     const err = await fetchConsultations("tok").catch((e: unknown) => e);
     expect((err as ProvetApiError).code).toBe("too_many_pages");
+    // Ceiling counts records: 50,000 / 50 per page = 1,000 pages, not 50.
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
+  });
+
+  it("requests every endpoint at its default page size (weight 1), never 1000", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchConsultations("tok");
+    await fetchClientsByIds(["1"], "tok");
+    await fetchPatientsByIds(["1"], "tok");
+    await fetchPhoneNumbersByClients(["1"], "tok");
+    await fetchQueueInvoices(["1"], "tok");
+    await fetchInvoiceRowsForInvoices(["1"], "tok");
+    for (const [u] of fetchMock.mock.calls as [string][]) {
+      expect(u).toContain("page_size=50&");
+      expect(u).not.toContain("page_size=1000");
+    }
+  });
+
+  it("follows 1,000 pages of 50 (50,000 records) before hitting the ceiling", async () => {
+    let n = 0;
+    fetchMock.mockImplementation(() => {
+      n++;
+      return Promise.resolve(fakeRes({ count: 50000, next: n < 1000 ? `https://api.provet.test/client/?page=${n + 1}` : null, previous: null, results: [] }));
+    });
+    await expect(fetchConsultations("tok")).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
   });
 
   it("maps a 401 to ProvetApiError auth_failed", async () => {
@@ -95,7 +163,7 @@ describe("fetchConsultations", () => {
 
   it("maps a network failure to service_unavailable", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-    const err = await fetchClients("tok").catch((e: unknown) => e);
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
     expect((err as ProvetApiError).code).toBe("service_unavailable");
   });
 
@@ -111,6 +179,35 @@ describe("fetchConsultations", () => {
     expect((err as ProvetApiError).code).toBe("missing_config");
     expect((err as ProvetApiError).message).toContain("PROVET_BASE_URL");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("maps a hung page to request_timeout", async () => {
+    // AbortSignal.timeout is not driven by fake timers: shorten it instead.
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+    try {
+      fetchMock.mockImplementation(
+        (_url: unknown, init?: RequestInit) =>
+          new Promise<Response>((_res, rej) => {
+            init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+          }),
+      );
+      const pending = fetchConsultations("tok").catch((e: unknown) => e);
+      const err = await pending;
+      expect((err as ProvetApiError).code).toBe("request_timeout");
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("does not sleep through a Retry-After above the cap: requests_limit immediately", async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    fetchMock.mockResolvedValue(fakeRes({}, 429, { "retry-after": "120" }));
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
+    expect((err as ProvetApiError).code).toBe("requests_limit");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => (ms as number) >= 120_000)).toBe(false);
+    setTimeoutSpy.mockRestore();
   });
 
   it("retries a 429 after the Retry-After delay and succeeds", async () => {
@@ -149,52 +246,17 @@ describe("the modified__gte window applies ONLY to consultations", () => {
     await fetchConsultations("tok");
     expect(url()).toContain("modified__gte=");
   });
-
-  /**
-   * A consultation edited yesterday can have lines that were last touched
-   * months ago. Windowing the CHILD resources by their own `modified` date
-   * drops those lines, and the consultation then appears in the queue with
-   * an incomplete item list — billed short, with nothing on screen to show
-   * it. Measured against the live tenant: a 2000-day window returned 178 of
-   * 223 invoicerows.
-   */
-  for (const [label, fn] of [
-    ["consultationitem", fetchConsultationItems],
-    ["invoice", fetchInvoices],
-    ["client", fetchClients],
-    ["patient", fetchPatients],
-    ["phonenumber", fetchPhoneNumbers],
-  ] as const) {
-    it(`never windows ${label} — a stale child would silently shrink an invoice`, async () => {
-      process.env.PROVET_SYNC_WINDOW_DAYS = "30";
-      fetchMock.mockResolvedValue(fakeRes(page([])));
-      await fn("tok");
-      expect(url()).not.toContain("modified__gte");
-      expect(url()).toContain("page_size=1000");
-      // H-2 — a bare collection path without a trailing slash gets a 301 from
-      // Provet, doubling every request. `/${label}?` (no slash) would mean
-      // the fix regressed.
-      expect(url()).toContain(`/${label}/?`);
-    });
-  }
-
-  it("still orders and paginates the unwindowed resources", async () => {
-    fetchMock.mockResolvedValue(fakeRes(page([])));
-    await fetchConsultationItems("tok");
-    expect(url()).toContain("/consultationitem");
-    expect(url()).toContain("page=1");
-  });
 });
 
 describe("fetchInvoiceRowsForInvoices — H-1", () => {
-  it("sends a single invoice__in call with the comma-joined ids, unwindowed, page_size=1000", async () => {
+  it("sends a single invoice__in call with the comma-joined ids, unwindowed, page_size=50", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
     await fetchInvoiceRowsForInvoices(["11", "48"], "tok");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain("/invoicerow/?");
     expect(url).toContain(`invoice__in=${encodeURIComponent("11,48")}`);
-    expect(url).toContain("page_size=1000");
+    expect(url).toContain("page_size=50");
     expect(url).not.toContain("modified__gte");
   });
 
@@ -225,18 +287,64 @@ describe("fetchInvoiceRowsForInvoices — H-1", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("fails loud (no network call) when the batch exceeds the ~800-id safety ceiling, instead of silently truncating it", async () => {
-    const manyIds = Array.from({ length: 801 }, (_, i) => String(i + 1));
+  it("fails loud (no network call) when the ids exceed the 20-batch ceiling (4,000), instead of silently truncating", async () => {
+    const manyIds = Array.from({ length: 4001 }, (_, i) => String(i + 1));
     await expect(fetchInvoiceRowsForInvoices(manyIds, "tok")).rejects.toMatchObject({
       code: "invoice_batch_too_large",
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("accepts exactly 800 unique ids — the ceiling is inclusive", async () => {
+  it("accepts exactly 4,000 unique ids — the ceiling is inclusive (20 batches)", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
-    const exactly800 = Array.from({ length: 800 }, (_, i) => String(i + 1));
-    await expect(fetchInvoiceRowsForInvoices(exactly800, "tok")).resolves.toEqual([]);
+    const exactly4000 = Array.from({ length: 4000 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(exactly4000, "tok")).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+  });
+
+  it("exactly 200 ids stay in a single request; 1,500 ids go in 8 serial batches with the same rows as one batch", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([])));
+    await fetchInvoiceRowsForInvoices(Array.from({ length: 200 }, (_, i) => String(i + 1)), "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockReset();
+    const ids = Array.from({ length: 1500 }, (_, i) => String(i + 1));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    fetchMock.mockImplementation(async (input: unknown) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight--;
+      const wanted = decodeURIComponent(new URL(String(input)).searchParams.get("invoice__in") ?? "").split(",");
+      return fakeRes(page(wanted.map((id) => ({ url: null, invoice: id, sum_total: 1 }))));
+    });
+    const rows = await fetchInvoiceRowsForInvoices(ids, "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(maxInFlight).toBe(1);
+    expect(rows.map((r) => String(r.invoice))).toEqual(ids);
+  });
+
+  it("a batch that fails fails the whole read — never partial rows", async () => {
+    fetchMock
+      .mockResolvedValueOnce(fakeRes(page([{ url: null, invoice: "1", sum_total: 1 }])))
+      .mockResolvedValue(fakeRes({}, 503));
+    const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+
+  it("a deadline spent between batches → request_budget_exhausted, no further batch", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    fetchMock.mockImplementationOnce(async () => {
+      t = 1_000;
+      return fakeRes(page([]));
+    });
+    const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok", deadline)).rejects.toMatchObject({
+      code: "request_budget_exhausted",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("returns rows verbatim on success", async () => {
@@ -268,15 +376,182 @@ describe("fetchInvoicesForConsultation — C-12", () => {
     expect(url).toContain("consultation__is=has%20space");
   });
 
-  it("returns whatever Provet answers verbatim — callers filter defensively, this fetch does not assume the filter narrowed anything", async () => {
+  it("task 2.9 — filters client-side by consultation: a Provet that ignores the filter returns the same set, and never a credit note", async () => {
     fetchMock.mockResolvedValue(
       fakeRes(page([
         { id: "5", url: null, status: "3", total: 1699.04, total_vat: 0, total_with_vat: 1699.04, consultation: "https://api.provet.test/consultation/4/", credit_note: false },
         { id: "6", url: null, status: "3", total: 125.0, total_vat: 0, total_with_vat: 125.0, consultation: null, credit_note: true },
+        { id: "7", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "https://api.provet.test/consultation/40/", credit_note: false },
+        { id: "8", url: null, status: "3", total: 10, total_vat: 0, total_with_vat: 10, consultation: "4", credit_note: false },
       ])),
     );
     const rows = await fetchInvoicesForConsultation("4", "tok");
-    expect(rows).toHaveLength(2); // both come back — no client-side filtering happens in provetApi.ts
+    expect(rows.map((r) => r.id)).toEqual(["5", "8"]);
+  });
+});
+
+describe("fetchCreditNotes — task 2.9 (C-19)", () => {
+  const inv = (id: string, creditNote: boolean) => ({
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation: null, credit_note: creditNote, original_consultation: null,
+  });
+
+  it("asks for credit_note__is=true, UNWINDOWED, with no other filter", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fetchCreditNotes("tok");
+      const url = fetchMock.mock.calls[0][0] as string;
+      expect(url).toContain("/invoice/?");
+      expect(url).toContain("credit_note__is=true");
+      expect(url).not.toContain("modified__gte");
+      expect(url).not.toContain("consultation__");
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("keeps only credit notes, even if Provet ignores the filter", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([inv("1", false), inv("2", true), inv("3", true)])));
+    const rows = await fetchCreditNotes("tok");
+    expect(rows.map((r) => r.id)).toEqual(["2", "3"]);
+  });
+
+  it("a Provet failure propagates — never an empty list", async () => {
+    fetchMock.mockResolvedValue(fakeRes({}, 503));
+    await expect(fetchCreditNotes("tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+});
+
+describe("fetchInvoicesForConsultations — task 2.9", () => {
+  const inv = (id: string, consultation: string | null, creditNote = false) => ({
+    id, url: null, status: "3", total: 0, total_vat: 0, total_with_vat: 0, consultation, credit_note: creditNote,
+  });
+
+  it("sends consultation__in with the deduped, non-blank ids, unwindowed", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fetchInvoicesForConsultations(["7", " 9 ", "7", ""], "tok");
+      const url = fetchMock.mock.calls[0][0] as string;
+      expect(url).toContain("/invoice/?");
+      expect(url).toContain(`consultation__in=${encodeURIComponent("7,9")}`);
+      expect(url).not.toContain("modified__gte");
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("an empty id set returns [] without calling Provet", async () => {
+    expect(await fetchInvoicesForConsultations(["", "  "], "tok")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("more than 4,000 ids throws instead of truncating, without calling Provet", async () => {
+    const ids = Array.from({ length: 4001 }, (_, i) => String(i));
+    await expect(fetchInvoicesForConsultations(ids, "tok")).rejects.toMatchObject({ code: "consultation_batch_too_large" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("filters client-side: a Provet that ignores the filter returns the same set", async () => {
+    fetchMock.mockResolvedValue(
+      fakeRes(page([
+        inv("1", "https://api.provet.test/consultation/7/"),
+        inv("2", "https://api.provet.test/consultation/70/"),
+        inv("3", null, true),
+        inv("4", "9"),
+      ])),
+    );
+    const rows = await fetchInvoicesForConsultations(["7", "9"], "tok");
+    expect(rows.map((r) => r.id)).toEqual(["1", "4"]);
+  });
+
+  it("a Provet failure propagates", async () => {
+    fetchMock.mockResolvedValue(fakeRes({}, 503));
+    await expect(fetchInvoicesForConsultations(["7"], "tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+});
+
+describe("fetchQueueInvoices — task 2.10", () => {
+  const B = "https://api.provet.test/api/0.1";
+  const inv = (id: string, over: Record<string, unknown>) => ({
+    id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
+    consultation: null, credit_note: false, original_consultation: null, ...over,
+  });
+  // The whole `/invoice/`: window consultations 7 and 9, history 70.
+  const everything = [
+    inv("1", { consultation: `${B}/consultation/7/` }),
+    inv("2", { consultation: "9" }),
+    inv("3", { consultation: `${B}/consultation/70/` }),
+    inv("4", { credit_note: true, original_consultation: `${B}/consultation/7/` }),
+    inv("5", { credit_note: true, original_consultation: `${B}/consultation/70/` }),
+    inv("6", { credit_note: true, original_consultation: null }),
+    // Never measured (C-1: a credit note's `consultation` is null), but if it
+    // happened it must come back ONCE: findFullReversal sums credit notes.
+    inv("7", { credit_note: true, consultation: "9", original_consultation: "9" }),
+  ];
+  // A Provet that honours `consultation__in` and `credit_note__is`, or not.
+  const tenant = (honorFilters: boolean) =>
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const q = new URL(String(input)).searchParams;
+      const ids = q.get("consultation__in")?.split(",");
+      const results = !honorFilters
+        ? everything
+        : everything.filter((i) =>
+            ids
+              ? ids.includes(String(i.consultation).split("/").filter(Boolean).pop() ?? "")
+              : i.credit_note === (q.get("credit_note__is") === "true"));
+      return fakeRes(page(results));
+    });
+
+  it("an empty window returns [] without calling Provet", async () => {
+    expect(await fetchQueueInvoices([" ", ""], "tok")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("asks for consultation__in=<window> and credit_note__is=true, both unwindowed — never the whole /invoice/", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      tenant(true);
+      await fetchQueueInvoices(["7", "9", "7"], "tok");
+      const urls = fetchMock.mock.calls.map(([u]) => new URL(String(u)));
+      expect(urls).toHaveLength(2);
+      expect(urls.map((u) => u.searchParams.get("consultation__in"))).toContain("7,9");
+      expect(urls.some((u) => u.searchParams.get("credit_note__is") === "true")).toBe(true);
+      for (const u of urls) {
+        expect(u.pathname).toMatch(/\/invoice\/$/);
+        expect(u.searchParams.has("modified__gte")).toBe(false);
+        expect(u.searchParams.has("consultation__in") || u.searchParams.has("credit_note__is")).toBe(true);
+      }
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("returns the window's invoices + the credit notes reversing them, each record once", async () => {
+    tenant(true);
+    const rows = await fetchQueueInvoices(["7", "9"], "tok");
+    expect(rows.map((r) => r.id).sort()).toEqual(["1", "2", "4", "7"]);
+  });
+
+  it("a Provet that ignores every filter returns the same set", async () => {
+    tenant(true);
+    const honoured = await fetchQueueInvoices(["7", "9"], "tok");
+    fetchMock.mockReset();
+    tenant(false);
+    const ignored = await fetchQueueInvoices(["7", "9"], "tok");
+    expect(ignored.map((r) => r.id).sort()).toEqual(honoured.map((r) => r.id).sort());
+  });
+
+  it("more than 4,000 window consultations fail loud — never a truncated batch", async () => {
+    tenant(true);
+    const ids = Array.from({ length: 4001 }, (_, i) => String(i));
+    await expect(fetchQueueInvoices(ids, "tok")).rejects.toMatchObject({ code: "consultation_batch_too_large" });
+  });
+
+  it("a Provet failure on either read propagates — never a partial set", async () => {
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).includes("credit_note__is") ? fakeRes({}, 503) : fakeRes(page([])));
+    await expect(fetchQueueInvoices(["7"], "tok")).rejects.toMatchObject({ code: "request_failed" });
   });
 });
 
@@ -307,5 +582,185 @@ describe("fetchCreditNotesInProvet — H-14", () => {
     );
     const rows = await fetchCreditNotesInProvet("tok");
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("fetchCreditNotesForConsultation — task 2.8 (C-18/C-19)", () => {
+  const B = "https://api.provet.test/api/0.1";
+  const inv = (id: string, over: Record<string, unknown>) => ({
+    id, url: `${B}/invoice/${id}/`, status: "3", total: 0, total_vat: 0, total_with_vat: 0,
+    consultation: null, credit_note: false, original_consultation: null, ...over,
+  });
+  // What a full `/invoice/` looks like: ordinaries, this consultation's credit
+  // notes (URI and bare-id links), another consultation's, an orphan one, and
+  // an ordinary carrying `original_consultation` (never measured, but it must
+  // not count as a credit note).
+  const everything = [
+    inv("18", { consultation: `${B}/consultation/38/`, total_with_vat: 100 }),
+    inv("19", { credit_note: true, original_consultation: `${B}/consultation/38/`, total_with_vat: -100 }),
+    inv("20", { credit_note: true, original_consultation: "38", total_with_vat: -5 }),
+    inv("21", { credit_note: true, original_consultation: `${B}/consultation/380/`, total_with_vat: -7 }),
+    inv("22", { credit_note: true, original_consultation: null, total_with_vat: 29.22 }),
+    inv("23", { consultation: `${B}/consultation/40/`, original_consultation: `${B}/consultation/38/` }),
+  ];
+  const creditNotesOnly = everything.filter((i) => i.credit_note);
+
+  it("asks Provet for credit_note__is=true, unwindowed, with no other filter (the original_consultation filters are ignored by Provet, §2.14)", async () => {
+    process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fetchCreditNotesForConsultation("38", "tok");
+      const url = fetchMock.mock.calls[0][0] as string;
+      expect(url).toContain("/invoice/?");
+      expect(url).toContain("credit_note__is=true");
+      expect(url).not.toContain("modified__gte");
+      expect(url).not.toContain("original_consultation");
+      expect(url).not.toContain("consultation__");
+    } finally {
+      delete process.env.PROVET_SYNC_WINDOW_DAYS;
+    }
+  });
+
+  it("keeps only this consultation's credit notes — same join as hasRealCreditNote", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page(creditNotesOnly)));
+    const rows = await fetchCreditNotesForConsultation("38", "tok");
+    expect(rows.map((r) => r.id)).toEqual(["19", "20"]);
+  });
+
+  it("returns the same set when Provet ignores the filter and answers the whole /invoice/", async () => {
+    fetchMock.mockResolvedValueOnce(fakeRes(page(creditNotesOnly)));
+    const filtered = await fetchCreditNotesForConsultation("38", "tok");
+    fetchMock.mockResolvedValueOnce(fakeRes(page(everything)));
+    const ignored = await fetchCreditNotesForConsultation("38", "tok");
+    expect(ignored).toEqual(filtered);
+  });
+
+  it("follows every page — a credit note on page 2 is not dropped", async () => {
+    fetchMock
+      .mockResolvedValueOnce(fakeRes({ count: 2, next: `${B}/invoice/?page=2`, previous: null, results: [everything[1]] }))
+      .mockResolvedValueOnce(fakeRes(page([everything[2]])));
+    const rows = await fetchCreditNotesForConsultation("38", "tok");
+    expect(rows.map((r) => r.id)).toEqual(["19", "20"]);
+  });
+
+  it("a Provet failure propagates — never an empty \"no credit note\" answer", async () => {
+    fetchMock.mockResolvedValue(fakeRes({}, 503));
+    await expect(fetchCreditNotesForConsultation("38", "tok")).rejects.toMatchObject({ code: "request_failed" });
+  });
+});
+
+describe("deadline (task 2.3)", () => {
+  const timeoutError = () => Object.assign(new Error("signal timed out"), { name: "TimeoutError" });
+
+  it("(a) caps the per-request timeout at the remaining budget", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      let t = 0;
+      const deadline = createDeadline(5_000, () => t);
+      await fetchConsultations("tok", deadline);
+      expect(timeoutSpy).toHaveBeenCalledWith(5_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("(b) makes no request when the deadline is already spent", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    t = 1_000;
+    const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("(b) stops paginating once the budget runs out between pages", async () => {
+    let t = 0;
+    const deadline = createDeadline(1_000, () => t);
+    fetchMock.mockImplementationOnce(async () => {
+      t = 1_000;
+      return fakeRes({ count: 2, next: "https://api.provet.test/client?page=2", previous: null, results: [] });
+    });
+    const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
+    expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("(c) does not sleep a Retry-After that does not fit the remaining budget", async () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    try {
+      fetchMock.mockResolvedValue(fakeRes({}, 429, { "retry-after": "8" }));
+      const deadline = createDeadline(3_000, () => 0);
+      const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
+      expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 8_000);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it("(d) without a deadline an 8 s Retry-After is still honoured", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockResolvedValueOnce(fakeRes({}, 429, { "retry-after": "8" }))
+        .mockResolvedValueOnce(fakeRes(page([])));
+      const pending = fetchConsultations("tok");
+      await vi.advanceTimersByTimeAsync(8_000);
+      await expect(pending).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("(e) maps a body that times out while being read to request_timeout", async () => {
+    fetchMock.mockResolvedValue({
+      ...fakeRes({}),
+      json: async () => {
+        throw timeoutError();
+      },
+    });
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("request_timeout");
+  });
+});
+
+describe("fetchClientsByIds / fetchPatientsByIds / fetchPhoneNumbersByClients — task 2.11", () => {
+  const cases = [
+    ["client", "id__in", fetchClientsByIds, "client_batch_too_large"],
+    ["patient", "id__in", fetchPatientsByIds, "patient_batch_too_large"],
+    ["phonenumber", "client__in", fetchPhoneNumbersByClients, "phone_batch_too_large"],
+  ] as const;
+  const url = () => fetchMock.mock.calls[0][0] as string;
+  for (const [label, filter, fn, code] of cases) {
+    it(`${label}: one ${filter} call, deduped, blanks and nulls dropped, unwindowed`, async () => {
+      process.env.PROVET_SYNC_WINDOW_DAYS = "30";
+      fetchMock.mockResolvedValue(fakeRes(page([])));
+      await fn(["3", null, " ", "3", "5"], "tok");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(url()).toContain(`/${label}/?`);
+      expect(url()).toContain(`${filter}=3%2C5`);
+      expect(url()).not.toContain("modified__gte");
+    });
+    it(`${label}: empty set → [] without calling Provet`, async () => {
+      await expect(fn([null, ""], "tok")).resolves.toEqual([]);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it(`${label}: more than 4,000 ids → ${code}, no call`, async () => {
+      const many = Array.from({ length: 4001 }, (_, i) => String(i));
+      await expect(fn(many, "tok")).rejects.toMatchObject({ code });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+  it("phones: a phone of another client (filter ignored) is dropped", async () => {
+    fetchMock.mockResolvedValue(fakeRes(page([
+      { id: 1, client: "https://p/client/1/", phone_number: "300" },
+      { id: 2, client: "https://p/client/9/", phone_number: "301" },
+    ])));
+    const out = await fetchPhoneNumbersByClients(["1"], "tok");
+    expect(out.map((p) => p.id)).toEqual(["1"]);
   });
 });

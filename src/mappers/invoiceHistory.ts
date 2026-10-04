@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SiigoInvoiceResponse } from "@/schemas/siigo";
+import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
   quickEditFormSchema,
   type ConsultationQueueRow,
@@ -111,6 +111,174 @@ export function toInvoiceHistoryEntry(
     patientName,
     formSnapshot,
   };
+}
+
+/**
+ * Task 4.1 (a) — the optional `history` field of an emission request: what only
+ * exists in the browser and is purely declarative (display). Nothing here
+ * decides a claim; the server derives everything else from the validated payload.
+ */
+export const historySnapshotSchema = z.object({
+  formSnapshot: quickEditFormSchema.optional(),
+  patientName: z.string().trim().min(1).max(200).optional(),
+});
+export type HistorySnapshot = z.infer<typeof historySnapshotSchema>;
+
+/** Sum in cents so e.g. 0.1 + 0.2 stays 0.3 (payments carry max 2 decimals). */
+function sumPayments(payments: SiigoInvoicePayload["payments"]): number {
+  return payments.reduce((acc, p) => acc + Math.round(p.value * 100), 0) / 100;
+}
+
+/**
+ * Task 4.1 (b) — the history row of a confirmed emission, built where the
+ * payload is already validated. `paidAmount` (the history's "Total") and
+ * `identificationNumber` are ALWAYS derived from the payload, overwriting
+ * whatever the client declared; empty/absent display fields become `undefined`
+ * (stored as NULL, never `""`).
+ */
+export function buildEmissionEntry(
+  response: SiigoInvoiceResponse,
+  consultationId: string,
+  emittedAt: Date,
+  payload: Pick<SiigoInvoicePayload, "payments" | "customer">,
+  snapshot: HistorySnapshot | undefined,
+  paymentMethod: string = "",
+): InvoiceHistoryEntry {
+  const declared = snapshot?.formSnapshot;
+  const formSnapshot: QuickEditFormValues | undefined = declared
+    ? {
+        ...declared,
+        paidAmount: sumPayments(payload.payments),
+        identificationNumber: payload.customer.identification,
+      }
+    : undefined;
+  const patientName = snapshot?.patientName?.trim() || undefined;
+  return toInvoiceHistoryEntry(response, consultationId, emittedAt, paymentMethod, formSnapshot, patientName);
+}
+
+/** The fields of the server's credit-note response the history needs. */
+export interface AnnulmentResponse {
+  id: string;
+  cufe?: string;
+  status?: string;
+}
+
+/**
+ * Task 12.5 (D5) — history rows produced by a full annulment. The credit-note
+ * row takes `status`/`cufe` from Siigo's response (a `Draft` stays `Draft`, it
+ * is never promoted to `Accepted`), and the original invoice becomes `Annulled`
+ * ONLY if the credit note did not come back `Rejected`: a rejected NC annuls
+ * nothing at the DIAN. A missing status is `Draft` (mirrors `mapSiigoInvoiceStatus`).
+ */
+export function buildAnnulmentHistory(
+  target: { consultationId: string; invoiceId: string },
+  original: InvoiceHistoryEntry | undefined,
+  response: AnnulmentResponse,
+  emittedAt: Date,
+): { creditNoteEntry: InvoiceHistoryEntry; annulledOriginal: InvoiceHistoryEntry | null; creditNoteStatus: InvoiceStatus } {
+  const creditNoteStatus = mapSiigoInvoiceStatus(response.status ?? "Draft");
+  const creditNoteEntry: InvoiceHistoryEntry = {
+    invoiceId: response.id,
+    cufe: response.cufe ?? "",
+    status: creditNoteStatus,
+    consultationId: target.consultationId,
+    paymentMethod: original?.paymentMethod ?? "",
+    observations: `Nota crédito que anula ${target.invoiceId}`,
+    emittedAt,
+    patientName: original?.patientName,
+    formSnapshot: original?.formSnapshot,
+  };
+  const annulledOriginal: InvoiceHistoryEntry | null =
+    original && creditNoteStatus !== "Rejected"
+      ? { ...original, status: "Annulled", observations: `Anulada vía nota crédito ${response.id}` }
+      : null;
+  return { creditNoteEntry, annulledOriginal, creditNoteStatus };
+}
+
+/** The fields of the server's partial credit-note response the history needs. */
+export interface PartialCreditNoteResponse {
+  id: string;
+  cufe?: string;
+  status?: string;
+}
+
+/**
+ * Task 4.1 (d) — history row of a partial credit note (extracted verbatim from
+ * `page.tsx`). Display fields are copied from the original invoice's row.
+ */
+export function buildPartialCreditNoteEntry(
+  response: PartialCreditNoteResponse,
+  target: { consultationId: string; provetCreditNoteId: string | number; siigoInvoiceId: string | null },
+  original: InvoiceHistoryEntry | undefined,
+  emittedAt: Date,
+): InvoiceHistoryEntry {
+  return {
+    invoiceId: response.id,
+    cufe: response.cufe ?? "",
+    status: mapSiigoInvoiceStatus(response.status ?? "Draft"),
+    consultationId: target.consultationId,
+    paymentMethod: original?.paymentMethod ?? "",
+    observations: `Nota crédito parcial (NC Provet #${target.provetCreditNoteId}) sobre ${target.siigoInvoiceId}`,
+    emittedAt,
+    patientName: original?.patientName,
+    formSnapshot: original?.formSnapshot,
+  };
+}
+
+/**
+ * Task 4.1 (e) — validate a row against `invoiceHistoryEntrySchema` before it is
+ * stored (D4). An invalid OPTIONAL display field (`formSnapshot`, `patientName`,
+ * `observations`, `invoiceNumber`) is dropped; the row is never omitted. Returns
+ * `null` only when a REQUIRED field (id, consultation, status, date) is invalid.
+ */
+export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistoryEntry | null {
+  const full = invoiceHistoryEntrySchema.safeParse(entry);
+  if (full.success) return full.data;
+  const optional = ["invoiceNumber", "observations", "patientName", "formSnapshot"] as const;
+  const cleaned: InvoiceHistoryEntry = { ...entry };
+  for (const key of optional) {
+    if (!invoiceHistoryEntrySchema.shape[key].safeParse(entry[key]).success) delete cleaned[key];
+  }
+  const retry = invoiceHistoryEntrySchema.safeParse(cleaned);
+  return retry.success ? retry.data : null;
+}
+
+/**
+ * Task 4.5 — the `history` block the server appends to the emission, full
+ * annulment and partial credit-note responses (4.3/4.4). `persisted: false`
+ * means the document exists in Siigo but its row is not in the database.
+ */
+export interface HistoryResult {
+  persisted: boolean;
+  entry: InvoiceHistoryEntry | undefined;
+  annulledOriginal: InvoiceHistoryEntry | undefined;
+}
+
+const historyResultSchema = z.object({
+  persisted: z.boolean(),
+  entry: invoiceHistoryEntrySchema.optional().catch(undefined),
+  annulledOriginal: invoiceHistoryEntrySchema.nullish().catch(undefined),
+});
+
+/**
+ * Reads `history` off a server response. `null` when absent or malformed (an
+ * older server, or a shape this client does not know): the caller then builds
+ * the row locally, as it did before the server wrote the history.
+ */
+export function parseHistoryResult(response: unknown): HistoryResult | null {
+  if (typeof response !== "object" || response === null) return null;
+  const parsed = historyResultSchema.safeParse((response as { history?: unknown }).history);
+  if (!parsed.success) return null;
+  return { persisted: parsed.data.persisted, entry: parsed.data.entry, annulledOriginal: parsed.data.annulledOriginal ?? undefined };
+}
+
+/**
+ * Task 4.5 (§6.2-A.3) — the notice shown when Siigo accepted the document but
+ * the server could not record it. It must stay on screen until dismissed: the
+ * one thing the user must not do is emit it again.
+ */
+export function historyNotPersistedMessage(documentLabel: string): string {
+  return `${documentLabel} emitida. No se pudo registrar en el historial: NO la vuelva a emitir; un administrador debe usar «Reparar historial» en Ajustes.`;
 }
 
 /** Pure O(n) join of persisted entries with consultation rows via a Map lookup. */

@@ -77,9 +77,14 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
   { prefix: "/api/annulment-detector" },
+  // Task 2.18 — on-demand ~30-day Provet read; same rationale as above.
+  { prefix: "/api/stale-pending" },
   // C-19 — same reasoning as /api/invoice-claims: releasing a credit-note
   // claim can re-open a second DIAN document.
   { prefix: "/api/credit-note-claims" },
+  // Task 4.7 — rebuilds history rows from Siigo. Only `/repair`: the GET of
+  // `/api/invoice-history` stays session-only (the dashboard reads it).
+  { prefix: "/api/invoice-history/repair" },
 ];
 
 /** True when this path+method pair is reserved to the admin role. */

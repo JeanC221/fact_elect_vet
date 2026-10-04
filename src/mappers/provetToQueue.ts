@@ -4,7 +4,6 @@ import type {
   ProvetPatientRaw,
   ProvetInvoiceRaw,
   ProvetPhoneNumberRaw,
-  ProvetConsultationItemRaw,
   ProvetInvoiceRowRaw,
 } from "@/schemas/provetApi";
 import type { ConsultationQueueRow, InvoiceStatus, ProvetStatus, QuickEditItem } from "@/mappers/consultationQueue";
@@ -64,16 +63,14 @@ export function buildQueueFromProvet(
   patients: ProvetPatientRaw[],
   invoices: ProvetInvoiceRaw[],
   phoneNumbers: ProvetPhoneNumberRaw[] = [],
-  consultationItems: ProvetConsultationItemRaw[] = [],
   invoiceRows: ProvetInvoiceRowRaw[] = [],
 ): ConsultationQueueRow[] {
   // `consultationitem` is the CLINICAL record and is no longer the source of
   // billing amounts — see provetInvoiceRowRawSchema for the measured evidence
-  // (19 of 33 consultations mis-billed, in both directions). It is still
-  // fetched by /api/consultations and kept in the signature because the dose
-  // detail it carries (usage_size, usage_type) is wanted for the invoice
-  // description in a follow-up change.
-  void consultationItems;
+  // (19 of 33 consultations mis-billed, in both directions). The queue does not
+  // download it; the dose detail it carries (usage_size, usage_type), wanted
+  // for the invoice description in a follow-up change, will be requested by id
+  // when that change exists.
   const clientById = new Map<string, ProvetClientRaw>();
   for (const c of clients) {
     clientById.set(c.id, c);

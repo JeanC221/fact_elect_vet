@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { findCreditNoteByInvoice, fetchCreditNoteDetail, reconcileCreditNote } from "./creditNoteReconciliation";
+import {
+  findCreditNoteByInvoice,
+  fetchCreditNoteDetail,
+  reconcileCreditNote,
+  ReconciliationBudgetExhaustedError,
+} from "./creditNoteReconciliation";
+import { createDeadline } from "./httpTimeout";
 import { AmbiguousReconciliationError, ReconciliationTruncatedError } from "./invoiceReconciliation";
 import { SiigoApiError } from "./siigoApi";
 
@@ -115,5 +121,116 @@ describe("reconcileCreditNote", () => {
     const result = await reconcileCreditNote("MY-INV", "tok", "P1");
     expect(result?.cufe).toBe("C1");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** AbortSignal.timeout is not driven by fake timers: shorten it instead. */
+async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => realTimeout(20));
+  try {
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_res, rej) => {
+          init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+        }),
+    );
+    return await fn().catch((e: unknown) => e);
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+describe("reconciliation timeouts (task 1.3)", () => {
+  it("a hung list page throws request_timeout with no HTTP status — unresolved, never 'absent'", async () => {
+    const err = await withHungFetch(() => findCreditNoteByInvoice("inv-1", "tok", "P1"));
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("a hung detail GET throws request_timeout with no HTTP status", async () => {
+    const err = await withHungFetch(() => fetchCreditNoteDetail("cn-1", "tok", "P1"));
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+});
+
+describe("reconciliation under a request deadline (task 1.6)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Fake clock for the deadline only; fetchWithTimeout's real timer is spied, not run. */
+  const clockAt = (start: number) => {
+    let t = start;
+    return { now: () => t, advance: (ms: number) => { t += ms; } };
+  };
+
+  it("each lookup gets min(30 s, time left): own ceiling when plenty is left, the remainder when not", async () => {
+    const clock = clockAt(0);
+    const deadline = createDeadline(40_000, clock.now);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    fetchMock
+      .mockImplementationOnce(async () => { clock.advance(25_000); return res(listOf([{ id: "NC-1", invoice: { id: "MY-INV" } }])); })
+      .mockResolvedValueOnce(res({ id: "NC-1", stamp: { cufe: "C1", status: "Accepted" } }));
+
+    await expect(reconcileCreditNote("MY-INV", "tok", "P1", deadline)).resolves.toMatchObject({ id: "NC-1" });
+    expect(timeoutSpy.mock.calls.map((c) => c[0])).toEqual([30_000, 15_000]);
+  });
+
+  it("without a deadline every lookup keeps its own 30 s (unchanged for other callers)", async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    fetchMock.mockResolvedValue(res(listOf([])));
+    await findCreditNoteByInvoice("MY-INV", "tok", "P1");
+    expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+  });
+
+  it("a spent deadline throws ReconciliationBudgetExhaustedError WITHOUT calling Siigo — status-less, never 'absent'", async () => {
+    const clock = clockAt(0);
+    const deadline = createDeadline(1_000, clock.now);
+    clock.advance(1_000);
+    const err = await reconcileCreditNote("MY-INV", "tok", "P1", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a deadline spent between the list and the detail GET throws instead of reporting the match as absent", async () => {
+    const clock = clockAt(0);
+    const deadline = createDeadline(10_000, clock.now);
+    fetchMock.mockImplementationOnce(async () => { clock.advance(10_000); return res(listOf([{ id: "NC-1", invoice: { id: "MY-INV" } }])); });
+    const err = await reconcileCreditNote("MY-INV", "tok", "P1", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hung lookup cut by the deadline (not by its own 30 s) is a ReconciliationBudgetExhaustedError", async () => {
+    const deadline = createDeadline(5_000, clockAt(0).now);
+    const err = await withHungFetch(() => findCreditNoteByInvoice("inv-1", "tok", "P1", deadline));
+    expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("a hung lookup at its own 30 s ceiling stays a plain request_timeout", async () => {
+    const deadline = createDeadline(200_000, clockAt(0).now);
+    const err = await withHungFetch(() => findCreditNoteByInvoice("inv-1", "tok", "P1", deadline));
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect(err).not.toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+  });
+
+  it.each([
+    ["list page", () => findCreditNoteByInvoice("inv-1", "tok", "P1")],
+    ["detail GET", () => fetchCreditNoteDetail("cn-1", "tok", "P1")],
+  ])("a TimeoutError while reading the %s body maps to a status-less request_timeout, not a raw DOMException", async (_label, call) => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("timed out", "TimeoutError"); },
+    } as unknown as Response);
+    const err = await call().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).code).toBe("request_timeout");
+    expect((err as SiigoApiError).status).toBeUndefined();
   });
 });

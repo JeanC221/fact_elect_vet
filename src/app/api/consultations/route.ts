@@ -3,35 +3,69 @@ import type { NextRequest } from "next/server";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import {
   fetchConsultations,
-  fetchClients,
-  fetchPatients,
-  fetchInvoices,
-  fetchPhoneNumbers,
-  fetchConsultationItems,
+  fetchClientsByIds,
+  fetchPatientsByIds,
+  fetchQueueInvoices,
+  fetchPhoneNumbersByClients,
   fetchInvoiceRowsForInvoices,
   syncWindowDays,
   ProvetApiError,
 } from "@/services/provetApi";
-import { buildQueueFromProvet } from "@/mappers/provetToQueue";
+import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
+import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
+import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
+import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
+import { translateSiigoError } from "@/services/errorTranslator";
+import { SiigoApiError } from "@/services/siigoApi";
 
 export const dynamic = "force-dynamic";
+// QUEUE_BUDGET_MS (60 s) + 20 s margin for serialization (same pattern as 1.4).
+export const maxDuration = 80;
+
+/**
+ * Task 2.7 + 2.15 — polls of the same instance share one Provet fan-out: while
+ * it is in flight (single-flight) and for QUEUE_CACHE_TTL_MS after it started
+ * (`queueReadCache`). Key = sync window. Per instance only (Vercel Fluid), not
+ * across instances. `requireSession` stays per request; the Provet token is
+ * asked for only by the leader, so a cache hit touches neither Provet nor its
+ * token endpoint. Errors are never cached.
+ *
+ * RULE (T5): the cache holds Provet data ONLY. When the queue is crossed with
+ * `invoice_claims`, that cross runs per request, AFTER `queueReadCache.run`,
+ * never inside the cached function — a claim taken seconds ago must show up on
+ * the next poll, not 30 s later — and it builds new rows: the cached payload is
+ * shared by every request and frozen (`freezeDeep`).
+ *
+ * Accepted trade-offs: (a) after an emission, OTHER devices may see the row as
+ * pending for up to TTL + their poll interval (the emitting tab hides it
+ * itself; a second emission is stopped by `invoice_claims` and the Provet
+ * re-read of `POST /api/invoices`, C-18/C-19). (b) A hit does not ask for the
+ * token, so a broken Provet credential surfaces up to 30 s later.
+ */
+const ranOutOfBudget = (code: string, deadline: Deadline) =>
+  code === "request_budget_exhausted" || (code === "request_timeout" && deadline.expired());
 
 /**
  * Rate limits are enforced per endpoint over a rolling 60-second window, not
  * globally (developers.provetcloud.com/restapi/ratelimit.html), so firing
- * these 6 calls in parallel spends one request against six SEPARATE budgets
- * rather than six against one. `/invoicerow/` is no longer part of this
- * parallel batch — see H-1 below.
+ * these 5 calls in parallel spends one request against five SEPARATE budgets
+ * rather than five against one. `/invoicerow/` is no longer part of this
+ * parallel batch — see H-1 below. Since task 2.10 `/invoice/` costs TWO
+ * calls per poll (`consultation__in` + `credit_note__is`, see
+ * `fetchQueueInvoices`), both after `/consultation/` because one needs its ids.
  *
  * Steady-state cost per device: 3 polls/min (NEXT_PUBLIC_QUEUE_POLL_MS = 20s)
- * = 3 requests/min against each of these 6 endpoints, plus the sequential
- * `/invoicerow/` call below. With the real team (owner + receptionists, ~4
- * devices) that is ~12 requests/min per endpoint.
+ * = 3 requests/min against each of these endpoints — 6 against `/invoice/` —
+ * plus the sequential `/invoicerow/` call below. With the real team (owner +
+ * receptionists, ~4 devices) that is ~12 requests/min per endpoint, ~24
+ * against `/invoice/` (limit 60/min), before the weight below. Since task
+ * 2.15 that is the cost per INSTANCE, not per device: at most 2 fan-outs/min
+ * (TTL 30 s) whatever the number of devices polling the same instance.
  *
  * The unresolved multiplier is the per-call WEIGHT: a custom page_size counts
  * as `ceil(requested_page_size / endpoint_default_page_size)` requests.
- * provetApi.ts requests page_size=1000 and follows the `next` links to the
+ * provetApi.ts requests each endpoint's default page size (50, task 2.12: weight 1) and follows the `next` links to the
  * end (firstPage(), despite its name, is NOT single-page); the defaults are only
  * published in each endpoint's own Provet REST API Schema page, which needs
  * production credentials to inspect. If a default turned out to be 20, the
@@ -45,33 +79,21 @@ export const dynamic = "force-dynamic";
  * useConsultationQueue.ts.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  const deadline = createDeadline(QUEUE_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
   try {
-    const token = await getProvetAccessToken();
-    const [consultations, clients, patients, invoices, phoneNumbers, consultationItems] =
-      await Promise.all([
-        fetchConsultations(token),
-        fetchClients(token),
-        fetchPatients(token),
-        fetchInvoices(token),
-        fetchPhoneNumbers(token),
-        fetchConsultationItems(token),
-      ]);
-    // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
-    // MAX_PAGES) in the same Promise.all as everything else above. It now
-    // waits on `invoices` because the `invoice__in` filter needs their ids —
-    // a real dependency, not an accidental serialization. This trades one
-    // parallel unfiltered call for one sequential filtered call that returns
-    // only the rows these invoices actually have (8 rows vs 223 measured
-    // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
-    // though this one step is no longer concurrent with the rest.
-    const invoiceRows = await fetchInvoiceRowsForInvoices(
-      invoices.map((inv) => inv.id),
-      token,
-    );
-    const rows = buildQueueFromProvet(
-      consultations, clients, patients, invoices, phoneNumbers, consultationItems, invoiceRows,
+    const { rows, provetConsultations } = await queueReadCache.run(
+      syncWindowDays(),
+      async () => freezeDeep(await measuredFetchQueue(await getProvetAccessToken(deadline), deadline)),
+      {
+        deadline,
+        onExhausted: () =>
+          new ProvetApiError(
+            "request_budget_exhausted",
+            "Se agotó el tiempo disponible de la petición esperando la cola de Provet.",
+          ),
+      },
     );
     // `meta` exists so an empty queue is never ambiguous. Provet returning
     // zero consultations looks identical, on screen, to "nothing left to
@@ -83,14 +105,77 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       rows,
       count: rows.length,
-      meta: {
-        provetConsultations: consultations.length,
-        syncWindowDays: syncWindowDays(),
-      },
+      meta: { provetConsultations, syncWindowDays: syncWindowDays() },
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
+    if (ranOutOfBudget(code, deadline)) {
+      const t = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", ""));
+      return NextResponse.json(
+        { error: { code: t.code, message: t.message }, rows: [], count: 0 },
+        { status: 503 },
+      );
+    }
     const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
     return NextResponse.json({ error: { code, message }, rows: [], count: 0 }, { status: 502 });
   }
+}
+
+/**
+ * Task 2.14 (H-15) — one `console.info` JSON line per fan-out with per-endpoint
+ * calls, 429s, `Retry-After` and latency. Only the flight leader runs this, so
+ * joiners (2.7) add no line. Measurement only: result and errors pass through.
+ */
+async function measuredFetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {
+  const startedAt = Date.now();
+  const outcome = await withPollMetrics(() => fetchQueue(token, deadline));
+  const ok = "value" in outcome;
+  console.info(
+    JSON.stringify(
+      summarizePoll(outcome.metrics, {
+        provetConsultations: ok ? outcome.value.provetConsultations : null,
+        totalMs: Date.now() - startedAt,
+        ok,
+      }),
+    ),
+  );
+  if (!ok) throw outcome.error;
+  return outcome.value;
+}
+
+async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePayload> {
+  // Task 2.10 — `/invoice/` is scoped to the window's consultations
+  // (`fetchQueueInvoices`: their invoices + the credit notes reversing them),
+  // so the H-1 ceiling below counts this window, not the clinic's history.
+  // Task 2.11 — clients, patients and phones are likewise read by the ids the
+  // window's consultations reference (`id__in` / `client__in`), not whole.
+  // Chained on `consultations` because they need their ids; still concurrent
+  // with each other.
+  const consultationsP = fetchConsultations(token, deadline);
+  const [consultations, clients, patients, invoices, phoneNumbers] =
+    await Promise.all([
+      consultationsP,
+      consultationsP.then((cs) => fetchClientsByIds(cs.map((c) => extractId(c.client)), token, deadline)),
+      consultationsP.then((cs) =>
+        fetchPatientsByIds(cs.flatMap((c) => c.patients.map((p) => extractId(p))), token, deadline)),
+      consultationsP.then((cs) => fetchQueueInvoices(cs.map((c) => c.id), token, deadline)),
+      consultationsP.then((cs) => fetchPhoneNumbersByClients(cs.map((c) => extractId(c.client)), token, deadline)),
+    ]);
+  // H-1 — `/invoicerow/` used to be fetched whole (up to 50,000 rows via
+  // MAX_RECORDS) in the same Promise.all as everything else above. It now
+  // waits on `invoices` because the `invoice__in` filter needs their ids —
+  // a real dependency, not an accidental serialization. This trades one
+  // parallel unfiltered call for one sequential filtered call that returns
+  // only the rows these invoices actually have (8 rows vs 223 measured
+  // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
+  // though this one step is no longer concurrent with the rest.
+  const invoiceRows = await fetchInvoiceRowsForInvoices(
+    invoices.map((inv) => inv.id),
+    token,
+    deadline,
+  );
+  const rows = buildQueueFromProvet(
+    consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
+  );
+  return { rows, provetConsultations: consultations.length };
 }

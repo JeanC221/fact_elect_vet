@@ -1,4 +1,5 @@
-import { getPool } from "@/services/db";
+import { getPool, type Queryable } from "@/services/db";
+import { creditNoteVoidsInvoice, dianStatusLabel } from "@/services/invoiceClaims";
 
 /**
  * C-19 — claims for PARTIAL credit notes mirrored from Provet.
@@ -29,14 +30,26 @@ import { getPool } from "@/services/db";
  *
  * Status semantics mirror `invoice_claims` on purpose:
  *   pending  — claim taken, Siigo call in flight (or the process died).
- *   resolved — Siigo returned the credit note.
- *   unknown  — the call failed without proving nothing was created. Blocks.
+ *   resolved — Siigo returned the credit note and the DIAN `Accepted` it.
+ *   unknown  — the call failed without proving nothing was created, or
+ *              (task 4.10) Siigo returned the credit note without a DIAN
+ *              `Accepted`/`Rejected` (`Draft`, absent, unrecognised): it may be
+ *              declared, so it still counts for the cap. Blocks.
+ *   rejected — task 4.10: Siigo returned the credit note and the DIAN
+ *              `Rejected` it. Nothing was credited at the DIAN, so it does NOT
+ *              count for the cap and stays in the queue with the reason; it
+ *              still blocks a second emission of the same Provet credit note
+ *              (the rejected document exists and can be corrected and resent
+ *              from Siigo Nube — a new one from the app could double it).
  *   annulled — reserved for parity with invoice_claims; re-claimable. No
  *              code path sets it today.
+ *
+ * Statuses are plain `text` with no CHECK (`docs/SQL_C19_credit_note_claims.sql`),
+ * so `rejected` needs no DDL.
  */
-export type CreditNoteClaimStatus = "pending" | "resolved" | "unknown" | "annulled";
+export type CreditNoteClaimStatus = "pending" | "resolved" | "unknown" | "rejected" | "annulled";
 
-/** Statuses that count as credit already issued (or possibly issued) against an invoice. */
+/** Statuses that count as credit already issued (or possibly issued) against an invoice. `rejected` does not (task 4.10). */
 export const ACTIVE_CREDIT_NOTE_STATUSES: readonly CreditNoteClaimStatus[] = ["pending", "resolved", "unknown"];
 const ACTIVE_SQL = "('pending', 'resolved', 'unknown')";
 
@@ -120,7 +133,11 @@ export function creditNoteClaimConflictMessage(claim: CreditNoteClaim | null, pr
   switch (claim.status) {
     case "resolved":
       return `La nota crédito de Provet #${provetCreditNoteId} ya se emitió en Siigo${claim.siigoCreditNoteId ? ` (${claim.siigoCreditNoteId})` : ""}. No se emitió una segunda.`;
+    case "rejected":
+      return `${claim.lastError ?? `La DIAN rechazó la nota crédito de Provet #${provetCreditNoteId}. Corríjala y reenvíela en Siigo Nube.`} No se emitió una segunda.`;
     case "unknown":
+      // Task 4.10 — Siigo returned the document without a DIAN `Accepted`: it exists.
+      if (claim.siigoCreditNoteId && claim.lastError) return `${claim.lastError} No se emitió una segunda.`;
       return `El último intento de emitir la nota crédito de Provet #${provetCreditNoteId} tuvo resultado incierto. Verifique en Siigo Nube si existe y resuélvalo en el panel de Emisiones Bloqueadas antes de reintentar.`;
     default:
       return `La nota crédito de Provet #${provetCreditNoteId} ya se está emitiendo desde otro dispositivo. Espere a que termine.`;
@@ -217,14 +234,73 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
   }
 }
 
-/** Siigo returned the credit note — pin the claim to it. */
-export async function markCreditNoteResolved(provetCreditNoteId: string, siigoCreditNoteId: string): Promise<void> {
-  await getPool().query(
+/**
+ * Siigo returned the credit note — pin the claim to it. `client` = run inside
+ * the caller's transaction (task 4.2). Returns whether a claim row was updated.
+ */
+export async function markCreditNoteResolved(
+  provetCreditNoteId: string,
+  siigoCreditNoteId: string,
+  client?: Queryable,
+): Promise<boolean> {
+  const result = await (client ?? getPool()).query(
     `UPDATE credit_note_claims
      SET status = 'resolved', siigo_credit_note_id = $2, resolved_at = now(), last_error = NULL
      WHERE provet_credit_note_id = $1 AND status = 'pending'`,
     [provetCreditNoteId, siigoCreditNoteId],
   );
+  return Boolean(result.rowCount);
+}
+
+/**
+ * Task 4.10 — only a DIAN-`Accepted` credit note is a declared credit
+ * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, same rule as task 4.9's
+ * `creditNoteVoidsInvoice`).
+ */
+export type CreditNoteDianOutcome = "accepted" | "rejected" | "unconfirmed";
+
+export function creditNoteDianOutcome(creditNoteStatus: string | undefined): CreditNoteDianOutcome {
+  if (creditNoteVoidsInvoice(creditNoteStatus)) return "accepted";
+  if (creditNoteStatus === "Rejected") return "rejected";
+  return "unconfirmed";
+}
+
+/** Task 4.10 — `last_error` of a partial credit note the DIAN did not accept (queue, admin panel, 409). */
+export function creditNoteNotAcceptedMessage(siigoCreditNoteId: string, siigoInvoiceId: string, creditNoteStatus: string | undefined): string {
+  const next = "No la emita otra vez desde la app: un segundo documento podría duplicar el crédito.";
+  if (creditNoteStatus === "Rejected") {
+    return `La DIAN rechazó la nota crédito ${siigoCreditNoteId} sobre la factura ${siigoInvoiceId}: no acredita nada. Corríjala y reenvíela en Siigo Nube. ${next}`;
+  }
+  return `Siigo no confirmó que la DIAN aceptara la nota crédito ${siigoCreditNoteId} sobre la factura ${siigoInvoiceId} (estado: ${dianStatusLabel(creditNoteStatus)}); se cuenta como emitida. Verifíquela en Siigo Nube. ${next}`;
+}
+
+/**
+ * Task 4.10 — closes the claim once Siigo returned the credit note:
+ * `Accepted` → `resolved`; `Rejected` → `rejected`; anything else → `unknown`
+ * (counts for the cap, blocks — in doubt, the direction that cannot
+ * over-credit). Every branch pins `siigo_credit_note_id`. Only from `pending`.
+ */
+export async function closeCreditNoteClaim(
+  provetCreditNoteId: string,
+  creditNote: { siigoCreditNoteId: string; siigoInvoiceId: string; creditNoteStatus: string | undefined },
+  client?: Queryable,
+): Promise<boolean> {
+  const { siigoCreditNoteId, siigoInvoiceId, creditNoteStatus } = creditNote;
+  const outcome = creditNoteDianOutcome(creditNoteStatus);
+  if (outcome === "accepted") return markCreditNoteResolved(provetCreditNoteId, siigoCreditNoteId, client);
+  console.error("[credit_note_claims] nota crédito no aceptada por la DIAN:", provetCreditNoteId, siigoCreditNoteId, creditNoteStatus);
+  const result = await (client ?? getPool()).query(
+    `UPDATE credit_note_claims
+     SET status = $2, siigo_credit_note_id = $3, resolved_at = now(), last_error = $4
+     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
+    [
+      provetCreditNoteId,
+      outcome === "rejected" ? "rejected" : "unknown",
+      siigoCreditNoteId,
+      creditNoteNotAcceptedMessage(siigoCreditNoteId, siigoInvoiceId, creditNoteStatus).slice(0, 500),
+    ],
+  );
+  return Boolean(result.rowCount);
 }
 
 /** The call failed without proving nothing was created. Keep blocking. */
@@ -262,14 +338,18 @@ export async function listOpenCreditNoteClaims(): Promise<CreditNoteClaim[]> {
 export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_resolved";
 
 /**
- * Admin unblock for a stuck `pending`/`unknown`. `resolved` is NOT releasable:
+ * Admin unblock for a stuck `pending`/`unknown`/`rejected`. `resolved` is NOT releasable:
  * that row is the only record that a DIAN document exists for this Provet
- * credit note, and deleting it re-opens a second emission.
+ * credit note, and deleting it re-opens a second emission. Task 4.10 — same
+ * for an `unknown` pinned to a Siigo document (returned without a DIAN
+ * `Accepted`: it exists and may be declared). A `rejected` one stays
+ * releasable: the DIAN credited nothing (the admin panel warns about a resend).
  */
 export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseOutcome> {
   const deleted = await getPool().query<{ provet_credit_note_id: string }>(
     `DELETE FROM credit_note_claims
      WHERE provet_credit_note_id = $1 AND status <> 'resolved'
+       AND NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL)
      RETURNING provet_credit_note_id`,
     [provetCreditNoteId],
   );

@@ -299,6 +299,21 @@ export function resolvePaymentTypeId(method: string, payments: PaymentMapping[])
   if (id === null) throw new UnmappedPaymentMethodError(method);
   return id;
 }
+/**
+ * Task 4.3 (§6.2-B) — the `paymentMethod` of a history row. The label decides
+ * a later partial credit note's payment (`resolvePaymentTypeId`), so it must
+ * agree with the Siigo payment the document actually carries: the declared
+ * label if it maps to `paymentTypeId`, else the FIRST label mapped to it, else
+ * `""` (never blocks: the document already exists or is about to).
+ */
+export function historyPaymentMethod(declared: string | undefined, paymentTypeId: number, payments: PaymentMapping[]): string {
+  // Same lookup as `resolvePaymentTypeId` (first entry for a label wins), so
+  // a duplicated label is only returned if it resolves back to this payment.
+  const resolvesHere = (label: string) => payments.find((p) => p.provetMethod === label)?.siigoPaymentTypeId === paymentTypeId;
+  if (declared && resolvesHere(declared)) return declared;
+  return payments.find((p) => p.siigoPaymentTypeId === paymentTypeId && resolvesHere(p.provetMethod))?.provetMethod ?? "";
+}
+
 const fresh = <T extends string | number>(id: T | null, valid: Set<T>): T | null =>
   id !== null && valid.has(id) ? id : null;
 /**

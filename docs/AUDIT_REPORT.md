@@ -23,7 +23,10 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
    sección (grep del ID), no entero.
 2. **Alcance:** solo la microtarea indicada. Máximo 1–3 archivos de código
    (los tests del mismo módulo no cuentan) + este archivo. Lo que aparezca fuera
-   de alcance se anota en §5 *Hallazgos durante la ejecución*, no se arregla.
+   de alcance se anota en §H *Hallazgos durante la ejecución*, no se arregla.
+   Las secciones de registro y hallazgos usan letra fija (**§R**, **§H**), no
+   número: cada tarea nueva añade su sección (§3 = T1, §4 = T2, …) sin
+   desplazar esas referencias. Hasta el desglose de T2 se llamaban §4 y §5.
 3. **Gates obligatorios** (`2_AGENT_WORKFLOW_RULES.md §1.3`), los tres en verde
    antes del commit:
    ```bash
@@ -38,6 +41,18 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 5. **Nunca** en una microtarea: cambiar contratos con Siigo/Provet sin la
    evidencia que pide `.clinerules §1B`, tocar `invoice_claims` fuera de una
    transacción, o "arreglar de paso".
+6. **Modelo:** cada microtarea declara el modelo con el que se ejecuta
+   (línea `Modelo:`). Si la sesión corre con un modelo distinto, se detiene y
+   lo avisa antes de tocar código. Criterio para asignarlo al desglosar
+   tareas futuras:
+
+   | Modelo | Cuándo | Salvaguarda obligatoria |
+   |---|---|---|
+   | **Opus** | Toca estados de `invoice_claims`/`credit_note_claims`, Idempotency-Key, reconciliación, montos o impuestos del documento DIAN, autorización, o esquema de BD | `/code-review high` sobre el diff antes del push |
+   | **Sonnet** | Código nuevo aislado, timeouts, configuración, UI, refactors con tests que cubren el comportamiento | Ninguna extra más allá de los gates |
+   | **Haiku** | Cambios de 1–3 líneas sin lógica (constantes, `vercel.json`, docs) | Ninguna extra |
+
+   En caso de duda entre dos, se elige el superior.
 
 **Baseline medido (2026-10-02, `bf0a129`):** `tsc` 0 errores · **66 archivos /
 1.139 tests** en verde · `next build` exit 0.
@@ -54,7 +69,7 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 | Autenticación | Empleados individuales | **2 credenciales compartidas** en env (`ADMIN_*`, `EMPLOYEE_*`), JWT HMAC 8 h, scrypt |
 | Sincronización | Tiempo real | **Sondeo cada 20 s**, solo con la pestaña visible (`useConsultationQueue.ts:194`) |
 | Notificación sonora | Existe | **No existe** (0 referencias a `Audio`/`AudioContext`/`Notification` en `src/`) |
-| Hosting | Vercel Free | Vercel Hobby, región `iad1` (`vercel.json`), **sin `maxDuration`** en ninguna ruta |
+| Hosting | Vercel Free | Vercel Hobby, región `cle1` (`vercel.json`), **sin `maxDuration`** en ninguna ruta |
 
 ### 1.2 Veredicto de infraestructura Free (criterio: 2–3 recepcionistas)
 
@@ -102,9 +117,11 @@ de ellos**):
 
 ## 2. Roadmap — 13 tareas en 4 bloques
 
-**Orden de ejecución = numeración**, salvo una excepción recomendada: **T12 es
+**Orden de ejecución = numeración**, salvo dos excepciones: **T12 es
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
-antes de terminar el bloque C.
+antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
+ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
+T1 ✓ → T2 ✓ → T12 ✓ → **T4** → T3 → T5 → …
 
 ### Bloque A — Arquitectura y límites Free
 
@@ -118,7 +135,7 @@ antes de terminar el bloque C.
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 4 | Historial escrito en el servidor | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled`; `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
+| 4 | Historial escrito en el servidor (**desglose en §6**, se ejecuta antes que T3) | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled` (y `markCreditNoteResolved` de la NC parcial); `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
 | 5 | Cola autoritativa + bloqueo blando | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
 | 6 | Reconciliación automática de claims huérfanos | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
@@ -136,7 +153,7 @@ antes de terminar el bloque C.
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 12 | Nota crédito completa segura | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; anulación solo admin; estado real de la respuesta | C-10 (endurecimiento) |
+| 12 | Nota crédito completa segura (**desglose en §5**) | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; ~~anulación solo admin~~ (revertida, riesgo aceptado); estado real de la respuesta | C-10 (endurecimiento) — **cerrada con excepción, §5.4** |
 | 13 | Descargas, historial y limpieza | PDF/XML de NC por su endpoint; historial paginado; mocks fuera del bundle de producción; README reescrito; validación Zod de filas de BD; CSP en modo enforce | P-5, CSP fase 2 |
 
 ---
@@ -164,6 +181,71 @@ bloqueada hasta intervención manual (F7, Tarea 6). El objetivo de T1 es que
 **la propia función decida a tiempo** y deje el claim en `unknown` con un
 mensaje honesto, en vez de que la mate la plataforma.
 
+#### 3.1.1 Recalculo tras 1.1–1.10 (verificado contra el código, 2026-10-02)
+
+La tabla de arriba es el estado **inicial** (histórico). Valores finales leídos
+del código, no de este informe: `maxDuration = 300` en las 3 rutas de emisión,
+`REQUEST_BUDGET_MS = 280_000` (`httpTimeout.ts`), región `cle1` (`vercel.json`).
+El deadline se crea en la primera línea de `POST` (`invoices/route.ts`), antes
+de `requireSession`. *1.9 calculó esta sección con `reconcileInvoice` sin
+deadline (≈ 400 s); 1.10 la recalcula; 2.5 la recalcula con el tramo previo
+bajo el deadline.*
+
+Peor caso de `POST /api/invoices` (mismo lambda). «Deadline» = el paso recibe
+`min(tope propio, restante)` o se rechaza si no cabe.
+
+| Paso | Tope por petición | Tope del paso (peor caso teórico) | ¿Acotado por el deadline? |
+|---|---|---|---|
+| `getProvetAccessToken` (si no hay token en caché) | `min(15 s, restante)` (`provetAuth.ts`, 2.3) | termina como tarde en el deadline | **Sí (2.5)** |
+| `fetchInvoicesForConsultation` | `min(30 s, restante)` por intento (`provetApi.ts`, 2.3); `Retry-After`/backoff ≥ restante no se duerme | termina como tarde en el deadline, con cualquier nº de páginas | **Sí (2.5)** |
+| `fetchCreditNotesForConsultation` (NC sin ventana, 2.8; sustituyó a `fetchInvoices`) | ídem | ídem | **Sí (2.5, verificado en 2.13)** |
+| `fetchInvoiceRowsForInvoices` (solo si hay NC relacionada) | ídem | ídem | **Sí (2.5)** |
+| `getSiigoAccessToken` (si no hay token en caché) | `min(120 s, restante)` (`fetchWithTimeout`, 2.4) | termina como tarde en el deadline | **Sí (2.5)** |
+| Tramo previo sin tiempo | — | `request_budget_exhausted`, o `request_timeout` con el deadline vencido (timeout recortado) → 503 `emission_not_started_time_budget`, **sin claim y sin POST** | **Sí (2.5)** |
+| Compuerta previa al claim | — | si `min(120 s, restante − 62 s) < 30 s` → 503 `emission_not_started_time_budget`, **sin claim** ⇒ solo se pasa con tramo previo **P ≤ 188 s** | Sí |
+| `acquireInvoiceClaim` (BD) | sin `statement_timeout` (pool: 10 s para obtener conexión) | **C** (ms en la práctica) | No — y el timeout del POST #1 se calcula **antes** del claim |
+| `submitInvoice` #1 | `min(120 s, restante − 62 s)` fijado en la compuerta | ≤ 120 s | Sí |
+| `sleep` + `reconcileInvoice` | 2 s + `min(30 s, restante)` por GET | termina como tarde en el deadline; sin tiempo → `ReconciliationBudgetExhaustedError` → claim `unknown` + 504 `emission_time_budget_exhausted` | **Sí (1.10)** |
+| `submitInvoice` #2 | 120 s, solo si restante ≥ 120 s + 62 s | ≤ 120 s (termina con ≥ 62 s libres) | Sí |
+| `sleep` + `reconcileInvoice` | ídem | termina como tarde en el deadline | **Sí (1.10)** |
+| `markClaimEmitted`/`markClaimUnknown` (BD) | sin `statement_timeout` | **D** (ms en la práctica) | No — lo cubre el margen de 20 s |
+
+**Resultado — sin maquillar:**
+
+- **Camino con claim (P ≤ 188 s): ≤ 300 s, con supuestos explícitos.** Todo lo
+  que hay tras la compuerta termina en `t0 + 280 s + máx(0, C − 60 s) + D`.
+  Con C ≤ 60 s y D ≤ 20 s (BD sana; hoy ms) queda **≤ 300 s**. Ninguna rama
+  con claim tomado depende ya de un tope fijo de Siigo: la reconciliación se
+  corta en el deadline y deja el claim en `unknown`, nunca liberado.
+- **Peor caso global (2.5): ≤ 300 s, mismos supuestos.** Toda petición del
+  tramo previo usa `min(tope, restante)` y ningún `Retry-After` que no quepa
+  se duerme (2.3, 2.4), así que el tramo previo acaba como tarde en
+  `t0 + 280 s`, con cualquier nº de páginas. Dos salidas: P ≤ 188 s → camino
+  con claim (≤ 300 s, punto anterior); P > 188 s → 503 JSON sin claim ni POST
+  (compuerta, o el propio tramo previo sin tiempo) a más tardar en
+  `t0 + 280 s` + serialización, dentro del margen de 20 s. Ya no hay 504
+  no-JSON por tramo previo. Sin acotar quedan solo `req.json()`, la
+  verificación local de la sesión y CPU (ms).
+  *(1.10 decía: «NO queda ≤ 300 s», 515 s teóricos con 1 página por colección.)*
+- Cifras sin medir: 30 s/120 s/62 s/10 s son valores de diseño, no latencias
+  medidas de Siigo/Provet. Con 1 página por colección, tokens en caché y sin
+  429, el tramo previo típico es ≪ 188 s.
+- Notas crédito (`credit-notes`, `partial-credit-notes`): igual que facturas
+  desde 1.6; desde 2.5 su tramo previo (Provet en la parcial,
+  `getSiigoAccessToken` en ambas) también consume el deadline → 503
+  `credit_note_not_started_time_budget` sin claim.
+
+*2.13 releyó esta tabla contra `invoices/route.ts:316-364`: el tramo previo es
+`getProvetAccessToken(deadline)` → `fetchInvoicesForConsultation(…, deadline)` →
+`fetchCreditNotesForConsultation(…, deadline)` → (solo con NC)
+`fetchInvoiceRowsForInvoices(…, deadline)` → `getSiigoAccessToken(deadline)`; las
+cinco llevan `min(tope, restante)`. `fetchInvoices` ya no existe (borrada en 2.13).
+El peor caso global sigue siendo **≤ 300 s** con los mismos supuestos (BD sana).*
+
+Condición de T1 «Ninguna ruta puede superar 300 s»: **cumplida** (2.5) en las 3
+rutas de emisión, con los supuestos de BD sana (C ≤ 60 s, D ≤ 20 s). Las cifras
+siguen siendo de diseño; medir en preview sigue abierto (§H 1.7/1.8).
+
 ### 3.2 Diseño
 
 - Presupuesto por petición: `maxDuration = 300`, margen de seguridad 20 s
@@ -176,7 +258,8 @@ mensaje honesto, en vez de que la mate la plataforma.
 
 ### 3.3 Microtareas
 
-- [ ] **1.1 — Helper de fetch con timeout y deadline**
+- [x] **1.1 — Helper de fetch con timeout y deadline**
+  - Modelo: **Sonnet** — código nuevo y aislado, sin consumidores.
   - Archivos: `src/services/httpTimeout.ts` (nuevo) + `src/services/httpTimeout.test.ts`.
   - Contenido: `createDeadline(budgetMs)` → `{ remainingMs(), expired() }` y
     `fetchWithTimeout(url, init, timeoutMs)` basado en `AbortSignal.timeout`
@@ -186,7 +269,8 @@ mensaje honesto, en vez de que la mate la plataforma.
     externo; gates en verde.
   - Commit: `feat(http): add fetch timeout and request deadline helper`
 
-- [ ] **1.2 — Timeouts en Provet**
+- [x] **1.2 — Timeouts en Provet**
+  - Modelo: **Sonnet** — cambio acotado, cubierto por tests.
   - Archivos: `src/services/provetApi.ts`, `src/services/provetAuth.ts` (+ sus tests).
   - Cambio: `fetchWithTimeout` en `fetchProvetPage` y en el token; tope a la
     espera de `Retry-After` (p. ej. 10 s; si Provet pide más → `requests_limit`
@@ -195,7 +279,8 @@ mensaje honesto, en vez de que la mate la plataforma.
     test de `Retry-After: 120` → no duerme 120 s.
   - Commit: `fix(provet): bound request time and Retry-After waits`
 
-- [ ] **1.3 — Timeouts en reconciliación y catálogos Siigo**
+- [x] **1.3 — Timeouts en reconciliación y catálogos Siigo**
+  - Modelo: **Sonnet** — revisar en el diff que un timeout de reconciliación se trate como *no resuelto*, nunca como *no existe*.
   - Archivos: `src/services/invoiceReconciliation.ts`,
     `src/services/creditNoteReconciliation.ts`, `src/services/siigoCatalogs.ts` (+ tests).
   - Cambio: los 5 `fetch` sin `signal` pasan a `fetchWithTimeout`. Un timeout
@@ -204,7 +289,8 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: test por archivo de timeout → error que **no** libera claim.
   - Commit: `fix(siigo): add timeouts to reconciliation and catalog requests`
 
-- [ ] **1.4 — `maxDuration` explícito en las rutas que emiten**
+- [x] **1.4 — `maxDuration` explícito en las rutas que emiten**
+  - Modelo: **Haiku** — tres líneas de configuración.
   - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts`.
   - Cambio: `export const maxDuration = 300;` + constante compartida del
@@ -212,7 +298,8 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: `next build` en verde; test que importa el módulo y verifica el valor.
   - Commit: `chore(api): pin maxDuration on emission routes`
 
-- [ ] **1.5 — Reintento de emisión condicionado al presupuesto**
+- [x] **1.5 — Reintento de emisión condicionado al presupuesto**
+  - Modelo: **Opus** — toca claims, Idempotency-Key y reconciliación de la emisión. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts`, `src/services/siigoApi.ts` (+ tests).
   - Cambio: `submitInvoice`/`postToSiigo` aceptan `timeoutMs` opcional
     (por defecto 120 s, sin cambio para otros llamadores); la ruta crea el
@@ -222,14 +309,16 @@ mensaje honesto, en vez de que la mate la plataforma.
     claim `unknown`, no hay segundo POST; (c) 4xx sigue liberando.
   - Commit: `fix(invoices): gate Siigo retry on remaining request budget`
 
-- [ ] **1.6 — Mismo presupuesto en notas crédito**
+- [x] **1.6 — Mismo presupuesto en notas crédito**
+  - Modelo: **Opus** — toca los estados de anulación compartidos con notas crédito parciales (C-19). `/code-review high` antes del push.
   - Archivos: `src/app/api/credit-notes/route.ts`,
     `src/app/api/partial-credit-notes/route.ts` (+ tests).
   - Cambio: deadline por petición pasado a `submitCreditNote` y a la reconciliación.
   - Aceptación: test de presupuesto agotado → claim queda `annulling`/`unknown`, nunca liberado.
   - Commit: `fix(credit-notes): apply request deadline to submission and reconciliation`
 
-- [ ] **1.7 — Pool de Postgres apto para Fluid compute**
+- [x] **1.7 — Pool de Postgres apto para Fluid compute**
+  - Modelo: **Sonnet** — verificar antes la firma vigente de `attachDatabasePool` en la doc de `@vercel/functions`.
   - Archivos: `src/services/db.ts`, `package.json` (+ `package-lock.json`).
   - Cambio: `idleTimeoutMillis`, `connectionTimeoutMillis` explícitos y
     `attachDatabasePool(pool)` de `@vercel/functions` (verificar firma en la
@@ -237,26 +326,2023 @@ mensaje honesto, en vez de que la mate la plataforma.
   - Aceptación: gates en verde; test de `createPool` con opciones esperadas.
   - Commit: `perf(db): configure pg pool for fluid compute lifecycle`
 
-- [ ] **1.8 — Región de funciones alineada con la base de datos**
+- [x] **1.8 — Región de funciones alineada con la base de datos**
+  - Modelo: **Haiku** — una línea en `vercel.json` (bloqueada por el dato de región).
   - Archivos: `vercel.json`.
   - **Bloqueada por un dato externo:** confirmar la región real del proyecto
     Supabase en el dashboard (`PROJECT_STATE.md` dice `us-east-2`, no medido
     aquí). Si es `us-east-2` → `cle1`. Anotar la latencia medida antes/después.
   - Commit: `chore(vercel): colocate functions with Supabase region`
 
-- [ ] **1.9 — Cierre de T1**
+- [x] **1.9 — Cierre de T1**
+  - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso de §3.1.
   - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de P-3/N11).
   - Recalcular la tabla de §3.1 con los valores nuevos (peor caso ≤ 280 s).
+  - **Resultado:** §3.1.1. El peor caso teórico es ≈ 400 s, **no ≤ 280 s**: la
+    reconciliación de facturas no recibe el deadline. T1 queda cerrada
+    **con excepción** hasta 1.10.
   - Commit: `docs: close task 1 (serverless execution budget)`
+
+- [x] **1.10 — Deadline en la reconciliación de facturas (excepción de T1)**
+  - Modelo: **Opus** — toca la reconciliación de `invoice_claims` (un timeout debe seguir siendo «no resuelto», nunca «no existe»). `/code-review high` antes del push.
+  - Archivos: `src/services/invoiceReconciliation.ts`, `src/app/api/invoices/route.ts` (+ tests).
+  - Cambio: `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan
+    `deadline` opcional (patrón de 1.6 en `creditNoteReconciliation.ts`: cada GET =
+    min(30 s, restante); sin tiempo → `ReconciliationBudgetExhaustedError`
+    sin status; `res.json()` con `TimeoutError` → `request_timeout`). La ruta
+    pasa el deadline; reconciliación sin tiempo → claim `unknown` + 504
+    `emission_time_budget_exhausted` (código ya existente). Ver §H (1.5).
+  - Aceptación: test de presupuesto agotado durante la reconciliación → claim
+    `unknown`, nunca liberado; recalcular §3.1.1 (peor caso ≤ 300 s con las fases
+    previas; ver también el hallazgo 1.9 sobre Provet/auth de Siigo).
+  - Commit: `fix(invoices): apply request deadline to invoice reconciliation`
+  - **Resultado:** §3.1.1 recalculada. Camino con claim ≤ 300 s (supuestos: BD
+    sana); peor caso global **no**: el tramo previo (Provet/auth Siigo) sigue
+    sin deadline → §H (1.9).
 
 ---
 
-## 4. Registro de ejecución
+## 4. Tarea 2 — Carga de Provet acotada (desglose)
+
+### 4.1 Diagnóstico (medido en el código, 2026-10-02, `141e59d`)
+
+Fuentes: el código actual (no este informe); límites por endpoint de
+`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (tabla de operaciones, extraída del
+OpenAPI); peso `ceil(page_size / default)` de `EVIDENCIA_APIS.md §2.4/§2.10`.
+Todas las listas piden `page_size=1000` (`provetApi.ts:93`) y siguen `next`
+hasta `MAX_PAGES = 50` (`provetApi.ts:52`): **≤ 50 páginas y ≤ 50.000
+registros por colección**, 20 de peso por página.
+
+#### 4.1.1 `GET /api/consultations` (cola: cada sondeo de cada dispositivo)
+
+| Colección | Filtro hoy | Páginas por sondeo | Límite GET | ¿Se usa? |
+|---|---|---|---|---|
+| `/consultation/` | `modified__gte` (ventana, 30 d por defecto) | ceil(N_ventana / 1000) | 100/min | Sí |
+| `/client/` | **ninguno** | ceil(N_clientes / 1000), ≤ 50 | 125/min | Sí (join por id) |
+| `/patient/` | **ninguno** | ceil(N_pacientes / 1000), ≤ 50 | 300/min | Sí (join por id) |
+| `/invoice/` | **ninguno** | ceil(N_facturas / 1000), ≤ 50 | **60/min** | Sí |
+| `/phonenumber/` | **ninguno** | ceil(N_teléfonos / 1000), ≤ 50 | 900/min | Sí (join por cliente) |
+| `/consultationitem/` | **ninguno** | ceil(N_ítems / 1000), ≤ 50 | 100/min | **No** — `void consultationItems` (`provetToQueue.ts:76`) |
+| `/invoicerow/` | `invoice__in` = ids de **todas** las facturas | ceil(N_filas / 1000) | 100/min | Sí |
+
+Medido en el código:
+
+- **6 de 7 colecciones crecen con la historia de la clínica.** Solo
+  `/consultation/` tiene ventana.
+- **`/consultationitem/` se descarga entero en cada sondeo y se descarta.**
+- **El techo de H-1 se compara contra el total histórico, no contra la
+  ventana.** `consultations/route.ts:69` pasa a `fetchInvoiceRowsForInvoices`
+  los ids de `/invoice/` **entero**. `MAX_INVOICE_BATCH_IDS = 800`
+  (`provetApi.ts:258`) se justificó con «una clínica real nunca tiene 800
+  facturas dentro de una ventana». En cuanto la clínica acumule **> 800
+  facturas en toda su historia (NC incluidas)**, todos los sondeos fallan con
+  `invoice_batch_too_large` (502). Falla de forma visible y sin datos
+  corruptos, pero la cola queda inutilizable de forma permanente.
+- **Peso por sondeo.** El peso se cobra sobre el `page_size` **pedido**, no
+  sobre las filas devueltas: una llamada filtrada que trae 5 filas pesa 20. El
+  default de 50 está **medido** en `/invoice/`, `/invoicerow/` y
+  `/consultationitem/`; **no está medido** en `/consultation/`, `/client/`,
+  `/patient/` y `/phonenumber/` (el tenant demo tenía menos registros que una
+  página, §2.10; H-15 lo da entero por no medido, lo que solo vale para estos
+  cuatro). Cuenta: 1 página por colección, sondeo de 20 s (3/min) y una sola
+  petición por dispositivo (`consultationQueueCache.ts`):
+
+  | Endpoint | Límite/min | 1 dispositivo | 2 | 3 |
+  |---|---|---|---|---|
+  | `/invoice/` | 60 | **60 (100 %)** | 120 | 180 |
+  | `/consultation/`, `/consultationitem/`, `/invoicerow/` | 100 | 60 | **120** | **180** |
+  | `/client/` | 125 | 60 | 120 | **180** |
+  | `/patient/` | 300 | 60 | 120 | 180 |
+  | `/phonenumber/` | 900 | 60 | 120 | 180 |
+
+  Con 2 dispositivos, 4 endpoints pasan de su límite aunque la historia no
+  crezca. **Sale del peso documentado, no de 429 capturados** (H-15 sigue sin
+  cabeceras). Encaja con la degradación de 3,8 s a 44 s: cada 429 provoca
+  hasta 4 esperas de ≤ 10 s por página.
+- **La emisión comparte `/invoice/` con la cola** (§4.1.2). Si un dispositivo
+  sondeando ya usa el 100 % del límite, una emisión concurrente puede recibir
+  429 → `requests_limit` → se rechaza sin claim. Es seguro, pero bloquea la
+  facturación. Es una hipótesis del mismo cálculo.
+- **No hay single-flight en el servidor.** `useConsultationQueue.ts:95` y
+  `consultationQueueCache.ts` deduplican por pestaña y dispositivo. En el
+  servidor, N sondeos concurrentes en la misma instancia Fluid lanzan N
+  abanicos de 7 colecciones. Tampoco hay `maxDuration` ni deadline en esta
+  ruta. `getProvetAccessToken`/`getSiigoAccessToken` tampoco deduplican: con
+  la caché vacía, N peticiones concurrentes hacen N POST de token.
+
+#### 4.1.2 `POST /api/invoices` (emisión: tramo previo al claim)
+
+| Paso | Filtro hoy | Páginas | Nota |
+|---|---|---|---|
+| `getProvetAccessToken` | — | 1 POST (15 s) sin token en caché | sin single-flight |
+| `fetchInvoicesForConsultation` (`route.ts:279`) | `consultation__is` (DOCUMENTADO, **no OBSERVADO**) | 1 si filtra; si Provet lo ignora, **lo mismo que `/invoice/` entero** | el cliente vuelve a filtrar (`resolveConsultationInvoiceTotal`) |
+| `fetchInvoices` (`route.ts:298`) | **ninguno** | ceil(N_facturas / 1000), ≤ 50 | solo para `hasRealCreditNote` + `findFullReversal`, que necesitan la ordinaria y las NC con `original_consultation = id` |
+| `fetchInvoiceRowsForInvoices` (`route.ts:312`) | `invoice__in` (ids relacionados) | 1 | solo si hay NC |
+| `getSiigoAccessToken` (`route.ts:368`) | — | 1 POST (120 s) sin token en caché | `AbortController` propio (`siigoAuth.ts:117`) |
+
+Peso en `/invoice/` por emisión: 20 + 20 · ceil(N / 1000). Con **N > 2.000
+facturas**, una sola emisión agota los 60/min.
+
+Mismo patrón fuera de las dos rutas pedidas (medido):
+`partial-credit-notes/route.ts:94` (re-derivación de la NC parcial antes del
+claim) y `credit-note-queue/route.ts:46` también descargan `/invoice/`
+entero. Entran en 2.9 porque el criterio de T2 cubre «la emisión».
+
+#### 4.1.3 Tiempo: §H (1.9) «fases previas sin deadline»
+
+Hoy, por página: 5 × 30 s + 4 × 10 s = 190 s. El tramo previo no tiene techo
+práctico (≤ 50 páginas por colección, §3.1.1). Después de 2.3–2.5, cada
+petición a Provet y el auth de Siigo usan `min(tope propio, restante)`, y no se
+duerme un `Retry-After` que no quepa. El tramo previo acaba como muy tarde en
+t0 + 280 s, y la compuerta de 1.5 responde 503
+`emission_not_started_time_budget` sin claim. → **peor caso global ≤ 280 s +
+escrituras en BD + serialización ≤ 300 s** (mismos supuestos de BD sana que
+§3.1.1).
+
+**Decisión: `getSiigoAccessToken` entra en T2 (2.4), no en T10.** Sin él el
+objetivo no se alcanza: aunque Provet consuma todo el deadline, el auth
+arranca con 120 s fijos → t0 + 280 + 120 = **400 s**. T10 toca después el mismo
+archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
+`Partner-Id`, la URL base única y el backoff de 429.
+
+### 4.2 Diseño
+
+- **La cola se acota con ventana + IDs.** `/consultation/` con ventana es la
+  única lista abierta. Todo lo demás se pide con ids derivados de ella:
+  - facturas por `consultation__in` (declarado en `/invoice/`, §2.9) + las NC
+    del conjunto;
+  - filas por `invoice__in` de **esas** facturas;
+  - clientes, pacientes y teléfonos por id, si Provet lo permite (lo mide 2.1).
+
+  Nunca `modified__gte` en hijos (trampa #1 de `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`).
+- **La emisión deja de bajar `/invoice/` entero.** C-18/C-19 necesitan la
+  ordinaria y las NC que apuntan a la consulta. Candidatos, por orden de
+  preferencia y según lo que 2.1 mida como declarado **y** funcional. **2.1
+  midió (2026-10-02): (a) y (b) no filtran; queda (c).**
+  - ~~(a) filtro por `original_consultation`~~ — descartado: no declarado, el
+    servidor lo ignora;
+  - ~~(b) filtro por `credit_note_original_invoice`~~ — descartado: ídem;
+  - **(c) `credit_note__is=true` sin ventana** (funciona: 8 de 52) + filtro en
+    el cliente por `original_consultation` (solo NC: crece con las NC, no con
+    las facturas).
+
+  El filtro en cliente se mantiene siempre (patrón de
+  `fetchInvoicesForConsultation`): si el servidor ignora el filtro, se pagan
+  bytes, nunca un falso negativo de C-18.
+- **Criterio verificable.**
+  - El nº de peticiones a Provet por sondeo depende solo de las consultas en
+    ventana. Test de ruta con un tenant falso de N = 50 y N = 5.000 registros
+    históricos fuera de ventana: mismo nº de llamadas.
+  - Peso ≤ 25 % del límite de cada endpoint con 3 dispositivos (requiere 2.12).
+- **Deadline en todo el tramo previo** (2.3–2.5). Es un parámetro opcional: sin
+  él, comportamiento actual (catálogos, health). Código nuevo
+  `request_budget_exhausted`, que las rutas traducen a los 503 que ya existen.
+- **Single-flight en el servidor.**
+  - **Sí:** `getProvetAccessToken` y `getSiigoAccessToken` (N misses
+    concurrentes → 1 POST), y el abanico completo de `/api/consultations` por
+    clave de ventana.
+  - **No:** en la emisión (`invoices`, NC). El chequeo de C-18 debe leer Provet
+    después de recibir la petición, no reutilizar un vuelo que empezó antes.
+  - **Alcance real:** solo peticiones concurrentes en la misma instancia
+    (Fluid); entre instancias no deduplica.
+  - Un vuelo rechazado se descarta: no se cachean errores.
+  - Sin TTL en T2: servir datos de hace N s es otra decisión, y T5 cruzará la
+    cola con `invoice_claims`, que no debe cachearse.
+- **No cambia:** la semántica de claims, la Idempotency-Key ni el techo de
+  800. El techo vuelve a significar lo que dice su comentario cuando recibe ids
+  de la ventana (2.10).
+
+### 4.3 Microtareas
+
+**Dependencias.** 2.8–2.12 estaban **bloqueadas por el resultado de 2.1**. Lo
+ejecutó Jean el 2026-10-02 (este contenedor no llega a Provet ni a
+`developers.provetcloud.com`: el proxy devuelve 403 al CONNECT). Con
+`medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14` **ya no están bloqueadas**: cada
+una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.1.
+
+- [x] **2.1 — Script de medición de carga de Provet**
+  - Modelo: **Sonnet** — script nuevo, solo lectura, sin consumidores en `src/`.
+  - Archivos: `scripts/medir-t2.ts` (nuevo). Convención de `medir-h1.ts`: sin
+    alias `@/`, solo GET, informe por stdout.
+  - Qué mide contra el tenant real (lo ejecuta Jean y guarda la salida en
+    `medicion-t2.txt`):
+    1. **Totales por colección:** `count` de la respuesta paginada con
+       `page_size=1` para `/consultation/` (ventana y total), `/client/`,
+       `/patient/`, `/invoice/`, `/invoice/?credit_note__is=true`,
+       `/phonenumber/`, `/consultationitem/` e `/invoicerow/`. Da las páginas
+       y el peso por sondeo de hoy, y cuánto falta para el techo de 800 de H-1.
+    2. **Filtros declarados** en el OpenAPI
+       (`developers.provetcloud.com/restapi/0.1/openapi-schema-01.json`):
+       - `/client/` y `/patient/`: `id__in`;
+       - `/phonenumber/`: `client__in` e `id__in`;
+       - `/invoice/`: `consultation__in`, `original_consultation__is/__in` y
+         `credit_note_original_invoice__is/__in`.
+    3. **Filtros que funcionan:** para cada filtro declarado, comparar la
+       respuesta filtrada con 2–3 ids reales frente a la respuesta sin filtro,
+       y comprobar que toda fila devuelta cumple el filtro («declarado ≠
+       funcional», caso `consultationitem?consultation=`). Incluye
+       `consultation__is`, hoy DOCUMENTADO pero no OBSERVADO.
+    4. **`page_size` por defecto y cabeceras.** El `page_size` por defecto de
+       cada endpoint (llamada sin el parámetro; válido solo si
+       `count` > filas devueltas). Las cabeceras de rate limit antes y después
+       de una llamada con `page_size=1000` y de otra con `page_size=50` (H-15).
+       Si Provet no expone cabeceras, el informe lo dice.
+  - Aceptación:
+    - `tsc` cubre el script (`scripts/` está en el `include` de `tsconfig.json`).
+    - La cabecera del script calcula su propio consumo de rate limit: peso 1
+      por llamada, salvo la única llamada con `page_size=1000`.
+    - Gates en verde.
+    - **El resultado de la medición no entra en la aceptación.** Lo registra en
+      `EVIDENCIA_APIS.md` (§2.4/§2.10, clase A) la sesión que lo reciba.
+  - Commit: `chore(scripts): add Provet load measurement for task 2`
+  - **Resultado:** `scripts/medir-t2.ts`. Ejecución (Jean, con `.env.local`):
+    `npx tsx --env-file=.env.local scripts/medir-t2.ts > medicion-t2.txt`.
+    Presupuesto propio (cabecera del script): peor caso 36 GET / peso 55; máximo
+    20 % del límite en `/invoice/` (12/60) y 9 % en `/patient/` (27/300, donde va
+    la única llamada `page_size=1000`). Limitador propio al 50 % del límite.
+  - **Medición ejecutada (Jean, 2026-10-02, 35 GET / peso 54 / 0 × 429)** →
+    `medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14`. Lo que decide:
+    - **Funcionan:** `/client/?id__in`, `/patient/?id__in`,
+      `/phonenumber/?client__in`, `/invoice/?consultation__in`,
+      `/invoice/?consultation__is` (ya OBSERVADO) y `/invoice/?credit_note__is=true`.
+    - **No filtran (Provet los acepta e ignora):** `/phonenumber/?id__in`,
+      `/invoice/?original_consultation__is|in` y
+      `?credit_note_original_invoice__is|in`. Ninguno está declarado en el OpenAPI.
+    - **Candidatos (a) y (b) de §4.2 descartados;** queda solo (c).
+    - **Provet no expone cabeceras de rate limit:** el peso sigue siendo
+      DOCUMENTADO; H-15 solo se cierra capturando un 429.
+    - **`page_size` por defecto = 50** medido en `/invoice/`, `/invoicerow/` y
+      `/consultationitem/`; **no concluyente** en las otras cuatro (tenant demo
+      demasiado pequeño).
+    - El tenant es el demo US: la ventana de 30 d devuelve 0 de 39 consultas.
+      Los totales no dimensionan la clínica.
+
+- [x] **2.2 — La cola deja de descargar `/consultationitem/`**
+  - Modelo: **Sonnet** — borra una llamada cuyo resultado se descarta; los tests de la ruta cubren la salida.
+  - Archivos: `src/app/api/consultations/route.ts`,
+    `src/mappers/provetToQueue.ts` y `src/services/provetApi.ts` (borrar
+    `fetchConsultationItems` si se queda sin consumidores) (+ tests).
+  - Cambio:
+    - quitar `fetchConsultationItems` del `Promise.all`;
+    - quitar el parámetro `consultationItems` de `buildQueueFromProvet` y
+      actualizar su comentario (el detalle de dosis «para un cambio futuro» se
+      pedirá por id cuando ese cambio exista);
+    - no tocar `provetConsultationItemRawSchema` si otro módulo lo importa.
+  - Aceptación: el test de la ruta no ve ninguna petición a
+    `/consultationitem/`, y las filas de la cola son idénticas con el mismo
+    fixture.
+  - Commit: `perf(queue): stop fetching unused consultation items`
+
+- [x] **2.3 — Deadline en las lecturas de Provet** (§H 1.9, mitad Provet)
+  - Modelo: **Sonnet** — timeouts; no toca claims.
+  - Archivos: `src/services/provetApi.ts`, `src/services/provetAuth.ts` (+ tests).
+  - Cambio:
+    - `fetchProvetPage`/`firstPage`, todos los `fetch*` exportados y
+      `getProvetAccessToken` aceptan `deadline?: Deadline` como último
+      parámetro, opcional. Sin él, comportamiento actual.
+    - Cada petición usa `min(PROVET_REQUEST_TIMEOUT_MS | PROVET_TOKEN_TIMEOUT_MS, restante)`.
+    - Restante 0 antes de pedir → `ProvetApiError`/`ProvetAuthError("request_budget_exhausted")`, sin `fetch`.
+    - Un `Retry-After` (o backoff) ≥ restante no se duerme → mismo error.
+    - Cierra §H (1.5) en estos dos archivos:
+      - `res.json()` de `provetApi.ts:149` con `TimeoutError` → `request_timeout`.
+      - En `provetAuth.ts:104,114` el `res.json()` ya está dentro de un
+        `try/catch`, así que no es un error crudo, como dice §H, sino uno mal
+        etiquetado como `auth_failed` → pasa a `request_timeout`.
+  - Aceptación, tests con reloj falso:
+    - (a) restante 5 s → el timeout pasado es de 5 s;
+    - (b) deadline agotado → 0 `fetch` y `request_budget_exhausted`;
+    - (c) `Retry-After: 8` con 3 s restantes → no duerme y lanza el error;
+    - (d) sin deadline → los tests actuales pasan sin cambios;
+    - (e) cuerpo que expira al leerse → `request_timeout`.
+  - Commit: `fix(provet): bound reads and Retry-After waits by the request deadline`
+
+- [x] **2.4 — Deadline en el auth de Siigo** (§H 1.9, mitad Siigo; decisión en §4.1.3)
+  - Modelo: **Sonnet** — timeout en una llamada previa al claim; el token no toca Idempotency-Key ni claims.
+  - Archivos: `src/services/siigoAuth.ts` (+ test).
+  - Cambio:
+    - `getSiigoAccessToken(credentials?, deadline?)`.
+    - `setTimeout`+`AbortController` (`siigoAuth.ts:117`) → `fetchWithTimeout`
+      con `min(SIIGO_POST_TIMEOUT_MS, restante)`.
+    - Restante 0 → `SiigoAuthError("request_budget_exhausted")`, sin `fetch`.
+    - `res.json()` con `TimeoutError` → `request_timeout`.
+    - Los demás llamadores (catálogos, health, PDF) no cambian.
+    - Cierra la parte de `siigoAuth.ts` del hallazgo §H (1.9) sobre
+      `setTimeout`+`AbortController`.
+  - Aceptación: tests: restante 10 s → timeout de 10 s; agotado → 0 `fetch`;
+    sin deadline → 120 s, como hoy.
+  - Commit: `fix(siigo): bound auth request by the request deadline`
+  - **Resultado:** `getSiigoAccessToken(credentials?, deadline?)`; `fetchWithTimeout` con `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `res.json()` con `TimeoutError` → `request_timeout` (también en el cuerpo de error). Ningún llamador pasa aún el deadline (2.5).
+
+- [x] **2.5 — El tramo previo de las rutas de emisión consume el deadline** (cierra §H 1.9)
+  - Modelo: **Opus** — cambia lo que ocurre antes de `acquireInvoiceClaim`/`acquireAnnulmentClaim` en las 3 rutas de emisión: un error mal clasificado dejaría un claim tomado o liberaría uno. `/code-review high` antes del push.
+  - Archivos: `src/app/api/invoices/route.ts`, `src/app/api/credit-notes/route.ts`,
+    `src/app/api/partial-credit-notes/route.ts` (+ tests).
+  - Cambio:
+    - Pasar el `deadline` que ya se crea a `getProvetAccessToken`,
+      `fetchInvoicesForConsultation`, `fetchInvoices`,
+      `fetchInvoiceRowsForInvoices` y `getSiigoAccessToken`.
+    - `request_budget_exhausted` (de Provet o del auth de Siigo) → 503 con el
+      código que ya existe (`emission_not_started_time_budget` /
+      `credit_note_not_started_time_budget`), **sin claim y sin POST**.
+    - Un `request_timeout` de Provet sigue siendo 502, como hoy.
+  - Aceptación:
+    - Test con reloj falso: el tramo de Provet agota el presupuesto → 503, 0
+      claims y 0 llamadas a Siigo.
+    - Recalcular §3.1.1: el peor caso global queda **≤ 300 s** con los
+      supuestos de BD sana.
+    - Marcar §H (1.9) «Fases previas» como CERRADO.
+  - Commit: `fix(api): apply request deadline to pre-claim Provet and Siigo auth`
+  - **Resultado:** las 3 rutas pasan el `deadline` a `getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices` y `getSiigoAccessToken(undefined, deadline)`. Sin tiempo antes del claim → 503 `emission_not_started_time_budget` / `credit_note_not_started_time_budget`, sin claim y sin POST. **Desviación deliberada de la spec (review):** un `request_timeout` con el deadline ya vencido es un timeout **recortado** por el deadline (`min(tope, restante)` dispara justo en `t0 + 280 s`), no de Provet/Siigo → también 503 (mismo criterio que 1.6 en `partial-credit-notes`). Un `request_timeout` con tiempo restante sigue 502, como pide la spec. Guarda `!claimHeld` defensiva. Test con el `fetchInvoices` real y un transporte falso que respeta el timeout recortado: 503, 0 claims, 0 llamadas a Siigo. §3.1.1 recalculada: peor caso global ≤ 300 s.
+
+- [x] **2.6 — Single-flight en el servidor para tokens**
+  - Modelo: **Sonnet** — helper nuevo y aislado + dos consumidores con tests.
+  - Archivos: `src/services/singleFlight.ts` (nuevo), `src/services/provetAuth.ts`,
+    `src/services/siigoAuth.ts` (+ tests).
+  - Cambio:
+    - `singleFlight<K, T>()` → `run(key, fn)`: comparte la promesa en curso por
+      clave y la borra al resolver **o** al rechazar (nunca cachea errores).
+    - Tokens: N misses concurrentes → 1 POST. La clave es la misma de la caché
+      (en Siigo, `cacheKeyFor`).
+    - Quien se une a un vuelo ajeno no espera más que su propio restante:
+      carrera contra su timer → `request_budget_exhausted`, sin cancelar el
+      vuelo.
+  - Aceptación, tests:
+    - 5 llamadas concurrentes → 1 `fetch`;
+    - si el vuelo se rechaza, la siguiente llamada reintenta;
+    - quien se une con un deadline corto recibe su propio error y el vuelo
+      sigue para los demás.
+  - Commit: `perf(auth): dedupe concurrent token requests`
+  - **Resultado:** `singleFlight<K,T>().run(key, fn, join?)` en `src/services/singleFlight.ts` (borra la entrada al resolver o rechazar; no cachea errores). `getProvetAccessToken` (clave fija) y `getSiigoAccessToken` (clave `cacheKeyFor`) lo usan tras el miss de caché: N misses → 1 POST. Quien se une con `deadline` corre una carrera contra su restante → `request_budget_exhausted` propio, sin cancelar el vuelo. El deadline del líder sigue acotando el POST compartido.
+
+- [x] **2.7 — La cola: presupuesto y single-flight**
+  - Modelo: **Sonnet** — configuración + reuso del helper de 2.6; la ruta es de solo lectura.
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/httpTimeout.ts`
+    (constante), `src/services/errorTranslator.ts` (un código) (+ tests,
+    incluido `src/app/api/maxDuration.test.ts`).
+  - Cambio:
+    - `export const maxDuration` = presupuesto de la cola + 20 s (mismo patrón
+      que 1.4).
+    - `QUEUE_BUDGET_MS` en `httpTimeout.ts`, con comentario de origen. Es un
+      valor de diseño; propuesta: 60 s, porque un sondeo de 20 s que tarda más
+      de 3 ciclos ya no le sirve a la recepcionista. Confirmarlo contra la
+      latencia medida en H-15.
+    - Deadline en todas las lecturas; si se agota → 503 JSON
+      `queue_time_budget_exhausted`, con su texto en `errorTranslator`.
+    - Abanico de Provet bajo `singleFlight`, con la ventana
+      (`syncWindowDays()`) como clave: los sondeos concurrentes de la misma
+      instancia comparten un abanico. `requireSession` sigue siendo por
+      petición.
+  - Aceptación:
+    - 3 GET concurrentes → 1 abanico (contando `fetch` por colección);
+    - presupuesto agotado → 503 JSON, no el 504 de la plataforma;
+    - `maxDuration.test.ts` cubre la ruta.
+  - Commit: `perf(queue): bound and dedupe concurrent Provet polls`
+  - **Resultado:** `QUEUE_BUDGET_MS = 60_000` en `httpTimeout.ts`; `maxDuration = 80` en la ruta. Deadline en token y las 6 lecturas; agotado → 503 `queue_time_budget_exhausted` (texto en `errorTranslator`). El abanico (incl. `invoicerow` y `buildQueueFromProvet`) corre bajo `singleFlight` con clave `syncWindowDays()`; el deadline del líder acota el vuelo compartido y quien se une usa el suyo. `requireSession` y el token siguen por petición. Los 60 s siguen sin confirmarse contra H-15.
+
+- [x] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
+  - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).
+  - Desbloqueada por 2.1: el único filtro de NC que funciona es `credit_note__is=true` (candidato (c)); `original_consultation` y `credit_note_original_invoice` no filtran (`EVIDENCIA_APIS.md §2.14`).
+  - Archivos: `src/services/provetApi.ts` (fetcher nuevo
+    `fetchCreditNotesForConsultation(consultationId, ordinaryInvoiceIds, token, deadline?)`),
+    `src/app/api/invoices/route.ts` (+ tests).
+  - Cambio:
+    - `allProvetInvoices` = `consultationInvoices` ∪ las NC del fetcher (el
+      candidato (c) de §4.2: `credit_note__is=true` sin ventana).
+    - El fetcher filtra **también en el cliente** por
+      `credit_note === true && original_consultation === id`.
+    - La ruta deja de llamar a `fetchInvoices`.
+  - Aceptación:
+    - Los tests de C-18/C-19 pasan sin cambiar sus expectativas.
+    - Test nuevo: si el servidor ignora el filtro y lo devuelve todo, el
+      resultado es el mismo.
+    - Test de ruta: 0 llamadas a `/invoice/` sin filtro; el peso en
+      `/invoice/` por emisión no depende de N.
+  - Commit: `perf(invoices): fetch only the consultation's invoices and credit notes`
+  - **Resultado:**
+    - `fetchCreditNotesForConsultation(consultationId, token, deadline?)`:
+      `/invoice/?credit_note__is=true`, **sin ventana**, todas las páginas;
+      filtro en cliente = `hasRealCreditNote(id, [fila])` (el mismo predicado
+      que el chequeo de C-18, llamado, no copiado).
+    - **Desvío de la firma del plan:** sin `ordinaryInvoiceIds`. El único uso
+      posible era casar NC por `credit_note_original_invoice`, que no está en
+      el esquema y cambiaría la unión de C-18 (hoy un salto por
+      `original_consultation`, «no fallback», `schemas/provetApi.ts`). Eso no
+      es una optimización: no entra aquí.
+    - Ruta: `allProvetInvoices = unionById(consultationInvoices, NC)`,
+      deduplicado por `extractId(url) ?? id`. Si Provet ignorase
+      `consultation__is`, la NC llegaría por las dos lecturas y
+      `findFullReversal` la sumaría dos veces (test: −40.000 × 2 bloquearía
+      una factura de 80.000 legítima). `fetchInvoices` ya no se llama.
+    - Peso en `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), antes
+      20 + 20 · ceil(N / 1000). **No depende de N**, pero con < 1000 facturas
+      el peso es el mismo de hoy (40): el ahorro real llega con 2.12
+      (`page_size`).
+    - **§1B (por escrito):**
+      1. *¿Documentado?* `credit_note__is` está declarado en el OpenAPI y
+         OBSERVADO como funcional (§2.14). Devolvió **8**, y el tenant tiene 8
+         NC (las 6 con consulta + #13 y #14, medidas en C-1): filtra **y**
+         está completo, no solo estrecha. El vínculo `original_consultation`
+         está medido desde C-1.
+      2. *¿Nativo?* No hay filtro por `original_consultation` ni por
+         `credit_note_original_invoice` (aceptados e ignorados, §2.14). Se usa
+         el nativo que funciona; el filtro en cliente reutiliza el predicado
+         del chequeo, no inventa otro.
+      3. *¿Forma posible en la clínica?* No hay guard nuevo: C-18/C-19 no
+         cambian de rama ni de umbral. El dedupe responde a un comportamiento
+         del servidor (ignorar filtros), clase A, no a datos del demo.
+      4. *Radio si falla:* si `credit_note__is` deja de filtrar → más bytes,
+         mismo resultado (test). Si devolviera **de menos** → falso negativo
+         de C-18 (bruta sin confirmación); es el riesgo aceptado del candidato
+         (c) de §4.2, acotado por la medición 8/8. Provet caído o sin tiempo →
+         `ProvetApiError` → 502/503 antes del claim, nunca «no hay NC».
+    - Tests: 5 del fetcher (URL sin ventana ni otros filtros, unión exacta,
+      servidor que ignora el filtro → mismo conjunto, página 2, fallo
+      propaga) + 4 de ruta con los fetchers reales tras `fetchWithTimeout` y
+      un tenant falso: 0 `/invoice/` sin filtro; N = 50 frente a N = 5.000 →
+      mismas llamadas, mismo peso, mismo veredicto; servidor que ignora todo
+      → mismo veredicto; NC parcial vista dos veces → se cuenta una. Mutación
+      comprobada: sin el dedupe, el último test falla.
+    - `/code-review high`: 8 hallazgos, 2 aplicados (#5 predicado copiado →
+      llamada a `hasRealCreditNote`; #8 env var del test en `try/finally`);
+      #1 descartado por spec (§1B, punto 4); #2 → 2.12; #3, #4, #6, #7 → §H.
+
+- [x] **2.9 — NC parcial y cola de NC sin `/invoice/` entero**
+  - Modelo: **Opus** — `partial-credit-notes` re-deriva la NC antes del claim (C-19): un fallo de lookup no puede convertirse en un «no existe» que libere o emita. `/code-review high`.
+  - Desbloqueada por 2.1; depende de 2.8 (reusa su fetcher).
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`,
+    `src/app/api/credit-note-queue/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - NC parcial: la NC por id (`GET /invoice/{id}/`, 1 llamada) + la
+      ordinaria por `consultation__is`.
+    - Cola de NC: `fetchCreditNotesInProvet` (ya existe: `credit_note__is=true`
+      con ventana, H-14) + las ordinarias por `consultation__in`.
+    - Justificar en §1B que la ventana por `modified` de la NC no esconde una
+      NC que la cola debe mostrar. Si la esconde, quitar la ventana.
+  - Aceptación, en las dos rutas:
+    - 0 llamadas a `/invoice/` sin filtro;
+    - NC inexistente → 404, como hoy;
+    - Provet caído → 502, como hoy, nunca 404.
+  - Commit: `perf(credit-notes): stop downloading the full invoice list`
+  - **Resultado:**
+    - `provetApi.ts`:
+      - `fetchCreditNotes(token, deadline?)` (nuevo, exportado):
+        `credit_note__is=true` **sin ventana**, todas las páginas, filtro en
+        cliente `credit_note === true`. `fetchCreditNotesForConsultation` (2.8)
+        pasa a ser este fetcher + `hasRealCreditNote` por fila.
+      - `fetchInvoicesForConsultation` filtra **en cliente** por `consultation`
+        (cierra §H 2.8): si Provet ignora `consultation__is` devuelve el mismo
+        conjunto, y nunca una NC (`consultation: null`, C-1) → disjunto de los
+        fetchers de NC.
+      - `fetchInvoicesForConsultations(ids, token, deadline?)` (nuevo, para 2.10):
+        `consultation__in` (OBSERVADO, 3 de 52), dedupe + blancos fuera, lista
+        vacía → `[]` sin llamar, > 800 ids → `consultation_batch_too_large`
+        (fail-loud, sin truncar), filtro en cliente por `consultation`.
+    - NC parcial: `fetchCreditNotes` + `find` por id → si no está, 404
+      `credit_note_not_found`; la ordinaria por `fetchInvoicesForConsultation`.
+      Deadline en las dos lecturas.
+    - Cola de NC: `fetchCreditNotes` (sin ventana) + las ordinarias por
+      `fetchInvoicesForConsultations` con los `original_consultation` de esas NC;
+      filas por `invoice__in` de ese conjunto (los mismos ids que antes).
+    - **Desvío del plan (NC parcial):** no se usa `GET /invoice/{id}/`. Está
+      DOCUMENTADO (`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, 250/min) pero
+      nunca OBSERVADO en este proyecto, y no se puede medir desde aquí (proxy
+      403). Con el detalle, un 404 de Provet tendría que distinguirse de un 404
+      por otra causa (p. ej. `PROVET_BASE_URL` mal) para cumplir «Provet caído →
+      502, nunca 404». Con la lista, el 404 solo sale de una lista **completa**
+      de NC que no contiene el id; cualquier fallo lanza → 502/503. Coste: crece
+      con N_NC, no con N. El detalle queda como opción cuando se mida (§H).
+    - **Peso (honesto):** `/invoice/` por petición = 2 llamadas en las dos rutas
+      (antes 1 con `fetchInvoices`). Con < 1000 facturas eso es **40, no 20**,
+      hasta 2.12 (`page_size`); a cambio, **no depende de N**. Mismo patrón que
+      2.8.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* `credit_note__is` y `consultation__in`: declarados y
+         OBSERVADOS (§2.14: 8 de 52 y 3 de 52). `consultation__is`: declarado,
+         no observado; el filtro en cliente cubre que se ignore.
+      2. *¿Nativo?* No hay filtro de servidor por `original_consultation`
+         (§2.14). Se usan los nativos que funcionan; el filtro en cliente es el
+         mismo predicado que ya aplicaban las rutas.
+      3. *¿La ventana por `modified` de la NC esconde una NC que la cola debe
+         mostrar?* **Sí → se quitó.** `buildCreditNoteQueue` mantiene una NC de
+         una consulta que la app facturó **por antigua que sea**; con
+         `modified__gte`, una NC pendiente sin tocar durante más de
+         `PROVET_SYNC_WINDOW_DAYS` (30 por defecto) desaparecería sin aviso:
+         justo el caso `overdue` que la alerta existe para mostrar. Por eso la
+         cola usa `fetchCreditNotes` (sin ventana) y no `fetchCreditNotesInProvet`
+         (H-14, con ventana; sigue solo en el detector de anulaciones). El
+         filtro de historia previa a la app sigue en el mapper, por la fecha de
+         la NC. Test: NC de 2020 con claim `emitted` → sigue en la cola, `overdue`.
+      4. *Radio si falla:* filtro ignorado → más bytes, mismo resultado
+         (tests). Provet caído o sin tiempo → `ProvetApiError` → 502/503 (cola:
+         502), nunca 404 ni lista vacía. Un 404 de la NC parcial no emite ni
+         libera nada (rechazo antes del claim). Si `credit_note__is` devolviera
+         **de menos**: NC parcial → 404 (rechazo seguro); cola → NC ausente
+         (riesgo aceptado del candidato (c), acotado por la medición 8/8).
+    - Tests: 9 de `provetApi` (`fetchCreditNotes` ×3, `fetchInvoicesForConsultations`
+      ×5, filtro en cliente de `fetchInvoicesForConsultation`); NC parcial: 5
+      con los fetchers reales tras `fetch` y un tenant falso (0 `/invoice/` sin
+      filtro; N = 50 frente a 5.000 → mismas llamadas, mismo claim; servidor que
+      ignora todo → mismo claim; NC inexistente → 404; Provet 503 → 502); cola:
+      reescrita sobre el mismo tenant falso (5 de antes + 4 nuevos: URLs sin
+      ventana, NC antigua sigue visible, N = 50 frente a 5.000, filtros
+      ignorados → mismos ítems).
+    - `/code-review high`: 7 hallazgos, 1 aplicado (#6 código de error propio
+      `consultation_batch_too_large`); #1/#2 (peso 40 con < 1000 facturas) →
+      2.12, documentado arriba; #3 (lotes crecen con todas las NC) → §H,
+      preexistente en el lote de filas; #4 (cola sin deadline) → §H; #5
+      (`unionById` ya redundante, comentario obsoleto en `invoices/route.ts`,
+      fuera de los archivos de 2.9) → §H; #7 (`fetchCreditNotes` ≈
+      `fetchCreditNotesInProvet`) → §H, con el helper de 2.11.
+
+- [x] **2.10 — Cola: facturas y filas acotadas a la ventana** (corrige el techo de 800 de H-1)
+  - Modelo: **Opus** — decide qué filas de factura llegan a los ítems y al total de la cola (montos del documento DIAN): un join incompleto subfactura en silencio. `/code-review high`.
+  - Desbloqueada por 2.1 (`consultation__in` filtra de verdad: 3 de 52); depende del fetcher de NC de 2.8.
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - `/invoice/` → `consultation__in=<ids de la ventana>` + las NC con
+      `original_consultation` en la ventana (fetcher de 2.8, en lote).
+    - `invoice__in` con **esos** ids.
+    - Lote único con el mismo techo fail-loud de H-1 (sin truncar).
+    - El filtro en cliente se mantiene.
+  - Aceptación:
+    - Tenant falso con N = 50 frente a N = 5.000 facturas fuera de ventana →
+      mismo nº de llamadas y mismas filas.
+    - Más de 800 facturas históricas ya no rompen la cola.
+    - Con el fixture actual, las filas son idénticas.
+  - Commit: `perf(queue): scope invoices and invoice rows to the sync window`
+  - **Resultado:**
+    - `fetchQueueInvoices(consultationIds, token, deadline?)` (nuevo, `provetApi.ts`):
+      `fetchInvoicesForConsultations` (ids de la ventana) ∥ `fetchCreditNotes`
+      (sin ventana, 2.9) narrowed en cliente a las NC con
+      `original_consultation` en la ventana, vía `hasRealCreditNote` (llamado,
+      no copiado). Ventana vacía → `[]` sin llamar.
+    - **Unión disjunta por construcción:** una NC cuyo `consultation` ya está
+      en la ventana se deja al primer conjunto. `findFullReversal` exige una
+      sola ordinaria y **suma** NC parciales: un registro duplicado cambiaría
+      el veredicto (test con NC `consultation = 9`).
+    - Ruta: `/invoice/` encadenado a `/consultation/` (necesita sus ids),
+      concurrente con cliente/paciente/teléfono; `invoice__in` con los ids de
+      **esa** unión. `fetchInvoices` ya no tiene llamadores de producción (§H).
+    - **Equivalencia con el join entero:** el mapper solo lee, por consulta C,
+      (a) facturas con `consultation` = C y (b) NC con `original_consultation`
+      = C, y sus filas. Las dos entran. No cubierto: una **ordinaria** con
+      `original_consultation` (medido: nunca, C-1 52/52; el mapper ya depende
+      de ese invariante).
+    - Techo: `consultation__in` y `invoice__in` cuentan la **ventana**, no la
+      historia. > 800 consultas en ventana → `consultation_batch_too_large`
+      (502, sin truncar), como pide el diseño (§H: riesgo nuevo).
+    - **Peso (honesto):** `/invoice/` = 2 llamadas por sondeo (antes 1 con
+      < 1000 facturas): **40, no 20**, hasta 2.12 (`page_size`). Con 1
+      dispositivo, 120/min de peso frente a 60/min de límite (antes 60). A
+      cambio no depende de N. Mismo patrón que 2.8/2.9.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* `consultation__in` y `credit_note__is`: declarados y
+         OBSERVADOS (§2.14: 3 de 52 y 8 de 52). `invoice__in`: OBSERVADO (§2.9).
+      2. *¿Nativo?* No hay filtro de servidor por `original_consultation`
+         (§2.14). Se usan los nativos que funcionan; el filtro en cliente es el
+         predicado del chequeo de C-18.
+      3. *¿Forma posible en la clínica?* Sin guard nuevo; los montos salen del
+         mismo mapper y de las mismas filas. El dedupe por disjunción responde
+         a un registro posible por esquema, no a datos del demo.
+      4. *Radio si falla:* filtro ignorado → más bytes, mismas filas (test).
+         Provet caído o sin tiempo → 502/503, nunca cola vacía. Si
+         `credit_note__is` devolviera **de menos** → `hasCreditNote`/`fullyReversed`
+         falsos en la cola. La emisión usa la misma lectura (2.8): es el mismo
+         riesgo aceptado del candidato (c), acotado por la medición 8/8, no
+         uno nuevo.
+    - Tests: 6 de `fetchQueueInvoices` (ventana vacía sin llamadas; URLs sin
+      ventana ni lectura entera; unión exacta con un registro una sola vez;
+      filtros ignorados → mismo conjunto; > 800 → fail-loud; fallo de
+      cualquiera de las dos lecturas propaga) + 1 de cableado en
+      `route.test.ts` + 8 de ruta con fetchers y mapper reales tras `fetch`
+      (`route.tenant.test.ts`): 0 `/invoice/` entero; `invoice__in` = solo
+      ventana; N = 50 frente a 5.000 → mismas llamadas por endpoint y mismas
+      filas; > 800 facturas históricas → 200; **filas idénticas al join
+      entero** (`buildQueueFromProvet` con todas las facturas y filas, NC
+      parcial y total incluidas); filtros ignorados → mismas filas; ventana
+      vacía → 0 `/invoice/` y 0 `/invoicerow/`; > 800 consultas → 502.
+      Mutaciones comprobadas: sin disjunción, sin NC, ruta con `fetchInvoices`
+      → fallan.
+    - `/code-review high`: 9 hallazgos, 2 aplicados (#3 comentario de coste por
+      dispositivo en la ruta; #6 `hasRealCreditNote` llamado, no copiado);
+      #2 (peso 40) → 2.12, documentado arriba; #1, #4, #5, #7 → §H; #8
+      (normalización de ids repetida, idempotente) → helper de 2.11; #9 (las
+      lecturas de `/invoice/` encadenadas salen aunque `Promise.all` ya haya
+      fallado) descartado: mismo comportamiento que el resto del abanico.
+
+- [x] **2.11 — Cola: clientes, pacientes y teléfonos por id**
+  - Modelo: **Sonnet** — sin montos; un cliente ausente ya se ve en pantalla («Cliente desconocido»), no se pierde en silencio. Si 2.1 no encuentra un filtro que funcione, la microtarea se limita a documentarlo; no se inventa un sustituto (§1B, pregunta 2).
+  - Desbloqueada por 2.1: `/client/?id__in`, `/patient/?id__in` y `/phonenumber/?client__in` funcionan; `/phonenumber/?id__in` **no** (no usarlo).
+  - Archivos: `src/app/api/consultations/route.ts`, `src/services/provetApi.ts` (+ tests).
+  - Cambio:
+    - Con los ids de `client`/`patient` de las consultas de la ventana →
+      `id__in` (o el filtro que mida 2.1).
+    - Teléfonos por `client__in`.
+    - Sin `modified__gte` en estos hijos (trampa #1).
+    - Un helper común `fetchByIds(path, filterName, ids, …)` reusa el dedupe y
+      el techo de `fetchInvoiceRowsForInvoices`, sin duplicarlos.
+  - Aceptación: N = 50 frente a N = 5.000 clientes → mismo nº de llamadas; con
+    el fixture actual, la cola es idéntica.
+  - Commit: `perf(queue): fetch clients, patients and phones by id`
+  - **Resultado:**
+    - `fetchByIds(path, filterName, ids, schema, errorCode, token, deadline?, keep?)`
+      (privado, `provetApi.ts`): trim + descarte de vacíos/`null` + dedupe;
+      conjunto vacío → `[]` sin llamar; > `MAX_INVOICE_BATCH_IDS` (800) → error
+      con código propio, sin truncar; sin `modified__gte`. **Reusado** por
+      `fetchInvoiceRowsForInvoices` y `fetchInvoicesForConsultations`
+      (refactor sin cambio de códigos ni mensajes) → cierra el hallazgo
+      «dedupe + techo copiados» de 2.9 y la «normalización repetida» de 2.10.
+    - Nuevos: `fetchClientsByIds` (`id__in`), `fetchPatientsByIds` (`id__in`),
+      `fetchPhoneNumbersByClients` (`client__in`, filtro en cliente por
+      `client`). `/phonenumber/?id__in` no se usa (2.1).
+    - Ruta: ids de `client` y de **todos** los `patients` de las consultas de
+      la ventana (`extractId`), encadenados a `/consultation/`, concurrentes
+      con `fetchQueueInvoices`. Ventana vacía → 0 llamadas a hijos.
+    - Un cliente/paciente ausente sale como «Cliente/Paciente desconocido» en
+      pantalla (no se pierde en silencio); filtro ignorado → más bytes, mismas
+      filas (el mapper busca por id).
+    - Techos nuevos: `client_batch_too_large`, `patient_batch_too_large`,
+      `phone_batch_too_large` (800 ids únicos; con ≤ 800 consultas en ventana
+      nunca se alcanzan).
+    - **Peso:** mismo nº de llamadas por endpoint (1 página con < 1000
+      registros); ahora independiente de N.
+    - Tests: 11 en `provetApi.test.ts` (3 × URL/dedupe/sin ventana, vacío,
+      techo; teléfono ajeno descartado), 1 de cableado en `route.test.ts`, 4 de
+      ruta con fetchers y mapper reales (`route.tenant.test.ts`): ids exactos
+      sin `modified__gte`; N = 50 frente a 5.000 ajenos → mismas llamadas y
+      mismas filas (con teléfono); filtros ignorados → mismas filas; ventana
+      vacía → 0 llamadas. El test «filas idénticas al join entero» ahora
+      compara contra clientes/pacientes/teléfonos enteros (300 ajenos).
+
+- [x] **2.12 — `page_size` por endpoint (H-15)**
+  - Modelo: **Sonnet** — constantes con origen medido; los tests de paginación lo cubren.
+  - Desbloqueada por 2.1, **con un hueco**: el default 50 está medido en `/invoice/`, `/invoicerow/` y `/consultationitem/`; en `/consultation/`, `/client/`, `/patient/` y `/phonenumber/` no es concluyente (tenant demo pequeño). Para esas cuatro se usa el 50 documentado y se anota como no medido; el peso real solo se cierra capturando un 429 (Provet no expone cabeceras).
+  - Archivos: `src/services/provetApi.ts` (+ test).
+  - Cambio:
+    - `DEFAULT_PAGE_SIZE = 1000` → en las llamadas filtradas, el default medido
+      de cada endpoint (peso 1).
+    - El techo pasa a contarse en registros, no en páginas: hoy son 50.000
+      registros (`MAX_PAGES` × 1000); con `page_size` 50, 50 páginas serían
+      solo 2.500.
+    - Recalcular la tabla de peso de §4.1.1.
+  - Aceptación: tests de paginación y de techo; con 3 dispositivos, el peso
+    queda ≤ 25 % del límite de cada endpoint.
+  - Commit: `perf(provet): request default page sizes to cut rate-limit weight`
+  - **Resultado:**
+    - `provetApi.ts`: `ENDPOINT_PAGE_SIZE` (7 endpoints, todos 50; MEDIDO en
+      `/invoice/`, `/invoicerow/`, `/consultationitem/`; NO MEDIDO en
+      `/consultation/`, `/client/`, `/patient/`, `/phonenumber/`, anotado en el
+      código). `DEFAULT_PAGE_SIZE = 1000` eliminada; los llamadores ya no pasan
+      tamaño. `CATALOG_PAGE_SIZE = 100` (H-16) no se toca: es otro diseño, peso 2.
+    - Techo en registros: `MAX_RECORDS = 50_000` → `ceil(50.000 / page_size)` =
+      1.000 páginas con 50 (antes 50 × 1000). Tests: 1.000 páginas pasan; la 1.001
+      lanza `too_many_pages`.
+    - **Peso recalculado** (1 por llamada; sondeo 20 s = 3/min/dispositivo; por
+      sondeo, 1 página por colección): `/invoice/` = 2 llamadas
+      (`consultation__in` + `credit_note__is`) → 6/min por dispositivo; el resto 3/min.
+
+      | Endpoint | Límite/min | 1 disp. | 3 disp. | % con 3 |
+      |---|---|---|---|---|
+      | `/invoice/` | 60 | 6 | **18** | **30 %** |
+      | `/consultation/`, `/invoicerow/` | 100 | 3 | 9 | 9 % |
+      | `/client/` | 125 | 3 | 9 | 7 % |
+      | `/patient/` | 300 | 3 | 9 | 3 % |
+      | `/phonenumber/` | 900 | 3 | 9 | 1 % |
+
+      **El criterio «≤ 25 % con 3 dispositivos» NO se cumple en `/invoice/`
+      (30 %)** y no se cumple con una sola página: el suelo son 2 llamadas por
+      sondeo. Antes, con peso 20 por página, eran 60–180 de 60 (§4.1.1).
+      Cerrarlo es decisión de 2.13/§H (single-flight de la cola, o espaciar el
+      sondeo), no de esta microtarea.
+    - **Consecuencia no trivial:** las NC se leen sin ventana
+      (`credit_note__is`), así que las llamadas de `/invoice/` ahora crecen con
+      `ceil(N_NC / 50)` (antes `/ 1000`). Los 4 tests «N = 50 vs N = 5.000» (2.8,
+      2.9 ×2, 2.10) tenían 500/50 NC históricas; se bajó a 1 de cada 200 (≤ 25 NC,
+      una página) para que sigan midiendo lo que decían: independencia del
+      **nº de facturas ordinarias**. La dependencia de N_NC es real y queda en §H.
+
+- [x] **2.13 — Cierre de T2**
+  - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso y el peso.
+  - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de H-1, por el
+    techo de 800 sobre la ventana, y de H-15) + `EVIDENCIA_APIS.md` si nadie
+    registró antes el resultado de 2.1.
+  - Verificar contra el código:
+    1. ninguna colección sin ventana o sin ids en la cola ni en la emisión
+       (`grep` de `fetchInvoices(`, `fetchClients(`…);
+    2. el criterio del nº de llamadas (tests de 2.10/2.11);
+    3. el peor caso global de §3.1.1 ≤ 300 s;
+    4. el peso por endpoint.
+
+    H-15 solo se cierra si, tras el cambio, hay medición de cabeceras/429; si
+    no, queda abierto con la causa ya acotada.
+  - Commit: `docs: close task 2 (bounded Provet load)`
+  - **Resultado (2026-10-03):**
+    1. **`grep` de colecciones sin ventana/ids:** `fetchClients`, `fetchPatients`,
+       `fetchInvoices` y `fetchPhoneNumbers` no tenían llamadores de producción
+       (solo exportadas y en tests): **borradas** de `provetApi.ts` (destino fijado en
+       §H por 2.10/2.11). Sus tests genéricos pasaron a `fetchConsultations`; el de
+       `page_size` cubre ahora `fetchClientsByIds`/`fetchPatientsByIds`/
+       `fetchPhoneNumbersByClients`/`fetchQueueInvoices`; el bucle «never windows»
+       se eliminó (lo cubren los de 2.11 y `route.tenant.test.ts`, que miran
+       `id__in`/`client__in` sin `modified__gte`); las 2 aserciones
+       `expect(fetchInvoices).not.toHaveBeenCalled()` de `invoices/route.test.ts`
+       carecían de objeto. Tests **1.323 → 1.318** (−5). Queda `fetchConsultations`
+       (ventana) como única lista abierta de la cola y `fetchCreditNotes*` (NC sin
+       ventana, solo crece con las NC) en emisión/NC. `fetchCatalogItems`
+       (catálogo, H-16) y `fetchCreditNotesInProvet` (H-14, ventana) fuera de T2.
+    2. **Criterio del nº de llamadas: cumplido** para lo que prometía (independiente
+       del histórico): `route.tenant.test.ts` (N = 50 frente a 5.000 de facturas,
+       clientes, pacientes y teléfonos fuera de ventana → mismas llamadas y filas) y
+       `provetApi.test.ts` (2.10/2.11). **Matiz que 2.12 no dijo:** con
+       `page_size = 50` el nº de llamadas **sí crece con la ventana**
+       (`ceil(N_ventana / 50)` por colección, más `ceil(N_NC / 50)` en `/invoice/`);
+       la tabla de peso de 2.12 («1 página por colección») vale solo con ≤ 50
+       consultas en ventana y ≤ 50 NC.
+    3. **Peor caso global de §3.1.1: ≤ 300 s**, releído contra el código (ver la
+       nota de 2.13 en §3.1.1). Sin cambios.
+    4. **Peso por endpoint (recalculado, 3 dispositivos, sondeo 20 s = 3/min/disp.,
+       peso 1 por llamada, sin single-flight entre instancias):**
+
+       | Endpoint (límite/min) | N_ventana ≤ 50, N_NC ≤ 50 | N_ventana = 300 |
+       |---|---|---|
+       | `/invoice/` (60) | 2 llamadas → 18 → **30 %** | 6 + 1 = 7 → 63 → **105 %** |
+       | `/consultation/` (100) | 1 → 9 → 9 % | 6 → 54 → **54 %** |
+       | `/client/` (125) | 1 → 9 → 7 % | ≤ 6 → ≤ 54 → ≤ 43 % |
+       | `/invoicerow/` (100) | 1 → 9 → 9 % | ≈ 6 → ≈ 54 → ≈ 54 % |
+       | `/patient/` (300) | 1 → 9 → 3 % | ≤ 6 → ≤ 54 → ≤ 18 % |
+       | `/phonenumber/` (900) | 1 → 9 → 1 % | ≤ 6 → ≤ 54 → ≤ 6 % |
+
+       **El criterio «≤ 25 % con 3 dispositivos» NO se cumple** en `/invoice/`
+       (30 % en el mejor caso; el suelo son 2 llamadas por sondeo: 9 · 2 = 18 > 15),
+       ni en `/consultation/`/`/invoicerow/`/`/client/` con una ventana de cientos
+       de consultas. Sin cifras reales de N_ventana (la medición de 2.1 es de un
+       tenant demo) no se puede decir en qué zona está la clínica. T2 queda **cerrada
+       con excepción** (como T1): lo cerrado es la independencia del histórico, los
+       deadlines y el single-flight (2.3–2.7); lo abierto es el peso, §H.
+    - **H-1:** cerrado en `PROJECT_STATE.md` también por el techo de 800 sobre la
+      **ventana** (2.10), con el riesgo residual de §H (2.10) abierto.
+    - **H-15:** **sigue abierto**, causa acotada: `page_size=1000` (peso 20) ya no
+      se pide; **no hay cabeceras de rate limit y 0 × 429 en la medición de 2.1**, así
+      que el peso sigue siendo DOCUMENTADO y la degradación 3,8 s → 44 s sigue sin
+      atribuirse a un 429 capturado. Se cierra solo con una medición posterior.
+    - `EVIDENCIA_APIS.md`: no se toca; 2.1 ya está en §2.14 (y las notas de §2.4/§2.10).
+
+### 4.4 Extensión de T2 — peso real de la cola (2.14–2.18)
+
+Abierta tras el cierre con excepción de 2.13. **Premisas de Jean (2026-10-03):**
+hasta ~50 consultas/día y 2–5 dispositivos simultáneos, **ambas pueden subir**; la
+clínica factura casi de inmediato (el plazo máximo lo confirma el contador, sin
+confirmar: ver §H «ventana»). Cuentas (peso 1, sin caché → con caché TTL 30 s):
+
+| Ventana | N_ventana | Llamadas a `/invoice/` por sondeo | 5 disp. sin caché | 5 disp. con caché | % de 60/min |
+|---|---|---|---|---|---|
+| 30 d (hoy) | 1.500 | ≈ 31 | 465/min | 62/min | 775 % → 103 % |
+| 14 d | 700 | ≈ 15 | 225/min | 30/min | 375 % → 50 % |
+| 7 d | 350 | ≈ 8 | 120/min | 16/min | 200 % → 27 % |
+| **5 d (2.16)** | 250 | ≈ 6 | 90/min | 12/min | 150 % → **20 %** |
+
+Con 30 d la cola **ya falla hoy** (1.500 > techo de 800 → `consultation_batch_too_large`).
+Orden de ejecución = numeración. **Fuera de T2.14–2.18, a propósito:** sincronización
+incremental (`modified__gte` = último sondeo): no se sabe si `consultation.modified`
+cambia al facturar o al llegar una NC; sin esa medición un cambio quedaría invisible
+(riesgo fiscal). **Corrección a lo dicho en la conversación:** la cola de NC
+(`/api/credit-note-queue`) **ya no se sondea** (`page.tsx`: al montar, tras cada
+emisión y a demanda), así que no necesita tarea; sus lotes siguen en §H (2.9).
+
+- [x] **2.14 — Medición en servidor: 429 y latencia por endpoint (H-15)**
+  - Modelo: **Sonnet** — logging aislado, sin lógica de negocio.
+  - Archivos: `src/services/provetApi.ts` (en `fetchProvetPage`), un contador
+    pequeño nuevo (`src/services/provetMetrics.ts`) + tests.
+  - Cambio: por endpoint, contar llamadas, 429 y `Retry-After`, y la duración de
+    cada llamada; un `console.info` JSON por sondeo de la cola
+    (`/api/consultations`) con totales por endpoint, nº de páginas y duración total,
+    más `meta.provetConsultations`. Sin cabeceras ni datos de pacientes/clientes en
+    el log. No cambia ningún comportamiento ni respuesta.
+  - Aceptación: test de que un 429 incrementa su contador y que el log no contiene
+    ids ni nombres; gates en verde.
+  - Qué cierra: nada por sí solo. Da a Jean los datos (N_ventana real, 429 reales)
+    que cierran H-15 y fijan la ventana de 2.16. **Cerrar H-15 exige leer ese log
+    en preview/producción, no esta microtarea.**
+  - Commit: `chore(provet): log per-endpoint calls, 429s and latency`
+  - **Resultado:** `provetMetrics.ts` (contador por sondeo con `AsyncLocalStorage`, claves = path del endpoint, nunca URL) + `recordProvetCall` en `fetchProvetPage` (cada intento HTTP, reintentos 429 incluidos). `measuredFetchQueue` en `/api/consultations` emite un `console.info` JSON `provet_queue_poll` por abanico (solo el líder del single-flight; quien se une no suma línea): `provetConsultations`, `totalMs`, `pages`, `rateLimited` y por endpoint `calls/pages/rateLimited/retryAfterSeconds/totalMs/maxMs`. Sin cambio de respuesta ni de errores. 4 tests nuevos; suite 1322 verde, `tsc` limpio. **H-15 sigue abierto:** falta leer el log en preview/producción.
+
+- [x] **2.15 — Caché compartida con TTL de la cola (solo la parte de Provet)**
+  - Modelo: **Opus** — frontera entre la cola y `invoice_claims`; salvaguarda:
+    `/code-review high` antes del push.
+  - Archivos: `src/services/singleFlight.ts` (o un `ttlFlight.ts` nuevo),
+    `src/app/api/consultations/route.ts` + tests.
+  - Cambio:
+    - Resultado de `fetchQueue` cacheado por clave de ventana, TTL **30 s**
+      (constante exportada; sin env var). Errores **nunca** se cachean.
+    - **Solo `QueuePayload` (Provet).** Cuando T5 cruce la cola con
+      `invoice_claims`, el cruce se hace por petición, **fuera** de la caché
+      (dejar un comentario con la regla en la ruta).
+    - `POST /api/invoices`, `credit-notes`, `partial-credit-notes` y
+      `annulment-detector` **no** usan esta caché (releen Provet; C-18/C-19).
+    - La sesión (`requireSession`) y el token siguen por petición; un hit no
+      toca Provet ni pide token.
+    - Alcance real: por instancia (Fluid); documentarlo.
+  - Aceptación:
+    - 5 peticiones secuenciales dentro de 30 s → 1 abanico a Provet; a los 31 s,
+      otro.
+    - Una petición fallida no deja entrada; la siguiente reintenta.
+    - Cambiar la ventana (`PROVET_SYNC_WINDOW_DAYS`) no sirve datos de otra.
+    - Ninguna ruta de emisión importa la caché (test de `grep`/importaciones).
+    - Peso recalculado con TTL: `/invoice/` ≤ 12 llamadas/min con 30 s,
+      independiente del nº de dispositivos.
+  - Commit: `perf(queue): share the Provet queue read across devices with a short TTL`
+  - **Resultado:** `ttlFlight.ts` (single-flight + caché por clave del último valor **resuelto**; TTL contado desde el **inicio** del abanico, así un hit nunca sirve datos de más de 30 s; errores y lecturas más lentas que el TTL no se guardan; `clear()` con generación para que un vuelo en curso no reescriba). `queueReadCache.ts`: `QUEUE_CACHE_TTL_MS = 30_000` exportada, sin env var; clave = `syncWindowDays()`; payload congelado en profundidad (`freezeDeep`) porque todos los hits comparten el mismo objeto. La ruta pide el token **dentro** del líder: un hit no toca Provet ni su endpoint de token; `requireSession` sigue por petición. Regla T5 en comentario de la ruta: el cruce con `invoice_claims` va **después** de `queueReadCache.run`, construyendo filas nuevas. Test de grafo de importaciones: **solo** `consultations/route.ts` alcanza la caché (recorre todas las `route.ts` de `src/app/api`, transitivamente). 18 tests nuevos; suite 1357 verde, `tsc` limpio. `/code-review high` hecho: aplicados congelado, generación en `clear()`, no guardar entradas expiradas y test invertido; rechazado «la caché se apaga si el abanico tarda > 30 s» (single-flight impide solapes: sigue ≤ 2 abanicos/min).
+    - **Alcance real:** por instancia (Fluid). Peso = 2 abanicos/min **× nº de instancias calientes**, independiente del nº de dispositivos. Con la ventana actual de 30 d (≈ 31 llamadas a `/invoice/` por abanico) una instancia = 62/min = **103 %** de 60/min → sigue sin cumplir hasta 2.16; con 5 d (≈ 6) = **12/min = 20 %** por instancia. El nº real de instancias se lee en el log de 2.14 (líneas `provet_queue_poll` por minuto).
+    - **Riesgos aceptados:** (a) tras una emisión, **otros** dispositivos pueden ver la fila pendiente hasta TTL + su intervalo de sondeo (≤ 50 s; antes ≤ 20 s); la pestaña que emite la oculta sola y un segundo intento lo frenan `invoice_claims` y la relectura de Provet de `POST /api/invoices` (C-18/C-19). (b) Un hit no pide token: una credencial de Provet rota se nota hasta 30 s después.
+
+- [x] **2.16 — Ventana por defecto de 5 días**
+  - Modelo: **Sonnet** — constante y documentación.
+  - **Fundamento (Jean, 2026-10-03):** la norma es expedir la factura **en el
+    momento de la venta o de la prestación del servicio** (Decreto 1625 de 2016,
+    art. 1.6.1.4.1 num. 5; hallado en búsqueda, DIAN `normograma`, sin plazo de
+    gracia ni «cierre del día»). Una consulta sin facturar tras 1 día ya es
+    irregular. 5 días cubren un fin de semana con festivo (viernes → martes) con
+    margen operativo; lo más viejo es, por definición, una alerta y va a 2.18.
+    **Pendiente de confirmar con el contador** (hospitalización facturada al alta u
+    otro caso especial): si exige más, la ventana es ese plazo.
+  - Archivos: `src/services/provetApi.ts` (`syncWindowDays`), `.env.example` y la
+    variable de Vercel (la actualiza Jean), + tests que fijan el 30 por defecto.
+  - Cambio: default 30 → 5 (`PROVET_SYNC_WINDOW_DAYS` sigue mandando). La UI
+    muestra «últimos N días» con `meta.syncWindowDays` (texto, no lógica).
+  - Aceptación: tests actualizados; con 50 consultas/día N_ventana ≈ 250 < 800 y
+    `/invoice/` ≈ 6 llamadas/sondeo → con caché de 2.15 ≈ 12/min = **20 %** de 60/min
+    con 5 dispositivos. Anotar el peso real con el log de 2.14.
+  - Riesgo declarado: consultas sin facturar con más de 5 d salen de la cola →
+    las cubre 2.18; **no se cierra T2 sin 2.18**.
+  - Commit: `perf(queue): default sync window to 5 days`
+  - **Resultado:** `DEFAULT_SYNC_WINDOW_DAYS = 5` exportada en `provetApi.ts`; `syncWindowDays()` la usa cuando `PROVET_SYNC_WINDOW_DAYS` falta o no es un número > 0 (el override sigue mandando). `.env.example` y `README.md` actualizados (5, antes 30; advierte que una consulta con más días que la ventana sale de la cola). 6 tests nuevos (default, override, 5 valores inutilizables, `modified__gte` = ahora − 5 d con reloj falso); los demás tests ya fijaban `"30"` explícito y no cambian. UI: `meta.syncWindowDays` → hook (`syncWindowDays`) → `ConsultationQueue` muestra «N consultas · últimos 5 días» (solo texto; null hasta el primer fetch vivo). Suite 1365 verde, `tsc` limpio, `next build` exit 0.
+  - **Efectos laterales (la función se comparte):** `syncWindowDays()` también la leen `/api/credit-note-queue` (solo el filtro de historia previa a la app: una NC sin factura nuestra y con fecha anterior a la ventana se omite; **las NC de facturas emitidas por la app siguen visibles**) y `/api/annulment-detector`, que **sí** pierde alcance: pide NC con `modified__gte` de la ventana, así que una anulación hecha en Provet hace **más de 5 días** y sin reconciliar ya no aparece (§H).
+  - **Pendiente de Jean:** fijar `PROVET_SYNC_WINDOW_DAYS` en Vercel (si ya está en 30 allí, el default nuevo no se aplica) y confirmar el plazo con el contador. Anotar el peso real con el log de 2.14 (`provet_queue_poll`) tras desplegar.
+
+- [x] **2.17 — Lotes de ids en lugar de fallar por encima de 800**
+  - Modelo: **Sonnet** — refactor con tests que cubren el comportamiento.
+  - Archivos: `src/services/provetApi.ts` (`fetchByIds`) + tests.
+  - Cambio: por encima de 200 ids únicos, lotes **en serie** de ≤ 200 con el mismo
+    deadline, concatenando; el techo duro pasa a un nº de lotes (p. ej. 20 = 4.000
+    ids) con el mismo error fail-loud, sin truncar. 200 se justifica con la
+    medición de `medir-h1.ts` (1–1.000 ids, URL ≤ 4.926 caracteres) con margen.
+    Un lote que falla falla toda la lectura (nunca datos parciales).
+  - Aceptación: 1.500 ids → 8 lotes en serie, mismas filas que un lote único;
+    4.001 ids → error; deadline agotado entre lotes → `request_budget_exhausted`;
+    gates en verde. Actualiza el peso: las llamadas por endpoint = lotes × páginas.
+  - Commit: `perf(provet): batch id filters instead of failing above 800`
+
+- [x] **2.18 — Vista de pendientes antiguos (bajo demanda)**
+  - Modelo: **Opus** — decide qué consultas «faltan por facturar»; un falso
+    negativo oculta una consulta sin documento DIAN. Salvaguarda:
+    `/code-review high`.
+  - Archivos: nueva ruta `GET /api/stale-pending` (admin-only, patrón de
+    `annulment-detector`), un mapper puro nuevo, componente de panel + tests.
+  - Cambio:
+    - Rango acotado `[ventana, ventana + 30 d]` por `modified__gte`/`__lte` en
+      `/consultation/` (nunca historia entera; el techo lo fija esta tarea),
+      facturas por `consultation__in` (lotes de 2.17) y cruce con
+      `invoice_claims` en el servidor.
+    - Una consulta es «pendiente antigua» si no tiene factura ordinaria en Provet
+      **ni** claim `emitted`/`pending`/`unknown`; las `unknown` se muestran aparte.
+    - **Sin sondeo:** carga a demanda con botón; sin caché de 2.15.
+    - Solo lectura: no emite ni libera nada.
+  - Aceptación: test con consulta de hace 10 d sin factura → aparece; con factura
+    o claim → no; con claim `unknown` → en su sección; rango vacío → 0 llamadas a
+    hijos; gates en verde.
+  - Qué cierra: el riesgo de 2.16 (consultas que salen de la ventana).
+  - Commit: `feat(queue): on-demand view of stale unbilled consultations`
+  - **Hecho (2026-10-03).** `GET /api/stale-pending` (admin, `requireAdmin` + `ADMIN_ONLY_RULES`), `src/mappers/stalePending.ts` (clasificación pura), `src/mappers/stalePendingAdmin.ts` (parseo/redacción), `StalePendingPanel.tsx` en Ajustes (botón «Buscar», sin carga al montar ni sondeo, sin `queueReadCache`). Rango `[windowStart − 30 d, windowStart]`; `windowStart()` es ahora la **única** fuente del borde de la cola (`modified__gte`) y del `to` del rango → sin hueco entre ambas lecturas.
+  - **Desvío 1 — regla de «pendiente antigua» (Jean debe validarlo).** El texto pedía excluir las consultas **con factura ordinaria en Provet**. Eso es un falso negativo: la app **nunca escribe en Provet**, y la factura de Provet es justo de lo que la cola emite; excluirla ocultaría el caso principal (facturada en Provet, nunca timbrada en la DIAN). Regla aplicada: solo el claim `emitted` oculta; `annulled` o sin claim → «Sin documento DIAN»; cualquier otro estado → sección aparte. La factura de Provet se **muestra** por fila (número, total, «varias facturas», «con nota crédito»).
+  - **Desvío 2 — `pending`/`annulling` no ocultan.** El texto los trataba como «no pendiente». En una consulta con > 5 d de antigüedad son claims huérfanos (lambda muerta a mitad de vuelo, `invoiceClaims.ts`): van a la sección «Emisión sin confirmar» junto con `unknown` y cualquier estado no reconocido. Del `/code-review high`.
+  - **Desvío 3 — sin `modified__lte`.** No está declarado ni medido en `/consultation/`, y con `ordering=-modified` una fila editada a mitad de lectura **sale** del conjunto y desplaza las páginas siguientes hacia arriba → salta una fila en el borde (falso negativo silencioso). Solo `modified__gte` (OBSERVADO): una fila editada sube a la página 1 ya leída → repetición, deduplicada. El límite superior y el dedupe se aplican en `staleConsultationsInRange` **antes** de pedir facturas, NC o claims. Coste: las páginas de la ventana de la cola (~5 con 50/día).
+  - **Peso por carga (bajo demanda, 50 consultas/día):** `/consultation/` ≈ 35 páginas (35 d), `/invoice/` ≈ 8 lotes × páginas (`consultation__in`, 1.500 ids) + `credit_note__is` (crece con las NC). Presupuesto 280 s, `maxDuration` 300.
+  - `/code-review high`: 10 hallazgos, 9 aplicados (#1 claims huérfanos, #2 salto de página, #4 filtrar antes de hijos, #5 NC de Provet, #6 varias facturas, #7 `??` como la cola, #8 orden cronológico, #9 `windowStart` única, #10 mensaje 401); #3 → §H.
+
+
+### 4.5 Cierre de T2 (2026-10-03, tras 2.18)
+
+**T2 queda cerrada con excepción.** Lo que se cerró y lo que sigue abierto se
+comprobó contra el código de `ab0e37f`. El peso es **cálculo**, no una medición.
+
+| Criterio (§2, fila T2) | Estado | Evidencia |
+|---|---|---|
+| Ninguna colección sin ventana o sin filtro por ids en cola y emisión | ✅ | 2.2, 2.8–2.11; la única lista abierta es `/consultation/` con ventana (y las NC con `credit_note__is`, que crecen con las NC, no con el histórico) |
+| Nº de llamadas por sondeo independiente del histórico | ✅ | `route.tenant.test.ts` (N = 50 frente a 5.000). Crece con la **ventana**: `ceil(N_ventana / 50)` por colección |
+| Single-flight en servidor | ✅ | 2.6/2.7 y, entre dispositivos de una misma instancia, la caché con TTL de 2.15 |
+| Peor caso global ≤ 300 s | ✅ | §3.1.1, sin cambios desde 2.13 |
+| Techo de lote sin 502 permanente | ✅ | 2.17: lotes de 200, techo de 4.000 ids, fallo ruidoso sin truncar |
+| Consultas fuera de la ventana visibles | ✅ | 2.18 (vista bajo demanda; desvío pendiente de validar por Jean) |
+| **Peso ≤ 25 % del límite por endpoint** | ⚠️ **Parcial, sin medir** | Tabla de abajo |
+
+**Peso recalculado.** Premisas: 50 consultas/día, ventana de 5 d (N_ventana ≈ 250),
+caché de 30 s (2.15) → **2 abanicos por minuto por instancia caliente**,
+independientemente del nº de dispositivos. Cada llamada pesa 1 (`page_size` = 50).
+Filas por factura ≈ 4,3 (223 filas / 52 facturas en el tenant, §2.9).
+
+| Endpoint (límite/min) | Llamadas por abanico | Por minuto y por instancia | % |
+|---|---|---|---|
+| `/invoice/` (60) | `consultation__in` 2 lotes ≈ 5 páginas + NC ≥ 1 ≈ **6** | 12 | **20 %** ✅ |
+| `/consultation/` (100) | ceil(250/50) = 5 | 10 | 10 % ✅ |
+| `/invoicerow/` (100) | `invoice__in` ≈ 250 ids → ≈ 1.075 filas ≈ **22 páginas** | **44** | **44 %** ❌ |
+| `/client/` (125) | ≤ 5 | ≤ 10 | ≤ 8 % ✅ |
+| `/patient/` (300) | ≤ 5 | ≤ 10 | ≤ 4 % ✅ |
+| `/phonenumber/` (900) | ≈ 6 | ≈ 12 | ≈ 2 % ✅ |
+
+- **Cosa nueva:** `/invoicerow/` **no se había contado** en las tablas de 2.13–2.16
+  (que daban 1 página). Con la ventana de 5 d es el endpoint más cargado: **44 %,
+  por encima del 25 %**. Arreglos posibles (sin decidir, §H): pedir solo las filas
+  de las consultas sin documento DIAN (la cola sigue mostrando las ya facturadas),
+  o alargar el TTL.
+- **Multiplicador sin medir:** todo se multiplica por el **nº de instancias
+  calientes** (Fluid). Ese número se lee en el log de 2.14 (`provet_queue_poll`
+  por minuto).
+- **Sigue abierto, depende de Jean:** (1) fijar `PROVET_SYNC_WINDOW_DAYS` en Vercel
+  (si allí sigue en 30, la ventana de 5 d no se aplica y `/invoice/` vuelve al 103 %);
+  (2) leer `provet_queue_poll` tras desplegar, **antes de 1 h** (retención de
+  Hobby); (3) que el contador confirme el plazo; (4) validar el desvío de 2.18.
+- **H-15:** sigue abierto. 0 × 429 capturados; se cierra solo con el log de 2.14.
+- **Siguiente tarea:** T12, adelantada según §2 («T12 es de seguridad y puede
+  adelantarse»). T3 sigue sin desglosar.
+
+
+---
+
+## 5. Tarea 12 — Nota crédito completa segura (desglose)
+
+Adelantada según §2. **Alcance:** solo la anulación **total** (`POST /api/credit-notes`,
+C-10). La NC parcial (C-19, `/api/partial-credit-notes`) ya re-deriva su contenido
+desde Provet en el servidor y queda **fuera**.
+
+### 5.1 Diagnóstico (medido en el código, 2026-10-03, `ab0e37f`)
+
+| # | Defecto | Evidencia | Consecuencia |
+|---|---|---|---|
+| D1 | **El claim no se vincula a la factura del payload.** `acquireAnnulmentClaim(consultationId)` pasa `emitted → annulling` filtrando solo por consulta; `payload.invoice` (el GUID de Siigo contra el que va la NC) **no se compara** con `invoice_claims.invoice_id` | `invoiceClaims.ts:194,226`; `credit-notes/route.ts:127,135,144` | Un cliente con sesión puede bloquear la consulta A y emitir una NC **contra la factura de B**. B queda anulada en la DIAN sin que su claim cambie (sigue `emitted`); A queda `annulled` y facturable de nuevo con su factura viva. **Doble error fiscal timbrado** |
+| D2 | **Ítems y pagos los arma el navegador.** `page.tsx` reconstruye la factura original con `buildInvoicePayloadFromQuickEdit` a partir de la fila **actual** de la cola o del `formSnapshot` local, con `enforceTotalMatch: false`; el servidor solo valida la forma (`siigoCreditNoteSchema`) | `page.tsx:333,335`; `credit-notes/route.ts:29` | Si Provet cambió desde la emisión, o el `formSnapshot` falta o no cuadra, la NC **no espeja** la factura timbrada: se acredita de más o de menos. El servidor no puede detectarlo. Además, cualquier sesión puede enviar ítems e importes arbitrarios |
+| D3 | **`stamp`/`mail` y `documentTypeId` los decide el cliente.** El mapper pone `stamp.send: true`, pero el servidor acepta el valor que llegue (default `false`) y el tipo de comprobante lo lee el navegador | `creditNote.ts:218-219`; `page.tsx:335` | Una NC sin timbrar (`stamp.send: false`) deja la factura viva en la DIAN y el claim `annulled` → re-facturación = **doble declaración**. El parcial ya lo fuerza en el servidor (`partial-credit-notes/route.ts`, `stamp: { send: true }`) |
+| D4 (**aceptado**, ver 12.3) | **La anulación la hace cualquier sesión.** `requireSession`, sin regla en `ADMIN_ONLY_RULES`; el botón Anular se muestra a todos | `credit-notes/route.ts:100`; `proxy.ts` (sin `/api/credit-notes`); `InvoiceHistory.tsx:160` | Con credenciales compartidas, cualquier recepcionista anula un documento DIAN sin rastro de quién |
+| D5 | **Estado fijo `Accepted`.** La fila de historial de la NC se escribe con `status: "Accepted"` aunque Siigo responda `Draft`/`Rejected` (`siigoCreditNoteResponseSchema` cae a `Draft` sin `stamp`) | `page.tsx:351` | El historial dice «aceptada» con una NC no timbrada; nadie revisa el rechazo |
+
+**Hechos que el diseño usa (verificados en el código):**
+- `invoice_claims.invoice_id` guarda el **id de Siigo** de la factura (`markClaimEmitted(consultationId, response.id)`, `invoices/route.ts:444,466,473`): es el mismo espacio de valores que `payload.invoice`. Una comparación de texto basta.
+- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`API_SIIGO_REFERENCIA_COMPLETA.md:208`; `EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`.clinerules §1B`).
+- El tipo de comprobante de NC se guarda en el servidor (`/api/catalog-mapping`, `creditNoteDocumentTypeId`): el servidor puede leerlo sin pasar por el cliente.
+
+### 5.2 Diseño
+
+1. **La fuente de verdad de la NC es la factura timbrada en Siigo**, no Provet ni el navegador: `GET /v1/invoices/{invoice_id del claim}` → ítems, impuestos y pagos espejados con el mismo campo de precio (regla de `toCreditNotePayload`). Es el documento que la DIAN tiene; espejarlo anula exactamente lo declarado.
+2. **El cliente solo dice qué y por qué:** `{ consultationId, invoiceId, reason }`. El servidor comprueba `invoiceId === claim.invoice_id`, lee la factura, arma el payload, fuerza `stamp.send: true` y `reason: 2` y lee el `documentTypeId` de su propio almacén.
+3. **El claim se vincula en la misma sentencia atómica:** `UPDATE … WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2`. Si no coincide, 409 **antes** de llamar a Siigo.
+4. **Orden en la ruta:** auth → lectura de la factura y armado (sin claim: un fallo aquí no deja nada bloqueado) → compuerta de tiempo → claim vinculado → POST → reconciliación (sin cambios: ya usa `payload.invoice`, que ahora es por construcción el del claim).
+
+### 5.3 Microtareas
+
+Orden de ejecución = numeración. **12.4 depende de 12.1** (sin la forma medida no
+se puede parsear la factura) y de 12.2.
+
+- [x] **12.1 — Medición: forma real de `GET /v1/invoices/{id}` en Siigo** (script listo; **medición pendiente de Jean**)
+  - Modelo: **Sonnet** — script de solo lectura, sin `src/`.
+  - Archivos: `scripts/medir-t12.ts` (patrón de `medir-t2.ts`).
+  - Cambio: con credenciales de **sandbox**, 1 `GET /v1/invoices?…` + ≤ 3
+    `GET /v1/invoices/{id}` de facturas emitidas por la app (al menos una con IVA y una
+    con `taxed_price` si existe). Imprime **solo la estructura** (claves, tipos,
+    presencia) de `items[]` (`code`, `description`, `quantity`, `price`/`taxed_price`,
+    `taxes[].id`, descuentos), `payments[]` (`id`, `value`), `total` y `stamp`, y si
+    Σ(ítems) = Σ(pagos) = `total`. Sin nombres, documentos ni importes de clientes en
+    la salida. ≤ 4 llamadas (Siigo: 100/min).
+  - **Lo ejecuta Jean** (desde aquí no hay salida a Siigo). Resultado →
+    `EVIDENCIA_APIS.md` (nueva §1.x, clase OBSERVADO) y la nota de esta microtarea.
+  - Aceptación: script con `tsc` limpio; probado contra un Siigo simulado en local;
+    salida de Jean registrada.
+  - Commit: `chore(scripts): measure the Siigo invoice detail shape for credit notes`
+  - **Resultado (script):** `scripts/medir-t12.ts`, solo lectura y sin importar nada de `src/` (convención de `medir-t2.ts`). 1 `POST /auth` + 1 `GET /v1/invoices?created_start=<90 d>&page_size=100` + ≤ 3 `GET /v1/invoices/{id}` = **≤ 5 peticiones** (50 % del límite de sandbox, 10/min). Elige facturas con la marca `FEV:` en `observations` (las de la app); si el listado trae `items`, prefiere variedad (con/sin impuestos); si ninguna lleva marca, lo avisa y mide las primeras. Por factura imprime **solo estructura**: ruta · tipos · presencia k/n de todo el documento; valores únicamente de catálogo/enumerados (`document.id`, `prefix`, `currency.code`, ids de impuesto y de medio de pago, `taxes[].type/percentage`, `stamp.status`); y el cuadre: `items[].total` frente a la fórmula de Siigo (`round2(cantidad×precio−descuento)` + IVA), si `price` de la respuesta es **neto** (`taxes[].base_value` = base), si `taxes[].value` sale de `base×%`, forma de `discount` (número u objeto), si la respuesta trae `taxed_price`, y Σ(ítems) − Σ(pagos) − `total` **en centavos** (0 = cuadra). Sin nombres, documentos, descripciones, códigos ni importes. Probado contra un Siigo simulado en local (2 facturas: con IVA y descuento + `stamp`, y sin impuestos ni `stamp` con un pago descuadrado 1 centavo → el informe marca el descuadre y la ausencia de `stamp`) y contra falta de variables de entorno. `tsc` limpio.
+  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla), registrada luego en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
+  - **Actualización 2026-10-03:** el script se corrió y Siigo respondió **401** en `/auth` (credenciales del sandbox compartido rotadas o reiniciadas); Jean pidió credenciales nuevas, idealmente una empresa de pruebas propia. La colección de Postman de Siigo no trae respuestas guardadas. **12.4 ya no espera esta medición** (decisión en 12.4, a prueba de fallos); la medición pasa a ser condición para producción.
+
+- [x] **12.2 — Vincular el claim de anulación a la factura (D1)**
+  - Modelo: **Opus** — estados de `invoice_claims`. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts` (`acquireAnnulmentClaim`),
+    `src/app/api/credit-notes/route.ts` + tests.
+  - Cambio: `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`; el `UPDATE` añade
+    `AND invoice_id = $2` en la misma sentencia (sin leer y luego decidir). Si no
+    coincide, `AnnulmentInvoiceMismatchError` (subclase de `AnnulmentNotAllowedError`)
+    → 409 `annulment_invoice_mismatch`, **sin POST**. La ruta pasa `payload.invoice`.
+    Código nuevo en `errorTranslator`.
+  - Aceptación: claim de A + `payload.invoice` de B → 409 y 0 llamadas a Siigo, claim
+    de A sigue `emitted`; coincidencia → igual que hoy; los tests de C-10/C-19
+    (`AnnulmentBlockedByCreditNoteError`) siguen verdes; gates en verde.
+  - Commit: `fix(credit-notes): bind the annulment claim to the invoice being credited`
+  - **Resultado:** `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`; el `UPDATE`
+    lleva `AND invoice_id = $2` (guard atómico; `NULL` nunca coincide → falla cerrado).
+    Además, tras el `FOR UPDATE` y **antes** de la consulta de NC parciales, un claim
+    `emitted` con otra factura lanza `AnnulmentInvoiceMismatchError` (la consulta de
+    parciales es sobre la factura del claim y daría un motivo falso). La ruta pasa
+    `payload.invoice` y responde 409 `annulment_invoice_mismatch` sin POST ni
+    reconciliación; claim intacto (ROLLBACK). Código en `errorTranslator`.
+    `scripts/verificar-lock-nc.ts`: llamada ajustada a la firma nueva (1 línea, la
+    exige `tsc`). Mutación: quitar el guard del `UPDATE` rompe 3 tests.
+    **Compuerta §1B:** (1) no es comportamiento de proveedor sino invariante propio:
+    `invoice_id` = `response.id` de Siigo (`markClaimEmitted`), mismo espacio que
+    `payload.invoice`; (2) sin campo nativo; (3) solo dispara con un cliente que
+    manda una factura ajena o con un historial local desfasado; (4) radio: bloquea
+    **solo la anulación** (no la emisión), con 409 y nada enviado; la salida es
+    anular desde la factura correcta o en Siigo Nube.
+    `/code-review high`: 8 hallazgos, 4 aplicados (#1 orden frente a parciales,
+    #3 mismo texto en error y traductor, #4 comentario obsoleto «byte-for-byte», #5
+    chequeo explícito tras el lock); #2 → §H; #6 (claim `emitted` sin `invoice_id`
+    → mensaje de «factura equivocada») descartado: no es una forma que produzca el
+    código (`markClaimEmitted` siempre fija el id) y falla cerrado; #7 (claim
+    sintetizado con `claimed_at` = ahora) descartado: mismo patrón que
+    `AnnulmentBlockedByCreditNoteError`, cambiar el `SELECT … FOR UPDATE` toca C-19;
+    #8 (el payload sigue siendo del cliente) = D2, es 12.4.
+
+- [x] ~~**12.3 — Anulación solo admin (D4)**~~ — **DESCARTADA (Jean, 2026-10-03):**
+  anular es tarea de recepción; cualquier persona que maneje la app debe poder
+  hacerlo. Se ejecutó (`5f3d3e5`) y se revirtió. D4 queda como **riesgo aceptado**:
+  con credenciales compartidas no hay rastro de quién anuló. Lo que sí acota el daño
+  de una anulación errónea o maliciosa son 12.2 (claim vinculado a la factura) y 12.4
+  (la NC se arma en el servidor desde la factura timbrada). `proxy.test.ts` fija que
+  `POST /api/credit-notes` sigue siendo de sesión.
+  - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
+  - **Premisa a confirmar por Jean antes de ejecutar:** con 2 credenciales
+    compartidas, si la dueña no está nadie puede anular. Lo pide la fila de T12 en §2;
+    confirmar que se acepta esa consecuencia.
+  - Archivos: `src/proxy.ts` (`ADMIN_ONLY_RULES`: `/api/credit-notes`, todos los
+    métodos), `src/app/api/credit-notes/route.ts` (`requireAdmin`),
+    `src/components/InvoiceHistory.tsx` / `page.tsx` (sin `onAnnul` para empleados)
+    + tests.
+  - Cambio: defensa en profundidad como `/api/annulment-detector`. **No** toca
+    `/api/partial-credit-notes` ni `/api/credit-note-queue` (siguen de sesión, C-19).
+  - Aceptación: empleado → 403 en el proxy y en la ruta; admin → 200; el botón no se
+    muestra a un empleado; `proxy.test.ts` cubre el caso; gates en verde.
+  - Commit: `fix(credit-notes): restrict full annulment to admins`
+
+- [x] **12.4 — La NC se arma en el servidor desde la factura de Siigo (D2, D3)** (forma DOCUMENTADA; medición 12.1 pendiente = requisito de producción)
+  - Modelo: **Opus** — montos e impuestos del documento DIAN. Salvaguarda:
+    `/code-review high`. **Desbloqueada con condiciones (decisión de Jean,
+    2026-10-03): forma DOCUMENTADA + a prueba de fallos.** Ver «Decisión» abajo.
+  - Archivos: `src/services/invoiceReconciliation.ts` (esquema de detalle con
+    `items`/`payments` según 12.1, o una función hermana), un mapper puro nuevo
+    (`src/mappers/creditNoteFromSiigo.ts`), `src/app/api/credit-notes/route.ts`
+    + tests. El cliente pasa a 12.5.
+  - Cambio:
+    - Petición: `{ consultationId, invoiceId, reason: AnnulmentReason }`. El campo
+      `payload` deja de aceptarse (400): es justo la puerta de D2.
+    - Antes del claim: `GET /v1/invoices/{invoiceId}` con el deadline;
+      `documentTypeId` desde el almacén del servidor (sin configurar →
+      `MissingCreditNoteSettingError` → 409); mapper puro que espeja ítems (mismo
+      campo de precio, `taxes` incluidos) y pagos, `reason: 2`, `stamp.send: true`
+      forzado.
+    - Guard fail-loud (§1B): Σ(ítems) ≠ Σ(pagos) o ≠ `total` de la factura (en
+      céntimos) → 409 `credit_note_source_mismatch`, sin claim ni POST. Nunca se
+      «arregla» un descuadre.
+    - Lectura fallida → 502/503 sin claim (patrón 2.5).
+  - Aceptación: NC = espejo exacto de la factura de Siigo de prueba (ítems, IVA,
+    pagos); un cliente que manda `payload` → 400; `stamp.send` siempre `true`;
+    descuadre → 409 sin POST; detalle con timeout → 503 sin claim; gates en verde.
+  - Commit: `fix(credit-notes): build the full credit note server-side from the stamped invoice`
+  - **Decisión (2026-10-03, Jean): se hace SIN esperar la medición 12.1.** Contexto: las
+    credenciales del sandbox de Siigo dejaron de funcionar (POST /auth → 401; Jean
+    escribió a `soporteapi@siigo.com`) y la colección de Postman que Siigo envía **no
+    trae respuestas guardadas** (solo peticiones), así que la forma de
+    `GET /v1/invoices/{id}` queda en lo DOCUMENTADO (`API_SIIGO_REFERENCIA_COMPLETA.md`
+    §3.1, respuesta 201). Condiciones, todas obligatorias:
+    1. **Esquema Zod estricto sobre los campos que se usan** (`items[].code`,
+       `quantity`, `price`, `discount`, `taxes[].id/percentage/value/base_value`,
+       `total`; `payments[].id/value`; `total`), el resto `passthrough`. Si la
+       respuesta no parsea → 409 `credit_note_source_unverified`, **sin claim ni
+       POST**. Nunca se rellena un campo ausente con un valor por defecto.
+    2. **Invariantes comprobadas por ítem** antes de espejar: `taxes[].base_value` =
+       `round2(cantidad × price − descuento)` y `taxes[].value` = `round2(base × % / 100)`;
+       si alguna falla → mismo 409. (Esto confirma que `price` de la respuesta es
+       neto, que es lo que la NC espeja.)
+    3. El guard de Σ de arriba se mantiene al céntimo.
+    4. **No se despliega a producción con DIAN real hasta correr `medir-t12.ts`
+       contra Siigo** y registrar el resultado en `EVIDENCIA_APIS.md`; si la forma
+       real difiere de la documentada, se ajusta el esquema (o falla cerrado, como
+       arriba) antes de usarlo. Mientras tanto fallar cerrado es el comportamiento
+       seguro: la NC se emite a mano en Siigo Nube.
+    5. Test con un fixture que replica la forma documentada **y** con variantes que
+       rompen cada condición (campo ausente, tipo distinto, base ≠ cálculo, Σ ≠ total).
+  - **Resultado:** petición `{ consultationId, invoiceId, reason }` con `.strict()`
+    (un `payload` → 400 sin leer, reclamar ni enviar nada). Orden en la ruta:
+    sesión → tipo de comprobante de NC desde `catalog_mapping` (sin configurar →
+    409 `missing_credit_note_document_type`; ilegible o no es id válido → 503
+    `credit_note_settings_unavailable`; Siigo no se toca) → token → `fetchInvoiceSource`
+    (`invoiceReconciliation.ts`, función hermana de `fetchInvoiceDetail`, mismo
+    transporte: min(30 s, restante)) → `creditNoteFromSiigoInvoice`
+    (`src/mappers/creditNoteFromSiigo.ts`, puro) → compuerta de tiempo → claim
+    vinculado a `invoiceId` (12.2) → POST → reconciliación (sin cambios).
+    - **Condición 1:** Zod estricto sobre `id`, `items[].code/description/quantity/price/discount{percentage,value}/taxes[].id/percentage/value/base_value/total`,
+      `payments[].id/value`, `total`; resto `passthrough`; nada ausente se rellena.
+      Además `id` devuelto ≠ `invoiceId` → rechazo. → 409 `credit_note_source_unverified`.
+    - **Condición 2:** por ítem, en céntimos: `base_value` = round2(cant × precio − desc.),
+      `value` = round2(base × % / 100), `total` = base + Σ impuestos. Un `price` bruto
+      (semántica `taxed_price`) rompe la base → 409.
+    - **Condición 3:** Σ(`items[].total`) = Σ(`payments`) = `total` al céntimo → si no,
+      409 `credit_note_source_mismatch`.
+    - **Espejo:** mismas líneas con el `price` **neto** + ids de impuesto, mismos pagos;
+      `reason: 2`, `stamp.send: true`, `mail.send: true`, `documentTypeId` del servidor,
+      motivo del personal en `observations`. Validado contra
+      `siigoMirroredCreditNoteSchema` (mismo objeto que `siigoCreditNoteSchema` **sin**
+      su refine Σ(precio × cant) = Σ(pagos), que no puede ver el IVA de una línea neta) y
+      enviado con `submitMirroredCreditNote`; el contrato de payloads de cliente (NC
+      parcial) no cambia. Lo que no cabe en el contrato de NC (precio con > 6 decimales,
+      descripción > 200) → 409, nunca se redondea ni se trunca.
+    - **Lectura fallida (sin claim):** corte por el deadline → 503
+      `credit_note_not_started_time_budget`; timeout propio de 30 s → 503
+      `credit_note_source_unavailable`; HTTP/red → 502 `credit_note_source_unavailable`
+      (nunca se reenvía el 401/404 de Siigo; un 4xx dice «verifique en Siigo Nube», no
+      «reintente»); cuerpo no JSON → 502 reintentable.
+    - **Compuerta §1B:** (1) documentado: forma §3.1 «Respuesta 201», regla de cuadre §3.1,
+      contrato de NC §4.1; implementa el mecanismo documentado (NC con `invoice` GUID que
+      espeja la factura), no una defensa inventada. (2) Campo nativo: `GET /v1/invoices/{id}`
+      es la fuente; no hay endpoint de «anular» que lo evite. (3) La forma real **no está
+      medida** (12.1 → 401); por eso todo falla cerrado. Descuento ≠ 0 y línea de obsequio
+      (`price` 0) → 409: la app nunca emite descuentos (`provetToSiigo.ts`, `discount: 0`)
+      y la respuesta documentada no trae `tax_base`/`taxpayer`. (4) Radio: solo la
+      **anulación total**, siempre antes del claim, sin nada enviado; la salida es la NC
+      manual en Siigo Nube. La emisión de facturas no se toca.
+    - `/code-review high`: 9 hallazgos, 6 aplicados (#2 el refine relajado era una
+      escotilla global en el contrato compartido → esquema y `submit` propios del espejo;
+      #3 un 4xx de la lectura ya no invita a reintentar; #4 cuerpo no JSON → 502
+      reintentable, no «factura no verificable»; #5 `credit_note_document_type_id` validado
+      como en `catalogMappingSchema`; #7 descripción sin sanear/truncar en el mapper; #8
+      precondición del tipo de comprobante solo en la ruta). #1 (el cliente sigue mandando
+      `payload` → 400) = **12.5**, por diseño; #6 (Siigo recalcula el IVA con el % actual
+      del id) descartado: los pagos se copian y Siigo valida Σ pagos = Σ ítems
+      (`invalid_total_payments`), así que un % cambiado se rechaza (4xx → claim liberado),
+      no acredita otro IVA en silencio; #9 (BD y token en paralelo) descartado: el orden
+      en serie evita tocar Siigo sin configuración y el coste es una consulta de BD.
+    - **⚠️ 12.4 y 12.5 se despliegan juntas.** Hasta 12.5, el botón Anular de `page.tsx`
+      recibe 400 (manda `payload`).
+    - Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0. Mutación: quitar
+      `.strict()`, el chequeo de base, el de Σ o forzar `stamp.send: false` rompe tests.
+
+- [x] **12.5 — Cliente: petición mínima y estado real (D2 cliente, D5)**
+  - Modelo: **Sonnet** — UI; el contrato de seguridad lo fija 12.4.
+  - Archivos: `src/app/page.tsx` (`handleAnnulConfirm`) + el mapper que construya la
+    fila de historial, con su test.
+  - Cambio: envía `{ consultationId, invoiceId, reason }`; desaparecen
+    `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino
+    de anulación. La fila de la NC toma `status`/`cufe` de la respuesta
+    (`siigoCreditNoteResponseSchema`) y la factura original pasa a `Annulled` **solo
+    si** la NC no volvió `Rejected`. **Nota:** T4 llevará el historial al servidor;
+    esto es el mínimo hasta entonces.
+  - Aceptación: respuesta `Draft` → la fila dice `Draft`, no `Accepted`; test del
+    mapper; gates en verde. `toCreditNotePayload` sin llamadores → borrarlo aquí o
+    anotarlo en §H.
+  - Commit: `fix(credit-notes): send only the annulment intent and keep Siigo's real status`
+
+- [x] **12.6 — Cierre de T12**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar D1–D5 contra el código, §R, `PROJECT_STATE.md` (C-10:
+    endurecimiento) y abrir en §H lo que quede (p. ej. `mail.send` ligado a
+    `stamp.send` → T10).
+  - Commit: `docs: close task 12 (safe full credit note)`
+  - **Resultado (2026-10-03, solo docs):** T12 cerrada **con excepción** (ver §5.4).
+
+### 5.4 Cierre de T12 (2026-10-03, tras 12.5)
+
+D1–D5 comprobados contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| D1 claim no vinculado a la factura | ✅ cerrado (12.2) | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)` con `AND invoice_id = $2` + chequeo tras el lock → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch` antes de tocar Siigo (`invoiceClaims.ts`, `credit-notes/route.ts`) |
+| D2 ítems/pagos armados en el navegador | ✅ cerrado (12.4 + 12.5) | petición `{ consultationId, invoiceId, reason }` con `.strict()`; la NC sale de `GET /v1/invoices/{id}` vía `creditNoteFromSiigoInvoice`; el cliente ya no construye ítems |
+| D3 `stamp`/`documentTypeId` los decide el cliente | ✅ cerrado (12.4) | `stamp: { send: true }`, `reason: 2` y `documentTypeId` de `catalog_mapping` fijados en el servidor (`creditNoteFromSiigo.ts`, `credit-notes/route.ts`) |
+| D4 anulación por cualquier sesión | ⚠️ **riesgo aceptado** (12.3 revertida) | decisión de Jean: la anulación es para todo el personal; `requireSession` sin regla de rol |
+| D5 estado fijo `Accepted` | ✅ cerrado (12.5) | `buildAnnulmentHistory`: la fila toma `status`/`cufe` de la respuesta; el original pasa a `Annulled` solo si la NC no es `Rejected` |
+
+**Excepciones (T12 no está «cerrada limpia»):**
+- **Forma de `GET /v1/invoices/{id}` sin medir.** 12.1 devolvió 401 (credenciales del
+  sandbox caídas); el espejo usa la forma documentada y falla cerrado. **Requisito de
+  producción con DIAN real:** correr `scripts/medir-t12.ts` y registrar el resultado
+  en `EVIDENCIA_APIS.md`. Sin eso, la NC se emite a mano en Siigo Nube.
+- **D4 abierto por decisión.** Sin identidad individual no hay rastro de quién anula.
+- Obsequios y descuentos ≠ 0 no se anulan desde la app (409) — §H.
+
+Verificado: 79 archivos / 1.480 tests, 0 fallos.
+
+---
+
+## 6. Tarea 4 — Historial escrito en el servidor (desglose)
+
+Se ejecuta **antes que T3** (§2). **Alcance:** las tres rutas que crean un documento
+DIAN (factura, NC total, NC parcial) escriben su fila de `invoices` en la misma
+transacción que cierra su claim; el navegador deja de escribir; `PUT
+/api/invoice-history` pasa a admin y no puede tocar `cufe`/`status`; un camino
+admin idempotente reconstruye la fila cuando el documento existe y la fila no.
+**Fuera:** reconciliar claims `pending`/`unknown` (T6), cola autoritativa (T5),
+paginación del historial (T13), las 2 filas sin claim (limpieza del corte).
+
+### 6.1 Diagnóstico (medido en el código, 2026-10-03, `ac5926f`)
+
+**Quién escribe `invoices` hoy.** Solo `PUT /api/invoice-history`
+(`invoice-history/route.ts:65-120`, `INSERT … ON CONFLICT (invoice_id) DO UPDATE`
+de **todas** las columnas, `requireSession`, sin regla en `ADMIN_ONLY_RULES` de
+`proxy.ts:72`). Su único llamador es `updateHistory` (`page.tsx:165-178`): estado
+React + `localStorage` y luego `apiRequest(PUT)` **sin `await`**, con
+`.catch(() => {})`. El servidor nunca escribe la fila.
+
+| # | Defecto | Evidencia | Consecuencia |
+|---|---|---|---|
+| D1 | **Fila escrita por el navegador, fire-and-forget, después de Siigo** | `page.tsx:398` (factura), `:296` (NC total), `:349` (NC parcial) → `updateHistory` → PUT sin esperar | Pestaña cerrada / red caída / sesión vencida entre la respuesta y el PUT → documento timbrado **sin fila**: sin PDF/XML ni Anular (botones salen de `history`, `InvoiceHistory.tsx:157-161`), sin NC parcial (`buildPartialPayloadFromQueueItem` lanza `OriginalInvoiceNotInHistoryError`, `creditNoteQueueView.ts:112-113`), y la consulta **reaparece en la cola** (`pendingRows` filtra por `history`, `page.tsx:226-233`; el claim sí bloquea la reemisión con 409) |
+| D2 | **`PUT` de cualquier sesión reescribe cualquier fila** | `invoice-history/route.ts:66` (`requireSession`), `:89-98` (`DO UPDATE SET cufe, status, consultation_id, …`) | Cualquier sesión cambia `cufe`/`status`/`consultation_id` o inventa filas. `status` decide si se ofrece Anular y el detector H-14 (`annulment-detector/route.ts:48`) lee `status` |
+| D3 | **Fallo de BD tras Siigo OK = error al usuario por una factura que existe** | `invoices/route.ts:444,466,473`: `markClaimEmitted` sin `try`; si lanza, el `catch` (`:510-517`) lo trata como ambiguo → `markClaimUnknown` + **500 `default`** | La recepcionista ve «error» con la factura timbrada. Claim `unknown` = **liberable por admin** (`releaseClaimAsAdmin`, `invoiceClaims.ts:396-406`, solo protege `emitted`) → una liberación de buena fe abre la **doble factura**. NC total: el camino feliz ya lo envuelve (`credit-notes/route.ts:263-270`), el de reconciliación no (`:252`). NC parcial: envuelto (`partial-credit-notes/route.ts:179-185`) |
+| D4 | **Una fila inválida tumba todo el historial** | `GET`: `z.array(invoiceHistoryEntrySchema).safeParse` → 503 + `[]` si **una** fila falla (`invoice-history/route.ts:57-58`); el `PUT` no relee con schema | Una fila escrita por el servidor que no cumpla el schema (p. ej. `patientName: ""`, `formSnapshot` incompleto) deja a todo el personal sin historial. **Restricción de diseño**, no defecto actual: el cliente hoy valida antes del PUT (`page.tsx:174`) |
+| D5 | **Comentario obsoleto en el guard fiscal** | `invoiceClaims.ts:8-9`: «written … via POST /api/invoice-history» | Es PUT, y tras T4 lo escribe el servidor |
+
+**Qué escribe hoy el cliente y de dónde saldría cada campo en el servidor:**
+
+| Campo (`InvoiceHistoryEntry`) | Factura (`toInvoiceHistoryEntry`, `page.tsx:397`) | NC total (`buildAnnulmentHistory`, `:290`) | NC parcial (literal, `:338-348`) | Fuente en el servidor |
+|---|---|---|---|---|
+| `invoiceId` | `response.id` | `response.id` | `data.id` | **Respuesta de Siigo** (ya en la ruta) |
+| `invoiceNumber` | `number ?? name` | — (no se escribe) | — | Respuesta de Siigo (factura); NC: igual que hoy, vacío |
+| `cufe` / `status` | `response.cufe`/`status` (`siigoInvoiceResponseSchema`) | `response.cufe ?? ""` / `mapSiigoInvoiceStatus` | ídem | **Respuesta de Siigo** + `mapSiigoInvoiceStatus`. Nunca del cliente |
+| `consultationId` | `selectedId` | `annulTarget.consultationId` | `cnTarget.consultationId` | Factura: `consultationId` validado + claim. NC total: `consultationId` del claim vinculado (12.2). NC parcial: `analysis.consultationId` (re-derivado de Provet, `partial-credit-notes/route.ts:167`) |
+| `observations` | `response.observations` | `Nota crédito que anula {id}` | `Nota crédito parcial (NC Provet #…) sobre {id}` | Mismos textos, armados en el servidor |
+| `emittedAt` | `new Date()` del navegador | ídem | ídem | `new Date()` del servidor |
+| `paymentMethod` | `values.paymentMethod` (etiqueta de Provet elegida a mano) | `target.paymentMethod` (de la fila original) | `original.paymentMethod` | Factura: **del cliente, validado** contra `payload.payments[0].id` (§6.2-B). NC: **copiado de la fila original en BD** |
+| `patientName` | `selectedDetail.patientName` | `target.patientName` | `original.patientName` | Factura: **del cliente** (solo visualización, §6.2-B). NC: copiado de la fila original |
+| `formSnapshot` | `values` (form del Quick-Edit) | `target.formSnapshot` | `original.formSnapshot` | Factura: **del cliente**, con `paidAmount` e `identificationNumber` **forzados desde el payload validado** (§6.2-B). NC: copiado de la fila original |
+| original → `Annulled` | — | solo si la NC no es `Rejected` | — | Misma regla, en la transacción de la anulación |
+
+**Lectores de `invoices` (verificado):**
+- `GET /api/invoice-history` → `page.tsx` (historial, filtro de cola, NC parcial, Anular, descargas).
+- `GET /api/annulment-detector` (`route.ts:48`): `consultation_id, invoice_id, status`. Gana con T4: el `Annulled` se escribe junto al claim.
+- **Corrección a la premisa:** `GET /api/credit-note-queue` **no** lee `invoices`: lee `invoice_claims` (`route.ts:40`) y `credit_note_claims`. Quien depende de `invoices` es el **cliente** al armar la NC parcial (`creditNoteQueueView.ts:112-114`: `paymentMethod` de la fila original → `resolvePaymentTypeId`). Por eso `paymentMethod` **no es solo visualización**: decide el medio de pago de la NC parcial.
+
+**Hechos que el diseño usa:**
+- El pooler es transaccional (`db.ts`, :6543); `BEGIN … COMMIT` en un `client` ya se usa (`acquireAnnulmentClaim`, `acquireCreditNoteClaim`). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` usan `getPool().query` y hay que darles un `client` opcional.
+- `ON CONFLICT (invoice_id)` del PUT actual implica una restricción única en `invoice_id`; no está en el repo (DDL «del Project»). **Se verifica, no se supone:** `docs/SQL_T4_verificacion.sql` (consulta 1).
+- `markClaimAnnulled` reescribe `invoice_claims.invoice_id` con el **id de la NC** (`invoiceClaims.ts:346-354`): tras anular, el id de la factura original solo queda en `invoices` y en `response.invoice.id` de la NC (`siigoCreditNoteRawResponseSchema.invoice`, `creditNote.ts:181`).
+- `siigoCreditNoteResponseSchema` **sobrescribe** `observations` con `stamp.observations` (`creditNote.ts:191-196`): la marca `NC Provet #…` de la NC parcial no sobrevive al parseo; quien la necesite lee el cuerpo crudo.
+
+### 6.2 Diseño
+
+**A. Siigo OK + fallo de BD — nunca se reporta fallo de un documento que existe.**
+
+1. Tras la respuesta de Siigo, **una** transacción: transición del claim + `INSERT` de la
+   fila (+ `UPDATE` del original en la NC total). Si confirma → `200` con la respuesta de
+   Siigo + `history: { persisted: true, entry }`.
+2. Si la transacción falla (ROLLBACK): **fallback** = solo la transición del claim, fuera
+   de transacción (`markClaimEmitted` / `markClaimAnnulled` / `markCreditNoteResolved`).
+   Así el claim queda en el estado que **protege** (`emitted` no es liberable por admin;
+   `annulled` y `resolved` reflejan la verdad) y el documento aparece en la lista de
+   huérfanos (C). Si también falla (BD caída), el claim se queda donde estaba
+   (`pending`/`annulling`): bloquea, igual que hoy; se loguea.
+3. En los tres casos la respuesta es **2xx con el documento** y
+   `history: { persisted: false }`. **Nunca** `markClaimUnknown` por un fallo de BD
+   posterior a un Siigo OK (hoy pasa: D3). Mensaje en pantalla: «Factura {número}
+   emitida (CUFE …). No se pudo registrar en el historial: NO la vuelva a emitir; un
+   administrador debe usar *Reparar historial* en Ajustes».
+4. **Qué ve el personal mientras tanto:** en la pestaña que emitió, la fila local
+   (optimista) hasta el siguiente refresco de 20 s; luego desaparece del historial y la
+   consulta vuelve a la cola de todas las pestañas (F6, se arregla en T5). Si alguien
+   intenta emitirla: **409 del claim** («ya fue facturada (factura X)…», o «en curso» si
+   quedó `pending`). Nunca se llega a Siigo.
+
+**B. Qué viene del cliente y cómo se valida.** Regla: lo que existe en el payload ya
+validado por el servidor **se deriva de él**; lo que solo existe en el navegador es
+**declarativo** (visualización) y pasa por Zod; nada del cliente decide un claim.
+
+| Dato | Origen | Validación | Si no cuadra |
+|---|---|---|---|
+| `cufe`, `status`, `invoiceId`, `invoiceNumber` | Siigo | — | — |
+| `consultationId` | Petición, ya ligado al claim | existente | — |
+| `formSnapshot` | Cliente, campo nuevo **opcional** `history.formSnapshot` | `quickEditFormSchema` **antes del claim** | Malformado → 400 sin claim (cliente actual no puede producirlo: ya valida en el drawer). Ausente (cliente viejo) → `null` |
+| `formSnapshot.paidAmount` | **Derivado:** Σ `payload.payments[].value` | — | Se sobrescribe siempre (es el «Total» del historial, `buildInvoiceHistory`) |
+| `formSnapshot.identificationNumber` | **Derivado:** `payload.customer.identification` | — | Se sobrescribe siempre |
+| `formSnapshot.name/email/phone/identificationType` | Cliente | Zod | Declarativos: no alimentan nada fiscal. Riesgo aceptado (§6.4) |
+| `patientName` | Cliente, `history.patientName` opcional | `z.string().trim().min(1).max(200)` | Vacío o ausente → `null` (nunca `""`: D4) |
+| `paymentMethod` | Cliente (`formSnapshot.paymentMethod`) | `catalog_mapping.payments`: `resolvePaymentTypeId(etiqueta) === payload.payments[0].id` | Si no cuadra o no está mapeada → la **primera** etiqueta cuyo id = `payments[0].id`; si ninguna → `""` + log. **No bloquea** la emisión. Lectura de `catalog_mapping` antes del claim; fallo de BD → 503 sin claim (sin BD tampoco hay claim) |
+
+Antes de insertar, el servidor valida la fila completa con `invoiceHistoryEntrySchema`;
+si un campo **opcional de visualización** la invalida, se descarta ese campo (`null`) y se
+loguea; nunca se omite la fila (D4).
+
+**Compuerta §1B** (solo el 400 del snapshot está en la ruta de emisión; lo demás no
+bloquea): (1) no es comportamiento de proveedor: es el contrato propio
+`quickEditFormSchema`; (2) sin campo nativo; (3) el cliente actual siempre lo cumple, el
+viejo no lo envía (opcional); (4) radio: 400 **antes del claim**, nada enviado; solo
+dispara con un cliente modificado.
+
+**C. Reparación (admin, idempotente).** Solo para «documento confirmado, falta fila»:
+- **Huérfanos** = claim `emitted` sin fila con su `invoice_id` · claim `annulled` sin fila
+  de la NC (`invoice_id` = id de la NC) · `credit_note_claims` `resolved` sin fila con su
+  `siigo_credit_note_id`. Son exactamente las consultas 3a–3c de
+  `docs/SQL_T4_verificacion.sql`; detectan también huecos **históricos** del
+  fire-and-forget.
+- `POST /api/invoice-history/repair { documentId }`: el servidor deduce el tipo desde
+  **sus** tablas (nunca del cliente), lee el documento en Siigo
+  (`fetchInvoiceDetail` / `fetchCreditNoteDetail`), comprueba que es el del claim
+  (id; en NC total, `invoice.id` de la respuesta = factura original; en parcial,
+  `invoice.id` = `siigo_invoice_id` del claim) y escribe con las mismas funciones de A.
+  `paymentMethod` de una factura reparada: id de pago de `fetchInvoiceSource`
+  (`payments[0].id`, forma DOCUMENTADA §3.1, Zod mínimo) → etiqueta por
+  `catalog_mapping`; `formSnapshot`/`patientName` = `null` (no se pueden reconstruir;
+  el historial cae a la fila viva de la cola). Fila de NC: campos copiados del original.
+- `pending`/`unknown` **no** se reparan aquí: no hay documento confirmado. Es T6
+  (reconciliación por marca); hasta entonces, el panel de Emisiones Bloqueadas.
+
+**D. Transacción — qué va dentro y qué no.**
+
+| Ruta | Dentro de la transacción (un `client`, `BEGIN … COMMIT`) | Fuera |
+|---|---|---|
+| Factura | `markClaimEmitted(…, client)` + `INSERT invoices … ON CONFLICT (invoice_id) DO NOTHING` | Auth, lecturas Provet, `catalog_mapping`, claim (`acquireInvoiceClaim`), **POST a Siigo**, reconciliación |
+| NC total | `SELECT` fila original `FOR UPDATE` + `markClaimAnnulled(…, client)` + `INSERT` fila NC (`DO NOTHING`) + `UPDATE invoices SET status='Annulled', observations=… WHERE invoice_id=$orig AND status <> 'Annulled'` **solo si** la NC no es `Rejected` | Lectura de la factura, claim, POST, reconciliación |
+| NC parcial | `SELECT` fila original + `markCreditNoteResolved(…, client)` + `INSERT` fila NC (`DO NOTHING`) | Lecturas Provet, claim, POST |
+
+**La llamada a Siigo nunca va dentro:** una transacción abierta durante un POST de
+hasta 120 s retiene una de las 5 conexiones del pool (`max: 5`) y un lock de fila. Si la
+transición del claim no afecta filas (p. ej. un admin ya cambió el claim), **la fila se
+inserta igual**: describe un documento que existe; se loguea la discrepancia.
+
+**E. Compatibilidad.**
+- **Filas existentes:** no se migran ni se reescriben. `DO NOTHING` no las toca.
+- **Las 2 filas sin claim:** fuera de T4 (limpieza del corte, SQL preparado según
+  `PROJECT_STATE.md` «Decidido NO hacer»). La consulta 4 del SQL las lista; la reparación
+  no las ve (parte de claims, no de filas).
+- **Cliente viejo en caché** (no envía `history`, sigue haciendo PUT): hasta 4.6 su PUT
+  sigue aceptado y hace `DO UPDATE` con sus valores sobre la fila del servidor (mismos
+  `cufe`/`status`; `paidAmount` puede diferir) — inocuo y temporal. Desde 4.6 el proxy le
+  responde 403 y su `.catch` lo ignora: la fila ya la escribió el servidor. Nada se rompe.
+- **Estado optimista del cliente:** usa `history.entry` de la respuesta (lo que el
+  servidor guardó) en vez de construir la fila; con `persisted: false` mantiene una fila
+  local con el aviso de A.3. `updateHistory` queda local (estado + `localStorage`), sin
+  red. El refresco de 20 s sigue siendo la verdad.
+
+**F. `PUT /api/invoice-history`.** Admin (proxy + `requireAdmin`). Cuerpo
+`{ invoiceId, patch: { patientName?, observations? } }` con `.strict()`: **solo
+`UPDATE`**, nunca `INSERT` (fila inexistente → 404); `cufe`, `status`,
+`consultation_id`, `invoice_number`, `emitted_at`, `payment_method` (decide la NC
+parcial) y `form_snapshot` **no** son editables. El `GET` sigue siendo de sesión.
+
+**G. Idempotencia.**
+- Dos reintentos del mismo POST / dos pestañas: el **claim** elige un ganador antes de
+  Siigo (sin cambios); el perdedor recibe 409 y no escribe nada.
+- `INSERT … ON CONFLICT (invoice_id) DO NOTHING`: una segunda escritura del mismo
+  documento (reconciliación, reparación repetida, carrera reparación↔ruta) no duplica ni
+  pisa `cufe`/`status`.
+- `UPDATE` del original con `AND status <> 'Annulled'`; transiciones de claim con su
+  guard actual (`markClaimAnnulled`: `status = 'annulling'`; `markCreditNoteResolved`:
+  `status = 'pending'`).
+- Reparación: si la fila ya existe → 200 `already_present`, sin llamar a Siigo.
+
+### 6.3 Microtareas
+
+Orden = numeración. Cada commit deja los 3 gates en verde y la app funcionando: el
+servidor empieza a escribir (4.3–4.4) **antes** de que el cliente deje de hacerlo (4.5), y
+el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
+`docs/SQL_T4_verificacion.sql`** (solo lectura); si la consulta 1 sale vacía, se para.
+**No hay DDL en T4.**
+
+- [x] **4.1 — Constructores puros de filas (servidor y cliente comparten)**
+  - Modelo: **Sonnet** — mappers puros con tests; no toca claims ni BD.
+  - Archivos: `src/mappers/invoiceHistory.ts`, `src/app/page.tsx` + `invoiceHistory.test.ts`.
+  - Cambio: (a) `historySnapshotSchema` = `{ formSnapshot?: quickEditFormSchema, patientName?: string(1..200) }`
+    (campo `history` de la petición de emisión); (b) `buildEmissionEntry(response, consultationId, emittedAt, payload, snapshot, paymentMethod)`
+    que fuerza `paidAmount` = Σ pagos e `identificationNumber` = `customer.identification` y pone `null` en lo vacío;
+    (c) `buildAnnulmentHistory` pasa a recibir `{ consultationId, invoiceId }` + `original` (fila de BD) en vez de
+    `InvoiceHistoryRow` del cliente; (d) `buildPartialCreditNoteEntry` extraído del literal de `page.tsx:338-348`
+    (mismo texto); (e) `sanitizeEntryForStore(entry)`: valida con `invoiceHistoryEntrySchema` y descarta campos
+    opcionales inválidos (D4). `page.tsx` usa (c) y (d): comportamiento idéntico.
+  - Aceptación: tests de cada constructor (pagos múltiples → Σ; `patientName: ""` → ausente; snapshot inválido →
+    descartado, fila válida; NC `Rejected` → original intacto); historial del cliente sin cambios visibles; gates.
+  - Commit: `refactor(history): pure history-row builders shared by server and client`
+  - Depende de: —.
+  - **Resultado:** `historySnapshotSchema`, `buildEmissionEntry` (Σ pagos en centavos; `identificationNumber` del payload; `patientName` vacío → ausente), `buildAnnulmentHistory({consultationId, invoiceId}, original, …)` (campos de visualización copiados de la fila original, no de la fila de tabla), `buildPartialCreditNoteEntry` (mismo texto que `page.tsx`) y `sanitizeEntryForStore` (descarta `invoiceNumber`/`observations`/`patientName`/`formSnapshot` inválidos; `null` solo si falla un campo obligatorio). `page.tsx` usa (c) y (d). `buildEmissionEntry` y `sanitizeEntryForStore` aún sin llamadores (4.2/4.3). Cambio menor: NC total sin fila original en el historial local → `paymentMethod: ""` (antes copiaba «Pendiente» de la fila de tabla). Gates: tsc y 1488 tests en verde.
+
+- [x] **4.2 — Escritura transaccional (claim + fila) con fallback**
+  - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` en transacción. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/services/invoiceHistoryStore.ts` (nuevo) + tests.
+  - Cambio: `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan un `client` opcional (sin él,
+    igual que hoy). `invoiceHistoryStore.ts`: `insertHistoryRow(client, entry)` (`DO NOTHING`, pasa por
+    `sanitizeEntryForStore`), `recordInvoiceEmission`, `recordAnnulment` (lee original `FOR UPDATE`, regla
+    `Rejected`), `recordPartialCreditNote`; cada una = transacción → si falla, ROLLBACK + fallback de solo claim
+    (§6.2-A.2) → devuelve `{ persisted, entry }`; **nunca lanza** tras un Siigo OK (solo loguea). D5: corregir el
+    comentario de `invoiceClaims.ts:8-9`. Sin llamadores aún.
+  - Aceptación: orden `BEGIN → UPDATE claim → INSERT → COMMIT` verificado con `client` simulado; fallo del INSERT →
+    ROLLBACK + `markClaimEmitted` sin `client` + `persisted: false`; fallo de ambos → `persisted: false`, sin
+    excepción; claim sin filas afectadas → fila insertada igual; mutación: quitar el ROLLBACK o el fallback rompe
+    tests; gates.
+  - Commit: `feat(history): write the history row and the claim transition in one transaction`
+  - Depende de: 4.1 y de la verificación SQL de Jean.
+  - **Resultado:** `invoiceHistoryStore.ts` con `insertHistoryRow` (`ON CONFLICT (invoice_id) DO NOTHING`; en conflicto devuelve la fila de BD saneada), `recordInvoiceEmission`, `recordAnnulment` y `recordPartialCreditNote` sobre un esqueleto común `writeInTransaction` (BEGIN → cuerpo → COMMIT; fallo → ROLLBACK, cliente destruido si el ROLLBACK falla, y fallback de solo claim en el pool). Nunca lanzan; devuelven `{ persisted, entry }` (+ `annulledOriginal` en la anulación). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan `client?: Queryable` (nuevo tipo en `db.ts`) y devuelven si actualizaron una fila (sin filas → la fila del historial se escribe igual y se loguea, §6.2-D). `INVOICE_COLUMNS`/`InvoiceRow`/`rowToEntry` se mueven de `invoice-history/route.ts` al store (la ruta los importa). D5: comentario de `invoiceClaims.ts:8-9` corregido. **Desvío de §6.2-D:** en la NC total el claim se actualiza **antes** del `SELECT … FOR UPDATE` del original (mismo orden de locks claim → `invoices` en los tres escritores; evita ciclos). Sin llamadores aún. Mutación: quitar el ROLLBACK o el fallback rompe 5 tests cada uno. `/code-review high`: 9 hallazgos, 5 aplicados (#2 `annulledOriginal` saneado, #3 log si la fila existente es inválida, #4 docstring, #5 log genérico de la transacción, #9 tests), #1/#6/#7/#8 → §H. **La verificación SQL de Jean (`docs/SQL_T4_verificacion.sql`, consulta 1) no consta en este informe:** 4.2 no tiene llamadores, pero **4.3 no se despliega sin ella**. Gates: 80 archivos / 1.513 tests, `tsc` 0, build exit 0.
+
+- [x] **4.3 — La emisión de factura escribe su fila (D1, D3)**
+  - Modelo: **Opus** — claims, idempotencia y respuesta tras Siigo. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/invoices/route.ts` + `route.test.ts`.
+  - Cambio: petición con `history?: historySnapshotSchema` (antes del claim; malformado → 400). Lectura de
+    `catalog_mapping.payments` antes del claim para resolver `paymentMethod` (§6.2-B; fallo → 503 sin claim). Los
+    tres `markClaimEmitted` (`:444`, `:466`, `:473`) → `recordInvoiceEmission`. Respuesta = respuesta de Siigo +
+    `history`. Un fallo de BD tras Siigo OK ya no cae en el `catch` (no más `markClaimUnknown` + 500).
+  - Aceptación: Siigo OK → fila con `cufe`/`status` de Siigo y `paidAmount` = Σ pagos aunque el cliente mande otro;
+    INSERT falla → 200 + `persisted: false` + claim `emitted`; BD caída del todo → 200 + `persisted: false` + claim
+    `pending` (nunca `unknown`); petición sin `history` (cliente viejo) → fila con snapshot `null`; `history`
+    malformado → 400 y 0 claims/0 Siigo; tests de reconciliación existentes verdes; gates.
+  - Commit: `feat(invoices): persist the history row server-side with the emission claim`
+  - Depende de: 4.2.
+  - **Resultado:** petición con `history?` (`historySnapshotSchema`; `formSnapshot` malformado → 400 `invalid_payload` antes de Provet, claim y Siigo). `catalog_mapping.payments` se lee antes del claim (fallo de consulta → 503 `database_unavailable`, sin claim ni Siigo; sin fila o valor inválido → `[]`, no bloquea). Los tres `markClaimEmitted` (camino feliz, reconciliado tras el primer POST, reconciliado tras el reintento) → `recordInvoiceEmission`; respuesta = Siigo + `history: { persisted, entry }`. Un fallo de BD tras Siigo OK ya no llega al `catch` (nunca `markClaimUnknown` + 500). **Desvíos:** (1) `historyPaymentMethod` (§6.2-B) vive en `src/mappers/catalogMapping.ts` (+ tests), fuera de los archivos listados, para que la reparación (4.7) lo reutilice con `declared` ausente; el *fallback* solo devuelve una etiqueta que `resolvePaymentTypeId` resuelva al mismo id (con etiquetas duplicadas, la «primera con ese id» podía resolver a otro pago); (2) con `persisted: false` la respuesta también trae `entry` (superset de §6.2-A.3: el cliente de 4.5 la usa como fila local); (3) `patientName` vacío, > 200 o no-string se descarta (`.catch(undefined)`) en vez de dar 400 (compuerta §1B: solo el snapshot bloquea); (4) `formSnapshot.netConfirmed` se sobrescribe con el `netConfirmed` de la petición (como `paidAmount`/`identificationNumber`). Mock de BD de `route.test.ts` ampliado: tabla `invoices`, `catalog_mapping`, transacción con ROLLBACK real. Mutación: escribir solo el claim sin fila rompe 8 tests. `/code-review high`: 9 hallazgos, 6 aplicados (#1 etiqueta duplicada, #2 `patientName`, #5 `netConfirmed`, #7 `catalogMappingSchema.shape.payments`, #8 un solo cierre, #9 sin campo `cause`), #3/#4/#6 → §H. **Sigue sin constar la verificación SQL de Jean (consulta 1): 4.3 no se despliega sin ella.** Gates: 80 archivos / 1.530 tests, `tsc` 0, build exit 0.
+
+- [x] **4.4 — Las dos NC escriben su fila**
+  - Modelo: **Opus** — claims de anulación y de NC parcial. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/credit-notes/route.ts`, `src/app/api/partial-credit-notes/route.ts` + tests.
+  - Cambio: total: `markClaimAnnulled` de `:252` y `:264` → `recordAnnulment` (el de `:252` hoy no está envuelto:
+    D3). Parcial: `markCreditNoteResolved` de `:180` → `recordPartialCreditNote` con `analysis.consultationId` y
+    `payload.invoice`. Respuestas + `history`.
+  - Aceptación: NC `Accepted` → fila NC + original `Annulled` en la misma transacción; NC `Rejected` → fila NC,
+    original intacto (el claim sigue la regla actual, ver §6.4); original sin fila → fila NC con campos vacíos, sin
+    error; fallo de BD → 200 + `persisted: false`; parcial: fila con `paymentMethod` del original en BD; gates.
+  - Commit: `feat(credit-notes): persist credit-note history rows server-side`
+  - Depende de: 4.2 (independiente de 4.3).
+  - **Resultado:** NC total: los dos `markClaimAnnulled` (camino feliz y reconciliado) → `recordAnnulment` vía un único cierre `annulled(response)`; respuesta = Siigo + `history: { persisted, entry, annulledOriginal }`. El reconciliado ya no lanza ante un fallo de BD (cierra D3 en la NC total: antes caía al `catch` con el claim `annulling` y 500). NC parcial: `markCreditNoteResolved` → `recordPartialCreditNote({ provetCreditNoteId, consultationId: analysis.consultationId, siigoInvoiceId: payload.invoice, response })`; respuesta = Siigo + `provetCreditNoteId` + `history`. Regla del claim sin cambios (`Rejected` sigue anulando el claim → 4.9/4.10). Tests: tabla `invoices` en memoria con ROLLBACK real en ambos `route.test.ts` (la parcial no tenía mock de BD: el store intentaba conectar de verdad); `Accepted` → fila NC + original `Annulled` en una transacción (orden `BEGIN → claim → original FOR UPDATE → INSERT → UPDATE → COMMIT`); `Rejected` → fila NC, original intacto; sin fila original → campos vacíos; INSERT falla → ROLLBACK + claim por el *fallback* + 200 `persisted: false`; fila ya presente → `DO NOTHING`; parcial con `paymentMethod` de la fila original en BD y `consultationId` de Provet (no de la fila). Mutación: volver a solo-claim rompe 15 tests. `/code-review high`: 10 hallazgos, 2 aplicados (#9 comentario huérfano en el test, #10 test que no distinguía la fuente de `consultationId`), #6/#7 descartados por spec (NC sin `invoiceNumber`, §6.1; `observations` del original reescritas, §6.2-D), #1/#2/#3/#4/#5/#8 → §H. Gates: 80 archivos / 1.539 tests, `tsc` 0, build exit 0.
+
+- [x] **4.5 — El cliente deja de escribir el historial**
+  - Modelo: **Sonnet** — UI; el contrato lo fijan 4.3/4.4.
+  - Archivos: `src/app/page.tsx`, `src/mappers/invoiceHistory.ts` (parser de `history` de la respuesta) + test.
+  - Cambio: `handleSubmit` envía `history: { formSnapshot: values, patientName }`; las tres acciones usan
+    `history.entry` de la respuesta; `persisted: false` → fila local + aviso de §6.2-A.3 (toast/`ErrorBanner` que no
+    se autodescarte). `updateHistory` sin `PUT` (solo estado + `localStorage`).
+  - Aceptación: 0 llamadas a `PUT /api/invoice-history` desde `page.tsx` (grep); parser: respuesta sin `history`
+    (servidor viejo) → construye la fila como hoy; test del aviso; gates.
+  - Commit: `feat(history): stop writing the invoice history from the browser`
+  - Depende de: 4.3 y 4.4 (desplegados juntos o antes).
+  - **Resultado:** `invoiceHistory.ts`: `parseHistoryResult(response)` (lee `history` de la respuesta: `persisted`, `entry`, `annulledOriginal`; un `entry` inválido se descarta pero `persisted` sobrevive; ausente/malformado → `null` = servidor viejo) y `historyNotPersistedMessage` (texto de §6.2-A.3). `page.tsx`: `handleSubmit` envía `history: { formSnapshot: values, patientName }`; las tres acciones usan `history.entry` (y `annulledOriginal` en la anulación) y, sin `history`, construyen la fila como hoy; `updateHistory` ya no hace `PUT` (solo estado + `localStorage`, y sustituye por `invoiceId` en vez de duplicar si el sondeo ya la trajo). `persisted: false` → `ErrorBanner` `warning` propio (`historyWarning`) que no se autodescarta, con «NO la vuelva a emitir… Reparar historial». Grep: 0 `PUT` a `/api/invoice-history` en `src/` salvo el handler (4.6). Tests: 7 nuevos de `parseHistoryResult`/aviso. Gates: 80 archivos / 1.545 tests, `tsc` 0, build exit 0.
+
+- [x] **4.6 — Borrar `PUT /api/invoice-history` (D2)**
+  - **Decisión de Jean (2026-10-03, §6.5 pregunta 2): se borra**, no se restringe. Sustituye al diseño de §6.2-F.
+  - Modelo: **Sonnet** — quita superficie de escritura (no añade lógica ni roles); la cubren el test de 405 y el
+    grep de llamadores. Salvaguarda: grep de `invoice-history` con método `PUT` en todo `src/` = 0 antes del commit.
+  - Archivos: `src/app/api/invoice-history/route.ts` (se elimina el handler `PUT` y lo que solo él usa) +
+    `route.test.ts`.
+  - Cambio: sin export `PUT`, Next.js responde **405** a cualquier rol. `GET` queda igual (sesión). No se toca
+    `proxy.ts`.
+  - Aceptación: `PUT` de empleado y de admin → 405 y 0 escrituras en BD; `GET` de empleado → 200; ningún llamador
+    de `PUT` en `src/` (grep); gates.
+  - Commit: `fix(history): remove the history write endpoint`
+  - Depende de: 4.5 (el cliente ya no llama al `PUT`).
+  - **Resultado:** `route.ts`: eliminados el handler `PUT` y `putBodySchema`; solo queda `GET`. `route.test.ts`: los 9 tests de `PUT` se sustituyen por uno que comprueba que `PUT` no se exporta (Next.js → 405 a cualquier rol) y 0 acceso a BD. Grep: 0 llamadores `PUT` a `/api/invoice-history` en `src/`. Comentario de `invoiceClaims.ts` actualizado. Gates: 80 archivos / 1.537 tests, `tsc` 0.
+
+- [x] **4.7 — Reparación de huérfanos (servidor)**
+  - Modelo: **Opus** — reconciliación con Siigo + claims + autorización. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceHistoryRepair.ts` (nuevo), `src/app/api/invoice-history/repair/route.ts`
+    (nuevo), `src/proxy.ts` + tests.
+  - Cambio: `GET` = huérfanos (3a–3c del SQL); `POST { documentId }` según §6.2-C, reusando 4.2. Regla de proxy
+    `{ prefix: "/api/invoice-history/repair" }` (todo admin; `/api/invoice-history` no tiene regla de admin, así que solo afecta a `/repair`) +
+    `requireAdmin`. Deadline (`createDeadline`) en las lecturas de Siigo. Marca de la NC parcial: leer el cuerpo
+    crudo (§6.1, `observations` se pisa en el parseo) o validar solo por `invoice.id`.
+  - Aceptación: huérfano → 1 lectura de Siigo + fila; segunda llamada → `already_present`, 0 lecturas; documento
+    cuyo `invoice.id` no es el del claim → 409 sin escribir; claim `pending`/`unknown` → 409 «no reparable, T6»;
+    empleado → 403; gates.
+  - Commit: `feat(history): admin repair for stamped documents missing their history row`
+  - Depende de: 4.2 y 4.4.
+  - **Resultado:** `invoiceHistoryRepair.ts`: `listHistoryOrphans` (3a–3c en una sola consulta `UNION ALL`) y `repairHistoryOrphan(documentId, { getSiigo, deadline })`. Orden: fila ya presente → `already_present` sin token ni Siigo; tipo deducido de `invoice_claims.invoice_id` / `credit_note_claims.siigo_credit_note_id` (nunca del cliente): `emitted` → factura, `annulled` → NC total, `resolved` → NC parcial; `pending`/`unknown`/`annulling` (o dos claims) → `not_repairable`; ninguno → `not_found`. **1 lectura de Siigo:** factura → `fetchInvoiceSource` (un solo GET da `stamp` y `payments[0].id`; `paymentMethod` por `historyPaymentMethod(undefined, …)`, pago ilegible → `""` + log, §6.4); NC → `fetchCreditNoteDetail`, validada **solo por `invoice.id`** (la marca `NC Provet #…` no sobrevive al parseo, §6.1). Verificación: id devuelto = `documentId`; parcial: `invoice.id` = `siigo_invoice_id` del claim; total: `invoice.id` obligatorio, y se rechaza si la fila del original es de otra consulta **o** si otro claim (de factura o de NC parcial) de otra consulta nombra esa factura. Escritura: transacción que **re-bloquea el claim** (`FOR UPDATE`, orden claim → `invoices`) y comprueba que no cambió (`claim_changed` si sí), constructores de 4.1 + `insertHistoryRow` (`DO NOTHING`; conflicto → `already_present`), y en la NC total el original → `Annulled` con la regla de `Rejected` (mismo `UPDATE` que `recordAnnulment`). Sin transición de claim (ya es final). `emittedAt` = `resolved_at` del claim. Ruta `GET`/`POST` admin (`requireAdmin` + regla de proxy `/api/invoice-history/repair`; el `GET /api/invoice-history` sigue de sesión, test en `proxy.test.ts`); `POST` `.strict()`; deadline de 60 s (token + 1 GET), `maxDuration = 80`. Respuestas: 200 `repaired`/`already_present`; 404 `history_repair_not_found`; 409 `history_repair_not_repairable` (nombra el estado y T6) / `_mismatch` / `_claim_changed`; Siigo timeout → 504, otro error de Siigo → 502; resto → 500 `default`; `GET` con BD caída → 503, nunca lista vacía. **Desvío:** la reparación reutiliza `insertHistoryRow` y los constructores, no `record*` (esas hacen la transición del claim, que aquí ya está hecha y daría logs de «claim sin cambios»). Códigos nuevos **no** añadidos a `errorTranslator` (fuera de los archivos; el panel 4.8 los mostrará con el `message` del servidor). Mutación: quitar el re-bloqueo rompe 3 tests; quitar la verificación de `invoice.id` parcial, la del id de factura, el `already_present` previo o la regla del proxy rompe 1 cada una. `/code-review high`: 9 hallazgos, 4 aplicados (#2 verificar `invoice.id` de la NC total contra los claims de otras consultas, #3 el *catch-all* ya no dice «la BD no respondió», #4 token cortado por el deadline → 504, #8 las dos búsquedas de claim en paralelo), #5 descartado (toda transición a `emitted`/`annulled`/`resolved` pone `resolved_at`), #9 = 4.8, #1/#6/#7 → §H. Gates: 82 archivos / 1.589 tests, `tsc` 0, build exit 0.
+
+- [x] **4.8 — Reparación (UI)**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/components/HistoryRepairPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx` + test del mapper de vista si lo hay.
+  - Cambio: panel admin junto a `InvoiceClaimsPanel` (`settings/page.tsx:60`): lista de huérfanos bajo demanda,
+    botón «Reparar historial» por fila, resultado por fila. Estilo de `03_UI_UX_DESIGN_SPEC.md`.
+  - Aceptación: solo admin; lista vacía dice «sin huérfanos», error dice error (nunca lista vacía falsa); gates.
+  - Commit: `feat(settings): history repair panel`
+  - Depende de: 4.7.
+  - **Resultado:** `HistoryRepairPanel.tsx` (134 líneas) bajo `InvoiceClaimsPanel` en `settings/page.tsx`, solo con `isAdmin` (el servidor ya exige admin: `requireAdmin` + proxy). Bajo demanda (botón «Buscar», sin carga al montar ni sondeo, como `StalePendingPanel`); por fila: documento Siigo, tipo (factura / NC total / NC parcial con id Provet), consulta y antigüedad, botón «Reparar historial» y resultado en la propia fila (`ok` deshabilita el botón; `409`/error lo deja para reintentar). Sin confirmación: la reparación es idempotente (4.7). Lógica en `src/mappers/historyRepairAdmin.ts` (nuevo, fuera de los archivos listados: mismo reparto que `stalePendingAdmin.ts`, testeable sin jsdom): `parseHistoryOrphansResponse` (cuerpo inesperado → `null`, nunca `[]`), `describeOrphan`, `historyOrphansErrorMessage` (503 → «la base de datos no respondió», nunca «sin huérfanos») e `interpretRepairResponse` (usa el `message` del servidor, §4.7). Lista vacía → «Sin huérfanos…»; error → `role="alert"`. Mutación: devolver `[]` ante un cuerpo inválido rompe 1 test. Gates: 83 archivos / 1.595 tests, `tsc` 0, build exit 0.
+
+- [x] **4.9 — NC completa `Rejected` no anula el claim**
+  - **Decisión de Jean (2026-10-03, §6.5 pregunta 3): microtarea propia, antes de producción.**
+  - Modelo: **Opus** — semántica de `invoice_claims` y riesgo de doble declaración ante la DIAN. Salvaguarda:
+    `/code-review high`. **§1B obligatorio** (preguntas 1–4 por escrito).
+  - Defecto: `credit-notes/route.ts` llama a `markClaimAnnulled` sin mirar el estado del `stamp` de la respuesta
+    (§6.4). Una NC rechazada por la DIAN deja la consulta **re-facturable** con la factura original **viva**.
+  - Archivos: `src/app/api/credit-notes/route.ts`, `src/services/invoiceClaims.ts` + tests.
+  - Requisitos (el diseño concreto lo decide la sesión, sin relajarlos):
+    - `stamp.status === "Rejected"` → el claim **no** pasa a `annulled`; la consulta **no** queda re-facturable.
+    - El estado del claim debe decir la verdad (la factura sigue vigente) y dejar rastro visible para el admin
+      (`last_error` con el id de la NC rechazada y «corríjala y reenvíela en Siigo Nube»).
+    - Un reintento desde la app **no** puede crear a ciegas una segunda NC mientras la rechazada exista: o se
+      bloquea con un 409 explicado, o se documenta por qué es seguro.
+    - Estado ausente (sandbox: `stamp` no llega) o desconocido: decidir por escrito con §1B; en duda, la dirección
+      que no deja la consulta re-facturable.
+    - El historial ya respeta `Rejected` desde 12.5: no se toca.
+  - Aceptación: NC `Rejected` → claim no `annulled`, 409 en una nueva emisión de esa consulta, admin ve el
+    motivo; NC `Accepted` → igual que hoy; tests de C-10/C-19 y de 12.2 siguen verdes; gates.
+  - Commit: `fix(credit-notes): keep the claim when the DIAN rejects the credit note`
+  - Depende de: — (independiente de 4.1–4.8; puede ir antes).
+  - **Compuerta §1B (por escrito):**
+    1. **¿Documentado?** Sí. `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 «Estados de factura electrónica» [DOC]: solo
+       `Accepted` = recibido por la DIAN; `Draft` = no enviado (sin CUFE); `Rejected` = «debe corregirse y reenviarse
+       desde Siigo Nube». §4.1: una NC no enviada a la DIAN deja la factura **vigente**. Se implementa la regla
+       documentada: solo `Accepted` anula.
+    2. **¿Campo nativo?** `stamp.status` de la respuesta de `POST /v1/credit-notes` (ya parseado por
+       `siigoCreditNoteResponseSchema`; `stamp` ausente → `"Draft"`). No hay endpoint de reintento en la API: la
+       corrección se hace en Siigo Nube (doc).
+    3. **¿Puede darse en datos de la clínica?** `Rejected`: sí, es el ciclo documentado. `stamp` ausente/`Draft` con
+       `stamp.send: true`: **nunca observado** (§4.1 [OBS]: no se ha emitido una NC real); la ausencia solo se midió
+       con `send: false` (facturas, sandbox). Decisión con la regla de la microtarea («en duda, la dirección que no deja
+       la consulta re-facturable»): ausente, `Draft` o desconocido = **no anula**.
+    4. **Radio si dispara mal:** no está en la ruta de emisión ni bloquea el POST: actúa **después** de que Siigo
+       devolvió la NC (respuesta 200 igual). Si producción devolviera siempre algo distinto de `Accepted`, **cada**
+       anulación quedaría `annulling` y re-facturar exigiría que un admin libere el bloqueo tras verificar en Siigo
+       Nube (fricción operativa, sin error fiscal). El error contrario (re-facturar con la factura viva) es doble
+       declaración ante la DIAN. **A medir con la primera NC real** (→ §H).
+  - **Resultado:** `closeAnnulmentClaim` (nuevo, `invoiceClaims.ts`) decide al cerrar: `creditNoteVoidsInvoice`
+    (solo `"Accepted"`) → `markClaimAnnulled` (igual que hoy); si no → `markAnnulmentUnconfirmed` (nuevo): el claim
+    **sigue `annulling`** con su `invoice_id` = factura original (vigente) y `last_error` = «La DIAN rechazó la nota
+    crédito X: la factura Y sigue vigente. Corríjala y reenvíela en Siigo Nube. No la anule otra vez desde la app.
+    Cuando la DIAN la acepte, un administrador libera este bloqueo…» (`Draft`/ausente: «Siigo no confirmó que la DIAN
+    aceptara…»). Guard `AND status = 'annulling'`, ≤ 500 caracteres. Sin estado nuevo: el DDL de `invoice_claims`
+    no está en el repo y un `CHECK` sobre `status` rompería en producción. Efectos: re-emisión → 409
+    `consultation_already_claimed` (`acquireInvoiceClaim` solo toma `annulled`) y 2.ª anulación → 409
+    `annulment_not_allowed` (`acquireAnnulmentClaim` solo mueve `emitted`), ambos con el `last_error` como mensaje
+    (`claimConflictMessage`/`annulmentConflictMessage`: `annulling` + `last_error` = NC no aceptada; sin él, texto de
+    siempre); el admin lo ve en Emisiones Bloqueadas (`listOpenClaims`, «Último error»). Mismo cierre en la
+    transacción y en el *fallback* de `recordAnnulment` (**desvío:** `invoiceHistoryStore.ts`, fuera de los archivos
+    listados, porque es quien llama a `markClaimAnnulled` desde 4.4; 3 archivos de código). Historial sin tocar
+    (regla de 12.5). `route.ts`: solo el comentario. Tests: tabla de `creditNoteVoidsInvoice`; `Accepted` →
+    `annulled`; `Rejected`/`Draft`/ausente → `annulling` + motivo; no-op fuera de `annulling`; ciclo completo
+    (rechazo → 409 de emisión y de anulación con el motivo → visible en `listOpenClaims`); `recordAnnulment` en
+    transacción y en *fallback*; ruta: `Rejected` sin `SET status = 'annulled'`, 200 con el documento, 2.ª anulación →
+    409 con el motivo y sin POST. Mutación: anular siempre rompe 13 tests. `/code-review high`: 8 hallazgos, 2
+    aplicados (#6 `Draft` por `stamp` ausente se leía como «nunca enviada» → texto «Draft o sin estado de la DIAN»;
+    #7 `??` vs truthiness entre los dos mensajes 409), 1 descartado (#8 log duplicado en el *fallback*: son dos
+    intentos reales), #1/#2/#3/#4/#5 → §H. Gates: 83 archivos / 1.622 tests, `tsc` 0, build exit 0.
+
+- [x] **4.10 — NC parcial `Rejected` no cuenta como resuelta**
+  - **Añadida al aplicar la decisión anterior:** el mismo defecto existe en la NC parcial, verificado en el código:
+    `partial-credit-notes/route.ts:180` llama a `markCreditNoteResolved` sin mirar el `stamp`. Consecuencia: la NC
+    rechazada cuenta para el tope acumulado de la factura y sale de la cola de NC pendientes como si se hubiera
+    declarado. Antes de producción, igual que 4.9.
+  - Modelo: **Opus** — estados de `credit_note_claims` (C-19) y tope acumulado. Salvaguarda: `/code-review high`.
+    **§1B obligatorio.**
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`, `src/services/creditNoteClaims.ts` + tests.
+  - Requisitos: `Rejected` → no `resolved`; no suma al tope; la NC vuelve a verse en la cola con el motivo; un
+    reintento no crea una segunda NC a ciegas (mismo criterio que 4.9).
+  - Aceptación: NC parcial `Rejected` → claim no `resolved`, el tope no la cuenta, visible en la cola con el motivo;
+    `Accepted` → igual que hoy; tests de C-19 verdes; gates.
+  - Commit: `fix(credit-notes): do not count a DIAN-rejected partial credit note as resolved`
+  - Depende de: 4.9 (mismo criterio).
+  - **Compuerta §1B (por escrito):**
+    1. **¿Documentado?** Sí, la misma fuente que 4.9: `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 [DOC] — solo `Accepted`
+       = recibido por la DIAN; `Rejected` = «debe corregirse y reenviarse desde Siigo Nube»; `Draft` = no enviado.
+       Se implementa la regla documentada: solo `Accepted` es crédito declarado (`resolved`).
+    2. **¿Campo nativo?** `stamp.status` de `POST /v1/credit-notes`, ya parseado por `siigoCreditNoteResponseSchema`
+       (`stamp` ausente → `"Draft"`). Sin endpoint de reintento en la API. La regla se **reutiliza** de 4.9
+       (`creditNoteVoidsInvoice`, `dianStatusLabel`), no se copia.
+    3. **¿Puede darse en datos de la clínica?** `Rejected`: sí (ciclo documentado). `Draft`/sin `stamp` con
+       `send: true`: **nunca observado** (§4.1 [OBS], ninguna NC real emitida). Decisión: **no** se trata como
+       `Rejected` (no hay prueba de que la DIAN no la tenga) sino como `unknown` con el id del documento: cuenta para
+       el tope y bloquea — en duda, la dirección que no puede acreditar de más.
+    4. **Radio si dispara mal:** actúa **después** de que Siigo devolvió la NC (sigue siendo 200; no bloquea el POST).
+       Si producción devolviera siempre `Draft`, **cada** NC parcial quedaría `unknown` en la cola sin salida (fricción
+       visible, sin error fiscal; → §H). El error contrario —contar como `resolved` una NC rechazada— sobre-declara un
+       crédito que la DIAN no tiene y oculta la NC pendiente.
+  - **Resultado:** estado nuevo **`rejected`** en `credit_note_claims` (sin DDL: `status` es `text` sin `CHECK` en
+    `docs/SQL_C19_credit_note_claims.sql`, a diferencia de `invoice_claims` en 4.9, cuyo DDL no está en el repo).
+    `closeCreditNoteClaim` (nuevo, `creditNoteClaims.ts`) cierra desde `pending` según `creditNoteDianOutcome`:
+    `Accepted` → `markCreditNoteResolved` (igual que hoy); `Rejected` → `rejected`; otro/ausente → `unknown`; los tres
+    fijan `siigo_credit_note_id` y los dos últimos guardan `last_error` (≤ 500): «La DIAN rechazó la nota crédito X
+    sobre la factura Y: no acredita nada. Corríjala y reenvíela en Siigo Nube. No la emita otra vez desde la app…».
+    Efectos: (a) **tope:** `ACTIVE_SQL` sigue siendo `pending/resolved/unknown` → `rejected` no suma; (b) **cola:**
+    estado `rejected` («Rechazada por la DIAN», no accionable) con el motivo; (c) **reintento:** `acquireCreditNoteClaim`
+    solo retoma `annulled` → 409 `credit_note_already_claimed` con el motivo (`creditNoteClaimConflictMessage`); (d)
+    **admin:** listado en Emisiones Bloqueadas («NC rechazada por la DIAN», liberable con aviso de reenvío).
+    `recordPartialCreditNote` usa `closeCreditNoteClaim` en la transacción y en el *fallback*; ruta: solo comentario.
+    Historial sin tocar (regla de 12.5: la fila lleva el `status` devuelto). **Desvíos** (fuera de los 2 archivos
+    listados, necesarios para los requisitos): `invoiceHistoryStore.ts` (quien cierra el claim desde 4.4, como en 4.9);
+    `creditNoteQueue.ts` + `creditNoteQueueView.ts` (estado `rejected`: sin él la cola lo mostraría `ready`, y el
+    `z.enum` del cliente invalidaría la respuesta entera); `invoiceClaimsAdmin.ts` (sin `rejected` en el `z.enum`, el
+    panel admin entero daría error); `credit-note-queue/route.ts` e `InvoiceClaimsPanel.tsx` (pasan
+    `siigoCreditNoteId`); `invoiceClaims.ts` (exporta `dianStatusLabel`, compartido con 4.9). Tests: tabla de
+    `creditNoteDianOutcome`; `Accepted` → `resolved`; `Rejected` → `rejected` + motivo; `Draft`/ausente/otro →
+    `unknown` + motivo; no-op fuera de `pending`; tope con `rejected` previo (no cuenta) y con `Draft` previo (cuenta);
+    reintento → 409 con el motivo; transacción y *fallback* de `recordPartialCreditNote`; ruta pasa el `status`;
+    cola/vista/panel con `rejected`. Mutación: resolver siempre rompe 9 tests; meter `rejected` en `ACTIVE_SQL` rompe 2.
+    `/code-review high`: 10 hallazgos, 5 aplicados (#4/#5 `unknown` con documento en Siigo **no liberable** —
+    `releaseCreditNoteClaimAsAdmin` lo rechaza, el panel lo muestra sin botón y la cola dice «no se desbloquea»—,
+    #7 su 409 muestra el motivo y no «resultado incierto», #9 regla y etiqueta de estado compartidas con 4.9, #10 *fake*
+    de `invoiceHistoryStore.test.ts`), #1/#2/#3/#6/#8 → §H. Gates: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
+
+- [x] **4.11 — Cierre de T4**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar D1–D5 contra el código con una tabla estilo §5.4 (`# | Estado | Dónde está en el código`),
+    §R, `PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
+    consultas 3a–3c tras desplegar (deben salir vacías o repararse).
+  - Commit: `docs: close task 4 (server-written invoice history)`
+  - Depende de: 4.1–4.10.
+
+### 6.3b Cierre de T4 (2026-10-04, tras 4.10)
+
+D1–D5 de §6.1 comprobados contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| D1 fila escrita por el navegador, fire-and-forget | ✅ cerrado (4.3, 4.4, 4.5) | las 3 rutas llaman a `recordInvoiceEmission` / `recordAnnulment` / `recordPartialCreditNote` (`invoiceHistoryStore.ts`; `invoices/route.ts:483`, `credit-notes/route.ts:223`, `partial-credit-notes/route.ts:187`): claim + fila en una transacción (`writeInTransaction`, `BEGIN … COMMIT`). `page.tsx` ya no llama a la red: `updateHistory` solo refleja en estado + `localStorage` la fila que devolvió el servidor |
+| D2 `PUT` de cualquier sesión reescribe cualquier fila | ✅ cerrado (4.6, variante «borrar») | `invoice-history/route.ts` solo exporta `GET` → Next responde 405 a todo rol; `route.test.ts:108-111` lo fija (`"PUT" in route === false`). No queda escritor del navegador |
+| D3 fallo de BD tras Siigo OK = error por un documento que existe | ✅ cerrado (4.3, 4.4) | `recordInvoiceEmission`/`recordAnnulment`/`recordPartialCreditNote` nunca lanzan: ROLLBACK + *fallback* de solo claim → 200 con el documento y `history.persisted: false`. `markClaimUnknown` (`invoices/route.ts:593`) solo se alcanza por errores de Siigo, no de BD posterior. `page.tsx:184` muestra el aviso «NO la vuelva a emitir» |
+| D4 una fila inválida tumba todo el historial | ⚠️ **mitigado en la escritura, no en la lectura** | el servidor valida con `invoiceHistoryEntrySchema` antes de insertar, descarta campos opcionales inválidos (`null`) y rechaza la fila si falla un campo requerido (`InvalidHistoryEntryError`, `invoiceHistoryStore.ts:94`). El `GET` conserva el `safeParse` de todo el arreglo → 503 + `[]` (`invoice-history/route.ts:23-24`): una fila mala **ya existente** (p. ej. de antes de T4) sigue tumbando el historial. → §H |
+| D5 comentario obsoleto en el guard fiscal | ✅ cerrado (4.6) | `invoiceClaims.ts:6-9`: «by the emission route itself, via `invoiceHistoryStore.ts`; the browser PUT was removed in 4.6» |
+
+**Además de D1–D5:** reparación admin idempotente de huérfanos 3a–3c (`GET`/`POST /api/invoice-history/repair`,
+admin en `proxy.ts`; panel «Reparar historial» en Ajustes, 4.7–4.8); una NC total o parcial **no aceptada** por la DIAN
+ya no cierra el claim como resuelto (4.9, 4.10).
+
+**Excepciones (T4 no está «cerrada limpia»):**
+- **D4 abierto en lectura** (arriba).
+- ~~**Verificación SQL de Jean pendiente.**~~ **Registrada (Jean, 2026-10-04), proyecto `fact-elect-vet`:**
+  consulta 1 → `invoices_pkey`, `PRIMARY KEY (invoice_id)` (el `ON CONFLICT (invoice_id) DO NOTHING` de 4.2 tiene su
+  restricción única: **no bloquea el despliegue**); consulta 2 → 11 columnas, las 10 que escribe el servidor más
+  `created_at` con `now()` (`payment_method` es `NOT NULL DEFAULT ''`, coherente con la reparación sin medio de pago,
+  §6.4). Línea base antes de desplegar: **3a, 3b y 3c vacías**; la 4 lista las 2 filas `Draft` de septiembre sin claim
+  (limpieza del corte). `credit_note_claims` existe con RLS (verificado el 2026-10-03). `PROVET_SYNC_WINDOW_DAYS`
+  fijada en **5** en Vercel.
+- **NC no aceptada:** sin camino de salida automático (T6/T11) y con decisiones abiertas de Jean (§H, 4.9/4.10).
+- **Decididos no hacer:** `invoice_history_drafts` (§6.4).
+
+**Pendiente de Jean tras desplegar:** volver a correr las consultas **3a, 3b y 3c** de `docs/SQL_T4_verificacion.sql`
+en el SQL Editor de Supabase. Deben salir **vacías**; si traen filas son documentos timbrados sin fila de historial
+(huecos del *fire-and-forget* anterior o `persisted: false`) y se reparan desde Ajustes → «Reparar historial».
+La 4 sigue listando las 2 filas sin claim (limpieza del corte, fuera de T4).
+
+Verificado: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
+
+---
+
+### 6.4 Riesgos y abiertos
+
+- **Datos declarativos del snapshot** (nombre, email, teléfono tal como se teclearon): siguen viniendo del cliente.
+  Solo afectan la vista «ojo» del historial; el documento DIAN tiene los suyos. Aceptado; con T8 (identidad
+  individual) se podría registrar quién los envió.
+- **Factura reparada sin `formSnapshot`/`patientName`:** el historial cae a la fila viva de la cola y, fuera de la
+  ventana, muestra «Cliente desconocido». Evitarlo exige guardar el snapshot antes del POST (tabla o columna
+  nueva → DDL). **Decidido (Jean, 2026-10-03): no se hace.** Riesgo aceptado: caso raro y sin pérdida fiscal.
+- **NC `Rejected` marca el claim `annulled`** (`credit-notes/route.ts:264` llama a `markClaimAnnulled` sin mirar el
+  estado; el historial ya respeta `Rejected` desde 12.5, el claim no). Consecuencia: la consulta queda re-facturable
+  con la factura **viva** en la DIAN → posible doble declaración. Preexistente, fuera del alcance de T4 (cambia la
+  semántica de claims). 4.4 **no** lo cambia. **Decidido (Jean, 2026-10-03): microtarea propia antes de producción → 4.9**; el mismo defecto en la NC parcial → 4.10.
+- **Factura `Rejected` deja el claim `emitted`** (no re-emitible, no anulable desde la app). Preexistente → T11.
+- **Claims `pending`/`unknown`/`annulling` liberables por admin** aunque el documento pueda existir
+  (`releaseClaimAsAdmin`). T4 reduce el caso (ya no se marca `unknown` por un fallo de BD), no lo elimina → T6.
+- **Lectura de `catalog_mapping` antes del claim** = 1 consulta de BD más por emisión. Lector duplicado con
+  `catalog-mapping/route.ts` y `credit-notes/route.ts` → §H (refactor).
+- **Hasta 4.6, el PUT sigue abierto** (D2 vigente entre 4.3 y 4.6). Desplegar 4.3–4.6 juntas reduce la ventana. 4.6 lo **borra** (decisión de Jean).
+- La forma de `GET /v1/invoices/{id}` sigue **sin medir** (12.1 → 401): la reparación de facturas lee
+  `payments[0].id` con la forma DOCUMENTADA y, si no parsea, deja `paymentMethod: ""` (la fila se escribe igual;
+  la NC parcial de esa factura fallará con `UnmappedPaymentMethodError`, visible).
+
+### 6.5 Preguntas para Jean
+
+1. **¿Snapshot recuperable en la reparación?** Hoy, si la BD falla justo entre la respuesta de Siigo y el COMMIT,
+   la fila reparada pierde cliente/paciente de la vista. Opción: tabla `invoice_history_drafts`
+   (`consultation_id` PK, `idempotency_key`, `payment_method`, `patient_name`, `form_snapshot`) escrita **antes**
+   del claim, usada por la reparación solo si `idempotency_key` coincide con el del claim. Coste: 1 escritura de BD
+   más por emisión + DDL + ~1 microtarea Opus. **Recomendación: no** (caso raro, no pierde nada fiscal). Sin
+   respuesta, se ejecuta sin ella.
+2. **¿El `PUT` admin debe seguir existiendo?** Tras 4.5 no tiene llamadores. La alternativa a 4.6 es borrarlo
+   (`405`). Sin respuesta, 4.6 lo deja admin con solo `patientName`/`observations`, que es lo que pide §2.
+3. **NC `Rejected` → claim `annulled`** (§6.4): ¿se abre ya como microtarea propia (Opus) antes de producción, o se
+   deja para T11?
+
+**Respuestas de Jean (2026-10-03):**
+1. **No** a `invoice_history_drafts`. La reparación funciona sin snapshot (riesgo aceptado en §6.4).
+2. **Borrar el `PUT`** → 4.6 reescrita (405, sin llamadores).
+3. **Microtarea propia antes de producción** → 4.9 (NC completa). Al aplicarla se verificó el mismo defecto en la NC
+   parcial → 4.10. El cierre pasa a 4.11.
+
+---
+
+## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
 |---|---|---|---|---|
 | plan | (este commit) | 1.139 | 2026-10-02 | Roadmap + desglose T1 |
+| 1.1 | (este commit) | 1.145 | 2026-10-02 | `httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`, `HttpTimeoutError` |
+| 1.2 | (este commit) | 1.148 | 2026-10-02 | Timeouts 30 s (página) / 15 s (token); `Retry-After` > 10 s → `requests_limit` sin dormir |
+| 1.3 | (este commit) | 1.155 | 2026-10-02 | 5 `fetch` → `fetchWithTimeout` (30 s c/u); timeout → `SiigoApiError("request_timeout")` sin `status`: rutas lo tratan como ambiguo (factura → `unknown`, NC → `annulling`), nunca libera |
+| 1.4 | (este commit) | 1.158 | 2026-10-02 | `maxDuration = 300` en las 3 rutas de emisión; `REQUEST_BUDGET_MS = 280_000` en `httpTimeout.ts`; test `src/app/api/maxDuration.test.ts` |
+| 1.5 | (este commit) | 1.167 | 2026-10-02 | `submitInvoice(…, timeoutMs)` vía `fetchWithTimeout` (por defecto 120 s; timeout al leer el body de un 2xx → `request_timeout` sin status). Ruta: deadline al entrar; POST #1 = min(120 s, restante − reserva de reconciliación 2 s + 60 s); si < 30 s → 503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥ 120 s + reserva, si no → `unknown` + 504 `emission_time_budget_exhausted`. Ambos códigos en `errorTranslator`. `/code-review high`: 7 hallazgos, 6 aplicados; #5 (liberar en vez de `unknown` cuando la reconciliación dio `null`) descartado por spec |
+| 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §H |
+| 1.7 | (este commit) | 1.195 | 2026-10-02 | `attachDatabasePool(pool)` de `@vercel/functions@3.9.11` (firma `attachDatabasePool(dbPool): void`, *Experimental*; doc: github.com/vercel/vercel `packages/functions/docs/index/functions/attachDatabasePool.md`, vía Context7). `idleTimeoutMillis` 5 s (default pg-pool 10 s) y `connectionTimeoutMillis` 10 s (default pg-pool 0 = sin límite): valores elegidos por el proyecto, no recomendados por el vendor. `createPool` exportado + `db.test.ts` (3 tests). **Pendiente: medición de fugas de conexión en preview** (no medible aquí). Lock: `npm install` reescribía campos `libc` ajenos (deriva de versión de npm); se conservaron solo las 4 entradas nuevas de `@vercel/functions` |
+| 1.8 | (este commit) | 1.195 | 2026-10-02 | `vercel.json` `regions`: `["iad1"]` → `["cle1"]` (Cleveland, mismo metro que AWS `us-east-2`; región Supabase confirmada por el usuario en el dashboard). Docs Vercel: vercel.com/docs/functions/configuring-functions/region. `vercelSecurityHeaders.test.ts` fijaba `iad1`: actualizado. **Latencia antes/después: pendiente de medir en preview** (no medible aquí; comparar `Server-Timing`/duración de una ruta con consulta a BD en `iad1` vs `cle1`). |
+| 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
+| 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §H. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
+| T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
+| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
+| 2.3 | (este commit) | 1.225 | 2026-10-02 | `provetApi.ts`/`provetAuth.ts`: `deadline?: Deadline` opcional en `fetchProvetPage`, `firstPage`, todos los `fetch*` y `getProvetAccessToken`; timeout = `min(tope, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `Retry-After`/backoff ≥ restante no se duerme; `res.json()` con `TimeoutError` → `request_timeout` (`isTimeoutError` en `httpTimeout.ts`). Ningún llamador pasa aún el deadline (2.5) |
+| 2.4 | `862a4fb` | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
+| 2.5 | (este commit) | 1.248 | 2026-10-02 | Las 3 rutas de emisión pasan el `deadline` a Provet (`getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices`) y a `getSiigoAccessToken`; sin tiempo antes del claim → 503 de los códigos existentes, sin claim ni POST. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 `request_timeout` con deadline vencido → 503, no 502; #8 el test realista devolvía éxito fuera del timeout recortado → transporte falso que respeta el timeout; #9 `PROVET_BASE_URL` restaurado); #3/#4/#5, #6, #7 → §H. §3.1.1: peor caso global ≤ 300 s (BD sana). §H (1.9) «Fases previas» CERRADO. Gates: 69 archivos / 1.248 tests, `tsc` 0, build exit 0 |
+| 2.8 | (este commit) | 1.274 | 2026-10-03 | `fetchCreditNotesForConsultation` (`credit_note__is=true` sin ventana + `hasRealCreditNote` por fila); la emisión deja de llamar a `fetchInvoices` y une ordinarias + NC deduplicadas por id. Firma sin `ordinaryInvoiceIds` (ver la microtarea). Peso `/invoice/` por emisión: 20 + 20 · ceil(N_NC / 1000), independiente de N; igual que hoy con < 1000 facturas hasta 2.12. `/code-review high`: 8 hallazgos, 2 aplicados (#5, #8), #1 descartado por spec, #2 → 2.12, #3/#4/#6/#7 → §H. Gates: 70 archivos / 1.274 tests, `tsc` 0, build exit 0 |
+| 2.9 | (este commit) | 1.291 | 2026-10-03 | `fetchCreditNotes` (NC sin ventana, filtro en cliente) y `fetchInvoicesForConsultations` (`consultation__in`, techo 800 fail-loud); `fetchInvoicesForConsultation` filtra en cliente (cierra §H 2.8). NC parcial: NC por la lista de NC + ordinaria por `consultation__is` (desvío: sin `GET /invoice/{id}/`, no observado). Cola de NC: NC sin ventana (§1B: la ventana escondía NC pendientes antiguas) + ordinarias por `consultation__in`. 0 `/invoice/` sin filtro; nº de llamadas independiente de N; peso 40 con < 1000 facturas hasta 2.12. `/code-review high`: 7 hallazgos, 1 aplicado (#6), #1/#2 → 2.12, #3/#4/#5/#7 → §H. Gates: 70 archivos / 1.291 tests, `tsc` 0, build exit 0 |
+| 2.10 | (este commit) | 1.306 | 2026-10-03 | `fetchQueueInvoices`: ordinarias por `consultation__in` (ventana) ∥ NC sin ventana filtradas en cliente por `original_consultation` en la ventana (`hasRealCreditNote`); unión disjunta por construcción. La cola deja de llamar a `fetchInvoices`; `invoice__in` con los ids de esa unión → el techo de 800 cuenta la ventana, no la historia. Filas idénticas al join entero (test con fetchers y mapper reales); N = 50 frente a 5.000 → mismas llamadas. Peso `/invoice/` 40 por sondeo hasta 2.12. `/code-review high`: 9 hallazgos, 2 aplicados (#3, #6), #2 → 2.12, #1/#4/#5/#7 → §H, #8 → 2.11, #9 descartado. Gates: 71 archivos / 1.306 tests, `tsc` 0, build exit 0 |
+| 2.11 | (este commit) | 1.321 | 2026-10-03 | `fetchByIds` común (dedupe + techo 800, reusado por filas y `consultation__in`); `fetchClientsByIds`/`fetchPatientsByIds` (`id__in`) y `fetchPhoneNumbersByClients` (`client__in`) por los ids de la ventana, sin `modified__gte`. `fetchClients`/`fetchPatients`/`fetchPhoneNumbers` sin llamadores de producción (§H → 2.13) |
+| 2.12 | (este commit) | 1.323 | 2026-10-03 | `ENDPOINT_PAGE_SIZE` = 50 por endpoint (peso 1), techo `MAX_RECORDS` = 50.000 en registros (1.000 páginas); peso `/invoice/` con 3 dispositivos 18/60 = **30 % (> 25 %, no cumple)**; 4 fixtures de historia con menos NC |
+| 2.13 | (este commit) | 1.318 | 2026-10-03 | Cierre de T2 **con excepción**: borradas `fetchClients/Patients/Invoices/PhoneNumbers` (sin llamadores); criterio de nº de llamadas cumplido (independiente del histórico, pero crece con la ventana); peor caso ≤ 300 s; **peso ≤ 25 % con 3 dispositivos NO cumplido** (`/invoice/` 30 %; 105 % con 300 consultas en ventana). H-1 cerrado; H-15 sigue abierto (sin cabeceras ni 429) |
+| 2.16 | (este commit) | 1.365 | 2026-10-03 | Default de `PROVET_SYNC_WINDOW_DAYS` 30 → 5 (`DEFAULT_SYNC_WINDOW_DAYS`); `.env.example`, `README.md`; UI «últimos N días» desde `meta.syncWindowDays`. 4 archivos de código (`provetApi.ts` + hook + página + componente) por la cláusula de UI de la propia tarea. El detector de anulaciones pierde alcance (§H). Peso real: leer `provet_queue_poll` tras desplegar |
+| 2.17 | (este commit) | 1.373 | 2026-10-03 | `fetchByIds`: > 200 ids únicos → lotes en serie de ≤ 200 con el mismo `deadline` (comprobado entre lotes → `request_budget_exhausted`), concatenados; techo 20 lotes (4.000 ids) fail-loud sin truncar; un lote que falla falla toda la lectura. Peso: llamadas por endpoint = lotes × páginas. Tests: 1.500 ids → 8 lotes en serie, 4.001 → error. |
+| 2.18 | (este commit) | 1.404 | 2026-10-03 | `GET /api/stale-pending` (admin) + `stalePending.ts` + `stalePendingAdmin.ts` + `StalePendingPanel.tsx` (Ajustes, bajo demanda). Rango `[windowStart − 30 d, windowStart]`, solo `modified__gte`; facturas por `consultation__in`, NC, cruce con `invoice_claims` en servidor. Solo `emitted` oculta; `annulled`/sin claim → sin documento DIAN; resto → «sin confirmar». **Desvío:** una factura de Provet no oculta (no es documento DIAN). `/code-review high`: 10 hallazgos, 9 aplicados, #3 → §H. Gates: 78 archivos / 1.404 tests, `tsc` 0, build exit 0 |
+| T2 cierre | (este commit) | 1.404 | 2026-10-03 | Solo docs (§4.5). T2 cerrada **con excepción**: criterios de llamadas, techo, single-flight, ≤ 300 s y fuera-de-ventana cumplidos; peso recalculado con caché de 30 s y ventana de 5 d: `/invoice/` 20 % ✅ y **`/invoicerow/` ≈ 44 % ❌ (no se había contado antes)**, todo × nº de instancias calientes, sin medir. H-15 abierto |
+| T12 plan | (este commit) | 1.404 | 2026-10-03 | Solo docs (§5). Diagnóstico D1–D5 (claim no vinculado a `payload.invoice`, ítems armados en el navegador, `stamp.send` del cliente, anulación por cualquier sesión, estado `Accepted` fijo); 6 microtareas 12.1–12.6; 12.4 bloqueada por la medición 12.1 (lo ejecuta Jean) |
+| 12.1 | (este commit) | 1.404 | 2026-10-03 | `scripts/medir-t12.ts` (solo lectura; sin `src/`): forma de `GET /v1/invoices/{id}` (≤ 5 peticiones) y cuadre Σ(ítems) = Σ(pagos) = `total`, en estructura sin datos. Probado contra un Siigo simulado en local; **no ejecutado contra Siigo** (lo corre Jean). 12.4 sigue bloqueada |
+| T12 orden | (este commit) | 1.404 | 2026-10-03 | Solo docs. Decisión de Jean: 12.4 se hace con la forma documentada y fallando cerrado (condiciones en 12.4); la medición real de 12.1 pasa a ser requisito de producción. Orden: 12.2 → 12.3 (requiere que Jean confirme la premisa de dos credenciales compartidas) → 12.4 → 12.5 → 12.6, cada una en su sesión con el modelo que declara |
+| 12.2 | (este commit) | 1.413 | 2026-10-03 | `acquireAnnulmentClaim(consultationId, siigoInvoiceId)`: `AND invoice_id = $2` en el `UPDATE` + chequeo tras el lock antes de las NC parciales → `AnnulmentInvoiceMismatchError` → 409 `annulment_invoice_mismatch`, 0 llamadas a Siigo, claim sigue `emitted`. Código en `errorTranslator`. `/code-review high`: 8 hallazgos, 4 aplicados, #2 → §H, #6/#7 descartados, #8 = 12.4. Gates: 78 archivos / 1.413 tests, `tsc` 0, build exit 0 |
+| 12.3 | `5f3d3e5` | 1.420 | 2026-10-03 | Ejecutada (solo admin en proxy + ruta + UI) |
+| 12.3 revert | (este commit) | 1.414 | 2026-10-03 | **Revertida por decisión de Jean:** la anulación es para todo el personal. D4 = riesgo aceptado. Test en `proxy.test.ts`: empleado → `POST /api/credit-notes` 200 en el proxy. Orden restante: 12.4 → 12.5 → 12.6 |
+| 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
+| 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
+| 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
+| T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
+| T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
+| 4.2 | (este commit) | 1.513 | 2026-10-03 | `invoiceHistoryStore.ts`: claim + fila en una transacción con fallback de solo claim; nunca lanza tras Siigo OK. Sin llamadores (4.3/4.4). `/code-review high`: 9 hallazgos, 5 aplicados, 4 → §H. Verificación SQL de Jean pendiente de registrar (bloquea el despliegue de 4.3) |
+| 4.3 | (este commit) | 1.530 | 2026-10-03 | `POST /api/invoices` escribe la fila con `recordInvoiceEmission` en los 3 caminos de éxito; fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en la factura). `history?` en la petición; `paymentMethod` por `historyPaymentMethod` (nuevo, `catalogMapping.ts`). `/code-review high`: 9 hallazgos, 6 aplicados, 3 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
+| 4.4 | (este commit) | 1.539 | 2026-10-04 | `credit-notes` (2 caminos de éxito) → `recordAnnulment`; `partial-credit-notes` → `recordPartialCreditNote`; respuestas + `history`. Fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en las NC). `/code-review high`: 10 hallazgos, 2 aplicados, 2 descartados por spec, 6 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
+| 4.5 | (este commit) | 1.545 | 2026-10-04 | El navegador deja de escribir el historial: envía `history` en la emisión, usa `history.entry`/`annulledOriginal` del servidor (fallback local si falta) y avisa de `persisted: false` con un banner persistente. Sin `PUT` en `page.tsx`. Sonnet, sin salvaguarda extra |
+| 4.7 | (este commit) | 1.589 | 2026-10-04 | `GET`/`POST /api/invoice-history/repair` (admin): huérfanos 3a–3c y reparación idempotente con 1 lectura de Siigo, verificación de ids y transacción que re-bloquea el claim. `/code-review high`: 9 hallazgos, 4 aplicados, 1 descartado, 1 = 4.8, 3 → §H |
+| 4.8 | (este commit) | 1.595 | 2026-10-04 | Panel admin «Reparar historial» en Ajustes: lista bajo demanda de huérfanos, botón y resultado por fila; error nunca se muestra como lista vacía. Mapper `historyRepairAdmin.ts` + 6 tests. Sonnet, sin salvaguarda extra |
+| 4.9 | (este commit) | 1.622 | 2026-10-04 | NC completa: solo `Accepted` pasa el claim a `annulled`; `Rejected`/`Draft`/sin estado lo dejan `annulling` sobre la factura original con el motivo en `last_error` → re-emisión y 2.ª anulación dan 409 con ese motivo, visible en Emisiones Bloqueadas. `closeAnnulmentClaim` en `recordAnnulment` (transacción y *fallback*). §1B por escrito. `/code-review high`: 8 hallazgos, 2 aplicados, 1 descartado, 5 → §H |
+| 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
+| T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
+| T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
 
-## 5. Hallazgos durante la ejecución
+## H. Hallazgos durante la ejecución
 
 _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
+
+**Estado tras T1 (revisado en 1.9 contra el código, 2026-10-02):**
+
+| Hallazgo | Estado | Destino |
+|---|---|---|
+| (1.5) `reconcileInvoice` sin deadline | **CERRADO** en 1.10 (NC en 1.6) | — |
+| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 |
+| (1.6) POST de NC recortado + reconciliación `null` libera el claim | **ABIERTO** (riesgo de NC duplicada) | T12 / C-19 |
+| (1.6) Presupuesto calculado a mano en 3 rutas | **ABIERTO** (verificado: `invoices/route.ts:209-220` y `credit-notes/route.ts`) | refactor, tras 1.10 |
+| (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
+| (1.10, nuevo) `ReconciliationBudgetExhaustedError` + helpers duplicados en `invoiceReconciliation.ts` y `creditNoteReconciliation.ts` | **ABIERTO** | mismo refactor |
+| (1.10, nuevo) Timeout del POST #1 calculado antes del claim | **ABIERTO** (ya listado en (1.6) «Presupuesto…»); con 1.10 una espera de claim > 60 s ya no rebasa el deadline en la reconciliación, pero sí adelanta el 504 | mismo refactor |
+| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI |
+| (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
+| (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
+| (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
+| (1.9, nuevo) Fases previas sin deadline | **CERRADO** en 2.5 (servicios en 2.3/2.4) | — |
+| (2.5, nuevo) Tramo previo con el deadline entero (280 s), no con el útil | **ABIERTO** | mismo refactor que (1.6) «Presupuesto…» |
+| (2.5, nuevo) `fetchInvoicesForConsultation` redundante con `fetchInvoices` | **CERRADO**: la emisión dejó de llamar a `fetchInvoices` en 2.8; desde 2.9 ninguna ruta de NC lo llama | — |
+| (2.5, nuevo) `request_budget_exhausted` como string en 3 clases | **ABIERTO** | mismo refactor que (1.6) |
+| (2.16, nuevo) `/api/annulment-detector` usa `fetchCreditNotesInProvet` con `modified__gte` = ventana: con 5 d no ve una anulación hecha en Provet hace más de 5 días sin reconciliar (el detector existe justo para eso). Salida honesta: usar `fetchCreditNotes` (NC sin ventana, ya existe desde 2.9) en el detector, o una constante propia de 30 d | **ABIERTO** | decisión de Jean; microtarea propia (Opus: toca H-14) |
+| (1.9, nuevo) Fluid compute sin confirmar | **ABIERTO** (mitad de producción de P-3) | acción de Jean en el dashboard |
+| (2.8, nuevo) Las dos lecturas de Provet de la emisión (`consultation__is` y NC) van en serie: hasta 2 × 30 s del tramo previo | **ABIERTO** (`Promise.all` las solaparía; cambia el orden de errores y los tests de reloj) | mismo refactor que (1.6) «Presupuesto…» |
+| (2.8, nuevo) `unionById` existe porque `fetchInvoicesForConsultation` devuelve la respuesta sin filtrar; cualquier otro llamador que una dos lecturas de `/invoice/` debe deduplicar | **CERRADO** en 2.9: `fetchInvoicesForConsultation` filtra en cliente por `consultation`; los conjuntos son disjuntos. `unionById` queda como defensa redundante (ver (2.9) abajo) | — |
+| (2.8, nuevo) La clave de identidad de factura `extractId(url) ?? id` está en 3 sitios (`invoiceIdOf` privado en `partialCreditNote.ts`, `relatedIds` y `unionById` en `invoices/route.ts`) | **ABIERTO** | mismo refactor |
+| (2.8, nuevo) `provetApi.ts` (servicio) importa un mapper (`hasRealCreditNote`); ya había precedente en otros servicios, sin ciclo hoy | **ABIERTO** (riesgo de ciclo si un mapper importa `provetApi`) | mismo refactor |
+| (2.9, nuevo) Cola de NC: los lotes `consultation__in` e `invoice__in` crecen con **todas** las NC (resueltas, anuladas, historia previa a la app); el de filas ya lo hacía antes de 2.9. Con > ~400 consultas con NC → `invoice_batch_too_large` → 502 en cada GET | **ABIERTO**: 2.10 acotó solo la cola de consultas; `credit-note-queue` sigue igual (no se puede filtrar por NC antes del fetch: `findFullReversal` necesita todas las NC de una consulta; habría que filtrar por consulta) | fuera de 2.10; 2.13 no lo cierra: **sin tarea asignada**, decisión de Jean (filtrar por consulta, subir el techo con medición o acotar la ventana de NC) |
+| (2.9, nuevo) `GET /api/credit-note-queue` sin deadline ni `maxDuration`; desde 2.9 hace 4 lecturas en serie (token, NC, ordinarias, filas) | **ABIERTO** | patrón de 2.7 |
+| (2.9, nuevo) `unionById` y su comentario en `invoices/route.ts` (líneas ~341-347) son redundantes: los conjuntos ya son disjuntos | **ABIERTO** (fuera de los archivos de 2.9; inocuo) | mismo refactor que (1.6) |
+| (2.9, nuevo) `fetchCreditNotes` ≈ `fetchCreditNotesInProvet` (solo cambian la ventana y el filtro en cliente, que el de H-14 no tiene); `fetchInvoicesForConsultations` copia dedupe + techo de `fetchInvoiceRowsForInvoices` | **ABIERTO** | **2.11** (helper `fetchByIds`) |
+| (2.9, nuevo) NC parcial por `GET /invoice/{id}/` (1 llamada, 250/min) en vez de la lista de NC | **ABIERTO** (requiere medir el detalle y su 404 contra Provet) | medición de Jean |
+| (2.10, nuevo) La lectura de NC de la cola (`credit_note__is`, sin ventana) va encadenada a `/consultation/` aunque no necesita sus ids: suma un salto si tarda más que la de `consultation__in` (ambas 1 página con < 1000 registros) | **ABIERTO** (lanzarla en paralelo obliga a pedirla también con ventana vacía) | mismo refactor que (1.6) «Presupuesto…» |
+| (2.10, nuevo) Techo de 800 sobre las consultas **de la ventana**: ≈ 27 consultas/día con 30 d → `consultation_batch_too_large` en cada sondeo. Antes el techo caía con > 800 facturas en toda la historia | **ABIERTO** (el diseño pide lote único; `medir-h1.ts` midió 8000 ids sin error de servidor; opciones: lotes, subir el techo con medición o acortar la ventana) | decisión de Jean |
+| (2.10, nuevo) Paginación con `ordering=-modified`: un registro editado durante la lectura puede salir en dos páginas (o faltar). Con NC parciales repetidas, `findFullReversal` las sumaría dos veces | **ABIERTO** (preexistente en todas las lecturas paginadas, también en el `fetchInvoices` anterior; imposible con 1 página) | mismo refactor que (2.8) «clave de identidad» |
+| (2.10, nuevo) `fetchInvoices` (lee `/invoice/` entero) sin llamadores de producción; solo exportado y en tests | **CERRADO** en 2.13 (borrada) | — |
+| (2.11, nuevo) `fetchClients`, `fetchPatients`, `fetchPhoneNumbers` (tablas enteras) sin llamadores de producción; solo exportados y en tests | **CERRADO** en 2.13 (borradas) | — |
+| (2.13, nuevo) **Criterio de peso de T2 no cumplido**: `/invoice/` 30 % con 3 dispositivos aun con una sola página (2 llamadas por sondeo), y el nº de llamadas por colección crece con `ceil(N_ventana / 50)` (105 % en `/invoice/` con 300 consultas en ventana) | **ABIERTO** | decisión de Jean: single-flight por clave de ventana **con TTL** entre dispositivos (T2 lo excluyó, §4.2), espaciar el sondeo (`NEXT_PUBLIC_QUEUE_POLL_MS`), o aceptar 1–2 dispositivos; medir N_ventana real y capturar un 429 |
+| (2.13, nuevo) H-15: sin cabeceras de rate limit ni 429 capturados; el peso sigue siendo documentado | **ABIERTO** | medición de Jean en producción/preview |
+
+- **(1.9) Las fases previas a la emisión no consumen el deadline.** Provet
+  (`firstPage`: 30 s/página, ≤ 50 páginas, ≤ 4 esperas de 10 s por página) y
+  `getSiigoAccessToken` (120 s, `AbortController` propio en `siigoAuth.ts:117`,
+  no `fetchWithTimeout`) usan topes fijos. La compuerta de 1.5 rechaza sin claim
+  si el restante no alcanza, pero solo si la función sigue viva: un tramo previo
+  > 280 s lo mata la plataforma antes de llegar a la compuerta (sin claim, sin
+  daño, pero con 504 no-JSON). Arreglo: pasar el `Deadline` a `fetchProvetPage`
+  y a `getSiigoAccessToken`; T2 ya reduce las llamadas a Provet.
+- **(2.5) El tramo previo usa el deadline entero, no el útil.** La compuerta
+  exige `MIN_POST_TIMEOUT_MS + reconcileReserveMs()` ≈ 92 s libres (30 s en la
+  parcial), pero Provet y el auth reciben los 280 s: pasado P ≈ 188 s el 503 ya
+  es seguro y aun así se siguen pidiendo páginas (hasta ~90 s de espera y peso
+  de rate limit de Provet perdidos). Arreglo: un deadline del tramo previo =
+  `280 s − reserva − POST mínimo`, o comprobar la compuerta también antes del
+  auth. Sin riesgo de claim; latencia y carga. Del `/code-review high` de 2.5.
+- **(2.5) `fetchInvoicesForConsultation` es redundante** con `fetchInvoices`
+  (sin filtro, se pide en cada emisión desde C-18): `resolveConsultationInvoiceTotal`
+  ya filtra en cliente, así que daría lo mismo con `allProvetInvoices`. Una
+  petición a `/invoice/` de más por emisión. Lo resuelve 2.9 al dejar de bajar
+  `/invoice/` entero.
+- **(2.5) `request_budget_exhausted` se compara como string** en `ProvetAuthError`,
+  `ProvetApiError` y `SiigoAuthError`, con tres formas en tres rutas. Un servicio
+  nuevo con deadline o una errata caen en silencio al 502. Arreglo: una
+  `RequestBudgetExhaustedError` en `httpTimeout.ts`. Mismo refactor que (1.6).
+- **(1.10) Duplicación de la reconciliación bajo deadline.** `ReconciliationBudgetExhaustedError`,
+  `lookupTimeoutMs`, `lookupTimeoutError`, `readJson` y `SIIGO_RECONCILE_TIMEOUT_MS`
+  existen ahora en `invoiceReconciliation.ts` **y** en `creditNoteReconciliation.ts`
+  (fuera del alcance de 1.10). Son dos clases distintas con el mismo nombre: un
+  `instanceof` contra la importación equivocada falla en silencio (cae al 502
+  genérico; claim igualmente no liberado). Arreglo: exportar una sola vez desde
+  `invoiceReconciliation.ts` (del que `creditNoteReconciliation.ts` ya depende).
+  Sugerencia del review, mismo refactor: mapear el 504 en el `catch` exterior
+  en lugar del envoltorio `reconcileWithinBudget`.
+- **(1.10) `errorTranslator.emission_time_budget_exhausted` dice «no se reintentó
+  por tiempo».** Desde 1.10 el código también cubre «no quedó tiempo para
+  verificar» (tras el POST #1 **o** el #2) y «la factura SÍ existe, CUFE sin leer».
+  El mensaje de la API (y `last_error`) es exacto; el texto traducido por código
+  que vea la recepcionista, no. Fuera de alcance (`errorTranslator.ts`).
+- **(1.10) Mismo caso en NC:** `reconcileCreditNote` con la NC ya encontrada y el
+  detalle sin tiempo lanza `ReconciliationBudgetExhaustedError` sin el id; una
+  coincidencia en una página anterior también se pierde si se agota el tiempo en
+  la siguiente. 1.10 lo corrigió solo en facturas (`foundInvoice`).
+- **(1.9) `siigoApi.ts:194` y `siigoAuth.ts:117` siguen usando
+  `setTimeout`+`AbortController` en vez de `fetchWithTimeout`** (descarga PDF/XML
+  y auth). Sin riesgo de claim; inconsistencia de patrón.
+
+- **(1.5) `reconcileInvoice` no recibe el deadline.** Tras el POST #2 la
+  reconciliación usa sus 30 s por petición (peor caso 5 páginas + detalle ≈ 180 s)
+  y puede rebasar los 300 s: la plataforma mata la función y el claim queda
+  `pending` (bloqueante, seguro) con un 504 no-JSON. La reserva de 60 s cubre
+  lista + detalle, no el peor caso. Arreglo: `timeoutMs`/deadline opcional en
+  `findInvoiceByMarker`/`fetchInvoiceDetail`. Encaja con 1.6 (mismo patrón en NC).
+- **(1.5) `fetchWithTimeout` deja la señal armada durante la lectura del body.**
+  `res.json()` en `invoiceReconciliation.ts:167,219`,
+  `creditNoteReconciliation.ts:89,131`, `provetApi.ts:149`, `provetAuth.ts:104,114`
+  y `siigoCatalogs.ts:53` puede lanzar un `DOMException TimeoutError` crudo, no
+  mapeado a `SiigoApiError`/`ProvetApiError`. Dirección segura (no libera
+  claims), pero el usuario ve un 500 en inglés. Corregido solo en `postToSiigo`.
+- **(1.6) Un POST de NC recortado a ≥ 30 s + reconciliación `null` libera el claim.**
+  Semántica previa (antes con 120 s fijos), no cambiada por spec. Con el recorte
+  la ventana en la que Siigo aún procesa al consultar es mayor: un `null` tras
+  timeout podría ser "todavía no aparece", y Anular de nuevo usa otra
+  Idempotency-Key → posible NC duplicada. Revisar en T6/C-19 (p. ej. no liberar
+  tras timeout del POST, solo tras 5xx con cuerpo).
+- **(1.6) Presupuesto calculado a mano en 3 rutas.** `RECONCILE_ESTIMATE_MS`,
+  `MIN_POST_TIMEOUT_MS`, `reconcileReserveMs`, `reconcileDelayMs` duplicados en
+  `invoices`, `credit-notes` y `partial-credit-notes`. Mejor: `postToSiigo` que
+  reciba un `Deadline` y lance un error tipado de presupuesto, + constantes junto
+  a `REQUEST_BUDGET_MS`. Incluye mover el cálculo del POST de facturas a después
+  del claim (hoy `invoices/route.ts` lo calcula antes de `acquireInvoiceClaim`).
+- **(1.6) `readJson` de `creditNoteReconciliation.ts` duplica el mapeo de
+  `postToSiigo`.** El hallazgo (1.5) del body sigue abierto para
+  `invoiceReconciliation.ts`, `provetApi.ts`, `provetAuth.ts`, `siigoCatalogs.ts`;
+  ya cerrado en `creditNoteReconciliation.ts`. Un helper compartido cubriría todos.
+- **(2.18) Techo de 4.000 ids en el rango de pendientes antiguos.** `fetchByIds`
+  (2.17) falla con `consultation_batch_too_large` por encima de 20 lotes × 200;
+  2.18 le pasa ~30 d de consultas. Con 50/día = 1.500 (8 lotes); el techo llega
+  con ≈ 133/día. Falla con un 502 visible (nunca una lista truncada). Si la
+  premisa de volumen sube, partir el rango en tramos o subir el techo solo para
+  esta ruta. Del `/code-review high` de 2.18.
+- **(2.18) No hay forma de emitir una consulta que salió de la ventana.** La
+  vista solo informa; la cola no la muestra. Hoy el camino es ampliar
+  `PROVET_SYNC_WINDOW_DAYS` temporalmente. Decidir si hace falta una acción
+  «traer a la cola» (fuera del alcance: 2.18 es solo lectura).
+- **(2.18) La lista no está paginada.** `03_UI_UX_DESIGN_SPEC` pide paginación
+  explícita; con la premisa (consultas facturadas al momento) la lista debería
+  estar casi vacía. Truncarla sería un falso negativo; paginar si crece.
+- **(2.18) Una consulta revertida del todo por una NC de Provet sale como
+  pendiente** (marcada «con nota crédito»), aunque no quede nada que facturar:
+  decidir la reversión total exige las filas (`findFullReversal`), que la vista
+  no pide. Falso positivo, no negativo.
+- **(T2 cierre) `/invoicerow/` es el endpoint más cargado de la cola** (≈ 22
+  páginas por abanico con 250 consultas en la ventana → ≈ 44 % de 100/min por
+  instancia). Opciones: pedir filas solo de las consultas sin documento DIAN, o un
+  TTL mayor. Decidir con el log de 2.14.
+- **(12.2) Los 409 de anulación no tienen traducción.** `annulment_not_allowed` y
+  `annulment_blocked_by_credit_note` no están en `ERROR_TRANSLATIONS`; el cliente
+  (`page.tsx`, `translateSiigoError`) los muestra con el texto genérico «No se pudo
+  emitir la factura… intente nuevamente», y se pierde el motivo del servidor (p. ej.
+  «ya tiene nota(s) crédito parcial(es)… cree la nota crédito en Provet»). Añadir
+  las entradas o dejar pasar el mensaje del servidor como hace
+  `consultation_already_claimed`. Del `/code-review high` de 12.2. **CERRADO en 12.5**
+  (el cliente pasa el mensaje del servidor).
+- **(12.4) Forma de `GET /v1/invoices/{id}` sin medir.** El espejo usa la forma
+  DOCUMENTADA (§3.1) y falla cerrado. Antes de producción con DIAN real: correr
+  `scripts/medir-t12.ts` contra Siigo y registrar en `EVIDENCIA_APIS.md`; si
+  `description`, `discount` (objeto), `taxes[].base_value` o `price` neto difieren, ajustar
+  `siigoInvoiceSourceSchema`. Condición 4 de 12.4.
+- **(12.4) Descuentos y obsequios no se pueden anular desde la app.** Una línea con
+  descuento ≠ 0 o `price` 0 → 409 (NC manual). Hoy la app no emite ninguna de las dos
+  (descuento 0; un obsequio sí: H-18, `price: 0` + `tax_base`), así que **una factura
+  con obsequio no se puede anular desde la app**. Resolver cuando 12.1 muestre si la
+  respuesta trae `tax_base`/`taxpayer`.
+- **(12.5) `toCreditNotePayload` sin llamadores de producción.** Solo lo usan
+  `creditNote.test.ts` y `siigoApi.test.ts`. No se borró aquí (arrastra tests del
+  contrato de NC); borrar junto con sus tests.
+- **(12.4) `retryWithBackoff` del cliente reintenta un 400.** Visto en el
+  `/code-review high` de 12.4 (#1): con el cliente viejo, el 400 de `payload` se repite
+  hasta 5 veces. **CERRADO en 12.5** (`retryWithBackoff` solo reintenta
+  `requests_limit`/`service_unavailable`).
+- **(12.6) `mail.send: true` fijo en la NC de anulación** (`creditNoteFromSiigo.ts`),
+  igual que `stamp.send`: siempre se envía correo al cliente al timbrar. Si T10 hace
+  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo).
+- **(12.6) D4 aceptado:** sin identidad individual (credenciales compartidas), la
+  anulación no deja rastro de quién la pidió. Revisar cuando exista login por persona.
+- **(12.6) Las NC parciales (C-19) y la reconciliación con `null` que libera el claim**
+  (1.6/1.10, «T12 / C-19») **siguen ABIERTOS**: T12 solo cubrió la anulación total.
+- **(T4 plan) NC `Rejected` marca el claim `annulled`.** `credit-notes/route.ts`
+  llama a `markClaimAnnulled(consultationId, response.id)` sea cual sea el estado de la
+  NC; 12.5 solo corrigió el historial (el original no pasa a `Annulled` si la NC es
+  `Rejected`). Con el claim `annulled`, `acquireInvoiceClaim` deja re-facturar una
+  consulta cuya factura sigue **viva** en la DIAN → doble declaración. T4 (4.4) mantiene
+  la regla actual del claim por alcance. **ABIERTO** → T11 o microtarea propia (Opus),
+  pregunta 3 de §6.5.
+- **(T4 plan) `releaseClaimAsAdmin` libera `pending`/`unknown`/`annulling`** aunque el
+  documento pueda existir; solo `emitted` está protegido. T4 deja de producir `unknown`
+  por un fallo de BD tras Siigo OK (4.3), pero el resto sigue → T6.
+- **(4.2) `markClaimEmitted` no tiene guard de estado** (`WHERE consultation_id = $1`): si un admin libera el
+  claim y otra emisión crea uno `pending` nuevo, la emisión vieja que vuelve de Siigo lo pisa (`emitted` con su
+  factura) sin log. Preexistente; 4.2 conserva el guard actual (§6.2-G). **ABIERTO** → T6 (o junto a 4.9/4.10).
+- **(4.2) `INVOICE_COLUMNS`/`rowToEntry` viven en `invoiceHistoryStore.ts`:** el `GET` de solo lectura de
+  `invoice-history/route.ts` arrastra los módulos de claims. Moverlos a un módulo de filas propio. Refactor menor.
+- **(4.2) INSERT duplicado:** el `PUT` de `invoice-history/route.ts` mantiene su propia lista de columnas y
+  mapeo de parámetros. Desaparece con 4.6.
+- **(4.3) Escritura del historial tras Siigo sin deadline:** `recordInvoiceEmission` (connect + transacción y, si
+  falla, un segundo connect del fallback) no consume `deadline`. Con `connectionTimeoutMillis` del pool, un BD lento
+  tras una reconciliación que agotó el presupuesto (280 s) puede pasar `maxDuration` (300 s): factura timbrada,
+  claim `pending`, el cliente no ve el CUFE. Antes de 4.3 ya había 1 escritura sin deadline (`markClaimEmitted`);
+  4.3 la duplica en el peor caso. Arreglo posible: reservar tiempo de BD en `reconcileReserveMs` o acotar el
+  `connect` con el tiempo restante. **ABIERTO** (afecta igual a 4.4).
+- **(4.3) Lectura de `catalog_mapping` en serie y sin deadline** antes del claim (1 consulta, hasta el
+  `connectionTimeoutMillis` si la BD tarda) resta tiempo al primer POST. Aceptado en §6.4 (1 consulta más); se
+  podría lanzar en paralelo con las lecturas de Provet. Menor.
+- **(4.3) Hasta 4.5, el `PUT` del navegador pisa la fila del servidor** (`DO UPDATE`), incluido el
+  `payment_method` corregido por `historyPaymentMethod`, con `values.paymentMethod` del drawer. Es el caso de §6.2-E
+  («inocuo y temporal») pero no del todo inocuo: la etiqueta decide la NC parcial. **Desplegar 4.3–4.5 juntas.**
+- **(4.4) Escritura del historial de las NC sin deadline:** mismo hallazgo que (4.3), confirmado en las dos NC.
+  Total: tras una reconciliación que gaste `reconcileReserveMs` (~62 s), `recordAnnulment` (connect + transacción con
+  `FOR UPDATE` + connect del *fallback*) puede pasar `maxDuration`. Parcial: el POST recibe **todo** el restante
+  (sin reserva) y el comentario de `MIN_POST_TIMEOUT_MS` cuenta solo «esa escritura de BD» (antes 1 `UPDATE`, ahora
+  una transacción + *fallback*). Resultado si pasa: NC timbrada, claim `annulling`/`pending`, el cliente no ve el
+  CUDE; en la total, `annulling` es liberable por admin → riesgo de 2.ª NC. **ABIERTO** → mismo refactor de
+  presupuesto que (1.6) (reservar tiempo de BD o acotar el `connect` con el restante).
+- **(4.4) Hasta 4.5, el `PUT` del navegador también pisa las filas de NC** (`page.tsx`: `buildAnnulmentHistory`,
+  `buildPartialCreditNoteEntry` con datos del historial **local**): si el original no está en el historial local, la
+  NC parcial queda con `payment_method = ""` en BD, y es la etiqueta que decide el medio de pago. Mismo caso que
+  (4.3). **Desplegar 4.3–4.5 juntas.**
+- **(4.4) La fila de la NC parcial copia el `formSnapshot` del original** (`buildPartialCreditNoteEntry`, literal de
+  `page.tsx` desde 4.1): el historial muestra como «Total» de la NC el `paidAmount` de la factura entera, no el
+  valor acreditado. Preexistente en el cliente; desde 4.4 queda fijo en BD (`DO NOTHING`, y sin `PUT` desde 4.6).
+  **ABIERTO**: forzar `paidAmount` = Σ `payload.payments` de la NC (como en la factura) en el constructor; menor,
+  sin efecto fiscal.
+- **(4.4) Tras Siigo OK las rutas de NC dependen de que el store nunca lance.** Se quitó el `try/catch` local: si
+  `recordPartialCreditNote` lanzara (hoy no puede: contrato y tests de 4.2), el `catch` exterior marcaría `unknown`
+  + 502 un documento timbrado; en la total, 500. Defensa posible: bandera «timbrado» antes del store. Menor.
+- **(4.4) Mock en memoria de `invoices` repetido** en `invoices`, `credit-notes`, `partial-credit-notes` e
+  `invoiceHistoryStore` (`*.test.ts`), con diferencias (copia superficial vs profunda). Extraer a `src/test/`.
+  Refactor menor.
+- **(4.2) Saneado repetido:** `recordAnnulment`/`recordPartialCreditNote` construyen y sanean la fila fuera y
+  dentro de la transacción, e `insertHistoryRow` vuelve a sanear (hasta 3 `safeParse`). Coste despreciable frente
+  al POST a Siigo; simplificable.
+- **(4.7) Huérfanos cuyo claim ya avanzó no se ven ni se reparan.** La lista (3a–3c) y la deducción del tipo parten
+  del `invoice_id` **actual** del claim: una factura `persisted: false` que luego se anula (el claim pasa a guardar el id
+  de la NC) o una NC total sin fila cuya consulta se re-factura (el claim pasa a la factura nueva) quedan fuera →
+  `not_found`. La fila del original tampoco se reconstruye al reparar la NC (solo se marca `Annulled` si existe).
+  Arreglo posible: buscar documentos por `credit_note_claims.siigo_invoice_id` y por las filas de NC (`observations`),
+  o guardar el id original en una columna (DDL). **ABIERTO**, menor (requiere dos fallos seguidos).
+- **(4.7) Lecturas duplicadas:** `readRow` de `invoiceHistoryRepair.ts` copia el `readHistoryRow` privado del store, y
+  `readPaymentMappings` copia la de `invoices/route.ts` (ya eran 2 lectores de `catalog_mapping`, §6.4). Exportarlas
+  del store / de un servicio de `catalog_mapping`. Refactor menor.
+- **(4.9) Sin camino de salida automático para una NC no aceptada.** El claim queda `annulling` hasta que un admin lo
+  libera (borra) tras verificar en Siigo Nube que la NC corregida fue aceptada; nada vuelve a consultar el estado
+  DIAN. Si producción devuelve la NC sin `stamp` o en `Draft` (nunca medido, §4.1 [OBS]), **toda** anulación pasa
+  por ese paso admin. **ABIERTO** → medir con la primera NC real; T6/T11 (reconsulta de `GET /v1/credit-notes/{id}`
+  y transición a `annulled`).
+- **(4.9) Panel admin no distingue «NC no aceptada» de «anulación muerta».** `invoiceClaimsAdmin.ts:60` muestra la
+  pista genérica de `annulling` (`releasable: true`); el motivo sí sale en «Último error». Liberar antes de que la
+  DIAN acepte la NC corregida reabre la doble declaración. **ABIERTO** → pista específica cuando `last_error` existe
+  (UI, Sonnet) o T6.
+- **(4.9) Historial y claim discrepan con NC `Draft`/sin estado.** `buildAnnulmentHistory` (12.5) marca el original
+  `Annulled` salvo `Rejected`, y el toast dice «la factura … se marcó anulada»; el claim ahora la trata como vigente.
+  Seguro en lo fiscal (bloquea), confuso en pantalla. **ABIERTO** → decisión de Jean: alinear el historial a «solo
+  `Accepted` anula» (mapper + `page.tsx`) en 4.11/T11.
+- **(4.9) NC no aceptada + fallo de BD → la reparación no la encuentra.** Con `persisted: false` la NC `Rejected`
+  queda sin fila y el claim conserva el id de la factura (el de la NC solo está en `last_error`): 3b solo mira
+  claims `annulled` → `not_found`. Requiere dos fallos seguidos. **ABIERTO**, mismo arreglo que (4.7) «Huérfanos…».
+- **(4.9) `annulling` + `last_error` es un subestado implícito.** Los demás lectores lo tratan como anulación en curso
+  (`stalePendingAdmin` «anulación sin terminar»; `creditNoteClaims.ts:102` rechaza la NC parcial con «anulada o en
+  anulación», lo que es seguro). Un estado propio (`annulment_unconfirmed`) o una columna con el id de la NC exige DDL.
+  **ABIERTO** → T6/T11.
+- **(4.10) `rejected` fuera del tope y fuera del guard de C-10 — riesgo de crédito de más si se reenvía.** Por
+  requisito, una NC parcial `rejected` no suma al tope, y `acquireAnnulmentClaim` (`invoiceClaims.ts:235`, lista
+  `pending/resolved/unknown` copiada a mano, no `ACTIVE_CREDIT_NOTE_STATUSES`) tampoco la ve. Pero el documento
+  rechazado **sigue en Siigo** y el mensaje indica «corríjala y reenvíela en Siigo Nube»: si la DIAN la acepta tras el
+  reenvío, el claim sigue `rejected` y otra NC parcial o un Anular pueden pasar → crédito total > factura. **ABIERTO —
+  decisión de Jean:** (a) mantener (riesgo aceptado, requiere que el reenvío nunca se haga sin avisar), (b) contar
+  `rejected` en el tope y en C-10 (contradice el requisito «no suma al tope»), o (c) T6/T11: reconsulta de
+  `GET /v1/credit-notes/{id}` que mueva `rejected`/`unknown` → `resolved`. Unificar las dos listas de estados activos.
+- **(4.10) Sin salida de `unknown`/`rejected` con documento.** Igual que (4.9): nada vuelve a consultar el estado DIAN.
+  Un `unknown` con documento ya no es liberable (cierra la vía de duplicado), así que queda en la cola para siempre
+  aunque la DIAN lo acepte. Si producción devuelve `Draft` tras el POST (nunca medido), **toda** NC parcial queda así.
+  **ABIERTO** → medir con la primera NC real; T6/T11 (misma reconsulta).
+- **(4.10) NC parcial no aceptada + fallo de BD → la reparación no la encuentra.** 3c y `resolveTarget`/
+  `claimStillConfirms` (`invoiceHistoryRepair.ts`) solo aceptan `resolved`; con `persisted: false` una NC `Rejected`/
+  `Draft` queda sin fila y `not_repairable`. Requiere dos fallos seguidos. **ABIERTO**, junto con (4.9) ídem.
+- **(4.10) Toast «emitida» para una NC rechazada.** `page.tsx` (`handlePartialCreditNoteConfirm`) trata cualquier 200 con
+  `id` como éxito; la cola se recarga al instante y la muestra `rejected`, pero el toast miente. **ABIERTO** → UI
+  (Sonnet): toast/banner según `status`, junto con el toast de (4.9) «Historial y claim discrepan».
+
+**Estado tras T4 (revisado en 4.11 contra el código, 2026-10-04):**
+
+- **(4.11) D4 sigue abierto en la lectura.** `GET /api/invoice-history` (`route.ts:23-24`) valida el arreglo entero
+  con `safeParse`: una sola fila inválida **ya guardada** devuelve 503 + `[]` y deja a todo el personal sin
+  historial. T4 solo evita que el servidor escriba filas así. **ABIERTO** → validar fila por fila (descartar y
+  loguear la mala, devolver el resto) o T13 (paginación del historial). Sonnet, sin salvaguarda extra.
+- **(4.11) Verificación SQL de Jean sin registrar.** Consultas 1–2 de `docs/SQL_T4_verificacion.sql` (restricción
+  única en `invoices.invoice_id`, columnas) y, tras desplegar, 3a–3c vacías. **ABIERTO** → Jean.
+- **(4.9/4.10) Decisiones de Jean pendientes** (alinear historial a «solo `Accepted` anula»; `rejected` fuera del
+  tope y de C-10): ver los hallazgos 4.9/4.10 de arriba. No se resolvieron en el cierre.

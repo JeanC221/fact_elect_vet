@@ -17,6 +17,56 @@ describe("translateSiigoError", () => {
     expect(r.detail).toBe("raw id msg");
   });
 
+  it("task 1.5 — emission_time_budget_exhausted says the consultation is blocked, never 'intente nuevamente'", () => {
+    const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "x"));
+    expect(r).toMatchObject({ severity: "error", retryable: false });
+    expect(r.message).toContain("no se reintentó por tiempo");
+    expect(r.message).not.toContain("intente nuevamente");
+  });
+
+  it("task 1.5 — emission_not_started_time_budget says nothing was created", () => {
+    const r = translateSiigoError(new SiigoApiError("emission_not_started_time_budget", "x"));
+    expect(r.message).toContain("No se creó nada");
+  });
+
+  it("task 1.6 — credit-note budget codes say the document is blocked and are never retryable", () => {
+    for (const code of ["annulment_time_budget_exhausted", "credit_note_time_budget_exhausted"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "x"));
+      expect(r).toMatchObject({ code, severity: "error", retryable: false });
+      expect(r.message).toContain("bloqueada");
+      expect(r.message).not.toContain("intente nuevamente");
+    }
+  });
+
+  it("task 12.2 — annulment_invoice_mismatch says nothing was sent and is not retryable", () => {
+    const r = translateSiigoError(new SiigoApiError("annulment_invoice_mismatch", "x"));
+    expect(r).toMatchObject({ code: "annulment_invoice_mismatch", severity: "error", retryable: false });
+    expect(r.message).toContain("No se envió nada a Siigo");
+  });
+
+  it.each([
+    "credit_note_source_unverified",
+    "credit_note_source_mismatch",
+    "credit_note_source_unavailable",
+    "credit_note_settings_unavailable",
+    "missing_credit_note_document_type",
+  ])("task 12.4 — %s has its own Spanish entry, says nothing was sent and is not retryable", (code) => {
+    const r = translateSiigoError(new SiigoApiError(code, "x"));
+    expect(r).toMatchObject({ code, retryable: false });
+    expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
+  });
+
+  it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
+    const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
+    expect(r.code).toBe("queue_time_budget_exhausted");
+    expect(r.message).toMatch(/No se modificó nada/);
+  });
+
+  it("task 1.6 — credit_note_not_started_time_budget says nothing was created", () => {
+    const r = translateSiigoError(new SiigoApiError("credit_note_not_started_time_budget", "x"));
+    expect(r.message).toContain("No se creó nada");
+  });
+
   it("maps invalid_total_payments to error/edit_payments/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
     expect(r).toMatchObject({ severity: "error", quickAction: "edit_payments", retryable: false });

@@ -154,6 +154,106 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  emission_time_budget_exhausted: {
+    // Task 1.5. The claim is parked in `unknown`: a blind retry is exactly
+    // what must not happen, so retryable: false like reconciliation_truncated.
+    message:
+      "Siigo falló y no se reintentó por tiempo. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  emission_not_started_time_budget: {
+    // Task 1.5. Refused before the claim and before any POST: nothing exists
+    // at Siigo, so a manual retry is safe.
+    message: "No se envió la factura a Siigo por falta de tiempo en la petición. No se creó nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  annulment_time_budget_exhausted: {
+    // Task 1.6. The annulment claim stays `annulling`: retrying blindly could
+    // void the invoice twice, so retryable: false.
+    message:
+      "Siigo falló al emitir la nota crédito y no quedó tiempo para verificarla. La anulación quedó bloqueada: revise en Siigo Nube si la nota crédito existe antes de liberarla.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_time_budget_exhausted: {
+    // Task 1.6. Partial credit note parked in `unknown`: never retry blindly.
+    message:
+      "Se agotó el tiempo antes de que Siigo confirmara la nota crédito. Quedó bloqueada: verifíquela en Siigo Nube y resuélvala en Emisiones Bloqueadas antes de reintentar.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_not_started_time_budget: {
+    // Task 1.6. Refused before the claim and before any POST: a manual retry is safe.
+    message: "No se envió la nota crédito a Siigo por falta de tiempo en la petición. No se creó nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  annulment_invoice_mismatch: {
+    // Task 12.2. The credit note targeted an invoice other than the one this
+    // consultation emitted. Refused before the claim moved and before any POST.
+    message:
+      "La factura que intenta anular no es la factura vigente de esta consulta. No se envió nada a Siigo; recargue el historial y anule desde la factura correcta.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_source_unverified: {
+    // Task 12.4. The stamped invoice did not have the documented shape or its
+    // line arithmetic: nothing is mirrored from a document the app cannot read
+    // with certainty. Refused before the claim; retrying gives the same answer.
+    message:
+      "No se pudo verificar la factura en Siigo para armar la nota crédito. No se envió nada y la factura no quedó bloqueada. Emita la nota crédito manualmente en Siigo Nube.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_source_mismatch: {
+    // Task 12.4. Σ items / payments / total of the stamped invoice disagree to
+    // the cent. Never "fixed": the credit note is issued by hand.
+    message:
+      "La factura en Siigo no cuadra (ítems, pagos y total no coinciden). No se envió nada y la factura no quedó bloqueada. Emita la nota crédito manualmente en Siigo Nube.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_source_unavailable: {
+    // Task 12.4. The invoice could not be read; nothing was claimed or sent.
+    // Neutral on retrying: a 404 repeats; the route's own message says which.
+    message: "No se pudo leer la factura en Siigo para armar la nota crédito. No se envió nada y la factura no quedó bloqueada.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  credit_note_settings_unavailable: {
+    // Task 12.4. The NC document type could not be read from the server store.
+    message: "No se pudo leer la configuración de la nota crédito. No se envió nada; puede reintentar.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
+  missing_credit_note_document_type: {
+    // Task 12.4. Server-side twin of MissingCreditNoteSettingError (same remedy).
+    message:
+      "Falta configurar el tipo de comprobante (Nota Crédito) de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de anular.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  queue_time_budget_exhausted: {
+    // Task 2.7. Read-only poll: nothing was written, the next poll retries.
+    message:
+      "Provet tardó demasiado en responder y no se pudo actualizar la cola. No se modificó nada; se reintentará en el próximo sondeo.",
+    severity: "warning",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
     message: "Servidor de facturación ocupado. Reintento automático en curso...",
     severity: "warning",
@@ -230,7 +330,11 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // attempt could not be confirmed). Replacing it with a table entry would
     // surface the generic "verifique los datos e intente nuevamente" — advice
     // to do exactly the wrong thing when the consultation is already invoiced.
-    if (error.code === "consultation_already_claimed") {
+    if (
+      error.code === "consultation_already_claimed" ||
+      error.code === "annulment_not_allowed" ||
+      error.code === "annulment_blocked_by_credit_note"
+    ) {
       return {
         code: error.code,
         message: error.message,

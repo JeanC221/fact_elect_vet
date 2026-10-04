@@ -4,7 +4,7 @@ import {
   buildItemMappingRows, buildPaymentMappingRows,
   defaultItemMapping, defaultPaymentMapping, reconcileMapping,
   serializeCatalogMapping, parseCatalogMapping, catalogMappingSchema,
-  nameSimilarity, rankSiigoProductsFor,
+  nameSimilarity, rankSiigoProductsFor, historyPaymentMethod,
 } from "./catalogMapping";
 import { mockConsultations } from "@/mocks/provet";
 import { mockSiigoProducts, mockSiigoPaymentTypes } from "@/mocks/siigo";
@@ -174,5 +174,41 @@ describe("catalogMappingSchema", () => {
     const ok = { items: [{ provetCode: "X", siigoProductId: null }],
       payments: [{ provetMethod: "Y", siigoPaymentTypeId: null }], version: 0, updatedAt: "2026-08-26T00:00:00.000Z" };
     expect(catalogMappingSchema.safeParse(ok).success).toBe(true);
+  });
+});
+describe("historyPaymentMethod (task 4.3, §6.2-B)", () => {
+  const payments = [
+    { provetMethod: "Efectivo", siigoPaymentTypeId: 10 },
+    { provetMethod: "Contado", siigoPaymentTypeId: 10 },
+    { provetMethod: "Tarjeta", siigoPaymentTypeId: 20 },
+    { provetMethod: "Sin mapear", siigoPaymentTypeId: null },
+  ];
+
+  it("keeps the declared label when it maps to the payment the document carries", () => {
+    expect(historyPaymentMethod("Contado", 10, payments)).toBe("Contado");
+  });
+
+  it("replaces a declared label that maps elsewhere with the first label for the real payment", () => {
+    expect(historyPaymentMethod("Tarjeta", 10, payments)).toBe("Efectivo");
+  });
+
+  it("replaces an unmapped or absent label the same way", () => {
+    expect(historyPaymentMethod("Sin mapear", 20, payments)).toBe("Tarjeta");
+    expect(historyPaymentMethod(undefined, 20, payments)).toBe("Tarjeta");
+  });
+
+  it("returns an empty label when no mapping points at the payment", () => {
+    expect(historyPaymentMethod("Efectivo", 99, payments)).toBe("");
+    expect(historyPaymentMethod("Efectivo", 10, [])).toBe("");
+  });
+
+  it("uses the first entry for a duplicated label, like resolvePaymentTypeId", () => {
+    const dup = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 20 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10 }, { provetMethod: "Contado", siigoPaymentTypeId: 10 }];
+    expect(historyPaymentMethod("Efectivo", 20, dup)).toBe("Efectivo");
+    expect(historyPaymentMethod("Contado", 10, dup)).toBe("Contado");
+    // "Efectivo" also points at 10, but resolves to 20: never the fallback for 10.
+    expect(historyPaymentMethod(undefined, 10, dup)).toBe("Contado");
+    expect(historyPaymentMethod("Efectivo", 10, dup)).toBe("Contado");
+    expect(historyPaymentMethod(undefined, 10, dup.slice(0, 2))).toBe("");
   });
 });

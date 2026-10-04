@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { siigoErrorSchema } from "@/schemas/siigo";
 import { SiigoApiError, SIIGO_POST_TIMEOUT_MS } from "./siigoApi";
+import { singleFlight } from "./singleFlight";
+import {
+  fetchWithTimeout,
+  HttpTimeoutError,
+  isTimeoutError,
+  type Deadline,
+} from "./httpTimeout";
 
 /** Custom error class for Siigo OAuth failures. */
 export class SiigoAuthError extends SiigoApiError {
@@ -27,6 +34,9 @@ interface AuthCache {
 
 const tokenCache = new Map<string, AuthCache>();
 
+/** Concurrent cache misses per credential key share one token POST. */
+const tokenFlight = singleFlight<string, SiigoAuthResult>();
+
 /** Reset the in-memory token cache (test hook). */
 export function resetSiigoAuthCache(): void {
   tokenCache.clear();
@@ -49,6 +59,13 @@ function requireEnv(name: string): string {
     );
   }
   return value;
+}
+
+function bodyTimeout(): SiigoAuthError {
+  return new SiigoAuthError(
+    "request_timeout",
+    "El servicio de autenticación de Siigo no terminó de enviar la respuesta a tiempo.",
+  );
 }
 
 /** Result of a successful Siigo authentication. */
@@ -98,43 +115,75 @@ function cacheKeyFor(partnerId: string, username: string, accessKey: string): st
  * Retrieve a valid Siigo access token using the Client Credentials Grant
  * against POST /auth. Tokens are cached in memory and renewed before expiry.
  * Pass explicit `credentials` to bypass env vars (UI health/catalog checks).
+ * With a `deadline`, the request timeout is `min(SIIGO_POST_TIMEOUT_MS,
+ * remaining)` and no request is made once the budget is spent.
  */
 export async function getSiigoAccessToken(
   credentials?: SiigoCredentials,
+  deadline?: Deadline,
 ): Promise<SiigoAuthResult> {
   const baseUrl = siigoBaseUrl();
   const { username, accessKey, partnerId } = resolveCreds(credentials);
   const key = cacheKeyFor(partnerId, username, accessKey);
 
-  const now = Date.now();
   const cached = tokenCache.get(key);
-  if (cached && now < cached.expiresAt - 60_000) {
+  if (cached && Date.now() < cached.expiresAt - 60_000) {
     return { accessToken: cached.accessToken, partnerId };
   }
 
+  return tokenFlight.run(
+    key,
+    () => requestSiigoToken(baseUrl, { username, accessKey, partnerId }, key, deadline),
+    {
+      deadline,
+      onExhausted: () =>
+        new SiigoAuthError(
+          "request_budget_exhausted",
+          "Se agotó el tiempo disponible de la petición esperando la autenticación con Siigo.",
+        ),
+    },
+  );
+}
+
+async function requestSiigoToken(
+  baseUrl: string,
+  { username, accessKey, partnerId }: SiigoCredentials,
+  key: string,
+  deadline?: Deadline,
+): Promise<SiigoAuthResult> {
+  const now = Date.now();
+  const remaining = deadline?.remainingMs();
+  if (remaining !== undefined && remaining <= 0) {
+    throw new SiigoAuthError(
+      "request_budget_exhausted",
+      "Se agotó el tiempo disponible de la petición antes de autenticar con Siigo.",
+    );
+  }
+  const timeoutMs =
+    remaining === undefined ? SIIGO_POST_TIMEOUT_MS : Math.min(SIIGO_POST_TIMEOUT_MS, remaining);
+
   let res: Response;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIIGO_POST_TIMEOUT_MS);
   try {
-    res = await fetch(`${baseUrl}/auth`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, access_key: accessKey }),
-      signal: controller.signal,
-    });
+    res = await fetchWithTimeout(
+      `${baseUrl}/auth`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, access_key: accessKey }),
+      },
+      timeoutMs,
+    );
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err instanceof HttpTimeoutError) {
       throw new SiigoAuthError(
         "request_timeout",
-        `Siigo no respondió en ${SIIGO_POST_TIMEOUT_MS / 1000}s al autenticar.`,
+        `Siigo no respondió en ${timeoutMs / 1000}s al autenticar.`,
       );
     }
     throw new SiigoAuthError(
       "service_unavailable",
       "No se pudo contactar el servicio de autenticacion de Siigo.",
     );
-  } finally {
-    clearTimeout(timer);
   }
 
   if (!res.ok) {
@@ -142,7 +191,8 @@ export async function getSiigoAccessToken(
     try {
       const parsed = siigoErrorSchema.safeParse(await res.json());
       if (parsed.success) message = parsed.data.message;
-    } catch {
+    } catch (err) {
+      if (isTimeoutError(err)) throw bodyTimeout();
       // Non-JSON error body - keep status-derived message.
     }
     throw new SiigoAuthError("auth_failed", message);
@@ -151,7 +201,8 @@ export async function getSiigoAccessToken(
   let data: unknown;
   try {
     data = await res.json();
-  } catch {
+  } catch (err) {
+    if (isTimeoutError(err)) throw bodyTimeout();
     throw new SiigoAuthError(
       "auth_failed",
       "Respuesta de autenticacion de Siigo no es JSON valido.",

@@ -104,7 +104,7 @@ async function main() {
     if (x && y) a++;
 
     await reset();
-    const [n, an] = await Promise.all([ok(nc("60", 10000)), ok(acquireAnnulmentClaim("7"))]);
+    const [n, an] = await Promise.all([ok(nc("60", 10000)), ok(acquireAnnulmentClaim("7", "INV-1"))]);
     if (n && an) b++;
     if (n && !an) bNcWins++;
     if (an && !n) bAnnulWins++;

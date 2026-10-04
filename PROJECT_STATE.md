@@ -483,7 +483,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 
 | # | Origen | Qué |
 |---|---|---|
-| **H-1** ✅ **CERRADO 2026-09-16 (sesión 15)** — ver `### Resolved — sesión 15, H-1/H-11` | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. **Medición del tamaño de lote hecha en sesión 14** (`scripts/medir-h1.ts`, tenant real de Jean): 10/50/100/200/500/1000 ids todos devolvieron 200 (URL de hasta 4926 caracteres); no se encontró techo real dentro del rango probado. `type_code` en `/consultationitem/` confirmado que SÍ filtra server-side (Σ=199=total), pero no resuelve el filtrado por consulta padre — no cambia el veredicto sobre esa colección. **Diseño confirmado por Jean, sesión 14: un solo `invoice__in` por poll, SIN loteo múltiple; techo de seguridad ~800 ids, falla loud por encima, no trunca.** **Implementado sesión 15**: `fetchInvoiceRowsForInvoices` (`provetApi.ts`) + consumidor secuencial en `consultations/route.ts`. **Sonnet 5 Medium** |
+| **H-1** ✅ **CERRADO 2026-09-16 (sesión 15)** — ver `### Resolved — sesión 15, H-1/H-11` | N10 **reclasificado** | **Rediseño del fetch de Provet, no ajuste de paginación.** `invoice__in` funciona (8 filas vs 223 sin filtro), así que `/invoicerow/` deja de traerse entera. `/consultationitem/` se queda como está: para esa colección no hay filtro por padre y la causa raíz escrita era correcta. **Medición del tamaño de lote hecha en sesión 14** (`scripts/medir-h1.ts`, tenant real de Jean): 10/50/100/200/500/1000 ids todos devolvieron 200 (URL de hasta 4926 caracteres); no se encontró techo real dentro del rango probado. `type_code` en `/consultationitem/` confirmado que SÍ filtra server-side (Σ=199=total), pero no resuelve el filtrado por consulta padre — no cambia el veredicto sobre esa colección. **Diseño confirmado por Jean, sesión 14: un solo `invoice__in` por poll, SIN loteo múltiple; techo de seguridad ~800 ids, falla loud por encima, no trunca.** **Implementado sesión 15**: `fetchInvoiceRowsForInvoices` (`provetApi.ts`) + consumidor secuencial en `consultations/route.ts`. **Sonnet 5 Medium**. **Techo de 800 corregido en Tarea 2 (2.10, cierre 2.13, 2026-10-03)**: se aplicaba a los ids de TODA la historia de `/invoice/` y ahora a los de la ventana — ver `### Resolved — Tarea 2` |
 | **H-2** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | nuevo 2026-09-10 | **`provetApi.ts` pedía 7 colecciones sin barra final → 301.** Cada página, dos viajes de red. Recontado en sesión 7: son 7 literales, no 6 (`/consultation`, `/client`, `/patient`, `/invoice` ×2, `/phonenumber`, `/consultationitem`, `/invoicerow`) |
 | **H-3** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N1 | `Partner-Id` acepta guiones que Siigo rechaza |
 | **H-4** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, Higiene` | N2 **BAJO→MODERADO** | Decimales invertidos. Ya no es latente: `Amoxicillin 250mg` tiene `quantity 0.028` en el tenant y Siigo admite 2 decimales |
@@ -762,7 +762,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 |---|---|---|
 | **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE** |
 | **P-2** | N8 | Captura del 201 crudo de nota crédito y resolución de la contradicción del enum `reason` (la tabla lista 1,2,3,4,6,7; el esquema declara 1-6) |
-| **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito |
+| **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito. **`maxDuration` FIJADO (Tarea 1, 2026-10-02) — ver `### Resolved — Tarea 1, P-3/N11`. Pendiente: confirmar Fluid compute en el dashboard** |
 | **P-4** | N17 | Confirmar si la ventana de reconciliación sobraba, y si `created` viene en COT o UTC |
 | **P-5** | — | CSP fase 2, precedida por el endpoint de recolección (H-3 del informe de proyecto): hoy la condición de salida es **inobservable** |
 | **P-6** | P-1 | Correr `GET /invoice/?credit_note__is=true` contra el tenant de **producción**. Decide si el detector H-14 hace falta |
@@ -782,7 +782,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | # | Qué | Evidencia |
 |---|---|---|
-| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar | `EVIDENCIA_APIS.md §2.4` |
+| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar. **ABIERTO, causa acotada en Tarea 2 (2.12/2.13, 2026-10-03): ya no se pide `page_size=1000`; el default 50 está medido en 3 de 7 endpoints; Provet NO devuelve cabeceras de rate limit y la medición dio 0 × 429, así que el peso sigue siendo documentado — ver `### Resolved — Tarea 2`** | `EVIDENCIA_APIS.md §2.4`, `§2.14` |
 | **H-16** | ✅ **CERRADO 2026-09-21.** La pantalla de mapeo usa el catálogo maestro `GET /item/` (una llamada, no siete: `/item/` es la base polimórfica de los seis tipos, medido en `EVIDENCIA_APIS.md §2.11-quater`), más los `ROW-` de la cola marcados como "Sin ítem en Provet"; archivados y ocultos se muestran con distintivo. **Cero migración:** la clave `provetCode` guarda el id del item, el mismo espacio que `/item/`. **Cierra un defecto que estaba ahí desde siempre:** `reconcileMapping` borraba sin aviso el mapeo de todo ítem no facturado dentro de `PROVET_SYNC_WINDOW_DAYS`. Al implementar aparecieron dos más, también cerrados: el catálogo caído reabría ese borrado por la puerta del error (`preserveSavedCodes`), y elegir producto para un ítem ausente del mapeo guardado era un no-op silencioso (`setItemMapping`). Diseño en `docs/DISENO_H16_CATALOGO.md`. Historia previa: **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `EVIDENCIA_APIS.md §2.3`, §2.11-bis |
 | **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `01_PROJECT_REQUIREMENTS.md §1.2.1`. **Abierto, sin decidir:** Provet registra su propio `payment_type` y la app lo ignora para preguntarle a la recepcionista; si eligen distinto, el documento DIAN y el registro clínico divergen en silencio. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
 
@@ -846,8 +846,9 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
    con condición de entrada explícita: **bloqueada hasta que H-1 esté cerrado**.
    Motivo medible: `provetApi.ts:144` hace `all.push(...results)` con
    `page_size=1000` sobre seis colecciones, contra los 512 MB de Starter.
-   A favor de Render: región Ohio (`us-east-2`), donde vive Supabase; hoy el
-   despliegue está en `iad1`, Virginia.
+   A favor de Render: región Ohio (`us-east-2`), donde vive Supabase; al
+   decidirse esto el despliegue estaba en `iad1`, Virginia (desde la Tarea 1.8
+   está en `cle1`, Cleveland — ver `### Resolved — Tarea 1, P-3/N11`).
    *Actualización del 2026-09-10:* con `invoice__in` confirmado, la huella de
    `/invoicerow/` no se reduce — **se elimina**. La condición se relaja.
 
@@ -865,6 +866,9 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
    300 s por defecto y 800 s de máximo; el peor caso medido de una emisión con
    reintento y reconciliación ronda los 250 s. Eso cierra N11 sin migrar nada,
    pero hay que **fijarlo, no asumirlo**, y confirmar antes Fluid compute.
+   *Corrección 2026-10-02 (Tarea 1.9):* ese «peor caso ~250 s» no incluía la
+   reconciliación sin tope; el cálculo verificado contra el código da ≈ 400 s teóricos
+   (`docs/AUDIT_REPORT.md §3.1.1`).
    *Matiz medido:* Fluid compute viene **habilitado por defecto**; el modo heredado
    solo afecta a proyectos desplegados antes del 2025-04-23. Este es de 2026, así
    que la verificación es una confirmación, no un bloqueante.
@@ -1018,7 +1022,7 @@ no como `mv`, según la decisión de plataforma nº 6.
 - **Consecuencia operativa que Jean debe decidir por separado (no es un
   bloqueante de este cambio, pero es real):** en Vercel, el middleware de Edge
   corría en el CDN con arranque en frío casi nulo; una función Node arranca en
-  la región de `vercel.json` (`iad1`) y tiene arranque en frío
+  la región de `vercel.json` (`cle1` desde 2026-10-02; era `iad1`) y tiene arranque en frío
   sustancialmente peor. Como el matcher cubre todo salvo `login` y estáticos,
   **cada request de la clínica paga ahora una invocación de función Node**.
   Esto mueve consumo de la cuota de Edge Middleware a la de Functions, lo cual
@@ -1426,6 +1430,99 @@ factura en el tope, día de Bogotá vs UTC, línea extra en el payload. Todos mu
 **Orden de despliegue — obligatorio:** correr `docs/SQL_C19_credit_note_claims.sql` en
 Supabase **antes** de desplegar. Desde este código, Anular (C-10) consulta la tabla nueva.
 
+### Resolved — Tarea 1, P-3/N11 (presupuesto de ejecución serverless, 2026-10-02)
+
+Plan y registro en `docs/AUDIT_REPORT.md` (§3, microtareas 1.1–1.9). **Cerrada con
+excepción:** el criterio «ninguna ruta puede superar 300 s» **no se cumple** para
+`POST /api/invoices` (ver abajo).
+
+- **Hecho (verificado contra el código el 2026-10-02):**
+  - `src/services/httpTimeout.ts`: `createDeadline`, `fetchWithTimeout`,
+    `REQUEST_BUDGET_MS = 280_000` (300 s de `maxDuration` − 20 s de margen).
+  - `export const maxDuration = 300` en `invoices`, `credit-notes` y
+    `partial-credit-notes` (N11: **fijado, no asumido**).
+  - Timeouts: Provet token 15 s, página 30 s (`Retry-After` > 10 s →
+    `requests_limit` sin dormir); reconciliación y catálogos Siigo 30 s/GET;
+    POST a Siigo 120 s por defecto, recortado al presupuesto restante.
+  - Emisión de factura: POST #1 = min(120 s, restante − reserva de 62 s); si < 30 s →
+    503 `emission_not_started_time_budget` **sin claim**; POST #2 solo si restante ≥
+    182 s, si no `unknown` + 504 `emission_time_budget_exhausted`. Notas crédito:
+    mismo patrón con deadline también en la reconciliación.
+  - Pool de Postgres: `idleTimeoutMillis` 5 s, `connectionTimeoutMillis` 10 s,
+    `attachDatabasePool` de `@vercel/functions`.
+  - Región de funciones: `iad1` → `cle1` (Supabase en `us-east-2`, confirmado por Jean).
+- **NO cumplido:** peor caso teórico de `POST /api/invoices` ≈ **400 s** (no ≤ 280 s).
+  `reconcileInvoice` (hasta 5 páginas + detalle × 30 s = 182 s) no recibe el deadline, y
+  las fases previas (Provet, auth de Siigo) tampoco. Si ocurre, la plataforma mata la
+  función con el claim en `pending` (bloqueante, sin doble timbrado) y el usuario ve un
+  504 no-JSON. Cálculo en `AUDIT_REPORT.md §3.1.1`; corrección en la microtarea **1.10**.
+- **Pendiente de Jean / de preview (no medible fuera de Vercel):** confirmar Fluid
+  compute en el dashboard (P-3); medir fugas de conexión del pool (1.7) y latencia
+  antes/después de `cle1` (1.8). Los topes de 15/30/60/120 s son valores de diseño, no
+  latencias medidas.
+- Hallazgos abiertos tras T1: `AUDIT_REPORT.md §H` (tabla de estado).
+
+### Resolved — Tarea 2, H-1 (techo sobre la ventana) y H-15 parcial (carga de Provet acotada, 2026-10-03)
+
+Plan y registro en `docs/AUDIT_REPORT.md` (§4, microtareas 2.1–2.13). **Cerrada con
+excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple**.
+
+- **Hecho (verificado contra el código el 2026-10-03):**
+  - Cola: `/consultation/` con ventana es la única lista abierta; facturas
+    (`consultation__in` + NC `credit_note__is` filtradas en cliente), filas
+    (`invoice__in`), clientes y pacientes (`id__in`) y teléfonos (`client__in`) por ids
+    de la ventana. `/consultationitem/` ya no se descarga (2.2). Nº de llamadas
+    independiente del histórico (tests N = 50 frente a 5.000).
+  - Emisión, NC parcial y cola de NC sin `/invoice/` entero (2.8/2.9).
+  - Deadline en Provet, auth de Siigo y tramo previo de las rutas de emisión
+    (2.3–2.5); single-flight de tokens y de la cola (2.6/2.7); peor caso global
+    ≤ 300 s (`AUDIT_REPORT.md §3.1.1`).
+  - `page_size` por endpoint = 50 (peso 1, antes 20), techo en 50.000 registros (2.12).
+  - Borradas `fetchClients`, `fetchPatients`, `fetchInvoices`, `fetchPhoneNumbers`
+    (sin llamadores de producción).
+- **H-1 — cerrado también por el techo.** `MAX_INVOICE_BATCH_IDS = 800` ya no se
+  compara con el total histórico (> 800 facturas en toda la historia dejaba la cola
+  en 502 permanente) sino con las consultas de la **ventana**. Riesgo residual
+  ABIERTO (`AUDIT_REPORT.md §H`, 2.10): ≈ 27 consultas/día con ventana de 30 d lo
+  alcanzan → `consultation_batch_too_large`; y los lotes de la cola de NC crecen con
+  todas las NC (2.9).
+- **H-15 — NO se cierra.** Se pedía una medición de cabeceras/429 tras el cambio y no
+  existe: Provet no expone cabeceras de rate limit y la medición de 2.1 (35 GET) dio
+  0 × 429. Causa acotada: el `page_size=1000` (peso 20 × 7 endpoints) era el consumo
+  dominante documentado; el default 50 está medido en `/invoice/`, `/invoicerow/` y
+  `/consultationitem/`, **no** en `/consultation/`, `/client/`, `/patient/`,
+  `/phonenumber/`. Falta capturar un 429 o la latencia real con la cola abierta.
+- **NO cumplido:** peso con 3 dispositivos (sondeo 20 s): `/invoice/` **30 %** (mínimo
+  2 llamadas por sondeo) con ≤ 50 consultas en ventana; con 300, **105 %** de
+  `/invoice/` y 54 % de `/consultation/`/`/invoicerow/`. El nº de llamadas crece con
+  `ceil(N_ventana / 50)`. Cálculo en `AUDIT_REPORT.md §4.3` (2.13). Decisión de Jean:
+  single-flight con TTL entre dispositivos, espaciar el sondeo, o acotar dispositivos.
+- Hallazgos abiertos tras T2: `AUDIT_REPORT.md §H`.
+- **Extensión 2.14–2.18 y cierre definitivo (2026-10-03, `AUDIT_REPORT.md §4.4/§4.5`):**
+  log de llamadas/429 por endpoint (2.14), caché de 30 s entre dispositivos de una
+  instancia (2.15), ventana por defecto de 5 d (2.16), lotes de 200 ids con techo de
+  4.000 (2.17) y vista admin bajo demanda de consultas fuera de la ventana sin
+  documento DIAN (2.18). Peso recalculado por instancia caliente: `/invoice/` 20 % ✅;
+  **`/invoicerow/` ≈ 44 % ❌** (no se había contado). **Sin medir:** depende de que Jean
+  fije `PROVET_SYNC_WINDOW_DAYS` en Vercel y lea `provet_queue_poll` tras desplegar.
+  Siguiente: **T12 adelantada** (`AUDIT_REPORT.md §5`).
+- **T12 cerrada con excepción (2026-10-03, `AUDIT_REPORT.md §5.4`) — C-10 endurecido:**
+  el claim de anulación se vincula a `invoice_id` (12.2); la NC total se arma en el
+  servidor desde `GET /v1/invoices/{id}` con `stamp.send: true`, `reason: 2` y tipo de
+  comprobante propios, fallando cerrado (12.4); el cliente solo manda
+  `{ consultationId, invoiceId, reason }` y el historial refleja el estado real de
+  Siigo (12.5). **Excepciones:** la forma de la factura de Siigo no está medida →
+  correr `scripts/medir-t12.ts` antes de producción con DIAN real; la anulación sigue
+  abierta a todo el personal (D4, decisión de Jean). 1.480 tests.
+- **T4 cerrada con excepción (2026-10-04, `AUDIT_REPORT.md §6.3b`) — historial escrito en el servidor:**
+  las 3 rutas que crean un documento DIAN (factura, NC total, NC parcial) escriben su fila de `invoices` en la
+  misma transacción que cierra el claim; un fallo de BD tras Siigo OK responde 200 con `history.persisted: false`
+  (nunca `unknown`); el navegador dejó de escribir y el `PUT /api/invoice-history` se borró (405); admin repara
+  huérfanos desde Ajustes → «Reparar historial»; una NC no aceptada por la DIAN no cierra el claim. **Excepciones:**
+  el `GET` del historial sigue siendo todo-o-nada ante una fila inválida ya guardada (D4); falta registrar la
+  verificación SQL previa de Jean. **Pendiente de Jean tras desplegar:** re-correr 3a–3c de
+  `docs/SQL_T4_verificacion.sql` (deben salir vacías o repararse). 1.654 tests.
+
 ## Last Update
 
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
@@ -1562,7 +1659,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
   equipo lo comprometido es la contraseña, no la sesión, y matar sesiones sin
   rotar deja al atacante con una contraseña que funciona; (2) lo único que
   compra son ~90 segundos frente a un redespliegue; (3) costaría un round-trip
-  **cross-region** (`iad1` → `us-east-2`) en el único camino del código con cero
+  **cross-region** (`cle1` → `us-east-2`; era `iad1` → `us-east-2`) en el único camino del código con cero
   I/O, sobre **7.000–12.000 requests/día** (cola cada 20s × ~4 dispositivos,
   salud cada 60s), con un modo de fallo sin salida limpia; (4) con dos
   identidades, "cerrar todas las sesiones" y "rotar la credencial" son la misma
@@ -2727,8 +2824,9 @@ below is post-plan work, ordered by what blocks it.
   falta de backup, no espacio. **Sin decisión tomada todavía** sobre si/cuándo
   subir de tier — Jean lo decide, candidato natural para la misma sesión de
   infraestructura que trate Vercel Pro.
-- `vercel.json` pins `"regions": ["iad1"]` (Washington) while Supabase sits in
-  `us-east-2` (Ohio). Worth revisiting when moving to Pro.
+- ~~`vercel.json` pins `"regions": ["iad1"]` (Washington) while Supabase sits in
+  `us-east-2` (Ohio).~~ **Resuelto en la Tarea 1.8 (2026-10-02):** `"regions": ["cle1"]`
+  (Cleveland, mismo metro que `us-east-2`). Latencia no medida aún.
 
 ---
 

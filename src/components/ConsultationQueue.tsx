@@ -19,6 +19,8 @@ interface ConsultationQueueProps {
   isInitialLoading?: boolean;
   disableActions?: boolean;
   onRefresh?: () => void;
+  /** Days of history the queue covers (task 2.16). Text only: consultations older than this are not listed. */
+  syncWindowDays?: number | null;
 }
 
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
@@ -31,7 +33,7 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
   createdAt: (r) => r.createdAt,
 };
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -65,7 +67,9 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
       <div className="flex items-center justify-between border-b border-grid-line px-3 py-2">
         <h2 className="text-base font-semibold text-slate-text">Cola de Consultas</h2>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">{filtered.length} consultas</span>
+          <span className="text-xs text-muted">
+            {filtered.length} consultas{syncWindowDays ? ` · últimos ${syncWindowDays} días` : ""}
+          </span>
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted" aria-hidden="true" />
             <input

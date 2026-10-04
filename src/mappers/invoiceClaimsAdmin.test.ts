@@ -181,6 +181,20 @@ describe("credit-note claims (C-19)", () => {
     expect(parseCreditNoteClaimsResponse({ claims: "x" })).toBeNull();
   });
 
+  it("task 4.10 — a `rejected` claim parses (otherwise the whole list would read as an error) and is shown as such", () => {
+    expect(parseCreditNoteClaimsResponse({ claims: [{ ...wire, status: "rejected", siigoCreditNoteId: "NC-S-1" }], count: 1 })?.[0].status).toBe("rejected");
+    const p = creditNoteClaimPresentation("rejected");
+    expect(p).toMatchObject({ label: "NC rechazada por la DIAN", tone: "danger", releasable: true });
+    expect(p.hint).toMatch(/no se va a reenviar/);
+  });
+
+  it("task 4.10 — an `unknown` pinned to a Siigo document is NOT releasable (the server refuses it too)", () => {
+    const p = creditNoteClaimPresentation("unknown", "NC-S-1");
+    expect(p.releasable).toBe(false);
+    expect(p.hint).toMatch(/NC-S-1.*El documento existe/);
+    expect(creditNoteClaimPresentation("unknown", null).releasable).toBe(true);
+  });
+
   it("pending and unknown are releasable; resolved never is", () => {
     expect(creditNoteClaimPresentation("pending").releasable).toBe(true);
     expect(creditNoteClaimPresentation("unknown").releasable).toBe(true);

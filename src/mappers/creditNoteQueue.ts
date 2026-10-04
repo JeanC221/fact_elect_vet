@@ -16,7 +16,8 @@ import {
  * (`/api/credit-note-queue`) only gathers the inputs.
  *
  * What is deliberately NOT in the queue:
- *   - a credit note whose claim is `resolved` — done;
+ *   - a credit note whose claim is `resolved` — done (DIAN `Accepted`). A
+ *     `rejected` claim stays, with the reason (task 4.10);
  *   - §8.2: a full reversal of a consultation this app never invoiced — no
  *     sale, nothing to emit (the invoice route refuses it too);
  *   - an invoice already voided whole by C-10 (`invoice_claims` `annulled`);
@@ -32,7 +33,8 @@ export type CreditNoteQueueState =
   | "full_reversal"
   | "invalid"
   | "in_progress"
-  | "unknown";
+  | "unknown"
+  | "rejected";
 
 export type CreditNoteAlert = "pending" | "overdue";
 
@@ -64,6 +66,8 @@ export interface CreditNoteClaimLookup {
   provetCreditNoteId: string;
   status: string;
   lastError: string | null;
+  /** Task 4.10 — set on an `unknown` when Siigo returned the document without a DIAN `Accepted`. */
+  siigoCreditNoteId?: string | null;
 }
 
 export interface CreditNoteQueueInput {
@@ -170,8 +174,17 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, revise el panel de Emisiones Bloqueadas.");
       continue;
     }
+    if (claim?.status === "unknown" && claim.siigoCreditNoteId) {
+      // Task 4.10 — the document exists in Siigo: not releasable (the server refuses too).
+      push("unknown", `${claim.lastError ?? `Siigo devolvió la nota crédito ${claim.siigoCreditNoteId} sin confirmar que la DIAN la aceptara.`} No se desbloquea desde Emisiones Bloqueadas: el documento existe en Siigo.`);
+      continue;
+    }
     if (claim?.status === "unknown") {
       push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y resuélvalo en Emisiones Bloqueadas.`);
+      continue;
+    }
+    if (claim?.status === "rejected") {
+      push("rejected", claim.lastError ?? "La DIAN rechazó la nota crédito. Corríjala y reenvíela en Siigo Nube; no se emite otra desde la app.");
       continue;
     }
     if (analysis.kind === "invalid") {
