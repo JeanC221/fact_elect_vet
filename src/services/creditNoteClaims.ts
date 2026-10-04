@@ -336,6 +336,17 @@ export async function listOpenCreditNoteClaims(): Promise<CreditNoteClaim[]> {
 }
 
 export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_resolved";
+/**
+ * Task 3.6 (D5) — a release carries the row it deleted: the state, the Siigo
+ * document and the consultation that motivated it would otherwise vanish with
+ * the row (`credit_note_claim.admin_release`).
+ */
+export type CreditNoteClaimReleaseResult =
+  | {
+      outcome: "released";
+      previous: { status: CreditNoteClaimStatus; siigoCreditNoteId: string | null; originalConsultationId: string };
+    }
+  | { outcome: Exclude<CreditNoteClaimReleaseOutcome, "released"> };
 
 /**
  * Admin unblock for a stuck `pending`/`unknown`/`rejected`. `resolved` is NOT releasable:
@@ -345,18 +356,30 @@ export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_
  * `Accepted`: it exists and may be declared). A `rejected` one stays
  * releasable: the DIAN credited nothing (the admin panel warns about a resend).
  */
-export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseOutcome> {
-  const deleted = await getPool().query<{ provet_credit_note_id: string }>(
+export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseResult> {
+  // Task 3.6 — `RETURNING` reads the deleted row in the same statement: a
+  // SELECT first would report a state another request may have changed since.
+  const deleted = await getPool().query<{ status: string; siigo_credit_note_id: string | null; original_consultation_id: string }>(
     `DELETE FROM credit_note_claims
      WHERE provet_credit_note_id = $1 AND status <> 'resolved'
        AND NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL)
-     RETURNING provet_credit_note_id`,
+     RETURNING status, siigo_credit_note_id, original_consultation_id`,
     [provetCreditNoteId],
   );
-  if (deleted.rowCount) return "released";
+  const row = deleted.rows[0];
+  if (row) {
+    return {
+      outcome: "released",
+      previous: {
+        status: row.status as CreditNoteClaimStatus,
+        siigoCreditNoteId: row.siigo_credit_note_id,
+        originalConsultationId: row.original_consultation_id,
+      },
+    };
+  }
   const existing = await getPool().query<{ status: string }>(
     "SELECT status FROM credit_note_claims WHERE provet_credit_note_id = $1",
     [provetCreditNoteId],
   );
-  return existing.rowCount ? "refused_resolved" : "not_found";
+  return { outcome: existing.rowCount ? "refused_resolved" : "not_found" };
 }

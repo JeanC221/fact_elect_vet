@@ -3,6 +3,7 @@ import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 import { partialCreditNoteRequestSchema } from "@/schemas/partialCreditNoteRequest";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
+import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 
 /**
@@ -405,6 +406,11 @@ export const describePartialCreditNoteEmit: AuditDescriber = ({ request, status,
 
 // --- Admin claim releases (task 3.5) --------------------------------------------------------
 
+/** The session guard's refusals, recorded under their own code (both admin releases). */
+const GUARD_RELEASE_REFUSALS = Object.fromEntries(
+  Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, { status, code }]),
+);
+
 /**
  * `DELETE /api/invoice-claims` error code → `code` recorded and outcome, valid
  * only at the status the route answers it with. `not_found`/`refused_emitted`
@@ -415,7 +421,7 @@ export const CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; c
   claim_not_found: { status: 404, code: "not_found" },
   claim_emitted: { status: 409, code: "refused_emitted" },
   invalid_consultation_id: { status: 400, code: "invalid_consultation_id" },
-  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, { status, code }])),
+  ...GUARD_RELEASE_REFUSALS,
 };
 
 /**
@@ -440,6 +446,50 @@ export const describeInvoiceClaimRelease: AuditDescriber = ({ query, status, res
   const code = errorCode(body);
   const refusal = code !== null && Object.prototype.hasOwnProperty.call(CLAIM_RELEASE_REFUSALS, code)
     ? CLAIM_RELEASE_REFUSALS[code]
+    : undefined;
+  if (refusal && refusal.status === status) {
+    return { ...base, outcome: "blocked", code: refusal.code };
+  }
+  return { ...base, outcome: "uncertain", code };
+};
+
+/**
+ * `DELETE /api/credit-note-claims` error code → `code` recorded, valid only at
+ * the status the route answers it with. `refused_resolved` is the service's
+ * own outcome and covers both refusals of task 4.10 (a `resolved` claim and an
+ * `unknown` one pinned to a Siigo document): the 409 does not tell them apart.
+ */
+export const CREDIT_NOTE_CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
+  claim_not_found: { status: 404, code: "not_found" },
+  claim_resolved: { status: 409, code: "refused_resolved" },
+  invalid_credit_note_id: { status: 400, code: "invalid_credit_note_id" },
+  ...GUARD_RELEASE_REFUSALS,
+};
+
+/**
+ * `credit_note_claim.admin_release` (§7.2-A1): the Provet credit note
+ * (`related_id`, from the query, only if the route's own schema accepts it);
+ * on a release the original consultation, the Siigo document and the status
+ * the deleted row held — read from the 200, never invented on a refusal.
+ */
+export const describeCreditNoteClaimRelease: AuditDescriber = ({ query, status, response }) => {
+  const parsed = provetCreditNoteIdSchema.safeParse(query?.provetCreditNoteId ?? "");
+  const base = { event: "credit_note_claim.admin_release", http_status: status, related_id: parsed.success ? parsed.data : null };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200 && body.released === true) {
+    return {
+      ...base,
+      outcome: "ok",
+      code: "released",
+      consultation_id: typeof body.originalConsultationId === "string" ? body.originalConsultationId : null,
+      document_id: typeof body.previousSiigoCreditNoteId === "string" ? body.previousSiigoCreditNoteId : null,
+      detail: { previousStatus: body.previousStatus },
+    };
+  }
+  const code = errorCode(body);
+  const refusal = code !== null && Object.prototype.hasOwnProperty.call(CREDIT_NOTE_CLAIM_RELEASE_REFUSALS, code)
+    ? CREDIT_NOTE_CLAIM_RELEASE_REFUSALS[code]
     : undefined;
   if (refusal && refusal.status === status) {
     return { ...base, outcome: "blocked", code: refusal.code };

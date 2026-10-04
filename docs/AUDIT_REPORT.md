@@ -2399,7 +2399,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     `refused_emitted` sobre un claim `pending`; el `outcome` (`blocked`, nada borrado) sigue siendo cierto.
     Gates: `tsc` ✅, `vitest` 2044 ✅, `next build` ✅.
 
-- [ ] **3.6 — Liberación admin de `credit_note_claims` con estado previo (D5)**
+- [x] **3.6 — Liberación admin de `credit_note_claims` con estado previo (D5)**
   - Modelo: **Opus** — estados de `credit_note_claims`. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/creditNoteClaims.ts`, `src/app/api/credit-note-claims/route.ts`,
     `src/mappers/auditEvent.ts` + tests.
@@ -2409,6 +2409,39 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     gates.
   - Commit: `feat(audit): record admin releases of credit-note claims with their prior state`
   - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `releaseCreditNoteClaimAsAdmin` → `DELETE … WHERE … AND status <> 'resolved' AND
+    NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL) RETURNING status, siigo_credit_note_id,
+    original_consultation_id` (condición de 4.10 intacta; una sola sentencia) y devuelve `{ outcome: "released",
+    previous: { status, siigoCreditNoteId, originalConsultationId } }` o `{ outcome: "not_found" | "refused_resolved" }`.
+    200 = cuerpo previo + `previousStatus` + `previousSiigoCreditNoteId` + `originalConsultationId`; 404/409/400/500
+    sin cambios (el panel solo mira el status del 200). `export const DELETE = withAudit(describeCreditNoteClaimRelease,
+    releaseCreditNoteClaim)`. `credit_note_claim.admin_release`: 200 → `ok` / `released`, `related_id` =
+    `provetCreditNoteId` (de la *query*, solo si el esquema de la ruta la acepta; esquema movido a
+    `src/schemas/creditNoteClaimRelease.ts`, sin cambios), `consultation_id` = consulta original y `document_id` =
+    `siigo_credit_note_id` previo (ambos leídos del 200, nunca inventados en un rechazo), `detail.previousStatus`;
+    `claim_not_found` 404 → `blocked` / `not_found`; `claim_resolved` 409 → `blocked` / `refused_resolved` (cubre
+    `resolved` y `unknown` con documento: el 409 no los distingue); `invalid_credit_note_id` 400 y
+    `unauthorized`/`forbidden` → `blocked` (tabla `CREDIT_NOTE_CLAIM_RELEASE_REFUSALS`, código válido solo con su
+    status); 500 y lo demás → `uncertain`. La parte del guard se comparte con 3.5 (`GUARD_RELEASE_REFUSALS`).
+    Tests: la suite `DELETE` previa corre **dos veces** (escritor que lanza / que cuelga) con aserciones intactas
+    salvo los 3 campos nuevos del 200; 7 nuevos de evento en la ruta (`rejected` con documento → evento completo;
+    409 sin `consultation_id`/`document_id`; 400 sin `related_id`; empleado → `forbidden`; `GET` sin evento; ningún
+    mensaje en el evento); servicio: `RETURNING` en 1 sola consulta, `resolved` y `unknown` con documento siguen
+    sin borrarse (el falso pool lee las columnas del `RETURNING` del SQL); tabla completa en `auditEvent.test.ts`.
+    Mutaciones comprobadas: exportar el handler sin `withAudit` (6 rotos), volver a `RETURNING
+    provet_credit_note_id` (2), quitar la condición de 4.10 (1), aceptar un código de rechazo con cualquier status
+    (1). `/code-review high`: 9 hallazgos → aplicados 2 (#6 tabla del guard compartida; #7 sin helper nuevo,
+    mismo idioma `typeof` que el resto del archivo). Descartados: #3 registrar el estado real en el 409 (exige
+    cambiar el 409; la tarea lo pide sin cambios); #4 `err.message` en el 500 (previo, igual en
+    `/api/invoice-claims`, fuera de alcance); #5 fábrica común de los dos describers y #8 esquema común (dos rutas
+    con contratos propios; con 2 casos la fábrica añade más indirección que la que quita); #9 tipo
+    `CreditNoteClaimReleaseOutcome` (simetría con `ClaimReleaseOutcome` de 3.5). **Abiertos (previos):** #1
+    liberar un `pending` mientras su POST a Siigo sigue en vuelo deja la NC emitida sin fila (el cierre `WHERE
+    status = 'pending'` no encuentra nada) y fuera del tope; es la semántica de C-19 («si nadie la está
+    emitiendo»), la tarea pide no cambiarla — ahora queda rastro con `previousStatus: 'pending'` y la hora;
+    proteger con el `FOR UPDATE` de `invoice_claims` o una antigüedad mínima, como tarea aparte. #2 la misma
+    carrera `DELETE`→`SELECT` que 3.5 (409 `refused_resolved` sobre un `pending` recién tomado; `blocked` sigue
+    siendo cierto). Gates: `tsc` ✅, `vitest` 2074 ✅, `next build` ✅.
 
 - [ ] **3.7 — Cambios de configuración (D7)**
   - Modelo: **Sonnet** — envoltorio ya probado en 3.3; rutas admin sin claims.
@@ -2549,7 +2582,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
 | D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
 | D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
-| D5 liberación admin sin rastro | ⏳ | `RETURNING` + `*.admin_release` (3.5 ✅ `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 pendiente) |
+| D5 liberación admin sin rastro | ✅ | `RETURNING` + `*.admin_release` (3.5 `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 `credit_note_claim.admin_release`, `releaseCreditNoteClaimAsAdmin` + `describeCreditNoteClaimRelease`) |
 | D6 reparación sin rastro | ⏳ | `history.repair` (3.8) |
 | D7 configuración sin historial | ⏳ | `config.*` (3.7) |
 | D8 login sin historial | ⏳ | `auth.*` (3.9) |

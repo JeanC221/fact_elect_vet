@@ -7,6 +7,8 @@ import {
   describePartialCreditNoteEmit,
   describeInvoiceClaimRelease,
   CLAIM_RELEASE_REFUSALS,
+  describeCreditNoteClaimRelease,
+  CREDIT_NOTE_CLAIM_RELEASE_REFUSALS,
   UNHANDLED_EXCEPTION_CODE,
   ANNULMENT_EMIT_RULES,
   PARTIAL_CREDIT_NOTE_EMIT_RULES,
@@ -342,5 +344,75 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
   it("no query at all → no consultation, never a throw", () => {
     expect(describeInvoiceClaimRelease({ request: undefined, status: 404, response: err("claim_not_found") }))
       .toMatchObject({ outcome: "blocked", consultation_id: null });
+  });
+});
+
+describe("describeCreditNoteClaimRelease (task 3.6)", () => {
+  const query = { provetCreditNoteId: " 60 " };
+  const err = (code: string) => ({ error: { code, message: "Esta nota crédito ya se emitió en Siigo." } });
+  const releasedBody = (over: Record<string, unknown> = {}) => ({
+    released: true, provetCreditNoteId: "60", previousStatus: "rejected", previousSiigoCreditNoteId: "NC-S-2", originalConsultationId: "7", ...over,
+  });
+
+  it("200 released → ok with the original consultation, the prior Siigo document and status; the credit note is the trimmed id the route used", () => {
+    expect(describeCreditNoteClaimRelease({ request: undefined, query, status: 200, response: releasedBody() })).toEqual({
+      event: "credit_note_claim.admin_release", outcome: "ok", http_status: 200, code: "released", related_id: "60",
+      consultation_id: "7", document_id: "NC-S-2", detail: { previousStatus: "rejected" },
+    });
+  });
+
+  it("a release without a Siigo document is still `ok`, with no document", () => {
+    const described = describeCreditNoteClaimRelease({
+      request: undefined, query, status: 200, response: releasedBody({ previousStatus: "pending", previousSiigoCreditNoteId: null }),
+    });
+    expect(described).toMatchObject({ outcome: "ok", document_id: null, consultation_id: "7", detail: { previousStatus: "pending" } });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toEqual({ previousStatus: "pending" });
+  });
+
+  it.each([
+    [404, "claim_not_found", "not_found"],
+    [409, "claim_resolved", "refused_resolved"],
+    [400, "invalid_credit_note_id", "invalid_credit_note_id"],
+    [401, "unauthorized", "unauthorized"],
+    [403, "forbidden", "forbidden"],
+  ])("%i %s → blocked / %s, never a consultation or document", (status, code, recorded) => {
+    expect(describeCreditNoteClaimRelease({ request: undefined, query, status, response: err(code) })).toEqual({
+      event: "credit_note_claim.admin_release", outcome: "blocked", http_status: status, code: recorded, related_id: "60",
+    });
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(Object.fromEntries(Object.entries(CREDIT_NOTE_CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
+      claim_not_found: 404, claim_resolved: 409, invalid_credit_note_id: 400, unauthorized: 401, forbidden: 403,
+    });
+  });
+
+  it("a query the route refused is never recorded as the credit note", () => {
+    for (const bad of [{}, { provetCreditNoteId: "   " }, { provetCreditNoteId: "x".repeat(101) }] as Record<string, string>[]) {
+      expect(describeCreditNoteClaimRelease({ request: undefined, query: bad, status: 400, response: err("invalid_credit_note_id") }))
+        .toMatchObject({ outcome: "blocked", related_id: null });
+    }
+  });
+
+  it.each([
+    ["a 500 (the DELETE may have committed)", 500, err("default")],
+    ["a refusal code at another status", 500, err("claim_resolved")],
+    ["the invoice route's refusal code", 409, err("claim_emitted")],
+    ["a 200 that does not say released", 200, {}],
+    ["no readable body", 502, undefined],
+  ])("%s → uncertain", (_label, status, response) => {
+    expect(describeCreditNoteClaimRelease({ request: undefined, query, status, response })).toMatchObject({ outcome: "uncertain" });
+  });
+
+  it("a handler exception → uncertain / unhandled_exception", () => {
+    expect(describeCreditNoteClaimRelease({ request: undefined, query, status: null, response: undefined })).toEqual({
+      event: "credit_note_claim.admin_release", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE, related_id: "60",
+    });
+  });
+
+  it("non-string ids in the 200 are dropped, never stringified", () => {
+    const response = releasedBody({ originalConsultationId: 7, previousSiigoCreditNoteId: { id: "x" } });
+    expect(describeCreditNoteClaimRelease({ request: undefined, query, status: 200, response }))
+      .toMatchObject({ outcome: "ok", consultation_id: null, document_id: null });
   });
 });
