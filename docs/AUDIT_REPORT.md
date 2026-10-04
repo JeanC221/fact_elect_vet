@@ -2257,7 +2257,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Depende de: —. **Bloquea el despliegue de 3.3** (sin tabla no hay rastro, aunque nada se rompe).
   - **Resultado (2026-10-04, proyecto `fact-elect-vet`):** DDL aplicado con autorización de Jean, vía MCP de Supabase y en pasos separados (el script completo en una sola llamada agotó los 60 s del MCP; tabla, índices/RLS/REVOKE, función y cada trigger por separado). V1 = **13 columnas** ✅; V2 = `relrowsecurity: true`, **0 políticas** ✅; V3 = **2 triggers** (`audit_events_no_truncate`, `audit_events_no_update_delete`) ✅; V4 = `anon` y `authenticated` con `can_select`/`can_insert` **false** ✅; V5 = `audit_events` **80 kB**, BD **11 MB** (línea base para los 500 MB). 3.3 ya no está bloqueada por la tabla.
 
-- [ ] **3.2 — Evento de auditoría (mapper) y escritor que nunca lanza**
+- [x] **3.2 — Evento de auditoría (mapper) y escritor que nunca lanza**
   - Modelo: **Sonnet** — código nuevo aislado, sin claims ni rutas.
   - Archivos: `src/mappers/auditEvent.ts` (nuevo), `src/services/auditLog.ts` (nuevo, ≤ 150 líneas) + tests.
   - Cambio: `auditEventSchema` (Zod, espejo de los `CHECK` del DDL: regex de `event`, enums de `outcome`/
