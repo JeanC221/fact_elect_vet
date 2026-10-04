@@ -1951,8 +1951,13 @@ ya no cierra el claim como resuelto (4.9, 4.10).
 
 **Excepciones (T4 no está «cerrada limpia»):**
 - **D4 abierto en lectura** (arriba).
-- **Verificación SQL de Jean pendiente.** `docs/SQL_T4_verificacion.sql` (consultas 1–2) bloquea el despliegue de 4.3;
-  no consta su resultado en este informe.
+- ~~**Verificación SQL de Jean pendiente.**~~ **Registrada (Jean, 2026-10-04), proyecto `fact-elect-vet`:**
+  consulta 1 → `invoices_pkey`, `PRIMARY KEY (invoice_id)` (el `ON CONFLICT (invoice_id) DO NOTHING` de 4.2 tiene su
+  restricción única: **no bloquea el despliegue**); consulta 2 → 11 columnas, las 10 que escribe el servidor más
+  `created_at` con `now()` (`payment_method` es `NOT NULL DEFAULT ''`, coherente con la reparación sin medio de pago,
+  §6.4). Línea base antes de desplegar: **3a, 3b y 3c vacías**; la 4 lista las 2 filas `Draft` de septiembre sin claim
+  (limpieza del corte). `credit_note_claims` existe con RLS (verificado el 2026-10-03). `PROVET_SYNC_WINDOW_DAYS`
+  fijada en **5** en Vercel.
 - **NC no aceptada:** sin camino de salida automático (T6/T11) y con decisiones abiertas de Jean (§H, 4.9/4.10).
 - **Decididos no hacer:** `invoice_history_drafts` (§6.4).
 
@@ -2058,6 +2063,7 @@ Verificado: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
 | 4.9 | (este commit) | 1.622 | 2026-10-04 | NC completa: solo `Accepted` pasa el claim a `annulled`; `Rejected`/`Draft`/sin estado lo dejan `annulling` sobre la factura original con el motivo en `last_error` → re-emisión y 2.ª anulación dan 409 con ese motivo, visible en Emisiones Bloqueadas. `closeAnnulmentClaim` en `recordAnnulment` (transacción y *fallback*). §1B por escrito. `/code-review high`: 8 hallazgos, 2 aplicados, 1 descartado, 5 → §H |
 | 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
 | T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
+| T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
 
 ## H. Hallazgos durante la ejecución
 
