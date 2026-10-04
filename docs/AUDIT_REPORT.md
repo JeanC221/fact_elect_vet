@@ -2467,7 +2467,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     respuestas del pool simulado). Mutaciones comprobadas: exportar el `PUT` sin `withAudit` (4 y 5 rotos).
     Gates: `tsc` ✅, `vitest` 2111 ✅, `next build` ✅.
 
-- [ ] **3.8 — Reparación de historial (D6)**
+- [x] **3.8 — Reparación de historial (D6)**
   - Modelo: **Sonnet** — ruta admin, sin tocar su lógica.
   - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/invoice-history/repair/route.ts` + tests.
   - Cambio: `withAudit` en `POST` → `history.repair` (`code` = `repaired`/`already_present`/
@@ -2475,6 +2475,15 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Aceptación: respuestas idénticas; evento por resultado; gates.
   - Commit: `feat(audit): record history repairs`
   - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `export const POST = withAudit(describeHistoryRepair, postRepair)`; lógica intacta (solo se renombró
+    el handler y el `bodySchema` pasó a `src/schemas/historyRepair.ts` para compartirlo con el mapper). `history.repair`: 200 →
+    `ok` / `repaired` (con `detail.kind` = el tipo deducido que devuelve la ruta) o `already_present` (sin `kind`: no se dedujo);
+    `document_id` y `consultation_id` de la fila devuelta; nunca CUFE ni método de pago. Rechazos (tabla `HISTORY_REPAIR_REFUSALS`, código
+    válido solo con su status): `invalid_payload` 400, `history_repair_not_found` 404, `_not_repairable`/`_mismatch`/`_claim_changed`
+    409, `unauthorized`/`forbidden` → `blocked`; 502/504 (Siigo, transacción revertida) → `failed`; 500 y lo demás → `uncertain`
+    (la transacción pudo confirmarse). `GET` sin evento. Tests: mapper (tabla completa, sanitizador), ruta (eventos de 200, 4 outcomes,
+    400, 504/500, 403 de empleado, `GET`; escritor que lanza / que cuelga). Mutación comprobada: `POST` sin `withAudit` (rompe los eventos).
+    Gates: `tsc` ✅, `vitest` 2140 ✅, `next build` ✅.
 
 - [ ] **3.9 — Login (D8)**
   - Modelo: **Opus** — autenticación y un vector de inundación anónimo. Salvaguarda: `/code-review high`.
@@ -2596,7 +2605,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
 | D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
 | D5 liberación admin sin rastro | ✅ | `RETURNING` + `*.admin_release` (3.5 `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 `credit_note_claim.admin_release`, `releaseCreditNoteClaimAsAdmin` + `describeCreditNoteClaimRelease`) |
-| D6 reparación sin rastro | ⏳ | `history.repair` (3.8) |
+| D6 reparación sin rastro | ✅ | `history.repair` (3.8, `describeHistoryRepair`, `src/app/api/invoice-history/repair/route.ts`) |
 | D7 configuración sin historial | ✅ | `config.*` (3.7) |
 | D8 login sin historial | ⏳ | `auth.*` (3.9) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |

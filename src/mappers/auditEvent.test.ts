@@ -10,6 +10,8 @@ import {
   describeCreditNoteClaimRelease,
   describeCatalogMappingChange,
   describeEmissionModeChange,
+  describeHistoryRepair,
+  HISTORY_REPAIR_REFUSALS,
   CATALOG_MAPPING_REFUSALS,
   EMISSION_MODE_REFUSALS,
   CREDIT_NOTE_CLAIM_RELEASE_REFUSALS,
@@ -511,5 +513,58 @@ describe("describeEmissionModeChange (task 3.7)", () => {
   it("a mode outside the enum is dropped by the sanitizer", () => {
     const described = describeEmissionModeChange({ request: undefined, status: 200, response: { mode: "other" } });
     expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
+  });
+});
+
+describe("describeHistoryRepair (task 3.8)", () => {
+  const err = (code: string) => ({ error: { code, message: "m" } });
+  const entry = { invoiceId: "NC-1", consultationId: "c-1", cufe: "secret-cufe", paymentMethod: "Efectivo" };
+
+  it("200 repaired → ok with the kind, ids only", () => {
+    expect(describeHistoryRepair({
+      request: { documentId: "NC-1" }, status: 200, response: { outcome: "repaired", kind: "partial_credit_note", entry, annulledOriginal: null },
+    })).toEqual({
+      event: "history.repair", outcome: "ok", http_status: 200, code: "repaired", document_id: "NC-1", consultation_id: "c-1",
+      detail: { kind: "partial_credit_note" },
+    });
+  });
+
+  it("200 already_present → ok, no kind", () => {
+    const d = describeHistoryRepair({ request: { documentId: "NC-1" }, status: 200, response: { outcome: "already_present", entry } });
+    expect(d).toMatchObject({ outcome: "ok", code: "already_present" });
+    expect(sanitizeAuditEvent({ ...d, actor_role: "admin" })?.detail).toBeNull();
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(HISTORY_REPAIR_REFUSALS).toEqual({
+      invalid_payload: 400, history_repair_not_found: 404, history_repair_not_repairable: 409,
+      history_repair_mismatch: 409, history_repair_claim_changed: 409, unauthorized: 401, forbidden: 403,
+    });
+  });
+
+  it.each(Object.entries(HISTORY_REPAIR_REFUSALS))("%s at %i → blocked, the request's document", (code, status) => {
+    expect(describeHistoryRepair({ request: { documentId: " D-1 " }, status, response: err(code) })).toEqual({
+      event: "history.repair", outcome: "blocked", http_status: status, code, document_id: "D-1",
+    });
+  });
+
+  it("a request the route refuses carries no document", () => {
+    expect(describeHistoryRepair({ request: { documentId: "D", extra: 1 }, status: 400, response: err("invalid_payload") }))
+      .toMatchObject({ document_id: null });
+  });
+
+  it.each([[502, "failed"], [504, "failed"], [500, "uncertain"], [409, "uncertain"]])("%i with an unlisted code → %s", (status, outcome) => {
+    expect(describeHistoryRepair({ request: { documentId: "D" }, status, response: err("default") })).toMatchObject({ outcome, code: "default" });
+  });
+
+  it("a refusal code at another status → uncertain", () => {
+    expect(describeHistoryRepair({ request: { documentId: "D" }, status: 500, response: err("history_repair_mismatch") }))
+      .toMatchObject({ outcome: "uncertain" });
+  });
+
+  it("a handler exception → uncertain / unhandled_exception", () => {
+    expect(describeHistoryRepair({ request: { documentId: "D" }, status: null, response: undefined })).toEqual({
+      event: "history.repair", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE, document_id: "D",
+    });
   });
 });

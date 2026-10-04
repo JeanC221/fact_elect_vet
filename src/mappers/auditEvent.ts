@@ -3,6 +3,7 @@ import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 import { partialCreditNoteRequestSchema } from "@/schemas/partialCreditNoteRequest";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
+import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 
@@ -552,4 +553,50 @@ export const describeEmissionModeChange: AuditDescriber = ({ status, response })
   const body = asRecord(response);
   if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { mode: body.mode } };
   return describeConfigRefusal(EMISSION_MODE_REFUSALS, base, status, body);
+};
+
+// --- History repair (task 3.8) --------------------------------------------------------------
+
+/**
+ * `POST /api/invoice-history/repair` error code → the status the route answers
+ * it with. Each is a refusal that wrote nothing (`blocked`); a code listed at
+ * another status or an unknown one is `uncertain`.
+ */
+export const HISTORY_REPAIR_REFUSALS: Readonly<Record<string, number>> = {
+  invalid_payload: 400,
+  history_repair_not_found: 404,
+  history_repair_not_repairable: 409,
+  history_repair_mismatch: 409,
+  history_repair_claim_changed: 409,
+  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
+};
+
+/**
+ * `history.repair` (§7.2-A1): the document (from the request only if the
+ * route's schema accepts it; on a 200 from the stored row), the consultation
+ * and, when a row was written, the deduced `kind`. 200 → `repaired` or
+ * `already_present`. A Siigo failure (502/504) rolled back → `failed`; a 500
+ * (database, unreadable body) may have committed → `uncertain`.
+ */
+export const describeHistoryRepair: AuditDescriber = ({ request, status, response }) => {
+  const parsed = historyRepairBodySchema.safeParse(request);
+  const base = { event: "history.repair", http_status: status, document_id: parsed.success ? parsed.data.documentId : null };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200 && (body.outcome === "repaired" || body.outcome === "already_present")) {
+    const entry = asRecord(body.entry);
+    return {
+      ...base,
+      outcome: "ok",
+      code: body.outcome,
+      document_id: typeof entry.invoiceId === "string" ? entry.invoiceId : base.document_id,
+      consultation_id: typeof entry.consultationId === "string" ? entry.consultationId : null,
+      ...(body.outcome === "repaired" ? { detail: { kind: body.kind } } : {}),
+    };
+  }
+  const code = errorCode(body);
+  if (code !== null && Object.prototype.hasOwnProperty.call(HISTORY_REPAIR_REFUSALS, code) && HISTORY_REPAIR_REFUSALS[code] === status) {
+    return { ...base, outcome: "blocked", code };
+  }
+  return { ...base, outcome: status === 502 || status === 504 ? "failed" : "uncertain", code };
 };
