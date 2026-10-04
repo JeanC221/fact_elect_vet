@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { credentialsConfigSchema, type CredentialsConfig } from "@/mappers/credentials";
 import { requireAdmin, requireSession } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeEmissionModeChange } from "@/mappers/auditEvent";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +93,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   return NextResponse.json(parsed.data);
 }
 
-export async function PUT(req: NextRequest): Promise<NextResponse> {
+async function putEmissionMode(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   try {
@@ -116,3 +118,6 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
 }
+
+// Task 3.7 (D7): `config.emission_mode` — the mode now in force.
+export const PUT = withAudit(describeEmissionModeChange, putEmissionMode);

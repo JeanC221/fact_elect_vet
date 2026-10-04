@@ -2443,7 +2443,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     carrera `DELETE`→`SELECT` que 3.5 (409 `refused_resolved` sobre un `pending` recién tomado; `blocked` sigue
     siendo cierto). Gates: `tsc` ✅, `vitest` 2074 ✅, `next build` ✅.
 
-- [ ] **3.7 — Cambios de configuración (D7)**
+- [x] **3.7 — Cambios de configuración (D7)**
   - Modelo: **Sonnet** — envoltorio ya probado en 3.3; rutas admin sin claims.
   - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/catalog-mapping/route.ts`,
     `src/app/api/emission-mode/route.ts` + tests.
@@ -2453,6 +2453,19 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     gates.
   - Commit: `feat(audit): record catalog mapping and emission mode changes`
   - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `export const PUT = withAudit(describeCatalogMappingChange, putCatalogMapping)` y
+    `withAudit(describeEmissionModeChange, putEmissionMode)`; lógica de ambas rutas intacta (solo se renombró el handler).
+    `config.catalog_mapping`: 200 → `ok` / `saved`, `detail.versionFrom` (cuerpo de la petición) → `versionTo` (cuerpo
+    del 200); nunca ítems, pagos, ids ni el `current` del 409. Rechazos (tabla `CATALOG_MAPPING_REFUSALS`, código válido
+    solo con su status): `invalid_payload` 400, `version_conflict` 409, `storage_unavailable` 503 (solo ocurre tras un
+    `UPDATE` sin fila: nada escrito), `unauthorized`/`forbidden` → `blocked` con `versionFrom`; 500 y lo demás →
+    `uncertain`. `config.emission_mode`: 200 → `ok` / `saved`, `detail.mode` = el modo que devuelve el 200; `invalid_payload`
+    400 y guard → `blocked` (`EMISSION_MODE_REFUSALS`), sin modo; 500 → `uncertain` (el upsert pudo confirmarse), sin
+    modo pedido. Tests: ambas rutas corren el `PUT` con escritor que lanza / que cuelga (misma respuesta); eventos de
+    200, 409, 400, 500, 403 de empleado y `GET` sin evento; mapper: tablas completas, sanitizador descarta versiones/modos
+    inválidos. Los tests previos de ambas rutas ahora simulan `after` y el escritor (si no, el audit consumía las
+    respuestas del pool simulado). Mutaciones comprobadas: exportar el `PUT` sin `withAudit` (4 y 5 rotos).
+    Gates: `tsc` ✅, `vitest` 2111 ✅, `next build` ✅.
 
 - [ ] **3.8 — Reparación de historial (D6)**
   - Modelo: **Sonnet** — ruta admin, sin tocar su lógica.
@@ -2584,7 +2597,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
 | D5 liberación admin sin rastro | ✅ | `RETURNING` + `*.admin_release` (3.5 `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 `credit_note_claim.admin_release`, `releaseCreditNoteClaimAsAdmin` + `describeCreditNoteClaimRelease`) |
 | D6 reparación sin rastro | ⏳ | `history.repair` (3.8) |
-| D7 configuración sin historial | ⏳ | `config.*` (3.7) |
+| D7 configuración sin historial | ✅ | `config.*` (3.7) |
 | D8 login sin historial | ⏳ | `auth.*` (3.9) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
 | D10 sin respaldo / DDL fuera del repo | ⏳ | `backup.yml` (3.13) + simulacro (3.15) |

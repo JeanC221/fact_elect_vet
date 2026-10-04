@@ -1,9 +1,57 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("@/services/db", () => ({
   getPool: () => ({ query: queryMock }),
 }));
+
+/**
+ * Task 3.7 — the audit side of the route (same harness as the claim routes).
+ * `after()` becomes "start the task now and keep it"; the writer is a fake, so
+ * the audit never consumes the mocked pool's answers.
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as Record<string, unknown>[],
+    inflight: [] as Promise<unknown>[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    audit.inflight.push(task());
+  },
+}));
+
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push(event);
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+
+/** Wait for the scheduled audit task(s) of the request just made. */
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events;
+}
 
 import { GET, PUT } from "./route";
 
@@ -196,5 +244,83 @@ describe("PUT /api/catalog-mapping — optimistic concurrency", () => {
     const json = await res.json();
     expect(res.status).toBe(503);
     expect(json.error.code).toBe("storage_unavailable");
+  });
+});
+/** Task 3.7 (§7.2-A1) — the events `PUT /api/catalog-mapping` writes after answering. */
+describe("PUT /api/catalog-mapping — config audit events", () => {
+
+  const put = (body: unknown = validMapping, cookie = sessionCookie) =>
+    PUT(requestWithCookie("http://localhost/api/catalog-mapping", cookie, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }));
+
+  it("saves: same 200 body, event with versionFrom → versionTo and no mapping content", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 2 })] });
+    const res = await put();
+    expect(res.status).toBe(200);
+    expect((await res.json()).version).toBe(2);
+    const events = await auditedEvents();
+    expect(events).toEqual([{
+      event: "config.catalog_mapping", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
+      detail: { versionFrom: 1, versionTo: 2 }, vercel_id: null,
+    }]);
+    expect(JSON.stringify(events)).not.toMatch(/SERV-CG-01|PROD-001|Efectivo|10948|2372|2379|62"/);
+  });
+
+  it("409 by version → blocked, with the version the client edited and none of the server's mapping", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 7 })] });
+    expect((await put()).status).toBe(409);
+    const events = await auditedEvents();
+    expect(events).toEqual([expect.objectContaining({
+      outcome: "blocked", http_status: 409, code: "version_conflict", detail: { versionFrom: 1 },
+    })]);
+    expect(JSON.stringify(events)).not.toMatch(/SERV-CG-01|PROD-001|current/);
+  });
+
+  it("400 invalid payload → blocked, no database", async () => {
+    expect((await put({ items: "nope" })).status).toBe(400);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 400, code: "invalid_payload" })]);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("500 (the UPDATE may have committed) → uncertain; the message is never recorded", async () => {
+    queryMock.mockRejectedValueOnce(new Error("connection terminated"));
+    expect((await put()).status).toBe(500);
+    const events = await auditedEvents();
+    expect(events).toEqual([expect.objectContaining({ outcome: "uncertain", http_status: 500, code: "default" })]);
+    expect(JSON.stringify(events)).not.toMatch(/connection terminated/);
+  });
+
+  it("an employee's 403 → blocked / forbidden, attributed to the employee", async () => {
+    expect((await put(validMapping, employeeCookie)).status).toBe(403);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ actor_role: "employee", outcome: "blocked", code: "forbidden" })]);
+  });
+
+  it("GET writes no event", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf(validMapping)] });
+    await GET(requestWithCookie("http://localhost/api/catalog-mapping", sessionCookie));
+    expect(await auditedEvents()).toEqual([]);
+  });
+});
+
+/**
+ * Task 3.7 (§7.2-A7) — the PUT runs with an audit writer that THROWS and with
+ * one that never answers: the status and the body cannot depend on it.
+ */
+describe.each(["throws", "hangs"] as const)("PUT /api/catalog-mapping — audit writer %s", (mode) => {
+  beforeEach(() => {
+    audit.mode = mode;
+  });
+
+  it("answers exactly as without the audit", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 2 })] });
+    const res = await PUT(requestWithCookie("http://localhost/api/catalog-mapping", sessionCookie, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validMapping),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ version: 2 });
+
   });
 });

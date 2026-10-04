@@ -8,6 +8,10 @@ import {
   describeInvoiceClaimRelease,
   CLAIM_RELEASE_REFUSALS,
   describeCreditNoteClaimRelease,
+  describeCatalogMappingChange,
+  describeEmissionModeChange,
+  CATALOG_MAPPING_REFUSALS,
+  EMISSION_MODE_REFUSALS,
   CREDIT_NOTE_CLAIM_RELEASE_REFUSALS,
   UNHANDLED_EXCEPTION_CODE,
   ANNULMENT_EMIT_RULES,
@@ -414,5 +418,98 @@ describe("describeCreditNoteClaimRelease (task 3.6)", () => {
     const response = releasedBody({ originalConsultationId: 7, previousSiigoCreditNoteId: { id: "x" } });
     expect(describeCreditNoteClaimRelease({ request: undefined, query, status: 200, response }))
       .toMatchObject({ outcome: "ok", consultation_id: null, document_id: null });
+  });
+});
+
+describe("describeCatalogMappingChange (task 3.7)", () => {
+  const request = { version: 3, items: [{ provetCode: "SERV-1", siigoProductId: "P-1" }], payments: [], sellerId: 62 };
+  const err = (code: string) => ({ error: { code, message: "m" }, current: { items: [{ provetCode: "SERV-1" }], version: 9 } });
+
+  it("200 → ok with versionFrom (request) and versionTo (response), nothing of the mapping", () => {
+    const described = describeCatalogMappingChange({ request, status: 200, response: { ...request, version: 4 } });
+    expect(described).toEqual({
+      event: "config.catalog_mapping", outcome: "ok", http_status: 200, code: "saved", detail: { versionFrom: 3, versionTo: 4 },
+    });
+    expect(JSON.stringify(described)).not.toMatch(/SERV-1|P-1|62/);
+  });
+
+  it.each([
+    [400, "invalid_payload"], [409, "version_conflict"], [503, "storage_unavailable"], [401, "unauthorized"], [403, "forbidden"],
+  ])("%i %s → blocked, only the version the client edited", (status, code) => {
+    const described = describeCatalogMappingChange({ request, status, response: err(code) });
+    expect(described).toEqual({
+      event: "config.catalog_mapping", outcome: "blocked", http_status: status, code, detail: { versionFrom: 3 },
+    });
+    expect(JSON.stringify(described)).not.toMatch(/SERV-1|current/);
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(CATALOG_MAPPING_REFUSALS).toEqual({
+      invalid_payload: 400, version_conflict: 409, storage_unavailable: 503, unauthorized: 401, forbidden: 403,
+    });
+  });
+
+  it.each([
+    ["a 500", 500, err("default")],
+    ["a refusal code at another status", 500, err("version_conflict")],
+    ["no readable body", 502, undefined],
+  ])("%s → uncertain", (_label, status, response) => {
+    expect(describeCatalogMappingChange({ request, status, response })).toMatchObject({ outcome: "uncertain" });
+  });
+
+  it("a handler exception → uncertain / unhandled_exception", () => {
+    expect(describeCatalogMappingChange({ request, status: null, response: undefined })).toEqual({
+      event: "config.catalog_mapping", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE,
+    });
+  });
+
+  it("non-numeric versions are dropped by the sanitizer, never stringified", () => {
+    const described = describeCatalogMappingChange({ request: { version: "3" }, status: 200, response: { version: -1 } });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
+  });
+});
+
+describe("describeEmissionModeChange (task 3.7)", () => {
+  const err = (code: string) => ({ error: { code, message: "m" } });
+
+  it("200 → ok with the mode the response echoes, and nothing else of the configuration", () => {
+    const described = describeEmissionModeChange({
+      request: { mode: "production" }, status: 200,
+      response: { mode: "production", configured: { clientSecret: true }, updatedAt: "2026-01-01T00:00:00.000Z" },
+    });
+    expect(described).toEqual({
+      event: "config.emission_mode", outcome: "ok", http_status: 200, code: "saved", detail: { mode: "production" },
+    });
+  });
+
+  it.each([[400, "invalid_payload"], [401, "unauthorized"], [403, "forbidden"]])("%i %s → blocked, no mode", (status, code) => {
+    expect(describeEmissionModeChange({ request: { mode: "production" }, status, response: err(code) })).toEqual({
+      event: "config.emission_mode", outcome: "blocked", http_status: status, code,
+    });
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(EMISSION_MODE_REFUSALS).toEqual({ invalid_payload: 400, unauthorized: 401, forbidden: 403 });
+  });
+
+  it.each([
+    ["a 500 (the upsert may have committed)", 500, err("default")],
+    ["a refusal code at another status", 500, err("invalid_payload")],
+    ["no readable body", 502, undefined],
+  ])("%s → uncertain, never the requested mode", (_label, status, response) => {
+    const described = describeEmissionModeChange({ request: { mode: "production" }, status, response });
+    expect(described).toMatchObject({ outcome: "uncertain" });
+    expect(described).not.toHaveProperty("detail");
+  });
+
+  it("a handler exception → uncertain / unhandled_exception", () => {
+    expect(describeEmissionModeChange({ request: { mode: "production" }, status: null, response: undefined })).toEqual({
+      event: "config.emission_mode", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE,
+    });
+  });
+
+  it("a mode outside the enum is dropped by the sanitizer", () => {
+    const described = describeEmissionModeChange({ request: undefined, status: 200, response: { mode: "other" } });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
   });
 });

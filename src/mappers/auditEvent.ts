@@ -496,3 +496,60 @@ export const describeCreditNoteClaimRelease: AuditDescriber = ({ query, status, 
   }
   return { ...base, outcome: "uncertain", code };
 };
+
+// --- Configuration changes (task 3.7) -------------------------------------------------------
+
+/**
+ * `PUT` error code → status it is answered with, per config route. Each is a
+ * refusal before anything was written (`blocked`); a code listed at another
+ * status, an unknown one, or a 500 (the write may have committed) is `uncertain`.
+ */
+export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
+  invalid_payload: 400,
+  version_conflict: 409,
+  // Only after the guarded `UPDATE` matched no row (or the follow-up read failed): nothing was written.
+  storage_unavailable: 503,
+  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
+};
+export const EMISSION_MODE_REFUSALS: Readonly<Record<string, number>> = {
+  invalid_payload: 400,
+  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
+};
+
+function describeConfigRefusal(
+  refusals: Readonly<Record<string, number>>,
+  base: Omit<AuditDescription, "outcome">,
+  status: number,
+  body: Record<string, unknown>,
+): AuditDescription {
+  const code = errorCode(body);
+  if (code !== null && Object.prototype.hasOwnProperty.call(refusals, code) && refusals[code] === status) {
+    return { ...base, outcome: "blocked", code };
+  }
+  return { ...base, outcome: "uncertain", code };
+}
+
+/**
+ * `config.catalog_mapping` (§7.2-A1): only the version the client edited
+ * (`versionFrom`, from the request) and the one it produced (`versionTo`, from
+ * the 200). The items, payments and the 409's `current` mapping are never read.
+ */
+export const describeCatalogMappingChange: AuditDescriber = ({ request, status, response }) => {
+  const base = { event: "config.catalog_mapping", http_status: status };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  const versionFrom = asRecord(request).version;
+  if (status === 200) {
+    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version } };
+  }
+  return describeConfigRefusal(CATALOG_MAPPING_REFUSALS, { ...base, detail: { versionFrom } }, status, body);
+};
+
+/** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
+export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {
+  const base = { event: "config.emission_mode", http_status: status };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { mode: body.mode } };
+  return describeConfigRefusal(EMISSION_MODE_REFUSALS, base, status, body);
+};

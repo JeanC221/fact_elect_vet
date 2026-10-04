@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapping";
 import { requireAdmin, requireSession } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeCatalogMappingChange } from "@/mappers/auditEvent";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +82,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-export async function PUT(req: NextRequest): Promise<NextResponse> {
+async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
   // A-1: admin-only. This is what actually changes documentTypeId/sellerId/
   // catalog mapping; GET above stays session-only (read-only, no fiscal
   // consequence). Policy mirrors proxy.ts's ADMIN_ONLY_RULES entry for
@@ -152,3 +154,6 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Task 3.7 (D7): `config.catalog_mapping` — versions only, never the mapping content.
+export const PUT = withAudit(describeCatalogMappingChange, putCatalogMapping);
