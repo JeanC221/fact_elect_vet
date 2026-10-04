@@ -2678,7 +2678,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
     desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
 
-- [ ] **3.16 — Cierre de T3**
+- [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
   - Cambio: tabla estilo §6.3b (`# | Estado | Dónde está en el código`) para D1–D10 de §7.1; §R;
     `PROJECT_STATE.md` (`### Resolved`: T-4 queda **mitigado**, no resuelto: el plan de pago sigue siendo
@@ -2688,16 +2688,22 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     workflow; nunca «debería»); gates.
   - Commit: `docs: close task 3 (operation on free tiers)`
   - Depende de: 3.1–3.15.
+  - **Avance (2026-10-04):** ejecutada como cierre **con excepción** (precedente T2/T4): 3.13–3.15 siguen abiertas, así
+    que D10 y «Pausa» quedan ⏳ y D1 queda ⏳ por `reconciled`. Tabla en §7.4, `PROJECT_STATE.md`
+    (`### Resolved — Tarea 3`, T-4 **mitigado**), §R y §H. Límites de §1.2 reconfirmados con búsqueda web (no con las
+    páginas oficiales: el proxy bloquea `vercel.com`, `supabase.com` y `docs.github.com`) — ver §7.4.
 
 **Resumen de modelos:** Opus 3.3, 3.4, 3.5, 3.6, 3.9, 3.10 · Sonnet 3.2, 3.7, 3.8, 3.11, 3.13, 3.14,
 3.15, 3.16 · Haiku 3.1, 3.12. **Requieren a Jean:** 3.1, 3.12, 3.15 (y el merge a `main` para que
 3.13–3.15 corran solos).
 
-### 7.4 Cierre de T3 (plantilla para 3.16)
+### 7.4 Cierre de T3 (2026-10-04, tras 3.16)
+
+D1–D10 de §7.1 comprobados contra el código (no contra este informe):
 
 | # | Estado | Dónde está en el código |
 |---|---|---|
-| D1 éxito sin hora/rol/reconciliación | ⏳ | `withAudit` + `describe*Emit` (3.3 ✅ factura, sin `reconciled`; 3.4 ✅ NC total y parcial) |
+| D1 éxito sin hora/rol/reconciliación | ⚠️ **parcial** | `withAudit` + `describeInvoiceEmit`/`describeAnnulmentEmit`/`describePartialCreditNoteEmit` (3.3, 3.4) registran el evento de éxito con `persisted` (`src/mappers/auditEvent.ts`). **`reconciled` está permitido por el esquema (`auditEvent.ts:30`) pero ningún `describe*` lo rellena** (grep: solo aparece ahí) → «hubo reconciliación» no queda registrado. → §H |
 | D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
 | D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
 | D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
@@ -2706,8 +2712,36 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D7 configuración sin historial | ✅ | `config.*` (3.7) |
 | D8 login sin historial | ✅ | `auth.login` + `auth.login_failed` agregado (3.9, `describeLogin`, `src/app/login/page.tsx`) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
-| D10 sin respaldo / DDL fuera del repo | ⏳ | `backup.yml` (3.13) + simulacro (3.15) |
-| Pausa | ⏳ | respaldo + keep-alive (3.13, 3.14) |
+| D10 sin respaldo / DDL fuera del repo | ❌ **abierto** | `backup.yml` + `src/test/backupWorkflow.test.ts` existen (3.13/3.14), pero **no hay ninguna ejecución en verde**: [run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131) falló en «Check configuration» (`BACKUP_AGE_RECIPIENT` vacía) y no se ha vuelto a ejecutar; sin `push`, solo se valida tras el merge a `main`. Simulacro de restauración sin hacer (`docs/RESTAURACION_T3.md` redactado, **no probado**). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo capturaría) |
+| Pausa | ❌ **abierto** | keep-alive escrito (3.14), **nunca ejecutado**; umbral de pausa no publicado (§7.5) |
+
+**Evidencia en ejecución real:** ninguna para D10 ni «Pausa». Para D1–D8, la evidencia es de código y tests (sin
+ejecución contra BD/Siigo desde esta sesión). No se escribe «debería»: lo que no se ejecutó figura como abierto.
+
+**Límites de §1.2 reconfirmados (2026-10-04, búsqueda web; las páginas oficiales no se pudieron abrir: el proxy bloquea
+`vercel.com`, `supabase.com` y `docs.github.com`):**
+
+| Límite | Resultado | Fuente |
+|---|---|---|
+| Pausa Supabase Free | ✅ coincide: pausa con poca actividad en **7 días**; «unas pocas consultas al día» bastan (no es un umbral oficial exacto); restaurable hasta 1 año | [Project Pausing](https://supabase.com/docs/guides/platform/free-project-pausing) |
+| Backups Supabase Free | ✅ coincide: **ninguno** (ni PITR) | resultados de búsqueda de terceros |
+| CPU activa Hobby | ✅ **4 CPU-h** | [Vercel limits](https://vercel.com/docs/limits) (extracto de búsqueda) |
+| Logs Hobby | ✅ **1 h** | ídem |
+| Cron Hobby | ⚠️ el extracto dice «2 cron jobs»; **«diario como máximo» no confirmado** (el extracto no lo cubre) | ídem |
+| **Duración máxima de función Hobby** | ❌ **NO coincide con §1.2:** el extracto dice **10 s por defecto, configurable hasta 60 s**, no 300 s. Los 300 s de §1.2 dependen de **Fluid compute**, que sigue **sin confirmar en el dashboard** (§H 1.9). Si Fluid no está activo, `maxDuration = 300` en las 3 rutas de emisión no se respeta y todo el cálculo de T1 (§3.1.1) cae | ídem |
+| Minutos de Actions (repo privado, Free) | 2.000 min/mes y 500 MB de artefactos (búsqueda). **Retención máxima de artefactos (400 d, 3.12) y regla de 60 días: no confirmadas** por esta vía | resultados de búsqueda |
+
+**Excepciones (T3 no está «cerrada limpia»):** D10 y «Pausa» abiertos; D1 parcial; simulacro y correo de fallo sin hacer
+(👤 Jean, 3.15); duración máxima de función sin confirmar (**riesgo alto**, ver §H). T-4 queda **mitigado, no resuelto**.
+
+**Pendiente de Jean:** (1) crear `vars.BACKUP_AGE_RECIPIENT` como variable de **repositorio**; (2) tras el merge a
+`main`, `workflow_dispatch` de `backup.yml` hasta tener una ejecución en verde y registrar aquí su enlace y los
+conteos; (3) `simulate_failure: true` y confirmar el correo; (4) simulacro de restauración (`docs/RESTAURACION_T3.md`);
+(5) confirmar Fluid compute en el dashboard de Vercel.
+
+Verificado: 90 archivos / 2.200 tests, `tsc` 0, build exit 0.
+
+---
 
 ### 7.5 Riesgos y abiertos
 
@@ -2804,6 +2838,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
 | T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
 | 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
+| T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3097,3 +3132,14 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(T3 plan) El DDL de 5 de las 6 tablas no está en el repo** (`invoices`, `invoice_claims`, `catalog_mapping`,
   `credentials_config`, `login_rate_limits`; solo `credit_note_claims` tiene SQL). El respaldo de 3.13 lo captura;
   versionarlo en `docs/` sigue **ABIERTO** (Sonnet, solo docs, a partir de `pg_dump --schema-only`).
+
+**Hallazgos del cierre de T3 (2026-10-04):**
+
+- **(3.16, nuevo) Fluid compute / duración máxima en Hobby: contradicción con §1.2.** La búsqueda de hoy da 10 s por
+  defecto y hasta 60 s para Hobby; §1.2 y T1 asumen 300 s (Fluid). Sin Fluid activo, `export const maxDuration = 300`
+  no se respeta y el peor caso de emisión (T1) deja de estar acotado. **ABIERTO, riesgo alto:** Jean confirma Fluid en
+  el dashboard o se corrige §1.2 y T1 con el valor real (mismo ítem que (1.9) «Fluid compute sin confirmar»).
+- **(3.16, nuevo) `reconciled` del evento `invoice.emit` nunca se escribe** (permitido por el esquema, sin productor):
+  D1 queda parcial. **ABIERTO**; microtarea propia (toca el mapper y la ruta de emisión → Opus).
+- **(3.16, nuevo) Límites sin confirmar con fuente oficial:** cron «diario como máximo», retención máxima de artefactos
+  (400 d) y regla de 60 días de GitHub. **ABIERTO**: confirmarlos con acceso a las páginas oficiales.
