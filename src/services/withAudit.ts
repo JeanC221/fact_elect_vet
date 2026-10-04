@@ -45,8 +45,8 @@ function cloneQuietly(r: Request | Response): Request | Response | null {
   }
 }
 
-/** `after()` throws outside a request scope (tests, scripts): then run detached. */
-function schedule(task: () => Promise<void>): void {
+/** `after()` throws outside a request scope (tests, scripts): then run detached. Also used by the login (3.9). */
+export function schedule(task: () => Promise<void>): void {
   try {
     after(task);
   } catch {

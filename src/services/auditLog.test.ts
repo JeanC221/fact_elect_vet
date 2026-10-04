@@ -97,6 +97,21 @@ describe("auth.login_failed aggregation", () => {
     expect(JSON.parse(query.mock.calls[1][1][9])).toEqual({ count: 1 });
   });
 
+  it("a failure after an overdue window (timer never ran) flushes it and returns that write", async () => {
+    vi.useFakeTimers();
+    await recordLoginFailure("invalid_credentials");
+    await recordLoginFailure("invalid_credentials");
+    vi.setSystemTime(Date.now() + 2 * LOGIN_FAILED_WINDOW_MS); // frozen instance: clock moves, timer does not
+    await recordLoginFailure("locked_out");
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1][4]).toBe("invalid_credentials");
+    expect(JSON.parse(query.mock.calls[0][1][9])).toEqual({ count: 2 });
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][1][4]).toBe("locked_out");
+    expect(JSON.parse(query.mock.calls[1][1][9])).toEqual({ count: 1 });
+  });
+
   it("flushLoginFailures writes early and is a no-op when nothing is pending", async () => {
     await flushLoginFailures();
     expect(query).not.toHaveBeenCalled();

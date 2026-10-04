@@ -48,6 +48,7 @@ export async function writeAuditEvent(input: AuditEventInput): Promise<void> {
 // --- auth.login_failed aggregator (per instance) -------------------------------------------
 let pending = 0;
 let lockedOut = false;
+let windowStart = 0;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Write the aggregated row, if any failures are pending. Never throws. */
@@ -67,14 +68,23 @@ export async function flushLoginFailures(): Promise<void> {
 /**
  * Count one failed login. The row is written when the window closes (timer, or
  * the next failure after it) so 100 failures in a minute become 1 INSERT with
- * `count: 100`. Synchronous and never throws; the timer is unref'd.
+ * `count: 100`. Counting is synchronous; the returned promise is the write of
+ * an overdue window, if any — a serverless instance frozen after answering may
+ * never run the unref'd timer, so the next failure flushes it and the caller
+ * awaits it inside `after()` (task 3.9). Never rejects.
  */
-export function recordLoginFailure(code: "invalid_credentials" | "locked_out"): void {
+export function recordLoginFailure(code: "invalid_credentials" | "locked_out"): Promise<void> {
+  const overdue = pending > 0 && Date.now() - windowStart >= LOGIN_FAILED_WINDOW_MS;
+  // flushLoginFailures resets the window synchronously, before its first await.
+  const flushed = overdue ? flushLoginFailures() : Promise.resolve();
   pending += 1;
   if (code === "locked_out") lockedOut = true;
-  if (flushTimer) return;
-  flushTimer = setTimeout(() => void flushLoginFailures(), LOGIN_FAILED_WINDOW_MS);
-  flushTimer.unref?.();
+  if (!flushTimer) {
+    windowStart = Date.now();
+    flushTimer = setTimeout(() => void flushLoginFailures(), LOGIN_FAILED_WINDOW_MS);
+    flushTimer.unref?.();
+  }
+  return flushed;
 }
 
 /** Test-only: drop aggregator state. */

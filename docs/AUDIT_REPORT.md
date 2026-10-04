@@ -2485,7 +2485,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     400, 504/500, 403 de empleado, `GET`; escritor que lanza / que cuelga). Mutación comprobada: `POST` sin `withAudit` (rompe los eventos).
     Gates: `tsc` ✅, `vitest` 2140 ✅, `next build` ✅.
 
-- [ ] **3.9 — Login (D8)**
+- [x] **3.9 — Login (D8)**
   - Modelo: **Opus** — autenticación y un vector de inundación anónimo. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/login/page.tsx`, `src/mappers/auditEvent.ts` + tests.
   - Cambio: en `loginAction`, `after(() => writeAuditEvent(…))` en los tres desenlaces: éxito
@@ -2496,6 +2496,33 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     escritor que lanza → el login responde igual; gates.
   - Commit: `feat(audit): record logins and aggregated login failures`
   - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `loginAction` programa con `schedule()` (el `after()` con *fallback* de `withAudit.ts`, ahora
+    exportado; sin una segunda copia) los tres desenlaces: éxito → `writeAuditEvent(describeLogin(isAdmin))` (`auth.login`, `ok`,
+    `actor_role` y `detail.role` = rol, `vercel_id` de `x-vercel-id`), programado **después** de fijar las dos cookies (si una
+    falla no queda un login falso) y antes del `redirect` (Next: `after` corre también cuando `redirect` lanza; verificado con
+    Context7); credenciales inválidas y formulario inválido (responde el mismo `invalid_credentials`) →
+    `recordLoginFailure("invalid_credentials")`; bloqueo → `recordLoginFailure("locked_out")`. `missing_credentials` y errores
+    inesperados no generan evento (no son un intento de credenciales). Orden y respuestas del login intactos; scrypt de `auth.ts`
+    sin tocar. Nunca email, hash, IP ni user-agent: el evento no tiene campo que los lleve. **Desvío (archivos fuera de la
+    lista):** `src/services/auditLog.ts` — `recordLoginFailure` hacía solo lo que decía la mitad de su comentario («timer, or
+    the next failure after it»): en Vercel la instancia se congela tras responder y el `setTimeout` *unref* puede no correr
+    nunca. Ahora el primer fallo tras una ventana vencida escribe esa fila y devuelve la promesa, que el `after()` espera
+    (la instancia sigue viva para el `INSERT`); el timer queda como camino normal. `src/services/withAudit.ts`: solo `export`
+    de `schedule`. Tests: `src/app/login/page.test.ts` (nuevo; la acción se obtiene del árbol que devuelve `LoginPage`): eventos
+    de admin/empleado sin email, sus partes, su SHA-256 (clave de `login_rate_limits`), contraseña, UA ni IP; nada escrito antes
+    de responder; sin evento si la cookie falla; orden rate-limit → cookies → redirect; fallo, formulario inválido y bloqueo →
+    1 fila agregada con su código; ráfaga de 100 correos distintos → 1 fila `count: 100`, siguiente minuto otra con 30;
+    instancia congelada → la fila vencida se escribe en el `after` del siguiente fallo; escritor que lanza / que cuelga /
+    `after` no disponible → los tres desenlaces responden igual (y el escritor roto sí se ejerce). Mapper: `describeLogin`.
+    `auditLog.test.ts`: ventana vencida. Mutaciones comprobadas: `INSERT` de éxito sin `after` (2 rotos), sin
+    `locked_out` (1), sin el fallo de formulario (1), *fallback* que lanza (1), sin el flush vencido (2). `/code-review high`:
+    9 hallazgos → aplicados 5 (#1/#2 flush vencido dentro del `after`; #5 evento tras las cookies; #6 `schedule` compartido;
+    #7 `vercel_id`; #8 el test del escritor roto no lo ejercía por el timer real de la línea base). Descartados: #3 un
+    `locked_out` en la ventana marca toda la fila (diseño de 3.2 y del techo «1 fila/min» de §7.2-A5; separar por código
+    duplica el techo); #4 agregado en BD con `ON CONFLICT` (cambia el DDL y el diseño por instancia de §7.2-A5; el techo real es
+    1 fila/min × instancias); #9 `detail.role` duplica `actor_role` (lo exige la tabla de §7.2-A1). **Abierto (bajo):** el
+    recuento pendiente de una instancia reciclada antes de cerrar su ventana se pierde (≤ 1 min de fallos).
+    Gates: `tsc` ✅, `vitest` 2157 ✅, `next build` ✅.
 
 - [ ] **3.10 — Lectura admin (`GET /api/audit-events`) + consultas SQL documentadas**
   - Modelo: **Opus** — nueva regla de autorización en `proxy.ts`. Salvaguarda: `/code-review high`.
@@ -2607,7 +2634,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 | D5 liberación admin sin rastro | ✅ | `RETURNING` + `*.admin_release` (3.5 `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 `credit_note_claim.admin_release`, `releaseCreditNoteClaimAsAdmin` + `describeCreditNoteClaimRelease`) |
 | D6 reparación sin rastro | ✅ | `history.repair` (3.8, `describeHistoryRepair`, `src/app/api/invoice-history/repair/route.ts`) |
 | D7 configuración sin historial | ✅ | `config.*` (3.7) |
-| D8 login sin historial | ⏳ | `auth.*` (3.9) |
+| D8 login sin historial | ✅ | `auth.login` + `auth.login_failed` agregado (3.9, `describeLogin`, `src/app/login/page.tsx`) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
 | D10 sin respaldo / DDL fuera del repo | ⏳ | `backup.yml` (3.13) + simulacro (3.15) |
 | Pausa | ⏳ | respaldo + keep-alive (3.13, 3.14) |

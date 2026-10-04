@@ -600,3 +600,16 @@ export const describeHistoryRepair: AuditDescriber = ({ request, status, respons
   }
   return { ...base, outcome: status === 502 || status === 504 ? "failed" : "uncertain", code };
 };
+
+// --- Login (task 3.9, §7.2-A1/A5/A8) --------------------------------------------------------
+
+/**
+ * `auth.login` (§7.2-A1): only the role that signed in. Never the email, its
+ * hash, the IP or the user-agent — the event has no field that could carry them.
+ * Failures are not described here: they go to the per-instance aggregator
+ * (`recordLoginFailure`), one row per minute at most, since anyone can send them.
+ */
+export function describeLogin(admin: boolean): AuditEventInput {
+  const role = admin ? "admin" : "employee";
+  return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role } };
+}

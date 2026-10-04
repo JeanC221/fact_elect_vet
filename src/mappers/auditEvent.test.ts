@@ -11,6 +11,7 @@ import {
   describeCatalogMappingChange,
   describeEmissionModeChange,
   describeHistoryRepair,
+  describeLogin,
   HISTORY_REPAIR_REFUSALS,
   CATALOG_MAPPING_REFUSALS,
   EMISSION_MODE_REFUSALS,
@@ -566,5 +567,13 @@ describe("describeHistoryRepair (task 3.8)", () => {
     expect(describeHistoryRepair({ request: { documentId: "D" }, status: null, response: undefined })).toEqual({
       event: "history.repair", outcome: "uncertain", http_status: null, code: UNHANDLED_EXCEPTION_CODE, document_id: "D",
     });
+  });
+});
+
+describe("describeLogin (task 3.9)", () => {
+  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → auth.login ok with role %s only", (admin, role) => {
+    const e = describeLogin(admin);
+    expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role } });
+    expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null });
   });
 });

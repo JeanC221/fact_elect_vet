@@ -1,0 +1,274 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createHash } from "node:crypto";
+import type { ReactElement } from "react";
+
+/**
+ * Task 3.9 (docs/AUDIT_REPORT.md §7.2-A1/A5) — the login records `auth.login`
+ * and aggregated `auth.login_failed` AFTER answering, without the email or
+ * anything derived from it, and answers exactly the same if the writer fails.
+ */
+
+const { query, afterTasks, afterMode, authenticate, readState, writeState, cookieSet, redirect } = vi.hoisted(() => ({
+  query: vi.fn(),
+  afterTasks: [] as Array<() => unknown>,
+  afterMode: { throws: false },
+  authenticate: vi.fn(),
+  readState: vi.fn(),
+  writeState: vi.fn(),
+  cookieSet: vi.fn(),
+  redirect: vi.fn((url: string) => {
+    throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;${url}` });
+  }),
+}));
+
+vi.mock("@/services/db", () => ({ getPool: () => ({ query }) }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  // Kept, not run: lets a test prove nothing is written before the answer.
+  after: (task: () => unknown) => {
+    if (afterMode.throws) throw new Error("`after` was called outside a request scope");
+    afterTasks.push(task);
+  },
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined, set: cookieSet }),
+  headers: async () => new Headers({ "x-vercel-id": "cle1::abc-123", "user-agent": "UA-Secret/1.0", "x-forwarded-for": "203.0.113.9" }),
+}));
+vi.mock("next/navigation", () => ({ redirect }));
+vi.mock("@/services/loginRateLimitStore", () => ({ readRateLimitState: readState, writeRateLimitState: writeState }));
+vi.mock("@/services/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/auth")>()),
+  authenticate,
+  verifySessionToken: async () => null,
+}));
+
+import LoginPage from "./page";
+import { AuthError } from "@/services/auth";
+import { authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
+import { EMPTY_STATE } from "@/mappers/loginRateLimit";
+import { LOGIN_FAILED_WINDOW_MS, resetLoginFailureAggregator } from "@/services/auditLog";
+
+type Action = (values: LoginFormValues) => Promise<{ error: string | null }>;
+
+const EMAIL = "Ana.Perez@Clinica.co";
+const VALUES = { email: EMAIL, password: "correct-horse-1" };
+/** Everything an event must never carry: the email, its parts and the rate-limit key derived from it. */
+const FORBIDDEN = [
+  EMAIL, EMAIL.toLowerCase(), "ana.perez", "clinica.co", VALUES.password,
+  createHash("sha256").update(EMAIL.trim().toLowerCase()).digest("hex"),
+];
+
+function findAction(node: unknown): Action | null {
+  if (!node || typeof node !== "object") return null;
+  const props = (node as ReactElement<{ action?: Action; children?: unknown }>).props;
+  if (!props) return null;
+  if (typeof props.action === "function") return props.action;
+  const children = Array.isArray(props.children) ? props.children : [props.children];
+  for (const child of children) {
+    const found = findAction(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function loginAction(): Promise<Action> {
+  const action = findAction(await LoginPage());
+  if (!action) throw new Error("LoginForm action not found");
+  return action;
+}
+
+/** Run the action and report what the user gets: the returned value or the redirect. */
+async function submit(values: LoginFormValues = VALUES): Promise<unknown> {
+  const action = await loginAction();
+  try {
+    return await action(values);
+  } catch (err) {
+    return { thrown: (err as { digest?: string }).digest };
+  }
+}
+
+async function runAfterTasks(): Promise<void> {
+  while (afterTasks.length) await afterTasks.shift()!();
+}
+
+const lockedState = { attempts: [], lockedUntil: Date.now() + 10 * 60_000 };
+
+beforeEach(() => {
+  query.mockReset();
+  query.mockResolvedValue({ rowCount: 1 });
+  afterTasks.length = 0;
+  afterMode.throws = false;
+  authenticate.mockReset();
+  readState.mockReset();
+  readState.mockResolvedValue(EMPTY_STATE);
+  writeState.mockReset();
+  writeState.mockResolvedValue(undefined);
+  cookieSet.mockReset();
+  redirect.mockClear();
+  resetLoginFailureAggregator();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function insertedParams(): unknown[][] {
+  return query.mock.calls.map((c) => c[1] as unknown[]);
+}
+
+function expectNoEmail(): void {
+  const text = JSON.stringify(query.mock.calls).toLowerCase();
+  for (const leaked of FORBIDDEN) expect(text).not.toContain(leaked.toLowerCase());
+}
+
+describe("loginAction — auth.login (task 3.9)", () => {
+  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and nothing else", async (admin, role) => {
+    authenticate.mockResolvedValue({ token: "t", admin });
+    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
+    // Nothing is written before the response is sent.
+    expect(query).not.toHaveBeenCalled();
+    expect(afterTasks).toHaveLength(1);
+    await runAfterTasks();
+    expect(query).toHaveBeenCalledTimes(1);
+    const params = insertedParams()[0];
+    expect(params.slice(0, 9)).toEqual(["auth.login", "ok", role, null, null, null, null, null, null]);
+    expect(JSON.parse(params[9] as string)).toEqual({ role });
+    expect(params[10]).toBe("cle1::abc-123");
+    expectNoEmail();
+    const text = JSON.stringify(query.mock.calls);
+    for (const leaked of ["UA-Secret", "203.0.113.9"]) expect(text).not.toContain(leaked);
+  });
+
+  it("no auth.login when the session cookie cannot be set", async () => {
+    authenticate.mockResolvedValue({ token: "t", admin: false });
+    cookieSet.mockImplementationOnce(() => { throw new Error("cookie"); });
+    await expect((await loginAction())(VALUES)).rejects.toThrow("cookie");
+    await runAfterTasks();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("keeps the order of the login: rate-limit reset, then cookies, then redirect", async () => {
+    authenticate.mockResolvedValue({ token: "t", admin: false });
+    await submit();
+    expect(writeState).toHaveBeenCalledWith(EMAIL, EMPTY_STATE);
+    expect(cookieSet).toHaveBeenCalledTimes(2);
+    expect(writeState.mock.invocationCallOrder[0]).toBeLessThan(cookieSet.mock.invocationCallOrder[0]);
+    expect(cookieSet.mock.invocationCallOrder[1]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
+  });
+});
+
+describe("loginAction — aggregated auth.login_failed (task 3.9)", () => {
+  it("invalid credentials → same answer; 1 row with code invalid_credentials once the window closes", async () => {
+    vi.useFakeTimers();
+    authenticate.mockRejectedValue(new AuthError("invalid_credentials"));
+    expect(await submit()).toEqual({ error: authErrorToSpanish("invalid_credentials") });
+    expect(writeState).toHaveBeenCalledTimes(1); // the rate-limit failure is still recorded
+    await runAfterTasks();
+    expect(query).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(query).toHaveBeenCalledTimes(1);
+    const params = insertedParams()[0];
+    expect(params.slice(0, 5)).toEqual(["auth.login_failed", "failed", "anonymous", null, "invalid_credentials"]);
+    expect(params.slice(5, 9)).toEqual([null, null, null, null]);
+    expect(JSON.parse(params[9] as string)).toEqual({ count: 1 });
+    expectNoEmail();
+  });
+
+  it("an invalid form answers invalid_credentials and counts as one", async () => {
+    vi.useFakeTimers();
+    expect(await submit({ email: "not-an-email", password: "x" })).toEqual({ error: authErrorToSpanish("invalid_credentials") });
+    expect(authenticate).not.toHaveBeenCalled();
+    await runAfterTasks();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(insertedParams()[0][4]).toBe("invalid_credentials");
+    expect(JSON.stringify(query.mock.calls)).not.toContain("not-an-email");
+  });
+
+  it("locked out → same answer, no password check; the row says locked_out", async () => {
+    vi.useFakeTimers();
+    readState.mockResolvedValue(lockedState);
+    const res = (await submit()) as { error: string };
+    expect(res.error).toMatch(/^Demasiados intentos fallidos\. Espere 10 minutos/);
+    expect(authenticate).not.toHaveBeenCalled();
+    await runAfterTasks();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(insertedParams()[0][4]).toBe("locked_out");
+    expectNoEmail();
+  });
+
+  it("a burst of failures with distinct emails → 1 row per minute with the count", async () => {
+    vi.useFakeTimers();
+    authenticate.mockRejectedValue(new AuthError("invalid_credentials"));
+    for (let i = 0; i < 100; i++) await submit({ email: `x${i}@example.co`, password: "wrong-pass-1" });
+    await runAfterTasks();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(insertedParams()[0][9] as string)).toEqual({ count: 100 });
+    for (let i = 0; i < 30; i++) await submit({ email: `y${i}@example.co`, password: "wrong-pass-1" });
+    await runAfterTasks();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(insertedParams()[1][9] as string)).toEqual({ count: 30 });
+    expect(JSON.stringify(query.mock.calls)).not.toContain("example.co");
+  });
+
+  it("an instance frozen past the window (timer never ran) writes the overdue row inside the next failure's after()", async () => {
+    vi.useFakeTimers();
+    authenticate.mockRejectedValue(new AuthError("invalid_credentials"));
+    for (let i = 0; i < 3; i++) await submit();
+    await runAfterTasks();
+    // Frozen: the clock moves, the timer does not fire.
+    vi.setSystemTime(Date.now() + 5 * LOGIN_FAILED_WINDOW_MS);
+    expect(query).not.toHaveBeenCalled();
+    await submit();
+    await runAfterTasks(); // awaited by after(): the instance stays alive for the INSERT
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(insertedParams()[0][9] as string)).toEqual({ count: 3 });
+  });
+
+  it.each([["missing_credentials", new AuthError("missing_credentials")], ["unexpected error", new Error("boom")]])(
+    "%s → no event (not a credential attempt)",
+    async (_label, error) => {
+      vi.useFakeTimers();
+      authenticate.mockRejectedValue(error);
+      await submit();
+      expect(afterTasks).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("loginAction — the writer never changes the login (task 3.9)", () => {
+  const scenarios: Array<[string, () => void]> = [
+    ["the INSERT rejects", () => query.mockRejectedValue(new Error("db down"))],
+    ["the INSERT never answers", () => query.mockReturnValue(new Promise(() => undefined))],
+    ["`after` is unavailable", () => { afterMode.throws = true; }],
+  ];
+
+  it.each(scenarios)("%s → every outcome answers the same", async (_label, breakWriter) => {
+    const outcomes = async () => {
+      authenticate.mockResolvedValueOnce({ token: "t", admin: true });
+      const ok = await submit();
+      authenticate.mockRejectedValueOnce(new AuthError("invalid_credentials"));
+      const bad = await submit();
+      readState.mockResolvedValueOnce(lockedState);
+      const locked = await submit();
+      await runAfterTasks();
+      return [ok, bad, locked];
+    };
+    const baseline = await outcomes();
+    resetLoginFailureAggregator(); // the baseline's real timer would hide the broken flush
+    query.mockClear();
+    breakWriter();
+    vi.useFakeTimers();
+    const broken = outcomes();
+    await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS + 5_000);
+    expect(await broken).toEqual(baseline);
+    expect(cookieSet).toHaveBeenCalledTimes(4);
+    // The broken writer was really exercised: auth.login and the aggregated failures.
+    if (!afterMode.throws) expect(insertedParams().map((p) => p[0])).toEqual(["auth.login", "auth.login_failed"]);
+  });
+});

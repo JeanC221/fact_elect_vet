@@ -1,10 +1,13 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
 import { loginFormSchema, authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
 import { AuthError, authenticate, verifySessionToken } from "@/services/auth";
 import { isLockedOut, lockoutSecondsRemaining, recordFailure, recordSuccess } from "@/mappers/loginRateLimit";
 import { readRateLimitState, writeRateLimitState } from "@/services/loginRateLimitStore";
+import { describeLogin } from "@/mappers/auditEvent";
+import { recordLoginFailure, writeAuditEvent } from "@/services/auditLog";
+import { schedule } from "@/services/withAudit";
 import {
   SESSION_COOKIE_NAME,
   createRoleCookie,
@@ -19,14 +22,21 @@ export default async function LoginPage() {
 
   async function loginAction(values: LoginFormValues): Promise<{ error: string | null }> {
     "use server";
+    // Audit (task 3.9, §7.2-A5/A8): scheduled with after(), so it never changes
+    // what the login answers nor when; neither task can throw. Failures are
+    // aggregated per instance — anyone can send them.
     const parsed = loginFormSchema.safeParse(values);
-    if (!parsed.success) return { error: authErrorToSpanish("invalid_credentials") };
+    if (!parsed.success) {
+      schedule(() => recordLoginFailure("invalid_credentials"));
+      return { error: authErrorToSpanish("invalid_credentials") };
+    }
 
     const now = Date.now();
     const rateState = await readRateLimitState(parsed.data.email);
     if (isLockedOut(rateState, now)) {
       const seconds = lockoutSecondsRemaining(rateState, now);
       const minutes = Math.ceil(seconds / 60);
+      schedule(() => recordLoginFailure("locked_out"));
       return { error: `Demasiados intentos fallidos. Espere ${minutes} minuto${minutes === 1 ? "" : "s"} e intente nuevamente.` };
     }
 
@@ -39,6 +49,7 @@ export default async function LoginPage() {
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_credentials") {
         await writeRateLimitState(parsed.data.email, recordFailure(rateState, now));
+        schedule(() => recordLoginFailure("invalid_credentials"));
       }
       if (error instanceof AuthError) return { error: authErrorToSpanish(error.code) };
       return { error: authErrorToSpanish("default") };
@@ -47,6 +58,9 @@ export default async function LoginPage() {
     // redirect() throws NEXT_REDIRECT — must stay outside the try/catch above.
     (await cookies()).set(createSessionCookie(sessionToken));
     (await cookies()).set(createRoleCookie(isAdmin));
+    // Only once the session exists; after() still runs when redirect() throws.
+    const vercelId = (await headers()).get("x-vercel-id");
+    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin), vercel_id: vercelId }));
     redirect("/");
   }
 
