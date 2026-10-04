@@ -1786,7 +1786,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Depende de: 4.5 (el cliente ya no llama al `PUT`).
   - **Resultado:** `route.ts`: eliminados el handler `PUT` y `putBodySchema`; solo queda `GET`. `route.test.ts`: los 9 tests de `PUT` se sustituyen por uno que comprueba que `PUT` no se exporta (Next.js → 405 a cualquier rol) y 0 acceso a BD. Grep: 0 llamadores `PUT` a `/api/invoice-history` en `src/`. Comentario de `invoiceClaims.ts` actualizado. Gates: 80 archivos / 1.537 tests, `tsc` 0.
 
-- [ ] **4.7 — Reparación de huérfanos (servidor)**
+- [x] **4.7 — Reparación de huérfanos (servidor)**
   - Modelo: **Opus** — reconciliación con Siigo + claims + autorización. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceHistoryRepair.ts` (nuevo), `src/app/api/invoice-history/repair/route.ts`
     (nuevo), `src/proxy.ts` + tests.
@@ -1799,6 +1799,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     empleado → 403; gates.
   - Commit: `feat(history): admin repair for stamped documents missing their history row`
   - Depende de: 4.2 y 4.4.
+  - **Resultado:** `invoiceHistoryRepair.ts`: `listHistoryOrphans` (3a–3c en una sola consulta `UNION ALL`) y `repairHistoryOrphan(documentId, { getSiigo, deadline })`. Orden: fila ya presente → `already_present` sin token ni Siigo; tipo deducido de `invoice_claims.invoice_id` / `credit_note_claims.siigo_credit_note_id` (nunca del cliente): `emitted` → factura, `annulled` → NC total, `resolved` → NC parcial; `pending`/`unknown`/`annulling` (o dos claims) → `not_repairable`; ninguno → `not_found`. **1 lectura de Siigo:** factura → `fetchInvoiceSource` (un solo GET da `stamp` y `payments[0].id`; `paymentMethod` por `historyPaymentMethod(undefined, …)`, pago ilegible → `""` + log, §6.4); NC → `fetchCreditNoteDetail`, validada **solo por `invoice.id`** (la marca `NC Provet #…` no sobrevive al parseo, §6.1). Verificación: id devuelto = `documentId`; parcial: `invoice.id` = `siigo_invoice_id` del claim; total: `invoice.id` obligatorio, y se rechaza si la fila del original es de otra consulta **o** si otro claim (de factura o de NC parcial) de otra consulta nombra esa factura. Escritura: transacción que **re-bloquea el claim** (`FOR UPDATE`, orden claim → `invoices`) y comprueba que no cambió (`claim_changed` si sí), constructores de 4.1 + `insertHistoryRow` (`DO NOTHING`; conflicto → `already_present`), y en la NC total el original → `Annulled` con la regla de `Rejected` (mismo `UPDATE` que `recordAnnulment`). Sin transición de claim (ya es final). `emittedAt` = `resolved_at` del claim. Ruta `GET`/`POST` admin (`requireAdmin` + regla de proxy `/api/invoice-history/repair`; el `GET /api/invoice-history` sigue de sesión, test en `proxy.test.ts`); `POST` `.strict()`; deadline de 60 s (token + 1 GET), `maxDuration = 80`. Respuestas: 200 `repaired`/`already_present`; 404 `history_repair_not_found`; 409 `history_repair_not_repairable` (nombra el estado y T6) / `_mismatch` / `_claim_changed`; Siigo timeout → 504, otro error de Siigo → 502; resto → 500 `default`; `GET` con BD caída → 503, nunca lista vacía. **Desvío:** la reparación reutiliza `insertHistoryRow` y los constructores, no `record*` (esas hacen la transición del claim, que aquí ya está hecha y daría logs de «claim sin cambios»). Códigos nuevos **no** añadidos a `errorTranslator` (fuera de los archivos; el panel 4.8 los mostrará con el `message` del servidor). Mutación: quitar el re-bloqueo rompe 3 tests; quitar la verificación de `invoice.id` parcial, la del id de factura, el `already_present` previo o la regla del proxy rompe 1 cada una. `/code-review high`: 9 hallazgos, 4 aplicados (#2 verificar `invoice.id` de la NC total contra los claims de otras consultas, #3 el *catch-all* ya no dice «la BD no respondió», #4 token cortado por el deadline → 504, #8 las dos búsquedas de claim en paralelo), #5 descartado (toda transición a `emitted`/`annulled`/`resolved` pone `resolved_at`), #9 = 4.8, #1/#6/#7 → §H. Gates: 82 archivos / 1.589 tests, `tsc` 0, build exit 0.
 
 - [ ] **4.8 — Reparación (UI)**
   - Modelo: **Sonnet** — UI.
@@ -1941,6 +1942,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 | 4.3 | (este commit) | 1.530 | 2026-10-03 | `POST /api/invoices` escribe la fila con `recordInvoiceEmission` en los 3 caminos de éxito; fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en la factura). `history?` en la petición; `paymentMethod` por `historyPaymentMethod` (nuevo, `catalogMapping.ts`). `/code-review high`: 9 hallazgos, 6 aplicados, 3 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
 | 4.4 | (este commit) | 1.539 | 2026-10-04 | `credit-notes` (2 caminos de éxito) → `recordAnnulment`; `partial-credit-notes` → `recordPartialCreditNote`; respuestas + `history`. Fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en las NC). `/code-review high`: 10 hallazgos, 2 aplicados, 2 descartados por spec, 6 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
 | 4.5 | (este commit) | 1.545 | 2026-10-04 | El navegador deja de escribir el historial: envía `history` en la emisión, usa `history.entry`/`annulledOriginal` del servidor (fallback local si falta) y avisa de `persisted: false` con un banner persistente. Sin `PUT` en `page.tsx`. Sonnet, sin salvaguarda extra |
+| 4.7 | (este commit) | 1.589 | 2026-10-04 | `GET`/`POST /api/invoice-history/repair` (admin): huérfanos 3a–3c y reparación idempotente con 1 lectura de Siigo, verificación de ids y transacción que re-bloquea el claim. `/code-review high`: 9 hallazgos, 4 aplicados, 1 descartado, 1 = 4.8, 3 → §H |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2165,3 +2167,12 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(4.2) Saneado repetido:** `recordAnnulment`/`recordPartialCreditNote` construyen y sanean la fila fuera y
   dentro de la transacción, e `insertHistoryRow` vuelve a sanear (hasta 3 `safeParse`). Coste despreciable frente
   al POST a Siigo; simplificable.
+- **(4.7) Huérfanos cuyo claim ya avanzó no se ven ni se reparan.** La lista (3a–3c) y la deducción del tipo parten
+  del `invoice_id` **actual** del claim: una factura `persisted: false` que luego se anula (el claim pasa a guardar el id
+  de la NC) o una NC total sin fila cuya consulta se re-factura (el claim pasa a la factura nueva) quedan fuera →
+  `not_found`. La fila del original tampoco se reconstruye al reparar la NC (solo se marca `Annulled` si existe).
+  Arreglo posible: buscar documentos por `credit_note_claims.siigo_invoice_id` y por las filas de NC (`observations`),
+  o guardar el id original en una columna (DDL). **ABIERTO**, menor (requiere dos fallos seguidos).
+- **(4.7) Lecturas duplicadas:** `readRow` de `invoiceHistoryRepair.ts` copia el `readHistoryRow` privado del store, y
+  `readPaymentMappings` copia la de `invoices/route.ts` (ya eran 2 lectores de `catalog_mapping`, §6.4). Exportarlas
+  del store / de un servicio de `catalog_mapping`. Refactor menor.

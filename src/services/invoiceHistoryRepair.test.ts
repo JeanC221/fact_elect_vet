@@ -1,0 +1,457 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * Task 4.7 — `invoiceHistoryRepair`. Same technique as
+ * `invoiceHistoryStore.test.ts`: the fake database answers from the SQL text
+ * (`DO NOTHING`, `status <> 'Annulled'`, `FOR UPDATE`) and BEGIN/ROLLBACK
+ * snapshot/restore it, so dropping the claim re-check, the ROLLBACK or a
+ * verification from the source changes what the assertions observe.
+ */
+
+interface InvoiceClaimRow { status: string; invoice_id: string | null; resolved_at: Date | null }
+interface CnClaimRow {
+  status: string;
+  original_consultation_id: string;
+  siigo_invoice_id: string;
+  siigo_credit_note_id: string | null;
+  resolved_at: Date | null;
+}
+interface Db {
+  invoiceClaims: Map<string, InvoiceClaimRow>;
+  cnClaims: Map<string, CnClaimRow>;
+  invoices: Map<string, Record<string, unknown>>;
+  payments: unknown;
+}
+
+const { fake, siigo } = vi.hoisted(() => {
+  const db: Db = { invoiceClaims: new Map(), cnClaims: new Map(), invoices: new Map(), payments: [] };
+  const fake = {
+    db,
+    log: [] as string[],
+    snapshot: null as Db | null,
+    poolDown: false,
+    failInsert: false,
+    releases: [] as unknown[],
+    /** Runs right before the claim is re-locked inside the transaction (a concurrent change). */
+    beforeClaimLock: null as null | (() => void),
+    orphanRows: [] as unknown[],
+  };
+  const clone = (d: Db): Db => ({
+    invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
+    cnClaims: new Map([...d.cnClaims].map(([k, v]) => [k, { ...v }])),
+    invoices: new Map([...d.invoices].map(([k, v]) => [k, { ...v }])),
+    payments: d.payments,
+  });
+  const restore = (from: Db) => {
+    for (const key of ["invoiceClaims", "cnClaims", "invoices"] as const) {
+      fake.db[key].clear();
+      for (const [k, v] of from[key]) (fake.db[key] as Map<string, unknown>).set(k, v);
+    }
+  };
+  const none = { rowCount: 0, rows: [] as unknown[] };
+  const many = (rows: unknown[]) => ({ rowCount: rows.length, rows });
+
+  const run = (where: string, sql: string, params: unknown[] = []) => {
+    const s = sql.trim().replace(/\s+/g, " ");
+    fake.log.push(`${where}: ${s.split(" ").slice(0, 3).join(" ")}`);
+    if (s === "BEGIN") {
+      fake.snapshot = clone(fake.db);
+      return none;
+    }
+    if (s === "COMMIT") {
+      fake.snapshot = null;
+      return none;
+    }
+    if (s === "ROLLBACK") {
+      if (fake.snapshot) restore(fake.snapshot);
+      fake.snapshot = null;
+      return none;
+    }
+    if (s.includes("consultation_id <> $2")) {
+      const [id, consultation] = params;
+      const foreign =
+        [...fake.db.invoiceClaims].some(([c, row]) => row.invoice_id === id && c !== consultation) ||
+        [...fake.db.cnClaims.values()].some((row) => row.siigo_invoice_id === id && row.original_consultation_id !== consultation);
+      return foreign ? many([{ "?column?": 1 }]) : none;
+    }
+    if (s.includes("UNION ALL")) return many(fake.orphanRows);
+    if (s.startsWith("SELECT payments FROM catalog_mapping")) return many([{ payments: fake.db.payments }]);
+    if (s.startsWith("SELECT consultation_id, status, resolved_at FROM invoice_claims WHERE invoice_id = $1")) {
+      return many(
+        [...fake.db.invoiceClaims]
+          .filter(([, c]) => c.invoice_id === params[0])
+          .map(([consultation_id, c]) => ({ consultation_id, status: c.status, resolved_at: c.resolved_at })),
+      );
+    }
+    if (s.includes("FROM credit_note_claims WHERE siigo_credit_note_id = $1")) {
+      return many(
+        [...fake.db.cnClaims]
+          .filter(([, c]) => c.siigo_credit_note_id === params[0])
+          .map(([provet_credit_note_id, c]) => ({ provet_credit_note_id, ...c })),
+      );
+    }
+    if (s.startsWith("SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE")) {
+      fake.beforeClaimLock?.();
+      const c = fake.db.invoiceClaims.get(String(params[0]));
+      return c ? many([{ status: c.status, invoice_id: c.invoice_id }]) : none;
+    }
+    if (s.startsWith("SELECT status, siigo_credit_note_id FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE")) {
+      fake.beforeClaimLock?.();
+      const c = fake.db.cnClaims.get(String(params[0]));
+      return c ? many([{ status: c.status, siigo_credit_note_id: c.siigo_credit_note_id }]) : none;
+    }
+    if (s.startsWith("SELECT") && s.includes("FROM invoices WHERE invoice_id = $1")) {
+      const row = fake.db.invoices.get(String(params[0]));
+      return row ? many([row]) : none;
+    }
+    if (s.startsWith("INSERT INTO invoices")) {
+      if (fake.failInsert) throw new Error("simulated INSERT failure");
+      const id = String(params[0]);
+      if (fake.db.invoices.has(id)) {
+        if (/ON CONFLICT \(invoice_id\) DO NOTHING/.test(s)) return none;
+        throw new Error("duplicate key");
+      }
+      const cols = s.match(/INSERT INTO invoices \(([^)]*)\)/)![1].split(",").map((c) => c.trim());
+      const row: Record<string, unknown> = { created_at: new Date() };
+      cols.forEach((c, i) => (row[c] = params[i] === undefined ? null : params[i]));
+      if (typeof row.form_snapshot === "string") row.form_snapshot = JSON.parse(row.form_snapshot);
+      fake.db.invoices.set(id, row);
+      return { rowCount: 1, rows: [] };
+    }
+    if (s.startsWith("UPDATE invoices")) {
+      const row = fake.db.invoices.get(String(params[0]));
+      if (!row) return none;
+      if (/AND status <> 'Annulled'/.test(s) && row.status === "Annulled") return none;
+      row.status = "Annulled";
+      row.observations = params[1];
+      return { rowCount: 1, rows: [] };
+    }
+    throw new Error(`SQL no simulado: ${s}`);
+  };
+
+  const siigo = {
+    fetchInvoiceSource: vi.fn(),
+    fetchCreditNoteDetail: vi.fn(),
+    getSiigo: vi.fn(async () => ({ accessToken: "tok", partnerId: "partner" })),
+  };
+  return { fake: Object.assign(fake, { run }), siigo };
+});
+
+vi.mock("@/services/db", () => ({
+  getPool: () => ({
+    query: async (sql: string, params?: unknown[]) => {
+      if (fake.poolDown) throw new Error("ECONNREFUSED");
+      return fake.run("pool", sql, params);
+    },
+    connect: async () => {
+      if (fake.poolDown) throw new Error("connect timeout");
+      return {
+        query: async (sql: string, params?: unknown[]) => fake.run("client", sql, params),
+        release: (err?: unknown) => fake.releases.push(err),
+      };
+    },
+  }),
+}));
+vi.mock("@/services/invoiceReconciliation", () => ({ fetchInvoiceSource: siigo.fetchInvoiceSource }));
+vi.mock("@/services/creditNoteReconciliation", () => ({ fetchCreditNoteDetail: siigo.fetchCreditNoteDetail }));
+
+import { listHistoryOrphans, repairHistoryOrphan } from "@/services/invoiceHistoryRepair";
+import { SiigoApiError } from "@/services/siigoApi";
+
+const RESOLVED = new Date("2026-10-02T14:00:00.000Z");
+const deps = { getSiigo: siigo.getSiigo };
+
+/** `GET /v1/invoices/{id}` body, documented shape (§3.1). */
+function invoiceBody(id = "INV-1", paymentId = 5636) {
+  return { id, number: 1234, name: "FV-1-1234", payments: [{ id: paymentId, value: 50000 }], stamp: { status: "Accepted", cufe: "CUFE-1", observations: "Factura marcada" } };
+}
+
+function creditNote(id: string, invoiceId: string | undefined, status = "Accepted") {
+  return { id, invoice: invoiceId ? { id: invoiceId } : undefined, stamp: { status, cufe: `CUDE-${id}` }, cufe: `CUDE-${id}`, status };
+}
+
+function originalRow(invoiceId: string, consultationId: string, status = "Accepted") {
+  return {
+    invoice_id: invoiceId,
+    invoice_number: "1234",
+    cufe: "CUFE-1",
+    status,
+    consultation_id: consultationId,
+    payment_method: "Efectivo",
+    observations: null,
+    emitted_at: new Date("2026-10-01T10:00:00.000Z"),
+    patient_name: "Firulais",
+    form_snapshot: null,
+    created_at: new Date(),
+  };
+}
+
+beforeEach(() => {
+  fake.db.invoiceClaims.clear();
+  fake.db.cnClaims.clear();
+  fake.db.invoices.clear();
+  fake.db.payments = [
+    { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 },
+    { provetMethod: "Tarjeta", siigoPaymentTypeId: 7000 },
+  ];
+  fake.log.length = 0;
+  fake.releases.length = 0;
+  fake.snapshot = null;
+  fake.poolDown = false;
+  fake.failInsert = false;
+  fake.beforeClaimLock = null;
+  fake.orphanRows = [];
+  siigo.fetchInvoiceSource.mockReset();
+  siigo.fetchCreditNoteDetail.mockReset();
+  siigo.getSiigo.mockClear();
+});
+
+describe("listHistoryOrphans — queries 3a–3c", () => {
+  it("covers the three orphan kinds and maps the rows", async () => {
+    fake.orphanRows = [
+      { kind: "invoice", document_id: "INV-1", consultation_id: "c-1", resolved_at: RESOLVED, provet_credit_note_id: null },
+      { kind: "partial_credit_note", document_id: "NC-9", consultation_id: "c-2", resolved_at: "2026-10-01T00:00:00.000Z", provet_credit_note_id: "77" },
+    ];
+    const orphans = await listHistoryOrphans();
+    expect(orphans).toEqual([
+      { kind: "invoice", documentId: "INV-1", consultationId: "c-1", resolvedAt: RESOLVED },
+      { kind: "partial_credit_note", documentId: "NC-9", consultationId: "c-2", resolvedAt: new Date("2026-10-01T00:00:00.000Z"), provetCreditNoteId: "77" },
+    ]);
+  });
+
+  it("throws on a database failure (never an empty list)", async () => {
+    fake.poolDown = true;
+    await expect(listHistoryOrphans()).rejects.toThrow();
+  });
+});
+
+describe("repairHistoryOrphan — invoice (claim emitted)", () => {
+  beforeEach(() => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED });
+  });
+
+  it("orphan → exactly 1 Siigo read and the row, with the payment label from catalog_mapping", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(siigo.fetchInvoiceSource).toHaveBeenCalledTimes(1);
+    expect(siigo.fetchCreditNoteDetail).not.toHaveBeenCalled();
+    const row = fake.db.invoices.get("INV-1")!;
+    expect(row).toMatchObject({
+      invoice_id: "INV-1",
+      invoice_number: "1234",
+      cufe: "CUFE-1",
+      status: "Accepted",
+      consultation_id: "c-1",
+      payment_method: "Efectivo",
+      patient_name: null,
+      form_snapshot: null,
+    });
+    // The claim's confirmation time, not the repair time.
+    expect(row.emitted_at).toEqual(RESOLVED);
+    expect(fake.log).toContain("client: BEGIN");
+    expect(fake.log).toContain("client: COMMIT");
+  });
+
+  it("second call → already_present with 0 Siigo reads and no token", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    await repairHistoryOrphan("INV-1", deps);
+    siigo.fetchInvoiceSource.mockClear();
+    siigo.getSiigo.mockClear();
+    const again = await repairHistoryOrphan("INV-1", deps);
+    expect(again.outcome).toBe("already_present");
+    expect(siigo.fetchInvoiceSource).not.toHaveBeenCalled();
+    expect(siigo.getSiigo).not.toHaveBeenCalled();
+  });
+
+  it("Siigo returns another document id → mismatch, nothing written", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-OTHER"));
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("mismatch");
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("unreadable payments (unmeasured shape) → row written with paymentMethod ''", async () => {
+    const body: Record<string, unknown> = invoiceBody();
+    delete body.payments;
+    siigo.fetchInvoiceSource.mockResolvedValue(body);
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")!.payment_method).toBe("");
+  });
+
+  it("an unparseable invoice body → throws invalid_payload, nothing written", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue({ number: 1 });
+    await expect(repairHistoryOrphan("INV-1", deps)).rejects.toMatchObject({ code: "invalid_payload" });
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("a Siigo error propagates and nothing is written", async () => {
+    siigo.fetchInvoiceSource.mockRejectedValue(new SiigoApiError("request_timeout", "timeout"));
+    await expect(repairHistoryOrphan("INV-1", deps)).rejects.toBeInstanceOf(SiigoApiError);
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("the claim moves between the read and the write → claim_changed, ROLLBACK, nothing written", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    fake.beforeClaimLock = () => {
+      fake.db.invoiceClaims.get("c-1")!.status = "annulling";
+    };
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("claim_changed");
+    expect(fake.db.invoices.size).toBe(0);
+    expect(fake.log).toContain("client: ROLLBACK");
+  });
+
+  it("the row appears between the check and the INSERT → already_present, the existing row untouched", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    // Committed by another transaction: it survives this one's ROLLBACK.
+    fake.beforeClaimLock = () => {
+      fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+      fake.snapshot?.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    };
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("already_present");
+    expect(fake.db.invoices.get("INV-1")!.payment_method).toBe("Efectivo");
+    expect(fake.db.invoices.get("INV-1")!.patient_name).toBe("Firulais");
+  });
+
+  it("INSERT fails → ROLLBACK, the error propagates, the client goes back to the pool", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    fake.failInsert = true;
+    await expect(repairHistoryOrphan("INV-1", deps)).rejects.toThrow("simulated INSERT failure");
+    expect(fake.log).toContain("client: ROLLBACK");
+    expect(fake.releases).toEqual([undefined]);
+  });
+});
+
+describe("repairHistoryOrphan — states that are not repairable", () => {
+  it.each(["pending", "unknown", "annulling"])("invoice claim %s → not_repairable, 0 Siigo reads", async (status) => {
+    fake.db.invoiceClaims.set("c-1", { status, invoice_id: "INV-1", resolved_at: null });
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result).toEqual({ outcome: "not_repairable", status });
+    expect(siigo.getSiigo).not.toHaveBeenCalled();
+  });
+
+  it.each(["pending", "unknown"])("credit-note claim %s → not_repairable", async (status) => {
+    fake.db.cnClaims.set("77", { status, original_consultation_id: "c-2", siigo_invoice_id: "INV-2", siigo_credit_note_id: "NC-9", resolved_at: null });
+    expect(await repairHistoryOrphan("NC-9", deps)).toEqual({ outcome: "not_repairable", status });
+  });
+
+  it("no claim names the document → not_found", async () => {
+    expect(await repairHistoryOrphan("NADA", deps)).toEqual({ outcome: "not_found" });
+    expect(siigo.getSiigo).not.toHaveBeenCalled();
+  });
+});
+
+describe("repairHistoryOrphan — full annulment (claim annulled, invoice_id = credit note)", () => {
+  beforeEach(() => {
+    fake.db.invoiceClaims.set("c-1", { status: "annulled", invoice_id: "NC-1", resolved_at: RESOLVED });
+  });
+
+  it("writes the credit note's row and annuls the original in the same transaction", async () => {
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(siigo.fetchCreditNoteDetail).toHaveBeenCalledTimes(1);
+    expect(siigo.fetchInvoiceSource).not.toHaveBeenCalled();
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({
+      consultation_id: "c-1",
+      cufe: "CUDE-NC-1",
+      status: "Accepted",
+      payment_method: "Efectivo",
+      patient_name: "Firulais",
+      observations: "Nota crédito que anula INV-1",
+    });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", observations: "Anulada vía nota crédito NC-1" });
+    expect(result.outcome === "repaired" && result.annulledOriginal?.status).toBe("Annulled");
+  });
+
+  it("credit note Rejected → its row, the original stays alive", async () => {
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1", "Rejected"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")!.status).toBe("Accepted");
+    expect(result.outcome === "repaired" && result.annulledOriginal).toBeNull();
+  });
+
+  it("original without a row → the credit note's row with empty display fields", async () => {
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ payment_method: "", patient_name: null });
+  });
+
+  it("the original row belongs to another consultation → mismatch, nothing written", async () => {
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-OTHER"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("mismatch");
+    expect(fake.db.invoices.has("NC-1")).toBe(false);
+    expect(fake.db.invoices.get("INV-1")!.status).toBe("Accepted");
+  });
+
+  it.each([
+    ["another consultation's invoice claim", () => fake.db.invoiceClaims.set("c-OTHER", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED })],
+    [
+      "another consultation's partial credit-note claim",
+      () => fake.db.cnClaims.set("88", { status: "resolved", original_consultation_id: "c-OTHER", siigo_invoice_id: "INV-1", siigo_credit_note_id: "NC-X", resolved_at: RESOLVED }),
+    ],
+  ])("original without a row but named by %s → mismatch, nothing written", async (_label, seed) => {
+    seed();
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("mismatch");
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("credit note without invoice.id → mismatch (cannot be tied to an invoice)", async () => {
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", undefined));
+    expect((await repairHistoryOrphan("NC-1", deps)).outcome).toBe("mismatch");
+    expect(fake.db.invoices.size).toBe(0);
+  });
+});
+
+describe("repairHistoryOrphan — partial credit note (credit_note_claims resolved)", () => {
+  beforeEach(() => {
+    fake.db.cnClaims.set("77", {
+      status: "resolved",
+      original_consultation_id: "c-2",
+      siigo_invoice_id: "INV-2",
+      siigo_credit_note_id: "NC-9",
+      resolved_at: RESOLVED,
+    });
+  });
+
+  it("writes the row with the original's display fields and the Provet mark", async () => {
+    fake.db.invoices.set("INV-2", originalRow("INV-2", "c-2"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-9", "INV-2"));
+    const result = await repairHistoryOrphan("NC-9", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("NC-9")).toMatchObject({
+      consultation_id: "c-2",
+      payment_method: "Efectivo",
+      observations: "Nota crédito parcial (NC Provet #77) sobre INV-2",
+    });
+    // A partial credit note never annuls the original.
+    expect(fake.db.invoices.get("INV-2")!.status).toBe("Accepted");
+  });
+
+  it("invoice.id is not the claim's siigo_invoice_id → mismatch, nothing written", async () => {
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-9", "INV-OTHER"));
+    const result = await repairHistoryOrphan("NC-9", deps);
+    expect(result.outcome).toBe("mismatch");
+    expect(fake.db.invoices.size).toBe(0);
+  });
+
+  it("the claim is released between the read and the write → claim_changed", async () => {
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-9", "INV-2"));
+    fake.beforeClaimLock = () => {
+      fake.db.cnClaims.delete("77");
+    };
+    expect((await repairHistoryOrphan("NC-9", deps)).outcome).toBe("claim_changed");
+    expect(fake.db.invoices.size).toBe(0);
+  });
+});

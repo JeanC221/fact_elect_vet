@@ -82,6 +82,9 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // C-19 — same reasoning as /api/invoice-claims: releasing a credit-note
   // claim can re-open a second DIAN document.
   { prefix: "/api/credit-note-claims" },
+  // Task 4.7 — rebuilds history rows from Siigo. Only `/repair`: the GET of
+  // `/api/invoice-history` stays session-only (the dashboard reads it).
+  { prefix: "/api/invoice-history/repair" },
 ];
 
 /** True when this path+method pair is reserved to the admin role. */
