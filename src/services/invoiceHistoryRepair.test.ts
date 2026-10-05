@@ -205,6 +205,7 @@ beforeEach(() => {
   fake.failInsert = false;
   fake.beforeClaimLock = null;
   fake.orphanRows = [];
+  fake.orphanParams = null;
   siigo.fetchInvoiceSource.mockReset();
   siigo.fetchCreditNoteDetail.mockReset();
   siigo.getSiigo.mockClear();
@@ -223,11 +224,11 @@ describe("listHistoryOrphans — queries 3a–3c", () => {
     ]);
   });
 
-  it("no options → every orphan; options → exclusion and LIMIT passed to the query", async () => {
+  it("no options → every orphan, no backoff; options → backoff hours and LIMIT passed to the query", async () => {
     await listHistoryOrphans();
-    expect(fake.orphanParams).toEqual([[], null]);
-    await listHistoryOrphans({ limit: 2, excludeDocumentIds: ["INV-9"] });
-    expect(fake.orphanParams).toEqual([["INV-9"], 2]);
+    expect(fake.orphanParams).toEqual([null, null]);
+    await listHistoryOrphans({ limit: 2, skipSystemFailuresWithinHours: 24 });
+    expect(fake.orphanParams).toEqual([24, 2]);
   });
 
   it("throws on a database failure (never an empty list)", async () => {

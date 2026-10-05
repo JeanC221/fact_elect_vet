@@ -349,6 +349,7 @@ describe("Task 6.11 — reconciliation status", () => {
 
     it("already_present alone adds nothing; a failed repair turns a clean pass into a warning", () => {
       expect(interpretReconcileResponse(200, body({ historyRepairs: { already_present: 1 } })).message).not.toContain("Historial");
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { claim_changed: 1 } }))).toMatchObject({ kind: "ok" });
       const r = interpretReconcileResponse(200, body({ historyRepairs: { repaired: 1, mismatch: 1 } }));
       expect(r.kind).toBe("warn");
       expect(r.message).toContain("1 fila reparada");

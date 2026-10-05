@@ -3519,6 +3519,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.10 | (este commit) | 2.492 | 2026-10-05 | `GET /api/consultations` programa tras su 200 (`after()`, fuera de la caché) una pasada `queue`: 1 claim, 40 s con fin absoluto ≤ `maxDuration` − 10 s, 20 s para empezar y 10 s de reserva (opción nueva `writeReserveMs`; cierra §H 6.7 «70 s > 40 s»), slot por instancia de 5 min tomado al programar y devuelto si no llega a correr. Servicio nuevo `queueReconcileTrigger.ts`. `/code-review high`: 9 hallazgos, 4 aplicados (#1 fin absoluto, #2 tope leído antes del deadline, #5 validar la reserva, #6 comentarios), 3 descartados (#3 cupo entre instancias: ≤ 6 GET por pasada; #8, #9), 2 → §H (latido filtrado por `cron` para 6.11; ruido de `ops.reconcile_run`). Gates: 98 archivos / 2.492 tests, `tsc` 0, build exit 0 |
 | 6.12 | (este commit) | 2.529 | 2026-10-05 | La pasada cron/admin repara hasta 2 huérfanos 3a–3c (4.7) tras los claims, dentro del mismo tope de Siigo, sin tocar `stop`, con backoff de 24 h por documento fallido (vía `audit_events`) y auditoría con los códigos de la ruta admin; la cola no repara. `/code-review high`: 8 hallazgos, 6 aplicados, 2 → §H. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0 |
 | 6.12 §H | (este commit) | 2.534 | 2026-10-05 | Cierra los 2 abiertos de 6.12: `listHistoryOrphans({ limit, excludeDocumentIds })` (exclusión del backoff antes del `LIMIT`; la pasada pide 2 filas) y el panel informa `historyRepairs` (fallo de reparación → aviso). SQL de listado y backoff probado en Postgres 16 local. Gates: 98 archivos / 2.534 tests, `tsc` 0, build exit 0 |
+| 6.12 §H review | (este commit) | 2.538 | 2026-10-05 | `/code-review high` sobre el commit anterior: 8 hallazgos, 5 aplicados (validar `maxHistoryRepairs`; backoff fusionado en la consulta de huérfanos como `NOT EXISTS` = 1 viaje y sin array, comentario falso eliminado; `claim_changed` no es fallo en el panel; reset de `orphanParams` en tests), 1 descartado (#2 admin fuera del backoff: diseño), 2 → §H. SQL probado en Postgres 16 local. Gates: 98 archivos / 2.538 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3996,12 +3997,19 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (arrastra el pool de BD). (5) El mapper juzga edad/ausencia con el reloj de la app y el almacén con el de la BD:
   seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.
 
-- **(6.12, cerrado 2026-10-05)** ~~`listHistoryOrphans()` no tiene `LIMIT`~~: acepta `{ limit, excludeDocumentIds }`;
-  la pasada lee primero los documentos en backoff y pide solo `MAX_HISTORY_REPAIRS` filas, con la exclusión **antes**
-  del `LIMIT` (un documento en backoff nunca ocupa un hueco). La ruta admin sigue sin límite. Ambas consultas
-  (listado y backoff) probadas en Postgres 16 local: backoff ignora fallos de `admin`, > 24 h, `ok` y `document_id`
-  nulo; esto cierra también el «no probado contra la BD real» de 6.12.
+- **(6.12, cerrado 2026-10-05)** ~~`listHistoryOrphans()` no tiene `LIMIT`~~: acepta
+  `{ limit, skipSystemFailuresWithinHours }`; la pasada hace **una sola consulta** con el backoff como `NOT EXISTS`
+  sobre `audit_events` **antes** del `LIMIT` (un documento en backoff nunca ocupa un hueco) y pide solo
+  `MAX_HISTORY_REPAIRS` filas; `maxHistoryRepairs` no entero → `RangeError` (si no, el `LIMIT` fallaría en silencio).
+  La ruta admin sigue sin límite ni backoff. Probado en Postgres 16 local: el backoff ignora fallos de `admin`,
+  > 24 h, `ok`, otros eventos y `document_id` nulo; esto cierra también el «no probado contra la BD real» de 6.12.
 - **(6.12, cerrado 2026-10-05)** ~~El panel de Ajustes ignora `historyRepairs`~~: `interpretReconcileResponse` añade
   «Historial de facturas: N filas reparadas, M sin reparar (ver auditoría «history.repair»)»; `already_present` no
   cuenta; cualquier resultado distinto de `repaired`/`already_present` baja una pasada limpia a **aviso**; un
-  `historyRepairs` ilegible = respuesta ilegible (error).
+  `historyRepairs` ilegible = respuesta ilegible (error). `claim_changed` no cuenta como fallo (4.7 lo rechaza a
+  propósito y la siguiente pasada lo reintenta).
+- **(6.12 §H, abierto)** (1) Las pasadas de «Reconciliar ahora» auditan `actor_role = 'admin'` y no alimentan el
+  backoff (solo cuenta `system`): cada clic reintenta los mismos huérfanos que fallan (≤ 2 GET, throttle de 2 min).
+  Decisión de diseño de 6.12 (el clic es un reintento explícito); revisar si molesta. (2) La lista de resultados «sin
+  acción» del panel (`HISTORY_REPAIR_NO_ACTION`) se mantiene a mano junto a `REPAIR_AUDIT` de `claimReconciler.ts`;
+  importarla arrastraría el pool de BD al mapper. Arreglo: mover la tabla a un módulo puro compartido.

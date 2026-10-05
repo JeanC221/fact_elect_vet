@@ -46,7 +46,6 @@ vi.mock("@/services/db", () => ({
   getPool: () => ({
     query: async (sql: string) => {
       fake.queries.push(sql);
-      if (sql.includes("audit_events")) return { rowCount: fake.recentlyFailed.length, rows: fake.recentlyFailed.map((id) => ({ document_id: id })) };
       if (sql.includes("catalog_mapping")) return { rowCount: 1, rows: [{ payments: [] }] };
       if (sql.includes("credit_note_claims")) return { rowCount: fake.partials.length, rows: fake.partials.map((id) => ({ siigo_credit_note_id: id })) };
       if (sql.includes("credentials_config")) {
@@ -129,10 +128,10 @@ vi.mock("@/services/invoiceHistoryRepair", async (importOriginal) => {
   const hasRow = (id: string) => fake.history.some((h) => h.invoiceId === id);
   return {
     ...real,
-    // The SQL contract: exclusion before the limit.
-    listHistoryOrphans: vi.fn(async (options: { limit?: number; excludeDocumentIds?: readonly string[] } = {}) =>
+    // The SQL contract: backoff before the limit.
+    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipSystemFailuresWithinHours?: number } = {}) =>
       fake.orphans
-        .filter((o) => !hasRow(o.documentId) && !(options.excludeDocumentIds ?? []).includes(o.documentId))
+        .filter((o) => !hasRow(o.documentId) && !(options.skipSystemFailuresWithinHours && fake.recentlyFailed.includes(o.documentId)))
         .slice(0, options.limit ?? Infinity)
         .map((o) => ({ ...o, resolvedAt: null })),
     ),
@@ -750,9 +749,8 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     fake.recentlyFailed = ["INV-9"];
     const summary = await run();
     expect(summary.historyRepairs.map((r) => r.documentId)).toEqual(["NC-2", "INV-1"]);
-    expect(fake.queries.some((q) => q.includes("audit_events") && q.includes("history.repair"))).toBe(true);
-    // Only the slots it can use, with the backoff applied in the query (never every orphan).
-    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, excludeDocumentIds: ["INV-9"] });
+    // Only the slots it can use, with the backoff applied in the same query (never every orphan).
+    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipSystemFailuresWithinHours: 24 });
   });
 
   it("a refusal is audited with the admin route's code", async () => {
@@ -768,6 +766,11 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run();
     expect(summary.historyRepairs).toEqual([]);
     expect(summary.stop).toBeNull();
+  });
+
+  it.each([1.5, -1, Infinity, Number.NaN])("maxHistoryRepairs %s is rejected before anything runs", async (max) => {
+    await expect(run({ maxHistoryRepairs: max })).rejects.toThrow(RangeError);
+    expect(listHistoryOrphans).not.toHaveBeenCalled();
   });
 
   it("maxHistoryRepairs: 0 skips the step entirely", async () => {

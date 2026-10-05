@@ -204,8 +204,12 @@ const reconcileBodySchema = z.object({
   historyRepairs: z.record(z.number().int().nonnegative()).optional(),
 });
 
-/** Task 6.12 outcomes that leave the history row in place; anything else needs a look. */
-const HISTORY_REPAIR_DONE = new Set(["repaired", "already_present"]);
+/**
+ * Task 6.12 outcomes that need no look: the row is in place, or the claim moved under
+ * the repair (4.7 refuses on purpose; the next pass retries it). Anything else does.
+ * Kept by hand: `claimReconciler.ts` (`REPAIR_AUDIT`) would pull the database pool in here.
+ */
+const HISTORY_REPAIR_NO_ACTION = new Set(["repaired", "already_present", "claim_changed"]);
 
 /** The history-orphan part of a pass (6.12), or null when it repaired nothing and failed nothing. */
 function historyRepairNote(counts: Record<string, number> | undefined): { text: string; failed: boolean } | null {
@@ -213,7 +217,7 @@ function historyRepairNote(counts: Record<string, number> | undefined): { text: 
   let failed = 0;
   for (const [outcome, n] of Object.entries(counts ?? {})) {
     if (outcome === "repaired") repaired += n;
-    else if (!HISTORY_REPAIR_DONE.has(outcome)) failed += n;
+    else if (!HISTORY_REPAIR_NO_ACTION.has(outcome)) failed += n;
   }
   if (repaired === 0 && failed === 0) return null;
   const parts = [];

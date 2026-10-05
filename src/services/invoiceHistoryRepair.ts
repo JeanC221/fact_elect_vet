@@ -69,13 +69,16 @@ const asDate = (v: Date | string | null): Date | null => (v === null ? null : v 
 export interface ListOrphansOptions {
   /** At most this many, newest first (the reconciliation pass needs 2, not all of them). Omit for every orphan. */
   limit?: number;
-  /** Documents left out before the limit is applied (the pass's repair backoff). */
-  excludeDocumentIds?: readonly string[];
+  /**
+   * Leave out documents with a non-`ok` `history.repair` by `system` in this many
+   * hours (the reconciliation pass's backoff). Applied before the limit.
+   */
+  skipSystemFailuresWithinHours?: number;
 }
 
 /**
  * Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. The
- * exclusion runs before the `LIMIT`, so skipped documents never take a slot.
+ * backoff runs before the `LIMIT`, so skipped documents never take a slot.
  */
 export async function listHistoryOrphans(options: ListOrphansOptions = {}): Promise<HistoryOrphan[]> {
   const result = await getPool().query<OrphanRow>(
@@ -95,10 +98,15 @@ export async function listHistoryOrphans(options: ListOrphansOptions = {}): Prom
        WHERE n.status = 'resolved' AND n.siigo_credit_note_id IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = n.siigo_credit_note_id)
      ) o
-     WHERE NOT (o.document_id = ANY($1::text[]))
+     WHERE $1::int IS NULL OR NOT EXISTS (
+       SELECT 1 FROM audit_events a
+       WHERE a.document_id = o.document_id AND a.event = 'history.repair'
+         AND a.actor_role = 'system' AND a.outcome <> 'ok'
+         AND a.occurred_at > now() - make_interval(hours => $1::int)
+     )
      ORDER BY o.resolved_at DESC NULLS LAST, o.document_id
      LIMIT $2`,
-    [options.excludeDocumentIds ?? [], options.limit ?? null],
+    [options.skipSystemFailuresWithinHours ?? null, options.limit ?? null],
   );
   return result.rows.map((row) => ({
     kind: row.kind,

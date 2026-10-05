@@ -539,24 +539,6 @@ const REPAIR_AUDIT: Record<RepairOutcome["outcome"], { outcome: "ok" | "blocked"
 };
 
 /**
- * Documents whose automatic repair did not succeed in the last `REPAIR_BACKOFF_HOURS`.
- * A mismatch, an unreadable document or a row Siigo's body cannot produce fails the
- * same way on every pass: without this, two such orphans would take both slots (and
- * a Siigo GET each) every hour and hide every older orphan behind them.
- */
-async function recentlyFailedRepairs(): Promise<string[]> {
-  // Bounded by the passes themselves: ≤ MAX_HISTORY_REPAIRS system attempts per hourly pass.
-  const result = await getPool().query<{ document_id: string }>(
-    `SELECT DISTINCT document_id FROM audit_events
-     WHERE event = 'history.repair' AND actor_role = 'system' AND outcome <> 'ok'
-       AND document_id IS NOT NULL
-       AND occurred_at > now() - make_interval(hours => $1)`,
-    [REPAIR_BACKOFF_HOURS],
-  );
-  return result.rows.map((row) => row.document_id);
-}
-
-/**
  * Task 6.12 (§8.5-6) — after the claims, up to `max` history orphans (queries
  * 3a–3c) through the admin repair of 4.7: same checks, same transaction, one
  * Siigo read each (none when the row already exists). Runs only on a pass the
@@ -570,8 +552,10 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
   if (max <= 0 || pass.stop || !roomForOne()) return;
   let due;
   try {
-    // Backoff first, then only `max` rows: never read every orphan to use two.
-    due = await listHistoryOrphans({ limit: max, excludeDocumentIds: await recentlyFailedRepairs() });
+    // One query: the backoff is applied before the LIMIT, so a failing orphan never takes a slot.
+    // Without it, a mismatch (or any repair that fails the same way every time) would take
+    // a slot and a Siigo GET on every pass and hide every older orphan behind it.
+    due = await listHistoryOrphans({ limit: max, skipSystemFailuresWithinHours: REPAIR_BACKOFF_HOURS });
   } catch (err) {
     console.error("[reconcile] no se pudieron listar los huérfanos del historial:", err);
     return;
@@ -633,6 +617,10 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
   if (!Number.isInteger(cap) || cap < 1) throw new RangeError(`Tope de peticiones a Siigo inválido: ${cap}`);
   const maxClaims = options.maxClaims ?? MAX_LEASE;
   const maxHistoryRepairs = options.maxHistoryRepairs ?? MAX_HISTORY_REPAIRS;
+  // It becomes a SQL `LIMIT`: a non-integer would fail there and silently disable the step.
+  if (!Number.isInteger(maxHistoryRepairs) || maxHistoryRepairs < 0) {
+    throw new RangeError(`Máximo de reparaciones de historial inválido: ${maxHistoryRepairs}`);
+  }
   const minClaimBudgetMs = options.minClaimBudgetMs ?? MIN_CLAIM_BUDGET_MS;
   const writeReserveMs = options.writeReserveMs ?? WRITE_RESERVE_MS;
   // A reserve ≥ the start budget would lease claims Siigo then gets no time for (each loses 5 minutes).
