@@ -526,6 +526,16 @@ async function reconcileAnnulments(pass: Pass, claims: readonly ReconcileCandida
 }
 
 /**
+ * A repair failure that will repeat on the next pass: a row the 4.1/4.2 builders
+ * reject, a document Siigo returns unparseable, or a 404 on it. Outages,
+ * timeouts (budget included), 5xx/429 and auth are transient: no backoff.
+ */
+function isPersistentRepairError(err: unknown): boolean {
+  if (err instanceof InvalidHistoryEntryError) return true;
+  return err instanceof SiigoApiError && (err.code === "invalid_payload" || err.status === 404);
+}
+
+/**
  * Task 6.12 (§8.5-6) — after the claims, up to `max` history orphans (queries
  * 3a–3c) through the admin repair of 4.7: same checks, same transaction, one
  * Siigo read each (none when the row already exists). Runs only on a pass the
@@ -542,7 +552,7 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
     // One query: the backoff is applied before the LIMIT, so a failing orphan never takes a slot.
     // Without it, a mismatch (or any repair that fails the same way every time) would take
     // a slot and a Siigo GET on every pass and hide every older orphan behind it.
-    due = await listHistoryOrphans({ limit: max, skipPassFailuresWithinHours: REPAIR_BACKOFF_HOURS });
+    due = await listHistoryOrphans({ limit: max, skipPersistentFailuresWithinHours: REPAIR_BACKOFF_HOURS });
   } catch (err) {
     console.error("[reconcile] no se pudieron listar los huérfanos del historial:", err);
     return;
@@ -554,6 +564,7 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
     let result: HistoryRepairResult;
     let siigoFailed = false;
     let authFailed = false;
+    let persistent = false;
     try {
       const outcome = await repairHistoryOrphan(orphan.documentId, {
         // Called only when a Siigo read is needed: one call = one GET.
@@ -572,8 +583,8 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       if ("entry" in outcome) consultationId = outcome.entry.consultationId;
       if (outcome.outcome === "mismatch") console.error("[reconcile]", outcome.detail);
       result = { documentId: orphan.documentId, kind: orphan.kind, outcome: outcome.outcome };
-      const row = HISTORY_REPAIR_OUTCOMES[outcome.outcome];
-      audit = { outcome: row.audit, code: row.code };
+      audit = HISTORY_REPAIR_OUTCOMES[outcome.outcome].audit;
+      persistent = HISTORY_REPAIR_OUTCOMES[outcome.outcome].needsReview;
     } catch (err) {
       console.error(`[reconcile] no se pudo reparar el historial de ${orphan.documentId}:`, err);
       result = { documentId: orphan.documentId, kind: orphan.kind, outcome: "error" };
@@ -581,6 +592,7 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       siigoFailed = authFailed || err instanceof SiigoApiError || err instanceof ReconciliationBudgetExhaustedError;
       const failed = siigoFailed || err instanceof InvalidHistoryEntryError;
       audit = { outcome: failed ? "failed" : "uncertain", code: authFailed ? "siigo_auth" : err instanceof SiigoApiError ? err.code : "unhandled_exception" };
+      persistent = !authFailed && isPersistentRepairError(err);
     }
     pass.historyRepairs.push(result);
     await writeAuditEvent({
@@ -590,8 +602,8 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       code: audit.code,
       consultation_id: consultationId,
       document_id: orphan.documentId,
-      // `trigger` marks the attempt as the pass's, so «Reconciliar ahora» feeds the backoff as the cron does.
-      detail: { trigger: pass.trigger, ...(result.outcome === "repaired" ? { kind: orphan.kind } : {}) },
+      // `persistent` is what the backoff counts, whichever trigger ran the pass (cron or «Reconciliar ahora»).
+      detail: { trigger: pass.trigger, ...(persistent ? { persistent } : {}), ...(result.outcome === "repaired" ? { kind: orphan.kind } : {}) },
     });
     if (siigoFailed) return;
   }

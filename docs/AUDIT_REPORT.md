@@ -3522,6 +3522,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.12 §H review | (este commit) | 2.538 | 2026-10-05 | `/code-review high` sobre el commit anterior: 8 hallazgos, 5 aplicados (validar `maxHistoryRepairs`; backoff fusionado en la consulta de huérfanos como `NOT EXISTS` = 1 viaje y sin array, comentario falso eliminado; `claim_changed` no es fallo en el panel; reset de `orphanParams` en tests), 1 descartado (#2 admin fuera del backoff: diseño), 2 → §H. SQL probado en Postgres 16 local. Gates: 98 archivos / 2.538 tests, `tsc` 0, build exit 0 |
 | 6.12 §H #7 | (este commit) | 2.541 | 2026-10-05 | `mappers/historyRepairOutcome.ts`: una tabla por resultado de 4.7 (`audit`, `code`, `needsReview`) que usan el reconciliador (auditoría `history.repair`) y el panel («sin reparar»); sustituye `REPAIR_AUDIT` y `HISTORY_REPAIR_NO_ACTION`. Sin cambio de comportamiento. Gates: 99 archivos / 2.541 tests, `tsc` 0, build exit 0 |
 | 6.12 §H #2 | (este commit) | 2.543 | 2026-10-05 | Las reparaciones de la pasada auditan `detail.trigger`; el backoff de 24 h cuenta cualquier pasada (cron o «Reconciliar ahora»), no solo `system`; la ruta manual de reparación sigue fuera. Opción renombrada a `skipPassFailuresWithinHours`. SQL probado en Postgres 16 local. Gates: 99 archivos / 2.543 tests, `tsc` 0, build exit 0 |
+| 6.12 §H review 2 | (este commit) | 2.549 | 2026-10-05 | `/code-review high` sobre `dea2468..242d481`: 8 hallazgos, 8 aplicados. Backoff solo por fallos persistentes (`detail.persistent`, decidido por la pasada; transitorios y `claim_changed` se reintentan) en vez de por quién escribió la fila; sin la rama `actor_role = 'system'`; test que emula el predicado sobre los eventos escritos (segunda pasada salta / reintenta; mutaciones detectadas); contrato SQL fijado en el test; `hasOwnProperty.call` en vez de `Object.hasOwn` (bundle cliente); la ruta admin lee sus códigos de `HISTORY_REPAIR_OUTCOMES`; `audit` como subobjeto `{ outcome, code }`. SQL probado en Postgres 16 local (7 casos). Gates: 99 archivos / 2.549 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4000,7 +4001,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.
 
 - **(6.12, cerrado 2026-10-05)** ~~`listHistoryOrphans()` no tiene `LIMIT`~~: acepta
-  `{ limit, skipPassFailuresWithinHours }` (antes `skipSystemFailuresWithinHours`); la pasada hace **una sola consulta** con el backoff como `NOT EXISTS`
+  `{ limit, skipPersistentFailuresWithinHours }` (antes `skipSystemFailuresWithinHours`); la pasada hace **una sola consulta** con el backoff como `NOT EXISTS`
   sobre `audit_events` **antes** del `LIMIT` (un documento en backoff nunca ocupa un hueco) y pide solo
   `MAX_HISTORY_REPAIRS` filas; `maxHistoryRepairs` no entero → `RangeError` (si no, el `LIMIT` fallaría en silencio).
   La ruta admin sigue sin límite ni backoff. Probado en Postgres 16 local: el backoff ignora fallos de `admin`,
@@ -4011,11 +4012,14 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `historyRepairs` ilegible = respuesta ilegible (error). `claim_changed` no cuenta como fallo (4.7 lo rechaza a
   propósito y la siguiente pasada lo reintenta).
 - **(6.12 §H, cerrado 2026-10-05)** (1) ~~Las pasadas de «Reconciliar ahora» no alimentaban el backoff~~: cada
-  `history.repair` escrito por la pasada lleva `detail.trigger` (`cron`/`admin`, añadido a `AUDIT_DETAIL_SCHEMAS`) y el
-  backoff cuenta `detail ? 'trigger' OR actor_role = 'system'` (lo segundo cubre los eventos anteriores al cambio).
-  La ruta manual `/api/invoice-history/repair` no escribe `trigger`: sus intentos no bloquean la pasada. Probado en
-  Postgres 16 local (6 casos). (2) **Cerrado 2026-10-05:**
+  `history.repair` de la pasada lleva `detail.trigger` y, si el fallo se repetirá, `detail.persistent = true`
+  (rechazo `not_found`/`not_repairable`/`mismatch`, fila inválida, documento ilegible `invalid_payload` o 404 de
+  Siigo). El backoff cuenta **solo** `persistent`, sea cual sea el disparo: caídas, timeouts, 5xx/429, auth y
+  `claim_changed` se reintentan en la pasada siguiente; la ruta manual nunca escribe la marca. Los eventos
+  anteriores al cambio no la llevan (como mucho 24 h de reintentos de ≤ 2 documentos). Probado en Postgres 16 local.
+  (2) **Cerrado 2026-10-05:**
   ~~la lista «sin acción» del panel se mantenía a mano junto a `REPAIR_AUDIT`~~ → tabla única
   `HISTORY_REPAIR_OUTCOMES` en `mappers/historyRepairOutcome.ts` (puro, solo `import type` de `RepairOutcome`;
   `Record` → `tsc` falla si 4.7 gana un resultado), con `audit`/`code` para la auditoría del reconciliador y
-  `needsReview` para el panel; test: los códigos de rechazo son los de `HISTORY_REPAIR_REFUSALS` de la ruta admin.
+  `needsReview` para el panel y el backoff; la ruta admin también lee sus códigos de error de la tabla; test: los
+  códigos de rechazo son los de `HISTORY_REPAIR_REFUSALS`.

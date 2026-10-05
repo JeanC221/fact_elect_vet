@@ -38,6 +38,8 @@ const { fake } = vi.hoisted(() => {
     orphans: [] as { kind: "invoice" | "annulment" | "partial_credit_note"; documentId: string; consultationId: string }[],
     repairError: null as Error | null,
     recentlyFailed: [] as string[],
+    /** Every audit row written in the test, so the orphan fake can apply the backoff to them. */
+    audit: [] as { event: string; outcome: string; document_id?: string | null; detail?: Record<string, unknown> }[],
   };
   return { fake };
 });
@@ -57,7 +59,11 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
-vi.mock("@/services/auditLog", () => ({ writeAuditEvent: vi.fn(async () => undefined) }));
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: { event: string; outcome: string; document_id?: string | null; detail?: Record<string, unknown> }) => {
+    fake.audit.push(event);
+  }),
+}));
 
 vi.mock("@/services/claimReconciliationStore", () => {
   const changed = (i: ClaimIdentity) => fake.changed.has(i.consultationId);
@@ -126,12 +132,16 @@ vi.mock("@/services/invoiceHistoryStore", () => ({
 vi.mock("@/services/invoiceHistoryRepair", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/services/invoiceHistoryRepair")>();
   const hasRow = (id: string) => fake.history.some((h) => h.invoiceId === id);
+  // `(a.detail->>'persistent')::boolean AND outcome <> 'ok'`, over what the passes in this test audited.
+  const backedOff = (id: string) =>
+    fake.recentlyFailed.includes(id) ||
+    fake.audit.some((e) => e.event === "history.repair" && e.document_id === id && e.outcome !== "ok" && e.detail?.persistent === true);
   return {
     ...real,
-    // The SQL contract: backoff before the limit.
-    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipPassFailuresWithinHours?: number } = {}) =>
+    // The SQL contract: backoff before the limit, on the non-ok `history.repair` rows the pass marked `persistent`.
+    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipPersistentFailuresWithinHours?: number } = {}) =>
       fake.orphans
-        .filter((o) => !hasRow(o.documentId) && !(options.skipPassFailuresWithinHours && fake.recentlyFailed.includes(o.documentId)))
+        .filter((o) => !hasRow(o.documentId) && !(options.skipPersistentFailuresWithinHours && backedOff(o.documentId)))
         .slice(0, options.limit ?? Infinity)
         .map((o) => ({ ...o, resolvedAt: null })),
     ),
@@ -250,6 +260,7 @@ beforeEach(() => {
   fake.orphans = [];
   fake.repairError = null;
   fake.recentlyFailed = [];
+  fake.audit = [];
   vi.mocked(listHistoryOrphans).mockClear();
   vi.mocked(repairHistoryOrphan).mockClear();
   fetchMock.mockClear();
@@ -750,7 +761,7 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run();
     expect(summary.historyRepairs.map((r) => r.documentId)).toEqual(["NC-2", "INV-1"]);
     // Only the slots it can use, with the backoff applied in the same query (never every orphan).
-    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipPassFailuresWithinHours: 24 });
+    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipPersistentFailuresWithinHours: 24 });
   });
 
   it("a refusal is audited with the admin route's code", async () => {
@@ -759,17 +770,54 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run();
     expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "mismatch" }]);
     expect(events("history.repair")).toEqual([
-      expect.objectContaining({ outcome: "blocked", code: "history_repair_mismatch", detail: { trigger: "cron" } }),
+      expect.objectContaining({ outcome: "blocked", code: "history_repair_mismatch", detail: { trigger: "cron", persistent: true } }),
     ]);
   });
 
-  it("an admin pass marks its attempts with trigger admin, so they feed the same backoff", async () => {
-    fake.orphans = [ORPHAN];
+  it("a persistent refusal in an admin pass backs the orphan off for the next passes, cron or admin", async () => {
+    fake.orphans = [ORPHAN, { kind: "invoice", documentId: "INV-8", consultationId: "C8" }];
     vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "mismatch", detail: "otra factura" });
+    const first = await run({ trigger: "admin" });
+    expect(first.historyRepairs.map((r) => [r.documentId, r.outcome])).toEqual([["INV-9", "mismatch"], ["INV-8", "repaired"]]);
+    expect(events("history.repair")[0]).toMatchObject({ actor_role: "admin", outcome: "blocked", detail: { trigger: "admin", persistent: true } });
+
+    fake.orphans.push({ kind: "invoice", documentId: "INV-7", consultationId: "C7" });
+    const second = await run();
+    expect(second.historyRepairs.map((r) => r.documentId)).toEqual(["INV-7"]);
+  });
+
+  it.each([
+    ["Siigo outage", new SiigoApiError("service_unavailable", "down")],
+    ["Siigo 5xx", new SiigoApiError("default", "HTTP 503", 503)],
+    ["timeout", new SiigoApiError("request_timeout", "slow")],
+  ])("a transient failure (%s) is not persistent: the next pass retries the orphan", async (_name, error) => {
+    fake.orphans = [ORPHAN];
+    fake.repairError = error;
     await run({ trigger: "admin" });
-    expect(events("history.repair")).toEqual([
-      expect.objectContaining({ actor_role: "admin", outcome: "blocked", detail: { trigger: "admin" } }),
-    ]);
+    expect(events("history.repair")[0]).toMatchObject({ outcome: "failed", detail: { trigger: "admin" } });
+    expect(events("history.repair")[0].detail).not.toHaveProperty("persistent");
+    fake.repairError = null;
+    expect((await run()).historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
+  });
+
+  it.each([
+    ["Siigo 404", new SiigoApiError("default", "HTTP 404", 404)],
+    ["unparseable document", new SiigoApiError("invalid_payload", "bad body")],
+  ])("a document failure that repeats (%s) is persistent and backed off", async (_name, error) => {
+    fake.orphans = [ORPHAN];
+    fake.repairError = error;
+    await run();
+    expect(events("history.repair")[0]).toMatchObject({ outcome: "failed", detail: { trigger: "cron", persistent: true } });
+    fake.repairError = null;
+    expect((await run()).historyRepairs).toEqual([]);
+  });
+
+  it("claim_changed is not persistent: the next pass retries it", async () => {
+    fake.orphans = [ORPHAN];
+    vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "claim_changed" });
+    await run();
+    expect(events("history.repair")[0].detail).toEqual({ trigger: "cron" });
+    expect((await run()).historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
   });
 
   it("a database failure listing orphans never throws", async () => {

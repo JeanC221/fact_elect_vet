@@ -36,6 +36,7 @@ const { fake, siigo } = vi.hoisted(() => {
     beforeClaimLock: null as null | (() => void),
     orphanRows: [] as unknown[],
     orphanParams: null as unknown[] | null,
+    orphanSql: "",
   };
   const clone = (d: Db): Db => ({
     invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
@@ -77,6 +78,7 @@ const { fake, siigo } = vi.hoisted(() => {
     }
     if (s.includes("UNION ALL")) {
       fake.orphanParams = params;
+      fake.orphanSql = s;
       return many(fake.orphanRows);
     }
     if (s.startsWith("SELECT payments FROM catalog_mapping")) return many([{ payments: fake.db.payments }]);
@@ -206,6 +208,7 @@ beforeEach(() => {
   fake.beforeClaimLock = null;
   fake.orphanRows = [];
   fake.orphanParams = null;
+  fake.orphanSql = "";
   siigo.fetchInvoiceSource.mockReset();
   siigo.fetchCreditNoteDetail.mockReset();
   siigo.getSiigo.mockClear();
@@ -227,8 +230,11 @@ describe("listHistoryOrphans — queries 3a–3c", () => {
   it("no options → every orphan, no backoff; options → backoff hours and LIMIT passed to the query", async () => {
     await listHistoryOrphans();
     expect(fake.orphanParams).toEqual([null, null]);
-    await listHistoryOrphans({ limit: 2, skipPassFailuresWithinHours: 24 });
+    await listHistoryOrphans({ limit: 2, skipPersistentFailuresWithinHours: 24 });
     expect(fake.orphanParams).toEqual([24, 2]);
+    // The backoff's contract with the pass (6.12): only its `persistent` mark counts, never who wrote the row.
+    expect(fake.orphanSql).toContain("(a.detail->>'persistent')::boolean");
+    expect(fake.orphanSql).not.toContain("actor_role");
   });
 
   it("throws on a database failure (never an empty list)", async () => {
