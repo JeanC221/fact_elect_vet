@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { siigoCreditNoteSchema, unitPriceOf } from "@/mappers/creditNote";
+import { unitPriceOf } from "@/mappers/creditNote";
 import { analyzeProvetCreditNote, PARTIAL_ALLOWED_DIAN_REASONS } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
 import { toCents } from "@/schemas/provet";
@@ -20,31 +20,12 @@ import {
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
+import { withAudit } from "@/services/withAudit";
+import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
+import { partialCreditNoteRequestSchema as requestSchema } from "@/schemas/partialCreditNoteRequest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-/**
- * C-19 — emit a PARTIAL credit note that the staff already created in Provet
- * with the native button (design option A: Provet is the origin; the app
- * mirrors it and never writes to Provet).
- *
- * The client builds the payload (it holds the catalog mapping), but nothing
- * fiscal is taken on its word — same stance as C-12 for invoices:
- *   - the credit note is re-read from Provet here and re-analysed with the
- *     same pure rules the queue uses (`analyzeProvetCreditNote`);
- *   - the payload's lines and amounts must match that analysis to the cent;
- *   - the Siigo invoice it references must be the one `invoice_claims` pins
- *     for the consultation (checked under the shared row lock);
- *   - cumulative credit against that invoice may not exceed it.
- *
- * A FULL reversal is refused here on purpose: it goes through the existing
- * Anular flow (C-10), so exactly one path can void a whole invoice.
- */
-const requestSchema = z.object({
-  provetCreditNoteId: z.string().trim().min(1).max(100),
-  payload: siigoCreditNoteSchema,
-});
 
 function provablyCreatedNothing(err: unknown): boolean {
   if (!(err instanceof SiigoApiError) || err instanceof SiigoAuthError) return false;
@@ -78,7 +59,24 @@ const notStartedTimeBudget = () =>
     "No se envió la nota crédito a Siigo: las consultas previas a Provet/Siigo consumieron el tiempo de la petición. No se creó nada y la nota crédito no quedó bloqueada; puede reintentar.",
   );
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+/**
+ * C-19 — emit a PARTIAL credit note that the staff already created in Provet
+ * with the native button (design option A: Provet is the origin; the app
+ * mirrors it and never writes to Provet).
+ *
+ * The client builds the payload (it holds the catalog mapping), but nothing
+ * fiscal is taken on its word — same stance as C-12 for invoices:
+ *   - the credit note is re-read from Provet here and re-analysed with the
+ *     same pure rules the queue uses (`analyzeProvetCreditNote`);
+ *   - the payload's lines and amounts must match that analysis to the cent;
+ *   - the Siigo invoice it references must be the one `invoice_claims` pins
+ *     for the consultation (checked under the shared row lock);
+ *   - cumulative credit against that invoice may not exceed it.
+ *
+ * A FULL reversal is refused here on purpose: it goes through the existing
+ * Anular flow (C-10), so exactly one path can void a whole invoice.
+ */
+async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
@@ -241,3 +239,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail(500, "default", err instanceof Error ? err.message : "Error inesperado al emitir la nota crédito.");
   }
 }
+
+/** Task 3.4 (§7.2-A8) — the outcome is recorded after the response, from copies; the handler runs unchanged. */
+export const POST = withAudit(describePartialCreditNoteEmit, emitPartialCreditNote);

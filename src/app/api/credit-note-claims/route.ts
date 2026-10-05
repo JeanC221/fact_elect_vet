@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { z } from "zod";
 import { listOpenCreditNoteClaims, releaseCreditNoteClaimAsAdmin } from "@/services/creditNoteClaims";
 import { requireAdmin } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeCreditNoteClaimRelease } from "@/mappers/auditEvent";
+import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,6 @@ export const dynamic = "force-dynamic";
  * invoice-claims contract is not touched. Admin-only at the edge
  * (`ADMIN_ONLY_RULES`, proxy.ts) and here.
  */
-const idSchema = z.string().trim().min(1).max(100);
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
@@ -26,17 +27,31 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-export async function DELETE(req: NextRequest): Promise<NextResponse> {
+/**
+ * DELETE ?provetCreditNoteId=… — release a stuck partial credit-note claim.
+ * Task 3.6 (D5): the 200 also names what the deleted row held
+ * (`previousStatus`, `previousSiigoCreditNoteId`, `originalConsultationId`) —
+ * the panel ignores them; `credit_note_claim.admin_release` records them.
+ */
+async function releaseCreditNoteClaim(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
-  const parsed = idSchema.safeParse(new URL(req.url).searchParams.get("provetCreditNoteId") ?? "");
+  const parsed = provetCreditNoteIdSchema.safeParse(new URL(req.url).searchParams.get("provetCreditNoteId") ?? "");
   if (!parsed.success) {
     return NextResponse.json({ error: { code: "invalid_credit_note_id", message: "Debe indicar la nota crédito a desbloquear." } }, { status: 400 });
   }
   try {
-    const outcome = await releaseCreditNoteClaimAsAdmin(parsed.data);
-    if (outcome === "released") return NextResponse.json({ released: true, provetCreditNoteId: parsed.data });
-    if (outcome === "not_found") {
+    const result = await releaseCreditNoteClaimAsAdmin(parsed.data);
+    if (result.outcome === "released") {
+      return NextResponse.json({
+        released: true,
+        provetCreditNoteId: parsed.data,
+        previousStatus: result.previous.status,
+        previousSiigoCreditNoteId: result.previous.siigoCreditNoteId,
+        originalConsultationId: result.previous.originalConsultationId,
+      });
+    }
+    if (result.outcome === "not_found") {
       return NextResponse.json({ error: { code: "claim_not_found", message: "Esta nota crédito no tiene ninguna emisión bloqueada." } }, { status: 404 });
     }
     return NextResponse.json(
@@ -53,3 +68,5 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
 }
+
+export const DELETE = withAudit(describeCreditNoteClaimRelease, releaseCreditNoteClaim);

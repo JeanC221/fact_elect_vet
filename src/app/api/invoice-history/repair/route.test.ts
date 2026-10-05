@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 
 /**
  * Task 4.7 — HTTP contract of `/api/invoice-history/repair`. The repair logic
@@ -12,6 +12,48 @@ const { svc, auth } = vi.hoisted(() => ({
   auth: { getSiigoAccessToken: vi.fn() },
 }));
 vi.mock("@/services/db", () => ({ getPool: vi.fn() }));
+
+/**
+ * Task 3.8 — the audit side (same harness as the config routes): `after()` runs
+ * the task now and keeps it; the writer is a fake that records, throws or hangs.
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as Record<string, unknown>[],
+    inflight: [] as Promise<unknown>[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    audit.inflight.push(task());
+  },
+}));
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push(event);
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events;
+}
 vi.mock("@/services/invoiceHistoryRepair", () => svc);
 vi.mock("@/services/siigoAuth", async (orig) => ({
   ...(await orig<typeof import("@/services/siigoAuth")>()),
@@ -153,5 +195,77 @@ describe("POST /api/invoice-history/repair", () => {
 
   it("maxDuration leaves room over the 60 s repair budget", () => {
     expect(maxDuration).toBe(80);
+  });
+});
+
+/** Task 3.8 (§7.2-A1) — the events `POST` writes after answering. */
+describe("POST /api/invoice-history/repair — history.repair events", () => {
+  it("repaired → ok / repaired with the deduced kind, document and consultation", async () => {
+    svc.repairHistoryOrphan.mockResolvedValue({ outcome: "repaired", kind: "annulment", entry: ENTRY, annulledOriginal: null });
+    expect((await post({ documentId: "INV-1" })).status).toBe(200);
+    expect(await auditedEvents()).toEqual([{
+      event: "history.repair", outcome: "ok", actor_role: "admin", http_status: 200, code: "repaired",
+      document_id: "INV-1", consultation_id: "c-1", detail: { kind: "annulment" }, vercel_id: null,
+    }]);
+  });
+
+  it("already_present → ok / already_present, no kind", async () => {
+    svc.repairHistoryOrphan.mockResolvedValue({ outcome: "already_present", entry: ENTRY });
+    await post({ documentId: "INV-1" });
+    const [event] = await auditedEvents();
+    expect(event).toEqual(expect.objectContaining({ outcome: "ok", code: "already_present", document_id: "INV-1" }));
+    expect(event).not.toHaveProperty("detail");
+  });
+
+  it.each([
+    [{ outcome: "not_found" }, "history_repair_not_found"],
+    [{ outcome: "not_repairable", status: "pending" }, "history_repair_not_repairable"],
+    [{ outcome: "mismatch", detail: "x" }, "history_repair_mismatch"],
+    [{ outcome: "claim_changed" }, "history_repair_claim_changed"],
+  ])("%j → blocked / %s, the requested document kept", async (outcome, code) => {
+    svc.repairHistoryOrphan.mockResolvedValue(outcome);
+    await post({ documentId: " INV-1 " });
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", code, document_id: "INV-1" })]);
+  });
+
+  it("invalid body → blocked / invalid_payload, no document", async () => {
+    await post({ documentId: "INV-1", kind: "invoice" });
+    const [event] = await auditedEvents();
+    expect(event).toEqual(expect.objectContaining({ outcome: "blocked", code: "invalid_payload", http_status: 400, document_id: null }));
+  });
+
+  it("Siigo failure (nothing written) → failed; 500 (may have committed) → uncertain", async () => {
+    svc.repairHistoryOrphan.mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió."));
+    await post({ documentId: "INV-1" });
+    svc.repairHistoryOrphan.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    await post({ documentId: "INV-1" });
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "failed", http_status: 504, code: "request_timeout" }),
+      expect.objectContaining({ outcome: "uncertain", http_status: 500, code: "default" }),
+    ]);
+  });
+
+  it("an employee's 403 → blocked / forbidden", async () => {
+    await post({ documentId: "INV-1" }, employeeCookie);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ actor_role: "employee", outcome: "blocked", code: "forbidden" })]);
+  });
+
+  it("GET writes no event", async () => {
+    svc.listHistoryOrphans.mockResolvedValue([]);
+    await GET(requestWithCookie(URL_, adminCookie));
+    expect(await auditedEvents()).toEqual([]);
+  });
+});
+
+describe.each(["throws", "hangs"] as const)("POST /api/invoice-history/repair — audit writer %s", (mode) => {
+  beforeEach(() => {
+    audit.mode = mode;
+  });
+
+  it("answers exactly as without the audit", async () => {
+    svc.repairHistoryOrphan.mockResolvedValue({ outcome: "repaired", kind: "invoice", entry: ENTRY, annulledOriginal: null });
+    const res = await post({ documentId: "INV-1" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).outcome).toBe("repaired");
   });
 });

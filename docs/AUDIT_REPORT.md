@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → **T4** → T3 → T5 → …
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → **T3** (desglose en §7) → T5 → …
 
 ### Bloque A — Arquitectura y límites Free
 
@@ -129,7 +129,7 @@ T1 ✓ → T2 ✓ → T12 ✓ → **T4** → T3 → T5 → …
 |---|---|---|---|
 | **1** | **Presupuesto de ejecución serverless** | Toda llamada externa con timeout; un *deadline* por petición que decide si cabe un reintento; `maxDuration` explícito; pool de Postgres apto para Fluid. Ninguna ruta puede superar 300 s ni dejar un claim en estado ambiguo por timeout de plataforma | P-3, N11 |
 | 2 | Carga de Provet acotada | Ninguna colección sin ventana o sin filtro por IDs en la cola ni en la emisión; deduplicación de peticiones concurrentes (single-flight) en el servidor. Criterio: nº de llamadas a Provet por sondeo independiente del tamaño histórico de la clínica | H-1, H-15 |
-| 3 | Operación sobre Free | Registro de auditoría persistente en Postgres (sustituye logs de 1 h); `pg_dump` nocturno vía GitHub Actions a almacenamiento privado; keep-alive que evita la pausa de Supabase | T-4 (mitigación) |
+| 3 | Operación sobre Free (**desglose en §7**) | Registro de auditoría persistente en Postgres (sustituye logs de 1 h); `pg_dump` nocturno vía GitHub Actions a almacenamiento privado; keep-alive que evita la pausa de Supabase | T-4 (mitigación) |
 
 ### Bloque B — Flujo de recepción y concurrencia
 
@@ -2013,6 +2013,778 @@ Verificado: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
 
 ---
 
+## 7. Tarea 3 — Operación sobre Free (desglose)
+
+Se ejecuta **después de T4** (§2). **Alcance:** (a) registro de auditoría persistente en Postgres
+(`audit_events`) que sustituye a los logs de ~1 h de Vercel Hobby para los eventos fiscales y
+administrativos; (b) respaldo nocturno con `pg_dump` desde GitHub Actions, cifrado con `age`, con
+restauración comprobada cada noche y un simulacro manual de Jean; (c) que Supabase Free no pause el
+proyecto. **Fuera:** identidad individual (T8: `actor_role` es el rol, no la persona); reconciliación
+automática de claims (T6); limpieza de las filas `Draft` de sandbox y claims de prueba (**limpieza del
+día del corte**, no aquí); plan de pago de Supabase/Vercel (decisión de la dueña, T-3/T-4 del backlog).
+
+**Decisiones ya tomadas por Jean (no se relitigan):** repo privado, y aun así el respaldo va cifrado;
+solo planes gratuitos (Supabase Free, Vercel Hobby); proyecto `fact-elect-vet` (`us-east-2`) sin
+backups ni PITR, pausa por baja actividad de 7 días, 500 MB; logs de Vercel ~1 h; anulación abierta a
+todo el personal sin identidad individual hasta T8.
+
+### 7.1 Diagnóstico (medido en el código y en la BD, 2026-10-04, `f588ad7`)
+
+**Qué se loguea hoy.** Solo `console.*` → logs de Vercel (~1 h en Hobby, §1.2). 36 llamadas en código
+de producción (`grep console\.(info|error|warn|log)` en `src/`, sin tests):
+
+| Tipo | Dónde | Qué dice | Utilidad tras 1 h |
+|---|---|---|---|
+| `console.info` por sondeo | `consultations/route.ts:133` (`provet_queue_poll`, JSON de `provetMetrics.ts:83`) | llamadas/429/latencia por endpoint de Provet | ninguna: es medición de T2, no evento fiscal |
+| `console.info` por POST a Siigo | `siigoApi.ts:117` | «payload validated…» sin id ni consulta | ninguna (ruido) |
+| `console.error` de claims | `invoices/route.ts:199,596`, `credit-notes/route.ts:265,331`, `partial-credit-notes/route.ts:209,223`, `invoiceClaims.ts:438`, `creditNoteClaims.ts:291` | emisión/anulación sin verificar, fallo al actualizar el claim, NC no aceptada por la DIAN | **se pierde**: es justo el rastro de los casos ambiguos |
+| `console.error` de historial | `invoiceHistoryStore.ts:134,172,187,189,196`, `invoices/route.ts:106,463,569`, `invoiceHistoryRepair.ts:182,219`, `invoice-history/repair/route.ts:46,132` | transacción fallida, *fallback*, fila sin medio de pago | se pierde |
+| Validación Zod / configuración | `invoices/route.ts:646`, `credit-notes/route.ts:168,200,288,379`, `emission-mode/route.ts:79`, `catalogs/sync/route.ts:57,81`, `auth.ts:209` | detalle del rechazo | se pierde |
+| Cliente | `page.tsx:416`, `ConsultationQueue.tsx:209`, `error.tsx:15`, `global-error.tsx:14` | consola del navegador | nunca llega al servidor |
+
+**Qué queda en Postgres hoy** (es **estado**, no historial: cada escritura pisa la anterior):
+`invoice_claims` (último estado + `last_error`), `credit_note_claims`, `invoices` (fila por documento,
+T4), `login_rate_limits` (intentos de la ventana actual por hash de email), `catalog_mapping`
+(`version`, `updated_at`), `credentials_config` (`mode`, `updated_at` **del cliente**).
+
+| # | Evento fiscal/administrativo | Rastro tras 1 h | Evidencia |
+|---|---|---|---|
+| D1 | Emisión/anulación/NC parcial **exitosa** | ✅ estado final (claim + fila de `invoices`), sin hora del intento, sin rol, sin si hubo reconciliación ni `persisted: false` | `invoiceHistoryStore.ts` (T4) |
+| D2 | Siigo rechaza la factura (4xx) | ❌ **el claim se BORRA** y solo queda el `console.error`; no se puede contar cuántos rechazos hubo (Siigo bloquea con > 80 % de errores en 7 días, §1.2) | `invoices/route.ts:591` → `releaseInvoiceClaim` (`invoiceClaims.ts:348`, `DELETE`) |
+| D3 | Siigo rechaza la NC total (4xx) | ❌ el claim vuelve a `emitted` con `last_error = NULL`: borra su propio rastro | `credit-notes/route.ts:273,325` → `releaseAnnulmentClaim` (`invoiceClaims.ts:306`) |
+| D4 | Siigo rechaza la NC parcial (4xx) | ❌ claim borrado | `partial-credit-notes/route.ts:207` → `releaseCreditNoteClaim` (`DELETE`) |
+| D5 | **Admin libera un claim** (la acción que puede abrir una doble factura) | ❌ **ningún rastro**: `DELETE` sin `console.*`; se pierde también el `last_error` que motivó la liberación | `invoice-claims/route.ts:43-80` → `releaseClaimAsAdmin` (`invoiceClaims.ts:482`); `credit-note-claims/route.ts:29` → `releaseCreditNoteClaimAsAdmin` (`creditNoteClaims.ts:348`) |
+| D6 | Reparación de historial por admin | ⚠️ la fila queda; no consta que fue reparada ni cuándo | `invoice-history/repair/route.ts:92` |
+| D7 | Cambio de mapeo de catálogo / modo de emisión | ⚠️ solo el valor nuevo; `version+1` en el mapeo; en modo de emisión `updated_at` lo manda el cliente (`emission-mode/route.ts:105-111`) | `catalog-mapping/route.ts:108`, `emission-mode/route.ts:94` |
+| D8 | Login fallido / bloqueo | ❌ `login_rate_limits` guarda solo la ventana actual y **un login correcto la borra** (`recordSuccess`) | `login/page.tsx:26-46` |
+| D9 | «Cambios de credenciales» | n/a en la app: las credenciales de Siigo/Provet y los hashes de acceso son **variables de entorno de Vercel**; la app solo cambia `credentials_config.mode` (= D7) y prueba credenciales (`credentials/health`, no escribe). El rastro de un cambio de variables es de Vercel, no de esta tarea | `settings/credentials/page.tsx:41-99` |
+| D10 | **Sin respaldo** | ❌ Free no tiene backups ni PITR; además el **DDL de 5 de las 6 tablas no está en el repo** (solo `credit_note_claims`, `docs/SQL_C19_…`): perder la BD es perder también el esquema | `grep CREATE TABLE` en el repo |
+
+**Tamaño de las tablas** (2026-10-04, consultas de solo conteo y `pg_*_size` vía MCP de Supabase;
+**no se leyó contenido**). Postgres **17.6**. RLS activo en las 6, **0 políticas**, dueño `postgres`
+(`postgres`: `rolbypassrls = true`, `rolcreaterole = true`, no superusuario). `pg_cron` no instalado.
+
+| Tabla | Filas | Tamaño total |
+|---|---|---|
+| `catalog_mapping` | 1 | 72 kB |
+| `invoices` | 6 (las filas `Draft` de sandbox) | 48 kB |
+| `invoice_claims` | 4 | 32 kB |
+| `credit_note_claims` | 0 | 32 kB |
+| `credentials_config` | 1 | 32 kB |
+| `login_rate_limits` | 2 | 32 kB |
+| **Base completa** (`pg_database_size`, incluye esquemas internos de Supabase) | — | **10,7 MiB** de 500 MB |
+
+Las tablas de `public` suman ~250 kB (páginas mínimas de tabla + índice). El respaldo de `public` es,
+hoy, de decenas de kB.
+
+### 7.2 Diseño
+
+**A. Registro de auditoría (`audit_events`).**
+
+1. **Eventos** (`event` = `dominio.accion`; `outcome` ∈ `ok` · `failed` (probado que no se creó nada,
+   p. ej. 4xx de Siigo) · `uncertain` (timeout/5xx: claim `unknown`/`annulling`) · `blocked` (409/400/503
+   antes de Siigo)):
+
+   | Evento | Origen | `consultation_id` | `document_id` | `related_id` | `code` | `amount_cents` | `detail` (lista cerrada) |
+   |---|---|---|---|---|---|---|---|
+   | `invoice.emit` | `POST /api/invoices` | ✓ | id Siigo (si hay) | — | `stamp.status` o `error.code` | Σ pagos del payload validado | `number`, `persisted`, `reconciled` |
+   | `annulment.emit` | `POST /api/credit-notes` | ✓ | id de la NC | factura original | `stamp.status` o `error.code` | — | `persisted`, `annulledOriginal` (bool) |
+   | `partial_credit_note.emit` | `POST /api/partial-credit-notes` | ✓ | id de la NC | `provetCreditNoteId` | `stamp.status` o `error.code` | importe de la NC | `persisted` |
+   | `claim.admin_release` | `DELETE /api/invoice-claims` | ✓ | `invoice_id` previo | — | `released`/`refused_emitted`/`not_found` | — | `previousStatus` |
+   | `credit_note_claim.admin_release` | `DELETE /api/credit-note-claims` | ✓ (original) | `siigo_credit_note_id` previo | `provetCreditNoteId` | ídem | — | `previousStatus` |
+   | `history.repair` | `POST /api/invoice-history/repair` | — | `documentId` | — | `repaired`/`already_present`/`error.code` | — | `kind` |
+   | `config.catalog_mapping` | `PUT /api/catalog-mapping` | — | — | — | `ok`/`version_conflict`/`invalid_payload` | — | `versionFrom`, `versionTo` |
+   | `config.emission_mode` | `PUT /api/emission-mode` | — | — | — | `ok`/`invalid_payload` | — | `mode` (`sandbox`/`production`) |
+   | `auth.login` | `loginAction` (`login/page.tsx`) | — | — | — | — | — | `role` |
+   | `auth.login_failed` | ídem | — | — | — | `invalid_credentials`/`locked_out` | — | `count` (agregado, ver A.5) |
+
+2. **Qué NO se guarda, nunca:** número de documento del cliente, nombres, correos (ni su hash),
+   teléfonos, direcciones, `formSnapshot`, cuerpos de Siigo/Provet, `message` de error (puede repetir
+   datos del payload), contraseñas, tokens, cookies, IP. Solo ids de documentos/consultas, códigos,
+   estados, montos y el rol. `detail` admite **solo** las claves de la tabla por evento (lista blanca
+   en Zod, `.strict()`); cualquier otra se descarta antes del `INSERT`. Tope 2 kB (`CHECK` en BD).
+3. **Esquema:** `docs/SQL_T3_auditoria.sql` (idempotente, RLS activado sin políticas, `REVOKE` a
+   `anon`/`authenticated`, BRIN por `occurred_at`, btree parciales por `consultation_id` y
+   `document_id`, `CHECK` de longitudes/enum). **Solo inserción:** trigger que rechaza `UPDATE` y
+   `TRUNCATE`, y `DELETE` salvo dentro de una purga explícita (`SET LOCAL app.audit_purge = 'on'`). El
+   rol de la app (`postgres`, dueño) podría desactivarlo: protege de un bug, no de un atacante con la
+   contraseña de la BD (eso es T8/secretos).
+4. **Retención y 500 MB:** estimación ~0,5 kB/fila con índices (a medir en 3.1 con V5) × 50–150
+   eventos/día ≈ **9–27 MB/año** sobre 10,7 MiB usados → >15 años dentro del límite. **No se automatiza
+   la purga** (sin `pg_cron`; cero piezas nuevas): consulta de tamaño (V5) y purga manual documentadas en
+   el SQL. La retención la decide Jean (§7.6).
+5. **Inundación desde el login (anónimo):** un atacante puede fallar logins sin límite con correos
+   distintos. Por eso `auth.login_failed` **se agrega**: como máximo 1 fila por minuto por instancia,
+   con `detail.count`. Peor caso ≈ 1.440 filas/día/instancia ≈ 0,7 MB/día. Los eventos con sesión no se
+   agregan (volumen acotado por el trabajo real).
+6. **Coste por petición:** 1 `INSERT` de una fila (sin lecturas), **después** de enviar la respuesta
+   (`after()` de `next/server`, Next 16.3.4; doc vía Context7: corre tras la respuesta, también si el
+   handler lanza, dentro del `maxDuration` de la ruta). Latencia para el usuario: 0. Coste: 1 conexión
+   del pool (`max: 5`) unos ms. Timeout propio de 3 s (`query_timeout` de `pg` o `Promise.race`; la
+   sesión que lo implemente verifica cuál admite `pg@8.23`).
+7. **Nunca hace fallar ni cambia una emisión:** el escritor **no lanza** (todo en `try/catch`; fallo →
+   `console.error` con el nombre del evento, sin datos); se programa con `after()` y, si `after` no está
+   disponible (fuera de una petición, tests), con una promesa suelta con `.catch`. La respuesta que
+   devuelve el handler es **el mismo objeto**, sin tocar. Riesgo aceptado: si una emisión agota el
+   `maxDuration` (300 s), el `after()` puede no correr → se pierde ese evento (queda el `console.error`
+   de la ruta).
+8. **Dónde se llama (sin tocar la transacción del claim):** envoltorio `withAudit(describe, handler)`
+   en `src/services/withAudit.ts`. Lee una copia del cuerpo de la petición (`req.clone()`), ejecuta el
+   handler **sin cambios**, lee una copia de la respuesta (`res.clone().json()`), y una función pura
+   `describe(petición, status, cuerpo)` (en `src/mappers/auditEvent.ts`, con tests de tabla) construye
+   el evento desde la lista blanca. El rol sale de la cookie de sesión (`verifySessionToken`) dentro del
+   `after`. **Nada se escribe dentro de `writeInTransaction`** ni de ninguna transacción: un `INSERT` de
+   auditoría que falle nunca puede hacer ROLLBACK de un claim. Las rutas solo cambian
+   `export async function POST` → `export const POST = withAudit(describeX, handler)` (los archivos de
+   ruta de Next no admiten exports arbitrarios: los `describe` viven en el mapper). Excepción: el login
+   es una Server Action (`login/page.tsx`); ahí se llama `after(() => writeAuditEvent(…))` directo.
+   La liberación por admin necesita el estado **previo**: `releaseClaimAsAdmin` /
+   `releaseCreditNoteClaimAsAdmin` pasan a `DELETE … RETURNING status, invoice_id|siigo_credit_note_id`
+   y la ruta lo incluye en su respuesta (`previousStatus`), de donde lo toma `describe`.
+9. **Cómo se lee:** (a) `GET /api/audit-events` admin (proxy + `requireAdmin`), filtros `since`,
+   `event` (prefijo), `consultationId`, cursor por `id`, `limit ≤ 200`; (b) panel «Auditoría» en Ajustes
+   (tabla densa, bajo demanda, hora en `America/Bogota`); (c) consultas SQL documentadas para el SQL
+   Editor (en `docs/SQL_T3_auditoria.sql`, sección de consultas, añadida en 3.10).
+
+**B. Respaldo nocturno (GitHub Actions + `pg_dump` + `age`).**
+
+1. **Conexión — verificado en la documentación vigente de Supabase (MCP `search_docs`, 2026-10-04):**
+
+   | Opción | Host:puerto | IP en plan Free | ¿Sirve desde Actions? |
+   |---|---|---|---|
+   | Directa | `db.<ref>.supabase.co:5432` | **solo IPv6** (IPv4 es add-on de pago) | ❌ Supabase lista **GitHub Actions** entre las plataformas solo-IPv4 (guía «Dedicated IPv4 Address») |
+   | Pooler sesión (Supavisor) | `aws-?-us-east-2.pooler.supabase.com:5432` | IPv4 | ✅ **la elegida**. La guía de migración: «Use Supavisor session mode for … pg_dump/restore» |
+   | Pooler transacción | mismo host `:6543` | IPv4 | ❌ para `pg_dump` (sin sesión; es el que usa la app) |
+
+   Usuario en el pooler: `<rol>.<ref>` → `backup_reader.ulnjhviyjcexuvddfepq`. Que Supavisor acepta roles
+   propios lo da por hecho la guía de troubleshooting `EAUTHQUERY` («custom Postgres role used for the
+   connection»); **la primera ejecución lo confirma** (3.13), y si falla es una pregunta para Jean, no un
+   cambio silencioso a `postgres`. El host exacto (`aws-0`/`aws-1`) se copia del botón **Connect →
+   Session pooler** del dashboard, no se adivina.
+2. **TLS:** `PGSSLMODE=verify-full` + `PGSSLROOTCERT` = el **mismo PEM** que `SUPABASE_DB_CA_CERT` usa
+   `db.ts` (guía «Postgres SSL Enforcement»: `verify-full` contra el pooler con el CA del dashboard; su
+   ejemplo usa justo el host del pooler). Nunca `sslmode=require` ni `disable`.
+3. **Versión:** servidor **17.6** (medido). `pg_dump` no vuelca un servidor más nuevo que él; la imagen
+   del runner puede traer un cliente más viejo → se instala **`postgresql-client-17` del repositorio
+   PGDG** (como hace la guía de migración de Supabase) y el job falla si `pg_dump --version` < 17.
+4. **Rol de solo lectura:** `backup_reader` (`docs/SQL_T3_rol_respaldo.sql`): `LOGIN BYPASSRLS`, solo
+   `SELECT` en `public` (+ privilegios por defecto para tablas futuras), `default_transaction_read_only`,
+   `statement_timeout` 120 s. **Por qué `BYPASSRLS`:** las 6 tablas tienen RLS sin políticas; `pg_dump`
+   corre con `row_security = off` y, sin `BYPASSRLS`, **falla** en vez de volcar vacío (correcto: nunca
+   un respaldo vacío en silencio). `postgres` puede crearlo (tiene `CREATEROLE` y `BYPASSRLS`, medido).
+5. **Qué se vuelca:** `pg_dump --schema=public --format=custom --no-owner --no-privileges` (comprimido;
+   incluye DDL, `ENABLE ROW LEVEL SECURITY`, triggers e índices → resuelve también D10). No se vuelcan
+   `auth`/`storage`/internos (la app no los usa).
+6. **Restauración comprobada cada noche:** el job levanta un `postgres:17` como *service container*,
+   restaura el volcado **antes de cifrarlo**, y compara `count(*)` por tabla (origen, leído con
+   `backup_reader` en la misma ejecución) contra restaurado, y `relrowsecurity = true` en todas. Si algo
+   no cuadra, el job falla y **no** sube artefacto. Solo los **conteos** van al resumen del job (nunca
+   contenido).
+7. **Cifrado: `age`** (paquete `age` de Ubuntu noble/universe; verificado en packages.ubuntu.com) con
+   **clave pública** (`-r age1…`). En GitHub solo vive la clave pública: un secreto filtrado **no**
+   descifra nada. La clave privada la genera Jean (`age-keygen`) y la guarda fuera de GitHub/Vercel/repo
+   (gestor de contraseñas + copia offline). Perderla = todos los respaldos ilegibles → **dos copias**.
+   Se prefiere a `gpg --symmetric` porque este exigiría guardar la frase en GitHub (mismo sitio que el
+   respaldo).
+8. **Dónde y cuántas copias:** artefacto de Actions (repo privado; GitHub Free incluye **500 MB** de
+   almacenamiento de artefactos y **2.000 min/mes**, doc de facturación de GitHub). Solo se sube
+   `*.dump.age` + `.sha256` + conteos; el volcado en claro se borra del runner. Retención: diaria
+   **35 días** (~35 copias); la del día 1 de cada mes **400 días** (máximo para repos privados; exige que
+   Jean suba la retención del repo de 90 → 400 en *Settings → Actions → Artifact and log retention*, si no
+   GitHub la recorta a 90). Volumen: decenas de kB/día → < 50 MB/año. Releases privados descartados:
+   no expiran solos y quedan atados a tags/historia del repo. **Segunda ubicación fuera de GitHub:**
+   pregunta para Jean (§7.6).
+9. **Secretos/variables en GitHub** (*Settings → Secrets and variables → Actions*), permisos mínimos:
+
+   | Nombre | Tipo | Contenido | Alcance real |
+   |---|---|---|---|
+   | `BACKUP_DATABASE_URL` | secreto | URI del pooler de sesión con `backup_reader.<ref>` y su contraseña | solo `SELECT` en `public` |
+   | `SUPABASE_DB_CA_CERT` | secreto | el mismo PEM que en Vercel | público de hecho; secreto por comodidad |
+   | `BACKUP_AGE_RECIPIENT` | **variable** | clave pública `age1…` | no sensible |
+
+   Workflow con `permissions: contents: read` (el token no escribe nada), sin acciones de terceros
+   (solo `actions/*` oficiales, versión mayor vigente verificada en 3.13), `timeout-minutes`,
+   `concurrency` (un respaldo a la vez).
+10. **Horario:** `cron: '17 7 * * *'` (UTC) = 02:17 Bogotá, minuto impar para esquivar la congestión de
+    las `:00`. **Los `schedule` solo corren desde la rama por defecto** (`main`): nada se ejecuta solo
+    hasta mergear el PR.
+11. **Cómo se entera Jean si falla:** (a) correo de GitHub: las notificaciones de un workflow programado
+    van al usuario que creó el workflow o que modificó por última vez la línea `cron`, y si se
+    deshabilita y rehabilita, a quien lo rehabilitó (doc «Notifications for workflow runs»). **Por eso,
+    tras el merge, Jean deshabilita y rehabilita el workflow** en la pestaña Actions y comprueba en
+    *Settings → Notifications → Actions* que recibe correo de ejecuciones fallidas; (b) prueba
+    deliberada: `workflow_dispatch` con entrada `simulate_failure: true` → debe llegar el correo; (c) el
+    resumen del job muestra los conteos. **Hueco:** si el workflow simplemente **deja de ejecutarse**
+    (no falla), nadie recibe correo → pregunta para Jean (latido en `audit_events`, §7.6).
+
+**C. Pausa de Supabase Free (verificado en la doc «Project Pausing», MCP, 2026-10-04).**
+
+- **Qué cuenta:** «A Free plan project is considered inactive if it does not receive sufficient **user
+  database activity** over the past week … Typically **a few user requests to the database each day**
+  over the previous week is enough». El umbral exacto **no está publicado** («it's possible that usage
+  is not enough»). Avisos: correo ~1 semana antes de pausar y otro al pausar. Un proyecto pausado se
+  puede reanudar desde el dashboard **durante 90 días**.
+- **¿Basta el respaldo nocturno?** Es una sesión diaria de un rol de usuario con decenas de consultas
+  (`pg_dump` + conteos): encaja en «a few user requests … each day», pero sin umbral publicado **no se
+  puede afirmar**. En producción el riesgo es casi nulo (la cola sondea cada 20 s en horario de
+  recepción); el riesgo real es **ahora** (pre-producción) y en cierres largos de la clínica.
+- **Decisión:** keep-alive mínimo en el **mismo** workflow: un segundo `cron` (`'43 19 * * *'` UTC =
+  14:43 Bogotá) que solo corre `SELECT count(*)` sobre 2 tablas con `backup_reader` (≈ 10 s de runner,
+  ~5 min/mes). Dos contactos diarios separados 12 h. **Redes de seguridad:** correo de aviso de
+  Supabase una semana antes; si se pausa, el respaldo falla esa noche → correo de GitHub; reanudación
+  ≤ 90 días.
+- **GitHub y la inactividad:** la doc dice «**In a public repository**, scheduled workflows are
+  automatically disabled when no repository activity has occurred in 60 days». El repo es **privado**
+  → esa regla, tal como está publicada, no aplica. Se registra igualmente en §7.5 (si el repo pasara a
+  público, el respaldo se apagaría en silencio a los 60 días).
+
+**D. Filas `Draft` de sandbox y claims de prueba.** Las 6 filas de `invoices` y los 4 claims entran al
+respaldo y a la restauración de prueba tal cual. **No se limpian en T3** (limpieza del día del corte).
+No se generan eventos de auditoría retroactivos para ellas: `audit_events` empieza vacía.
+
+### 7.3 Microtareas
+
+Dos ramas independientes: **auditoría** (3.1–3.11) y **respaldo** (3.12–3.15). Orden recomendado:
+3.12–3.15 primero (proteger los datos antes de añadir escrituras), pero ninguna depende de la otra.
+Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano.
+
+- [x] **3.1 — 👤 Jean corre `docs/SQL_T3_auditoria.sql` y se registra el resultado**
+  - Modelo: **Haiku** — solo registro en este archivo; el DDL ya está escrito y revisado en el plan.
+  - Archivos: este informe.
+  - Cambio: Jean corre el script en el SQL Editor de `fact-elect-vet`; pega V1–V5. Se anota en §7.3/§R.
+  - Aceptación: V1 = 13 columnas; V2 = `true` y 0 políticas; V3 = 2 triggers; V4 = todo `false`; V5 anotado.
+  - Commit: `docs: record task 3 audit table verification`
+  - Depende de: —. **Bloquea el despliegue de 3.3** (sin tabla no hay rastro, aunque nada se rompe).
+  - **Resultado (2026-10-04, proyecto `fact-elect-vet`):** DDL aplicado con autorización de Jean, vía MCP de Supabase y en pasos separados (el script completo en una sola llamada agotó los 60 s del MCP; tabla, índices/RLS/REVOKE, función y cada trigger por separado). V1 = **13 columnas** ✅; V2 = `relrowsecurity: true`, **0 políticas** ✅; V3 = **2 triggers** (`audit_events_no_truncate`, `audit_events_no_update_delete`) ✅; V4 = `anon` y `authenticated` con `can_select`/`can_insert` **false** ✅; V5 = `audit_events` **80 kB**, BD **11 MB** (línea base para los 500 MB). 3.3 ya no está bloqueada por la tabla.
+
+- [x] **3.2 — Evento de auditoría (mapper) y escritor que nunca lanza**
+  - Modelo: **Sonnet** — código nuevo aislado, sin claims ni rutas.
+  - Archivos: `src/mappers/auditEvent.ts` (nuevo), `src/services/auditLog.ts` (nuevo, ≤ 150 líneas) + tests.
+  - Cambio: `auditEventSchema` (Zod, espejo de los `CHECK` del DDL: regex de `event`, enums de `outcome`/
+    `actor_role`, longitudes); `detail` por evento con `.strict()` (lista blanca de §7.2-A1);
+    `sanitizeAuditEvent` (descarta lo que no cumple; si falla un obligatorio → `null`, no se escribe).
+    `writeAuditEvent(e)`: un `INSERT` parametrizado, timeout de 3 s, **nunca lanza** (fallo →
+    `console.error("[audit] …", e.event)` sin datos). Agregador de `auth.login_failed` (≤ 1 fila/min/
+    instancia con `count`).
+  - Aceptación: test de que ninguna clave fuera de la lista blanca llega al `INSERT` (p. ej. `email`,
+    `identification`, `name`, `message`); BD que lanza → resuelve `undefined` y loguea; BD que no
+    responde → resuelve a los 3 s; 100 fallos de login en 1 min → 1 `INSERT` con `count: 100`; gates.
+  - Commit: `feat(audit): audit event schema and a writer that never throws`
+  - Depende de: — (el DDL hace falta para desplegar, no para los tests).
+
+- [x] **3.3 — `withAudit` + emisión de factura**
+  - Modelo: **Opus** — envuelve la ruta que crea el documento DIAN; la respuesta y el claim no pueden
+    cambiar. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/withAudit.ts` (nuevo), `src/mappers/auditEvent.ts` (`describeInvoiceEmit`),
+    `src/app/api/invoices/route.ts` + tests.
+  - Cambio: §7.2-A7/A8. `after()` con *fallback* a promesa suelta; `req.clone()`/`res.clone()`; excepción
+    del handler → evento `uncertain` `unhandled_exception` y **se relanza igual**. `describeInvoiceEmit`:
+    200 → `ok` (`code` = `status` del stamp, `document_id`, `number`, `persisted`); códigos de error
+    clasificados en `blocked`/`failed`/`uncertain` con tabla explícita (una por código de
+    `errorTranslator` que devuelve la ruta; código desconocido → `uncertain`).
+  - Aceptación: con el escritor simulado que **lanza** o **cuelga**, las respuestas de todos los tests
+    existentes de `invoices/route.test.ts` son idénticas (mismo status y cuerpo) y el claim termina en el
+    mismo estado; el escritor nunca se llama dentro de una transacción (test con el *fake* de
+    `writeInTransaction`); 200 → 1 evento `ok` con `amount_cents` = Σ pagos; 4xx de Siigo → `failed`;
+    timeout → `uncertain`; 409 de claim → `blocked`; ningún dato del cliente en el evento; mutación:
+    quitar el `try/catch` del envoltorio rompe tests; gates.
+  - Commit: `feat(audit): record invoice emission outcomes after the response`
+  - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `withAudit` clona petición/respuesta, devuelve **el mismo objeto** y
+    programa el evento con `after()` (*fallback*: promesa suelta); el rol se toma de la sesión **al inicio**
+    de la petición (una sesión que caduca durante una emisión de 280 s conserva su evento); sin sesión →
+    no se escribe (§7.2-A5). `invoiceRequestSchema` pasa a `src/schemas/invoiceRequest.ts` (sin cambios)
+    porque `describeInvoiceEmit` lo reutiliza: petición rechazada por el esquema → `blocked`, sin
+    `consultation_id` ni importe (podría traer cualquier texto). Tabla `INVOICE_EMIT_CODE_OUTCOMES`:
+    un código por fila **con su status**; `request_timeout`/`service_unavailable` (502),
+    `invalid_payload` (400 con petición válida), `default`, `duplicated_document`/`already_exists` y todo
+    código desconocido → `uncertain`. Tests: la suite previa de la ruta corre **dos veces** (escritor que
+    lanza / que cuelga) con sus aserciones intactas (83 → 166); 9 nuevos en la ruta, 9 en
+    `withAudit.test.ts`, tabla completa en `auditEvent.test.ts`. Mutaciones comprobadas: quitar el
+    `try/catch` de `record` rompe 2 tests (y deja rechazos sin manejar); leer el rol en el `after` rompe
+    el test de caducidad. `/code-review high`: 9 hallazgos → aplicados 4 (rol al inicio, `blocked` solo con
+    la respuesta propia del esquema, sin `consultation_id` de una petición rechazada, test del orden real
+    de `after()`). **Abiertos:** (a) `detail.reconciled` no se rellena: la respuesta 200 no distingue una
+    factura encontrada por conciliación y 3.3 no puede cambiar la respuesta; (b) **bug previo, fuera de
+    alcance:** tras un POST ambiguo, un 4xx del GET de conciliación (p. ej. 429/401) hace que la ruta
+    **libere** el claim (`provablyCreatedNothing`) aunque la factura pueda existir → riesgo de doble
+    factura; el evento queda `uncertain` (`default` 4xx). Propuesto como tarea aparte. Descartado: que el
+    handler informe el estado del claim en vez de la tabla (contradice §7.2-A8: la ruta solo cambia el
+    `export`). Gates: `tsc` ✅, `vitest` 1826 ✅, `next build` ✅.
+
+- [x] **3.4 — Auditoría de NC total y NC parcial**
+  - Modelo: **Opus** — rutas que crean documentos DIAN. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/credit-notes/route.ts`,
+    `src/app/api/partial-credit-notes/route.ts` + tests.
+  - Cambio: `withAudit` en ambos `POST`; `describeAnnulmentEmit` / `describePartialCreditNoteEmit` (NC
+    `Rejected`/`Draft` → `outcome: ok` con `code` = estado DIAN: el documento existe; el rechazo se ve en
+    `code`).
+  - Aceptación: ídem 3.3 (respuestas idénticas con escritor que lanza/cuelga; tests de C-10/C-19/4.9/4.10
+    verdes); `related_id` = factura original / `provetCreditNoteId`; gates.
+  - Commit: `feat(audit): record credit-note outcomes`
+  - Depende de: 3.3.
+  - **Resultado (2026-10-04):** ambos `POST` → `export const POST = withAudit(describe…, emit…)`; handlers sin
+    cambios. Los esquemas de petición pasan a `src/schemas/creditNoteRequest.ts` y
+    `src/schemas/partialCreditNoteRequest.ts` (sin cambios; mismo motivo que 3.3). `200` → `ok` con `code` =
+    estado DIAN (`Accepted`/`Rejected`/`Draft`), `document_id` = NC, `related_id` = factura original /
+    `provetCreditNoteId`; `annulledOriginal` = la fila original pasó a `Annulled`. **Clasificación sin lista
+    cerrada de códigos Siigo:** en ambas rutas el único 4xx posterior al claim con un código ajeno a la ruta es
+    el rechazo del POST que libera el claim (`provablyCreatedNothing`); la conciliación de NC solo lanza
+    `default`/`invalid_payload`/`service_unavailable`/`request_timeout` (`creditNoteReconciliation.ts`) →
+    «4xx no listado» = `failed` (D3/D4 quedan registrados aunque Siigo invente un código). Listas
+    `ANNULMENT_EMIT_RULES`/`PARTIAL_CREDIT_NOTE_EMIT_RULES`: códigos previos al claim **con su status** →
+    `blocked` (incluye `unauthorized`/`forbidden` del guard); códigos que pueden dejar documento o claim →
+    `uncertain`. NC parcial: todo 502 salvo `credit_note_unknown` es lectura de Provet o auth de Siigo
+    (previos al claim) → `blocked`. `amount_cents` (parcial) solo fuera de `blocked`: la ruta solo reclama
+    tras cotejar Σ pagos con Provet al centavo. Tests: las suites previas corren **dos veces** (escritor que
+    lanza / que cuelga) con aserciones intactas (97 → 194, C-10/C-19/4.9/4.10 incluidas); 17 nuevos en las
+    rutas, tablas completas en `auditEvent.test.ts`. Mutaciones comprobadas: quitar `default` de los
+    inciertos (2 rotos), quitar el 502→`blocked` de la parcial (4), exportar el handler sin `withAudit` (8).
+    `/code-review high`: 9 hallazgos → aplicados 3 (#2 códigos del guard; #5 importe solo tras el cotejo; #8
+    helper `paymentsCents`). **Abiertos:** (a) **bug previo, fuera de alcance:** `/api/credit-notes` no
+    valida `X-Idempotency-Key` antes del claim (la parcial sí, «C-6 lesson»): una clave con guion hace que
+    `postToSiigo` lance `ZodError` **tras** el claim sin enviar nada → se trata como POST ambiguo, concilia
+    y, si la conciliación falla, la factura queda en `annulling` sin motivo; el evento sale `uncertain`.
+    Propuesto como tarea aparte. (b) Falsos `uncertain` (dirección segura): un 4xx de Siigo sin cuerpo
+    legible llega como `default`, y un POST ambiguo cuya conciliación prueba que no hay NC se re-lanza con
+    el error original; ambos liberan el claim pero la respuesta no lo distingue de un claim retenido.
+    (c) NC parcial sin `consultation_id` fuera del 200: la petición no lo trae y la respuesta de error no
+    lo expone; añadirlo cambia la respuesta (§7.2-A8). Descartados: que el handler informe el destino del
+    claim (contradice §7.2-A8, igual que en 3.3); unificar las dos tablas (semántica distinta a propósito:
+    la de factura no puede usar «4xx no listado» por el bug abierto de 3.3); validar con un esquema más
+    estrecho (el describer debe reproducir el rechazo del esquema de la ruta). Gates: `tsc` ✅,
+    `vitest` 2012 ✅, `next build` ✅.
+
+- [x] **3.5 — Liberación admin de `invoice_claims` con estado previo (D5)**
+  - Modelo: **Opus** — toca `invoice_claims` y la acción que puede abrir una doble factura. Salvaguarda:
+    `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts`, `src/app/api/invoice-claims/route.ts`,
+    `src/mappers/auditEvent.ts` + tests.
+  - Cambio: `releaseClaimAsAdmin` → `DELETE … RETURNING status, invoice_id` y devuelve
+    `{ outcome, previous? }` (misma condición `status <> 'emitted'`, sin cambio de semántica); la
+    respuesta 200 añade `previousStatus` y `previousInvoiceId`; `withAudit` en `DELETE` →
+    `claim.admin_release`.
+  - Aceptación: `emitted` sigue dando 409 sin borrar; liberar `unknown` → evento con
+    `previousStatus: 'unknown'`; respuesta existente + 2 campos nuevos (el panel ignora extras: test);
+    gates.
+  - Commit: `feat(audit): record admin releases of emission claims with their prior state`
+  - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `releaseClaimAsAdmin` → `DELETE … WHERE … AND status <> 'emitted' RETURNING
+    status, invoice_id` (misma condición; una sola sentencia: el estado registrado es el de la fila borrada,
+    no el de una lectura previa) y devuelve `{ outcome: "released", previous: { status, invoiceId } }` o
+    `{ outcome: "not_found" | "refused_emitted" }`. 200 = cuerpo previo + `previousStatus` +
+    `previousInvoiceId`; 404/409/400/500 sin cambios. `export const DELETE = withAudit(describeInvoiceClaimRelease,
+    releaseClaim)`. `claim.admin_release`: 200 → `ok` / `released`, `document_id` = `invoice_id` previo,
+    `detail.previousStatus`; `claim_not_found` 404 → `blocked` / `not_found`; `claim_emitted` 409 → `blocked` /
+    `refused_emitted`; `invalid_consultation_id` 400 y `unauthorized`/`forbidden` del guard → `blocked`
+    (tabla `CLAIM_RELEASE_REFUSALS`, código válido solo con su status); 500 y todo lo demás → `uncertain` (el
+    `DELETE` pudo confirmarse antes de caer la conexión). **Desvío (archivo fuera de la lista):** el `DELETE`
+    lleva su objetivo en la *query*, no en el cuerpo → `withAudit` pasa `query` al describer (primer valor por
+    clave, como `searchParams.get`; objeto sin prototipo). `consultation_id` sale de la *query* solo si el
+    esquema de la ruta la acepta; el esquema pasa a `src/schemas/invoiceClaimRelease.ts` (sin cambios; mismo
+    motivo que 3.3). Tests: la suite `DELETE` previa corre **dos veces** (escritor que lanza / que cuelga) con
+    aserciones intactas salvo los 2 campos nuevos del 200; 7 nuevos en la ruta (`unknown` → evento con
+    `previousStatus: 'unknown'`; `emitted` → 409, sin borrar, 2 consultas: `DELETE` + `SELECT`; `GET` sin
+    evento; ningún `message` en el evento), 1 en el servicio, tabla completa en `auditEvent.test.ts`, 1 en
+    `withAudit.test.ts`, 1 en `invoiceClaimsAdmin.test.ts` (el panel ignora los extras). Mutaciones
+    comprobadas: exportar el handler sin `withAudit` (6 rotos), volver a `RETURNING consultation_id` (1),
+    aceptar un código de rechazo con cualquier status (1). `/code-review high`: 8 hallazgos → aplicados 3 (#4
+    `previous` obligatorio, se decide por la fila devuelta; #5 `req.nextUrl.searchParams`; #8 indentación del
+    `describe.each`). Descartados: #1 liberar `annulling` (semántica previa a propósito, 4.9: «un administrador
+    libera este bloqueo» cuando la DIAN acepta la NC; la tarea pide no cambiarla — ahora queda rastro con
+    `previousStatus` y la factura); #3 datos en la respuesta 200 (exigido por §7.2-A8 y la tarea; ruta solo
+    admin y el `GET` ya expone `invoiceId`); #6 coste de construir `query` en los POST (despreciable); #7 doble
+    verificación del token (diseño de 3.3). **Abierto (previo, bajo):** #2 si el `DELETE` no borra nada y entre
+    él y el `SELECT` otra emisión toma el claim, la ruta responde 409 `claim_emitted` y el evento dice
+    `refused_emitted` sobre un claim `pending`; el `outcome` (`blocked`, nada borrado) sigue siendo cierto.
+    Gates: `tsc` ✅, `vitest` 2044 ✅, `next build` ✅.
+
+- [x] **3.6 — Liberación admin de `credit_note_claims` con estado previo (D5)**
+  - Modelo: **Opus** — estados de `credit_note_claims`. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/creditNoteClaims.ts`, `src/app/api/credit-note-claims/route.ts`,
+    `src/mappers/auditEvent.ts` + tests.
+  - Cambio: igual que 3.5 con `RETURNING status, siigo_credit_note_id, original_consultation_id`; la
+    condición de 4.10 (`unknown` con documento no liberable) intacta.
+  - Aceptación: 409 de `resolved` y de `unknown` con documento sin cambios; evento con `previousStatus`;
+    gates.
+  - Commit: `feat(audit): record admin releases of credit-note claims with their prior state`
+  - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `releaseCreditNoteClaimAsAdmin` → `DELETE … WHERE … AND status <> 'resolved' AND
+    NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL) RETURNING status, siigo_credit_note_id,
+    original_consultation_id` (condición de 4.10 intacta; una sola sentencia) y devuelve `{ outcome: "released",
+    previous: { status, siigoCreditNoteId, originalConsultationId } }` o `{ outcome: "not_found" | "refused_resolved" }`.
+    200 = cuerpo previo + `previousStatus` + `previousSiigoCreditNoteId` + `originalConsultationId`; 404/409/400/500
+    sin cambios (el panel solo mira el status del 200). `export const DELETE = withAudit(describeCreditNoteClaimRelease,
+    releaseCreditNoteClaim)`. `credit_note_claim.admin_release`: 200 → `ok` / `released`, `related_id` =
+    `provetCreditNoteId` (de la *query*, solo si el esquema de la ruta la acepta; esquema movido a
+    `src/schemas/creditNoteClaimRelease.ts`, sin cambios), `consultation_id` = consulta original y `document_id` =
+    `siigo_credit_note_id` previo (ambos leídos del 200, nunca inventados en un rechazo), `detail.previousStatus`;
+    `claim_not_found` 404 → `blocked` / `not_found`; `claim_resolved` 409 → `blocked` / `refused_resolved` (cubre
+    `resolved` y `unknown` con documento: el 409 no los distingue); `invalid_credit_note_id` 400 y
+    `unauthorized`/`forbidden` → `blocked` (tabla `CREDIT_NOTE_CLAIM_RELEASE_REFUSALS`, código válido solo con su
+    status); 500 y lo demás → `uncertain`. La parte del guard se comparte con 3.5 (`GUARD_RELEASE_REFUSALS`).
+    Tests: la suite `DELETE` previa corre **dos veces** (escritor que lanza / que cuelga) con aserciones intactas
+    salvo los 3 campos nuevos del 200; 7 nuevos de evento en la ruta (`rejected` con documento → evento completo;
+    409 sin `consultation_id`/`document_id`; 400 sin `related_id`; empleado → `forbidden`; `GET` sin evento; ningún
+    mensaje en el evento); servicio: `RETURNING` en 1 sola consulta, `resolved` y `unknown` con documento siguen
+    sin borrarse (el falso pool lee las columnas del `RETURNING` del SQL); tabla completa en `auditEvent.test.ts`.
+    Mutaciones comprobadas: exportar el handler sin `withAudit` (6 rotos), volver a `RETURNING
+    provet_credit_note_id` (2), quitar la condición de 4.10 (1), aceptar un código de rechazo con cualquier status
+    (1). `/code-review high`: 9 hallazgos → aplicados 2 (#6 tabla del guard compartida; #7 sin helper nuevo,
+    mismo idioma `typeof` que el resto del archivo). Descartados: #3 registrar el estado real en el 409 (exige
+    cambiar el 409; la tarea lo pide sin cambios); #4 `err.message` en el 500 (previo, igual en
+    `/api/invoice-claims`, fuera de alcance); #5 fábrica común de los dos describers y #8 esquema común (dos rutas
+    con contratos propios; con 2 casos la fábrica añade más indirección que la que quita); #9 tipo
+    `CreditNoteClaimReleaseOutcome` (simetría con `ClaimReleaseOutcome` de 3.5). **Abiertos (previos):** #1
+    liberar un `pending` mientras su POST a Siigo sigue en vuelo deja la NC emitida sin fila (el cierre `WHERE
+    status = 'pending'` no encuentra nada) y fuera del tope; es la semántica de C-19 («si nadie la está
+    emitiendo»), la tarea pide no cambiarla — ahora queda rastro con `previousStatus: 'pending'` y la hora;
+    proteger con el `FOR UPDATE` de `invoice_claims` o una antigüedad mínima, como tarea aparte. #2 la misma
+    carrera `DELETE`→`SELECT` que 3.5 (409 `refused_resolved` sobre un `pending` recién tomado; `blocked` sigue
+    siendo cierto). Gates: `tsc` ✅, `vitest` 2074 ✅, `next build` ✅.
+
+- [x] **3.7 — Cambios de configuración (D7)**
+  - Modelo: **Sonnet** — envoltorio ya probado en 3.3; rutas admin sin claims.
+  - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/catalog-mapping/route.ts`,
+    `src/app/api/emission-mode/route.ts` + tests.
+  - Cambio: `withAudit` en ambos `PUT`. `config.catalog_mapping`: `versionFrom` (de la petición) →
+    `versionTo` (de la respuesta); **nunca** el contenido del mapeo. `config.emission_mode`: `mode`.
+  - Aceptación: 409 por versión → `blocked`; ningún ítem/pago del mapeo en el evento; `GET` sin evento;
+    gates.
+  - Commit: `feat(audit): record catalog mapping and emission mode changes`
+  - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `export const PUT = withAudit(describeCatalogMappingChange, putCatalogMapping)` y
+    `withAudit(describeEmissionModeChange, putEmissionMode)`; lógica de ambas rutas intacta (solo se renombró el handler).
+    `config.catalog_mapping`: 200 → `ok` / `saved`, `detail.versionFrom` (cuerpo de la petición) → `versionTo` (cuerpo
+    del 200); nunca ítems, pagos, ids ni el `current` del 409. Rechazos (tabla `CATALOG_MAPPING_REFUSALS`, código válido
+    solo con su status): `invalid_payload` 400, `version_conflict` 409, `storage_unavailable` 503 (solo ocurre tras un
+    `UPDATE` sin fila: nada escrito), `unauthorized`/`forbidden` → `blocked` con `versionFrom`; 500 y lo demás →
+    `uncertain`. `config.emission_mode`: 200 → `ok` / `saved`, `detail.mode` = el modo que devuelve el 200; `invalid_payload`
+    400 y guard → `blocked` (`EMISSION_MODE_REFUSALS`), sin modo; 500 → `uncertain` (el upsert pudo confirmarse), sin
+    modo pedido. Tests: ambas rutas corren el `PUT` con escritor que lanza / que cuelga (misma respuesta); eventos de
+    200, 409, 400, 500, 403 de empleado y `GET` sin evento; mapper: tablas completas, sanitizador descarta versiones/modos
+    inválidos. Los tests previos de ambas rutas ahora simulan `after` y el escritor (si no, el audit consumía las
+    respuestas del pool simulado). Mutaciones comprobadas: exportar el `PUT` sin `withAudit` (4 y 5 rotos).
+    Gates: `tsc` ✅, `vitest` 2111 ✅, `next build` ✅.
+
+- [x] **3.8 — Reparación de historial (D6)**
+  - Modelo: **Sonnet** — ruta admin, sin tocar su lógica.
+  - Archivos: `src/mappers/auditEvent.ts`, `src/app/api/invoice-history/repair/route.ts` + tests.
+  - Cambio: `withAudit` en `POST` → `history.repair` (`code` = `repaired`/`already_present`/
+    `error.code`; `kind` = tipo deducido). `GET` (listado) sin evento.
+  - Aceptación: respuestas idénticas; evento por resultado; gates.
+  - Commit: `feat(audit): record history repairs`
+  - Depende de: 3.3.
+  - **Resultado (2026-10-04):** `export const POST = withAudit(describeHistoryRepair, postRepair)`; lógica intacta (solo se renombró
+    el handler y el `bodySchema` pasó a `src/schemas/historyRepair.ts` para compartirlo con el mapper). `history.repair`: 200 →
+    `ok` / `repaired` (con `detail.kind` = el tipo deducido que devuelve la ruta) o `already_present` (sin `kind`: no se dedujo);
+    `document_id` y `consultation_id` de la fila devuelta; nunca CUFE ni método de pago. Rechazos (tabla `HISTORY_REPAIR_REFUSALS`, código
+    válido solo con su status): `invalid_payload` 400, `history_repair_not_found` 404, `_not_repairable`/`_mismatch`/`_claim_changed`
+    409, `unauthorized`/`forbidden` → `blocked`; 502/504 (Siigo, transacción revertida) → `failed`; 500 y lo demás → `uncertain`
+    (la transacción pudo confirmarse). `GET` sin evento. Tests: mapper (tabla completa, sanitizador), ruta (eventos de 200, 4 outcomes,
+    400, 504/500, 403 de empleado, `GET`; escritor que lanza / que cuelga). Mutación comprobada: `POST` sin `withAudit` (rompe los eventos).
+    Gates: `tsc` ✅, `vitest` 2140 ✅, `next build` ✅.
+
+- [x] **3.9 — Login (D8)**
+  - Modelo: **Opus** — autenticación y un vector de inundación anónimo. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/login/page.tsx`, `src/mappers/auditEvent.ts` + tests.
+  - Cambio: en `loginAction`, `after(() => writeAuditEvent(…))` en los tres desenlaces: éxito
+    (`auth.login`, `role`), credenciales inválidas y bloqueo (`auth.login_failed` agregado,
+    `code` = `invalid_credentials`/`locked_out`). Sin email, hash, IP ni user-agent. El orden y el
+    tiempo del login no cambian (el `redirect` sigue fuera del `try`; scrypt único de `auth.ts` intacto).
+  - Aceptación: test de que el evento no contiene el email ni derivados; ráfaga de fallos → 1 fila/min;
+    escritor que lanza → el login responde igual; gates.
+  - Commit: `feat(audit): record logins and aggregated login failures`
+  - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `loginAction` programa con `schedule()` (el `after()` con *fallback* de `withAudit.ts`, ahora
+    exportado; sin una segunda copia) los tres desenlaces: éxito → `writeAuditEvent(describeLogin(isAdmin))` (`auth.login`, `ok`,
+    `actor_role` y `detail.role` = rol, `vercel_id` de `x-vercel-id`), programado **después** de fijar las dos cookies (si una
+    falla no queda un login falso) y antes del `redirect` (Next: `after` corre también cuando `redirect` lanza; verificado con
+    Context7); credenciales inválidas y formulario inválido (responde el mismo `invalid_credentials`) →
+    `recordLoginFailure("invalid_credentials")`; bloqueo → `recordLoginFailure("locked_out")`. `missing_credentials` y errores
+    inesperados no generan evento (no son un intento de credenciales). Orden y respuestas del login intactos; scrypt de `auth.ts`
+    sin tocar. Nunca email, hash, IP ni user-agent: el evento no tiene campo que los lleve. **Desvío (archivos fuera de la
+    lista):** `src/services/auditLog.ts` — `recordLoginFailure` hacía solo lo que decía la mitad de su comentario («timer, or
+    the next failure after it»): en Vercel la instancia se congela tras responder y el `setTimeout` *unref* puede no correr
+    nunca. Ahora el primer fallo tras una ventana vencida escribe esa fila y devuelve la promesa, que el `after()` espera
+    (la instancia sigue viva para el `INSERT`); el timer queda como camino normal. `src/services/withAudit.ts`: solo `export`
+    de `schedule`. Tests: `src/app/login/page.test.ts` (nuevo; la acción se obtiene del árbol que devuelve `LoginPage`): eventos
+    de admin/empleado sin email, sus partes, su SHA-256 (clave de `login_rate_limits`), contraseña, UA ni IP; nada escrito antes
+    de responder; sin evento si la cookie falla; orden rate-limit → cookies → redirect; fallo, formulario inválido y bloqueo →
+    1 fila agregada con su código; ráfaga de 100 correos distintos → 1 fila `count: 100`, siguiente minuto otra con 30;
+    instancia congelada → la fila vencida se escribe en el `after` del siguiente fallo; escritor que lanza / que cuelga /
+    `after` no disponible → los tres desenlaces responden igual (y el escritor roto sí se ejerce). Mapper: `describeLogin`.
+    `auditLog.test.ts`: ventana vencida. Mutaciones comprobadas: `INSERT` de éxito sin `after` (2 rotos), sin
+    `locked_out` (1), sin el fallo de formulario (1), *fallback* que lanza (1), sin el flush vencido (2). `/code-review high`:
+    9 hallazgos → aplicados 5 (#1/#2 flush vencido dentro del `after`; #5 evento tras las cookies; #6 `schedule` compartido;
+    #7 `vercel_id`; #8 el test del escritor roto no lo ejercía por el timer real de la línea base). Descartados: #3 un
+    `locked_out` en la ventana marca toda la fila (diseño de 3.2 y del techo «1 fila/min» de §7.2-A5; separar por código
+    duplica el techo); #4 agregado en BD con `ON CONFLICT` (cambia el DDL y el diseño por instancia de §7.2-A5; el techo real es
+    1 fila/min × instancias); #9 `detail.role` duplica `actor_role` (lo exige la tabla de §7.2-A1). **Abierto (bajo):** el
+    recuento pendiente de una instancia reciclada antes de cerrar su ventana se pierde (≤ 1 min de fallos).
+    Gates: `tsc` ✅, `vitest` 2157 ✅, `next build` ✅.
+
+- [x] **3.10 — Lectura admin (`GET /api/audit-events`) + consultas SQL documentadas**
+  - Modelo: **Opus** — nueva regla de autorización en `proxy.ts`. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/auditLog.ts` (`listAuditEvents`), `src/app/api/audit-events/route.ts`
+    (nuevo), `src/proxy.ts` + tests; `docs/SQL_T3_auditoria.sql` (sección «Consultas»: últimos 7 días,
+    por consulta, liberaciones admin, rechazos de Siigo por semana).
+  - Cambio: §7.2-A9. Filtros validados con Zod `.strict()`; `limit ≤ 200`; orden `id DESC`; BD caída →
+    503, nunca lista vacía.
+  - Aceptación: empleado → 403 (proxy y handler); admin → 200; filtros combinados; gates.
+  - Commit: `feat(audit): admin read endpoint for audit events`
+  - Depende de: 3.2.
+  - **Resultado (2026-10-04):** `GET /api/audit-events` (nuevo): `requireAdmin` en el handler + regla
+    `{ prefix: "/api/audit-events" }` en `ADMIN_ONLY_RULES` (admin en **todo** método). Query `.partial().strict()`:
+    `since` (ISO 8601 con offset; se rechaza el Invalid Date que Zod deja pasar con `+99:99`), `event` (prefijo,
+    `^[a-z_]+(\.[a-z_]*)*$`, comparado con `starts_with`: `_` no es comodín de `LIKE`; `auth.login` incluye
+    `auth.login_failed`, documentado), `consultationId` (`consultationIdSchema`), `before` (cursor, ≤ 18 dígitos:
+    siempre cabe en `bigint`), `limit` 1–200 (por defecto 50). Clave desconocida **o repetida** → 400
+    `invalid_query` sin tocar la BD (un filtro mal escrito nunca devuelve el rastro sin filtrar). 200 =
+    `{ events, count, nextCursor }`, orden `id DESC`, `limit + 1` filas leídas para el cursor; `id` como texto
+    (bigint); sin `vercel_id`. `listAuditEvents` (`auditLog.ts`): una sola consulta parametrizada dentro de
+    `BEGIN READ ONLY` + `SET LOCAL statement_timeout = 5000` (un filtro estrecho recorre la PK hacia atrás fila a
+    fila; no puede retener una de las 5 conexiones del pool que usan las rutas fiscales); fallo → `ROLLBACK`,
+    conexión descartada (`release(true)`) y excepción → la ruta responde **503** `audit_unavailable` **sin** clave
+    `events` (nunca lista vacía); el log lleva solo el SQLSTATE/código (`42P01`, `57014`, `ECONNREFUSED`), nunca el
+    mensaje. Leer no genera evento (no está en la tabla de §7.2-A1). `docs/SQL_T3_auditoria.sql`: sección
+    «Consultas» Q1 últimos 7 días, Q2 por consulta, Q3 liberaciones admin con `previousStatus`, Q4 por semana
+    (lunes, hora Bogotá) y documento: `rechazos_siigo` (`outcome = 'failed'`), `rechazos_dian` (`code =
+    'Rejected'`), `inciertos`. Tests: ruta (empleado 403 y anónimo 401 sin leer la tabla; admin 200 con forma
+    exacta y transacción BEGIN/SET/SELECT/COMMIT; filtros combinados en una consulta con 5 parámetros y ningún
+    valor en el texto SQL; prefijo literal; cursor; 14 queries inválidas → 400; BD caída → 503 + `ROLLBACK` +
+    `release(true)` + log sin mensaje), servicio (tope 200, `NaN` → tope, mapeo bigint/timestamptz, el error se
+    propaga), proxy (empleado 403 en GET/POST/DELETE y con query; anónimo 401; admin 200). Mutaciones comprobadas:
+    sin la regla del proxy (1 roto), sin `requireAdmin` (3), sin `.strict()` (2), sin rechazo de repetidas (2),
+    lista vacía en el `catch` (2), sin el `refine` de `since` (1), sin `statement_timeout` (1). `/code-review high`:
+    6 hallazgos → aplicados 5 (#1 Invalid Date en `since` → 400; #2 `statement_timeout` en transacción de solo
+    lectura; #4 SQLSTATE en el log; #5 `limit` no finito; #6 tipos de fila como los devuelve `pg`). Descartado: #3
+    filtro exacto por evento (§7.2-A9 define prefijo; el solape `auth.login`/`auth.login_failed` queda documentado
+    y se separa por `outcome`). Gates: `tsc` ✅, `vitest` 2183 ✅, `next build` ✅.
+
+- [x] **3.11 — Panel «Auditoría» en Ajustes**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/components/AuditPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx`,
+    `src/mappers/auditAdmin.ts` (nuevo, parser/vista testeable sin jsdom) + tests.
+  - Cambio: bajo demanda (botón «Buscar»), filtros por evento y consulta, «Cargar más» por cursor, hora
+    en `America/Bogota`, estilo `03_UI_UX_DESIGN_SPEC.md`. Solo admin.
+  - Aceptación: cuerpo inesperado → error (nunca lista vacía falsa); vacío → «Sin eventos»; gates.
+  - Commit: `feat(settings): audit events panel`
+  - Depende de: 3.10.
+  - **Resultado (2026-10-04):** `AuditPanel` (nuevo) montado en `/settings` solo si `isAdmin`; carga solo con «Buscar»
+    (sin fetch al montar). Filtros: tipo de evento (prefijos de §7.2-A9) y n.º de consulta; filtros vacíos no se envían
+    (la ruta es `.strict()`). «Cargar más» usa `nextCursor` y `mergeAuditPages` evita ids repetidos. Hora en
+    `America/Bogota`. `src/mappers/auditAdmin.ts` (parser + consulta + textos, sin jsdom): cuerpo inesperado o
+    `{error}` → `null` → mensaje de error, nunca «Sin eventos»; 503 → «no se muestra una lista incompleta». Clases de
+    tono como literales completos (Tailwind no ve `status-${tone}-…`). 9 tests nuevos. Gates: `tsc` ✅, `vitest` 2191 ✅,
+    `next build` ✅.
+
+- [x] **3.12 — 👤 Rol `backup_reader`, clave `age` y secretos de GitHub**
+  - Modelo: **Haiku** — solo registro; el SQL ya está escrito (`docs/SQL_T3_rol_respaldo.sql`).
+  - Archivos: este informe.
+  - Cambio (Jean, a mano): (1) correr el PASO 1 del SQL; (2) generar la contraseña fuera de Supabase,
+    correr solo el `ALTER ROLE … PASSWORD` y borrar el snippet; (3) `age-keygen -o clave-respaldo.txt`
+    en su equipo, guardar la privada en dos sitios fuera de GitHub; (4) crear en GitHub el secreto
+    `BACKUP_DATABASE_URL` (host copiado de **Connect → Session pooler**, usuario
+    `backup_reader.ulnjhviyjcexuvddfepq`), el secreto `SUPABASE_DB_CA_CERT` (mismo PEM que Vercel) y la
+    variable `BACKUP_AGE_RECIPIENT`; (5) subir la retención de artefactos del repo a 400 días.
+  - Aceptación: V1–V4 del SQL como se esperan (pegados aquí); los 3 nombres existen en GitHub (Jean lo
+    confirma; nadie pega valores aquí).
+  - Commit: `docs: record task 3 backup role and secrets setup`
+  - Depende de: —.
+  - **Avance (2026-10-04):** hecho el paso (1) en `fact-elect-vet` (ejecutado por Claude vía MCP a petición de Jean).
+    El `ALTER ROLE … NOSUPERUSER … NOREPLICATION` del script falló con 42501 (PG ≥ 16: solo un superusuario toca esos
+    atributos); se quitó del script (`CREATE ROLE` ya los deja en `NO*`). **V1** ✅ login true, bypassrls true,
+    super/createrole/createdb/replication false, inherit false, `valid until infinity`. **V2** ✅ SELECT true y
+    INSERT/UPDATE/DELETE/TRUNCATE false en las **7** tablas (`audit_events`, `catalog_mapping`, `credentials_config`,
+    `credit_note_claims`, `invoice_claims`, `invoices`, `login_rate_limits`; el «6/6» de §7 es previo a `audit_events`).
+    **V3** ✅ `can_create_in_public` false. **V4** ✅ `default_transaction_read_only=on`, `statement_timeout=120s`.
+    **Pasos (2)–(5) hechos por Jean (2026-10-04), confirmados por él en el chat** (nadie pegó valores):
+    (2) contraseña de `backup_reader` generada fuera de Supabase, `ALTER ROLE … PASSWORD` corrido a mano y snippet
+    borrado; (3) clave `age` generada en su equipo (privada guardada fuera de GitHub/Vercel/repo; **se perdió la
+    privada = no se pueden descifrar los respaldos**); (4) en GitHub: secretos `BACKUP_DATABASE_URL`
+    (Session pooler `aws-0-us-east-2.pooler.supabase.com:5432`, usuario `backup_reader.ulnjhviyjcexuvddfepq`) y
+    `SUPABASE_DB_CA_CERT`, y la variable `BACKUP_AGE_RECIPIENT`; (5) retención de artefactos del repo en **400 días**
+    (Settings → Actions → General → «Check, workflow run, status, artifact and log retention»; el nombre de la sección
+    cambió respecto a lo escrito arriba). **No verificable desde aquí:** el contenido de los secretos ni que la
+    contraseña del rol sea la de la URL; lo prueba la primera ejecución de 3.13 (si falla por autenticación, se
+    regenera la contraseña y se repite el paso 2).
+    **§7.6 sin responder:** aplican los valores por defecto (sin purga; **sin** latido; solo GitHub; solo la clave de Jean).
+
+- [ ] **3.13 — Workflow de respaldo nocturno**
+  - Modelo: **Sonnet** — workflow y script; sin código de la app.
+  - Archivos: `.github/workflows/backup.yml` (nuevo), `src/test/backupWorkflow.test.ts` (nuevo, test de
+    forma como `vercelSecurityHeaders.test.ts`: los gates no ven el YAML).
+  - Cambio: §7.2-B. `schedule` + `workflow_dispatch` (entrada `simulate_failure`); `permissions:
+    contents: read`; `concurrency`; `timeout-minutes: 15`; `services: postgres:17`; instalar
+    `postgresql-client-17` (PGDG) y `age`; CA a archivo; `pg_dump` (`verify-full`); conteos de origen;
+    `pg_restore` al contenedor + conteos + RLS; `age -r`; `sha256sum`; borrar el claro; `upload-artifact`
+    solo `*.age`/`.sha256`/conteos, `if-no-files-found: error`, retención 35/400; resumen con conteos.
+    Las flags exactas de `pg_restore` (p. ej. el `CREATE SCHEMA public` que emite `--schema=public`) las
+    fija esta microtarea con la ejecución real y quedan anotadas para el simulacro (3.15). Primera
+    ejecución: como los `schedule`/`workflow_dispatch` se resuelven desde `main`, se valida con un
+    disparador `push` **temporal** limitado a esta rama y a la ruta del workflow (se quita en 3.14).
+  - Aceptación: test de forma (sin `sslmode=require`/`disable`, sin `rejectUnauthorized`, `age -r`
+    presente, la ruta subida solo `*.age`/`.sha256`/conteos, `permissions` mínimos, minuto del cron ≠ 0);
+    una ejecución real en verde con conteos = los de §7.1 (o los vigentes) y 6/6 tablas con RLS tras
+    restaurar; gates.
+  - Commit: `feat(ops): nightly encrypted pg_dump with restore check`
+  - Depende de: 3.12.
+  - **Avance (2026-10-04):** `backup.yml` + `src/test/backupWorkflow.test.ts` (9 tests) escritos y subidos (`7a68341`;
+    `actions/checkout`/`upload-artifact` v7 verificadas con `git ls-remote`). **Primera ejecución
+    ([run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131)) ❌ en «Check configuration»:
+    `BACKUP_AGE_RECIPIENT` llega vacía** (`vars.BACKUP_AGE_RECIPIENT` no existe como variable de repositorio visible para
+    este workflow). Los dos secretos sí llegan con valor. Nada más se ejecutó (ni `pg_dump`). **Pregunta para Jean:** ¿se
+    creó como *secreto* en vez de *variable*, con otro nombre, o dentro de un *Environment*? Debe ser variable de
+    **repositorio** (Settings → Secrets and variables → Actions → *Variables*). Tarea abierta hasta una ejecución en verde.
+
+- [ ] **3.14 — Keep-alive y retirada del disparador temporal**
+  - Modelo: **Sonnet** — workflow.
+  - Archivos: `.github/workflows/backup.yml`, `src/test/backupWorkflow.test.ts`.
+  - Cambio: segundo `cron` (`'43 19 * * *'`) con un job que solo corre si
+    `github.event.schedule == '43 19 * * *'`: `SELECT count(*)` sobre `invoice_claims` y `audit_events`
+    con `backup_reader`, sin subir nada. Quitar el `push` temporal de 3.13.
+  - Aceptación: test de forma (2 crons, keep-alive sin `upload-artifact`, sin `push`); gates.
+  - Commit: `feat(ops): keep the free database awake with a daily read`
+  - Depende de: 3.13.
+  - **Avance (2026-10-04):** segundo `cron` + job `keep-alive` (solo `SELECT count(*)` de `invoice_claims` y
+    `audit_events`, `verify-full`, sin subida) y job `backup` condicionado a `schedule != '43 19 * * *'`; `push`
+    temporal retirado; test de forma ampliado (9 tests, `tsc` limpio). **Abierta:** 3.13 sigue sin ejecución en
+    verde (falta `vars.BACKUP_AGE_RECIPIENT`) y, sin el `push`, el workflow solo se puede validar tras el merge a
+    `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
+
+- [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
+  - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
+  - Archivos: `docs/RESTAURACION_T3.md` (nuevo) + este informe.
+  - Cambio: procedimiento con las flags reales de 3.13: (1) descargar el artefacto de una ejecución;
+    (2) `sha256sum -c`; (3) `age -d -i clave-respaldo.txt -o db.dump …dump.age`; (4)
+    `docker run --rm -d --name restore-test -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:17`; (5)
+    `pg_restore` con las flags de 3.13; (6) conteos por tabla vs `counts.txt` del artefacto y
+    `relrowsecurity`; (7) `docker rm -f restore-test` y borrar `db.dump`. Más el procedimiento de
+    **desastre real** (proyecto Supabase nuevo en `us-east-2` → `pg_restore` por el pooler de sesión como
+    `postgres` → re-correr los dos SQL de T3 → actualizar `DATABASE_URL`/`SUPABASE_DB_CA_CERT` en Vercel y
+    `BACKUP_DATABASE_URL` en GitHub).
+    Jean: tras el merge a `main`, deshabilitar y rehabilitar el workflow (notificaciones a su usuario,
+    §7.2-B11), lanzar `workflow_dispatch` con `simulate_failure: true` y confirmar el correo, y hacer el
+    simulacro con un artefacto real.
+  - Aceptación: Jean registra aquí fecha, artefacto usado, conteos coincidentes y que recibió el correo
+    de fallo; gates.
+  - Commit: `docs: restore drill and failure notifications for the nightly backup`
+  - Depende de: 3.13 y 3.14, y del merge a `main`.
+  - **Avance (2026-10-04):** parte de redacción hecha: `docs/RESTAURACION_T3.md` (simulacro de 7 pasos con las flags
+    de `backup.yml`, desastre real, y checklist de notificaciones). **Abierta, 👤 Jean:** (a) tras el merge y con 3.13
+    en verde (falta `vars.BACKUP_AGE_RECIPIENT`), deshabilitar/rehabilitar el workflow, `simulate_failure: true` y
+    confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
+    **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
+    desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
+
+- [x] **3.16 — Cierre de T3**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: tabla estilo §6.3b (`# | Estado | Dónde está en el código`) para D1–D10 de §7.1; §R;
+    `PROJECT_STATE.md` (`### Resolved`: T-4 queda **mitigado**, no resuelto: el plan de pago sigue siendo
+    decisión de la dueña); §H con lo que quede; reconfirmar los límites de §1.2 de los que depende T3
+    (pausa, artefactos, minutos) con la doc del día.
+  - Aceptación: cada D con evidencia en código o en una ejecución real (enlace a la ejecución del
+    workflow; nunca «debería»); gates.
+  - Commit: `docs: close task 3 (operation on free tiers)`
+  - Depende de: 3.1–3.15.
+  - **Avance (2026-10-04):** ejecutada como cierre **con excepción** (precedente T2/T4): 3.13–3.15 siguen abiertas, así
+    que D10 y «Pausa» quedan ⏳ y D1 queda ⏳ por `reconciled`. Tabla en §7.4, `PROJECT_STATE.md`
+    (`### Resolved — Tarea 3`, T-4 **mitigado**), §R y §H. Límites de §1.2 reconfirmados con búsqueda web (no con las
+    páginas oficiales: el proxy bloquea `vercel.com`, `supabase.com` y `docs.github.com`) — ver §7.4.
+
+**Resumen de modelos:** Opus 3.3, 3.4, 3.5, 3.6, 3.9, 3.10 · Sonnet 3.2, 3.7, 3.8, 3.11, 3.13, 3.14,
+3.15, 3.16 · Haiku 3.1, 3.12. **Requieren a Jean:** 3.1, 3.12, 3.15 (y el merge a `main` para que
+3.13–3.15 corran solos).
+
+### 7.4 Cierre de T3 (2026-10-04, tras 3.16)
+
+D1–D10 de §7.1 comprobados contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| D1 éxito sin hora/rol/reconciliación | ⚠️ **parcial** | `withAudit` + `describeInvoiceEmit`/`describeAnnulmentEmit`/`describePartialCreditNoteEmit` (3.3, 3.4) registran el evento de éxito con `persisted` (`src/mappers/auditEvent.ts`). **`reconciled` está permitido por el esquema (`auditEvent.ts:30`) pero ningún `describe*` lo rellena** (grep: solo aparece ahí) → «hubo reconciliación» no queda registrado. → §H |
+| D2 4xx de factura borra el claim sin rastro | ✅ | `invoice.emit` `failed` (3.3, `src/services/withAudit.ts`, `describeInvoiceEmit`) |
+| D3 4xx de NC total borra `last_error` | ✅ | `annulment.emit` `failed` (3.4, `src/app/api/credit-notes/route.ts`, `describeAnnulmentEmit`) |
+| D4 4xx de NC parcial borra el claim | ✅ | `partial_credit_note.emit` `failed` (3.4, `src/app/api/partial-credit-notes/route.ts`, `describePartialCreditNoteEmit`) |
+| D5 liberación admin sin rastro | ✅ | `RETURNING` + `*.admin_release` (3.5 `claim.admin_release`, `releaseClaimAsAdmin` + `describeInvoiceClaimRelease`; 3.6 `credit_note_claim.admin_release`, `releaseCreditNoteClaimAsAdmin` + `describeCreditNoteClaimRelease`) |
+| D6 reparación sin rastro | ✅ | `history.repair` (3.8, `describeHistoryRepair`, `src/app/api/invoice-history/repair/route.ts`) |
+| D7 configuración sin historial | ✅ | `config.*` (3.7) |
+| D8 login sin historial | ✅ | `auth.login` + `auth.login_failed` agregado (3.9, `describeLogin`, `src/app/login/page.tsx`) |
+| D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
+| D10 sin respaldo / DDL fuera del repo | ❌ **abierto** | `backup.yml` + `src/test/backupWorkflow.test.ts` existen (3.13/3.14), pero **no hay ninguna ejecución en verde**: [run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131) falló en «Check configuration» (`BACKUP_AGE_RECIPIENT` vacía) y no se ha vuelto a ejecutar; sin `push`, solo se valida tras el merge a `main`. Simulacro de restauración sin hacer (`docs/RESTAURACION_T3.md` redactado, **no probado**). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo capturaría) |
+| Pausa | ❌ **abierto** | keep-alive escrito (3.14), **nunca ejecutado**; umbral de pausa no publicado (§7.5) |
+
+**Evidencia en ejecución real:** ninguna para D10 ni «Pausa». Para D1–D8, la evidencia es de código y tests (sin
+ejecución contra BD/Siigo desde esta sesión). No se escribe «debería»: lo que no se ejecutó figura como abierto.
+
+**Límites de §1.2 reconfirmados (2026-10-04, búsqueda web; las páginas oficiales no se pudieron abrir: el proxy bloquea
+`vercel.com`, `supabase.com` y `docs.github.com`):**
+
+| Límite | Resultado | Fuente |
+|---|---|---|
+| Pausa Supabase Free | ✅ coincide: pausa con poca actividad en **7 días**; «unas pocas consultas al día» bastan (no es un umbral oficial exacto); restaurable hasta 1 año | [Project Pausing](https://supabase.com/docs/guides/platform/free-project-pausing) |
+| Backups Supabase Free | ✅ coincide: **ninguno** (ni PITR) | resultados de búsqueda de terceros |
+| CPU activa Hobby | ✅ **4 CPU-h** | [Vercel limits](https://vercel.com/docs/limits) (extracto de búsqueda) |
+| Logs Hobby | ✅ **1 h** | ídem |
+| Cron Hobby | ⚠️ el extracto dice «2 cron jobs»; **«diario como máximo» no confirmado** (el extracto no lo cubre) | ídem |
+| **Duración máxima de función Hobby** | ❌ **NO coincide con §1.2:** el extracto dice **10 s por defecto, configurable hasta 60 s**, no 300 s. Los 300 s de §1.2 dependen de **Fluid compute**, que sigue **sin confirmar en el dashboard** (§H 1.9). Si Fluid no está activo, `maxDuration = 300` en las 3 rutas de emisión no se respeta y todo el cálculo de T1 (§3.1.1) cae | ídem |
+| Minutos de Actions (repo privado, Free) | 2.000 min/mes y 500 MB de artefactos (búsqueda). **Retención máxima de artefactos (400 d, 3.12) y regla de 60 días: no confirmadas** por esta vía | resultados de búsqueda |
+
+**Excepciones (T3 no está «cerrada limpia»):** D10 y «Pausa» abiertos; D1 parcial; simulacro y correo de fallo sin hacer
+(👤 Jean, 3.15); duración máxima de función sin confirmar (**riesgo alto**, ver §H). T-4 queda **mitigado, no resuelto**.
+
+**Pendiente de Jean:** (1) crear `vars.BACKUP_AGE_RECIPIENT` como variable de **repositorio**; (2) tras el merge a
+`main`, `workflow_dispatch` de `backup.yml` hasta tener una ejecución en verde y registrar aquí su enlace y los
+conteos; (3) `simulate_failure: true` y confirmar el correo; (4) simulacro de restauración (`docs/RESTAURACION_T3.md`);
+(5) confirmar Fluid compute en el dashboard de Vercel.
+
+Verificado: 90 archivos / 2.200 tests, `tsc` 0, build exit 0.
+
+---
+
+### 7.5 Riesgos y abiertos
+
+- **Umbral de pausa no publicado.** Respaldo + keep-alive = 2 contactos/día; Supabase no dice si basta.
+  Mitigado por el correo de aviso (1 semana antes) y la reanudación ≤ 90 días; si alguna vez llega el
+  aviso, subir la frecuencia del keep-alive.
+- **Supavisor con rol propio sin probar.** Si el pooler rechaza `backup_reader`, la alternativa de usar
+  `postgres` amplía el radio de un secreto filtrado a escritura total → **no** se cambia sin Jean.
+- **Respaldo silenciosamente detenido** (workflow deshabilitado, cambio de visibilidad del repo a
+  público → regla de 60 días, cuota de minutos agotada): no produce correo de fallo. Ver pregunta 2.
+- **Una sola ubicación** (artefactos de GitHub): una cuenta de GitHub comprometida o borrada se lleva
+  los respaldos. Ver pregunta 3.
+- **Clave privada `age`:** perderla inutiliza todos los respaldos; filtrarla expone facturación
+  (cifrado, no anonimizado). Dos copias offline; rotación = nuevo par + nueva variable (los respaldos
+  viejos siguen necesitando la clave vieja).
+- **`after()` y el `maxDuration`:** una emisión que agota los 300 s puede perder su evento; queda el
+  `console.error` de la ruta (1 h). Aceptado.
+- **El dueño de la tabla (`postgres`) puede desactivar el trigger de solo inserción.** Protege de bugs,
+  no de quien tenga `DATABASE_URL`. Integridad fuerte (hash encadenado, copia externa) queda fuera.
+- **`withAudit` lee el cuerpo dos veces** (`clone()`): coste despreciable con los tamaños actuales; si una
+  ruta pasara a *streaming*, el envoltorio no aplica.
+- **Volumen de `login_failed` bajo ataque:** acotado a ~0,7 MB/día/instancia por el agregado; la tabla
+  `login_rate_limits` (preexistente) **no** está acotada → §H.
+- **Vercel Hobby prohíbe uso comercial** (T-3): T3 no lo cambia. Un respaldo propio sí reduce el coste de
+  migrar de plataforma si la dueña lo decide.
+
+### 7.6 Preguntas para Jean
+
+1. **Retención de `audit_events`.** ¿Cuánto tiempo? Opciones: (a) sin purga (≈ 9–27 MB/año, cabe >15 años);
+   (b) 24 meses con purga manual anual (SQL ya escrito). Sin respuesta: (a), revisión de tamaño en cada
+   cierre de tarea.
+2. **Latido del respaldo.** Para detectar que el respaldo **dejó de correr** (no solo que falló):
+   conceder a `backup_reader` `INSERT` (solo esa tabla, solo esas columnas) en `audit_events` para
+   escribir `ops.backup` al terminar, y que el panel de Auditoría marque en rojo «último respaldo hace
+   > 36 h». Coste: el rol deja de ser de solo lectura en una tabla. Sin respuesta: **no** se hace y Jean
+   revisa la pestaña Actions una vez por semana.
+3. **Segunda copia fuera de GitHub.** ¿Jean descarga el artefacto mensual (400 días) a un almacenamiento
+   propio (disco cifrado / nube personal)? Sin respuesta: solo GitHub (riesgo de §7.5).
+4. **¿Segundo destinatario `age` (la dueña)?** `age` cifra a varios destinatarios: la dueña podría
+   restaurar sin Jean. Sin respuesta: solo la clave de Jean.
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -2064,6 +2836,9 @@ Verificado: 83 archivos / 1.654 tests, `tsc` 0, build exit 0.
 | 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
 | T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
 | T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
+| T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
+| 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
+| T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -2346,3 +3121,25 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   única en `invoices.invoice_id`, columnas) y, tras desplegar, 3a–3c vacías. **ABIERTO** → Jean.
 - **(4.9/4.10) Decisiones de Jean pendientes** (alinear historial a «solo `Accepted` anula»; `rejected` fuera del
   tope y de C-10): ver los hallazgos 4.9/4.10 de arriba. No se resolvieron en el cierre.
+
+**Hallazgos del plan de T3 (2026-10-04):**
+
+- **(T3 plan) `login_rate_limits` crece sin tope.** `writeRateLimitState` (`loginRateLimitStore.ts`) hace `INSERT … ON
+  CONFLICT` por hash de **cualquier** email que falle el login: un anónimo con correos distintos crea filas sin límite
+  y nada las borra (`recordSuccess` solo reescribe la del email correcto). Preexistente, fuera de T3 (T3 acota solo su
+  propia tabla, §7.2-A5). **ABIERTO** → T8 (rate limit por email **e** IP) o purga de filas con `locked_until`
+  vencido. Opus (autenticación).
+- **(T3 plan) El DDL de 5 de las 6 tablas no está en el repo** (`invoices`, `invoice_claims`, `catalog_mapping`,
+  `credentials_config`, `login_rate_limits`; solo `credit_note_claims` tiene SQL). El respaldo de 3.13 lo captura;
+  versionarlo en `docs/` sigue **ABIERTO** (Sonnet, solo docs, a partir de `pg_dump --schema-only`).
+
+**Hallazgos del cierre de T3 (2026-10-04):**
+
+- **(3.16, nuevo) Fluid compute / duración máxima en Hobby: contradicción con §1.2.** La búsqueda de hoy da 10 s por
+  defecto y hasta 60 s para Hobby; §1.2 y T1 asumen 300 s (Fluid). Sin Fluid activo, `export const maxDuration = 300`
+  no se respeta y el peor caso de emisión (T1) deja de estar acotado. **ABIERTO, riesgo alto:** Jean confirma Fluid en
+  el dashboard o se corrige §1.2 y T1 con el valor real (mismo ítem que (1.9) «Fluid compute sin confirmar»).
+- **(3.16, nuevo) `reconciled` del evento `invoice.emit` nunca se escribe** (permitido por el esquema, sin productor):
+  D1 queda parcial. **ABIERTO**; microtarea propia (toca el mapper y la ruta de emisión → Opus).
+- **(3.16, nuevo) Límites sin confirmar con fuente oficial:** cron «diario como máximo», retención máxima de artefactos
+  (400 d) y regla de 60 días de GitHub. **ABIERTO**: confirmarlos con acceso a las páginas oficiales.

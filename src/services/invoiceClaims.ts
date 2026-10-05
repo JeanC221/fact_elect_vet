@@ -439,8 +439,15 @@ export async function closeAnnulmentClaim(
   return markAnnulmentUnconfirmed(consultationId, creditNoteId, invoiceId, creditNoteStatus, client);
 }
 
-/** Result of an admin-initiated claim release. */
+/**
+ * Result of an admin-initiated claim release. Task 3.5 (D5) — a release carries
+ * the row it deleted: the state and invoice id that motivated it would
+ * otherwise vanish with the row (`claim.admin_release`).
+ */
 export type ClaimReleaseOutcome = "released" | "not_found" | "refused_emitted";
+export type ClaimReleaseResult =
+  | { outcome: "released"; previous: { status: InvoiceClaimStatus; invoiceId: string | null } }
+  | { outcome: Exclude<ClaimReleaseOutcome, "released"> };
 
 /** Claims an admin may need to act on: everything that is not a clean emission. */
 export async function listOpenClaims(): Promise<InvoiceClaim[]> {
@@ -479,14 +486,17 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
  * demonstrably exists. The correct way to make an emitted consultation
  * billable again is a credit note, which routes through markClaimAnnulled.
  */
-export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseOutcome> {
-  const deleted = await getPool().query<{ consultation_id: string }>(
+export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseResult> {
+  // Task 3.5 — `RETURNING` reads the deleted row in the same statement: a
+  // SELECT first would report a state another request may have changed since.
+  const deleted = await getPool().query<{ status: string; invoice_id: string | null }>(
     `DELETE FROM invoice_claims
      WHERE consultation_id = $1 AND status <> 'emitted'
-     RETURNING consultation_id`,
+     RETURNING status, invoice_id`,
     [consultationId],
   );
-  if (deleted.rowCount) return "released";
+  const row = deleted.rows[0];
+  if (row) return { outcome: "released", previous: { status: row.status as InvoiceClaimStatus, invoiceId: row.invoice_id } };
   const existing = await getInvoiceClaim(consultationId);
-  return existing ? "refused_emitted" : "not_found";
+  return { outcome: existing ? "refused_emitted" : "not_found" };
 }

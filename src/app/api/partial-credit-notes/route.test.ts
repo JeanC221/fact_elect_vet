@@ -71,6 +71,56 @@ vi.mock("@/services/db", () => ({
   getPool: () => ({ query: dbQuery, connect: async () => ({ query: dbQuery, release: () => {} }) }),
 }));
 
+/**
+ * Task 3.4 — the audit side of the route (same harness as `invoices/route.test.ts`).
+ * `after()` (which throws outside a request scope) is replaced by "start the
+ * task now and keep it", so a test can wait for the event and `afterEach`
+ * drains it. The writer is a fake whose failure mode each suite picks
+ * (`records`, `throws`, `hangs`); it notes whether a transaction was open.
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as { event: Record<string, unknown>; inTransaction: boolean }[],
+    inflight: [] as Promise<unknown>[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    audit.inflight.push(task());
+  },
+}));
+
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push({ event, inTransaction: dbState.snapshot !== null });
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+
+/** Wait for the scheduled audit task(s) of the request just made. */
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events.map((e) => e.event);
+}
+
 import { POST } from "./route";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
@@ -143,543 +193,629 @@ beforeEach(() => {
   dbState.snapshot = null;
 });
 
-describe("POST /api/partial-credit-notes — happy path", () => {
-  it("re-derives the credit note from Provet, claims it, emits it, and resolves the claim", async () => {
-    const res = await POST(post(body()));
-    expect(res.status).toBe(200);
-    expect((await res.json()).id).toBe("NC-S-1");
-    expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
-      provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
-      idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
-    });
-    expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
-    expect(closeCreditNoteClaim).toHaveBeenCalledWith(
-      "60",
-      { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" },
-      expect.objectContaining({ query: expect.any(Function) }),
-    );
-  });
-
-  it("forces stamp.send = true and the Provet marker in observations, whatever the client sent", async () => {
-    const p = { ...validPayload(), stamp: { send: false }, observations: "nota del staff" };
-    await POST(post(body(p)));
-    const sent = vi.mocked(submitCreditNote).mock.calls[0][0];
-    expect(sent.stamp).toEqual({ send: true });
-    expect(sent.observations).toBe("NC Provet #60 · nota del staff");
-  });
-
-  it("fetches rows for the credit note AND the consultation's ordinary invoice", async () => {
-    await POST(post(body()));
-    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok", expect.objectContaining({ remainingMs: expect.any(Function) }));
-  });
-});
-
-describe("POST /api/partial-credit-notes — refused before any claim or Siigo call", () => {
-  const refusedCleanly = () => {
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  };
-
-  it("unknown Provet credit note → 404", async () => {
-    vi.mocked(fetchCreditNotes).mockResolvedValue([]);
-    const res = await POST(post(body()));
-    expect(res.status).toBe(404);
-    refusedCleanly();
-  });
-
-  it("a FULL reversal is never emitted here → 409 full_reversal_use_annulment", async () => {
-    vi.mocked(fetchCreditNotes).mockResolvedValue([NC(-300)]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(FULL_ROWS);
-    const res = await POST(post(body()));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("full_reversal_use_annulment");
-    refusedCleanly();
-  });
-
-  it("an invalid credit note (guard) → 409 credit_note_invalid with the guard's message", async () => {
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([...ROWS, r({ url: `${B}/invoicerow/601/`, invoice: `${B}/invoice/60/`, quantity: -1, sum_total: -100 })]);
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("credit_note_invalid");
-    expect(json.error.message).toMatch(/credited_invoicerow/);
-    refusedCleanly();
-  });
-
-  it("the client payload disagrees with what Provet says (amount) → 409 payload_mismatch — the client cannot pick the number", async () => {
-    const p = validPayload();
-    const tampered = { ...p, items: [{ ...p.items[0], taxed_price: 150 }], payments: [{ ...p.payments[0], value: 150 }] };
-    const res = await POST(post(body(tampered)));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("payload_mismatch");
-    refusedCleanly();
-  });
-
-  it("wrong number of lines → 409 payload_mismatch", async () => {
-    const p = validPayload();
-    const tampered = { ...p, items: [{ ...p.items[0], quantity: 0.5, taxed_price: 100 }, { ...p.items[0], quantity: 0.5, taxed_price: 100 }] };
-    const res = await POST(post(body(tampered)));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("payload_mismatch");
-    refusedCleanly();
-  });
-
-  it("an EXTRA line appended after the real ones → 409 payload_mismatch (not a crash)", async () => {
-    const p = validPayload();
-    const extra = { ...p.items[0], taxed_price: 1 };
-    const tampered = { ...p, items: [...p.items, extra], payments: [{ ...p.payments[0], value: p.payments[0].value + 1 }] };
-    const res = await POST(post(body(tampered)));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("payload_mismatch");
-    refusedCleanly();
-  });
-
-  it("reason 2 on a partial → 400 reason_not_allowed", async () => {
-    const res = await POST(post(body({ ...validPayload(), reason: 2 })));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("reason_not_allowed");
-    refusedCleanly();
-  });
-
-  it("malformed idempotency key → 400 before anything else", async () => {
-    const res = await POST(post(body(), "bad-key-with-dashes"));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("invalid_idempotency_key");
-    expect(fetchCreditNotes).not.toHaveBeenCalled();
-    refusedCleanly();
-  });
-
-  it("zod-invalid body → 400 invalid_payload", async () => {
-    const res = await POST(post({ provetCreditNoteId: "60" }));
-    expect(res.status).toBe(400);
-    refusedCleanly();
-  });
-});
-
-describe("POST /api/partial-credit-notes — claim outcomes", () => {
-  it("precondition (no invoice yet) → 409 credit_note_precondition with 'Emita primero la factura'", async () => {
-    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNotePreconditionError("no_invoice", "7"));
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(409);
-    expect(json.error.code).toBe("credit_note_precondition");
-    expect(json.error.message).toMatch(/Emita primero la factura/);
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  });
-
-  it("already claimed → 409 credit_note_already_claimed", async () => {
-    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteClaimConflictError(null, "60"));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("credit_note_already_claimed");
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  });
-
-  it("cumulative cap → 409 credit_note_exceeds_invoice", async () => {
-    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteExceedsInvoiceError(25000, 10000, 30000));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("credit_note_exceeds_invoice");
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
-  it("a 4xx that proves nothing was created releases the claim", async () => {
-    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(400);
-    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
-    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["duplicated_document 400", new SiigoApiError("duplicated_document", "dup", 400)],
-    ["500", new SiigoApiError("server_error", "boom", 500)],
-    ["network", new Error("socket hang up")],
-  ])("an ambiguous failure (%s) leaves the claim UNKNOWN, never released — a timeout is not proof of failure", async (_l, err) => {
-    vi.mocked(submitCreditNote).mockRejectedValue(err);
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(502);
-    expect(json.error.code).toBe("credit_note_unknown");
-    expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
-    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
-  });
-
-  it("stamped but the claim could not be resolved → still 200: the document exists", async () => {
-    vi.mocked(closeCreditNoteClaim).mockRejectedValue(new Error("db down"));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.id).toBe("NC-S-1");
-    expect(json.history.persisted).toBe(false);
-    expect(invoicesTable.has("NC-S-1")).toBe(false);
-    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
-  });
-
-  it("Siigo auth failure happens BEFORE the claim — nothing is left behind", async () => {
-    const { SiigoAuthError } = await import("@/services/siigoAuth");
-    vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("auth_failed", "x"));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(502);
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
-  });
-});
-
-/** Task 4.4 — the partial credit note writes its history row server-side (§6.2-A/D). */
-describe("POST /api/partial-credit-notes — task 4.4: history row written with the claim", () => {
-  it("claim resolved + NC row in ONE transaction; paymentMethod and display fields from the original's row in the DB", async () => {
-    const res = await POST(post(body()));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json.provetCreditNoteId).toBe("60");
-    expect(json.history.persisted).toBe(true);
-    expect(json.history.entry).toMatchObject({
-      invoiceId: "NC-S-1", status: "Draft", consultationId: "7", paymentMethod: "Tarjeta débito", patientName: "Toby",
-      observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50",
-    });
-    expect(invoicesTable.get("NC-S-1")).toMatchObject({ consultation_id: "7", payment_method: "Tarjeta débito", status: "Draft" });
-    // The original row is never modified by a partial credit note.
-    expect(invoicesTable.get("GUID-50")?.status).toBe("Accepted");
-    // The claim moves on the transaction's client, between BEGIN and COMMIT.
-    const [, , client] = vi.mocked(closeCreditNoteClaim).mock.calls[0];
-    expect(client).toBeDefined();
-    const sql = dbQuery.mock.calls.map(([q]) => String(q).trim().split(/\s+/).slice(0, 2).join(" "));
-    expect(sql).toEqual(["BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
-    expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
-    expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
-  });
-
-  it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
-    invoicesTable.set("GUID-50", { ...invoicesTable.get("GUID-50")!, consultation_id: "999" });
-    const json = await (await POST(post(body()))).json();
-    expect(json.history.entry.consultationId).toBe("7");
-    expect(json.history.entry.paymentMethod).toBe("Tarjeta débito"); // the row WAS read
-    expect(json.history.entry.observations).toBe("Nota crédito parcial (NC Provet #60) sobre GUID-50");
-  });
-
-  it("original without a row → NC row with empty paymentMethod, no error", async () => {
-    invoicesTable.delete("GUID-50");
-    const json = await (await POST(post(body()))).json();
-    expect(json.history.persisted).toBe(true);
-    expect(invoicesTable.get("NC-S-1")).toMatchObject({ payment_method: "", patient_name: null });
-  });
-
-  it("INSERT fails → ROLLBACK, claim closed by the fallback (no client), 200 + persisted: false", async () => {
-    dbState.failOn = ["INSERT INTO invoices"];
-    const res = await POST(post(body()));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json.history).toMatchObject({ persisted: false, entry: { invoiceId: "NC-S-1", paymentMethod: "Tarjeta débito" } });
-    expect(dbQuery.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
-    expect(vi.mocked(closeCreditNoteClaim).mock.calls).toHaveLength(2);
-    expect(vi.mocked(closeCreditNoteClaim).mock.calls[1]).toEqual(["60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" }]);
-    expect(invoicesTable.has("NC-S-1")).toBe(false);
-    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
-  });
-});
-
 /**
- * Task 4.10 — the claim transition follows the DIAN status of the returned
- * credit note (`closeCreditNoteClaim`, tested against the SQL in
- * `creditNoteClaims.test.ts`). The route passes it through and answers 200
- * either way: the document exists in Siigo.
+ * Task 3.4 (§7.2-A7) — every suite below runs twice: with an audit writer that
+ * THROWS and with one that never answers. Their assertions are unchanged, so
+ * the status, the body and the claim state cannot depend on the audit.
  */
-describe("POST /api/partial-credit-notes — task 4.10: DIAN status of the credit note", () => {
-  it.each(["Accepted", "Rejected"])("%s → closeCreditNoteClaim gets that status; 200 with the document and its history row", async (status) => {
-    vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "CUDE-1", status, observations: undefined });
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(200);
-    expect(json).toMatchObject({ id: "NC-S-1", status, provetCreditNoteId: "60", history: { persisted: true } });
-    expect(closeCreditNoteClaim).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(closeCreditNoteClaim).mock.calls[0].slice(0, 2)).toEqual([
-      "60",
-      { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status },
-    ]);
-    // History rule of 12.5 untouched: the row carries the DIAN status as returned.
-    expect(invoicesTable.get("NC-S-1")).toMatchObject({ status });
-    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
-    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
-  });
-});
-
-/**
- * Task 1.6 — same request budget (280 s) as the other emission routes. A fake
- * `Date.now` is advanced from inside the mocked Provet/Siigo calls; it starts
- * at the real time so the session cookie still verifies.
- */
-describe("POST /api/partial-credit-notes — task 1.6: request deadline", () => {
-  let clock = 0;
-  const advance = (ms: number) => { clock += ms; };
-
+describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
   beforeEach(() => {
-    clock = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => clock);
-  });
-  afterEach(() => vi.mocked(Date.now).mockRestore());
-
-  it("unhurried request → the POST keeps its own 120 s", async () => {
-    await POST(post(body()));
-    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(120_000);
+    audit.mode = mode;
   });
 
-  it("clamps the POST timeout to the time left (no reconciliation reserve: an ambiguous failure goes straight to `unknown`)", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(200_000); return [NC(-100)]; });
-    await POST(post(body()));
-    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(80_000);
-  });
-
-  it("time spent waiting on the claim's row lock comes out of the POST", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(150_000); return [NC(-100)]; });
-    vi.mocked(acquireCreditNoteClaim).mockImplementationOnce(async () => { advance(25_000); });
-    await POST(post(body()));
-    expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(105_000);
-  });
-
-  it("refuses BEFORE the claim when not even a short POST fits — nothing sent, nothing claimed", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(260_000); return [NC(-100)]; });
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(503);
-    expect(json.error.code).toBe("credit_note_not_started_time_budget");
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  });
-
-  it("a POST cut by the request deadline leaves the claim UNKNOWN, never released, with a budget code in Spanish", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(200_000); return [NC(-100)]; });
-    vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
-      advance(80_000);
-      throw new SiigoApiError("request_timeout", "Siigo no respondió en 80s.");
+  describe("POST /api/partial-credit-notes — happy path", () => {
+    it("re-derives the credit note from Provet, claims it, emits it, and resolves the claim", async () => {
+      const res = await POST(post(body()));
+      expect(res.status).toBe(200);
+      expect((await res.json()).id).toBe("NC-S-1");
+      expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
+        provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
+        idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
+      });
+      expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
+      expect(closeCreditNoteClaim).toHaveBeenCalledWith(
+        "60",
+        { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" },
+        expect.objectContaining({ query: expect.any(Function) }),
+      );
     });
-    const res = await POST(post(body()));
-    const json = await res.json();
-    expect(res.status).toBe(504);
-    expect(json.error.code).toBe("credit_note_time_budget_exhausted");
-    expect(json.error.message).toContain("Se agotó el tiempo de la petición");
-    expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
-    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
-  });
 
-  it("a timeout at Siigo's own 120 s ceiling keeps the existing credit_note_unknown answer", async () => {
-    vi.mocked(submitCreditNote).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("credit_note_unknown");
-    expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
-  });
-
-  it("a 4xx still releases the claim, even with the budget almost spent", async () => {
-    vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
-      advance(250_000);
-      throw new SiigoApiError("invalid_amount", "monto inválido", 400);
+    it("forces stamp.send = true and the Provet marker in observations, whatever the client sent", async () => {
+      const p = { ...validPayload(), stamp: { send: false }, observations: "nota del staff" };
+      await POST(post(body(p)));
+      const sent = vi.mocked(submitCreditNote).mock.calls[0][0];
+      expect(sent.stamp).toEqual({ send: true });
+      expect(sent.observations).toBe("NC Provet #60 · nota del staff");
     });
-    const res = await POST(post(body()));
-    expect(res.status).toBe(400);
-    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
-    expect(markCreditNoteUnknown).not.toHaveBeenCalled();
-  });
-});
 
-/**
- * Task 2.5 — the Provet re-derivation and the Siigo auth consume the request
- * deadline; running out there is a 503 with no claim and no Siigo POST.
- */
-describe("POST /api/partial-credit-notes — task 2.5: pre-claim phase under the request deadline", () => {
-  let clock = 0;
-  const advance = (ms: number) => { clock += ms; };
-
-  beforeEach(() => {
-    clock = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => clock);
-  });
-  afterEach(() => vi.mocked(Date.now).mockRestore());
-
-  const refusedForTime = async (res: Response) => {
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("credit_note_not_started_time_budget");
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
-    expect(submitCreditNote).not.toHaveBeenCalled();
-  };
-
-  it("hands the same request deadline to every Provet read and to the Siigo auth", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(100_000); return [NC(-100)]; });
-
-    await POST(post(body()));
-
-    const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
-    expect(deadline?.remainingMs()).toBe(180_000);
-    expect(vi.mocked(fetchCreditNotes).mock.calls[0][1]).toBe(deadline);
-    expect(vi.mocked(fetchInvoicesForConsultation).mock.calls[0][2]).toBe(deadline);
-    expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(deadline);
-    expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
-  });
-
-  it("Provet read cut by the deadline (its clamped timeout fires with no time left) → 503, no claim, no Siigo call", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async (_t, deadline) => {
-      advance(deadline?.remainingMs() ?? 0);
-      throw new ProvetApiError("request_timeout", "Provet no respondió.");
+    it("fetches rows for the credit note AND the consultation's ordinary invoice", async () => {
+      await POST(post(body()));
+      expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["50", "60"]), "prov-tok", expect.objectContaining({ remainingMs: expect.any(Function) }));
     });
-    await refusedForTime(await POST(post(body())));
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
   });
 
-  it("budget already spent before the rows read → 503, no claim, no Siigo call", async () => {
-    vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(280_000); return [NC(-100)]; });
-    vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
-    await refusedForTime(await POST(post(body())));
-    expect(getSiigoAccessToken).not.toHaveBeenCalled();
-  });
+  describe("POST /api/partial-credit-notes — refused before any claim or Siigo call", () => {
+    const refusedCleanly = () => {
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    };
 
-  it("Siigo auth cut by the deadline → 503", async () => {
-    vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
-      advance(deadline?.remainingMs() ?? 0);
-      throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
+    it("unknown Provet credit note → 404", async () => {
+      vi.mocked(fetchCreditNotes).mockResolvedValue([]);
+      const res = await POST(post(body()));
+      expect(res.status).toBe(404);
+      refusedCleanly();
     });
-    await refusedForTime(await POST(post(body())));
+
+    it("a FULL reversal is never emitted here → 409 full_reversal_use_annulment", async () => {
+      vi.mocked(fetchCreditNotes).mockResolvedValue([NC(-300)]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(FULL_ROWS);
+      const res = await POST(post(body()));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("full_reversal_use_annulment");
+      refusedCleanly();
+    });
+
+    it("an invalid credit note (guard) → 409 credit_note_invalid with the guard's message", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([...ROWS, r({ url: `${B}/invoicerow/601/`, invoice: `${B}/invoice/60/`, quantity: -1, sum_total: -100 })]);
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("credit_note_invalid");
+      expect(json.error.message).toMatch(/credited_invoicerow/);
+      refusedCleanly();
+    });
+
+    it("the client payload disagrees with what Provet says (amount) → 409 payload_mismatch — the client cannot pick the number", async () => {
+      const p = validPayload();
+      const tampered = { ...p, items: [{ ...p.items[0], taxed_price: 150 }], payments: [{ ...p.payments[0], value: 150 }] };
+      const res = await POST(post(body(tampered)));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("payload_mismatch");
+      refusedCleanly();
+    });
+
+    it("wrong number of lines → 409 payload_mismatch", async () => {
+      const p = validPayload();
+      const tampered = { ...p, items: [{ ...p.items[0], quantity: 0.5, taxed_price: 100 }, { ...p.items[0], quantity: 0.5, taxed_price: 100 }] };
+      const res = await POST(post(body(tampered)));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("payload_mismatch");
+      refusedCleanly();
+    });
+
+    it("an EXTRA line appended after the real ones → 409 payload_mismatch (not a crash)", async () => {
+      const p = validPayload();
+      const extra = { ...p.items[0], taxed_price: 1 };
+      const tampered = { ...p, items: [...p.items, extra], payments: [{ ...p.payments[0], value: p.payments[0].value + 1 }] };
+      const res = await POST(post(body(tampered)));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("payload_mismatch");
+      refusedCleanly();
+    });
+
+    it("reason 2 on a partial → 400 reason_not_allowed", async () => {
+      const res = await POST(post(body({ ...validPayload(), reason: 2 })));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("reason_not_allowed");
+      refusedCleanly();
+    });
+
+    it("malformed idempotency key → 400 before anything else", async () => {
+      const res = await POST(post(body(), "bad-key-with-dashes"));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_idempotency_key");
+      expect(fetchCreditNotes).not.toHaveBeenCalled();
+      refusedCleanly();
+    });
+
+    it("zod-invalid body → 400 invalid_payload", async () => {
+      const res = await POST(post({ provetCreditNoteId: "60" }));
+      expect(res.status).toBe(400);
+      refusedCleanly();
+    });
   });
 
-  it("Provet auth with no budget left → 503", async () => {
-    vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new ProvetAuthError("request_budget_exhausted", "sin tiempo"));
-    await refusedForTime(await POST(post(body())));
+  describe("POST /api/partial-credit-notes — claim outcomes", () => {
+    it("precondition (no invoice yet) → 409 credit_note_precondition with 'Emita primero la factura'", async () => {
+      vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNotePreconditionError("no_invoice", "7"));
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("credit_note_precondition");
+      expect(json.error.message).toMatch(/Emita primero la factura/);
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    });
+
+    it("already claimed → 409 credit_note_already_claimed", async () => {
+      vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteClaimConflictError(null, "60"));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("credit_note_already_claimed");
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    });
+
+    it("cumulative cap → 409 credit_note_exceeds_invoice", async () => {
+      vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteExceedsInvoiceError(25000, 10000, 30000));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("credit_note_exceeds_invoice");
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    });
   });
 
-  it("Siigo auth with no budget left → 503", async () => {
-    vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
-    await refusedForTime(await POST(post(body())));
+  describe("POST /api/partial-credit-notes — Siigo outcomes", () => {
+    it("a 4xx that proves nothing was created releases the claim", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(400);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["duplicated_document 400", new SiigoApiError("duplicated_document", "dup", 400)],
+      ["500", new SiigoApiError("server_error", "boom", 500)],
+      ["network", new Error("socket hang up")],
+    ])("an ambiguous failure (%s) leaves the claim UNKNOWN, never released — a timeout is not proof of failure", async (_l, err) => {
+      vi.mocked(submitCreditNote).mockRejectedValue(err);
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("credit_note_unknown");
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("stamped but the claim could not be resolved → still 200: the document exists", async () => {
+      vi.mocked(closeCreditNoteClaim).mockRejectedValue(new Error("db down"));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.id).toBe("NC-S-1");
+      expect(json.history.persisted).toBe(false);
+      expect(invoicesTable.has("NC-S-1")).toBe(false);
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+
+    it("Siigo auth failure happens BEFORE the claim — nothing is left behind", async () => {
+      const { SiigoAuthError } = await import("@/services/siigoAuth");
+      vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("auth_failed", "x"));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(502);
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    });
   });
 
-  it("a Provet request_timeout with time still left stays a 502, as before", async () => {
-    vi.mocked(fetchCreditNotes).mockRejectedValueOnce(new ProvetApiError("request_timeout", "Provet no respondió."));
-    const res = await POST(post(body()));
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("request_timeout");
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
-  });
-});
+  /** Task 4.4 — the partial credit note writes its history row server-side (§6.2-A/D). */
+  describe("POST /api/partial-credit-notes — task 4.4: history row written with the claim", () => {
+    it("claim resolved + NC row in ONE transaction; paymentMethod and display fields from the original's row in the DB", async () => {
+      const res = await POST(post(body()));
+      const json = await res.json();
 
-/**
- * Task 2.9 — the re-derivation no longer downloads `/invoice/` whole. The REAL
- * Provet fetchers run against a fake tenant behind the global `fetch`, so what
- * is counted is what would go over the wire.
- */
-describe("POST /api/partial-credit-notes — task 2.9: Provet load does not grow with the invoice history", () => {
-  const savedBaseUrl = process.env.PROVET_BASE_URL;
-  const inv = (id: string, over: Record<string, unknown>) =>
-    provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+      expect(res.status).toBe(200);
+      expect(json.provetCreditNoteId).toBe("60");
+      expect(json.history.persisted).toBe(true);
+      expect(json.history.entry).toMatchObject({
+        invoiceId: "NC-S-1", status: "Draft", consultationId: "7", paymentMethod: "Tarjeta débito", patientName: "Toby",
+        observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50",
+      });
+      expect(invoicesTable.get("NC-S-1")).toMatchObject({ consultation_id: "7", payment_method: "Tarjeta débito", status: "Draft" });
+      // The original row is never modified by a partial credit note.
+      expect(invoicesTable.get("GUID-50")?.status).toBe("Accepted");
+      // The claim moves on the transaction's client, between BEGIN and COMMIT.
+      const [, , client] = vi.mocked(closeCreditNoteClaim).mock.calls[0];
+      expect(client).toBeDefined();
+      const sql = dbQuery.mock.calls.map(([q]) => String(q).trim().split(/\s+/).slice(0, 2).join(" "));
+      expect(sql).toEqual(["BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
+      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
+      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
+    });
+
+    it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
+      invoicesTable.set("GUID-50", { ...invoicesTable.get("GUID-50")!, consultation_id: "999" });
+      const json = await (await POST(post(body()))).json();
+      expect(json.history.entry.consultationId).toBe("7");
+      expect(json.history.entry.paymentMethod).toBe("Tarjeta débito"); // the row WAS read
+      expect(json.history.entry.observations).toBe("Nota crédito parcial (NC Provet #60) sobre GUID-50");
+    });
+
+    it("original without a row → NC row with empty paymentMethod, no error", async () => {
+      invoicesTable.delete("GUID-50");
+      const json = await (await POST(post(body()))).json();
+      expect(json.history.persisted).toBe(true);
+      expect(invoicesTable.get("NC-S-1")).toMatchObject({ payment_method: "", patient_name: null });
+    });
+
+    it("INSERT fails → ROLLBACK, claim closed by the fallback (no client), 200 + persisted: false", async () => {
+      dbState.failOn = ["INSERT INTO invoices"];
+      const res = await POST(post(body()));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.history).toMatchObject({ persisted: false, entry: { invoiceId: "NC-S-1", paymentMethod: "Tarjeta débito" } });
+      expect(dbQuery.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
+      expect(vi.mocked(closeCreditNoteClaim).mock.calls).toHaveLength(2);
+      expect(vi.mocked(closeCreditNoteClaim).mock.calls[1]).toEqual(["60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" }]);
+      expect(invoicesTable.has("NC-S-1")).toBe(false);
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+  });
 
   /**
-   * `history` ordinaries of other consultations (1 in 10 with its own credit
-   * note), plus consultation 7's ordinary #50 and its partial credit note #60.
-   * `honorFilters: false` = a Provet that accepts and ignores every filter.
-   * `status` ≠ 200 = Provet failing on every request.
+   * Task 4.10 — the claim transition follows the DIAN status of the returned
+   * credit note (`closeCreditNoteClaim`, tested against the SQL in
+   * `creditNoteClaims.test.ts`). The route passes it through and answers 200
+   * either way: the document exists in Siigo.
    */
-  function fakeTenant(history: number, { honorFilters = true, withCreditNote = true, status = 200 } = {}) {
-    const invoices: ReturnType<typeof inv>[] = [];
-    for (let i = 0; i < history; i++) {
-      invoices.push(inv(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
-      if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
-    }
-    invoices.push(ORIGINAL);
-    if (withCreditNote) invoices.push(NC(-100));
-
-    const calls: URL[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = new URL(String(input));
-      calls.push(url);
-      if (status !== 200) return new Response("{}", { status });
-      const q = url.searchParams;
-      let results: unknown[];
-      if (url.pathname.endsWith("/invoicerow/")) {
-        const ids = (q.get("invoice__in") ?? "").split(",");
-        results = honorFilters ? PARTIAL_ROWS.filter((row) => ids.includes(row.invoice?.split("/").filter(Boolean).pop() ?? "")) : PARTIAL_ROWS;
-      } else {
-        const consultationOf = (rel: string | null | undefined) => rel?.split("/").filter(Boolean).pop() ?? null;
-        results = invoices.filter((i) =>
-          !honorFilters ||
-          ((!q.has("consultation__is") || consultationOf(i.consultation) === q.get("consultation__is")) &&
-            (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
-      }
-      const pageNo = Number(q.get("page") ?? "1");
-      const size = Number(q.get("page_size") ?? "50");
-      const slice = results.slice((pageNo - 1) * size, pageNo * size);
-      const next = pageNo * size < results.length ? (() => { const n = new URL(url); n.searchParams.set("page", String(pageNo + 1)); return n.toString(); })() : null;
-      return new Response(JSON.stringify({ count: results.length, next, previous: null, results: slice }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      });
+  describe("POST /api/partial-credit-notes — task 4.10: DIAN status of the credit note", () => {
+    it.each(["Accepted", "Rejected"])("%s → closeCreditNoteClaim gets that status; 200 with the document and its history row", async (status) => {
+      vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "CUDE-1", status, observations: undefined });
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({ id: "NC-S-1", status, provetCreditNoteId: "60", history: { persisted: true } });
+      expect(closeCreditNoteClaim).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(closeCreditNoteClaim).mock.calls[0].slice(0, 2)).toEqual([
+        "60",
+        { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status },
+      ]);
+      // History rule of 12.5 untouched: the row carries the DIAN status as returned.
+      expect(invoicesTable.get("NC-S-1")).toMatchObject({ status });
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
-    return calls;
-  }
-
-  const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
-
-  async function emit(history: number, opts: Parameters<typeof fakeTenant>[1] = {}) {
-    const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
-    vi.mocked(fetchCreditNotes).mockImplementation(actual.fetchCreditNotes);
-    vi.mocked(fetchInvoicesForConsultation).mockImplementation(actual.fetchInvoicesForConsultation);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
-    const calls = fakeTenant(history, opts);
-    const res = await POST(post(body()));
-    return { calls, status: res.status, code: (await res.json()).error?.code as string | undefined };
-  }
-
-  beforeEach(() => {
-    process.env.PROVET_BASE_URL = B;
-  });
-  afterEach(() => {
-    vi.mocked(globalThis.fetch).mockRestore();
-    if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
-    else process.env.PROVET_BASE_URL = savedBaseUrl;
   });
 
-  it("never sends an unfiltered /invoice/ request, and still emits", async () => {
-    const { calls, status } = await emit(50);
-    expect(status).toBe(200);
-    expect(invoiceCalls(calls)).toHaveLength(2);
-    for (const u of invoiceCalls(calls)) {
-      expect(u.searchParams.has("modified__gte")).toBe(false);
-      expect(u.searchParams.get("consultation__is") === "7" || u.searchParams.get("credit_note__is") === "true").toBe(true);
+  /**
+   * Task 1.6 — same request budget (280 s) as the other emission routes. A fake
+   * `Date.now` is advanced from inside the mocked Provet/Siigo calls; it starts
+   * at the real time so the session cookie still verifies.
+   */
+  describe("POST /api/partial-credit-notes — task 1.6: request deadline", () => {
+    let clock = 0;
+    const advance = (ms: number) => { clock += ms; };
+
+    beforeEach(() => {
+      clock = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+    });
+    afterEach(() => vi.mocked(Date.now).mockRestore());
+
+    it("unhurried request → the POST keeps its own 120 s", async () => {
+      await POST(post(body()));
+      expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(120_000);
+    });
+
+    it("clamps the POST timeout to the time left (no reconciliation reserve: an ambiguous failure goes straight to `unknown`)", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(200_000); return [NC(-100)]; });
+      await POST(post(body()));
+      expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(80_000);
+    });
+
+    it("time spent waiting on the claim's row lock comes out of the POST", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(150_000); return [NC(-100)]; });
+      vi.mocked(acquireCreditNoteClaim).mockImplementationOnce(async () => { advance(25_000); });
+      await POST(post(body()));
+      expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(105_000);
+    });
+
+    it("refuses BEFORE the claim when not even a short POST fits — nothing sent, nothing claimed", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(260_000); return [NC(-100)]; });
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(503);
+      expect(json.error.code).toBe("credit_note_not_started_time_budget");
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    });
+
+    it("a POST cut by the request deadline leaves the claim UNKNOWN, never released, with a budget code in Spanish", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(200_000); return [NC(-100)]; });
+      vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
+        advance(80_000);
+        throw new SiigoApiError("request_timeout", "Siigo no respondió en 80s.");
+      });
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(504);
+      expect(json.error.code).toBe("credit_note_time_budget_exhausted");
+      expect(json.error.message).toContain("Se agotó el tiempo de la petición");
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("a timeout at Siigo's own 120 s ceiling keeps the existing credit_note_unknown answer", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValueOnce(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("credit_note_unknown");
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("a 4xx still releases the claim, even with the budget almost spent", async () => {
+      vi.mocked(submitCreditNote).mockImplementationOnce(async () => {
+        advance(250_000);
+        throw new SiigoApiError("invalid_amount", "monto inválido", 400);
+      });
+      const res = await POST(post(body()));
+      expect(res.status).toBe(400);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Task 2.5 — the Provet re-derivation and the Siigo auth consume the request
+   * deadline; running out there is a 503 with no claim and no Siigo POST.
+   */
+  describe("POST /api/partial-credit-notes — task 2.5: pre-claim phase under the request deadline", () => {
+    let clock = 0;
+    const advance = (ms: number) => { clock += ms; };
+
+    beforeEach(() => {
+      clock = Date.now();
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+    });
+    afterEach(() => vi.mocked(Date.now).mockRestore());
+
+    const refusedForTime = async (res: Response) => {
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("credit_note_not_started_time_budget");
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    };
+
+    it("hands the same request deadline to every Provet read and to the Siigo auth", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(100_000); return [NC(-100)]; });
+
+      await POST(post(body()));
+
+      const deadline = vi.mocked(getProvetAccessToken).mock.calls[0][0];
+      expect(deadline?.remainingMs()).toBe(180_000);
+      expect(vi.mocked(fetchCreditNotes).mock.calls[0][1]).toBe(deadline);
+      expect(vi.mocked(fetchInvoicesForConsultation).mock.calls[0][2]).toBe(deadline);
+      expect(vi.mocked(fetchInvoiceRowsForInvoices).mock.calls[0][2]).toBe(deadline);
+      expect(vi.mocked(getSiigoAccessToken).mock.calls[0][1]).toBe(deadline);
+    });
+
+    it("Provet read cut by the deadline (its clamped timeout fires with no time left) → 503, no claim, no Siigo call", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async (_t, deadline) => {
+        advance(deadline?.remainingMs() ?? 0);
+        throw new ProvetApiError("request_timeout", "Provet no respondió.");
+      });
+      await refusedForTime(await POST(post(body())));
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("budget already spent before the rows read → 503, no claim, no Siigo call", async () => {
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(280_000); return [NC(-100)]; });
+      vi.mocked(fetchInvoiceRowsForInvoices).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "sin tiempo"));
+      await refusedForTime(await POST(post(body())));
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("Siigo auth cut by the deadline → 503", async () => {
+      vi.mocked(getSiigoAccessToken).mockImplementationOnce(async (_c, deadline) => {
+        advance(deadline?.remainingMs() ?? 0);
+        throw new SiigoAuthError("request_timeout", "Siigo no respondió.");
+      });
+      await refusedForTime(await POST(post(body())));
+    });
+
+    it("Provet auth with no budget left → 503", async () => {
+      vi.mocked(getProvetAccessToken).mockRejectedValueOnce(new ProvetAuthError("request_budget_exhausted", "sin tiempo"));
+      await refusedForTime(await POST(post(body())));
+    });
+
+    it("Siigo auth with no budget left → 503", async () => {
+      vi.mocked(getSiigoAccessToken).mockRejectedValueOnce(new SiigoAuthError("request_budget_exhausted", "sin tiempo"));
+      await refusedForTime(await POST(post(body())));
+    });
+
+    it("a Provet request_timeout with time still left stays a 502, as before", async () => {
+      vi.mocked(fetchCreditNotes).mockRejectedValueOnce(new ProvetApiError("request_timeout", "Provet no respondió."));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("request_timeout");
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Task 2.9 — the re-derivation no longer downloads `/invoice/` whole. The REAL
+   * Provet fetchers run against a fake tenant behind the global `fetch`, so what
+   * is counted is what would go over the wire.
+   */
+  describe("POST /api/partial-credit-notes — task 2.9: Provet load does not grow with the invoice history", () => {
+    const savedBaseUrl = process.env.PROVET_BASE_URL;
+    const inv = (id: string, over: Record<string, unknown>) =>
+      provetInvoiceRawSchema.parse({ id, url: `${B}/invoice/${id}/`, status: 3, consultation: null, credit_note: false, ...over });
+
+    /**
+     * `history` ordinaries of other consultations (1 in 10 with its own credit
+     * note), plus consultation 7's ordinary #50 and its partial credit note #60.
+     * `honorFilters: false` = a Provet that accepts and ignores every filter.
+     * `status` ≠ 200 = Provet failing on every request.
+     */
+    function fakeTenant(history: number, { honorFilters = true, withCreditNote = true, status = 200 } = {}) {
+      const invoices: ReturnType<typeof inv>[] = [];
+      for (let i = 0; i < history; i++) {
+        invoices.push(inv(`H${i}`, { consultation: `${B}/consultation/old-${i}/`, total_with_vat: 50 }));
+        if (i % 200 === 0) invoices.push(inv(`HNC${i}`, { credit_note: true, original_consultation: `${B}/consultation/old-${i}/`, total_with_vat: -50 }));
+      }
+      invoices.push(ORIGINAL);
+      if (withCreditNote) invoices.push(NC(-100));
+
+      const calls: URL[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        calls.push(url);
+        if (status !== 200) return new Response("{}", { status });
+        const q = url.searchParams;
+        let results: unknown[];
+        if (url.pathname.endsWith("/invoicerow/")) {
+          const ids = (q.get("invoice__in") ?? "").split(",");
+          results = honorFilters ? PARTIAL_ROWS.filter((row) => ids.includes(row.invoice?.split("/").filter(Boolean).pop() ?? "")) : PARTIAL_ROWS;
+        } else {
+          const consultationOf = (rel: string | null | undefined) => rel?.split("/").filter(Boolean).pop() ?? null;
+          results = invoices.filter((i) =>
+            !honorFilters ||
+            ((!q.has("consultation__is") || consultationOf(i.consultation) === q.get("consultation__is")) &&
+              (!q.has("credit_note__is") || i.credit_note === (q.get("credit_note__is") === "true"))));
+        }
+        const pageNo = Number(q.get("page") ?? "1");
+        const size = Number(q.get("page_size") ?? "50");
+        const slice = results.slice((pageNo - 1) * size, pageNo * size);
+        const next = pageNo * size < results.length ? (() => { const n = new URL(url); n.searchParams.set("page", String(pageNo + 1)); return n.toString(); })() : null;
+        return new Response(JSON.stringify({ count: results.length, next, previous: null, results: slice }), {
+          status: 200, headers: { "Content-Type": "application/json" },
+        });
+      });
+      return calls;
     }
-    expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: "7", amountCents: 10000, invoiceTotalCents: 30000 }));
+
+    const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
+
+    async function emit(history: number, opts: Parameters<typeof fakeTenant>[1] = {}) {
+      const actual = await vi.importActual<typeof import("@/services/provetApi")>("@/services/provetApi");
+      vi.mocked(fetchCreditNotes).mockImplementation(actual.fetchCreditNotes);
+      vi.mocked(fetchInvoicesForConsultation).mockImplementation(actual.fetchInvoicesForConsultation);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(actual.fetchInvoiceRowsForInvoices);
+      const calls = fakeTenant(history, opts);
+      const res = await POST(post(body()));
+      return { calls, status: res.status, code: (await res.json()).error?.code as string | undefined };
+    }
+
+    beforeEach(() => {
+      process.env.PROVET_BASE_URL = B;
+    });
+    afterEach(() => {
+      vi.mocked(globalThis.fetch).mockRestore();
+      if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
+      else process.env.PROVET_BASE_URL = savedBaseUrl;
+    });
+
+    it("never sends an unfiltered /invoice/ request, and still emits", async () => {
+      const { calls, status } = await emit(50);
+      expect(status).toBe(200);
+      expect(invoiceCalls(calls)).toHaveLength(2);
+      for (const u of invoiceCalls(calls)) {
+        expect(u.searchParams.has("modified__gte")).toBe(false);
+        expect(u.searchParams.get("consultation__is") === "7" || u.searchParams.get("credit_note__is") === "true").toBe(true);
+      }
+      expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ consultationId: "7", amountCents: 10000, invoiceTotalCents: 30000 }));
+    });
+
+    it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same claim", async () => {
+      const small = await emit(50);
+      const smallClaim = vi.mocked(acquireCreditNoteClaim).mock.calls[0][0];
+      vi.clearAllMocks();
+      vi.mocked(globalThis.fetch).mockRestore();
+      const large = await emit(5_000);
+      expect(invoiceCalls(large.calls)).toHaveLength(invoiceCalls(small.calls).length);
+      expect(large.status).toBe(small.status);
+      expect(vi.mocked(acquireCreditNoteClaim).mock.calls[0][0]).toEqual(smallClaim);
+    });
+
+    it("a Provet that ignores every filter → same claim (the fetchers filter client-side)", async () => {
+      await emit(50);
+      const honored = vi.mocked(acquireCreditNoteClaim).mock.calls[0][0];
+      vi.clearAllMocks();
+      vi.mocked(globalThis.fetch).mockRestore();
+      const { status } = await emit(50, { honorFilters: false });
+      expect(status).toBe(200);
+      expect(vi.mocked(acquireCreditNoteClaim).mock.calls[0][0]).toEqual(honored);
+    });
+
+    it("a credit note that is not in Provet → 404, as before", async () => {
+      const { status, code } = await emit(50, { withCreditNote: false });
+      expect(status).toBe(404);
+      expect(code).toBe("credit_note_not_found");
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("Provet down → 502, never 404", async () => {
+      const { status, code } = await emit(50, { status: 503 });
+      expect(status).toBe(502);
+      expect(code).toBe("request_failed");
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * Task 3.4 (§7.2-A1/A7/A8) — `partial_credit_note.emit`: one event per request,
+ * written after the response from copies, outside the history transaction.
+ */
+describe("POST /api/partial-credit-notes — task 3.4: audit event after the response", () => {
+  it("200 → one `ok` event (credit note, Provet credit note, consultation re-derived from Provet, amount), outside the transaction", async () => {
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(200);
+    expect(await auditedEvents()).toEqual([{
+      event: "partial_credit_note.emit", outcome: "ok", actor_role: "employee", http_status: 200, code: "Draft",
+      consultation_id: "7", related_id: "60", document_id: "NC-S-1", amount_cents: 10000,
+      detail: { persisted: true }, vercel_id: null,
+    }]);
+    expect(audit.events[0].inTransaction).toBe(false);
   });
 
-  it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same claim", async () => {
-    const small = await emit(50);
-    const smallClaim = vi.mocked(acquireCreditNoteClaim).mock.calls[0][0];
-    vi.clearAllMocks();
-    vi.mocked(globalThis.fetch).mockRestore();
-    const large = await emit(5_000);
-    expect(invoiceCalls(large.calls)).toHaveLength(invoiceCalls(small.calls).length);
-    expect(large.status).toBe(small.status);
-    expect(vi.mocked(acquireCreditNoteClaim).mock.calls[0][0]).toEqual(smallClaim);
+  it("4.10: a `Rejected` credit note is still `ok`, its verdict in `code`", async () => {
+    vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "", status: "Rejected", observations: "Rechazo DIAN" });
+
+    await POST(post(body()));
+
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", code: "Rejected", document_id: "NC-S-1" })]);
   });
 
-  it("a Provet that ignores every filter → same claim (the fetchers filter client-side)", async () => {
-    await emit(50);
-    const honored = vi.mocked(acquireCreditNoteClaim).mock.calls[0][0];
-    vi.clearAllMocks();
-    vi.mocked(globalThis.fetch).mockRestore();
-    const { status } = await emit(50, { honorFilters: false });
-    expect(status).toBe(200);
-    expect(vi.mocked(acquireCreditNoteClaim).mock.calls[0][0]).toEqual(honored);
+  it("D4 — Siigo 4xx → `failed` (claim released), whatever Siigo's code", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(400);
+    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "failed", http_status: 400, code: "invalid_amount", related_id: "60", consultation_id: null }),
+    ]);
   });
 
-  it("a credit note that is not in Provet → 404, as before", async () => {
-    const { status, code } = await emit(50, { withCreditNote: false });
-    expect(status).toBe(404);
-    expect(code).toBe("credit_note_not_found");
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+  it("ambiguous failure → `uncertain` credit_note_unknown (claim `unknown`)", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("duplicated_document", "dup", 400));
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(502);
+    expect(markCreditNoteUnknown).toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "uncertain", http_status: 502, code: "credit_note_unknown" })]);
   });
 
-  it("Provet down → 502, never 404", async () => {
-    const { status, code } = await emit(50, { status: 503 });
-    expect(status).toBe(502);
-    expect(code).toBe("request_failed");
-    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+  it("409 from the claim → `blocked`, Siigo untouched", async () => {
+    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNoteClaimConflictError(null, "60"));
+
+    await POST(post(body()));
+
     expect(submitCreditNote).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 409, code: "credit_note_already_claimed" })]);
+  });
+
+  it("a Provet read that failed → `blocked` (before the claim)", async () => {
+    vi.mocked(fetchCreditNotes).mockRejectedValueOnce(new ProvetApiError("request_failed", "Provet caído."));
+
+    const res = await POST(post(body()));
+
+    expect(res.status).toBe(502);
+    expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 502, code: "request_failed" })]);
+  });
+
+  it("no patient, payment method, CUFE or observations reaches the event", async () => {
+    vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "CUFE-S-1", status: "Accepted", observations: "nota" });
+
+    await POST(post(body({ ...validPayload(), observations: "nota del staff" })));
+
+    expect(JSON.stringify(await auditedEvents())).not.toMatch(/Toby|Tarjeta|CUFE|nota/);
   });
 });

@@ -114,6 +114,13 @@ describe("interpretReleaseResponse", () => {
     expect(out.message).toContain("CON-1");
   });
 
+  it("ignores the fields task 3.5 added to the 200 (previousStatus, previousInvoiceId)", () => {
+    const body = { released: true, consultationId: "CON-1", previousStatus: "annulling", previousInvoiceId: "INV-9" };
+    expect(interpretReleaseResponse(200, body, "CON-1")).toEqual(
+      interpretReleaseResponse(200, { released: true, consultationId: "CON-1" }, "CON-1"),
+    );
+  });
+
   it("surfaces the server's 409 claim_emitted message verbatim, without offering to force it", () => {
     const serverMessage =
       "Esta consulta ya tiene una factura emitida ante la DIAN. Desbloquearla permitiría emitir un documento duplicado.";

@@ -122,6 +122,15 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/invoice-history", "GET", EMPLOYEE)).status).toBe(200);
   });
 
+  it("keeps /api/audit-events (3.10) admin-only on every method, query string included", async () => {
+    for (const method of ["GET", "POST", "DELETE"]) {
+      expect((await request("/api/audit-events", method, EMPLOYEE)).status, method).toBe(403);
+    }
+    expect((await request("/api/audit-events?event=claim&limit=10", "GET", EMPLOYEE)).status).toBe(403);
+    expect((await request("/api/audit-events", "GET", null)).status).toBe(401);
+    expect((await request("/api/audit-events", "GET", ADMIN)).status).toBe(200);
+  });
+
   it("keeps /settings/mapping and /settings/credentials admin-only on GET, redirecting the employee to the dashboard", async () => {
     for (const path of ["/settings/mapping", "/settings/credentials"]) {
       const res = await request(path, "GET", EMPLOYEE);

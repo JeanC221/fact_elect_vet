@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { z } from "zod";
 import { requireAdmin } from "@/services/routeGuard";
 import { listHistoryOrphans, repairHistoryOrphan, type RepairOutcome } from "@/services/invoiceHistoryRepair";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError } from "@/services/siigoApi";
 import { InvalidHistoryEntryError } from "@/services/invoiceHistoryStore";
 import { createDeadline } from "@/services/httpTimeout";
+import { historyRepairBodySchema } from "@/schemas/historyRepair";
+import { withAudit } from "@/services/withAudit";
+import { describeHistoryRepair } from "@/mappers/auditEvent";
 
 export const dynamic = "force-dynamic";
 // REPAIR_BUDGET_MS + 20 s margin (same pattern as the queue route).
@@ -25,10 +27,6 @@ export const maxDuration = 80;
 
 /** Siigo token + one detail GET (each GET capped at 30 s by the reconciliation helpers). */
 const REPAIR_BUDGET_MS = 60_000;
-
-const bodySchema = z
-  .object({ documentId: z.string().trim().min(1, "documentId requerido.").max(100, "documentId demasiado largo.") })
-  .strict();
 
 const databaseUnavailable = (what: string) =>
   NextResponse.json(
@@ -89,7 +87,7 @@ function outcomeResponse(result: RepairOutcome): NextResponse {
   }
 }
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+async function postRepair(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REPAIR_BUDGET_MS);
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
@@ -100,7 +98,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch {
     raw = undefined;
   }
-  const parsed = bodySchema.safeParse(raw);
+  const parsed = historyRepairBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: { code: "invalid_payload", message: "Debe indicar el documento a reparar." } },
@@ -141,3 +139,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 }
+
+// Task 3.8 (D6): `history.repair` — one event per POST; the GET listing writes none.
+export const POST = withAudit(describeHistoryRepair, postRepair);

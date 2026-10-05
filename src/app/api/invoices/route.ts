@@ -31,66 +31,17 @@ import {
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
-import { historySnapshotSchema } from "@/mappers/invoiceHistory";
+import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-/**
- * Emission request. `consultationId` is mandatory: without it the server
- * cannot tell whether this consultation has already been stamped at the DIAN,
- * which is the whole point of the claim below. A bare Siigo payload (the old
- * request shape) is rejected with 400 rather than silently emitted unlinked.
- */
-const invoiceRequestSchema = z.object({
-  consultationId: z.string().trim().min(1).max(100),
-  /**
-   * C-11 / decision D — Provet's invoice header total (`total_with_vat`) for
-   * this consultation, sent alongside the payload so the server can check the
-   * two independent amounts against each other without a Provet round-trip.
-   *
-   * Required, not optional: an optional field would let a caller skip the
-   * check by omission, which is the silent fallback this whole guard exists to
-   * remove.
-   *
-   * C-12 (session 4): this field is now VESTIGIAL to the security check
-   * itself — kept required so the frontend contract and the mandatory-field
-   * test below don't change, but `assertPayloadMatchesProvetTotal` is called
-   * with a value independently re-fetched from Provet
-   * (`resolveConsultationInvoiceTotal`), not with this one. A client can no
-   * longer make the check pass by sending an `expectedTotal` that merely
-   * agrees with a wrong `items` array — the whole point of C-12.
-   */
-  expectedTotal: z.number().finite().max(1e12),
-  payload: siigoInvoicePayloadSchema,
-  /**
-   * C-15. The human confirmation from QuickEditDrawer's checkbox — never
-   * inferred, never defaulted to true. On its own this does NOT skip
-   * `assertPayloadMatchesProvetTotal`: it only asks the server to check
-   * whether skipping is honest (see `hasRealCreditNote` below). A client
-   * sending `true` on an ordinary consultation with no credit note gets
-   * exactly the same `EmissionTotalMismatchError` as before — this field
-   * cannot, by itself, replicate what C-12 already closed.
-   */
-  netConfirmed: z.boolean().default(false),
-  /**
-   * Task 4.3 (§6.2-B) — what only the browser knows (form snapshot, patient
-   * name), for the history row the server now writes. Display only: nothing
-   * here decides a claim, and `paidAmount`/`identificationNumber` are
-   * overwritten from `payload`. Optional so a cached old client (which does not
-   * send it) still emits; a malformed `formSnapshot` → the Zod 400 below,
-   * before any claim. `patientName` never blocks (§6.2-B compuerta §1B): blank,
-   * over-long or not a string → dropped (stored as NULL).
-   */
-  history: historySnapshotSchema
-    .extend({ patientName: historySnapshotSchema.shape.patientName.catch(undefined) })
-    .optional(),
-});
 
 /**
  * Task 4.3 (§6.2-B) — `catalog_mapping.payments`, read BEFORE the claim to
@@ -333,7 +284,7 @@ const emissionNotStartedTimeBudget = () =>
     { status: 503 },
   );
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
@@ -650,3 +601,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
 }
+
+/** Task 3.3 (§7.2-A8) — the outcome is recorded after the response, from copies; the handler runs unchanged. */
+export const POST = withAudit(describeInvoiceEmit, emitInvoice);

@@ -1,9 +1,57 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("@/services/db", () => ({
   getPool: () => ({ query: queryMock }),
 }));
+
+/**
+ * Task 3.7 — the audit side of the route (same harness as the claim routes).
+ * `after()` becomes "start the task now and keep it"; the writer is a fake, so
+ * the audit never consumes the mocked pool's answers.
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as Record<string, unknown>[],
+    inflight: [] as Promise<unknown>[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    audit.inflight.push(task());
+  },
+}));
+
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push(event);
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+
+/** Wait for the scheduled audit task(s) of the request just made. */
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events;
+}
 
 import { GET, PUT } from "./route";
 
@@ -177,5 +225,73 @@ describe("GET/PUT /api/emission-mode — role asymmetry enforced by the handler 
   it("refuses an anonymous GET with 401, not an anonymous read of the emission mode", async () => {
     const res = await GET(anonymousRequest("/api/emission-mode"));
     expect(res.status).toBe(401);
+  });
+});
+
+/** Task 3.7 (§7.2-A1) — the events `PUT /api/emission-mode` writes after answering. */
+describe("PUT /api/emission-mode — config audit events", () => {
+
+  const put = (body: unknown = validConfig, cookie = sessionCookie) =>
+    PUT(requestWithCookie("http://localhost/api/emission-mode", cookie, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }));
+
+  it("saves: same 200 body, event with the mode in force and nothing else", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    const res = await put();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(validConfig);
+    expect(await auditedEvents()).toEqual([{
+      event: "config.emission_mode", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
+      detail: { mode: "production" }, vercel_id: null,
+    }]);
+  });
+
+  it("400 invalid payload → blocked, no mode recorded, no database", async () => {
+    expect((await put({ mode: "nope" })).status).toBe(400);
+    const [event] = await auditedEvents();
+    expect(event).toEqual(expect.objectContaining({ outcome: "blocked", http_status: 400, code: "invalid_payload" }));
+    expect(event).not.toHaveProperty("detail");
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("500 (the upsert may have committed) → uncertain, no mode", async () => {
+    queryMock.mockRejectedValueOnce(new Error("boom"));
+    expect((await put()).status).toBe(500);
+    const [event] = await auditedEvents();
+    expect(event).toEqual(expect.objectContaining({ outcome: "uncertain", http_status: 500, code: "default" }));
+    expect(event).not.toHaveProperty("detail");
+  });
+
+  it("an employee's 403 → blocked / forbidden", async () => {
+    const employee = await issueSessionCookie(EMPLOYEE_SESSION);
+    expect((await put(validConfig, employee)).status).toBe(403);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ actor_role: "employee", outcome: "blocked", code: "forbidden" })]);
+  });
+
+  it("GET writes no event", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf(validConfig)] });
+    await GET(requestWithCookie("http://localhost/api/emission-mode", sessionCookie));
+    expect(await auditedEvents()).toEqual([]);
+  });
+});
+
+/**
+ * Task 3.7 (§7.2-A7) — the PUT runs with an audit writer that THROWS and with
+ * one that never answers: the status and the body cannot depend on it.
+ */
+describe.each(["throws", "hangs"] as const)("PUT /api/emission-mode — audit writer %s", (mode) => {
+  beforeEach(() => {
+    audit.mode = mode;
+  });
+
+  it("answers exactly as without the audit", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    const res = await PUT(requestWithCookie("http://localhost/api/emission-mode", sessionCookie, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validConfig),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ mode: "production" });
+
   });
 });

@@ -108,7 +108,11 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
         return { rowCount: 0, rows: [] };
       }
       cn.delete(id);
-      return { rowCount: 1, rows: s.includes("RETURNING") ? [{ provet_credit_note_id: id }] : [] };
+      if (!s.includes("RETURNING")) return { rowCount: 1, rows: [] };
+      // `RETURNING a, b, …` — the deleted row's columns, read from the SQL text.
+      const cols = (s.match(/RETURNING\s+(.+)$/)?.[1] ?? "").split(",").map((c) => c.trim());
+      const full = rowOf(id, current) as Record<string, unknown>;
+      return { rowCount: 1, rows: [Object.fromEntries(cols.map((c) => [c, full[c]]))] };
     }
     if (s.startsWith("SELECT status FROM credit_note_claims")) {
       const r = cn.get(String(params[0]));
@@ -435,20 +439,34 @@ describe("admin", () => {
   });
 
   it("releaseCreditNoteClaimAsAdmin refuses a resolved claim — it is the only record a DIAN document exists", async () => {
-    seedCn("60", { status: "resolved" });
-    expect(await releaseCreditNoteClaimAsAdmin("60")).toBe("refused_resolved");
+    seedCn("60", { status: "resolved", siigo_credit_note_id: "NC-S-0" });
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
     expect(cn.has("60")).toBe(true);
     seedCn("61", { status: "unknown" });
-    expect(await releaseCreditNoteClaimAsAdmin("61")).toBe("released");
+    expect(await releaseCreditNoteClaimAsAdmin("61")).toEqual({
+      outcome: "released", previous: { status: "unknown", siigoCreditNoteId: null, originalConsultationId: "7" },
+    });
     seedCn("62", { status: "rejected", siigo_credit_note_id: "NC-S-2" });
-    expect(await releaseCreditNoteClaimAsAdmin("62")).toBe("released");
+    expect(await releaseCreditNoteClaimAsAdmin("62")).toEqual({
+      outcome: "released", previous: { status: "rejected", siigoCreditNoteId: "NC-S-2", originalConsultationId: "7" },
+    });
+  });
+
+  it("task 3.6 — returns what the deleted row held, read by the DELETE itself", async () => {
+    seedCn("60", { status: "pending", original_consultation_id: "C-9" });
+    queryMock.mockClear();
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({
+      outcome: "released", previous: { status: "pending", siigoCreditNoteId: null, originalConsultationId: "C-9" },
+    });
+    expect(queryMock.mock.calls[0][0]).toContain("RETURNING status, siigo_credit_note_id, original_consultation_id");
+    expect(queryMock).toHaveBeenCalledTimes(1); // no read before or after: the RETURNING is the state that was deleted
   });
 
   it("task 4.10 — an `unknown` pinned to a Siigo document is refused like a resolved one: the document exists", async () => {
     seedCn("60", { status: "pending", amount_cents: "10000" });
     await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
-    expect(await releaseCreditNoteClaimAsAdmin("60")).toBe("refused_resolved");
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
     expect(cn.get("60")?.status).toBe("unknown");
-    expect(await releaseCreditNoteClaimAsAdmin("nope")).toBe("not_found");
+    expect(await releaseCreditNoteClaimAsAdmin("nope")).toEqual({ outcome: "not_found" });
   });
 });

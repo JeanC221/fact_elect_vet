@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { ANNULMENT_REASONS, MissingCreditNoteSettingError, type AnnulmentReason } from "@/mappers/creditNote";
+import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import {
   creditNoteFromSiigoInvoice,
   CreditNoteSourceMismatchError,
@@ -29,28 +29,12 @@ import {
 import { recordAnnulment } from "@/services/invoiceHistoryStore";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
+import { withAudit } from "@/services/withAudit";
+import { describeAnnulmentEmit } from "@/mappers/auditEvent";
+import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-/**
- * `consultationId` is mandatory so the emission claim can be marked annulled
- * once the credit note is accepted. Without it the consultation would stay
- * blocked forever after being voided — and re-billing a voided invoice is the
- * whole point of issuing a credit note.
- *
- * Task 12.4 (D2, D3) — the client says only WHAT to annul and WHY. The credit
- * note itself (lines, taxes, payments, document type, `stamp`) is built here
- * from the invoice Siigo stamped. `.strict()`: a request still carrying a
- * `payload` is refused with 400 — that field was exactly the door D2 left open.
- */
-const creditNoteRequestSchema = z
-  .object({
-    consultationId: z.string().trim().min(1).max(100),
-    invoiceId: z.string().trim().min(1).max(100),
-    reason: z.enum(ANNULMENT_REASONS.map((r) => r.value) as [AnnulmentReason, ...AnnulmentReason[]]),
-  })
-  .strict();
 
 /** Same column contract as `catalogMappingSchema.creditNoteDocumentTypeId`. */
 const creditNoteDocumentTypeIdSchema = z.number().int().positive().nullable();
@@ -143,7 +127,7 @@ const creditNoteNotStartedTimeBudget = () =>
     { status: 503 },
   );
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
@@ -383,3 +367,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
 }
+
+/** Task 3.4 (§7.2-A8) — the outcome is recorded after the response, from copies; the handler runs unchanged. */
+export const POST = withAudit(describeAnnulmentEmit, emitAnnulment);

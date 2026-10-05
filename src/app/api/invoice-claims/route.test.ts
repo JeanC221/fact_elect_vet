@@ -1,8 +1,56 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vitest";
 import type { NextRequest } from "next/server";
 
 const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ query: queryMock }) }));
+
+/**
+ * Task 3.5 — the audit side of the route (same harness as `invoices/route.test.ts`).
+ * `after()` is replaced by "start the task now and keep it"; the writer is a
+ * fake whose failure mode each suite picks (`records`, `throws`, `hangs`).
+ */
+const audit = vi.hoisted(() => {
+  const state = {
+    mode: "records" as "records" | "throws" | "hangs",
+    events: [] as Record<string, unknown>[],
+    inflight: [] as Promise<unknown>[],
+    hang: Promise.resolve(),
+    release: () => {},
+    reset() {
+      state.mode = "records";
+      state.events = [];
+      state.hang = new Promise<void>((resolve) => { state.release = resolve; });
+    },
+  };
+  return state;
+});
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    audit.inflight.push(task());
+  },
+}));
+
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: Record<string, unknown>) => {
+    audit.events.push(event);
+    if (audit.mode === "throws") throw new Error("simulated audit failure");
+    if (audit.mode === "hangs") await audit.hang;
+  }),
+}));
+
+beforeEach(() => audit.reset());
+afterEach(async () => {
+  audit.release();
+  await Promise.allSettled(audit.inflight.splice(0));
+});
+
+/** Wait for the scheduled audit task(s) of the request just made. */
+async function auditedEvents() {
+  await Promise.allSettled(audit.inflight.splice(0));
+  return audit.events;
+}
 
 import { GET, DELETE } from "./route";
 
@@ -71,20 +119,106 @@ describe("GET /api/invoice-claims", () => {
   });
 });
 
-describe("DELETE /api/invoice-claims", () => {
-  it("releases a stuck claim so the consultation can be billed again", async () => {
-    queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: CONSULTATION_ID }] });
-
-    const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toEqual({ released: true, consultationId: CONSULTATION_ID });
-    expect(queryMock.mock.calls[0][0]).toContain("status <> 'emitted'");
+/**
+ * Task 3.5 (§7.2-A7) — the DELETE suite runs twice: with an audit writer that
+ * THROWS and with one that never answers. Same assertions: the status, the
+ * body and what was deleted cannot depend on the audit.
+ */
+describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
+  beforeEach(() => {
+    audit.mode = mode;
   });
 
-  it("REFUSES to release an already-emitted claim — that would allow a duplicate DIAN document", async () => {
-    // The guarded DELETE matches nothing, then the follow-up read finds the row.
+  describe("DELETE /api/invoice-claims", () => {
+    it("releases a stuck claim so the consultation can be billed again", async () => {
+      queryMock.mockResolvedValue({ rowCount: 1, rows: [{ status: "unknown", invoice_id: null }] });
+
+      const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      // Task 3.5: the existing body + the two fields of the deleted row.
+      expect(json).toEqual({ released: true, consultationId: CONSULTATION_ID, previousStatus: "unknown", previousInvoiceId: null });
+      expect(queryMock.mock.calls[0][0]).toContain("status <> 'emitted'");
+    });
+
+    it("REFUSES to release an already-emitted claim — that would allow a duplicate DIAN document", async () => {
+      // The guarded DELETE matches nothing, then the follow-up read finds the row.
+      queryMock
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [{ consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }],
+        });
+
+      const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("claim_emitted");
+      expect(json.error.message).toContain("nota crédito");
+    });
+
+    it("returns 404 when no claim exists for that consultation", async () => {
+      queryMock
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] });
+
+      const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
+
+      expect(res.status).toBe(404);
+      expect((await res.json()).error.code).toBe("claim_not_found");
+    });
+
+    it("returns 400 and touches the database when consultationId is missing", async () => {
+      const res = await DELETE(deleteRequest(""));
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_consultation_id");
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 for a blank consultationId", async () => {
+      const res = await DELETE(deleteRequest("?consultationId=%20%20"));
+
+      expect(res.status).toBe(400);
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 for an absurdly long consultationId instead of passing it to the query", async () => {
+      const res = await DELETE(deleteRequest(`?consultationId=${"a".repeat(300)}`));
+
+      expect(res.status).toBe(400);
+      expect(queryMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 500 when the database fails, never a false 'released'", async () => {
+      queryMock.mockRejectedValue(new Error("connection terminated"));
+
+      const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
+
+      expect(res.status).toBe(500);
+      expect((await res.json()).error.code).toBe("default");
+    });
+  });
+});
+
+describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the response", () => {
+  const url = `?consultationId=${CONSULTATION_ID}`;
+
+  it("releasing an `unknown` claim records its prior state and invoice id", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [{ status: "unknown", invoice_id: "INV-3" }] });
+
+    const res = await DELETE(deleteRequest(url));
+
+    expect(await res.json()).toMatchObject({ previousStatus: "unknown", previousInvoiceId: "INV-3" });
+    expect(await auditedEvents()).toEqual([{
+      event: "claim.admin_release", outcome: "ok", http_status: 200, code: "released", consultation_id: CONSULTATION_ID,
+      document_id: "INV-3", detail: { previousStatus: "unknown" }, actor_role: "admin", vercel_id: null,
+    }]);
+  });
+
+  it("an `emitted` claim still answers 409 without deleting anything, recorded as `blocked` / refused_emitted", async () => {
     queryMock
       .mockResolvedValueOnce({ rowCount: 0, rows: [] })
       .mockResolvedValueOnce({
@@ -92,54 +226,55 @@ describe("DELETE /api/invoice-claims", () => {
         rows: [{ consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }],
       });
 
-    const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
-    const json = await res.json();
+    const res = await DELETE(deleteRequest(url));
 
     expect(res.status).toBe(409);
-    expect(json.error.code).toBe("claim_emitted");
-    expect(json.error.message).toContain("nota crédito");
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(queryMock.mock.calls[0][0]).toMatch(/^DELETE[\s\S]*AND status <> 'emitted'/);
+    expect(queryMock.mock.calls[1][0]).toMatch(/^SELECT/);
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_emitted", consultation_id: CONSULTATION_ID });
+    expect(event).not.toHaveProperty("document_id"); // the invoice id is not in the 409: not invented
   });
 
-  it("returns 404 when no claim exists for that consultation", async () => {
-    queryMock
-      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
-      .mockResolvedValueOnce({ rowCount: 0, rows: [] });
-
-    const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
-
-    expect(res.status).toBe(404);
-    expect((await res.json()).error.code).toBe("claim_not_found");
+  it("404 → `blocked` / not_found", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rowCount: 0, rows: [] });
+    await DELETE(deleteRequest(url));
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 404, code: "not_found" })]);
   });
 
-  it("returns 400 and touches the database when consultationId is missing", async () => {
-    const res = await DELETE(deleteRequest(""));
-
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("invalid_consultation_id");
-    expect(queryMock).not.toHaveBeenCalled();
+  it("an invalid consultationId is `blocked` and not recorded as a consultation", async () => {
+    await DELETE(deleteRequest(`?consultationId=${"a".repeat(300)}`));
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 400, code: "invalid_consultation_id", consultation_id: null }),
+    ]);
   });
 
-  it("returns 400 for a blank consultationId", async () => {
-    const res = await DELETE(deleteRequest("?consultationId=%20%20"));
-
-    expect(res.status).toBe(400);
-    expect(queryMock).not.toHaveBeenCalled();
-  });
-
-  it("returns 400 for an absurdly long consultationId instead of passing it to the query", async () => {
-    const res = await DELETE(deleteRequest(`?consultationId=${"a".repeat(300)}`));
-
-    expect(res.status).toBe(400);
-    expect(queryMock).not.toHaveBeenCalled();
-  });
-
-  it("returns 500 when the database fails, never a false 'released'", async () => {
+  it("a database failure is `uncertain`: the DELETE may have committed", async () => {
     queryMock.mockRejectedValue(new Error("connection terminated"));
+    await DELETE(deleteRequest(url));
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "uncertain", http_status: 500, code: "default" })]);
+  });
 
-    const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
+  it("an employee refused by the guard is recorded as `blocked` / forbidden with their role", async () => {
+    await DELETE(await sessionRequest(`/api/invoice-claims${url}`, EMPLOYEE_SESSION, { method: "DELETE" }));
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 403, code: "forbidden", actor_role: "employee" }),
+    ]);
+  });
 
-    expect(res.status).toBe(500);
-    expect((await res.json()).error.code).toBe("default");
+  it("nothing of the server's message reaches the event; GET records nothing", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{ consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }],
+    });
+    await DELETE(deleteRequest(url));
+    expect(JSON.stringify(await auditedEvents())).not.toMatch(/DIAN|nota|message/);
+
+    audit.events = [];
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+    await GET(authed("http://localhost/api/invoice-claims"));
+    expect(await auditedEvents()).toEqual([]);
   });
 });
 
