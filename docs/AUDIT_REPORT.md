@@ -3298,7 +3298,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     - Tests: `route.test.ts` (15), `cronAuth.test.ts` (7), `reconcileThrottle.test.ts` (8 con `it.each`), `proxy.test.ts` (+3),
       `maxDuration.test.ts` (+1). Mutaciones: sin `trim` del secreto, sin correlación por disparo → 1 test roto cada una.
 
-- [~] **6.9 — 👤 Workflow horario** _(YAML escrito 2026-10-05; pendiente Jean: secretos, `APP_BASE_URL`, `workflow_dispatch` en verde y enlace aquí)_
+- [x] **6.9 — 👤 Workflow horario** _(2026-10-05, merge `2793d58`)_
   - Modelo: **Sonnet** — configuración de CI, sin lógica de claims.
   - Archivos: `.github/workflows/reconcile-claims.yml` (nuevo).
   - Cambio: §8.2-F. **Jean:** crea `CRON_SECRET` (≥ 32 caracteres aleatorios) en Vercel (Production) y el mismo
@@ -3308,6 +3308,13 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     primera ejecución manual en verde registrada aquí con su enlace.
   - Commit: `ci: hourly orphan-claim reconciliation`
   - Depende de: 6.8 desplegada.
+  - **Avance (2026-10-05):** secretos y variable creados por Jean; tras el merge de #43 (`2793d58`), primera ejecución manual
+    ([run 37357778390](https://github.com/JeanC221/fact_elect_vet/actions/runs/37357778390)) ✅ contra
+    `https://fact-elect-vet.vercel.app` (dominio de producción, sin Deployment Protection que lo bloquee):
+    `{"throttled":false,"trigger":"cron","candidates":0,"decided":0,"skipped":0,"siigoRequests":0,"stop":null,"codes":{}}`.
+    0 candidatos es lo esperado (los 4 claims existentes están `emitted`); 0 peticiones a Siigo. **No verificado:** que el
+    disparo `schedule` de las :23 llegue (primera ejecución programada pendiente) ni que el correo de fallo salga
+    (Jean: deshabilitar/rehabilitar el workflow y probar un fallo, como en 3.15).
 
 - [ ] **6.10 — Disparo al cargar la cola**
   - Modelo: **Opus** — dispara transiciones de claims desde una ruta de empleados.
