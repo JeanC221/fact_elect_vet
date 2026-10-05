@@ -6,6 +6,9 @@ import {
   fetchInvoiceDetail,
   fetchInvoiceSource,
   reconcileInvoice,
+  reconcileWindow,
+  resolveMarker,
+  scanInvoiceMarkers,
   AmbiguousReconciliationError,
   InvoiceDetailUnreadableError,
   ReconciliationBudgetExhaustedError,
@@ -337,6 +340,154 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     } as unknown as Response);
     const err = await fetchInvoiceDetail("inv-1", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+  });
+});
+
+describe("attempt-anchored window (task 6.4, P5)", () => {
+  const DAY = 86_400_000;
+  const cot = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(t));
+
+  it("reconcileWindow = [date(start) − 1 d, date(start) + 2 d] in Colombia time", () => {
+    // 2026-09-25 23:30 COT = 2026-09-26 04:30 UTC: the Colombia date is the 25th, not the UTC 26th.
+    expect(reconcileWindow(new Date("2026-09-26T04:30:00Z"))).toEqual({ start: "2026-09-24", end: "2026-09-27" });
+  });
+
+  it("an invalid start date throws instead of producing a window", () => {
+    expect(() => reconcileWindow(new Date("nope"))).toThrow();
+  });
+
+  it("a claim from 10 days ago searches ITS window, not today's", async () => {
+    const started = Date.now() - 10 * DAY;
+    fetchMock.mockResolvedValue(res(listOf([])));
+    await findInvoiceByMarker("FEV:k", "tok", "P1", undefined, reconcileWindow(new Date(started)));
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain(`created_start=${cot(started - DAY)}&created_end=${cot(started + 2 * DAY)}`);
+    expect(url).not.toContain(`created_end=${cot(Date.now() + DAY)}`);
+  });
+
+  it("without a window the URL is yesterday → tomorrow, exactly as before", async () => {
+    fetchMock.mockResolvedValue(res(listOf([])));
+    await findInvoiceByMarker("FEV:k", "tok", "P1");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain(`created_start=${cot(Date.now() - DAY)}&created_end=${cot(Date.now() + DAY)}&page=1&page_size=100`);
+  });
+
+  it.each([
+    [{ start: "2026-09-27", end: "2026-09-24" }],
+    [{ start: "2026-09-24", end: "2026-09-24" }],
+    [{ start: "2026-09-24T00:00:00Z", end: "2026-09-27" }],
+    [{ start: "2026-09-24", end: "2026-09-27&page=9" }],
+    [{ start: "2026-02-30", end: "2026-03-02" }],
+    [{ start: "2026-09-24", end: "2026-13-01" }],
+  ])("a malformed or inverted window %j throws before any GET — never searches the wrong days", async (window) => {
+    await expect(findInvoiceByMarker("FEV:k", "tok", "P1", undefined, window)).rejects.toThrow(/Ventana/);
+    await expect(scanInvoiceMarkers(["FEV:k"], window, "tok", "P1")).rejects.toThrow(/Ventana/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("scanInvoiceMarkers (task 6.4)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const window = { start: "2026-09-24", end: "2026-09-27" };
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `X${i}`, observations: "otro" }));
+
+  it("3 markers over 2 pages → 2 GET, each marker mapped to its matches", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res(listOf([{ id: "A", number: 1, observations: "· FEV:a" }, ...filler(98), { id: "B1", observations: "FEV:b" }])))
+      .mockResolvedValueOnce(res(listOf([{ id: "B2", observations: "FEV:b" }])));
+    const scan = await scanInvoiceMarkers(["FEV:a", "FEV:b", "FEV:c"], window, "tok", "P1");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(scan.requests).toBe(2);
+    expect(scan.incomplete).toBeUndefined();
+    expect(scan.matches.get("FEV:a")).toEqual([{ id: "A", number: 1 }]);
+    expect(scan.matches.get("FEV:b")).toEqual([{ id: "B1" }, { id: "B2" }]);
+    expect(scan.matches.get("FEV:c")).toEqual([]);
+    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A", number: 1 });
+    expect(() => resolveMarker(scan, "FEV:b")).toThrow(AmbiguousReconciliationError);
+    expect(resolveMarker(scan, "FEV:c")).toBeNull();
+    const urls = fetchMock.mock.calls.map((c) => c[0] as string);
+    expect(urls[0]).toContain("created_start=2026-09-24&created_end=2026-09-27&page=1&page_size=100");
+    expect(urls[1]).toContain("&page=2&");
+  });
+
+  it("truncated with no match → the marker resolves to an ERROR, never null", async () => {
+    fetchMock.mockResolvedValue(res(listOf(filler(100))));
+    const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(scan.incomplete).toBeInstanceOf(ReconciliationTruncatedError);
+    expect(() => resolveMarker(scan, "FEV:a")).toThrow(ReconciliationTruncatedError);
+  });
+
+  it("truncated is per pass: a marker seen inside the truncated listing still resolves to its match", async () => {
+    fetchMock.mockResolvedValue(res(listOf(filler(100))));
+    fetchMock.mockResolvedValueOnce(res(listOf([{ id: "A", observations: "FEV:a" }, ...filler(99)])));
+    const scan = await scanInvoiceMarkers(["FEV:a", "FEV:z"], window, "tok", "P1");
+    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
+    expect(() => resolveMarker(scan, "FEV:z")).toThrow(ReconciliationTruncatedError);
+  });
+
+  it("a match already seen + deadline spent on a later page → the match is returned (rule 1.10); unseen markers stay unresolved", async () => {
+    let t = 0;
+    const deadline = createDeadline(10_000, () => t);
+    fetchMock.mockImplementationOnce(async () => { t = 10_000; return res(listOf([{ id: "A", observations: "FEV:a" }, ...filler(99)])); });
+    const scan = await scanInvoiceMarkers(["FEV:a", "FEV:z"], window, "tok", "P1", deadline);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(scan.incomplete).toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
+    expect(() => resolveMarker(scan, "FEV:z")).toThrow(ReconciliationBudgetExhaustedError);
+  });
+
+  it("any other failure (non-2xx) throws the whole scan — no partial verdict", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res(listOf([{ id: "A", observations: "FEV:a" }, ...filler(99)])))
+      .mockResolvedValueOnce(res({}, 429));
+    const err = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect((err as SiigoApiError).status).toBe(429);
+  });
+
+  it("maxPages caps the GETs; a full last page then counts as truncated", async () => {
+    fetchMock.mockResolvedValue(res(listOf(filler(100))));
+    const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1", undefined, 2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(scan.requests).toBe(2);
+    expect(scan.incomplete).toBeInstanceOf(ReconciliationTruncatedError);
+  });
+
+  it.each([0, -1, 1.5, 6])("maxPages %s is refused before any GET (0 pages would read as 'complete')", async (maxPages) => {
+    await expect(scanInvoiceMarkers(["FEV:a"], window, "tok", "P1", undefined, maxPages)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "FEV:", "abc", "FEV:a-b"])("a marker %j outside the FEV:<key> shape is refused before any GET — it could never match", async (bad) => {
+    await expect(scanInvoiceMarkers(["FEV:a", bad], window, "tok", "P1")).rejects.toThrow(/Marca/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("matches whole tokens: FEV:abc is NOT found in another attempt's FEV:abcdef (client keys are 1–30 chars)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "OTHER", observations: "Consulta Provet #2 · FEV:abcdef" }])));
+    const scan = await scanInvoiceMarkers(["FEV:abc", "FEV:abcdef"], window, "tok", "P1");
+    expect(resolveMarker(scan, "FEV:abc")).toBeNull();
+    expect(resolveMarker(scan, "FEV:abcdef")).toEqual({ id: "OTHER" });
+    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toBeNull();
+  });
+
+  it("the same token twice in one document is one match, not an ambiguity", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "A", observations: "FEV:a · copia FEV:a" }])));
+    const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
+    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
+  });
+
+  it("no markers → no GET", async () => {
+    const scan = await scanInvoiceMarkers([], window, "tok", "P1");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(scan.requests).toBe(0);
+  });
+
+  it("resolveMarker refuses a marker the scan never looked for — 'not scanned' is not 'absent'", async () => {
+    fetchMock.mockResolvedValue(res(listOf([])));
+    const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
+    expect(() => resolveMarker(scan, "FEV:b")).toThrow();
   });
 });
 

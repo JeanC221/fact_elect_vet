@@ -93,6 +93,62 @@ describe("findCreditNoteByInvoice", () => {
   });
 });
 
+describe("findCreditNoteByInvoice — window and excludeIds (task 6.4)", () => {
+  const DAY = 86_400_000;
+  const cot = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date(t));
+
+  it("searches the explicit window when given one", async () => {
+    fetchMock.mockResolvedValue(res(listOf([])));
+    await findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { window: { start: "2026-09-24", end: "2026-09-27" } });
+    expect(fetchMock.mock.calls[0][0] as string).toContain("created_start=2026-09-24&created_end=2026-09-27&page=1&page_size=100");
+  });
+
+  it("without options the window is yesterday → tomorrow, exactly as before", async () => {
+    fetchMock.mockResolvedValue(res(listOf([])));
+    await findCreditNoteByInvoice("MY-INV", "tok", "P1");
+    expect(fetchMock.mock.calls[0][0] as string).toContain(`created_start=${cot(Date.now() - DAY)}&created_end=${cot(Date.now() + DAY)}&`);
+  });
+
+  it("an inverted window throws before any GET", async () => {
+    const err = await findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { window: { start: "2026-09-27", end: "2026-09-24" } })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("excluded ids (known partial credit notes) never count: 2 raw matches − 1 excluded → the other one", async () => {
+    fetchMock.mockResolvedValue(
+      res(listOf([{ id: "PARTIAL", invoice: { id: "MY-INV" } }, { id: "FULL", invoice: { id: "MY-INV" } }])),
+    );
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludeIds: ["PARTIAL"] }))
+      .resolves.toEqual({ id: "FULL" });
+  });
+
+  it("only excluded matches → null (complete listing)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "PARTIAL", invoice: { id: "MY-INV" } }])));
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludeIds: ["PARTIAL"] })).resolves.toBeNull();
+  });
+
+  it("still ambiguous when > 1 remain after excluding", async () => {
+    fetchMock.mockResolvedValue(
+      res(listOf([
+        { id: "PARTIAL", invoice: { id: "MY-INV" } },
+        { id: "A", invoice: { id: "MY-INV" } },
+        { id: "B", invoice: { id: "MY-INV" } },
+      ])),
+    );
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludeIds: ["PARTIAL"] }))
+      .rejects.toBeInstanceOf(AmbiguousReconciliationError);
+  });
+
+  it("an excluded id does not hide truncation: full last page with only excluded matches still throws", async () => {
+    const fullPage = [{ id: "PARTIAL", invoice: { id: "MY-INV" } }, ...Array.from({ length: 99 }, (_, i) => ({ id: `P-${i}`, invoice: { id: "OTHER" } }))];
+    fetchMock.mockResolvedValue(res(listOf(fullPage)));
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludeIds: ["PARTIAL"] }))
+      .rejects.toBeInstanceOf(ReconciliationTruncatedError);
+  });
+});
+
 describe("fetchCreditNoteDetail", () => {
   it("parses a detail response with a populated stamp", async () => {
     fetchMock.mockResolvedValue(res({ id: "NC-1", stamp: { cufe: "C1", status: "Accepted" } }));

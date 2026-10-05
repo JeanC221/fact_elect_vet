@@ -3113,7 +3113,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     el original rompe 20 tests; no envolver el detalle rompe 4. `postRefused` solo (con el envoltorio) no rompe ninguno:
     capa redundante sin camino alcanzable hoy. Gates: 91 archivos / 2.234 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.4 — Búsqueda en Siigo con ventana explícita y escaneo por lotes**
+- [x] **6.4 — Búsqueda en Siigo con ventana explícita y escaneo por lotes**
   - Modelo: **Opus** — reconciliación. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceReconciliation.ts`, `src/services/creditNoteReconciliation.ts` + tests.
   - Cambio: `window?: { start: string; end: string }` opcional en `findInvoiceByMarker`/`findCreditNoteByInvoice`
@@ -3124,6 +3124,18 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     actuales sin cambios de comportamiento; gates.
   - Commit: `feat(reconciliation): attempt-anchored search window and batched marker scan`
   - Depende de: —.
+  - **Hecho (2026-10-05):** `ReconcileWindow` + `reconcileWindow(Date)` = `[fecha COT − 1 d, + 2 d]`; `windowQuery`
+    (compartida con NC; sin ventana = ayer → mañana, igual que antes) rechaza fecha imposible, invertida o con
+    hora **antes** de cualquier GET. `scanInvoiceMarkers(markers, window, token, partner, deadline?, maxPages ≤ 5)`
+    → `{ matches: Map<marca, coincidencias>, incomplete?, requests }`: truncado y presupuesto agotado se guardan
+    por pasada (`incomplete`), cualquier otro fallo lanza; `resolveMarker(scan, marca)` = 1 → la coincidencia,
+    > 1 → `AmbiguousReconciliationError`, 0 → `null` **solo** con listado completo (si no, lanza `incomplete`);
+    marca no escaneada → error. `findInvoiceByMarker(…, window?)` = escaneo de 1 marca (mismo comportamiento).
+    `findCreditNoteByInvoice(…, deadline?, { window?, excludeIds? })`; el truncado se juzga sobre la página
+    cruda (excluir no lo oculta). **Además (review):** coincidencia por **token completo** `FEV:<clave>`, no por
+    subcadena (la clave del cliente admite 1–30 alfanuméricos: `FEV:abc` es prefijo de `FEV:abcdef` → el
+    escaneo cerraría un claim con la factura de otro); marcas fuera de esa forma se rechazan. Mutaciones:
+    ignorar `window` rompe 7, no lanzar `incomplete` 7, quitar el truncado 4, ignorar `excludeIds` 3.
 
 - [ ] **6.5 — Almacén de reconciliación: candidatos, lease y transiciones guardadas**
   - Modelo: **Opus** — estados de `invoice_claims` en transacción. Salvaguarda: `/code-review high`.
@@ -3326,6 +3338,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
 | 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
 | 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
+| 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3667,3 +3680,20 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(6.3) Mensajes de error construidos en dos sitios** (`errorText`/`foundInvoiceLabel` en la ruta y el mensaje propio
   de `ReconciliationBudgetExhaustedError`/`InvoiceDetailUnreadableError` en el servicio). Aceptado: textos distintos
   por capa.
+
+**Hallazgos de 6.4 (2026-10-05, `/code-review high`):**
+
+- **(6.4, para 6.6/6.7) Una coincidencia con escaneo incompleto se devuelve** (`resolveMarker`, regla 1.10/C-7): un
+  duplicado con la misma marca en páginas no leídas quedaría sin ver y el claim se cerraría `emitted` en vez de
+  `ambiguous`. Descartado como defecto (es criterio de aceptación de 6.4 y la dirección es segura: se cierra con un
+  documento que existe), pero `MarkerScan.incomplete` queda expuesto: **6.7 decide** si con `incomplete` cierra igual
+  o registra además `truncated`. **ABIERTO** (decisión de 6.6/6.7).
+- **(6.4) Bucle de NC duplicado y sin regla 1.10.** `findCreditNoteByInvoice` mantiene su propio bucle de páginas: con
+  la NC vista en la página 1 y el presupuesto agotado en la 2, lanza (la factura la devuelve). Ya listado en (1.10)
+  «NC: hit visto…». Unificarlo con `scanListing` (endpoint + predicado) = refactor de (1.6)/(1.10). **ABIERTO**.
+- **(6.4) Tamaño:** `invoiceReconciliation.ts` pasa de 371 a 479 líneas (ya era una de las 17 violaciones del límite
+  de 150). Partirlo (ventana + escaneo a su propio módulo) va con el mismo refactor. **ABIERTO**.
+- **(6.4) Marcas por subcadena en la ruta de emisión hasta 6.4:** `findInvoiceByMarker` buscaba con `includes`, así
+  que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
+  (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
+  alcanzable con una `X-Idempotency-Key` de cliente más corta.

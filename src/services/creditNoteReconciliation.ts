@@ -2,10 +2,11 @@ import { z } from "zod";
 import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoCreditNoteResponseSchema, type SiigoCreditNoteResponse } from "@/mappers/creditNote";
-import { formatColombiaDate } from "@/schemas/provet";
 import {
   AmbiguousReconciliationError,
   ReconciliationTruncatedError,
+  windowQuery,
+  type ReconcileWindow,
 } from "@/services/invoiceReconciliation";
 
 /**
@@ -84,10 +85,15 @@ async function readJson(res: Response, timeoutMs: number, what: string): Promise
   }
 }
 
-/** YYYY-MM-DD in Colombia time, offset by `daysAgo` (negative moves into the future). */
-function colombiaDate(daysAgo = 0): string {
-  const d = new Date(Date.now() - daysAgo * 86_400_000);
-  return formatColombiaDate(d);
+export interface CreditNoteLookupOptions {
+  /** Task 6.4 — search window (`reconcileWindow`); without it, yesterday → tomorrow as before. */
+  window?: ReconcileWindow;
+  /**
+   * Task 6.4 — credit notes already known NOT to be the one searched for (the
+   * invoice's partial credit notes in `credit_note_claims`): never a match.
+   * Truncation is still judged on the raw page, so excluding cannot hide it.
+   */
+  excludeIds?: readonly string[];
 }
 
 /**
@@ -100,14 +106,15 @@ export async function findCreditNoteByInvoice(
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  { window, excludeIds = [] }: CreditNoteLookupOptions = {},
 ): Promise<{ id: string } | null> {
   const what = "verificar el estado de la nota crédito";
+  const query = windowQuery(window);
+  const excluded = new Set(excludeIds);
   const matches: { id: string }[] = [];
   let lastPageWasFull = false;
   for (let page = 1; page <= MAX_RECONCILE_PAGES; page++) {
-    const url =
-      `${SIIGO_API_BASE_URL}/v1/credit-notes?created_start=${colombiaDate(1)}` +
-      `&created_end=${colombiaDate(-1)}&page=${page}&page_size=100`;
+    const url = `${SIIGO_API_BASE_URL}/v1/credit-notes?${query}&page=${page}&page_size=100`;
     const timeoutMs = lookupTimeoutMs(deadline);
     if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
     let res: Response;
@@ -129,7 +136,7 @@ export async function findCreditNoteByInvoice(
       throw new SiigoApiError("invalid_payload", "La respuesta de verificación de notas crédito no tiene el formato esperado.");
     }
     for (const cn of parsed.data.results) {
-      if (cn.invoice?.id === invoiceId) matches.push({ id: cn.id });
+      if (cn.invoice?.id === invoiceId && !excluded.has(cn.id)) matches.push({ id: cn.id });
     }
     lastPageWasFull = parsed.data.results.length === 100;
     if (!lastPageWasFull) break;
