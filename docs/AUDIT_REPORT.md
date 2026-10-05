@@ -3090,7 +3090,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       → nada que anotar para §H 6.1.
     - Parte 1 ya activa: las anulaciones completas dejan de fallar por el CHECK. 6.5+ puede desplegarse.
 
-- [ ] **6.3 — Un error de la verificación nunca libera el claim (§8.1-D)**
+- [x] **6.3 — Un error de la verificación nunca libera el claim (§8.1-D)**
   - Modelo: **Opus** — liberación de claims e Idempotency. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/invoices/route.ts` + `route.test.ts`.
   - Cambio: `reconcileWithinBudget` envuelve **todo** error de la verificación en un error propio sin status
@@ -3100,6 +3100,18 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     truncado siguen con su 409; mutación: volver a relanzar el original rompe ≥ 3 tests; gates.
   - Commit: `fix(invoices): never release the claim when the verification lookup fails`
   - Depende de: —.
+  - **Hecho (2026-10-05):** `reconcileWithinBudget` deja pasar solo `AmbiguousReconciliationError`/
+    `ReconciliationTruncatedError` (409) y `ReconciliationBudgetExhaustedError` (504); todo lo demás →
+    `EmissionUnverifiedError` (sin status, no `SiigoApiError`) → 502 `emission_unverified`, claim `unknown`. Mensaje =
+    `last_error`: error del POST primero (corte de 500), consejo al final. **Además (review):** (1) la decisión de liberar
+    se toma donde Siigo rechaza el POST (`postRefused`), no re-derivada del error que llega al `catch`; (2)
+    `reconcileInvoice` envuelve un fallo del GET de detalle tras encontrar la marca en `InvoiceDetailUnreadableError`
+    (`invoiceReconciliation.ts`, fuera de los archivos listados) para que el id llegue al mensaje («SÍ existe … NO la
+    reemita»), como ya hacía la rama de presupuesto; (3) `emission_unverified` en `errorTranslator.ts` (`retryable:
+    false`) y en `INVOICE_EMIT_CODE_OUTCOMES` (502 → `uncertain`). Tests: GET 429/401/404 tras POST #1 y #2, C-5 + 404,
+    marca encontrada + detalle 404, error no-Siigo, POST largo; 4 en `invoiceReconciliation.test.ts`. Mutación: relanzar
+    el original rompe 20 tests; no envolver el detalle rompe 4. `postRefused` solo (con el envoltorio) no rompe ninguno:
+    capa redundante sin camino alcanzable hoy. Gates: 91 archivos / 2.234 tests, `tsc` 0, build exit 0.
 
 - [ ] **6.4 — Búsqueda en Siigo con ventana explícita y escaneo por lotes**
   - Modelo: **Opus** — reconciliación. Salvaguarda: `/code-review high`.
@@ -3313,6 +3325,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
 | T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
 | 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
+| 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3625,7 +3638,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(T6 plan, nuevo, 🔴) Un 4xx del GET de verificación libera el claim.** `fetchListPage`/`getInvoiceBody` lanzan con el
   status del GET (`invoiceReconciliation.ts:188-190,322-324`); `reconcileWithinBudget` lo relanza (`invoices/route.ts:149`)
   y `provablyCreatedNothing` lo lee como rechazo del POST → `releaseInvoiceClaim` (`:541-542`) tras un POST ambiguo
-  (429/401/404 en la verificación). Sin test. La NC total no lo sufre (`claimResolved`). **ABIERTO → 6.3.**
+  (429/401/404 en la verificación). Sin test. La NC total no lo sufre (`claimResolved`). **CERRADO en 6.3.**
 - **(T6 plan) `audit_events` tiene 0 filas en producción** (medido): la auditoría de T3 aún no se ha ejercido allí
   (¿no desplegada o sin tráfico?). Comprobar al desplegar; no es de T6.
 
@@ -3645,3 +3658,12 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(6.1) Índice parcial vs. orden de candidatos:** `invoice_claims_reconcile_idx (attempt_started_at)` sirve el
   filtro de §8.2-C.1; el `ORDER BY reconcile_checked_at NULLS FIRST LIMIT 10` se ordena en memoria sobre ese
   puñado de filas. Aceptado (tabla pequeña); 6.5 no debe asumir que el índice da el orden.
+
+**Hallazgos de 6.3 (2026-10-05, `/code-review high`):**
+
+- **(6.3) Tras el reintento solo se guarda el error del POST #2.** Si el POST #1 colgó y el #2 dio 5xx, `last_error`
+  muestra solo el #2 (igual que la rama de presupuesto de 1.10). **ABIERTO**, menor: el panel no distingue «dos POST
+  enviados»; el riesgo ya lo cubre el claim `unknown`.
+- **(6.3) Mensajes de error construidos en dos sitios** (`errorText`/`foundInvoiceLabel` en la ruta y el mensaje propio
+  de `ReconciliationBudgetExhaustedError`/`InvoiceDetailUnreadableError` en el servicio). Aceptado: textos distintos
+  por capa.

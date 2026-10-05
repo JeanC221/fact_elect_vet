@@ -138,7 +138,8 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   database_unavailable: { status: 503, outcome: "blocked" },
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
-  // Siigo POST and its reconciliation answer them with 502 too, after the claim.
+  // Siigo POST answers them with 502 too, after the claim. (A failed
+  // reconciliation lookup is `emission_unverified` since task 6.3.)
   missing_credentials: BLOCKED_502,
   missing_config: BLOCKED_502,
   auth_failed: BLOCKED_502,
@@ -151,11 +152,13 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   ambiguous_reconciliation: { status: 409, outcome: "uncertain" },
   reconciliation_truncated: { status: 409, outcome: "uncertain" },
   emission_time_budget_exhausted: { status: 504, outcome: "uncertain" },
+  emission_unverified: { status: 502, outcome: "uncertain" },
   // Siigo refused the POST (4xx, errorTranslator codes): the route released the
   // claim — nothing was created. Not here, on purpose: `duplicated_document`/
   // `already_exists` (a document DOES exist), `invalid_payload` (also a Zod
-  // failure reading a 2xx answer, claim `unknown`) and `default` (also a 4xx
-  // from the reconciliation GET after an ambiguous POST).
+  // failure reading a 2xx answer, claim `unknown`) and `default` (until task
+  // 6.3 also a 4xx from the reconciliation GET with the claim wrongly
+  // released; kept out so older audit rows and new ones read alike).
   invalid_identification: SIIGO_REFUSED,
   invalid_total_payments: SIIGO_REFUSED,
   parameter_required: SIIGO_REFUSED,

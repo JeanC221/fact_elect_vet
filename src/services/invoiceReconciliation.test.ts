@@ -7,6 +7,7 @@ import {
   fetchInvoiceSource,
   reconcileInvoice,
   AmbiguousReconciliationError,
+  InvoiceDetailUnreadableError,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "./invoiceReconciliation";
@@ -247,6 +248,27 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     expect((err as ReconciliationBudgetExhaustedError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
     expect((err as Error).message).toContain("la factura sí existe: id INV-1, número 7");
     expect((err as Error).name).toBe("ReconciliationBudgetExhaustedError");
+  });
+
+  it.each([429, 404, 500])("(6.3) the detail GET answers %i after a match → InvoiceDetailUnreadableError with the id, no status", async (status) => {
+    fetchMock
+      .mockResolvedValueOnce(res(listOf([{ id: "INV-1", number: 7, observations: "FEV:k" }])))
+      .mockResolvedValueOnce(res({}, status));
+    const err = await reconcileInvoice("FEV:k", "tok", "P1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
+    expect(err).not.toBeInstanceOf(SiigoApiError);
+    expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
+    expect(((err as InvoiceDetailUnreadableError).detailError as SiigoApiError).status).toBe(status);
+    expect((err as Error).message).toContain("sí existe en Siigo (id INV-1, número 7)");
+  });
+
+  it("(6.3) a detail body that fails the schema after a match keeps the id too", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res(listOf([{ id: "INV-1", observations: "FEV:k" }])))
+      .mockResolvedValueOnce(res({ unexpected: true }));
+    const err = await reconcileInvoice("FEV:k", "tok", "P1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
+    expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1" });
   });
 
   it("a deadline spent before a LATER page does not demote a match already seen: the hit is returned (C-7 reasoning)", async () => {

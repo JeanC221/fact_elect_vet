@@ -137,6 +137,25 @@ export class ReconciliationBudgetExhaustedError extends SiigoApiError {
   }
 }
 
+/**
+ * Task 6.3 — the list lookup SAW the marker but the detail GET (CUFE) failed
+ * for a reason other than the request deadline (4xx, 5xx, own timeout,
+ * unreadable body). Not a `SiigoApiError` and without a status, like the
+ * budget twin above: the id must reach whoever releases the claim.
+ */
+export class InvoiceDetailUnreadableError extends Error {
+  constructor(
+    readonly foundInvoice: ReconciledInvoice,
+    readonly detailError: unknown,
+  ) {
+    super(
+      `La factura sí existe en Siigo (id ${foundInvoice.id}${foundInvoice.number !== undefined ? `, número ${foundInvoice.number}` : ""}), ` +
+        `pero no se pudo leer su detalle: ${detailError instanceof Error ? detailError.message : String(detailError)}`,
+    );
+    this.name = "InvoiceDetailUnreadableError";
+  }
+}
+
 /** Task 1.10 — each lookup gets min(30 s, time left in the request). */
 function lookupTimeoutMs(deadline?: Deadline): number {
   return deadline ? Math.min(SIIGO_RECONCILE_TIMEOUT_MS, deadline.remainingMs()) : SIIGO_RECONCILE_TIMEOUT_MS;
@@ -347,6 +366,6 @@ export async function reconcileInvoice(
     if (err instanceof ReconciliationBudgetExhaustedError) {
       throw new ReconciliationBudgetExhaustedError("leer la factura verificada", hit);
     }
-    throw err;
+    throw new InvoiceDetailUnreadableError(hit, err);
   }
 }
