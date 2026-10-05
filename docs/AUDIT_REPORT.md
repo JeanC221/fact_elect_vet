@@ -3751,7 +3751,7 @@ historial (`hasRows`, `hasLiveInvoice` = alguna fila no `Annulled`, `rejected` =
 Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea
 `consultation_edit_locks` o el índice nuevo se despliega antes de 5.2.** 5.3 y 5.4 son puros/testeables sin BD real.
 
-- [ ] **5.1 — SQL de T5 (tabla de bloqueo + índice de `invoices`) y test de forma**
+- [x] **5.1 — SQL de T5 (tabla de bloqueo + índice de `invoices`) y test de forma**
   - Modelo: **Opus** — esquema de BD. Salvaguarda: `/code-review high`.
   - Archivos: `docs/SQL_T5_cola.sql` (nuevo), `src/test/editLocksSchema.test.ts` (nuevo).
   - Cambio: §9.2-A. Transacción con `lock_timeout`; V1–V4. Test de forma: el `CHECK` de `editing_role` contiene
@@ -3761,6 +3761,22 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     un rol, tocar `invoice_claims`) rompen ≥ 1 test; gates.
   - Commit: `feat(db): T5 SQL — soft edit locks table and invoices.consultation_id index`
   - Depende de: —.
+  - **Hecho (2026-10-05):** una transacción (`lock_timeout = 5s` → tabla → índice → **RLS sin políticas + `REVOKE
+    ALL … FROM anon, authenticated`**, como el resto de `public`; añadido por `/code-review high`, no estaba en
+    §9.2-A) y V1 (columnas), V1b (PK + 3 `CHECK`), V1c (RLS, 0 políticas, `anon` sin privilegios, `backup_reader`
+    con `SELECT`), V2 (índices de `invoices`), V3 (B9, con `max(created_at)` para decidir la ventana de 5 días), V4
+    (claims por estado + bloqueos). Constante compartida nueva `src/mappers/deviceId.ts`: `DEVICE_ID_PATTERN` y
+    `generateDeviceId()` (UUID sin guiones, 32 hex). **Corrige §9.2-C:** «como `generateIdempotencyKey`» era
+    erróneo — esa función recorta a 30 caracteres y fallaría el `CHECK`; **5.6/5.8 usan `generateDeviceId`**.
+    **Correrlo fuera del horario de atención:** `CREATE INDEX` detiene las escrituras de `invoices` hasta el
+    `COMMIT` y las nuevas hacen cola detrás de su espera (encabezado del script). **Probado en Postgres 16 local**
+    con `invoices`/`invoice_claims` mínimos y los roles de Supabase (`anon`/`authenticated` con privilegios por
+    defecto, `backup_reader` con los *default privileges* de T3): ×2 → V1–V4 idénticos (solo `NOTICE … skipping`);
+    los 3 `CHECK` rechazan mayúsculas, 31 hex, rol `root` y `until ≤ since`; el upsert de §9.2-E corre y devuelve
+    `held = t`; `SET ROLE anon` → `permission denied`; con una fila de `invoices` bloqueada → `ROLLBACK` a los 5 s y
+    0 objetos creados. Test: 10 casos; mutaciones (quitar `employee`, tocar `invoice_claims`, otro regex, quitar
+    `lock_timeout`, índice sin `IF NOT EXISTS`) rompen 1 cada una; `Record<CredentialRole, true>` hace fallar `tsc`
+    si el tipo cambia.
 
 - [ ] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
   - Modelo: **Haiku** — solo registro.
@@ -3982,6 +3998,7 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | 6.12 §H review 2 | (este commit) | 2.549 | 2026-10-05 | `/code-review high` sobre `dea2468..242d481`: 8 hallazgos, 8 aplicados. Backoff solo por fallos persistentes (`detail.persistent`, decidido por la pasada; transitorios y `claim_changed` se reintentan) en vez de por quién escribió la fila; sin la rama `actor_role = 'system'`; test que emula el predicado sobre los eventos escritos (segunda pasada salta / reintenta; mutaciones detectadas); contrato SQL fijado en el test; `hasOwnProperty.call` en vez de `Object.hasOwn` (bundle cliente); la ruta admin lee sus códigos de `HISTORY_REPAIR_OUTCOMES`; `audit` como subobjeto `{ outcome, code }`. SQL probado en Postgres 16 local (7 casos). Gates: 99 archivos / 2.549 tests, `tsc` 0, build exit 0 |
 | 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
 | T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
+| 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4502,3 +4519,9 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - Forma real de `GET /v1/invoices/{id}`: ítems con `code`, `description`, `id`, `price`, `quantity`, `total`, `taxes[]` (`id`, `name`, `percentage`, `type`, `value`); **sin `discount`, sin `taxed_price` y sin `taxes[].base_value`**. `price` es **neto** (`value` = `round2(cantidad × price × % / 100)` y `total` = base + IVA en 8/8 ítems); Σ(ítems) = Σ(pagos) = `total` en 3/3; IVA 19 %, 5 % y 0 % vistos. `stamp` ausente en 2 e `{status: Draft}` en 1.
 - **Defecto hallado y corregido:** `creditNoteFromSiigo.ts` exigía `discount` y `base_value`; toda anulación completa real habría fallado cerrada. Ahora ambos son opcionales (sin `discount` = 0; `base_value` se compara con la base solo si viene; el `value` del impuesto y el `total` se siguen comprobando; un descuento ≠ 0 sigue rechazado). Tests con la forma observada.
 - **Límites:** ninguna de las 100 facturas llevaba la marca `FEV:` (no son de la app); no se midió ninguna con descuento; no hay NC. Repetir con una factura emitida desde la app en sandbox.
+
+**(5.1) Respaldo y restauración no cuentan la tabla nueva — ABIERTO.** `docs/RESTAURACION_T3.md` (§1.6 y paso 5)
+fija la aceptación «las 6 tablas con `relrowsecurity = true`»; tras 5.2 `public` tiene **7** (`consultation_edit_locks`,
+con RLS por el propio script). El respaldo sí la incluye (`backup_reader` la lee por los *default privileges* de T3;
+V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del recuento) en 5.10 o como docs aparte;
+`.github/workflows/backup.yml:197` solo cuenta `invoice_claims` y `audit_events` y no necesita cambio.
