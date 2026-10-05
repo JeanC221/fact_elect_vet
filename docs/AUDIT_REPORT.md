@@ -3825,7 +3825,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `RangeError`). Mutaciones: `annulled` → FACTURADO rompe 2, sin claim + historial → PENDIENTE rompe 1, bloqueo en
     todos los estados rompe 10, estado desconocido → PENDIENTE rompe 4, sin suelo rompe 3.
 
-- [ ] **5.4 — Lectura cruzada en una consulta**
+- [x] **5.4 — Lectura cruzada en una consulta**
   - Modelo: **Opus** — lee `invoice_claims` y decide qué ve la recepción. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/queueStateStore.ts` (nuevo) + test.
   - Cambio: §9.2-D (`readQueueState(ids, deviceId, deadline)`): una sentencia, `now()` de Postgres, timeout
@@ -3835,6 +3835,29 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     vencido/ajeno/propio); gates.
   - Commit: `feat(queue): single-query claims/history/lock cross for the queue`
   - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+  - **Hecho (2026-10-05):** `readQueueState(ids, deviceId | null, deadline)` → `{ serverNow, rows: Map<id,
+    { claim, history, lock }> }`: las entradas de `queueRowState` (5.3) salvo `now`/`minAgeMinutes`, sin decidir nada.
+    Desvíos de §9.2-D: (a) **sin `stale` ni `has_live` en el SQL**: 5.3 calcula la antigüedad con `serverNow` (= `now()`
+    de Postgres de la transacción, el mismo con el que se filtra el bloqueo) y no usa `has_live`; parámetros = `$1
+    text[]` de ids y `$2` = puesto (`NULL` sin `X-Device-Id` → `mine` falso por `COALESCE`); se añade
+    `editing_since` (5.3 lo necesita). (b) **Tope en los dos lados** (`/code-review high` #1/#2): el `Promise.race` de
+    `min(5 s, restante)` cubre también la espera de conexión del pool (hasta 10 s), y la conexión que llega tarde se
+    devuelve sin usar; en el servidor, `BEGIN READ ONLY; SET LOCAL statement_timeout = <restante>` (patrón de
+    `listAuditEvents`) → un SELECT abandonado no ocupa una de las 5 conexiones de las rutas fiscales. Por eso son 3
+    sentencias de cliente (`BEGIN+SET`, **1 SELECT**, `COMMIT`), no 1: el criterio «1 consulta para N ids» se cumple
+    como 1 SELECT del cruce, nunca uno por id. (c) Ids repetidos se consultan una vez; ids vacíos → `serverNow: null`
+    sin BD (5.5 decide qué poner en `meta.serverNow`). Errores: `QueueStateReadError` con `code` `budget_exhausted`
+    (sin BD), `timeout` (carrera o `57014`), `query_failed` (con `cause`), `invalid_row` (fila sin estado, `attempt_
+    started_at` nulo/ilegible, rol de bloqueo fuera del `CHECK`, id faltante o repetido: nunca un PENDIENTE
+    silencioso); `RangeError` solo por fallo del llamador (puesto mal formado, id no string o vacío). Tests: 24 con
+    pool simulado; mutaciones (sin abandono, tope fijo, sin dedupe, sin `COALESCE`, bloqueo vencido incluido, sin
+    deadline) rompen 1, 1, 1, 1, 1 y 3. **Probado en Postgres 16 local** con el DDL de 5.1 y un `invoice_claims` con
+    el `CHECK` de 6.1: 14 consultas (+1 repetida) → 3 sentencias y 1 SELECT; B3 → `history_missing`, B7 → `rebill`
+    con `creditNoteId`, B9 → `legacy_history`, bloqueo vencido → sin bloqueo, ajeno → EN_EDICION, propio → `mine`,
+    ajeno sobre `emitted` → ignorado, `pending` 2/30 min → EN_PROCESO/ERROR, `Rejected` → `dian_rejected`, `annulling`
+    con motivo → `annulment_unconfirmed`; sin puesto → `mine: false`; tabla bloqueada con tope de 1,5 s → `timeout` a
+    los 1.502 ms y **0 sentencias del cruce vivas en el servidor**; tabla inexistente → `query_failed`. `/code-review
+    high`: 6 hallazgos, 2 aplicados (#1, #2), 4 descartados/derivados → §H.
 
 - [ ] **5.5 — `GET /api/consultations` devuelve el estado por fila**
   - Modelo: **Opus** — frontera caché/claims y ruta de la que depende el disparo de 6.10. Salvaguarda:
@@ -4027,6 +4050,7 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
 | 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
 | 5.3 | (este commit) | 2.598 | 2026-10-05 | `src/mappers/queueState.ts` (`queueRowState`, `QueueState`, `canBill`) + 39 tests; `attemptOlderThan` exportado de `claimReconciliation.ts` y usado por `decideClaim` y la cola (un solo criterio de «huérfano»). Fila 13 → `creditNoteId` (el claim `annulled` guarda la NC). `/code-review high`: 10 hallazgos, 7 aplicados (#1 `annulling` sin factura no promete revisión automática, #2 EN_EDICION siempre `editing_elsewhere`, #3 `creditNoteId`, #4 `last_error` en blanco → texto fijo, #5 fechas del bloqueo validadas, #8 `attemptOlderThan` compartido, #9 recorte por punto de código), #6 descartado por spec (respuesta 5 de Jean), #7 → §H, #10 descartado (`CHECK` de BD + tipo). Gates: 101 archivos / 2.598 tests, `tsc` 0, build exit 0 |
+| 5.4 | (este commit) | 2.622 | 2026-10-05 | `src/services/queueStateStore.ts` (`readQueueState`, `QueueStateReadError`, `QUEUE_STATE_SQL`, `QUEUE_STATE_TIMEOUT_MS`) + 24 tests. 1 SELECT para N ids (`unnest($1::text[])`), `now()` de Postgres, en `BEGIN READ ONLY` con `statement_timeout` = restante de `min(5 s, deadline)`; la conexión que llega tras el tope se devuelve sin usar. Sin `stale`/`has_live` (los decide 5.3). Probado en Postgres 16 local (B3, B7, B9, bloqueo vencido/ajeno/propio, timeout con cancelación en servidor). `/code-review high`: 6 hallazgos, 2 aplicados (#1 tope en servidor, #2 espera de conexión), 4 → §H. Gates: 102 archivos / 2.622 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4562,3 +4586,16 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(5.3, abierto, menor)** Un claim `emitted` cuya fila de historial (`invoice_id` del claim) está `Annulled` o `Draft`
   sale como FACTURADO normal (`reason: null`): la contradicción claim/historial no se señala. No está en la tabla de
   §9.2-B y no cambia «¿se puede facturar?» (no). Candidato a un `reason` propio en T11 (reconsulta DIAN).
+- **(5.4, para 5.5)** `readQueueState` lanza `RangeError` con un `deviceId` mal formado (fallo del llamador). La ruta
+  debe validar `X-Device-Id` en el GET y pasar `null` si falta **o es inválido** (el bloqueo es solo aviso: a lo sumo
+  la propia consulta sale como «abierta en otro puesto»), nunca propagar el `RangeError` como 500 del sondeo.
+  Del `/code-review high` de 5.4 (#3).
+- **(5.4, abierto, por diseño)** `has_rows` cuenta filas de `invoices` de **cualquier** estado (fila 4 de §9.2-B,
+  respuesta 5 de Jean). Una consulta cuyo único historial está `Annulled` y cuyo claim `annulled` borró un admin
+  («Liberar» de 6.11 admite claims no `emitted`) queda FACTURADO (`legacy_history`) y no se puede refacturar desde la
+  cola. Hoy (filtro del navegador) pasa lo mismo. Decisión de Jean si se quiere `has_live` en la fila 4.
+  Del `/code-review high` de 5.4 (#4).
+- **(5.4, aceptado)** Una sola fila imposible por el esquema (`attempt_started_at` nulo, rol fuera del `CHECK`) deja
+  **toda** la cola en `unavailable` (`invalid_row`) en vez de marcar esa fila como ERROR: falla cerrado (la UI vuelve
+  al filtro por historial) y lo impiden `NOT NULL`/`CHECK`. El `Promise.race` con tope sigue duplicado en forma con
+  `writeAuditEvent` (semántica distinta: aquí abandona la conexión). Del `/code-review high` de 5.4 (#5, #6).
