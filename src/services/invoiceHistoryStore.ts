@@ -223,6 +223,37 @@ export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): 
   return { persisted, entry };
 }
 
+/**
+ * The history rows of a full annulment, inside the caller's transaction and
+ * AFTER its claim transition (lock order claim → `invoices`): the original is
+ * read `FOR UPDATE`, the credit note's row inserted (`DO NOTHING`) and the
+ * original → `Annulled` unless the credit note came back `Rejected`
+ * (`buildAnnulmentHistory`). Shared by `recordAnnulment` and the orphan-claim
+ * reconciler (task 6.7). `onBuilt` sees the rows before the first write.
+ */
+export async function writeAnnulmentRows(
+  client: Queryable,
+  target: { consultationId: string; invoiceId: string },
+  response: AnnulmentResponse,
+  emittedAt: Date,
+  onBuilt?: (built: ReturnType<typeof buildAnnulmentHistory>) => void,
+): Promise<{ entry: InvoiceHistoryEntry; originalAnnulled: boolean }> {
+  const original = await readHistoryRow(client, target.invoiceId, true);
+  const built = buildAnnulmentHistory(target, original, response, emittedAt);
+  onBuilt?.(built);
+  const entry = (await insertHistoryRow(client, storable(built.creditNoteEntry))).entry;
+  let originalAnnulled = false;
+  if (built.annulledOriginal) {
+    const updated = await client.query(
+      `UPDATE invoices SET status = 'Annulled', observations = $2
+       WHERE invoice_id = $1 AND status <> 'Annulled'`,
+      [target.invoiceId, built.annulledOriginal.observations ?? null],
+    );
+    originalAnnulled = Boolean(updated.rowCount);
+  }
+  return { entry, originalAnnulled };
+}
+
 export interface RecordAnnulmentInput {
   consultationId: string;
   /** The Siigo id of the invoice being annulled. */
@@ -253,19 +284,13 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
     response.id,
     async (client) => {
       warnClaimUnchanged("anulación", response.id, await closeAnnulmentClaim(consultationId, closeClaim, client));
-      const original = await readHistoryRow(client, invoiceId, true);
-      built = buildAnnulmentHistory(target, original, response, emittedAt);
-      // Kept if a later statement fails: the caller still gets the original's display fields.
-      entry = storable(built.creditNoteEntry);
-      entry = (await insertHistoryRow(client, entry)).entry;
-      if (built.annulledOriginal) {
-        const updated = await client.query(
-          `UPDATE invoices SET status = 'Annulled', observations = $2
-           WHERE invoice_id = $1 AND status <> 'Annulled'`,
-          [invoiceId, built.annulledOriginal.observations ?? null],
-        );
-        originalAnnulled = Boolean(updated.rowCount);
-      }
+      const written = await writeAnnulmentRows(client, target, response, emittedAt, (b) => {
+        // Kept if a later statement fails: the caller still gets the original's display fields.
+        built = b;
+        entry = storable(b.creditNoteEntry);
+      });
+      entry = written.entry;
+      originalAnnulled = written.originalAnnulled;
     },
     () => closeAnnulmentClaim(consultationId, closeClaim),
   );

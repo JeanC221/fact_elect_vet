@@ -241,6 +241,7 @@ import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
   reconcileInvoice,
   AmbiguousReconciliationError,
+  InvoiceDetailUnreadableError,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
@@ -678,6 +679,114 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(res.status).toBe(502);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    describe("task 6.3: a failed verification lookup never releases the claim (§8.1-D)", () => {
+      let errSpy: ReturnType<typeof vi.spyOn>;
+      beforeEach(() => { errSpy = vi.spyOn(console, "error").mockImplementation(() => {}); });
+      afterEach(() => errSpy.mockRestore());
+
+      // What `fetchListPage`/`getInvoiceBody` throw on a non-2xx: code `default`, the GET's status.
+      const getFailures = [429, 401, 404] as const;
+
+      it.each(getFailures)("GET %i after an ambiguous POST #1 → claim `unknown`, 0 DELETE, no retry", async (status) => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("default", `La verificación en Siigo falló (HTTP ${status}).`, status));
+
+        const res = await POST(makeRequest(validBody));
+        const json = await res.json();
+
+        expect(res.status).toBe(502);
+        expect(json.error.code).toBe("emission_unverified");
+        expect(json.error.message).toContain(`HTTP ${status}`);
+        expect(json.error.message).toContain("Siigo falló al emitir (Unhandled error)");
+        expect(submitInvoice).toHaveBeenCalledTimes(1);
+        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(claims.get(CONSULTATION_ID)?.last_error).toContain(`HTTP ${status}`);
+        expect(db.log).not.toContain("DELETE FROM invoice_claims");
+      });
+
+      it.each(getFailures)("GET %i after an ambiguous POST #2 → claim `unknown`, 0 DELETE, no third POST", async (status) => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+        vi.mocked(reconcileInvoice)
+          .mockResolvedValueOnce(null)
+          .mockRejectedValueOnce(new SiigoApiError("default", `La verificación en Siigo falló (HTTP ${status}).`, status));
+
+        const res = await POST(makeRequest(validBody));
+
+        expect(res.status).toBe(502);
+        expect((await res.json()).error.code).toBe("emission_unverified");
+        expect(submitInvoice).toHaveBeenCalledTimes(2);
+        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(db.log).not.toContain("DELETE FROM invoice_claims");
+      });
+
+      it("C-5 + GET 404: `duplicated_document` followed by a failed lookup keeps the claim `unknown`", async () => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("duplicated_document", "El documento ya existe.", 400));
+        vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("default", "La verificación en Siigo falló (HTTP 404).", 404));
+
+        const res = await POST(makeRequest(validBody));
+
+        expect(res.status).toBe(502);
+        expect((await res.json()).error.code).toBe("emission_unverified");
+        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(db.log).not.toContain("DELETE FROM invoice_claims");
+      });
+
+      it("the marker was FOUND but the detail GET 404s: claim `unknown`, last_error names the id and says NOT to re-emit", async () => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(
+          new InvoiceDetailUnreadableError({ id: "INV-9", number: 77 }, new SiigoApiError("default", "No se pudo leer la factura verificada (HTTP 404).", 404)),
+        );
+
+        const res = await POST(makeRequest(validBody));
+        const json = await res.json();
+
+        expect(res.status).toBe(502);
+        expect(json.error.code).toBe("emission_unverified");
+        expect(json.error.message).toContain("SÍ existe en Siigo (id INV-9, número 77)");
+        expect(json.error.message).toContain("NO la reemita");
+        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+        expect(claims.get(CONSULTATION_ID)?.last_error).toContain("id INV-9");
+        expect(db.log).not.toContain("DELETE FROM invoice_claims");
+      });
+
+      it("found marker with long POST and lookup errors: last_error keeps 'SÍ existe' and 'NO la reemita' after the 500-char cut", async () => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", `Siigo 500: ${"x".repeat(900)}`, 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(
+          new InvoiceDetailUnreadableError({ id: "INV-9", number: 77 }, new SiigoApiError("default", `detalle: ${"y".repeat(900)}`, 500)),
+        );
+
+        await POST(makeRequest(validBody));
+
+        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        expect(lastError).toContain("SÍ existe en Siigo (id INV-9");
+        expect(lastError).toContain("NO la reemita");
+      });
+
+      it("a long POST error reaches last_error shortened (100 chars) so the advice survives the 500-char cut", async () => {
+        const longPost = `Siigo 500: ${"x".repeat(300)}`;
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", longPost, 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("default", "La verificación en Siigo falló (HTTP 429).", 429));
+
+        await POST(makeRequest(validBody));
+
+        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        expect(lastError).toContain(longPost.slice(0, 100));
+        expect(lastError).not.toContain(longPost);
+        expect(lastError).toContain("revise en Siigo Nube");
+      });
+
+      it("a non-Siigo failure of the lookup (unreadable answer) is unverified too, not a 400 invalid_payload", async () => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", "Unhandled error", 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(new TypeError("boom"));
+
+        const res = await POST(makeRequest(validBody));
+
+        expect(res.status).toBe(502);
+        expect((await res.json()).error.code).toBe("emission_unverified");
+        expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      });
     });
 
     it("returns 409 and blocks when the marker matches more than one document", async () => {

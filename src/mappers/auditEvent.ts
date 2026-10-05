@@ -6,6 +6,7 @@ import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
+import type { ReconcileCode } from "@/mappers/claimReconciliation";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -25,6 +26,26 @@ const shortText = z.string().min(1).max(100);
 const bool = z.boolean();
 const count = z.number().int().min(0);
 
+/** Task 6.7 — what started a reconciliation pass (§8.2-E/F/G). */
+export const RECONCILE_TRIGGERS = ["cron", "queue", "admin"] as const;
+export type ReconcileTrigger = (typeof RECONCILE_TRIGGERS)[number];
+
+/** `code` of `claim.reconcile`: the §8.2-D table plus 6.6's extra codes, nothing else. */
+export const CLAIM_RECONCILE_CODES = [
+  "emitted", "ambiguous", "absent", "released", "absent_proven", "annulled", "annulment_unconfirmed",
+  "annulment_released", "truncated", "error", "claim_changed", "unreliable_start", "document_seen", "not_eligible",
+] as const satisfies readonly ReconcileCode[];
+
+/** `code` of `ops.reconcile_run`: why the pass ended early; `null` = it ran to the end. */
+export const RECONCILE_RUN_CODES = ["database_unavailable", "deadline", "siigo_cap", "siigo_error", "siigo_auth"] as const;
+export type ReconcileRunCode = (typeof RECONCILE_RUN_CODES)[number];
+
+/** Events whose `code` is a closed list: any other value is dropped to null. */
+export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {
+  "claim.reconcile": CLAIM_RECONCILE_CODES,
+  "ops.reconcile_run": RECONCILE_RUN_CODES,
+};
+
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
 export const AUDIT_DETAIL_SCHEMAS = {
   "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool }).partial().strict(),
@@ -37,6 +58,16 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "auth.login_failed": z.object({ count: z.number().int().min(1) }).partial().strict(),
+  "claim.reconcile": z
+    .object({ previousStatus: shortText, absentCount: count, trigger: z.enum(RECONCILE_TRIGGERS), persisted: bool })
+    .partial()
+    .strict(),
+  "ops.reconcile_run": z
+    .object({ trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count })
+    .partial()
+    .strict(),
+  // Task 6.8 — the endpoint's throttle slot, written before a cron/admin pass (`reconcileThrottle.ts`).
+  "ops.reconcile_start": z.object({ trigger: z.enum(RECONCILE_TRIGGERS) }).partial().strict(),
 } as const;
 
 export const auditEventSchema = z.object({
@@ -89,6 +120,8 @@ export function sanitizeAuditEvent(input: unknown): AuditEvent | null {
     const parsed = auditEventSchema.shape[key].safeParse(src[key] ?? null);
     out[key] = parsed.success ? parsed.data : null;
   }
+  const codes = Object.prototype.hasOwnProperty.call(AUDIT_CODE_ALLOWLISTS, base.data.event) ? AUDIT_CODE_ALLOWLISTS[base.data.event] : null;
+  if (codes && !codes.includes(out.code as string)) out.code = null;
   out.detail = sanitizeDetail(base.data.event, src.detail);
   const final = auditEventSchema.safeParse(out);
   return final.success ? final.data : null;
@@ -138,7 +171,8 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   database_unavailable: { status: 503, outcome: "blocked" },
   // Provet reads / Siigo auth, before the claim (502). `request_timeout`,
   // `service_unavailable`, `invalid_payload` and `default` are NOT here: the
-  // Siigo POST and its reconciliation answer them with 502 too, after the claim.
+  // Siigo POST answers them with 502 too, after the claim. (A failed
+  // reconciliation lookup is `emission_unverified` since task 6.3.)
   missing_credentials: BLOCKED_502,
   missing_config: BLOCKED_502,
   auth_failed: BLOCKED_502,
@@ -151,11 +185,13 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   ambiguous_reconciliation: { status: 409, outcome: "uncertain" },
   reconciliation_truncated: { status: 409, outcome: "uncertain" },
   emission_time_budget_exhausted: { status: 504, outcome: "uncertain" },
+  emission_unverified: { status: 502, outcome: "uncertain" },
   // Siigo refused the POST (4xx, errorTranslator codes): the route released the
   // claim — nothing was created. Not here, on purpose: `duplicated_document`/
   // `already_exists` (a document DOES exist), `invalid_payload` (also a Zod
-  // failure reading a 2xx answer, claim `unknown`) and `default` (also a 4xx
-  // from the reconciliation GET after an ambiguous POST).
+  // failure reading a 2xx answer, claim `unknown`) and `default` (until task
+  // 6.3 also a 4xx from the reconciliation GET with the claim wrongly
+  // released; kept out so older audit rows and new ones read alike).
   invalid_identification: SIIGO_REFUSED,
   invalid_total_payments: SIIGO_REFUSED,
   parameter_required: SIIGO_REFUSED,

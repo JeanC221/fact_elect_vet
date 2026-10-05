@@ -36,6 +36,15 @@ export function buildEmissionMarker(emissionKey: string): string {
   return `FEV:${emissionKey}`;
 }
 
+/** Shape of `buildEmissionMarker` over an Idempotency-Key (alphanumeric, `siigoApi.ts`). */
+const EMISSION_MARKER = /^FEV:[A-Za-z0-9]+$/;
+const MARKER_TOKENS = /FEV:[A-Za-z0-9]+/g;
+
+/** Task 6.7 — `marker` has the shape `scanInvoiceMarkers` accepts (it throws on any other). */
+export function isEmissionMarker(marker: string): boolean {
+  return EMISSION_MARKER.test(marker);
+}
+
 /** Staff-facing note stored on the Siigo document. */
 export function buildObservations(consultationId: string, emissionKey: string): string {
   return `Consulta Provet #${consultationId} · ${buildEmissionMarker(emissionKey)}`;
@@ -95,13 +104,55 @@ export class ReconciliationTruncatedError extends Error {
   }
 }
 
+const DAY_MS = 86_400_000;
+
 /** YYYY-MM-DD in Colombia time, offset by `daysAgo` (negative moves into the future — used by C-4 to reach tomorrow). */
 function colombiaDate(daysAgo = 0): string {
-  const d = new Date(Date.now() - daysAgo * 86_400_000);
+  const d = new Date(Date.now() - daysAgo * DAY_MS);
   return formatColombiaDate(d);
 }
 
-const MAX_RECONCILE_PAGES = 5;
+/** Task 6.4 — `created_start`/`created_end` of a list lookup, `YYYY-MM-DD` in Colombia time. */
+export interface ReconcileWindow {
+  start: string;
+  end: string;
+}
+
+/**
+ * Task 6.4 (P5, docs/AUDIT_REPORT.md §8.1-G) — the window anchored to the
+ * ATTEMPT, not to now: `[date(start) − 1 d, date(start) + 2 d]`. A claim
+ * reconciled days later still searches the days its POST ran; one extra day
+ * on each side covers the unmeasured time zone of `metadata.created`, and the
+ * end sits one day further because Siigo reads a bare date as `T00:00:00` (C-4).
+ */
+export function reconcileWindow(attemptStartedAt: Date): ReconcileWindow {
+  const t = attemptStartedAt.getTime();
+  if (!Number.isFinite(t)) throw new Error("Ventana de verificación inválida: inicio del intento sin fecha.");
+  return { start: formatColombiaDate(new Date(t - DAY_MS)), end: formatColombiaDate(new Date(t + 2 * DAY_MS)) };
+}
+
+/** `YYYY-MM-DD` that names a real day (2026-02-30 would be shifted by whoever parses it). */
+function isCalendarDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/**
+ * Query string of a list lookup. Without `window`, yesterday → tomorrow (C-4,
+ * unchanged for the in-request callers). The values go into the URL: a
+ * malformed or inverted window throws (unresolved), never searches other days.
+ */
+export function windowQuery(window?: ReconcileWindow): string {
+  const w = window ?? { start: colombiaDate(1), end: colombiaDate(-1) };
+  if (!isCalendarDate(w.start) || !isCalendarDate(w.end) || w.start >= w.end) {
+    throw new Error(`Ventana de verificación inválida: ${w.start} → ${w.end}.`);
+  }
+  return `created_start=${w.start}&created_end=${w.end}`;
+}
+
+/** Most list pages one lookup reads (C-7); also the cap of `scanInvoiceMarkers`/`findCreditNoteByInvoice`. */
+export const MAX_RECONCILE_PAGES = 5;
 
 /**
  * Per-request ceiling for a Siigo reconciliation lookup (one list page or one
@@ -134,6 +185,25 @@ export class ReconciliationBudgetExhaustedError extends SiigoApiError {
         (foundInvoice ? ` (la factura sí existe: id ${foundInvoice.id}${foundInvoice.number !== undefined ? `, número ${foundInvoice.number}` : ""}).` : "."),
     );
     this.name = "ReconciliationBudgetExhaustedError";
+  }
+}
+
+/**
+ * Task 6.3 — the list lookup SAW the marker but the detail GET (CUFE) failed
+ * for a reason other than the request deadline (4xx, 5xx, own timeout,
+ * unreadable body). Not a `SiigoApiError` and without a status, like the
+ * budget twin above: the id must reach whoever releases the claim.
+ */
+export class InvoiceDetailUnreadableError extends Error {
+  constructor(
+    readonly foundInvoice: ReconciledInvoice,
+    readonly detailError: unknown,
+  ) {
+    super(
+      `La factura sí existe en Siigo (id ${foundInvoice.id}${foundInvoice.number !== undefined ? `, número ${foundInvoice.number}` : ""}), ` +
+        `pero no se pudo leer su detalle: ${detailError instanceof Error ? detailError.message : String(detailError)}`,
+    );
+    this.name = "InvoiceDetailUnreadableError";
   }
 }
 
@@ -219,45 +289,108 @@ async function fetchListPage(
  * `deadline` (task 1.10) caps each page at the time left in the request. Out
  * of time before any match → `ReconciliationBudgetExhaustedError`; out of time
  * AFTER a match → the match is returned, as C-7 does at MAX_RECONCILE_PAGES.
+ * `window` (task 6.4) replaces yesterday → tomorrow; see `reconcileWindow`.
  */
 export async function findInvoiceByMarker(
   marker: string,
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  window?: ReconcileWindow,
 ): Promise<ReconciledInvoice | null> {
-  const what = "verificar el estado de la factura";
-  const matches: ReconciledInvoice[] = [];
-  let lastPageWasFull = false;
-  for (let page = 1; page <= MAX_RECONCILE_PAGES; page++) {
-    const url =
-      `${SIIGO_API_BASE_URL}/v1/invoices?created_start=${colombiaDate(1)}` +
-      `&created_end=${colombiaDate(-1)}&page=${page}&page_size=100`;
+  const scan = await scanListing([marker], windowQuery(window), accessToken, partnerId, deadline, MAX_RECONCILE_PAGES);
+  return resolveMarker(scan, marker);
+}
+
+/** Task 6.4 — one pass over the invoice listing for several markers at once. */
+export interface MarkerScan {
+  /** Every marker scanned → the listed invoices carrying it (empty = not seen). */
+  matches: Map<string, ReconciledInvoice[]>;
+  /** Why the listing was NOT read to its end; undefined = complete (P5), so an empty match list proves absence. */
+  incomplete?: ReconciliationTruncatedError | ReconciliationBudgetExhaustedError;
+  /** Pages attempted — an upper bound of the GETs sent, for the caller's per-pass Siigo cap. */
+  requests: number;
+}
+
+/**
+ * Task 6.4 — scan the listing in `window` ONCE for every marker (§8.2-C.4):
+ * N orphan claims cost the pages of one listing, not N listings. Same rules
+ * as `findInvoiceByMarker`, applied per marker by `resolveMarker`: truncation
+ * and an exhausted deadline are recorded for the whole pass (`incomplete`),
+ * so a marker already seen keeps its match (rule 1.10) and an unseen one stays
+ * unresolved. Any other failure (non-2xx, network, malformed page) throws:
+ * no partial verdict — and no `requests` count, so a caller enforcing a cap
+ * counts `maxPages` as spent. `maxPages` (≤ 5) lets it fit that cap.
+ */
+export async function scanInvoiceMarkers(
+  markers: readonly string[],
+  window: ReconcileWindow,
+  accessToken: string,
+  partnerId: string,
+  deadline?: Deadline,
+  maxPages = MAX_RECONCILE_PAGES,
+): Promise<MarkerScan> {
+  return scanListing(markers, windowQuery(window), accessToken, partnerId, deadline, maxPages);
+}
+
+async function scanListing(
+  markers: readonly string[],
+  query: string,
+  accessToken: string,
+  partnerId: string,
+  deadline: Deadline | undefined,
+  maxPages: number,
+): Promise<MarkerScan> {
+  // A marker outside the `buildEmissionMarker` shape could never be extracted
+  // below and would read as "absent"; 0 pages would read as a complete listing.
+  const bad = markers.find((m) => !EMISSION_MARKER.test(m));
+  if (bad !== undefined) throw new Error(`Marca de emisión inválida: «${bad}».`);
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > MAX_RECONCILE_PAGES) {
+    throw new Error(`Número de páginas de verificación inválido: ${maxPages}.`);
+  }
+  const matches = new Map(markers.map((m) => [m, [] as ReconciledInvoice[]]));
+  if (matches.size === 0) return { matches, requests: 0 };
+  let requests = 0;
+  for (let page = 1; page <= maxPages; page++) {
+    const url = `${SIIGO_API_BASE_URL}/v1/invoices?${query}&page=${page}&page_size=100`;
     let results: z.infer<typeof listedInvoiceSchema>[];
+    requests++;
     try {
-      results = await fetchListPage(url, accessToken, partnerId, deadline, what);
+      results = await fetchListPage(url, accessToken, partnerId, deadline, "verificar el estado de la factura");
     } catch (err) {
       // A marker already seen on an earlier page is proof the invoice exists;
       // running out of request time on a LATER page must not demote it to
       // "unverified" — same reasoning as C-7 (ReconciliationTruncatedError).
-      if (err instanceof ReconciliationBudgetExhaustedError && matches.length > 0) break;
+      if (err instanceof ReconciliationBudgetExhaustedError) return { matches, incomplete: err, requests };
       throw err;
     }
     for (const inv of results) {
-      if ((inv.observations ?? "").includes(marker)) matches.push({ id: inv.id, number: inv.number });
+      // Whole tokens, not substrings: client keys are 1–30 alphanumerics
+      // (`idempotencyKeyHeaderSchema`), so `FEV:abc` is a prefix of `FEV:abcdef`.
+      for (const token of new Set((inv.observations ?? "").match(MARKER_TOKENS) ?? [])) {
+        matches.get(token)?.push({ id: inv.id, number: inv.number });
+      }
     }
-    lastPageWasFull = results.length === 100;
-    if (!lastPageWasFull) break;
+    if (results.length < 100) return { matches, requests };
   }
-  if (matches.length > 1) throw new AmbiguousReconciliationError(matches.length);
-  // C-7. `matches.length === 0` alone is not proof of absence when the last
-  // page examined was still full: there may be more documents past
-  // MAX_RECONCILE_PAGES that were never looked at. A confirmed hit, by
-  // contrast, needs no such caveat — see ReconciliationTruncatedError.
-  if (matches.length === 0 && lastPageWasFull) {
-    throw new ReconciliationTruncatedError(MAX_RECONCILE_PAGES);
-  }
-  return matches[0] ?? null;
+  // C-7. The last page examined was still full: there may be more documents
+  // past `maxPages` that were never looked at.
+  return { matches, incomplete: new ReconciliationTruncatedError(maxPages), requests };
+}
+
+/**
+ * One marker's verdict from a scan: its single match; null ONLY when the
+ * listing was complete; otherwise throws (> 1 → ambiguous, never picks one;
+ * 0 with an incomplete listing → why it is incomplete). A confirmed hit needs
+ * no completeness caveat — see ReconciliationTruncatedError.
+ */
+export function resolveMarker(scan: MarkerScan, marker: string): ReconciledInvoice | null {
+  const found = scan.matches.get(marker);
+  if (!found) throw new Error(`La marca ${marker} no se buscó en esta verificación.`);
+  if (found.length > 1) throw new AmbiguousReconciliationError(found.length);
+  if (found.length === 1) return found[0];
+  if (scan.incomplete) throw scan.incomplete;
+  return null;
 }
 
 /**
@@ -347,6 +480,6 @@ export async function reconcileInvoice(
     if (err instanceof ReconciliationBudgetExhaustedError) {
       throw new ReconciliationBudgetExhaustedError("leer la factura verificada", hit);
     }
-    throw err;
+    throw new InvoiceDetailUnreadableError(hit, err);
   }
 }

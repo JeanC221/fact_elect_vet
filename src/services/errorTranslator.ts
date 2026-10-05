@@ -163,6 +163,15 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  emission_unverified: {
+    // Task 6.3. The POST failed ambiguously and the lookup that should have
+    // settled it failed too: the claim is parked in `unknown`, never retry blindly.
+    message:
+      "Siigo falló y no se pudo verificar si la factura se creó. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   emission_not_started_time_budget: {
     // Task 1.5. Refused before the claim and before any POST: nothing exists
     // at Siigo, so a manual retry is safe.

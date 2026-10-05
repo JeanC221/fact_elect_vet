@@ -211,6 +211,18 @@ describe("acquireInvoiceClaim", () => {
     expect(row?.invoice_id).toBeNull();
   });
 
+  // Task 6.5 — a re-claim is a new attempt for the reconciler (§8.2-B).
+  it("the re-claim starts a new attempt: attempt_started_at with claimed_at, reconciliation evidence wiped", async () => {
+    await acquireInvoiceClaim(ID, "IDEM-1");
+    const [sql] = queryMock.mock.calls[0];
+    const doUpdate = String(sql).slice(String(sql).indexOf("DO UPDATE"));
+    expect(doUpdate).toContain("claimed_at = now()");
+    expect(doUpdate).toContain("attempt_started_at = now()");
+    expect(doUpdate).toContain("reconcile_checked_at = NULL");
+    expect(doUpdate).toContain("reconcile_absent_count = 0");
+    expect(doUpdate).toContain("reconcile_first_absent_at = NULL");
+  });
+
   it("carries the losing claim on ConsultationAlreadyClaimedError for the 409 message", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     try {
@@ -233,6 +245,19 @@ describe("acquireAnnulmentClaim", () => {
     const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toContain("SET status = 'annulling'");
     expect(sql).toContain("AND status = 'emitted'");
+  });
+
+  // Task 6.5 — the annulment's start is its own (not claimed_at = the emission).
+  it("starts a new attempt in the same UPDATE: attempt_started_at = now(), evidence wiped, claimed_at untouched", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    await acquireAnnulmentClaim(ID, "INV-1");
+    const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
+    expect(sql).toContain("attempt_started_at = now()");
+    expect(sql).toContain("reconcile_checked_at = NULL");
+    expect(sql).toContain("reconcile_absent_count = 0");
+    expect(sql).toContain("reconcile_first_absent_at = NULL");
+    expect(sql).not.toContain("claimed_at");
+    expect(queryMock.mock.calls.filter(([q]) => String(q).startsWith("UPDATE"))).toHaveLength(1);
   });
 
   // C-19 — shared mutex with the partial credit-note flow.

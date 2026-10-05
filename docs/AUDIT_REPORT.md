@@ -121,7 +121,20 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → **T3** (desglose en §7) → T5 → …
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → **T6 → T5 → T11 → T8 → T10 → T9 → T7 → T13**
+(orden fijado el 2026-10-05; sustituye a «T5 → …». Ninguna de las ocho está desglosada: cada una pasa primero por
+una sesión de planificación con Opus, como T4/T3).
+
+| Orden | T | Por qué en ese lugar |
+|---|---|---|
+| 1 | **6** | Cierra el hueco de claims `pending` huérfanos (riesgo de doble facturación o factura sin historial) |
+| 2 | **5** | Cola autoritativa con el estado del claim; se apoya en la reconciliación de T6 |
+| 3 | **11** | Estado DIAN real (`RECHAZADO_DIAN`) antes de operar con documentos reales |
+| 4 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona |
+| 5 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12 |
+| 6 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades) |
+| 7 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
+| 8 | **13** | Descargas, historial paginado, limpieza y CSP enforce |
 
 ### Bloque A — Arquitectura y límites Free
 
@@ -137,7 +150,7 @@ T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → **T3** (desglose en §7) → T5 →
 |---|---|---|---|
 | 4 | Historial escrito en el servidor (**desglose en §6**, se ejecuta antes que T3) | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled` (y `markCreditNoteResolved` de la NC parcial); `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
 | 5 | Cola autoritativa + bloqueo blando | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
-| 6 | Reconciliación automática de claims huérfanos | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
+| 6 | Reconciliación automática de claims huérfanos (**desglose en §8**) | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
 | 8 | Identidad individual | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
 
@@ -2611,7 +2624,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     regenera la contraseña y se repite el paso 2).
     **§7.6 sin responder:** aplican los valores por defecto (sin purga; **sin** latido; solo GitHub; solo la clave de Jean).
 
-- [ ] **3.13 — Workflow de respaldo nocturno**
+- [x] **3.13 — Workflow de respaldo nocturno**
   - Modelo: **Sonnet** — workflow y script; sin código de la app.
   - Archivos: `.github/workflows/backup.yml` (nuevo), `src/test/backupWorkflow.test.ts` (nuevo, test de
     forma como `vercelSecurityHeaders.test.ts`: los gates no ven el YAML).
@@ -2637,6 +2650,16 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     este workflow). Los dos secretos sí llegan con valor. Nada más se ejecutó (ni `pg_dump`). **Pregunta para Jean:** ¿se
     creó como *secreto* en vez de *variable*, con otro nombre, o dentro de un *Environment*? Debe ser variable de
     **repositorio** (Settings → Secrets and variables → Actions → *Variables*). Tarea abierta hasta una ejecución en verde.
+  - **Cierre (2026-10-05):** causa 1 = Jean la había creado como *secreto*; movida a *variable*. Segunda ejecución
+    ([run 37247191115](https://github.com/JeanC221/fact_elect_vet/actions/runs/37247191115)) ❌ en «Count rows at the
+    source»: `EAUTHQUERY unsupported or invalid secret format` porque `backup_reader` **no tenía contraseña**
+    (`rolpassword IS NULL`, comprobado en la BD); Jean la fijó y actualizó `BACKUP_DATABASE_URL`. Tercera ejecución
+    ([run 37249133349](https://github.com/JeanC221/fact_elect_vet/actions/runs/37249133349), `workflow_dispatch` sobre
+    `main`) ✅ **13/13 steps**: conteos origen = restaurado (`diff` sin diferencias) `audit_events 0, catalog_mapping 1,
+    credentials_config 1, credit_note_claims 0, invoice_claims 4, invoices 6, login_rate_limits 2` (7 tablas), todas con
+    RLS tras restaurar, artefacto `backup-2026-10-05` (20.945 B, 35 d) con `.dump.age` + `.sha256` + `counts.txt`.
+    Las flags de `pg_restore` de 3.15 son las del workflow (`--no-owner --no-privileges --exit-on-error` tras
+    `DROP SCHEMA public CASCADE`). **No verificado:** descifrar y restaurar el artefacto con la clave privada (3.15).
 
 - [ ] **3.14 — Keep-alive y retirada del disparador temporal**
   - Modelo: **Sonnet** — workflow.
@@ -2652,6 +2675,8 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     temporal retirado; test de forma ampliado (9 tests, `tsc` limpio). **Abierta:** 3.13 sigue sin ejecución en
     verde (falta `vars.BACKUP_AGE_RECIPIENT`) y, sin el `push`, el workflow solo se puede validar tras el merge a
     `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
+  - **Actualización (2026-10-05):** 3.13 ya está en verde; el job `keep-alive` sigue **sin ejecutarse** (solo corre con el
+    `schedule` de `43 19 * * *`; en la ejecución manual salió «skipped», como se diseñó). Abierta hasta su primera ejecución programada.
 
 - [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
@@ -2677,6 +2702,9 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
     **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
     desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
+  - **Actualización (2026-10-05):** (a) **hecho por Jean:** `workflow_dispatch` con `simulate_failure: true` sobre `main` y
+    **el correo de fallo llegó** (confirmado por Jean). (b) **Pendiente 👤:** simulacro de restauración con el artefacto
+    `backup-2026-10-05` y la clave privada; registrar aquí fecha y conteos.
 
 - [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
@@ -2712,7 +2740,7 @@ D1–D10 de §7.1 comprobados contra el código (no contra este informe):
 | D7 configuración sin historial | ✅ | `config.*` (3.7) |
 | D8 login sin historial | ✅ | `auth.login` + `auth.login_failed` agregado (3.9, `describeLogin`, `src/app/login/page.tsx`) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
-| D10 sin respaldo / DDL fuera del repo | ❌ **abierto** | `backup.yml` + `src/test/backupWorkflow.test.ts` existen (3.13/3.14), pero **no hay ninguna ejecución en verde**: [run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131) falló en «Check configuration» (`BACKUP_AGE_RECIPIENT` vacía) y no se ha vuelto a ejecutar; sin `push`, solo se valida tras el merge a `main`. Simulacro de restauración sin hacer (`docs/RESTAURACION_T3.md` redactado, **no probado**). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo capturaría) |
+| D10 sin respaldo / DDL fuera del repo | 🟡 **parcial** | `backup.yml` en verde: [run 37249133349](https://github.com/JeanC221/fact_elect_vet/actions/runs/37249133349) (dump cifrado con `age`, restore a `postgres:17` con conteos iguales y 7/7 tablas con RLS, artefacto 35 d); correo de fallo confirmado por Jean. **Abierto:** simulacro con la clave privada (`docs/RESTAURACION_T3.md`, no probado). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo captura) |
 | Pausa | ❌ **abierto** | keep-alive escrito (3.14), **nunca ejecutado**; umbral de pausa no publicado (§7.5) |
 
 **Evidencia en ejecución real:** ninguna para D10 ni «Pausa». Para D1–D8, la evidencia es de código y tests (sin
@@ -2785,6 +2813,589 @@ Verificado: 90 archivos / 2.200 tests, `tsc` 0, build exit 0.
 
 ---
 
+## 8. Tarea 6 — Reconciliación automática de claims huérfanos (desglose)
+
+Primera del orden vigente tras T3 (§2). **Alcance:** un proceso idempotente que toma los claims de
+`invoice_claims` que llevan más de N minutos en `pending`/`unknown` (y `annulling` sin motivo) y decide,
+**solo con evidencia de Siigo**, entre: documento encontrado (→ `emitted`/`annulled` + fila de historial),
+ausencia probada (→ liberación) o «sin decisión» (no se toca). Disparo por GitHub Actions (red de
+seguridad) + al cargar la cola (horario de recepción) + botón admin. **Fuera:** `annulling` con
+`last_error` (NC devuelta y no aceptada, 4.9) y `credit_note_claims` `unknown`/`rejected` con documento →
+**T11** (reconsulta del estado DIAN por id, no por marca); la cola autoritativa (T5); identidad por
+persona (T8: el actor es `system`/`admin`).
+
+### 8.1 Diagnóstico (medido en el código y en la BD, 2026-10-05, `cf79e86`)
+
+**A. Estados reales y transiciones de `invoice_claims`** (`src/services/invoiceClaims.ts`):
+
+| Transición | Función (línea) | Guard SQL | ¿Toca `claimed_at`? |
+|---|---|---|---|
+| ∅/`annulled` → `pending` | `acquireInvoiceClaim` (137-161) | `ON CONFLICT … DO UPDATE … WHERE status = 'annulled'` (153) | sí (`now()`), guarda `idempotency_key` |
+| `pending` → `emitted` | `markClaimEmitted` (320-328) | **ninguno** (`WHERE consultation_id = $1`; §H 4.2) | no |
+| `pending` → `unknown` | `markClaimUnknown` (334-341) | **ninguno** | no |
+| `pending` → ∅ (4xx) | `releaseInvoiceClaim` (348-350) | ninguno (`DELETE`) | — |
+| `emitted` → `annulling` | `acquireAnnulmentClaim` (208-268) | `status = 'emitted' AND invoice_id = $2` (249) | **no** (solo `status`, `resolved_at = NULL`, `last_error = NULL`, 247-252) |
+| `annulling` → `emitted` (4xx o NC ausente) | `releaseAnnulmentClaim` (306-313) | `status = 'annulling'` | no |
+| `annulling` → `annulled` | `markClaimAnnulled` (360-369) vía `closeAnnulmentClaim` (431-440) | `status = 'annulling'` | no; `invoice_id` ← id de la NC |
+| `annulling` + motivo (NC no `Accepted`) | `markAnnulmentUnconfirmed` (410-424) | `status = 'annulling'` | no |
+| cualquiera ≠ `emitted` → ∅ (admin) | `releaseClaimAsAdmin` (489-502) | `status <> 'emitted'` | — |
+
+**B. 🔴 Hallazgo crítico (medido en la BD de producción vía MCP, solo metadatos):** el `CHECK` real es
+`invoice_claims_status_check: CHECK (status = ANY (ARRAY['pending','emitted','unknown','annulled']))`.
+**No incluye `annulling`.** Toda anulación completa (C-10/T12) hace `UPDATE … SET status = 'annulling'`
+(`invoiceClaims.ts:247-252`) → violación del `CHECK` → la transacción de `acquireAnnulmentClaim` hace
+ROLLBACK y lanza **antes** de Siigo. Dirección segura (no se envía NC, el claim sigue `emitted`), pero
+**la anulación completa no funciona en producción** y ningún test lo ve (BD simulada). No se había
+detectado: hoy hay 4 claims, todos `emitted`, 0 anulaciones. 4.9 ya sospechaba «un `CHECK` sobre `status`
+rompería en producción» sin medirlo. **Se corrige en 6.1/6.2 (DDL de Jean) y es independiente de T6:
+debe ir antes de cualquier anulación real.** Esquema medido: 7 columnas
+(`consultation_id` PK, `status` default `'pending'`, `invoice_id`, `idempotency_key` **NOT NULL**,
+`claimed_at` default `now()`, `resolved_at`, `last_error`); sin otros índices. `credit_note_claims` sin
+`CHECK` de estado (solo `amount_cents > 0`). `audit_events` existe con `actor_role` ∈
+`admin/employee/anonymous/system` y **0 filas** (la auditoría de T3 aún no se ha ejercido en producción).
+
+**C. Qué hace hoy la reconciliación por marca (solo dentro de la petición de emisión):**
+- Marca por **intento**: `emissionKey` = `X-Idempotency-Key` del cliente o generado (`invoices/route.ts:384`),
+  validado (`:396`); `marker = FEV:<emissionKey>` (`:403`, `invoiceReconciliation.ts:35-37`) va en
+  `observations` (`:404`). El **mismo** `emissionKey` se guarda en el claim (`acquireInvoiceClaim(…, emissionKey)`,
+  `:449`). El reintento interno usa Idempotency-Key **nueva** pero la **misma** marca (`:480`). ⇒ La marca de
+  cualquier claim es reconstruible desde la BD (`idempotency_key` NOT NULL, medido).
+- Tras un fallo ambiguo: `sleep(2 s)` + `reconcileInvoice` (`:461-462`); encontrada → `emitted` + fila
+  (`:465`); ausente → **un** reintento (`:476-480`); el fallo de la verificación → `unknown` (`:538-549`).
+- `findInvoiceByMarker` (`invoiceReconciliation.ts:223-261`): ventana **relativa a ahora**
+  `created_start = ayer`, `created_end = mañana` (`:233-235`, `colombiaDate` `:99-102`); máx. 5 páginas × 100
+  (`:104`); > 1 coincidencia → `AmbiguousReconciliationError` (`:252`); sin coincidencia y última página llena →
+  `ReconciliationTruncatedError` (`:257-259`); toda respuesta no-2xx o malformada **lanza** (`:188-194`).
+  ⇒ **No sirve tal cual para un huérfano de > 1 día:** la ventana ya no lo cubre y devolvería «ausente» falso.
+- NC total: `findCreditNoteByInvoice` (`creditNoteReconciliation.ts:97-139`), sin marca, por `invoice.id`
+  (`:129-131`), misma ventana relativa a ahora (`:107-109`). Una factura con NC parciales previas en Siigo
+  (rechazadas o de un claim `annulled`) da > 1 coincidencia → ambigua.
+- NC parcial: **sin reconciliación** a propósito (`partial-credit-notes/route.ts:209-219`, «a match would be a
+  guess»); su marca `NC Provet #<id>` (`:145`) no es única por intento.
+- **Ningún proceso fuera de la petición** vuelve a mirar un `pending`/`unknown`/`annulling`: hoy solo
+  `releaseClaimAsAdmin` (a ciegas) o el panel de Emisiones Bloqueadas / `stale-pending` (2.18, solo lectura).
+
+**D. 🔴 Hallazgo nuevo — un 4xx de la verificación libera el claim de una factura que pudo crearse.**
+`fetchListPage`/`getInvoiceBody` lanzan `SiigoApiError("default", …, res.status)` con el **status del GET**
+(`invoiceReconciliation.ts:188-190`, `:322-324`). `reconcileWithinBudget` solo captura
+`ReconciliationBudgetExhaustedError` (`invoices/route.ts:149`) y relanza el resto al `catch` exterior, donde
+`provablyCreatedNothing(err)` (`:215-219`) mira **ese** status: un 429 (cupo agotado), 401 (token) o 404 del
+**GET de verificación** tras un POST ambiguo ⇒ `releaseInvoiceClaim` (`:541-542`) ⇒ consulta re-facturable con
+la factura posiblemente timbrada. Sin test (los de `route.test.ts:663-704` usan errores sin status). La NC total
+no lo sufre (`credit-notes/route.ts:240-252` marca `claimResolved` antes de relanzar). **T6 lo agrava:** el
+reconciliador consume cupo de Siigo y sube la probabilidad de un 429 en la verificación de una emisión en vivo.
+→ microtarea 6.3, antes de cualquier código que gaste cupo.
+
+**E. Escritura claim + historial (T4) que el reconciliador debe reutilizar, no copiar.**
+- `writeInTransaction` (`invoiceHistoryStore.ts:157-192`): BEGIN → transición + `insertHistoryRow`
+  (`ON CONFLICT (invoice_id) DO NOTHING`, `:107`) → COMMIT; fallo → ROLLBACK + *fallback* de solo claim;
+  nunca lanza; `persisted:false` si la fila no quedó. `recordInvoiceEmission` (`:209`) **exige el payload y el
+  snapshot de la petición**, que el reconciliador no tiene.
+- La reparación (4.7, `invoiceHistoryRepair.ts`) ya resuelve «documento confirmado sin payload»:
+  `readFromSiigo` (`:202`) = 1 GET de `fetchInvoiceSource` → fila con `formSnapshot`/`patientName` `null` y
+  `paymentMethod` por `historyPaymentMethod(undefined, …)`; `writeRow` (`:271`) re-bloquea el claim
+  (`claimStillConfirms`, `:248`, `FOR UPDATE`) antes de insertar. Hoy rechaza `pending`/`unknown`/`annulling`
+  como `not_repairable` («T6», `:155-165`). ⇒ El reconciliador = esa misma lectura + **transición guardada** +
+  `insertHistoryRow` en una transacción.
+- `persisted:false` deja el claim `emitted` (huérfano 3a) o, si también falla el *fallback*, **`pending` con el
+  documento creado** (§6.2-A.2): ese `pending` es exactamente el que T6 cierra como `emitted`.
+
+**F. Límites que acotan el diseño.**
+
+| Límite | Valor | Fuente |
+|---|---|---|
+| Siigo producción / sandbox | **100 / 10 req/min por empresa**; 429 `requests_limit` | `API_SIIGO_REFERENCIA_COMPLETA.md:96-101` [DOC] |
+| Bloqueo Siigo | > 80 % de errores en 7 días | `…REFERENCIA…:111-115` [DOC] |
+| Creación de comprobantes | media < 2 s; Siigo recomienda timeouts ≥ 120 s | `…REFERENCIA…:104-108` [DOC] |
+| Filtro del listado | `created_start/_end` = fecha de **creación**; fecha sin hora = `T00:00:00` | `…REFERENCIA…:537-544` [DOC]; zona de `metadata.created` **sin medir** (`EVIDENCIA_APIS.md` §1.4) |
+| Listado | sin `stamp`; `observations` nullable | `EVIDENCIA_APIS.md` §1.4 [OBS] |
+| Sandbox | **compartido entre empresas** → listados con documentos ajenos (más páginas, truncado probable) | `EVIDENCIA_APIS.md` §1.6 [OBS] |
+| Función | `maxDuration = 300` (`invoices/route.ts:44`), `REQUEST_BUDGET_MS = 280_000` (`httpTimeout.ts:57`); **300 s solo con Fluid**, sin confirmar (§7.4: 60 s sin Fluid) | T1, §H |
+| Cola | `consultations/route.ts:24` `maxDuration = 80`, sondeo 20 s/dispositivo; regla T5: el cruce con claims va **fuera** de la caché (`:34-38`) | T2 |
+| Auth | `proxy.ts:102-120`: todo lo que no sea `/login` exige cookie de sesión → **401** sin ella | — |
+| Auditoría | `withAudit` descarta `anonymous` (`withAudit.ts:104`) → una llamada sin sesión **no** deja evento por ese camino | T3 |
+| GitHub Actions (privado, Free) | 2.000 min/mes; cada job se cobra **redondeado al minuto**; `schedule` solo desde `main` | §7.2-B8/B10 |
+| Workflow existente | `backup.yml`: 2 crons (`17 7`, `43 19`), `permissions: contents: read`, `concurrency: nightly-backup` | `.github/workflows/backup.yml:7-25` |
+
+**G. ¿Cuándo es seguro liberar un `pending`? — la regla y su evidencia.**
+
+Liberar = el siguiente intento emite con **otra** marca y **otra** Idempotency-Key: si el documento viejo
+existiera, habría dos facturas DIAN. Por eso «ausente» exige **todas** estas premisas, cada una con fuente:
+
+| # | Premisa | Evidencia | Si falla |
+|---|---|---|---|
+| P1 | La marca identifica el intento | `idempotency_key` NOT NULL (medido) = `emissionKey` del POST (`route.ts:384,449`), 30 hexadecimales de un UUID v4 por intento (`siigoApi.ts:22-24`, `page.tsx:380`) | — |
+| P2 | Siigo devuelve `observations` en el listado y no la recorta | [OBS] `invoiceReconciliation.ts:17-20`; límite 4.000 caracteres [DOC] `…REFERENCIA…:360`; la marca va en una cadena de ~70 | falso «ausente» → por eso P5/P6 |
+| P3 | Ningún POST de ese intento sigue vivo de nuestro lado | la lambda muere a los ≤ 300 s (`maxDuration`); timeout del POST ≤ 120 s | se exige edad ≥ N = **15 min** (3 × 300 s) desde el **inicio del intento** |
+| P4 | Siigo no crea el documento minutos después de recibirlo | **No documentado** ni medido; Siigo solo habla de picos > 120 s | riesgo residual → P6 + liberación automática **apagada por defecto** |
+| P5 | El listado está **completo** en la ventana | ventana anclada al intento: `[fecha(inicio) − 1 d, fecha(inicio) + 2 d]` (cubre la zona horaria sin medir); todas las páginas 2xx y válidas; última página no llena (`ReconciliationTruncatedError` si no) | cualquier error/truncado = **sin decisión** |
+| P6 | La ausencia es estable | **dos** escaneos completos sin la marca, separados ≥ 10 min, con el claim **idéntico** (estado + `idempotency_key` + inicio del intento) bajo `FOR UPDATE` | se reinicia el conteo |
+
+**Regla:** encontrado 1 → cerrar como documento (siempre automático: riesgo fiscal cero). Encontrado > 1 →
+`unknown` con motivo (nunca se elige). Ausente con P3–P6 → **«ausencia probada»**: se libera solo si
+`RECONCILE_AUTO_RELEASE=on`; si no, queda marcada y el admin libera con la evidencia a la vista. Cualquier
+otra cosa → no se toca (solo `reconcile_checked_at`). **Nunca** se decide «ausente» por un error, un 4xx,
+un timeout o el presupuesto agotado (lección de D).
+
+**Por qué hace falta DDL:** (1) el `CHECK` sin `annulling` (B); (2) `annulling` **no registra cuándo empezó**
+(`acquireAnnulmentClaim` no toca `claimed_at`, A): con `claimed_at` (la emisión, quizá de hace meses) toda
+anulación en curso parecería «vieja» y el reconciliador podría liberarla mientras su POST sigue vivo;
+(3) P6 necesita guardar el primer «ausente» y el conteo; (4) dos instancias no deben escanear el mismo claim
+a la vez (cupo). Sin DDL solo cabría «encontrado → cerrar», que no cumple el objetivo de §2.
+
+### 8.2 Diseño
+
+**A. DDL (`docs/SQL_T6_reconciliacion.sql`, idempotente, lo corre Jean).**
+1. **Urgente, independiente de T6:** `ALTER TABLE invoice_claims DROP CONSTRAINT IF EXISTS invoice_claims_status_check, ADD CONSTRAINT invoice_claims_status_check CHECK (status IN ('pending','emitted','unknown','annulling','annulled'))`.
+2. Columnas: `attempt_started_at timestamptz NOT NULL DEFAULT now()` (backfill `= claimed_at`),
+   `reconcile_checked_at timestamptz`, `reconcile_absent_count smallint NOT NULL DEFAULT 0`,
+   `reconcile_first_absent_at timestamptz`. Índice parcial `(attempt_started_at) WHERE status IN ('pending','unknown','annulling')`.
+3. Verificación V1–V4 (columnas, `CHECK`, índice, conteos por estado). Sin datos personales.
+4. Test de forma `src/test/invoiceClaimsSchema.test.ts`: el `CHECK` del SQL contiene **cada** valor de
+   `InvoiceClaimStatus` (patrón de `vercelSecurityHeaders.test.ts`). Evita que vuelva a pasar B.
+
+**B. Identidad del intento y lease (sin tabla nueva).**
+- `acquireInvoiceClaim` y `acquireAnnulmentClaim` fijan `attempt_started_at = now()` y ponen a cero
+  `reconcile_*` en el **mismo** `UPDATE`/`INSERT` que ya hacen (no añaden consultas).
+- Identidad = (`status`, `idempotency_key`, `attempt_started_at`). Toda escritura del reconciliador va en una
+  transacción que relee la fila `FOR UPDATE` y aborta con `claim_changed` si la identidad cambió.
+- **Lease atómico por fila:** `UPDATE invoice_claims SET reconcile_checked_at = now() WHERE consultation_id = ANY($1)
+  AND (reconcile_checked_at IS NULL OR reconcile_checked_at < now() - interval '5 minutes') RETURNING …` → dos
+  instancias (cron + cola + admin) nunca escanean el mismo claim en la misma ventana de 5 min.
+
+**C. Algoritmo de una pasada (`runClaimReconciliation({ trigger, deadline, maxSiigoRequests })`).**
+1. Candidatos: `pending`/`unknown` y `annulling` **sin** `last_error`, con `attempt_started_at < now() − N`
+   (`RECONCILE_MIN_AGE_MINUTES`, por defecto 15, **mínimo forzado 10**), orden por `reconcile_checked_at NULLS FIRST`,
+   límite 10 → lease (B).
+2. Sin candidatos → `ok` sin tocar Siigo (1 consulta de BD; sirve además de contacto diario para la pausa de Supabase).
+3. Token de Siigo (caché por instancia, `siigoAuth.ts:37`).
+4. **Facturas — un solo escaneo para todos:** unión de ventanas P5 (si abarca > 7 días, se parte por claim);
+   `scanInvoiceMarkers(markers, ventana)` recorre las páginas **una vez** y devuelve `marker → coincidencias`, con el
+   mismo criterio de truncado/ambigüedad por marca. Cada coincidencia única → 1 GET de detalle.
+5. **NC total:** por claim, `findCreditNoteByInvoice(invoice_id, ventana)` **excluyendo** los
+   `siigo_credit_note_id` de `credit_note_claims` de esa factura (NC parciales conocidas); 1 → detalle.
+6. Decisión pura (tabla de 8.2-D) → escritura en transacción (B) + evento de auditoría (F).
+7. Presupuesto: deadline de la petición; no se empieza un claim si quedan < 70 s (1 página + detalle + BD);
+   tope de peticiones a Siigo por pasada (`maxSiigoRequests`): **12 en producción** (12 % de 100/min), **4 en
+   sandbox** (`credentials_config.mode`); la primera respuesta no-2xx **corta la pasada** (no alimenta el 80 % de errores).
+
+**D. Tabla de decisión (`src/mappers/claimReconciliation.ts`, pura).**
+
+| Claim | Resultado del escaneo | Acción | `code` de auditoría |
+|---|---|---|---|
+| `pending`/`unknown` | 1 coincidencia + detalle OK | → `emitted` (guard de identidad) + `insertHistoryRow` (fila como la reparación, snapshot `null`), una transacción | `emitted` |
+| `pending`/`unknown` | > 1 | → `unknown` con `last_error` «N facturas con la marca …; anule la sobrante» | `ambiguous` |
+| `pending`/`unknown` | 0, completo, 1.ª vez (o < 10 min de la 1.ª) | `reconcile_absent_count++`, `reconcile_first_absent_at ??= now()` | `absent` |
+| `pending`/`unknown` | 0, completo, ≥ 2.ª vez y ≥ 10 min desde la 1.ª | auto-release on → `DELETE` guardado; off → sin cambio (el panel muestra «ausencia probada») | `released` / `absent_proven` |
+| `annulling` sin motivo | 1 NC + detalle OK | `closeAnnulmentClaim` (`Accepted` → `annulled`; si no → motivo de 4.9) + filas como `recordAnnulment` (NC + original `Annulled` si procede) | `annulled` / `annulment_unconfirmed` |
+| `annulling` sin motivo | > 1 tras excluir parciales | sin cambio de estado | `ambiguous` |
+| `annulling` sin motivo | 0 probado (P5–P6) | auto-release on → `releaseAnnulmentClaim` (→ `emitted`, factura vigente); off → marcado | `annulment_released` / `absent_proven` |
+| cualquiera | truncado, timeout, no-2xx, presupuesto, `claim_changed` | nada (solo `reconcile_checked_at`) | `truncated` / `error` / `claim_changed` |
+| `annulling` con motivo, `credit_note_claims` | — | **no candidatos** (T11) | — |
+
+Encontrar un documento `Rejected`/`Draft` sigue siendo `emitted` (existe en Siigo), igual que la ruta; el
+estado DIAN es T11.
+
+**E. Endpoint y autenticación.**
+- `POST /api/claims/reconcile` (`maxDuration = 300`, deadline `REQUEST_BUDGET_MS`). Dos formas de entrar:
+  1. **Máquina:** `Authorization: Bearer <CRON_SECRET>` (mismo nombre que usa Vercel Cron, por si algún día se
+     migra). Comparación de SHA-256 con `timingSafeEqual`; secreto ausente o < 32 caracteres → **503 fail-closed**;
+     distinto → 401. Actor `system`.
+  2. **Admin:** sesión con `admin` (botón del panel). Actor `admin`. Empleado → 403.
+- `proxy.ts`: excepción **de ruta exacta + método** (`/api/claims/reconcile`, `POST`) que deja pasar sin cookie
+  **solo si** trae cabecera `Bearer`; la verificación la hace el handler. Sin `Bearer`, regla admin normal.
+  Cualquier otra ruta sigue igual (test en `proxy.test.ts`).
+- **Radio de un secreto filtrado:** solo dispara reconciliaciones (idempotentes, con lease) → gasto de cupo de
+  Siigo acotado por el tope por pasada y por un *throttle* global (si hubo pasada hace < 2 min → 200 `throttled`
+  sin Siigo). No libera nada que no cumpla P3–P6, no lee datos, la respuesta solo trae conteos y códigos.
+- GitHub guarda **solo** `CRON_SECRET` y la URL de producción; ninguna credencial de Siigo/Provet/BD.
+
+**F. Workflow (`.github/workflows/reconcile-claims.yml`, separado de `backup.yml`).**
+- `schedule: '23 * * * *'` (cada hora, minuto impar) + `workflow_dispatch`; `permissions: contents: read`;
+  `concurrency: reconcile-claims`; `timeout-minutes: 6`; un paso `curl -fsS --max-time 300 -X POST
+  -H "Authorization: Bearer $CRON_SECRET" "$APP_BASE_URL/api/claims/reconcile"`; falla si HTTP ≠ 2xx → correo
+  (mismo mecanismo y paso de «deshabilitar/rehabilitar» que §7.2-B11).
+- Coste: ~720 jobs × 1 min = **~720 min/mes** de 2.000 (el respaldo ~2 jobs/día). Va aparte de `backup.yml`
+  porque usa otro secreto y otro destino (HTTPS a Vercel, no Postgres) y no debe compartir su `concurrency`.
+- **Latido:** cada pasada escribe `ops.reconcile_run`; el panel avisa si la última tiene > 3 h (detecta un cron
+  que dejó de correr, el hueco de §7.6-2 para este proceso).
+
+**G. Disparo al cargar la cola.** En `GET /api/consultations`, **después** de responder (`after()`, fuera de
+`queueReadCache`, regla T5 `:34-38`): *throttle* por instancia (≤ 1 vez / 5 min) → `runClaimReconciliation` con
+`trigger: "queue"`, presupuesto propio de 40 s y máx. 1 claim. El lease (B) evita duplicar con el cron. La
+respuesta de la cola no cambia (T5 decidirá cómo mostrar el estado).
+
+**H. Auditoría y panel.**
+- Eventos nuevos en `auditEvent.ts` (lista blanca `.strict()`): `claim.reconcile` (`consultation_id`,
+  `document_id` encontrado, `code` de 8.2-D, `outcome`: `ok` en `emitted`/`annulled`/`released`, `uncertain` en el
+  resto; `detail`: `previousStatus`, `absentCount`, `trigger`, `persisted`) y `ops.reconcile_run` (`detail`:
+  `trigger`, `candidates`, `decided`, `siigoRequests`). Se escriben con `writeAuditEvent` directo (no `withAudit`:
+  sin sesión sería `anonymous` y se descarta, F). Nunca dentro de la transacción del claim.
+- `InvoiceClaimsPanel`: columnas «Último chequeo», «Ausente N veces desde …», etiqueta «Ausencia probada —
+  liberación segura» y botón «Reconciliar ahora»; la liberación manual de un claim con `absent_count = 0` muestra
+  aviso reforzado.
+
+**I. Interacciones.**
+- **`unknown`:** misma regla que `pending` (ambos = POST ambiguo). Si `last_error` ya dice «la factura SÍ existe
+  (id X)» (`route.ts:157`), el escaneo la encuentra igual.
+- **`annulling`:** solo sin motivo y con `attempt_started_at` (nuevo); con motivo → T11 (§H 4.9).
+- **T12:** la NC total se ancla al `invoice_id` del claim (vínculo 12.2); `releaseAnnulmentClaim` deja la factura
+  `emitted`, como hoy tras un 4xx. **No** se cambia en T6 la liberación inmediata de la ruta tras «NC ausente» (§H
+  1.6): cambiarla obligaría a otro subestado; se registra en riesgos.
+- **T4:** la fila se escribe con `insertHistoryRow` (`DO NOTHING`); si luego aparece como huérfano 3a, la
+  reparación ya existente la cubre.
+- **T3:** actor `system`/`admin`; `audit_events` admite ambos (medido).
+- **T5:** consume `reconcile_*` y el estado; T6 no toca la forma de la respuesta de la cola.
+- **§H (4.2) `markClaimEmitted` sin guard:** el reconciliador **no** lo usa; usa transiciones con guard de identidad.
+
+### 8.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea las
+columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir primero.
+
+- [x] **6.1 — SQL de T6 (CHECK de `annulling` + columnas) y test de forma**
+  - Modelo: **Opus** — esquema de BD y estados de `invoice_claims`. Salvaguarda: `/code-review high`.
+  - Archivos: `docs/SQL_T6_reconciliacion.sql` (nuevo), `src/test/invoiceClaimsSchema.test.ts` (nuevo).
+  - Cambio: §8.2-A (parte 1 separada y ejecutable sola, con su V1); test que exige cada `InvoiceClaimStatus` en el `CHECK`.
+  - Aceptación: script idempotente (dos ejecuciones = mismo resultado, por lectura); el test falla si se quita
+    `annulling` del SQL; gates.
+  - Commit: `feat(db): T6 SQL — allow annulling in the claims CHECK and add reconciliation columns`
+  - Depende de: —.
+  - **Hecho (2026-10-05):** 2 transacciones (parte 1 sola = CHECK + V1). Parte 2: columna sin `DEFAULT` → backfill
+    `= claimed_at` solo donde `IS NULL` → `SET DEFAULT now()` + `NOT NULL` (con `DEFAULT now()` al crearla las filas
+    viejas tomarían la hora del script; sin el guard una 2.ª ejecución pisaría intentos vivos). Aborta antes del
+    backfill si hay un `annulling` sin inicio (§H 6.1). `lock_timeout = 5s` en ambas. **Probado en Postgres 16
+    local** con el DDL de `scripts/verificar-lock-nc.ts` + el CHECK medido: parte 1 sola admite `annulling`;
+    script completo ×2 → V1–V4 idénticos (solo `NOTICE … skipping`), un `attempt_started_at` escrito entre
+    ejecuciones no se pisa; caso de aborto → `ERROR` y 0 columnas nuevas (ROLLBACK). Test: 9 casos; mutaciones
+    (quitar `annulling` del SQL, quitarlo del tipo → tsc, quitar el guard `IS NULL`, quitar el `DO`, mover
+    `lock_timeout`, añadir `UPDATE invoices`) rompen ≥ 1 cada una.
+
+- [x] **6.2 — 👤 Jean corre el SQL y se registra el resultado**
+  - Modelo: **Haiku** — solo registro.
+  - Archivos: este informe.
+  - Cambio: Jean corre la **parte 1 de inmediato** (desbloquea las anulaciones, §8.1-B) y la parte 2; pega V1–V4.
+  - Aceptación: `CHECK` con 5 estados; 4 columnas; índice; `attempt_started_at` = `claimed_at` en filas viejas.
+  - Commit: `docs: record T6 SQL verification`
+  - Depende de: 6.1.
+  - **Hecho (2026-10-05):** el SQL de `docs/SQL_T6_reconciliacion.sql` se aplicó a producción (proyecto Supabase
+    `fact-elect-vet`, `ulnjhviyjcexuvddfepq`) vía MCP de Supabase, por petición de Jean, en dos transacciones.
+    - **Antes:** 4 claims `emitted`; CHECK con 4 estados (sin `annulling`) — coincide con lo medido en §8.1-B.
+    - **V1:** `invoice_claims_status_check` = `status = ANY (ARRAY['pending','emitted','unknown','annulling','annulled'])` (5 estados).
+    - **V2:** 11 columnas; `attempt_started_at timestamptz NOT NULL DEFAULT now()`, `reconcile_checked_at` (YES),
+      `reconcile_absent_count smallint NOT NULL DEFAULT 0`, `reconcile_first_absent_at` (YES).
+    - **V3:** `invoice_claims_reconcile_idx` parcial sobre `attempt_started_at WHERE status IN ('pending','unknown','annulling')`
+      (más `invoice_claims_pkey`).
+    - **V4:** `emitted`: 4 filas, `difiere = 0`, `con_chequeo = 0`, `ausentes = 0`. Sin filas `annulling` ni `pending`/`unknown`
+      → nada que anotar para §H 6.1.
+    - Parte 1 ya activa: las anulaciones completas dejan de fallar por el CHECK. 6.5+ puede desplegarse.
+
+- [x] **6.3 — Un error de la verificación nunca libera el claim (§8.1-D)**
+  - Modelo: **Opus** — liberación de claims e Idempotency. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/invoices/route.ts` + `route.test.ts`.
+  - Cambio: `reconcileWithinBudget` envuelve **todo** error de la verificación en un error propio sin status
+    (`EmissionUnverifiedError`, conserva el mensaje y el error del POST) → `markClaimUnknown`, nunca
+    `releaseInvoiceClaim`.
+  - Aceptación: GET de verificación con 429/401/404 → claim `unknown`, 0 `DELETE`; `AmbiguousReconciliationError`/
+    truncado siguen con su 409; mutación: volver a relanzar el original rompe ≥ 3 tests; gates.
+  - Commit: `fix(invoices): never release the claim when the verification lookup fails`
+  - Depende de: —.
+  - **Hecho (2026-10-05):** `reconcileWithinBudget` deja pasar solo `AmbiguousReconciliationError`/
+    `ReconciliationTruncatedError` (409) y `ReconciliationBudgetExhaustedError` (504); todo lo demás →
+    `EmissionUnverifiedError` (sin status, no `SiigoApiError`) → 502 `emission_unverified`, claim `unknown`. Mensaje =
+    `last_error`: error del POST primero (corte de 500), consejo al final. **Además (review):** (1) la decisión de liberar
+    se toma donde Siigo rechaza el POST (`postRefused`), no re-derivada del error que llega al `catch`; (2)
+    `reconcileInvoice` envuelve un fallo del GET de detalle tras encontrar la marca en `InvoiceDetailUnreadableError`
+    (`invoiceReconciliation.ts`, fuera de los archivos listados) para que el id llegue al mensaje («SÍ existe … NO la
+    reemita»), como ya hacía la rama de presupuesto; (3) `emission_unverified` en `errorTranslator.ts` (`retryable:
+    false`) y en `INVOICE_EMIT_CODE_OUTCOMES` (502 → `uncertain`). Tests: GET 429/401/404 tras POST #1 y #2, C-5 + 404,
+    marca encontrada + detalle 404, error no-Siigo, POST largo; 4 en `invoiceReconciliation.test.ts`. Mutación: relanzar
+    el original rompe 20 tests; no envolver el detalle rompe 4. `postRefused` solo (con el envoltorio) no rompe ninguno:
+    capa redundante sin camino alcanzable hoy. Gates: 91 archivos / 2.234 tests, `tsc` 0, build exit 0.
+
+- [x] **6.4 — Búsqueda en Siigo con ventana explícita y escaneo por lotes**
+  - Modelo: **Opus** — reconciliación. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceReconciliation.ts`, `src/services/creditNoteReconciliation.ts` + tests.
+  - Cambio: `window?: { start: string; end: string }` opcional en `findInvoiceByMarker`/`findCreditNoteByInvoice`
+    (sin él, igual que hoy); `reconcileWindow(attemptStartedAt)` (P5); `scanInvoiceMarkers(markers, window, …)`
+    (una pasada, mapa marca → coincidencias, truncado por pasada); `findCreditNoteByInvoice` con `excludeIds`.
+  - Aceptación: claim de hace 10 días → URL con su ventana, no la de hoy; 3 marcas en 2 páginas → 2 GET; truncado
+    sin coincidencias → error; coincidencia vista + presupuesto agotado → se devuelve (regla 1.10); llamadores
+    actuales sin cambios de comportamiento; gates.
+  - Commit: `feat(reconciliation): attempt-anchored search window and batched marker scan`
+  - Depende de: —.
+  - **Hecho (2026-10-05):** `ReconcileWindow` + `reconcileWindow(Date)` = `[fecha COT − 1 d, + 2 d]`; `windowQuery`
+    (compartida con NC; sin ventana = ayer → mañana, igual que antes) rechaza fecha imposible, invertida o con
+    hora **antes** de cualquier GET. `scanInvoiceMarkers(markers, window, token, partner, deadline?, maxPages ≤ 5)`
+    → `{ matches: Map<marca, coincidencias>, incomplete?, requests }`: truncado y presupuesto agotado se guardan
+    por pasada (`incomplete`), cualquier otro fallo lanza; `resolveMarker(scan, marca)` = 1 → la coincidencia,
+    > 1 → `AmbiguousReconciliationError`, 0 → `null` **solo** con listado completo (si no, lanza `incomplete`);
+    marca no escaneada → error. `findInvoiceByMarker(…, window?)` = escaneo de 1 marca (mismo comportamiento).
+    `findCreditNoteByInvoice(…, deadline?, { window?, excludeIds? })`; el truncado se juzga sobre la página
+    cruda (excluir no lo oculta). **Además (review):** coincidencia por **token completo** `FEV:<clave>`, no por
+    subcadena (la clave del cliente admite 1–30 alfanuméricos: `FEV:abc` es prefijo de `FEV:abcdef` → el
+    escaneo cerraría un claim con la factura de otro); marcas fuera de esa forma se rechazan. Mutaciones:
+    ignorar `window` rompe 7, no lanzar `incomplete` 7, quitar el truncado 4, ignorar `excludeIds` 3.
+
+- [x] **6.5 — Almacén de reconciliación: candidatos, lease y transiciones guardadas**
+  - Modelo: **Opus** — estados de `invoice_claims` en transacción. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/invoiceClaims.ts` (acquire* fijan `attempt_started_at` y ponen a cero `reconcile_*`),
+    `src/services/claimReconciliationStore.ts` (nuevo) + tests.
+  - Cambio: `leaseCandidates(minAgeMin, limit)`, `recordCheck`/`recordAbsent`, `closeFoundInvoice(client, identity,
+    invoiceId)`, `releaseIfProven(identity)`, `releaseAnnulmentIfProven(identity)`, `markAmbiguous(identity, n)`;
+    todas releen `FOR UPDATE` y comparan identidad (§8.2-B).
+  - Aceptación: dos leases concurrentes → uno vacío; identidad cambiada → `claim_changed` sin escribir; re-claim de
+    `annulled` y nueva anulación ponen `reconcile_*` a cero; `annulling` con motivo nunca es candidato; mutación:
+    quitar el guard de identidad rompe tests; gates.
+  - Commit: `feat(claims): reconciliation store with lease and identity-guarded transitions`
+  - Depende de: 6.2 (columnas en producción antes de desplegar).
+  - **Hecho (2026-10-05):** `acquireInvoiceClaim` (rama `DO UPDATE`) fija `attempt_started_at = now()` junto a
+    `claimed_at = now()` (mismo valor → inicio fiable) y `acquireAnnulmentClaim` fija `attempt_started_at = now()`
+    sin tocar `claimed_at`; ambos ponen `reconcile_*` a cero en la **misma** sentencia (el `INSERT` lo toma de los
+    `DEFAULT`). `claimReconciliationStore.ts`:
+    - **Identidad** = (`status`, `idempotency_key`, `invoice_id`, `attempt_started_at` en **µs calculados por
+      Postgres**, `bigint` como texto: un `Date` solo guarda ms y nunca compararía igual) + `annulling` sin
+      `last_error`. Doble guarda: `lockClaimIdentity` (`SELECT … FOR UPDATE` + comparación) **y** la misma identidad
+      en el `WHERE` de cada escritura (atómica aunque `closeFoundInvoice` reciba un cliente fuera de transacción).
+    - `leaseCandidates(minAgeMin, limit)`: un `UPDATE … FROM (SELECT … ORDER BY reconcile_checked_at NULLS FIRST
+      LIMIT … FOR UPDATE SKIP LOCKED) … RETURNING`, con la elegibilidad (estado, edad, lease de 5 min) repetida en la
+      fila exterior; edad mínima forzada a 10, lote ≤ 10. Devuelve `attemptStartReliable` (regla §H 6.1, calculada en
+      SQL a µs).
+    - `recordCheck`, `recordAbsent` (inicio no fiable → `unreliable_start`, solo `reconcile_checked_at`),
+      `closeFoundInvoice(client, …)` (en la transacción del llamador), `markAmbiguous` (`pending`/`unknown` →
+      `unknown` con «Siigo tiene N facturas con la marca FEV:…», conserva el `last_error` previo como «Error
+      original» y el primer `resolved_at`; `annulling` sin cambio de estado ni motivo), `lockClaimIdentity`
+      exportada (6.7 la usa con `closeAnnulmentClaim`).
+    - **Desvío (review #1):** `releaseIfProven`/`releaseAnnulmentIfProven` **son** el último escaneo ausente (6.7 las
+      llama **en lugar de** `recordAbsent` con auto-release on): prueba = ausencia previa registrada + primera
+      ausencia ≥ 10 min antes (P6 exacto: dos escaneos ≥ 10 min separados) + inicio fiable; si no, registran esta
+      ausencia (`not_proven` con el conteo). Con «≥ 2 ausencias + primera ≥ 10 min» en la fila, dos ausencias a
+      t=0 y t=5 se liberaban a t=10 sin un tercer escaneo.
+    - **Postgres 16 real** (DDL de `scripts/verificar-lock-nc.ts` + `docs/SQL_T6_reconciliacion.sql`, código de
+      producción, 38 comprobaciones OK): 40 carreras de 2 leases → 0 claims compartidos (37 con un lease vacío); µs
+      exactos; +1 µs en `attempt_started_at` → `claim_changed`; re-claim (`releaseClaimAsAdmin` + `acquire`) →
+      `claim_changed` sin escribir, también con `closeFoundInvoice(pool)`; re-claim de `annulled` y nueva anulación
+      → `reconcile_*` a cero y `attempt_started_at` correcto; `annulling` con motivo nunca candidato; inicio no
+      fiable con 5 ausencias → nunca liberado. Tests (`vitest`, BD simulada que lee guards y SET del SQL): 69 en
+      `claimReconciliationStore.test.ts` + 2 en `invoiceClaims.test.ts`. Mutaciones: quitar el guard de identidad
+      en JS rompe 5, en el `WHERE` 7; quitar la prueba en SQL 2, en JS 1; quitar `SKIP LOCKED`, el suelo de edad,
+      el filtro de `annulling` con motivo, el reset de `attempt_started_at` en cada `acquire*` → ≥ 1 cada una.
+
+- [x] **6.6 — Regla de decisión pura**
+  - Modelo: **Opus** — decide liberaciones. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/claimReconciliation.ts` (nuevo) + test.
+  - Cambio: `decideClaim(claim, scan, now, { autoRelease, minAgeMin, absentGapMin })` = tabla §8.2-D.
+  - Aceptación: test de tabla con cada fila; 1 ausencia → nunca libera; 2 ausencias con < 10 min → no libera;
+    `autoRelease: false` → nunca `released`; error/truncado → `none`; **inicio no fiable (§H 6.1) + ausente → nunca
+    `absent`/`absent_proven`/liberación**; gates.
+  - Commit: `feat(reconciliation): pure decision table for orphan claims`
+  - Depende de: — (puede ir en paralelo con 6.4/6.5).
+  - **Hecho (2026-10-05):** `decideClaim(claim, scan, now, { autoRelease, minAgeMin, absentGapMin })` →
+    `{ action, code }`; `action` = la llamada al almacén de 6.5 (`close_invoice`, `close_annulment` con `invoiceId`,
+    `mark_ambiguous`, `record_absent`, `release`, `check`). `scan` = `invoice_found`/`credit_note_found` (detalle ya
+    leído)/`ambiguous`/`absent` (completo)/`failed` (`truncated`→`truncated`; `timeout`/`http`/`budget`→`error`;
+    `claim_changed`). Liberar exige: inicio fiable + ausencia previa registrada + primera ausencia ≥ gap + `autoRelease`
+    (con *off* → `record_absent` + `absent_proven`). Regla §H 6.1 **cerrada**: inicio no fiable + ausente →
+    `check`/`unreliable_start`; documento encontrado → se cierra igual.
+    - **Umbrales idénticos al SQL del almacén:** `clampMinutes` (suelo 10 + `Math.ceil`) compartido (el almacén lo
+      importa; `ReconcilableStatus` y los suelos viven ahora en el mapper, sin ciclo); edad **estricta** (`<` del
+      lease), separación **inclusiva** (`<=` de `PROOF_WHERE`) ⇒ una decisión `release` nunca es una que el almacén rechace.
+    - **Códigos fuera de la tabla** (6.7 los añade a la lista blanca de `claim.reconcile`): `unreliable_start`,
+      `document_seen`, `not_eligible` (edad < mínimo, `annulling` con motivo o sin `invoice_id`).
+    - **Desvío (review, 🔴):** un `pending`/`unknown` cuyo `last_error` dice que Siigo **tenía** el documento («la factura
+      SÍ/sí existe», «N facturas con la (misma) marca» de la ruta y de `markAmbiguous`) + ausente → `check`/`document_seen`:
+      nunca cuenta ni libera (la ausencia contradice lo visto; liberar = otra factura DIAN). Detectado por texto
+      (`DOCUMENT_SEEN`); un test fija cada frase en su archivo fuente.
+    - Tests: 53 en `claimReconciliation.test.ts` (cada fila de §8.2-D, 1 ausencia, < 10 min, *off*, §H 6.1, P3, suelos,
+      fraccionales, `document_seen`, entradas inválidas → lanza). Mutaciones: quitar conteo previo 1, gap estricto 5,
+      ignorar `autoRelease` 4, ignorar inicio fiable 3, sin suelos 1, sin `ceil` 2, edad inclusiva 1, sin P3 3, sin
+      `document_seen` 6, `annulling` sin `invoice_id` 1. Gates: 93 archivos / 2.393 tests, `tsc` 0, build exit 0.
+
+- [x] **6.7 — Orquestador de la pasada + auditoría**
+  - Modelo: **Opus** — claims, historial y cupo de Siigo. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/claimReconciler.ts` (nuevo), `src/services/invoiceHistoryRepair.ts` (exporta la
+    preparación de la fila desde Siigo, sin cambiar la reparación), `src/mappers/auditEvent.ts` (2 eventos) + tests.
+  - Cambio: §8.2-C con dependencias inyectadas (`getSiigo`, `deadline`, `now`); tope de peticiones; corte en el
+    primer no-2xx; `ops.reconcile_run` siempre (también con 0 candidatos).
+  - Aceptación: `pending` con documento → `emitted` + fila en una transacción y 1 evento `ok`; BD falla tras leer
+    Siigo → `persisted:false` sin lanzar y claim intacto; tope 4 en sandbox respetado; 429 corta la pasada sin
+    decidir; presupuesto < 70 s → no empieza otro claim; gates.
+  - Commit: `feat(reconciliation): reconcile orphan claims against Siigo in one bounded pass`
+  - Depende de: 6.3, 6.4, 6.5, 6.6.
+  - **Hecho (2026-10-05):** `runClaimReconciliation({ trigger, maxSiigoRequests, maxClaims?, minClaimBudgetMs?, settings? },
+    { getSiigo, deadline, now? })` → resumen (`candidates`, `decided`, `skipped`, `siigoRequests`, `stop`, resultados por
+    claim con código). Lanza **solo** si falla el lease (nada tocado); `ops.reconcile_run` se escribe siempre (`finally`).
+    - **Orden:** < 70 s → ni siquiera se hace el lease (estamparía `reconcile_checked_at` sin escanear) → lease (≤ 10) →
+      emisiones agrupadas por ventana (unión de ventanas P5 en orden de intento, partida si > 7 días) = **un** listado
+      por grupo → por claim `resolveMarker` + 1 GET de detalle si hay 1 coincidencia → anulaciones (NC por factura,
+      `excludeIds` de `credit_note_claims` + 1 detalle) → `decideClaim` (6.6) → almacén (6.5) → `claim.reconcile`
+      **después** de la transacción.
+    - **Tope:** cada GET cuenta (`scan.requests`; un escaneo que lanza tras llegar a Siigo cuenta todas sus páginas;
+      NC vía `onRequest`; detalle +1); el token no cuenta (caché por instancia). Páginas por listado =
+      `min(5, tope − usadas − 1)` (≥ 1): deja 1 para el detalle. `readSiigoRequestCap()` = 12 si
+      `credentials_config.mode = 'production'`, si no (o ilegible) 4. Al llegar al tope: `stop = siigo_cap`.
+    - **Corte:** cualquier fallo de Siigo salvo listado truncado (no-2xx, timeout, red, cuerpo inválido) →
+      `stop = siigo_error`; sin tiempo → `deadline`; token fallido → `siigo_auth`. Los claims ya escaneados se deciden
+      con lo leído (una ausencia de un listado completo sigue valiendo); los no alcanzados quedan arrendados, sin evento
+      (`skipped`).
+    - **Escritura:** `close_invoice` = `closeFoundInvoice` + `insertHistoryRow` en **una** transacción
+      (`inTransaction` del almacén, ahora exportada); BD caída → ROLLBACK, `persisted:false`, claim intacto, sin lanzar.
+      `close_annulment` = `lockClaimIdentity` + `closeAnnulmentClaim` + `writeAnnulmentRows` (extraída de
+      `recordAnnulment`, mismo SQL). `release` → `releaseIfProven`/`releaseAnnulmentIfProven` (el almacén re-prueba con
+      el reloj de la BD: `not_proven` → código `absent`).
+    - **Auditoría:** `claim.reconcile` (`outcome: ok` solo si el código es `emitted`/`annulled`/`released`/
+      `annulment_released` **y** se guardó) y `ops.reconcile_run` (`failed` si el lease falló, `uncertain` si Siigo cortó
+      la pasada). Actor `admin` con disparo `admin`, si no `system`. **`code` con lista cerrada** por evento
+      (`AUDIT_CODE_ALLOWLISTS`): `claim.reconcile` = los 14 códigos de 6.6 (test de tipos en ambos sentidos);
+      `ops.reconcile_run` = `database_unavailable`/`deadline`/`siigo_cap`/`siigo_error`/`siigo_auth`. `detail` de la
+      pasada lleva además `skipped` (desvío menor de §8.2-H).
+    - **Decisiones abiertas que cierra:** (6.4) coincidencia vista con escaneo incompleto → **se cierra** (el documento
+      existe, regla 1.10); (6.5) ambiguo eterno → un `pending`/`unknown` cuyo `last_error` dice «N facturas con la
+      (misma) marca» **no** vuelve a Siigo (solo `recordCheck`, código `ambiguous`): el listado seguiría mostrando las
+      dos (una anulada sigue listada).
+    - **Fuera de los archivos listados** (mínimo): `invoiceHistoryStore.ts` (`writeAnnulmentRows`),
+      `claimReconciliationStore.ts` (exporta `inTransaction`), `creditNoteReconciliation.ts` (`maxPages`, `onRequest`,
+      `excludePartialMarks`), `invoiceReconciliation.ts` (exporta `MAX_RECONCILE_PAGES`, `isEmissionMarker`);
+      `invoiceHistoryRepair.ts` exporta `prepareInvoiceRowFromSiigo` (+ `readPaymentMappings`), la reparación sin cambios.
+    - Tests: 36 en `claimReconciler.test.ts` (Siigo real tras un `fetch` falso, mapper real, almacén falso con
+      snapshot/ROLLBACK) + 5 en `creditNoteReconciliation.test.ts` + 3 en `auditEvent.test.ts`. Mutaciones (16): sin
+      tope, sin corte en no-2xx, sin umbral de 70 s (por claim y antes del lease), sin fila en la transacción, páginas
+      sin tope, no contar escaneo fallido, sin `excludeIds`, sin verificar la factura de la NC, `ok` sin persistir, sin
+      reserva de escritura, sin excluir parciales, re-escanear ambiguos, sin filtro de marca, mapeo por hallazgo, sin
+      cierre solo-claim → ≥ 1 test roto cada una; quitar un código de la lista → `tsc` falla.
+
+- [x] **6.8 — Endpoint + autenticación de máquina**
+  - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/claims/reconcile/route.ts` (nuevo), `src/services/cronAuth.ts` (nuevo), `src/proxy.ts`
+    + tests (incl. `proxy.test.ts`).
+  - Cambio: §8.2-E; respuesta solo con conteos/códigos; *throttle* global de 2 min (último `ops.reconcile_run`).
+  - Aceptación: sin cabecera ni cookie → 401; Bearer erróneo → 401; `CRON_SECRET` ausente/corto → 503 sin Siigo;
+    empleado → 403; admin → 200; Bearer correcto en **otra** ruta → 401 (la excepción es exacta); gates.
+  - Commit: `feat(reconciliation): admin and cron-secret endpoint for orphan-claim reconciliation`
+  - Depende de: 6.7.
+  - **Hecho (2026-10-05):** `POST /api/claims/reconcile` (`maxDuration = 300`, deadline `REQUEST_BUDGET_MS`).
+    - **Entrada:** con cabecera `Authorization: Bearer …` solo cuenta el secreto (`verifyCronSecret`: SHA-256 +
+      `timingSafeEqual`; `CRON_SECRET` ausente o < 32 tras `trim` → 503 `cron_not_configured`; distinto → 401), aunque
+      venga una cookie de admin → disparo `cron`, actor `system`. Sin Bearer → `requireAdmin` (empleado 403, nada 401)
+      → disparo `admin`.
+    - **`proxy.ts`:** excepción exacta `POST` + `/api/claims/reconcile` + Bearer presente (mismo `bearerToken` que el
+      handler: un solo predicado). La ruta entra además en `ADMIN_ONLY_RULES`. Bearer en otro método, otra ruta,
+      subruta o mayúsculas → 401 / redirección a `/login`.
+    - **Respuesta:** solo `throttled`, `trigger`, `candidates`, `decided`, `skipped`, `siigoRequests`, `stop` y `codes`
+      (conteo por código); nunca ids de consulta/documento ni estados previos. Pasada que lanza → 503
+      `reconcile_failed` (sin afirmar que no se tocó nada).
+    - **Desvío — *throttle*:** el plan decía «último `ops.reconcile_run`»; ese evento se escribe al **terminar** la
+      pasada (hasta ~280 s después) y en modo best-effort, así que N peticiones durante una pasada no lo verían.
+      `reconcileThrottle.ts` usa un **slot de inicio**: una transacción corta (`inTransaction`, `statement_timeout`
+      5 s, `pg_advisory_xact_lock`, válido con el pooler de transacción) que comprueba e inserta
+      `ops.reconcile_start` (nuevo en la lista blanca, insertado vía `sanitizeAuditEvent`). Un inicio cuya pasada
+      registró después `ops.reconcile_run` `failed` **del mismo disparo** no cuenta (el «Reintente» de un lease fallido
+      no recibe `throttled`). Slot ocupado → 200 `{ throttled: true }` sin Siigo; la BD falla al reservar → 503
+      `database_unavailable`, nunca una pasada. Las pasadas `queue` (§8.2-G) no pasan por el slot.
+    - **Verificación en Postgres 16 local:** consulta del slot en 6 escenarios (vacío, inicio reciente, `failed` de
+      `queue` no libera, `failed` del mismo disparo libera, inicio nuevo tras él, inicio > 120 s) y 20 transacciones
+      concurrentes → 1 solo `ops.reconcile_start`.
+    - Tests: `route.test.ts` (15), `cronAuth.test.ts` (7), `reconcileThrottle.test.ts` (8 con `it.each`), `proxy.test.ts` (+3),
+      `maxDuration.test.ts` (+1). Mutaciones: sin `trim` del secreto, sin correlación por disparo → 1 test roto cada una.
+
+- [~] **6.9 — 👤 Workflow horario** _(YAML escrito 2026-10-05; pendiente Jean: secretos, `APP_BASE_URL`, `workflow_dispatch` en verde y enlace aquí)_
+  - Modelo: **Sonnet** — configuración de CI, sin lógica de claims.
+  - Archivos: `.github/workflows/reconcile-claims.yml` (nuevo).
+  - Cambio: §8.2-F. **Jean:** crea `CRON_SECRET` (≥ 32 caracteres aleatorios) en Vercel (Production) y el mismo
+    valor como secreto de GitHub; variable `APP_BASE_URL`; tras el merge, `workflow_dispatch` en verde y
+    deshabilitar/rehabilitar para recibir los correos de fallo.
+  - Aceptación: YAML con `permissions: contents: read`, `concurrency`, `timeout-minutes`, sin acciones de terceros;
+    primera ejecución manual en verde registrada aquí con su enlace.
+  - Commit: `ci: hourly orphan-claim reconciliation`
+  - Depende de: 6.8 desplegada.
+
+- [ ] **6.10 — Disparo al cargar la cola**
+  - Modelo: **Opus** — dispara transiciones de claims desde una ruta de empleados.
+  - Archivos: `src/app/api/consultations/route.ts` + test.
+  - Cambio: §8.2-G (`after()`, throttle por instancia, 40 s, máx. 1 claim, fuera de la caché).
+  - Aceptación: la respuesta de la cola es idéntica con y sin el disparo; 2 sondeos en < 5 min → 1 pasada; un error
+    del reconciliador no cambia el 200 de la cola; gates.
+  - Commit: `feat(queue): opportunistic orphan-claim reconciliation after queue loads`
+  - Depende de: 6.7.
+
+- [ ] **6.11 — Panel admin**
+  - Modelo: **Sonnet** — UI; la regla ya está en 6.6.
+  - Archivos: `src/components/InvoiceClaimsPanel.tsx`, `src/mappers/invoiceClaimsAdmin.ts`,
+    `src/app/api/invoice-claims/route.ts` + test del mapper.
+  - Cambio: §8.2-H (columnas, etiqueta «Ausencia probada», botón «Reconciliar ahora», aviso del latido > 3 h).
+  - Aceptación: error de reconciliación se muestra como error (nunca «sin pendientes»); gates.
+  - Commit: `feat(settings): reconciliation status and trigger in the blocked-emissions panel`
+  - Depende de: 6.8.
+
+- [ ] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
+  - Modelo: **Opus** — reconciliación + historial.
+  - Archivos: `src/services/claimReconciler.ts` + test.
+  - Cambio: tras los claims, hasta 2 `repairHistoryOrphan` por pasada dentro del mismo tope de Siigo.
+  - Aceptación: huérfano 3a → fila; 2.ª pasada → `already_present` sin Siigo; gates.
+  - Commit: `feat(reconciliation): repair history orphans in the reconciliation pass`
+  - Depende de: 6.7.
+
+- [ ] **6.13 — 👤 Activación y cierre de T6**
+  - Modelo: **Sonnet** — documentación; la activación del flag la decide Jean.
+  - Cambio: tabla de cierre (regla P1–P6 contra el código), §R, `PROJECT_STATE.md`, §H; si Jean lo aprueba tras
+    ≥ 1 semana con `absent_proven` revisados a mano, `RECONCILE_AUTO_RELEASE=on` en Vercel.
+  - Commit: `docs: close task 6 (orphan claim reconciliation)`
+  - Depende de: 6.1–6.11 (6.12 si se hace).
+
+**Resumen de modelos:** Opus (+ `/code-review high`): 6.1, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.10, 6.12 · Sonnet:
+6.9, 6.11, 6.13 · Haiku: 6.2. **Requieren a Jean:** 6.2 (SQL), 6.9 (secretos, URL, rehabilitar workflow), 6.13
+(flag), y las respuestas de §8.5 antes de 6.6/6.8.
+
+### 8.4 Riesgos y abiertos
+
+- **P4 sin evidencia:** si Siigo pudiera crear un documento > 25 min después de recibir el POST, una liberación
+  «probada» abriría la doble factura. Mitigación: liberación automática **apagada** por defecto; dos ausencias; la
+  liberación queda auditada con la marca vieja. Mejora posible: re-escanear la marca liberada a las 24 h y alertar.
+- **Zona horaria de `metadata.created` sin medir:** cubierta con ±1/+2 días de ventana; medirla cerraría la duda.
+- **Sandbox compartido:** listados con documentos ajenos → truncado frecuente → el reconciliador casi nunca decidirá
+  en sandbox (dirección segura; no sirve como prueba del flujo de liberación).
+- **Fluid sin confirmar (§7.4):** si `maxDuration` real fuera 60 s, habría **más** `pending` huérfanos (lambdas
+  cortadas a mitad de POST): T6 sube de prioridad, no cambia de diseño (N = 15 min sigue cubriendo P3).
+- **Cupo compartido con emisiones en vivo:** tope 12/100 por pasada y corte en el primer no-2xx; 6.3 elimina el
+  peor efecto (un 429 de verificación liberando un claim).
+- **Ruta de NC total libera tras «NC ausente» inmediata** (§H 1.6), sin la regla P6. T6 no lo cambia.
+- **Secreto filtrado:** solo gasta cupo; acotado por throttle y tope. Rotación = nuevo valor en Vercel y GitHub.
+- **Deployment Protection de Vercel** (si está activa en producción) bloquea el `curl` → pregunta 5.
+- **Claims `annulling` antiguos** (anteriores a 6.2) reciben `attempt_started_at = claimed_at` en el backfill:
+  hoy no hay ninguno (medido: 4 `emitted`); si los hubiera, no serían candidatos hasta revisarlos a mano.
+
+### 8.5 Preguntas para Jean
+
+1. **¿Liberación automática?** (a) apagada: el sistema marca «ausencia probada» y el admin libera con un clic;
+   (b) encendida desde el inicio. **Por defecto: (a)**; se revisa en 6.13 tras una semana.
+2. **¿N = 15 min y 2 ausencias separadas ≥ 10 min?** **Por defecto: sí.**
+3. **DDL de 6.1** (CHECK + 4 columnas + índice). La **parte 1 (CHECK) es urgente aunque T6 se aplace**: sin ella no
+   se puede anular ninguna factura en producción. **Por defecto: sí, ambas partes.**
+4. **Frecuencia del cron:** (a) cada hora 24/7 (~720 min/mes de Actions); (b) solo 06:00–21:00 Bogotá (~450).
+   **Por defecto: (a)** (también da un contacto horario a la BD contra la pausa de Supabase).
+5. **¿Está activa la Deployment Protection en el dominio de producción de Vercel, y cuál es esa URL?** Si está activa,
+   el workflow necesita el *bypass token* de Vercel como segundo secreto. **Por defecto:** se asume que el dominio de
+   producción es público y 6.9 lo comprueba con la primera ejecución.
+6. **¿La pasada repara también los huérfanos 3a–3c (6.12)?** **Por defecto: sí** (riesgo fiscal cero, reutiliza 4.7).
+7. **¿NC parciales `pending`/`unknown` dentro de T6?** Su marca no es única por intento; requeriría cambiar la marca.
+   **Por defecto: no** (quedan en el panel y en T11).
+8. **¿Reconciliar en modo sandbox?** **Por defecto: sí**, con tope de 4 peticiones por pasada.
+
+**Respuestas de Jean (2026-10-05): acepta las respuestas por defecto de las 8 preguntas.**
+1. Liberación automática **apagada** al inicio (`RECONCILE_AUTO_RELEASE` sin definir = off): el sistema marca
+   «ausencia probada» y el admin libera con un clic. Se revisa en 6.13 tras ≥ 1 semana.
+2. **N = 15 min** (mínimo forzado 10) y **2 ausencias separadas ≥ 10 min**.
+3. **DDL aprobado, ambas partes** (CHECK con `annulling` + 4 columnas + índice). La parte 1 se corre en cuanto 6.1
+   esté escrita, antes de cualquier anulación real.
+4. Cron **cada hora, 24/7** (`'23 * * * *'`, ~720 min/mes de Actions).
+5. Se asume el dominio de producción de Vercel **público** (sin Deployment Protection); la primera ejecución
+   manual de 6.9 lo confirma. Si responde 401 de Vercel, pregunta nueva a Jean (bypass token), no un cambio silencioso.
+6. **6.12 se hace** (la pasada repara también los huérfanos 3a–3c): deja de ser opcional.
+7. NC parciales **fuera de T6** → panel y T11.
+8. Reconciliar **también en sandbox**, con tope de 4 peticiones a Siigo por pasada.
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -2839,6 +3450,14 @@ Verificado: 90 archivos / 2.200 tests, `tsc` 0, build exit 0.
 | T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
 | 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
 | T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
+| T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
+| T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
+| 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
+| 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
+| 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
+| 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
+| 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
+| 6.8 | (este commit) | 2.472 | 2026-10-05 | `POST /api/claims/reconcile`: Bearer `CRON_SECRET` (SHA-256 + `timingSafeEqual`, 503 si falta o < 32, con la cabecera solo cuenta el secreto) o sesión admin; excepción exacta ruta + método + Bearer en `proxy.ts`; respuesta solo con conteos y códigos; *throttle* global de 2 min con slot de inicio `ops.reconcile_start` bajo `pg_advisory_xact_lock` (desvío del plan: el último `ops.reconcile_run` llega al terminar la pasada). `/code-review high`: 9 hallazgos, 4 aplicados (#1 un `failed` de otro disparo liberaba el slot, #5 `inTransaction` reutilizada, #6 fila vía `sanitizeAuditEvent`, #8 `trim` del secreto), 2 descartados (#2 ventana < presupuesto: el plan fija 2 min y el lease evita solapes de claims; #9 lectura del tope en paralelo: 1 consulta), 3 → §H (#3/#4/#7). SQL del slot probado en Postgres 16 local (6 escenarios + 20 concurrentes → 1). Gates: 97 archivos / 2.472 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3143,3 +3762,155 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   D1 queda parcial. **ABIERTO**; microtarea propia (toca el mapper y la ruta de emisión → Opus).
 - **(3.16, nuevo) Límites sin confirmar con fuente oficial:** cron «diario como máximo», retención máxima de artefactos
   (400 d) y regla de 60 días de GitHub. **ABIERTO**: confirmarlos con acceso a las páginas oficiales.
+- **(T6 plan, nuevo, 🔴) `invoice_claims_status_check` no incluye `annulling`** (medido en producción, 2026-10-05):
+  `CHECK (status IN ('pending','emitted','unknown','annulled'))`. `acquireAnnulmentClaim` (`invoiceClaims.ts:247-252`)
+  viola el `CHECK` → ROLLBACK antes de Siigo: **ninguna anulación completa funciona en producción** (falla cerrada, sin
+  NC). Los tests no lo ven (BD simulada). **ABIERTO → 6.1/6.2**; la parte 1 del SQL debe correrse antes de cualquier
+  anulación real, aunque T6 se aplace.
+- **(T6 plan, nuevo, 🔴) Un 4xx del GET de verificación libera el claim.** `fetchListPage`/`getInvoiceBody` lanzan con el
+  status del GET (`invoiceReconciliation.ts:188-190,322-324`); `reconcileWithinBudget` lo relanza (`invoices/route.ts:149`)
+  y `provablyCreatedNothing` lo lee como rechazo del POST → `releaseInvoiceClaim` (`:541-542`) tras un POST ambiguo
+  (429/401/404 en la verificación). Sin test. La NC total no lo sufre (`claimResolved`). **CERRADO en 6.3.**
+- **(T6 plan) `audit_events` tiene 0 filas en producción** (medido): la auditoría de T3 aún no se ha ejercido allí
+  (¿no desplegada o sin tráfico?). Comprobar al desplegar; no es de T6.
+
+**Hallazgos de 6.1 (2026-10-05, `/code-review high`):**
+
+- **(6.1, nuevo, 🔴 para 6.6/6.7) `attempt_started_at` puede quedar viejo entre la parte 2 y el despliegue de 6.5.**
+  `DEFAULT now()` solo actúa en `INSERT`; hasta 6.5 dos `UPDATE` no lo tocan: la re-adquisición de un `annulled`
+  (`acquireInvoiceClaim`, `ON CONFLICT … DO UPDATE`, `claimed_at = now()`) y `emitted → annulling`
+  (`acquireAnnulmentClaim`, no toca `claimed_at`). Una ventana P5 anclada a ese inicio viejo no ve el documento de hoy
+  → falso «ausente» → liberación → **doble documento DIAN**. Mitigación en el SQL: aborta si al correr la parte 2
+  ya hay un `annulling` sin inicio. **Regla para 6.6 (decisión) — ABIERTO:** inicio **fiable** si
+  `pending`/`unknown` con `attempt_started_at >= claimed_at`, o `annulling` con `attempt_started_at > claimed_at`
+  (tras 6.5 ambos se cumplen siempre: `INSERT`/re-claim fijan los dos a `now()`; la anulación fija solo el inicio).
+  Inicio no fiable: documento encontrado → se cierra igual (riesgo fiscal cero); ausente → **sin decisión**, nunca
+  cuenta ausencias ni libera (queda al admin). Operativo: Jean corre las partes 1 y 2 juntas (hoy 0 anulaciones) y
+  6.2 registra cualquier fila con `difiere > 0` o `annulling` (V4). **6.5:** los dos `UPDATE` ya fijan el inicio
+  (fuente cerrada desde su despliegue); `leaseCandidates` devuelve la regla calculada en SQL
+  (`attemptStartReliable`) y el almacén se niega a contar ausencias o liberar sin ella. La regla de 6.6 sigue
+  **ABIERTA** como criterio de aceptación de 6.6.
+- **(6.1) Índice parcial vs. orden de candidatos:** `invoice_claims_reconcile_idx (attempt_started_at)` sirve el
+  filtro de §8.2-C.1; el `ORDER BY reconcile_checked_at NULLS FIRST LIMIT 10` se ordena en memoria sobre ese
+  puñado de filas. Aceptado (tabla pequeña); 6.5 no debe asumir que el índice da el orden.
+
+**Hallazgos de 6.3 (2026-10-05, `/code-review high`):**
+
+- **(6.3) Tras el reintento solo se guarda el error del POST #2.** Si el POST #1 colgó y el #2 dio 5xx, `last_error`
+  muestra solo el #2 (igual que la rama de presupuesto de 1.10). **ABIERTO**, menor: el panel no distingue «dos POST
+  enviados»; el riesgo ya lo cubre el claim `unknown`.
+- **(6.3) Mensajes de error construidos en dos sitios** (`errorText`/`foundInvoiceLabel` en la ruta y el mensaje propio
+  de `ReconciliationBudgetExhaustedError`/`InvoiceDetailUnreadableError` en el servicio). Aceptado: textos distintos
+  por capa.
+
+**Hallazgos de 6.4 (2026-10-05, `/code-review high`):**
+
+- **(6.4, para 6.6/6.7) Una coincidencia con escaneo incompleto se devuelve** (`resolveMarker`, regla 1.10/C-7): un
+  duplicado con la misma marca en páginas no leídas quedaría sin ver y el claim se cerraría `emitted` en vez de
+  `ambiguous`. Descartado como defecto (es criterio de aceptación de 6.4 y la dirección es segura: se cierra con un
+  documento que existe), pero `MarkerScan.incomplete` queda expuesto: **6.7 decide** si con `incomplete` cierra igual
+  o registra además `truncated`. **ABIERTO** (decisión de 6.6/6.7).
+- **(6.4) Bucle de NC duplicado y sin regla 1.10.** `findCreditNoteByInvoice` mantiene su propio bucle de páginas: con
+  la NC vista en la página 1 y el presupuesto agotado en la 2, lanza (la factura la devuelve). Ya listado en (1.10)
+  «NC: hit visto…». Unificarlo con `scanListing` (endpoint + predicado) = refactor de (1.6)/(1.10). **ABIERTO**.
+- **(6.4) Tamaño:** `invoiceReconciliation.ts` pasa de 371 a 479 líneas (ya era una de las 17 violaciones del límite
+  de 150). Partirlo (ventana + escaneo a su propio módulo) va con el mismo refactor. **ABIERTO**.
+- **(6.4) Marcas por subcadena en la ruta de emisión hasta 6.4:** `findInvoiceByMarker` buscaba con `includes`, así
+  que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
+  (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
+  alcanzable con una `X-Idempotency-Key` de cliente más corta.
+
+**Hallazgos de 6.8 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
+
+- **(6.8) Aplicados:** #1 el «inicio fallido no cuenta» aceptaba un `ops.reconcile_run` `failed` de **cualquier**
+  disparo (una pasada `queue` fallida liberaba el slot de un cron en curso) → correlación por `detail.trigger`;
+  #5 `claimReconcileSlot` copiaba el envoltorio BEGIN/COMMIT/ROLLBACK → `inTransaction`; #6 la fila
+  `ops.reconcile_start` se insertaba con SQL crudo sin pasar por la lista blanca → `sanitizeAuditEvent`; #8
+  `CRON_SECRET` pegado con salto de línea nunca coincidía (401 confuso) → `trim` antes de la longitud.
+- **(6.8) Descartados:** #2 ventana de 120 s < presupuesto de 280 s (dos pasadas pueden solaparse): el plan fija
+  2 min, el lease (`SKIP LOCKED`) impide que tomen los mismos claims y el gasto por hora de Siigo sigue acotado por
+  inicios, no por solapes. #9 leer el tope de Siigo en paralelo con el slot: ahorra 1 consulta de ms.
+- **(6.8) Un fallo que no deja `ops.reconcile_run` `failed` mantiene el slot 2 min** (#3/#4): si la BD cae durante el
+  lease, el evento best-effort tampoco se escribe; si la pasada lanza por otra causa, su evento no es `failed`. El
+  reintento antes de 2 min recibe 200 `throttled` (el 503 ya dice «Reintente en unos minutos»), y un cron que cae en
+  esa ventana sale verde sin pasada (la siguiente hora corre). Arreglo de raíz (#7): tabla de una fila
+  `reconcile_slot(started_at, finished_at)` reclamada con un `UPDATE … RETURNING` y liberada en `finally` — exige
+  DDL de Jean. **ABIERTO** (con 6.11: el latido > 3 h cubre el caso persistente).
+
+**Hallazgos de 6.7 (2026-10-05, `/code-review high`: 10 hallazgos, 9 aplicados):**
+
+- **(6.7) Aplicados:** #1 🔴 una NC parcial cuya fila de `credit_note_claims` ya no existe (liberada por el admin) o
+  sin id se tomaba como la anulación total → claim `annulled` y original `Annulled` sin NC total (ahora
+  `excludePartialMarks`: fuera toda fila con `observations` «NC Provet #…»); #2 una factura que no produce fila válida
+  dejaba el claim `pending` para siempre (gastando cupo y liberable por el admin) → `InvalidHistoryEntryError` cierra
+  el claim solo (`persisted:false`, la fila queda a la reparación); BD caída sigue dejando el claim intacto; #3
+  escrituras tras agotar el deadline en un listado → Siigo recibe `deadline − 30 s`; #4 ambiguos re-escaneados (ver
+  6.7); #5 una clave sin forma de marca tumbaba el grupo y contaba páginas fantasma; #6/#7 mapeo de pagos leído por
+  hallazgo y contado como petición; #8 retorno sin uso en `writeAnnulmentRows`; #9 `MAX_PAGES` duplicado.
+- **(6.7) La ruta de anulación tiene el mismo defecto que #1** (`reconcileCreditNote` en `credit-notes/route.ts` busca
+  sin `excludePartialMarks`): tras un POST ambiguo cuya NC total no se creó, una NC parcial previa de la misma factura
+  en la ventana de ayer → mañana se tomaría como la anulación. No se cambia en 6.7 (llamadores sin cambios, §8.3 6.4).
+  **ABIERTO**, microtarea propia (Opus: claims de anulación). Además, una NC parcial creada **a mano en Siigo Nube** (sin
+  la marca) sigue sin poder distinguirse de la total: `reason` no figura en la respuesta documentada del GET
+  (`API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). **ABIERTO**, medir con la primera NC real.
+- **(6.7) `annulling` ambiguo sigue re-escaneándose** cada 5 min (`markAmbiguous` no le deja motivo, a propósito: 4.9).
+  Acotado por el tope por pasada. **ABIERTO**, menor.
+- **(6.7) La reparación (`invoiceHistoryRepair.writeRow`) mantiene su copia** del `UPDATE … 'Annulled'` y de
+  `buildAnnulmentHistory` (necesita comprobar la consulta del original antes de escribir). Unificar con
+  `writeAnnulmentRows` = refactor de 4.7. **ABIERTO**, menor.
+- **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
+  defecto el disparo de la cola nunca empezaría un claim. 6.10 pasa `minClaimBudgetMs` (opción ya expuesta) y decide
+  si 40 s alcanzan para 1 página + detalle. **ABIERTO**.
+- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.clinerules`). **ABIERTO**, con el resto.
+
+**Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
+
+- **(6.6) Aplicados:** redondeo distinto mapper/almacén (10,5 min → `release` que el almacén rechaza); límite de edad
+  inclusivo vs. `<` del lease; `unknown` ambiguo liberable tras dos ausencias (ampliado a todo `last_error` que vio el
+  documento, ver 6.6); `atLeast` duplicaba `minutes`; re-export muerto; dependencia en ambos sentidos
+  mapper ↔ almacén; `close_annulment` sin `invoiceId`; tests sin fraccionales.
+- **(6.6) No aplicado — el mapper importa `creditNoteVoidsInvoice` de `invoiceClaims` (→ `db.ts`):** `db.ts` no abre
+  nada al importarse; copiar la regla 4.9 sería una segunda fuente. Aceptado.
+- **(6.6, para 6.7) `document_seen` depende del texto de `last_error`** (truncado a 500; la frase va al principio en
+  todos los casos). Un estado o columna propia lo haría robusto. **ABIERTO**, menor.
+
+**Hallazgos de 6.5 (2026-10-05, `/code-review high`: 10 hallazgos, 5 aplicados):**
+
+- **(6.5) Aplicados:** #1 P6 no exigía ≥ 10 min **entre** las dos ausencias (ver desvío en 6.5); #3 identidad
+  repetida en el `WHERE` de cada escritura; #5 `markAmbiguous` pisaba el diagnóstico de la ruta y `resolved_at`;
+  #8 SQL duplicado (`touch`, `END_STREAK`); #10 el registro en Postgres real que cita el test (arriba, 6.5).
+- **(6.5, para 6.7) Un claim ambiguo sigue siendo candidato para siempre** (`unknown` siempre lo es; `annulling`
+  ambiguo no lleva motivo). Cada 5 min como mucho vuelve a gastar 1–2 peticiones a Siigo de la pasada, hasta que
+  el admin lo libera. Acotado por el tope por pasada (12/4) y por el orden `reconcile_checked_at NULLS FIRST` (no
+  deja sin turno a los demás). Excluirlos cambia la regla de candidatos de §8.2-C.1. **ABIERTO**: 6.7 decide
+  (p. ej. no reescanear un `unknown` cuyo `last_error` empieza por «Siigo tiene » o un *backoff* diario).
+- **(6.5) Lease de 5 min = `maxDuration` de 300 s.** Un claim tomado al principio se procesa antes de
+  `REQUEST_BUDGET_MS` (280 s) y 6.7 no empieza un claim con < 70 s; el margen son 20 s. Si dos pasadas llegaran a
+  escanear el mismo claim, la doble ausencia **no** acorta P6 (la prueba exige la primera ausencia ≥ 10 min antes).
+  Coste: cupo duplicado. Aceptado (el diseño fija 5 min, §8.2-B).
+- **(6.5) Sin cambio — columnas en producción:** el review avisa que `acquire*` falla con 42703 si se despliega
+  sin la parte 2 del SQL. Ya aplicada en producción (6.2, V2). Descartado.
+- **(6.5) Inicio fiable inferido de dos columnas** (`>=`/`>` entre `attempt_started_at` y `claimed_at`): es la
+  regla de §H 6.1. Si algún camino futuro tocara `claimed_at` sin `attempt_started_at`, cambiaría el veredicto.
+  Hoy solo los dos `acquire*` los escriben, y los dos están cubiertos por test. **ABIERTO**, menor.
+- **(6.5) Quinto esqueleto BEGIN/COMMIT/ROLLBACK/`release(broken)`** (`invoiceHistoryStore`, `creditNoteClaims`,
+  `invoiceHistoryRepair`, `invoiceClaims`, este). Un `withTransaction` en `db.ts` los unificaría (ya divergen:
+  `acquireAnnulmentClaim` no destruye un cliente roto). Refactor fuera de alcance. **ABIERTO**.
+- **(6.5) 4 viajes a la BD por `recordCheck`** (BEGIN, `FOR UPDATE`, `UPDATE`, COMMIT) cuando el `UPDATE` con la
+  identidad en el `WHERE` bastaría. Lo pide §8.2-B («todas releen `FOR UPDATE`»). Aceptado.
+- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `.clinerules`). **ABIERTO**, con el
+  resto de violaciones.
+
+- **(T6 pre-merge, `/code-review high` 2026-10-05) Corregido:** `EmissionUnverifiedError` ponía los textos de error del POST y de la
+  verificación (sin límite) delante de «SÍ existe» / «NO la reemita»; el corte de 500 caracteres de `last_error` podía
+  borrarlos y el guard `DOCUMENT_SEEN` del reconciliador ya no habría reconocido el claim (con
+  `RECONCILE_AUTO_RELEASE=on`, riesgo de doble factura). Ahora cada texto se acota a 100 caracteres
+  (`route.ts`, test nuevo). `.env.example` documenta `CRON_SECRET`, `RECONCILE_AUTO_RELEASE`, `RECONCILE_MIN_AGE_MINUTES`.
+- **(T6, abierto, no bloquea el merge: la liberación automática está apagada)** (1) Una anulación ambigua
+  (`annulling` con varias NC) se vuelve a escanear en cada pasada porque `KNOWN_AMBIGUOUS` solo corta las emisiones:
+  gasta cupo de Siigo. (2) La expresión «facturas con la (misma) marca» está duplicada en `claimReconciliation.ts` y
+  `claimReconciler.ts`; unificar en una constante exportada. (3) `proxy.ts`: cualquier `Authorization: Bearer` salta la
+  comprobación de cookie en la ruta de reconciliación; una sesión admin con ese encabezado ajeno recibe 401/503.
+  (4) `mappers/claimReconciliation.ts` se declara puro pero importa `creditNoteVoidsInvoice` de `invoiceClaims`
+  (arrastra el pool de BD). (5) El mapper juzga edad/ausencia con el reloj de la app y el almacén con el de la BD:
+  seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.

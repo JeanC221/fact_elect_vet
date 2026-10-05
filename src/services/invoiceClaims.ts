@@ -140,6 +140,10 @@ export async function acquireInvoiceClaim(consultationId: string, idempotencyKey
   // while still losing the race for pending/emitted/unknown. The WHERE clause
   // keeps this a single atomic statement — a read-then-branch would reopen the
   // race this whole module exists to close.
+  // Task 6.5 — a new attempt: `attempt_started_at` and `claimed_at` take the
+  // same `now()` (the reconciler reads `>=` as a reliable start, §H 6.1) and the
+  // previous attempt's reconciliation evidence is wiped. The INSERT gets the
+  // same values from the column defaults.
   const result = await getPool().query<{ consultation_id: string }>(
     `INSERT INTO invoice_claims (consultation_id, status, idempotency_key)
      VALUES ($1, 'pending', $2)
@@ -148,6 +152,10 @@ export async function acquireInvoiceClaim(consultationId: string, idempotencyKey
            idempotency_key = EXCLUDED.idempotency_key,
            invoice_id = NULL,
            claimed_at = now(),
+           attempt_started_at = now(),
+           reconcile_checked_at = NULL,
+           reconcile_absent_count = 0,
+           reconcile_first_absent_at = NULL,
            resolved_at = NULL,
            last_error = NULL
        WHERE invoice_claims.status = 'annulled'
@@ -243,9 +251,13 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
         );
       }
     }
+    // Task 6.5 — the annulment is a new attempt: its start is `now()`, not
+    // `claimed_at` (the emission, maybe months ago), and no evidence carries over.
     const result = await client.query<{ consultation_id: string }>(
       `UPDATE invoice_claims
-     SET status = 'annulling', resolved_at = NULL, last_error = NULL
+     SET status = 'annulling', resolved_at = NULL, last_error = NULL,
+         attempt_started_at = now(), reconcile_checked_at = NULL,
+         reconcile_absent_count = 0, reconcile_first_absent_at = NULL
      WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2
      RETURNING consultation_id`,
       [consultationId, siigoInvoiceId],

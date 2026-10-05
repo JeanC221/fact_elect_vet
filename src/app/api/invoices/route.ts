@@ -14,6 +14,8 @@ import {
   buildObservations,
   reconcileInvoice,
   AmbiguousReconciliationError,
+  InvoiceDetailUnreadableError,
+  type ReconciledInvoice,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
@@ -130,10 +132,58 @@ class EmissionTimeBudgetExhaustedError extends Error {
 }
 
 /**
+ * Task 6.3 (§8.1-D) — the verification lookup after an ambiguous POST failed.
+ * Deliberately NOT a `SiigoApiError` and without a status: the GET's own 4xx
+ * (429 quota, 401 token, 404) used to reach `provablyCreatedNothing`, which
+ * read it as Siigo refusing the POST and released the claim of an invoice that
+ * may exist. A failed check proves nothing, so the claim stays `unknown`.
+ */
+class EmissionUnverifiedError extends Error {
+  constructor(
+    readonly verificationError: unknown,
+    readonly postError: unknown,
+  ) {
+    // The message is also the claim's `last_error`, cut at 500 chars: the
+    // POST's error and the found id go first, the advice last.
+    const found = verificationError instanceof InvoiceDetailUnreadableError ? verificationError.foundInvoice : undefined;
+    const lookup = verificationError instanceof InvoiceDetailUnreadableError ? verificationError.detailError : verificationError;
+    super(
+      `Siigo falló al emitir (${boundedErrorText(postError)}) ` +
+        (found
+          ? `pero la factura SÍ existe en Siigo (${foundInvoiceLabel(found)}); no se pudo leer su CUFE (${boundedErrorText(lookup)}). ` +
+            "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo."
+          : `y la verificación también falló (${boundedErrorText(lookup)}): no se sabe si la factura se creó. ` +
+            "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla."),
+    );
+    this.name = "EmissionUnverifiedError";
+  }
+}
+
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/**
+ * Bounded copy for `EmissionUnverifiedError`: its message lands in the claim's
+ * `last_error`, cut at 500 chars, and the "SÍ existe" / "NO la reemita" parts that
+ * follow must survive the cut (the reconciler's document-seen guard reads them).
+ * Two texts at 100 chars plus the fixed parts stay under ~450.
+ */
+const ERROR_TEXT_MAX = 100;
+const boundedErrorText = (e: unknown): string => {
+  const text = errorText(e);
+  return text.length > ERROR_TEXT_MAX ? `${text.slice(0, ERROR_TEXT_MAX)}…` : text;
+};
+const foundInvoiceLabel = (found: ReconciledInvoice): string =>
+  `id ${found.id}${found.number !== undefined ? `, número ${found.number}` : ""}`;
+
+/**
  * Task 1.10 — reconciliation under the request deadline. Running out of budget
  * mid-check proves nothing either way, so it becomes the route's 504 with the
  * claim parked in `unknown`. The 504 replaces the POST's own error: logged so
  * whoever releases the claim can tell a Siigo 5xx from a hung POST.
+ *
+ * Task 6.3 — any other failure of the lookup becomes `EmissionUnverifiedError`
+ * (claim `unknown`, never released). Only the two verdicts the search itself
+ * reaches (`AmbiguousReconciliationError`, `ReconciliationTruncatedError`)
+ * pass through as they are, to keep their 409.
  */
 async function reconcileWithinBudget(
   marker: string,
@@ -146,20 +196,22 @@ async function reconcileWithinBudget(
   try {
     return await reconcileInvoice(marker, accessToken, partnerId, deadline);
   } catch (err) {
-    if (!(err instanceof ReconciliationBudgetExhaustedError)) throw err;
+    if (err instanceof AmbiguousReconciliationError || err instanceof ReconciliationTruncatedError) throw err;
+    if (!(err instanceof ReconciliationBudgetExhaustedError)) {
+      console.error("[claims] la verificación falló tras un POST ambiguo:", consultationId, err, "error del POST:", postError);
+      throw new EmissionUnverifiedError(err, postError);
+    }
     console.error("[claims] emisión sin verificar por tiempo; error original del POST:", consultationId, postError);
     const found = err.foundInvoice;
     // The message is also the claim's `last_error` (admin panel): it carries
     // the found id, if any, and the POST's own error.
-    const original = postError instanceof Error ? postError.message : String(postError);
     throw new EmissionTimeBudgetExhaustedError(
       (found
-        ? `Siigo falló al responder, pero la factura SÍ existe en Siigo (id ${found.id}` +
-          `${found.number !== undefined ? `, número ${found.number}` : ""}); no quedó tiempo en la petición para leer su CUFE. ` +
+        ? `Siigo falló al responder, pero la factura SÍ existe en Siigo (${foundInvoiceLabel(found)}); no quedó tiempo en la petición para leer su CUFE. ` +
           "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo."
         : "Siigo falló al emitir y no quedó tiempo en la petición para verificar si la factura se creó. " +
           "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.") +
-        ` Error original de Siigo: ${original}`,
+        ` Error original de Siigo: ${errorText(postError)}`,
     );
   }
 }
@@ -290,6 +342,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   let consultationId: string | null = null;
   let claimHeld = false;
+  // Task 6.3 — set only where Siigo refused the POST itself (a provable 4xx).
+  // The release decision is taken there, not re-derived from whatever error
+  // reaches the catch: a lookup's 4xx after an ambiguous POST proves nothing.
+  let postRefused = false;
   try {
     const body = await req.json();
     const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
@@ -453,7 +509,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     try {
       response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs);
     } catch (first) {
-      if (provablyCreatedNothing(first)) throw first;
+      if (provablyCreatedNothing(first)) {
+        postRefused = true;
+        throw first;
+      }
 
       // Ambiguous failure. Measured on the Siigo sandbox, POST /v1/invoices
       // returns HTTP 500 on ~1 request in 10 with an identical payload. Do not
@@ -479,7 +538,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       try {
         response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS);
       } catch (second) {
-        if (provablyCreatedNothing(second)) throw second;
+        if (provablyCreatedNothing(second)) {
+          postRefused = true;
+          throw second;
+        }
         await sleep(reconcileDelayMs());
         const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
         if (afterRetry) return await emitted(afterRetry);
@@ -536,9 +598,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
 
     if (claimHeld && consultationId) {
-      const reason = err instanceof Error ? err.message : String(err);
+      const reason = errorText(err);
       try {
-        if (provablyCreatedNothing(err)) {
+        if (postRefused) {
           await releaseInvoiceClaim(consultationId);
         } else {
           await markClaimUnknown(consultationId, reason);
@@ -563,6 +625,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof EmissionTimeBudgetExhaustedError) {
       return NextResponse.json({ error: { code: "emission_time_budget_exhausted", message: err.message } }, { status: 504 });
+    }
+    if (err instanceof EmissionUnverifiedError) {
+      return NextResponse.json({ error: { code: "emission_unverified", message: err.message } }, { status: 502 });
     }
     if (err instanceof ReconciliationTruncatedError) {
       // C-7. Not the same as "no lo encontré, no existe": the search gave up

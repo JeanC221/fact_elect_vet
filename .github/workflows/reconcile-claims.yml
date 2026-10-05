@@ -1,0 +1,41 @@
+name: Reconcile claims
+
+# T6 §8.2-F. Hourly call to the production reconciliation endpoint. The only secret
+# is CRON_SECRET (same value as in Vercel); the only variable is APP_BASE_URL.
+# No Siigo/Provet/DB credentials live here. The endpoint answers with counts and
+# codes only, so printing the body to the log is safe.
+
+"on":
+  schedule:
+    # Every hour at :23 (odd minute on purpose: the :00 queue is congested).
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reconcile-claims
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    name: POST /api/claims/reconcile
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Call the reconciliation endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_BASE_URL: ${{ vars.APP_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET}" ] || [ -z "${APP_BASE_URL}" ]; then
+            echo "::error::CRON_SECRET (secret) and APP_BASE_URL (variable) must both be set"
+            exit 1
+          fi
+          # -f: HTTP >= 400 (incl. a 401 from Vercel Deployment Protection) fails the job.
+          curl -fsS --max-time 300 -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_BASE_URL%/}/api/claims/reconcile"
+          echo

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { verifySessionToken } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { ACCESS_DENIED, denialBody } from "@/mappers/routeAuthz";
+import { bearerToken } from "@/services/cronAuth";
 
 /**
  * Route guard: protects the dashboard ("/") and all non-login routes.
@@ -63,6 +64,9 @@ import { ACCESS_DENIED, denialBody } from "@/mappers/routeAuthz";
  * Spanish. The routing policy below (ADMIN_ONLY_RULES) stays here and is NOT
  * re-derived by the handler guards.
  */
+/** Task 6.8 — one literal for the admin rule and the machine exception below. */
+const RECONCILE_ROUTE = "/api/claims/reconcile";
+
 interface AdminOnlyRule {
   prefix: string;
   /** Methods that need only a valid session. Every other method requires admin. */
@@ -88,7 +92,29 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   // Task 3.10 — the audit trail names consultations, documents and who
   // released which claim; reading it is admin-only on every method.
   { prefix: "/api/audit-events" },
+  // Task 6.8 — the reconciliation pass moves claims (and may release them);
+  // with a session it is the admin panel's "Reconciliar ahora" button.
+  { prefix: RECONCILE_ROUTE },
 ];
+
+/**
+ * Task 6.8 (§8.2-E) — the one route a machine reaches without a cookie: the
+ * hourly workflow's `POST` carrying `Authorization: Bearer <CRON_SECRET>`.
+ * Exact path AND method, and only when the Bearer header is present; the
+ * secret itself is verified by the handler (`verifyCronSecret`), which on that
+ * header accepts nothing else. Without a Bearer header the request falls
+ * through to the normal rule above (admin session). Any other path or method
+ * with a Bearer header is treated like any request without a valid cookie.
+ */
+const MACHINE_ROUTE = { pathname: RECONCILE_ROUTE, method: "POST" } as const;
+
+function isMachineRequest(req: NextRequest): boolean {
+  return (
+    req.nextUrl.pathname === MACHINE_ROUTE.pathname &&
+    req.method === MACHINE_ROUTE.method &&
+    bearerToken(req.headers) !== null
+  );
+}
 
 /** True when this path+method pair is reserved to the admin role. */
 function requiresAdmin(pathname: string, method: string): boolean {
@@ -100,6 +126,7 @@ function requiresAdmin(pathname: string, method: string): boolean {
 }
 
 export async function proxy(req: NextRequest): Promise<NextResponse> {
+  if (isMachineRequest(req)) return NextResponse.next();
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const valid = token ? await verifySessionToken(token) : null;
   const isApiRoute = req.nextUrl.pathname.startsWith("/api/");

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 import {
   TEST_JWT_SECRET,
@@ -137,6 +138,54 @@ describe("proxy — the method exception does not leak to the other admin-only r
       expect(res.status, `${path} must redirect an employee`).toBe(307);
       expect(res.headers.get("location")).toBe("https://app.local/");
     }
+  });
+});
+
+/**
+ * Task 6.8 (§8.2-E) — the only cookie-less way in: `POST /api/claims/reconcile`
+ * with a Bearer header. The proxy does NOT check the secret (the handler does,
+ * `verifyCronSecret`); it only decides whether to skip the cookie check, so the
+ * exception must be exact on path and method and need the header.
+ */
+describe("proxy — 6.8: machine exception for POST /api/claims/reconcile", () => {
+  const RECONCILE = "/api/claims/reconcile";
+  const machine = (path: string, method: string, authorization?: string) =>
+    proxy(new NextRequest(new URL(`https://app.local${path}`), {
+      method,
+      headers: authorization === undefined ? {} : { authorization },
+    }));
+
+  it("lets a Bearer POST through without a cookie (any token: the handler verifies it)", async () => {
+    expect((await machine(RECONCILE, "POST", "Bearer anything-the-handler-checks")).status).toBe(200);
+    expect((await machine(RECONCILE, "POST", "bearer lower-case-scheme")).status).toBe(200);
+  });
+
+  it("without a Bearer header the normal rule applies: no cookie → 401, employee → 403, admin → 200", async () => {
+    expect((await machine(RECONCILE, "POST")).status).toBe(401);
+    expect((await machine(RECONCILE, "POST", "Basic dXNlcjpwYXNz")).status).toBe(401);
+    expect((await machine(RECONCILE, "POST", "Bearer ")).status).toBe(401);
+    expect((await request(RECONCILE, "POST", EMPLOYEE)).status).toBe(403);
+    expect((await request(RECONCILE, "POST", ADMIN)).status).toBe(200);
+  });
+
+  it("the exception is exact: a Bearer on another method, another route or a sub-path is 401", async () => {
+    for (const method of ["GET", "PUT", "DELETE", "PATCH"]) {
+      expect((await machine(RECONCILE, method, "Bearer t")).status, method).toBe(401);
+    }
+    for (const path of [
+      "/api/invoice-claims",
+      "/api/invoices",
+      "/api/claims",
+      "/api/claims/reconcile/x",
+      "/api/claims/reconcilex",
+      "/api/Claims/reconcile",
+      "/api/audit-events",
+    ]) {
+      expect((await machine(path, "POST", "Bearer t")).status, path).toBe(401);
+    }
+    const page = await machine("/", "GET", "Bearer t");
+    expect(page.status).toBe(307);
+    expect(page.headers.get("location")).toBe("https://app.local/login");
   });
 });
 

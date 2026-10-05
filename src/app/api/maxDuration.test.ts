@@ -9,6 +9,8 @@ describe("emission routes maxDuration", () => {
     ["invoices", () => import("./invoices/route")],
     ["credit-notes", () => import("./credit-notes/route")],
     ["partial-credit-notes", () => import("./partial-credit-notes/route")],
+    // Task 6.8 — not an emission route, but its pass runs under REQUEST_BUDGET_MS too.
+    ["claims/reconcile", () => import("./claims/reconcile/route")],
   ])("%s pins maxDuration = 300 and the budget fits inside it", async (_name, load) => {
     const mod = await load();
     expect(mod.maxDuration).toBe(300);

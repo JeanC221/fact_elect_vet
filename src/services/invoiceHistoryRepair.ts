@@ -174,7 +174,7 @@ async function resolveTarget(documentId: string): Promise<Target | Exclude<Repai
 }
 
 /** Same reading as `POST /api/invoices` (task 4.3): no row or an invalid value → `[]`; a query failure throws. */
-async function readPaymentMappings(): Promise<PaymentMapping[]> {
+export async function readPaymentMappings(): Promise<PaymentMapping[]> {
   const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
   if (result.rowCount === 0) return [];
   const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
@@ -199,27 +199,46 @@ type Prepared =
   | { kind: "annulment"; originalInvoiceId: string; response: { id: string; cufe: string; status: string } }
   | { kind: "partial_credit_note"; response: { id: string; cufe: string; status: string } };
 
+/**
+ * Task 6.7 — the `invoices` row of a stamped invoice, built from ONE Siigo
+ * read (`GET /v1/invoices/{id}`), as the repair builds it: no payload, no
+ * snapshot (§6.4), payment method from `payments[0].id` when readable. Shared
+ * with the orphan-claim reconciler, which closes a `pending`/`unknown` claim
+ * on a document found by its marker (and passes `paymentMappings`, read once
+ * per pass). `mismatch` = Siigo answered with another document; database and
+ * Siigo failures throw.
+ */
+export async function prepareInvoiceRowFromSiigo(
+  documentId: string,
+  consultationId: string,
+  emittedAt: Date,
+  deps: RepairDeps,
+  paymentMappings?: PaymentMapping[],
+): Promise<{ entry: InvoiceHistoryEntry } | { outcome: "mismatch"; detail: string }> {
+  // Before Siigo: without the database there is nothing to write either.
+  const mappings = paymentMappings ?? (await readPaymentMappings());
+  const { accessToken, partnerId } = await deps.getSiigo();
+  const body = await fetchInvoiceSource(documentId, accessToken, partnerId, deps.deadline);
+  const parsed = siigoInvoiceResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new SiigoApiError("invalid_payload", "La factura leída en Siigo no tiene el formato esperado.");
+  }
+  if (parsed.data.id !== documentId) {
+    return { outcome: "mismatch", detail: `Siigo devolvió la factura ${parsed.data.id} al pedir ${documentId}.` };
+  }
+  const payments = invoicePaymentsSchema.safeParse(body);
+  const paymentMethod = payments.success ? historyPaymentMethod(undefined, payments.data.payments[0].id, mappings) : "";
+  if (!paymentMethod) {
+    console.error(`[history-repair] la factura ${documentId} queda sin método de pago (pago sin leer o sin etiqueta en catalog_mapping).`);
+  }
+  // §6.4: `formSnapshot`/`patientName` cannot be rebuilt (decision of Jean, §6.5-1).
+  return { entry: toInvoiceHistoryEntry(parsed.data, consultationId, emittedAt, paymentMethod) };
+}
+
 async function readFromSiigo(target: Target, deps: RepairDeps): Promise<Prepared | { outcome: "mismatch"; detail: string }> {
-  const emittedAt = target.resolvedAt ?? new Date();
   if (target.kind === "invoice") {
-    // Before Siigo: without the database there is nothing to write either.
-    const mappings = await readPaymentMappings();
-    const { accessToken, partnerId } = await deps.getSiigo();
-    const body = await fetchInvoiceSource(target.documentId, accessToken, partnerId, deps.deadline);
-    const parsed = siigoInvoiceResponseSchema.safeParse(body);
-    if (!parsed.success) {
-      throw new SiigoApiError("invalid_payload", "La factura leída en Siigo no tiene el formato esperado.");
-    }
-    if (parsed.data.id !== target.documentId) {
-      return { outcome: "mismatch", detail: `Siigo devolvió la factura ${parsed.data.id} al pedir ${target.documentId}.` };
-    }
-    const payments = invoicePaymentsSchema.safeParse(body);
-    const paymentMethod = payments.success ? historyPaymentMethod(undefined, payments.data.payments[0].id, mappings) : "";
-    if (!paymentMethod) {
-      console.error(`[history-repair] la factura ${target.documentId} queda sin método de pago (pago sin leer o sin etiqueta en catalog_mapping).`);
-    }
-    // §6.4: `formSnapshot`/`patientName` cannot be rebuilt (decision of Jean, §6.5-1).
-    return { kind: "invoice", entry: toInvoiceHistoryEntry(parsed.data, target.consultationId, emittedAt, paymentMethod) };
+    const prepared = await prepareInvoiceRowFromSiigo(target.documentId, target.consultationId, target.resolvedAt ?? new Date(), deps);
+    return "entry" in prepared ? { kind: "invoice", entry: prepared.entry } : prepared;
   }
 
   const { accessToken, partnerId } = await deps.getSiigo();
