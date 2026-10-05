@@ -3393,12 +3393,15 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     admin no muestra `historyRepairs`). **No probado contra la BD real:** la consulta de backoff (`make_interval`,
     `ANY($1::text[])`) solo está cubierta por un mock. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.13 — 👤 Activación y cierre de T6**
+- [x] **6.13 — 👤 Activación y cierre de T6** _(cierre documental 2026-10-05; **activación del flag pendiente**, §8.6)_
   - Modelo: **Sonnet** — documentación; la activación del flag la decide Jean.
   - Cambio: tabla de cierre (regla P1–P6 contra el código), §R, `PROJECT_STATE.md`, §H; si Jean lo aprueba tras
     ≥ 1 semana con `absent_proven` revisados a mano, `RECONCILE_AUTO_RELEASE=on` en Vercel.
   - Commit: `docs: close task 6 (orphan claim reconciliation)`
   - Depende de: 6.1–6.11 (6.12 si se hace).
+  - **Resultado (2026-10-05):** hecho el cierre documental (§8.6, §R, `PROJECT_STATE.md`, §H). **No se activó
+    `RECONCILE_AUTO_RELEASE`**: la condición es ≥ 1 semana con `absent_proven` revisados a mano y hoy hay 0 candidatos
+    (los 4 claims están `emitted`); la decisión es de Jean y queda abierta con su criterio en §8.6.
 
 **Resumen de modelos:** Opus (+ `/code-review high`): 6.1, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.10, 6.12 · Sonnet:
 6.9, 6.11, 6.13 · Haiku: 6.2. **Requieren a Jean:** 6.2 (SQL), 6.9 (secretos, URL, rehabilitar workflow), 6.13
@@ -3453,6 +3456,41 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 8. Reconciliar **también en sandbox**, con tope de 4 peticiones a Siigo por pasada.
 
 ---
+
+### 8.6 Cierre de T6 (2026-10-05, tras 6.12)
+
+Premisas P1–P6 de §8.2-G comprobadas contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| P1 la marca identifica el intento | ✅ | `idempotency_key` = 30 hex de un UUID v4 por intento (`siigoApi.ts:23`); el escaneo compara la marca exacta, no por subcadena (`scanInvoiceMarkers`/`resolveMarker`, 6.4) |
+| P2 `observations` en el listado | ⚠️ **sin medir** | Sigue siendo [OBS] (`invoiceReconciliation.ts`); la protegen P5/P6, no una medición. Sandbox compartido: truncado frecuente → casi nunca decide (§8.4) |
+| P3 ningún POST vivo | ✅ | Candidato solo con `attempt_started_at` estrictamente anterior a N (`DEFAULT_MIN_AGE_MINUTES = 15`, mínimo forzado 10: `MIN_AGE_FLOOR_MINUTES`, `clampMinutes`); mapper (`decideClaim`, `oldEnough`) y almacén (`leaseCandidates`) lo exigen por separado |
+| P4 Siigo no crea el documento tarde | ❌ **sin evidencia** | No documentado ni medido. Mitigado, no cerrado: liberación automática **apagada** (`RECONCILE_AUTO_RELEASE` ≠ `on` → `autoRelease: false`), P6 y auditoría con la marca vieja |
+| P5 listado completo en la ventana | ✅ | `reconcileWindow(attemptStartedAt)` = `[inicio − 1 d, inicio + 2 d]`; `scanInvoiceMarkers` marca `incomplete` (truncado/presupuesto/no-2xx) y `decideClaim` lo convierte en `check` (`truncated`/`error`), nunca en ausencia |
+| P6 ausencia estable | ✅ | `decideAbsent`: `absentCount ≥ 1` y ≥ `MIN_ABSENT_GAP_MINUTES` (10) desde `first_absent_at`; el almacén revalida `FOR UPDATE` con la identidad (`status`, `idempotency_key`, `attempt_started_at` en µs) → `claim_changed` sin escribir; inicio no fiable (`unreliable_start`) o «documento visto» (`document_seen`) nunca prueban ausencia |
+
+Objetivos de §2 y piezas del diseño:
+
+| Pieza | Estado | Evidencia |
+|---|---|---|
+| CHECK con `annulling` + 4 columnas + índice (§8.2-A) | ✅ en producción | 6.2 (V1–V4) |
+| Un error de la verificación nunca libera (D) | ✅ | 6.3 (`emission_unverified`, `postRefused`) |
+| Pasada acotada, lease, tope 12/4 y corte en el primer no-2xx (C) | ✅ | 6.5, 6.7 |
+| Endpoint con `CRON_SECRET` y excepción exacta en `proxy.ts` (E) | ✅ | 6.8 |
+| Workflow horario (F) | ⚠️ **parcial** | 6.9: 1.ª ejecución manual en verde; **no verificados** el disparo `schedule` de las :23 ni el correo de fallo |
+| Disparo al cargar la cola (G) | ✅ | 6.10 |
+| Panel y latido > 3 h (H) | ✅ | 6.11 (solo `trigger = 'cron'`) |
+| Huérfanos 3a–3c en la pasada | ✅ | 6.12 |
+| NC parciales `pending`/`unknown`, `annulling` con motivo | fuera (T11) | §8.5-7 |
+
+**T6 cerrada con excepciones.** Exacto lo que **no** está:
+- **`RECONCILE_AUTO_RELEASE` apagada.** Activarla (valor `on` en Vercel Production, redeploy) es de Jean y solo si, tras
+  ≥ 1 semana de cron en verde, cada `absent_proven` (lista «Ausencia probada» del panel) se revisó a mano contra Siigo y
+  ninguno apareció después. Con 0 candidatos hoy, esa semana todavía no ha producido evidencia.
+- **P4 sin evidencia y P2 sin medir** (arriba). Mejora posible de §8.4: re-escanear a las 24 h una marca liberada.
+- **Cron sin verificar:** primera ejecución programada y correo de fallo (Jean: deshabilitar/rehabilitar como en 3.15).
+- La ruta de NC total sigue liberando tras «NC ausente» inmediata (§H 1.6), sin P6.
 
 ## R. Registro de ejecución
 
@@ -3523,6 +3561,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.12 §H #7 | (este commit) | 2.541 | 2026-10-05 | `mappers/historyRepairOutcome.ts`: una tabla por resultado de 4.7 (`audit`, `code`, `needsReview`) que usan el reconciliador (auditoría `history.repair`) y el panel («sin reparar»); sustituye `REPAIR_AUDIT` y `HISTORY_REPAIR_NO_ACTION`. Sin cambio de comportamiento. Gates: 99 archivos / 2.541 tests, `tsc` 0, build exit 0 |
 | 6.12 §H #2 | (este commit) | 2.543 | 2026-10-05 | Las reparaciones de la pasada auditan `detail.trigger`; el backoff de 24 h cuenta cualquier pasada (cron o «Reconciliar ahora»), no solo `system`; la ruta manual de reparación sigue fuera. Opción renombrada a `skipPassFailuresWithinHours`. SQL probado en Postgres 16 local. Gates: 99 archivos / 2.543 tests, `tsc` 0, build exit 0 |
 | 6.12 §H review 2 | (este commit) | 2.549 | 2026-10-05 | `/code-review high` sobre `dea2468..242d481`: 8 hallazgos, 8 aplicados. Backoff solo por fallos persistentes (`detail.persistent`, decidido por la pasada; transitorios y `claim_changed` se reintentan) en vez de por quién escribió la fila; sin la rama `actor_role = 'system'`; test que emula el predicado sobre los eventos escritos (segunda pasada salta / reintenta; mutaciones detectadas); contrato SQL fijado en el test; `hasOwnProperty.call` en vez de `Object.hasOwn` (bundle cliente); la ruta admin lee sus códigos de `HISTORY_REPAIR_OUTCOMES`; `audit` como subobjeto `{ outcome, code }`. SQL probado en Postgres 16 local (7 casos). Gates: 99 archivos / 2.549 tests, `tsc` 0, build exit 0 |
+| 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4023,3 +4062,17 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `Record` → `tsc` falla si 4.7 gana un resultado), con `audit`/`code` para la auditoría del reconciliador y
   `needsReview` para el panel y el backoff; la ruta admin también lee sus códigos de error de la tabla; test: los
   códigos de rechazo son los de `HISTORY_REPAIR_REFUSALS`.
+
+**Estado tras T6 (revisado en 6.13 contra el código, 2026-10-05) — abiertos que sobreviven al cierre:**
+
+| Hallazgo | Estado | Destino |
+|---|---|---|
+| (6.7) `annulling` ambiguo se re-escanea en cada pasada (`KNOWN_AMBIGUOUS` solo corta emisiones); claim ambiguo candidato para siempre (6.5) | **ABIERTO** (gasta cupo, no abre riesgo fiscal) | T11 / excluirlos cambia §8.2-C.1 |
+| (6.7) La ruta de anulación busca la NC sin `window`/`excludeIds` (puede tomar una NC parcial de ayer como la anulación) | **ABIERTO** | T11 |
+| (T6) `proxy.ts`: cualquier `Authorization: Bearer` salta la comprobación de cookie en `/api/claims/reconcile` | **ABIERTO** (admin con cabecera ajena → 401/503) | menor |
+| (T6) «facturas con la marca» duplicado en mapper y reconciliador; mapper «puro» importa `creditNoteVoidsInvoice` (arrastra el pool); reloj de la app vs. de la BD | **ABIERTO** (cosmético / seguro: el almacén revalida) | límite de tamaño |
+| (6.5, 6.7) `claimReconciliationStore.ts` 405 y `claimReconciler.ts` 562 líneas (límite 150) | **ABIERTO** | límite de tamaño (§H) |
+| (6.10) La pasada de la cola no usa el slot global de Siigo (1 claim) y escribe `ops.reconcile_run` sin candidatos | **ABIERTO**, aceptado | — |
+| (6.9) Disparo `schedule` y correo de fallo sin verificar | **ABIERTO** | Jean |
+| (§8.4) P4 sin evidencia; P2 sin medir | **ABIERTO** | decide el flag `RECONCILE_AUTO_RELEASE` |
+| (6.7) Consulta de backoff y listado probados en Postgres 16 local, no en la BD de producción | **CERRADO** como riesgo (SQL estándar, 7 casos) | — |
