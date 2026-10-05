@@ -3137,7 +3137,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     escaneo cerraría un claim con la factura de otro); marcas fuera de esa forma se rechazan. Mutaciones:
     ignorar `window` rompe 7, no lanzar `incomplete` 7, quitar el truncado 4, ignorar `excludeIds` 3.
 
-- [ ] **6.5 — Almacén de reconciliación: candidatos, lease y transiciones guardadas**
+- [x] **6.5 — Almacén de reconciliación: candidatos, lease y transiciones guardadas**
   - Modelo: **Opus** — estados de `invoice_claims` en transacción. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/invoiceClaims.ts` (acquire* fijan `attempt_started_at` y ponen a cero `reconcile_*`),
     `src/services/claimReconciliationStore.ts` (nuevo) + tests.
@@ -3149,6 +3149,37 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     quitar el guard de identidad rompe tests; gates.
   - Commit: `feat(claims): reconciliation store with lease and identity-guarded transitions`
   - Depende de: 6.2 (columnas en producción antes de desplegar).
+  - **Hecho (2026-10-05):** `acquireInvoiceClaim` (rama `DO UPDATE`) fija `attempt_started_at = now()` junto a
+    `claimed_at = now()` (mismo valor → inicio fiable) y `acquireAnnulmentClaim` fija `attempt_started_at = now()`
+    sin tocar `claimed_at`; ambos ponen `reconcile_*` a cero en la **misma** sentencia (el `INSERT` lo toma de los
+    `DEFAULT`). `claimReconciliationStore.ts`:
+    - **Identidad** = (`status`, `idempotency_key`, `invoice_id`, `attempt_started_at` en **µs calculados por
+      Postgres**, `bigint` como texto: un `Date` solo guarda ms y nunca compararía igual) + `annulling` sin
+      `last_error`. Doble guarda: `lockClaimIdentity` (`SELECT … FOR UPDATE` + comparación) **y** la misma identidad
+      en el `WHERE` de cada escritura (atómica aunque `closeFoundInvoice` reciba un cliente fuera de transacción).
+    - `leaseCandidates(minAgeMin, limit)`: un `UPDATE … FROM (SELECT … ORDER BY reconcile_checked_at NULLS FIRST
+      LIMIT … FOR UPDATE SKIP LOCKED) … RETURNING`, con la elegibilidad (estado, edad, lease de 5 min) repetida en la
+      fila exterior; edad mínima forzada a 10, lote ≤ 10. Devuelve `attemptStartReliable` (regla §H 6.1, calculada en
+      SQL a µs).
+    - `recordCheck`, `recordAbsent` (inicio no fiable → `unreliable_start`, solo `reconcile_checked_at`),
+      `closeFoundInvoice(client, …)` (en la transacción del llamador), `markAmbiguous` (`pending`/`unknown` →
+      `unknown` con «Siigo tiene N facturas con la marca FEV:…», conserva el `last_error` previo como «Error
+      original» y el primer `resolved_at`; `annulling` sin cambio de estado ni motivo), `lockClaimIdentity`
+      exportada (6.7 la usa con `closeAnnulmentClaim`).
+    - **Desvío (review #1):** `releaseIfProven`/`releaseAnnulmentIfProven` **son** el último escaneo ausente (6.7 las
+      llama **en lugar de** `recordAbsent` con auto-release on): prueba = ausencia previa registrada + primera
+      ausencia ≥ 10 min antes (P6 exacto: dos escaneos ≥ 10 min separados) + inicio fiable; si no, registran esta
+      ausencia (`not_proven` con el conteo). Con «≥ 2 ausencias + primera ≥ 10 min» en la fila, dos ausencias a
+      t=0 y t=5 se liberaban a t=10 sin un tercer escaneo.
+    - **Postgres 16 real** (DDL de `scripts/verificar-lock-nc.ts` + `docs/SQL_T6_reconciliacion.sql`, código de
+      producción, 38 comprobaciones OK): 40 carreras de 2 leases → 0 claims compartidos (37 con un lease vacío); µs
+      exactos; +1 µs en `attempt_started_at` → `claim_changed`; re-claim (`releaseClaimAsAdmin` + `acquire`) →
+      `claim_changed` sin escribir, también con `closeFoundInvoice(pool)`; re-claim de `annulled` y nueva anulación
+      → `reconcile_*` a cero y `attempt_started_at` correcto; `annulling` con motivo nunca candidato; inicio no
+      fiable con 5 ausencias → nunca liberado. Tests (`vitest`, BD simulada que lee guards y SET del SQL): 69 en
+      `claimReconciliationStore.test.ts` + 2 en `invoiceClaims.test.ts`. Mutaciones: quitar el guard de identidad
+      en JS rompe 5, en el `WHERE` 7; quitar la prueba en SQL 2, en JS 1; quitar `SKIP LOCKED`, el suelo de edad,
+      el filtro de `annulling` con motivo, el reset de `attempt_started_at` en cada `acquire*` → ≥ 1 cada una.
 
 - [ ] **6.6 — Regla de decisión pura**
   - Modelo: **Opus** — decide liberaciones. Salvaguarda: `/code-review high`.
@@ -3339,6 +3370,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
 | 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
 | 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
+| 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3667,7 +3699,10 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (tras 6.5 ambos se cumplen siempre: `INSERT`/re-claim fijan los dos a `now()`; la anulación fija solo el inicio).
   Inicio no fiable: documento encontrado → se cierra igual (riesgo fiscal cero); ausente → **sin decisión**, nunca
   cuenta ausencias ni libera (queda al admin). Operativo: Jean corre las partes 1 y 2 juntas (hoy 0 anulaciones) y
-  6.2 registra cualquier fila con `difiere > 0` o `annulling` (V4).
+  6.2 registra cualquier fila con `difiere > 0` o `annulling` (V4). **6.5:** los dos `UPDATE` ya fijan el inicio
+  (fuente cerrada desde su despliegue); `leaseCandidates` devuelve la regla calculada en SQL
+  (`attemptStartReliable`) y el almacén se niega a contar ausencias o liberar sin ella. La regla de 6.6 sigue
+  **ABIERTA** como criterio de aceptación de 6.6.
 - **(6.1) Índice parcial vs. orden de candidatos:** `invoice_claims_reconcile_idx (attempt_started_at)` sirve el
   filtro de §8.2-C.1; el `ORDER BY reconcile_checked_at NULLS FIRST LIMIT 10` se ordena en memoria sobre ese
   puñado de filas. Aceptado (tabla pequeña); 6.5 no debe asumir que el índice da el orden.
@@ -3697,3 +3732,30 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
+
+**Hallazgos de 6.5 (2026-10-05, `/code-review high`: 10 hallazgos, 5 aplicados):**
+
+- **(6.5) Aplicados:** #1 P6 no exigía ≥ 10 min **entre** las dos ausencias (ver desvío en 6.5); #3 identidad
+  repetida en el `WHERE` de cada escritura; #5 `markAmbiguous` pisaba el diagnóstico de la ruta y `resolved_at`;
+  #8 SQL duplicado (`touch`, `END_STREAK`); #10 el registro en Postgres real que cita el test (arriba, 6.5).
+- **(6.5, para 6.7) Un claim ambiguo sigue siendo candidato para siempre** (`unknown` siempre lo es; `annulling`
+  ambiguo no lleva motivo). Cada 5 min como mucho vuelve a gastar 1–2 peticiones a Siigo de la pasada, hasta que
+  el admin lo libera. Acotado por el tope por pasada (12/4) y por el orden `reconcile_checked_at NULLS FIRST` (no
+  deja sin turno a los demás). Excluirlos cambia la regla de candidatos de §8.2-C.1. **ABIERTO**: 6.7 decide
+  (p. ej. no reescanear un `unknown` cuyo `last_error` empieza por «Siigo tiene » o un *backoff* diario).
+- **(6.5) Lease de 5 min = `maxDuration` de 300 s.** Un claim tomado al principio se procesa antes de
+  `REQUEST_BUDGET_MS` (280 s) y 6.7 no empieza un claim con < 70 s; el margen son 20 s. Si dos pasadas llegaran a
+  escanear el mismo claim, la doble ausencia **no** acorta P6 (la prueba exige la primera ausencia ≥ 10 min antes).
+  Coste: cupo duplicado. Aceptado (el diseño fija 5 min, §8.2-B).
+- **(6.5) Sin cambio — columnas en producción:** el review avisa que `acquire*` falla con 42703 si se despliega
+  sin la parte 2 del SQL. Ya aplicada en producción (6.2, V2). Descartado.
+- **(6.5) Inicio fiable inferido de dos columnas** (`>=`/`>` entre `attempt_started_at` y `claimed_at`): es la
+  regla de §H 6.1. Si algún camino futuro tocara `claimed_at` sin `attempt_started_at`, cambiaría el veredicto.
+  Hoy solo los dos `acquire*` los escriben, y los dos están cubiertos por test. **ABIERTO**, menor.
+- **(6.5) Quinto esqueleto BEGIN/COMMIT/ROLLBACK/`release(broken)`** (`invoiceHistoryStore`, `creditNoteClaims`,
+  `invoiceHistoryRepair`, `invoiceClaims`, este). Un `withTransaction` en `db.ts` los unificaría (ya divergen:
+  `acquireAnnulmentClaim` no destruye un cliente roto). Refactor fuera de alcance. **ABIERTO**.
+- **(6.5) 4 viajes a la BD por `recordCheck`** (BEGIN, `FOR UPDATE`, `UPDATE`, COMMIT) cuando el `UPDATE` con la
+  identidad en el `WHERE` bastaría. Lo pide §8.2-B («todas releen `FOR UPDATE`»). Aceptado.
+- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `.clinerules`). **ABIERTO**, con el
+  resto de violaciones.
