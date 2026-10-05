@@ -4076,3 +4076,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (6.9) Disparo `schedule` y correo de fallo sin verificar | **ABIERTO** | Jean |
 | (§8.4) P4 sin evidencia; P2 sin medir | **ABIERTO** | decide el flag `RECONCILE_AUTO_RELEASE` |
 | (6.7) Consulta de backoff y listado probados en Postgres 16 local, no en la BD de producción | **CERRADO** como riesgo (SQL estándar, 7 casos) | — |
+
+**Medición T12 en sandbox (2026-10-05, `scripts/medir-t12.ts`, 5 peticiones, 3 facturas) — cierra la excepción de forma de 12.4:**
+- Forma real de `GET /v1/invoices/{id}`: ítems con `code`, `description`, `id`, `price`, `quantity`, `total`, `taxes[]` (`id`, `name`, `percentage`, `type`, `value`); **sin `discount`, sin `taxed_price` y sin `taxes[].base_value`**. `price` es **neto** (`value` = `round2(cantidad × price × % / 100)` y `total` = base + IVA en 8/8 ítems); Σ(ítems) = Σ(pagos) = `total` en 3/3; IVA 19 %, 5 % y 0 % vistos. `stamp` ausente en 2 e `{status: Draft}` en 1.
+- **Defecto hallado y corregido:** `creditNoteFromSiigo.ts` exigía `discount` y `base_value`; toda anulación completa real habría fallado cerrada. Ahora ambos son opcionales (sin `discount` = 0; `base_value` se compara con la base solo si viene; el `value` del impuesto y el `total` se siguen comprobando; un descuento ≠ 0 sigue rechazado). Tests con la forma observada.
+- **Límites:** ninguna de las 100 facturas llevaba la marca `FEV:` (no son de la app); no se midió ninguna con descuento; no hay NC. Repetir con una factura emitida desde la app en sandbox.
