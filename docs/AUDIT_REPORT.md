@@ -3166,7 +3166,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
   - Commit: `feat(settings): reconciliation status and trigger in the blocked-emissions panel`
   - Depende de: 6.8.
 
-- [ ] **6.12 — (Opcional, pregunta 6) La pasada también repara huérfanos 3a–3c**
+- [ ] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
   - Modelo: **Opus** — reconciliación + historial.
   - Archivos: `src/services/claimReconciler.ts` + test.
   - Cambio: tras los claims, hasta 2 `repairHistoryOrphan` por pasada dentro del mismo tope de Siigo.
@@ -3219,6 +3219,19 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 7. **¿NC parciales `pending`/`unknown` dentro de T6?** Su marca no es única por intento; requeriría cambiar la marca.
    **Por defecto: no** (quedan en el panel y en T11).
 8. **¿Reconciliar en modo sandbox?** **Por defecto: sí**, con tope de 4 peticiones por pasada.
+
+**Respuestas de Jean (2026-10-05): acepta las respuestas por defecto de las 8 preguntas.**
+1. Liberación automática **apagada** al inicio (`RECONCILE_AUTO_RELEASE` sin definir = off): el sistema marca
+   «ausencia probada» y el admin libera con un clic. Se revisa en 6.13 tras ≥ 1 semana.
+2. **N = 15 min** (mínimo forzado 10) y **2 ausencias separadas ≥ 10 min**.
+3. **DDL aprobado, ambas partes** (CHECK con `annulling` + 4 columnas + índice). La parte 1 se corre en cuanto 6.1
+   esté escrita, antes de cualquier anulación real.
+4. Cron **cada hora, 24/7** (`'23 * * * *'`, ~720 min/mes de Actions).
+5. Se asume el dominio de producción de Vercel **público** (sin Deployment Protection); la primera ejecución
+   manual de 6.9 lo confirma. Si responde 401 de Vercel, pregunta nueva a Jean (bypass token), no un cambio silencioso.
+6. **6.12 se hace** (la pasada repara también los huérfanos 3a–3c): deja de ser opcional.
+7. NC parciales **fuera de T6** → panel y T11.
+8. Reconciliar **también en sandbox**, con tope de 4 peticiones a Siigo por pasada.
 
 ---
 
@@ -3277,6 +3290,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
 | T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 | T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
+| T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
 
 ## H. Hallazgos durante la ejecución
 
