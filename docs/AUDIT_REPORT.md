@@ -121,7 +121,20 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → **T3** (desglose en §7) → T5 → …
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → **T6 → T5 → T11 → T8 → T10 → T9 → T7 → T13**
+(orden fijado el 2026-10-05; sustituye a «T5 → …». Ninguna de las ocho está desglosada: cada una pasa primero por
+una sesión de planificación con Opus, como T4/T3).
+
+| Orden | T | Por qué en ese lugar |
+|---|---|---|
+| 1 | **6** | Cierra el hueco de claims `pending` huérfanos (riesgo de doble facturación o factura sin historial) |
+| 2 | **5** | Cola autoritativa con el estado del claim; se apoya en la reconciliación de T6 |
+| 3 | **11** | Estado DIAN real (`RECHAZADO_DIAN`) antes de operar con documentos reales |
+| 4 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona |
+| 5 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12 |
+| 6 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades) |
+| 7 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
+| 8 | **13** | Descargas, historial paginado, limpieza y CSP enforce |
 
 ### Bloque A — Arquitectura y límites Free
 
