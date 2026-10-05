@@ -3071,13 +3071,24 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     (quitar `annulling` del SQL, quitarlo del tipo → tsc, quitar el guard `IS NULL`, quitar el `DO`, mover
     `lock_timeout`, añadir `UPDATE invoices`) rompen ≥ 1 cada una.
 
-- [ ] **6.2 — 👤 Jean corre el SQL y se registra el resultado**
+- [x] **6.2 — 👤 Jean corre el SQL y se registra el resultado**
   - Modelo: **Haiku** — solo registro.
   - Archivos: este informe.
   - Cambio: Jean corre la **parte 1 de inmediato** (desbloquea las anulaciones, §8.1-B) y la parte 2; pega V1–V4.
   - Aceptación: `CHECK` con 5 estados; 4 columnas; índice; `attempt_started_at` = `claimed_at` en filas viejas.
   - Commit: `docs: record T6 SQL verification`
   - Depende de: 6.1.
+  - **Hecho (2026-10-05):** el SQL de `docs/SQL_T6_reconciliacion.sql` se aplicó a producción (proyecto Supabase
+    `fact-elect-vet`, `ulnjhviyjcexuvddfepq`) vía MCP de Supabase, por petición de Jean, en dos transacciones.
+    - **Antes:** 4 claims `emitted`; CHECK con 4 estados (sin `annulling`) — coincide con lo medido en §8.1-B.
+    - **V1:** `invoice_claims_status_check` = `status = ANY (ARRAY['pending','emitted','unknown','annulling','annulled'])` (5 estados).
+    - **V2:** 11 columnas; `attempt_started_at timestamptz NOT NULL DEFAULT now()`, `reconcile_checked_at` (YES),
+      `reconcile_absent_count smallint NOT NULL DEFAULT 0`, `reconcile_first_absent_at` (YES).
+    - **V3:** `invoice_claims_reconcile_idx` parcial sobre `attempt_started_at WHERE status IN ('pending','unknown','annulling')`
+      (más `invoice_claims_pkey`).
+    - **V4:** `emitted`: 4 filas, `difiere = 0`, `con_chequeo = 0`, `ausentes = 0`. Sin filas `annulling` ni `pending`/`unknown`
+      → nada que anotar para §H 6.1.
+    - Parte 1 ya activa: las anulaciones completas dejan de fallar por el CHECK. 6.5+ puede desplegarse.
 
 - [ ] **6.3 — Un error de la verificación nunca libera el claim (§8.1-D)**
   - Modelo: **Opus** — liberación de claims e Idempotency. Salvaguarda: `/code-review high`.
