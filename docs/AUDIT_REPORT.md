@@ -3181,7 +3181,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       en JS rompe 5, en el `WHERE` 7; quitar la prueba en SQL 2, en JS 1; quitar `SKIP LOCKED`, el suelo de edad,
       el filtro de `annulling` con motivo, el reset de `attempt_started_at` en cada `acquire*` → ≥ 1 cada una.
 
-- [ ] **6.6 — Regla de decisión pura**
+- [x] **6.6 — Regla de decisión pura**
   - Modelo: **Opus** — decide liberaciones. Salvaguarda: `/code-review high`.
   - Archivos: `src/mappers/claimReconciliation.ts` (nuevo) + test.
   - Cambio: `decideClaim(claim, scan, now, { autoRelease, minAgeMin, absentGapMin })` = tabla §8.2-D.
@@ -3190,6 +3190,26 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     `absent`/`absent_proven`/liberación**; gates.
   - Commit: `feat(reconciliation): pure decision table for orphan claims`
   - Depende de: — (puede ir en paralelo con 6.4/6.5).
+  - **Hecho (2026-10-05):** `decideClaim(claim, scan, now, { autoRelease, minAgeMin, absentGapMin })` →
+    `{ action, code }`; `action` = la llamada al almacén de 6.5 (`close_invoice`, `close_annulment` con `invoiceId`,
+    `mark_ambiguous`, `record_absent`, `release`, `check`). `scan` = `invoice_found`/`credit_note_found` (detalle ya
+    leído)/`ambiguous`/`absent` (completo)/`failed` (`truncated`→`truncated`; `timeout`/`http`/`budget`→`error`;
+    `claim_changed`). Liberar exige: inicio fiable + ausencia previa registrada + primera ausencia ≥ gap + `autoRelease`
+    (con *off* → `record_absent` + `absent_proven`). Regla §H 6.1 **cerrada**: inicio no fiable + ausente →
+    `check`/`unreliable_start`; documento encontrado → se cierra igual.
+    - **Umbrales idénticos al SQL del almacén:** `clampMinutes` (suelo 10 + `Math.ceil`) compartido (el almacén lo
+      importa; `ReconcilableStatus` y los suelos viven ahora en el mapper, sin ciclo); edad **estricta** (`<` del
+      lease), separación **inclusiva** (`<=` de `PROOF_WHERE`) ⇒ una decisión `release` nunca es una que el almacén rechace.
+    - **Códigos fuera de la tabla** (6.7 los añade a la lista blanca de `claim.reconcile`): `unreliable_start`,
+      `document_seen`, `not_eligible` (edad < mínimo, `annulling` con motivo o sin `invoice_id`).
+    - **Desvío (review, 🔴):** un `pending`/`unknown` cuyo `last_error` dice que Siigo **tenía** el documento («la factura
+      SÍ/sí existe», «N facturas con la (misma) marca» de la ruta y de `markAmbiguous`) + ausente → `check`/`document_seen`:
+      nunca cuenta ni libera (la ausencia contradice lo visto; liberar = otra factura DIAN). Detectado por texto
+      (`DOCUMENT_SEEN`); un test fija cada frase en su archivo fuente.
+    - Tests: 53 en `claimReconciliation.test.ts` (cada fila de §8.2-D, 1 ausencia, < 10 min, *off*, §H 6.1, P3, suelos,
+      fraccionales, `document_seen`, entradas inválidas → lanza). Mutaciones: quitar conteo previo 1, gap estricto 5,
+      ignorar `autoRelease` 4, ignorar inicio fiable 3, sin suelos 1, sin `ceil` 2, edad inclusiva 1, sin P3 3, sin
+      `document_seen` 6, `annulling` sin `invoice_id` 1. Gates: 93 archivos / 2.393 tests, `tsc` 0, build exit 0.
 
 - [ ] **6.7 — Orquestador de la pasada + auditoría**
   - Modelo: **Opus** — claims, historial y cupo de Siigo. Salvaguarda: `/code-review high`.
@@ -3732,6 +3752,17 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
+
+**Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
+
+- **(6.6) Aplicados:** redondeo distinto mapper/almacén (10,5 min → `release` que el almacén rechaza); límite de edad
+  inclusivo vs. `<` del lease; `unknown` ambiguo liberable tras dos ausencias (ampliado a todo `last_error` que vio el
+  documento, ver 6.6); `atLeast` duplicaba `minutes`; re-export muerto; dependencia en ambos sentidos
+  mapper ↔ almacén; `close_annulment` sin `invoiceId`; tests sin fraccionales.
+- **(6.6) No aplicado — el mapper importa `creditNoteVoidsInvoice` de `invoiceClaims` (→ `db.ts`):** `db.ts` no abre
+  nada al importarse; copiar la regla 4.9 sería una segunda fuente. Aceptado.
+- **(6.6, para 6.7) `document_seen` depende del texto de `last_error`** (truncado a 500; la frase va al principio en
+  todos los casos). Un estado o columna propia lo haría robusto. **ABIERTO**, menor.
 
 **Hallazgos de 6.5 (2026-10-05, `/code-review high`: 10 hallazgos, 5 aplicados):**
 

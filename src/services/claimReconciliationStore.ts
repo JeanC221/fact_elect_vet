@@ -1,5 +1,6 @@
 import { getPool, type Queryable } from "@/services/db";
 import { buildEmissionMarker } from "@/services/invoiceReconciliation";
+import { clampMinutes, MIN_ABSENT_GAP_MINUTES, MIN_AGE_FLOOR_MINUTES, type ReconcilableStatus } from "@/mappers/claimReconciliation";
 
 /**
  * Task 6.5 — the database side of the orphan-claim reconciliation
@@ -19,7 +20,7 @@ import { buildEmissionMarker } from "@/services/invoiceReconciliation";
  *   locked row, with the database clock, on top of 6.6's decision.
  */
 
-export type ReconcilableStatus = "pending" | "unknown" | "annulling";
+export type { ReconcilableStatus };
 
 export interface ClaimIdentity {
   consultationId: string;
@@ -48,10 +49,6 @@ export interface ReconcileCandidate {
 
 /** §8.2-B — a leased claim is not leased again for this long. */
 export const LEASE_MINUTES = 5;
-/** §8.2-C.1 — P3: no attempt younger than this is ever a candidate, whatever the setting. */
-export const MIN_AGE_FLOOR_MINUTES = 10;
-/** §8.1-G P6 — the first and the last absent scan are at least this far apart. */
-export const MIN_ABSENT_GAP_MINUTES = 10;
 /** §8.2-C.1 — claims per lease. */
 export const MAX_LEASE = 10;
 
@@ -87,11 +84,6 @@ interface CandidateRow {
 
 const asDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
 
-function minutes(value: number, floor: number, what: string): number {
-  if (!Number.isFinite(value)) throw new RangeError(`${what} inválido: ${value}`);
-  return Math.max(floor, Math.ceil(value));
-}
-
 /**
  * §8.2-C.1 + §8.2-B — pick up to `limit` claims older than `minAgeMin` that no
  * one checked in the last 5 min, and stamp `reconcile_checked_at` on them in
@@ -99,7 +91,7 @@ function minutes(value: number, floor: number, what: string): number {
  * concurrent passes (cron, queue, admin) never get the same claim.
  */
 export async function leaseCandidates(minAgeMin: number, limit: number): Promise<ReconcileCandidate[]> {
-  const age = minutes(minAgeMin, MIN_AGE_FLOOR_MINUTES, "Antigüedad mínima");
+  const age = clampMinutes(minAgeMin, MIN_AGE_FLOOR_MINUTES, "Antigüedad mínima");
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`Límite de candidatos inválido: ${limit}`);
   const result = await getPool().query<CandidateRow>(
     `UPDATE invoice_claims AS c
@@ -166,7 +158,7 @@ export async function lockClaimIdentity(
   identity: ClaimIdentity,
   absentGapMin = MIN_ABSENT_GAP_MINUTES,
 ): Promise<LockedClaim | null> {
-  const gap = minutes(absentGapMin, MIN_ABSENT_GAP_MINUTES, "Separación entre ausencias");
+  const gap = clampMinutes(absentGapMin, MIN_ABSENT_GAP_MINUTES, "Separación entre ausencias");
   const result = await client.query<LockedRow>(
     `SELECT status, idempotency_key, invoice_id, ${ATTEMPT_US("")}::text AS attempt_us, last_error,
        reconcile_absent_count, reconcile_first_absent_at <= now() - $2::int * interval '1 minute' AS absent_gap_elapsed,
@@ -325,7 +317,7 @@ const PROOF_WHERE = `reconcile_absent_count >= 1 AND reconcile_first_absent_at <
  * as one more absence and nothing else changes.
  */
 async function releaseOrRecordAbsent(identity: ClaimIdentity, options: ReleaseOptions, release: string): Promise<ReleaseOutcome> {
-  const gap = minutes(options.absentGapMin, MIN_ABSENT_GAP_MINUTES, "Separación entre ausencias");
+  const gap = clampMinutes(options.absentGapMin, MIN_ABSENT_GAP_MINUTES, "Separación entre ausencias");
   return inTransaction(async (client) => {
     const locked = await lockClaimIdentity(client, identity, gap);
     if (!locked) return CHANGED;
