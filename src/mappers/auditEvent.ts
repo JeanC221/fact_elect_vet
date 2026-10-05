@@ -53,7 +53,8 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "partial_credit_note.emit": z.object({ persisted: bool }).partial().strict(),
   "claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),
   "credit_note_claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),
-  "history.repair": z.object({ kind: shortText }).partial().strict(),
+  // `trigger` only on the reconciliation pass's repairs (6.12): what its backoff counts; the admin route never sets it.
+  "history.repair": z.object({ kind: shortText, trigger: z.enum(RECONCILE_TRIGGERS) }).partial().strict(),
   "config.catalog_mapping": z.object({ versionFrom: count, versionTo: count }).partial().strict(),
   "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),

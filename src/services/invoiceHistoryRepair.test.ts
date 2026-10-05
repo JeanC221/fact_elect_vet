@@ -227,7 +227,7 @@ describe("listHistoryOrphans — queries 3a–3c", () => {
   it("no options → every orphan, no backoff; options → backoff hours and LIMIT passed to the query", async () => {
     await listHistoryOrphans();
     expect(fake.orphanParams).toEqual([null, null]);
-    await listHistoryOrphans({ limit: 2, skipSystemFailuresWithinHours: 24 });
+    await listHistoryOrphans({ limit: 2, skipPassFailuresWithinHours: 24 });
     expect(fake.orphanParams).toEqual([24, 2]);
   });
 

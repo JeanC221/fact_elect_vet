@@ -70,10 +70,11 @@ export interface ListOrphansOptions {
   /** At most this many, newest first (the reconciliation pass needs 2, not all of them). Omit for every orphan. */
   limit?: number;
   /**
-   * Leave out documents with a non-`ok` `history.repair` by `system` in this many
-   * hours (the reconciliation pass's backoff). Applied before the limit.
+   * Leave out documents with a non-`ok` `history.repair` written by a reconciliation
+   * pass (cron or «Reconciliar ahora») in this many hours: the pass's backoff.
+   * Applied before the limit. The admin repair route's own attempts do not count.
    */
-  skipSystemFailuresWithinHours?: number;
+  skipPassFailuresWithinHours?: number;
 }
 
 /**
@@ -101,12 +102,14 @@ export async function listHistoryOrphans(options: ListOrphansOptions = {}): Prom
      WHERE $1::int IS NULL OR NOT EXISTS (
        SELECT 1 FROM audit_events a
        WHERE a.document_id = o.document_id AND a.event = 'history.repair'
-         AND a.actor_role = 'system' AND a.outcome <> 'ok'
+         AND a.outcome <> 'ok'
+         -- A pass's repair: detail.trigger since 6.12 §H; actor_role system alone before it.
+         AND (a.detail ? 'trigger' OR a.actor_role = 'system')
          AND a.occurred_at > now() - make_interval(hours => $1::int)
      )
      ORDER BY o.resolved_at DESC NULLS LAST, o.document_id
      LIMIT $2`,
-    [options.skipSystemFailuresWithinHours ?? null, options.limit ?? null],
+    [options.skipPassFailuresWithinHours ?? null, options.limit ?? null],
   );
   return result.rows.map((row) => ({
     kind: row.kind,

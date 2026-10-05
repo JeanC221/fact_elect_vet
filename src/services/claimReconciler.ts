@@ -542,7 +542,7 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
     // One query: the backoff is applied before the LIMIT, so a failing orphan never takes a slot.
     // Without it, a mismatch (or any repair that fails the same way every time) would take
     // a slot and a Siigo GET on every pass and hide every older orphan behind it.
-    due = await listHistoryOrphans({ limit: max, skipSystemFailuresWithinHours: REPAIR_BACKOFF_HOURS });
+    due = await listHistoryOrphans({ limit: max, skipPassFailuresWithinHours: REPAIR_BACKOFF_HOURS });
   } catch (err) {
     console.error("[reconcile] no se pudieron listar los huérfanos del historial:", err);
     return;
@@ -590,7 +590,8 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       code: audit.code,
       consultation_id: consultationId,
       document_id: orphan.documentId,
-      ...(result.outcome === "repaired" ? { detail: { kind: orphan.kind } } : {}),
+      // `trigger` marks the attempt as the pass's, so «Reconciliar ahora» feeds the backoff as the cron does.
+      detail: { trigger: pass.trigger, ...(result.outcome === "repaired" ? { kind: orphan.kind } : {}) },
     });
     if (siigoFailed) return;
   }

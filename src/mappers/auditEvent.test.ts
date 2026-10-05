@@ -609,6 +609,12 @@ describe("claim.reconcile / ops.reconcile_run (task 6.7)", () => {
     expect(RECONCILE_RUN_CODES).toContain("database_unavailable");
   });
 
+  it("history.repair keeps the pass's trigger (6.12 backoff) and drops an unknown one", () => {
+    const base = { event: "history.repair", outcome: "blocked", actor_role: "admin" };
+    expect(sanitizeAuditEvent({ ...base, detail: { trigger: "admin", kind: "invoice" } })?.detail).toEqual({ trigger: "admin", kind: "invoice" });
+    expect(sanitizeAuditEvent({ ...base, detail: { trigger: "manual" } })?.detail).toBeNull();
+  });
+
   it("ops.reconcile_run keeps its counts and refuses an unknown trigger", () => {
     const e = sanitizeAuditEvent({
       event: "ops.reconcile_run",

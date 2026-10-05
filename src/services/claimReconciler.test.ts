@@ -129,9 +129,9 @@ vi.mock("@/services/invoiceHistoryRepair", async (importOriginal) => {
   return {
     ...real,
     // The SQL contract: backoff before the limit.
-    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipSystemFailuresWithinHours?: number } = {}) =>
+    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipPassFailuresWithinHours?: number } = {}) =>
       fake.orphans
-        .filter((o) => !hasRow(o.documentId) && !(options.skipSystemFailuresWithinHours && fake.recentlyFailed.includes(o.documentId)))
+        .filter((o) => !hasRow(o.documentId) && !(options.skipPassFailuresWithinHours && fake.recentlyFailed.includes(o.documentId)))
         .slice(0, options.limit ?? Infinity)
         .map((o) => ({ ...o, resolvedAt: null })),
     ),
@@ -676,7 +676,7 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     expect(first.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
     expect(first).toMatchObject({ siigoRequests: 1, stop: null });
     expect(events("history.repair")).toEqual([
-      expect.objectContaining({ outcome: "ok", actor_role: "system", code: "repaired", document_id: "INV-9", consultation_id: "C9", detail: { kind: "invoice" } }),
+      expect.objectContaining({ outcome: "ok", actor_role: "system", code: "repaired", document_id: "INV-9", consultation_id: "C9", detail: { trigger: "cron", kind: "invoice" } }),
     ]);
 
     getSiigo.mockClear();
@@ -750,7 +750,7 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run();
     expect(summary.historyRepairs.map((r) => r.documentId)).toEqual(["NC-2", "INV-1"]);
     // Only the slots it can use, with the backoff applied in the same query (never every orphan).
-    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipSystemFailuresWithinHours: 24 });
+    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipPassFailuresWithinHours: 24 });
   });
 
   it("a refusal is audited with the admin route's code", async () => {
@@ -758,7 +758,18 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "mismatch", detail: "otra factura" });
     const summary = await run();
     expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "mismatch" }]);
-    expect(events("history.repair")).toEqual([expect.objectContaining({ outcome: "blocked", code: "history_repair_mismatch" })]);
+    expect(events("history.repair")).toEqual([
+      expect.objectContaining({ outcome: "blocked", code: "history_repair_mismatch", detail: { trigger: "cron" } }),
+    ]);
+  });
+
+  it("an admin pass marks its attempts with trigger admin, so they feed the same backoff", async () => {
+    fake.orphans = [ORPHAN];
+    vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "mismatch", detail: "otra factura" });
+    await run({ trigger: "admin" });
+    expect(events("history.repair")).toEqual([
+      expect.objectContaining({ actor_role: "admin", outcome: "blocked", detail: { trigger: "admin" } }),
+    ]);
   });
 
   it("a database failure listing orphans never throws", async () => {
