@@ -3298,7 +3298,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     - Tests: `route.test.ts` (15), `cronAuth.test.ts` (7), `reconcileThrottle.test.ts` (8 con `it.each`), `proxy.test.ts` (+3),
       `maxDuration.test.ts` (+1). Mutaciones: sin `trim` del secreto, sin correlación por disparo → 1 test roto cada una.
 
-- [ ] **6.9 — 👤 Workflow horario**
+- [~] **6.9 — 👤 Workflow horario** _(YAML escrito 2026-10-05; pendiente Jean: secretos, `APP_BASE_URL`, `workflow_dispatch` en verde y enlace aquí)_
   - Modelo: **Sonnet** — configuración de CI, sin lógica de claims.
   - Archivos: `.github/workflows/reconcile-claims.yml` (nuevo).
   - Cambio: §8.2-F. **Jean:** crea `CRON_SECRET` (≥ 32 caracteres aleatorios) en Vercel (Production) y el mismo
