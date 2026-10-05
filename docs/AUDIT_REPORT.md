@@ -149,7 +149,7 @@ una sesión de planificación con Opus, como T4/T3).
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
 | 4 | Historial escrito en el servidor (**desglose en §6**, se ejecuta antes que T3) | Fila `invoices` insertada en la **misma transacción** que `markClaimEmitted`/`markClaimAnnulled` (y `markCreditNoteResolved` de la NC parcial); `PUT` restringido a admin y sin mutar `cufe`/`status` | — |
-| 5 | Cola autoritativa + bloqueo blando | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
+| 5 | Cola autoritativa + bloqueo blando (**desglose en §9**) | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
 | 6 | Reconciliación automática de claims huérfanos (**desglose en §8**) | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
 | 8 | Identidad individual | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
@@ -3298,7 +3298,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     - Tests: `route.test.ts` (15), `cronAuth.test.ts` (7), `reconcileThrottle.test.ts` (8 con `it.each`), `proxy.test.ts` (+3),
       `maxDuration.test.ts` (+1). Mutaciones: sin `trim` del secreto, sin correlación por disparo → 1 test roto cada una.
 
-- [~] **6.9 — 👤 Workflow horario** _(YAML escrito 2026-10-05; pendiente Jean: secretos, `APP_BASE_URL`, `workflow_dispatch` en verde y enlace aquí)_
+- [x] **6.9 — 👤 Workflow horario** _(2026-10-05, merge `2793d58`)_
   - Modelo: **Sonnet** — configuración de CI, sin lógica de claims.
   - Archivos: `.github/workflows/reconcile-claims.yml` (nuevo).
   - Cambio: §8.2-F. **Jean:** crea `CRON_SECRET` (≥ 32 caracteres aleatorios) en Vercel (Production) y el mismo
@@ -3308,8 +3308,15 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     primera ejecución manual en verde registrada aquí con su enlace.
   - Commit: `ci: hourly orphan-claim reconciliation`
   - Depende de: 6.8 desplegada.
+  - **Avance (2026-10-05):** secretos y variable creados por Jean; tras el merge de #43 (`2793d58`), primera ejecución manual
+    ([run 37357778390](https://github.com/JeanC221/fact_elect_vet/actions/runs/37357778390)) ✅ contra
+    `https://fact-elect-vet.vercel.app` (dominio de producción, sin Deployment Protection que lo bloquee):
+    `{"throttled":false,"trigger":"cron","candidates":0,"decided":0,"skipped":0,"siigoRequests":0,"stop":null,"codes":{}}`.
+    0 candidatos es lo esperado (los 4 claims existentes están `emitted`); 0 peticiones a Siigo. **No verificado:** que el
+    disparo `schedule` de las :23 llegue (primera ejecución programada pendiente) ni que el correo de fallo salga
+    (Jean: deshabilitar/rehabilitar el workflow y probar un fallo, como en 3.15).
 
-- [ ] **6.10 — Disparo al cargar la cola**
+- [x] **6.10 — Disparo al cargar la cola**
   - Modelo: **Opus** — dispara transiciones de claims desde una ruta de empleados.
   - Archivos: `src/app/api/consultations/route.ts` + test.
   - Cambio: §8.2-G (`after()`, throttle por instancia, 40 s, máx. 1 claim, fuera de la caché).
@@ -3317,8 +3324,30 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     del reconciliador no cambia el 200 de la cola; gates.
   - Commit: `feat(queue): opportunistic orphan-claim reconciliation after queue loads`
   - Depende de: 6.7.
+  - **Hecho (2026-10-05):** `scheduleQueueReconciliation(startedAt, maxDuration·1000)` tras construir la respuesta 200 de
+    `GET /api/consultations` (fuera de `queueReadCache.run`; un 502/503 o un 401 no disparan nada).
+    - **Throttle por instancia:** slot de módulo tomado al **programar** (sondeos durante la pasada no abren otra), 5 min;
+      una pasada que falla conserva el slot (BD caída no se martillea). No usa el slot global de 6.8; el lease (§8.2-B)
+      evita escanear el mismo claim que el cron.
+    - **Presupuesto (cierra §H 6.7 «70 s > 40 s»):** con los valores por defecto (70 s para empezar, 30 s de reserva)
+      la pasada de 40 s nunca habría hecho el lease. La cola pasa `maxClaims: 1`, `minClaimBudgetMs: 20_000` y la
+      opción **nueva** `writeReserveMs: 10_000` (1 escritura de claim + su evento + `ops.reconcile_run`): Siigo recibe
+      ≥ 10 s para cada listado/detalle que empieza (timeout por GET = `min(30 s, restante)`). Con 1 claim una pasada
+      envía como mucho 6 GET (≤ 5 páginas + 1 detalle), sea cual sea el tope.
+    - **Fin absoluto:** `min(programación + 40 s, inicio de la petición + maxDuration − 10 s)`; el `after()` que arranca
+      tarde recibe menos, no más. El tope se lee **antes** de crear el deadline; con < 20 s restantes no corre nada
+      (sin lease ni evento) y el slot se devuelve.
+    - `runClaimReconciliation` valida `writeReserveMs` (finito, ≥ 0, < `minClaimBudgetMs`) → `RangeError` antes del lease.
+    - **Fuera de los archivos listados** (mínimo): `src/services/queueReconcileTrigger.ts` (nuevo, 88 líneas: throttle y
+      presupuesto testables sin la ruta), `claimReconciler.ts` (`writeReserveMs`), `route.tenant.test.ts` (mock del
+      disparo).
+    - Tests: `route.test.ts` +6 (después de la respuesta; cuerpo/estado/cabeceras idénticos con y sin pasada; 2 sondeos
+      en 4:59 → 1 pasada, a los 5:00 → 2; opciones; reconciliador que lanza → 200; 502/401 no gastan el slot),
+      `queueReconcileTrigger.test.ts` (6), `claimReconciler.test.ts` +6. Mutaciones (11): sin throttle, slot nunca
+      tomado, slot no devuelto, sin corte de vida, sin recomprobar en `after()`, deadline relativo, sin `after()`, sin
+      `maxClaims`, reserva ignorada, sin validar reserva, sin disparo → ≥ 1 test roto cada una.
 
-- [ ] **6.11 — Panel admin**
+- [x] **6.11 — Panel admin**
   - Modelo: **Sonnet** — UI; la regla ya está en 6.6.
   - Archivos: `src/components/InvoiceClaimsPanel.tsx`, `src/mappers/invoiceClaimsAdmin.ts`,
     `src/app/api/invoice-claims/route.ts` + test del mapper.
@@ -3326,21 +3355,53 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
   - Aceptación: error de reconciliación se muestra como error (nunca «sin pendientes»); gates.
   - Commit: `feat(settings): reconciliation status and trigger in the blocked-emissions panel`
   - Depende de: 6.8.
+  - **Hecho (2026-10-05):** `GET /api/invoice-claims` añade `reconcile` por claim (`checkedAt`, `absentCount`,
+    `firstAbsentAt`, `absentProven`) y `heartbeat` (`ok`/`none`/`unreadable`); `claimReconcileStatus.ts` (nuevo, solo
+    lectura). El panel muestra «Último chequeo», «Ausente N veces desde …», «Ausencia probada — liberación segura»,
+    botón «Reconciliar ahora» (POST `/api/claims/reconcile`) y el aviso del latido; aviso reforzado al desbloquear con
+    `absent_count = 0` o estado ilegible.
+    - **«Ausencia probada» = veredicto de la propia pasada**, no los contadores (la hora de la última ausencia no se
+      guarda y `reconcile_checked_at` también se mueve en escaneos truncados): último `claim.reconcile` de la consulta
+      con `code = 'absent_proven'`, no anterior a `attempt_started_at`, `absent_count >= 2`, inicio fiable y claim
+      candidato. Evento perdido (auditoría best-effort) → «no probada» (dirección segura).
+    - **Latido (requisito de 6.10):** solo `detail.trigger = 'cron'`. Se avisa si nunca corrió, es ilegible, tiene
+      > 3 h o la última pasada fue `failed`; solo calla un cron sano. Un fallo al leer estado o latido nunca oculta la
+      lista (`reconcile: null` / `unreadable` → aviso, no «todo bien»).
+    - **Errores:** una pasada con `stop` = `database_unavailable`/`siigo_error`/`siigo_auth` es **error** (nunca «sin
+      pendientes»); `deadline`/`siigo_cap`/código desconocido, aviso; `throttled`, aviso; 200 ilegible, error.
+    - Tests: mapper +20 (`invoiceClaimsAdmin.test.ts`), ruta +5. Gates: 98 archivos / 2.519 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
+- [x] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
   - Modelo: **Opus** — reconciliación + historial.
   - Archivos: `src/services/claimReconciler.ts` + test.
   - Cambio: tras los claims, hasta 2 `repairHistoryOrphan` por pasada dentro del mismo tope de Siigo.
   - Aceptación: huérfano 3a → fila; 2.ª pasada → `already_present` sin Siigo; gates.
   - Commit: `feat(reconciliation): repair history orphans in the reconciliation pass`
   - Depende de: 6.7.
+  - **Resultado (2026-10-05):** `repairHistoryOrphans` en `claimReconciler.ts`: tras los claims, solo si la pasada no se
+    cortó, hasta `MAX_HISTORY_REPAIRS = 2` llamadas a `repairHistoryOrphan` (4.7, sin cambios) con lo que dejaron el tope
+    de Siigo y el tiempo (cada `getSiigo` = 1 GET contado; `already_present` no gasta ninguno). Cada intento escribe un
+    `history.repair` con los **mismos códigos que la ruta admin** (`repaired`, `history_repair_mismatch`, …; fallo de Siigo
+    → `failed` con el código de Siigo). El paso **nunca toca `stop`** (sigue significando «no se llegó a todos los claims»)
+    y el primer fallo de Siigo lo termina. **Backoff:** un documento con un `history.repair` no-`ok` de `system` en las
+    últimas 24 h se salta (consulta a `audit_events`), para que dos huérfanos que fallan siempre igual no ocupen los dos
+    huecos cada hora. Respuesta del endpoint: `historyRepairs` = conteo por resultado, sin ids. La pasada de la cola
+    (6.10) **no** repara (`maxHistoryRepairs: 0`: sus 40 s y su cupo son para 1 claim). **Desviación de archivos:**
+    además de `claimReconciler.ts`, `claims/reconcile/route.ts` (conteos) y `queueReconcileTrigger.ts` (desactivarla)
+    = 3 archivos de código. `/code-review high`: 8 hallazgos, 6 aplicados (backoff ×2, `stop` intacto, códigos de
+    auditoría, tipo derivado de `RepairOutcome`, estado en `Pass`), 2 → §H (sin `LIMIT` en `listHistoryOrphans`; el panel
+    admin no muestra `historyRepairs`). **No probado contra la BD real:** la consulta de backoff (`make_interval`,
+    `ANY($1::text[])`) solo está cubierta por un mock. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.13 — 👤 Activación y cierre de T6**
+- [x] **6.13 — 👤 Activación y cierre de T6** _(cierre documental 2026-10-05; **activación del flag pendiente**, §8.6)_
   - Modelo: **Sonnet** — documentación; la activación del flag la decide Jean.
   - Cambio: tabla de cierre (regla P1–P6 contra el código), §R, `PROJECT_STATE.md`, §H; si Jean lo aprueba tras
     ≥ 1 semana con `absent_proven` revisados a mano, `RECONCILE_AUTO_RELEASE=on` en Vercel.
   - Commit: `docs: close task 6 (orphan claim reconciliation)`
   - Depende de: 6.1–6.11 (6.12 si se hace).
+  - **Resultado (2026-10-05):** hecho el cierre documental (§8.6, §R, `PROJECT_STATE.md`, §H). **No se activó
+    `RECONCILE_AUTO_RELEASE`**: la condición es ≥ 1 semana con `absent_proven` revisados a mano y hoy hay 0 candidatos
+    (los 4 claims están `emitted`); la decisión es de Jean y queda abierta con su criterio en §8.6.
 
 **Resumen de modelos:** Opus (+ `/code-review high`): 6.1, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.10, 6.12 · Sonnet:
 6.9, 6.11, 6.13 · Haiku: 6.2. **Requieren a Jean:** 6.2 (SQL), 6.9 (secretos, URL, rehabilitar workflow), 6.13
@@ -3393,6 +3454,476 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 6. **6.12 se hace** (la pasada repara también los huérfanos 3a–3c): deja de ser opcional.
 7. NC parciales **fuera de T6** → panel y T11.
 8. Reconciliar **también en sandbox**, con tope de 4 peticiones a Siigo por pasada.
+
+---
+
+### 8.6 Cierre de T6 (2026-10-05, tras 6.12)
+
+Premisas P1–P6 de §8.2-G comprobadas contra el código (no contra este informe):
+
+| # | Estado | Dónde está en el código |
+|---|---|---|
+| P1 la marca identifica el intento | ✅ | `idempotency_key` = 30 hex de un UUID v4 por intento (`siigoApi.ts:23`); el escaneo compara la marca exacta, no por subcadena (`scanInvoiceMarkers`/`resolveMarker`, 6.4) |
+| P2 `observations` en el listado | ⚠️ **sin medir** | Sigue siendo [OBS] (`invoiceReconciliation.ts`); la protegen P5/P6, no una medición. Sandbox compartido: truncado frecuente → casi nunca decide (§8.4) |
+| P3 ningún POST vivo | ✅ | Candidato solo con `attempt_started_at` estrictamente anterior a N (`DEFAULT_MIN_AGE_MINUTES = 15`, mínimo forzado 10: `MIN_AGE_FLOOR_MINUTES`, `clampMinutes`); mapper (`decideClaim`, `oldEnough`) y almacén (`leaseCandidates`) lo exigen por separado |
+| P4 Siigo no crea el documento tarde | ❌ **sin evidencia** | No documentado ni medido. Mitigado, no cerrado: liberación automática **apagada** (`RECONCILE_AUTO_RELEASE` ≠ `on` → `autoRelease: false`), P6 y auditoría con la marca vieja |
+| P5 listado completo en la ventana | ✅ | `reconcileWindow(attemptStartedAt)` = `[inicio − 1 d, inicio + 2 d]`; `scanInvoiceMarkers` marca `incomplete` (truncado/presupuesto/no-2xx) y `decideClaim` lo convierte en `check` (`truncated`/`error`), nunca en ausencia |
+| P6 ausencia estable | ✅ | `decideAbsent`: `absentCount ≥ 1` y ≥ `MIN_ABSENT_GAP_MINUTES` (10) desde `first_absent_at`; el almacén revalida `FOR UPDATE` con la identidad (`status`, `idempotency_key`, `attempt_started_at` en µs) → `claim_changed` sin escribir; inicio no fiable (`unreliable_start`) o «documento visto» (`document_seen`) nunca prueban ausencia |
+
+Objetivos de §2 y piezas del diseño:
+
+| Pieza | Estado | Evidencia |
+|---|---|---|
+| CHECK con `annulling` + 4 columnas + índice (§8.2-A) | ✅ en producción | 6.2 (V1–V4) |
+| Un error de la verificación nunca libera (D) | ✅ | 6.3 (`emission_unverified`, `postRefused`) |
+| Pasada acotada, lease, tope 12/4 y corte en el primer no-2xx (C) | ✅ | 6.5, 6.7 |
+| Endpoint con `CRON_SECRET` y excepción exacta en `proxy.ts` (E) | ✅ | 6.8 |
+| Workflow horario (F) | ⚠️ **parcial** | 6.9: 1.ª ejecución manual en verde; **no verificados** el disparo `schedule` de las :23 ni el correo de fallo |
+| Disparo al cargar la cola (G) | ✅ | 6.10 |
+| Panel y latido > 3 h (H) | ✅ | 6.11 (solo `trigger = 'cron'`) |
+| Huérfanos 3a–3c en la pasada | ✅ | 6.12 |
+| NC parciales `pending`/`unknown`, `annulling` con motivo | fuera (T11) | §8.5-7 |
+
+**T6 cerrada con excepciones.** Exacto lo que **no** está:
+- **`RECONCILE_AUTO_RELEASE` apagada.** Activarla (valor `on` en Vercel Production, redeploy) es de Jean y solo si, tras
+  ≥ 1 semana de cron en verde, cada `absent_proven` (lista «Ausencia probada» del panel) se revisó a mano contra Siigo y
+  ninguno apareció después. Con 0 candidatos hoy, esa semana todavía no ha producido evidencia.
+- **P4 sin evidencia y P2 sin medir** (arriba). Mejora posible de §8.4: re-escanear a las 24 h una marca liberada.
+- **Cron sin verificar:** primera ejecución programada y correo de fallo (Jean: deshabilitar/rehabilitar como en 3.15).
+- La ruta de NC total sigue liberando tras «NC ausente» inmediata (§H 1.6), sin P6.
+
+## 9. Tarea 5 — Cola autoritativa + bloqueo blando (desglose)
+
+Segunda del orden vigente (§2), tras T6. **Alcance:** `GET /api/consultations` devuelve, por fila, un estado de
+facturación calculado en el servidor desde `invoice_claims` (+ historial y bloqueo), en **una** consulta de BD por
+carga; un bloqueo blando por consulta (`editing_by`/`editing_until`) que **solo avisa**. **El claim sigue siendo el
+único lock real**: el bloqueo blando no entra en `POST /api/invoices` ni en ninguna ruta de emisión/anulación.
+**Fuera:** identidad por persona (T8), estado DIAN reconsultado (T11), sonido (T7), historial paginado (T13), NC
+parciales (tienen su propia cola, `/api/credit-note-queue`).
+
+### 9.1 Diagnóstico (medido en el código, 2026-10-05, `82d76c4`)
+
+**A. Qué devuelve hoy `GET /api/consultations`** (`src/app/api/consultations/route.ts`):
+- `requireSession` por petición (`:85`); el abanico de Provet va dentro de `queueReadCache.run` (`:88-99`),
+  single-flight + TTL **30 s** por instancia (`queueReadCache.ts:26`, 2.7/2.15), payload congelado (`freezeDeep`).
+- Respuesta: `{ rows, count, meta: { provetConsultations, syncWindowDays } }` (`:107-111`). **Ningún dato de
+  claims ni de historial.** Cada fila sale de `buildQueueFromProvet` con `invoiceStatus: "Draft"` fijo
+  (`provetToQueue.ts:230`).
+- Regla T5 ya escrita en la ruta (`:35-39`): el cruce con `invoice_claims` va **por petición, después** de
+  `queueReadCache.run`, nunca dentro de la función cacheada, y **construye filas nuevas** (el payload compartido
+  está congelado).
+- 6.10 (T6): `scheduleQueueReconciliation(startedAt, maxDuration·1000)` **después** de construir el 200 (`:114`),
+  vía `after()` (`queueReconcileTrigger.ts:11`). 502/503/401 no disparan nada. **Restricción para T5:** el cruce
+  debe ir **antes** de `:114` y su fallo no puede convertir el 200 en error (si no, la pasada de la cola deja de
+  correr exactamente cuando la BD falla de forma intermitente) ni cambiar cuándo se programa.
+- `maxDuration = 80` (`:25`), `QUEUE_BUDGET_MS = 60 s`. La consulta de BD **no tiene timeout**: el pool
+  (`db.ts:66-72`) no fija `statement_timeout` ni `query_timeout`.
+- Otro consumidor: `settings/mapping/page.tsx:132` lee `data.rows` → un campo **añadido** por fila no le afecta.
+
+**B. Cómo decide hoy la UI qué está facturado — por el historial, no por el claim.**
+- `page.tsx:233-240`: `pendingRows = rows.filter(r => !invoicedConsultationIds.has(r.id))`, con el conjunto
+  sacado de `history` (todas las filas de `invoices`, cualquier estado). La cola renderiza `pendingRows` (`:440`).
+- `history` = `GET /api/invoice-history` (`page.tsx:112-120`) = `SELECT … FROM invoices ORDER BY created_at`
+  **sin límite** (`invoice-history/route.ts:21`), sondeado cada 20 s por pestaña visible (`page.tsx:150-157`),
+  con *fallback* a `localStorage` si falla (`:133-136`).
+- La insignia de la cola es `row.invoiceStatus` (`ConsultationQueue.tsx:195`): siempre **«Borrador»** desde el
+  servidor; el cliente la pisa con `setRowStatus` tras emitir (`page.tsx:401`) y la conserva entre sondeos
+  (`mergeQueueRows`, `provetToQueue.ts:241-252`). **No refleja ningún estado real.**
+
+**Casos donde la fila se ve mal hoy** (todos medibles con el código citado):
+
+| # | Situación | Claim | Historial | Qué muestra hoy | Qué pasa al pulsar «Facturar» |
+|---|---|---|---|---|---|
+| B1 | Otro dispositivo emitiendo | `pending` | sin fila | **Pendiente** («Borrador») | 409 `consultation_already_claimed` (`invoices/route.ts:554-558`) tras abrir el drawer, editar y releer Provet |
+| B2 | Emisión ambigua / verificación fallida (6.3) | `unknown` | sin fila | **Pendiente** | 409 «resultado no se pudo confirmar» |
+| B3 | Factura creada, fila no persistida (`persisted:false`, 4.5; huérfano 3a hasta que 6.12 lo repare) | `emitted` | sin fila | **Pendiente** en **todos** los dispositivos | 409 «ya fue facturada» |
+| B4 | Huérfano `pending` > 15 min (T6, candidato del reconciliador) | `pending` | sin fila | **Pendiente**, indistinguible de B1 | 409 |
+| B5 | Anulación completa en curso | `annulling` | fila `Accepted` | oculta | — |
+| B6 | NC total no aceptada por la DIAN (4.9) | `annulling` + `last_error` | fila | oculta | — |
+| B7 | **Factura anulada con NC `Accepted`** | `annulled` (re-facturable, `invoiceClaims.ts:44-50` y `:150-161`) | original → `Annulled` + fila de la NC, **ambas con el mismo `consultationId`** (`invoiceHistory.ts:174-193`) | **oculta para siempre** | **no se puede re-facturar desde la cola**: contradice el caso principal que justifica la NC («monto mal → anular → refacturar») |
+| B8 | Factura rechazada por la DIAN | `emitted` | fila `Rejected` | oculta | — (T11 la reconsultará) |
+| B9 | Fila de `invoices` **sin claim** (las 2 conocidas de antes del corte, `docs/SQL_T4_verificacion.sql` consulta 4) | — | fila | oculta | si la UI la mostrara, **`acquireInvoiceClaim` la aceptaría** (no hay claim) → **segunda factura DIAN**. Hoy solo la protege el filtro por historial del navegador |
+| B10 | `GET /api/invoice-history` falla y `localStorage` está vacío/viejo | — | — | consultas facturadas **reaparecen** como pendientes | 409 si hay claim; **doble factura en B9** |
+
+⇒ El filtro de la cola es **del cliente, depende de una lista sin paginar y no conoce el claim**. Dos
+consecuencias de diseño: (1) el cruce del servidor debe incluir **también** el historial (B9), no solo los claims;
+(2) **T13 (historial paginado) rompería la cola** si se hiciera antes de T5: el filtro dejaría de ver las páginas
+no cargadas.
+
+**C. Estados reales de los claims (medido en código y en el `CHECK` de producción, §8.1-B/6.2).**
+- `invoice_claims.status` ∈ `pending | emitted | unknown | annulling | annulled` (`invoiceClaims.ts:52`; `CHECK`
+  con 5 estados desde 6.2). Columnas: `consultation_id` PK, `invoice_id`, `idempotency_key`, `claimed_at`,
+  `resolved_at`, `last_error`, `attempt_started_at`, `reconcile_checked_at`, `reconcile_absent_count`,
+  `reconcile_first_absent_at`. **Un claim existe solo desde que empieza la emisión**; antes no hay fila.
+- `credit_note_claims.status` ∈ `pending | resolved | unknown | rejected | annulled` (`creditNoteClaims.ts:53`),
+  texto **sin `CHECK`**, PK = id de la NC de Provet, enlazada por `original_consultation_id`. **Su cola es otra**
+  (`CreditNoteQueuePanel`, `/api/credit-note-queue`); el lock compartido con la NC total es el `FOR UPDATE` sobre
+  la fila de `invoice_claims` (`creditNoteClaims.ts:17-30`).
+- Precedente de cruce: `listClaimsForConsultations(ids)` (`invoiceClaims.ts:479-488`, `= ANY($1::text[])`, 1
+  consulta) ya lo usa `stale-pending` (2.18) con la regla «solo `emitted` oculta; `annulled` o sin claim →
+  sin documento DIAN» (`stalePending.ts:14,114,128`). Fragmentos SQL reutilizables: `CANDIDATE`,
+  `RELIABLE_START` (`claimReconciliationStore.ts`, usados por `claimReconcileStatus.ts:40-43`).
+
+**D. Identidad disponible hoy para `editing_by`.**
+- JWT: `{ email, admin, cv, iat, exp }` (`jwt.ts:17-28`); **2 credenciales compartidas** (`auth.ts:223-241`): todas
+  las recepcionistas son el mismo `email` con `admin:false`. **Con la sesión no se distingue a dos recepcionistas
+  entre sí**, que es justo el caso del bloqueo blando.
+- No hay `jti` ni id de sesión. ⇒ Lo único que distingue a dos puestos hoy es **un id generado en el navegador**.
+
+**E. Costo y presupuesto.**
+- Ids a cruzar = filas de la ventana (5 días, ~50/día → ~250; techo de lote 800 de T2). `= ANY($1::text[])` sobre
+  PK: 1 viaje, índice de PK; `invoices.consultation_id` **sin índice declarado en el repo** (solo se verifica la
+  única de `invoice_id`, `SQL_T4_verificacion.sql:14-19`) → la DDL de T5 lo añade (tabla pequeña hoy; crece con
+  cada factura).
+- Sondeo: 20 s por dispositivo con la pestaña visible (`useConsultationQueue.ts:69-72,196-201`) → 3 dispositivos ≈
+  9 consultas/min. Pooler transaccional (`:6543`, `max: 5`): una sola sentencia, sin `PREPARE` con nombre ni estado
+  de sesión → compatible.
+
+**F. Concurrencia (2–3 recepcionistas).** Hoy dos puestos pueden abrir la misma consulta, editarla a la vez y
+pulsar «Facturar»: gana el primer `acquireInvoiceClaim`, el otro recibe 409 **después** de haber rehecho el
+formulario y de que la ruta haya releído Provet (`invoices/route.ts` previo al claim). Sin aviso previo. Ningún
+dato de «quién la tiene abierta» existe en el servidor.
+
+### 9.2 Diseño
+
+**A. DDL (`docs/SQL_T5_cola.sql`, idempotente, lo corre Jean) — tabla nueva, `invoice_claims` intacta.**
+
+Por qué **no** columnas en `invoice_claims`: el bloqueo se toma **antes** de que exista claim; meter una fila
+«en edición» en la tabla de claims choca con `acquireInvoiceClaim` (`ON CONFLICT … WHERE status = 'annulled'`:
+una fila `editing` haría fallar la emisión con 409) o obliga a añadir un sexto estado al guard fiscal. Tabla
+aparte = el claim sigue siendo el único lock real **por construcción**.
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+CREATE TABLE IF NOT EXISTS consultation_edit_locks (
+  consultation_id text PRIMARY KEY,
+  editing_by      text NOT NULL CHECK (editing_by ~ '^[0-9a-f]{32}$'),  -- id de puesto (9.2-C)
+  editing_role    text NOT NULL CHECK (editing_role IN ('admin','employee')), -- del JWT, nunca del cliente
+  editing_since   timestamptz NOT NULL DEFAULT now(),
+  editing_until   timestamptz NOT NULL,
+  CHECK (editing_until > editing_since)
+);
+CREATE INDEX IF NOT EXISTS invoices_consultation_id_idx ON invoices (consultation_id);
+COMMIT;
+-- V1: columnas de consultation_edit_locks (5) · V2: índice de invoices
+-- V3 (medición, solo lectura): filas de invoices sin claim que las respalde por consulta (caso B9)
+SELECT i.consultation_id, count(*) AS filas, array_agg(DISTINCT i.status) AS estados
+FROM invoices i
+WHERE NOT EXISTS (SELECT 1 FROM invoice_claims c WHERE c.consultation_id = i.consultation_id)
+GROUP BY i.consultation_id;
+-- V4: conteo de invoice_claims por estado (línea base de la cola)
+```
+
+Sin FK a `invoice_claims` (no hay fila de claim al editar). Sin datos personales: el id de puesto es aleatorio.
+
+**B. Estado por fila — función pura `src/mappers/queueState.ts`.** Entrada: claim (o `null`), resumen de
+historial (`hasRows`, `hasLiveInvoice` = alguna fila no `Annulled`, `rejected` = la fila de `claim.invoice_id` es
+`Rejected`), bloqueo vigente (o `null`), `deviceId` del que pregunta, `now` y `minAgeMinutes` (el mismo
+`RECONCILE_MIN_AGE_MINUTES` de T6, mínimo 10). Salida:
+`{ state, reason, invoiceId?, since?, editing?: { mine, role, until } }`. **Precedencia: claim > historial sin claim
+> bloqueo > pendiente.**
+
+| # | Claim | Otras condiciones | Estado | `reason` (texto en UI) | ¿Se puede pulsar «Facturar»? |
+|---|---|---|---|---|---|
+| 1 | — | sin historial, sin bloqueo ajeno vigente | **PENDIENTE** | — | sí |
+| 2 | — | sin historial, bloqueo de **otro** puesto vigente | **EN_EDICIÓN** | «Abierta en otro puesto (recepción/admin) desde HH:MM» | sí, con aviso (9.2-E) |
+| 3 | — | bloqueo **propio** vigente | **PENDIENTE** (`editing.mine`) | — | sí |
+| 4 | — | **hay filas en `invoices`** (B9) | **FACTURADO** | `legacy_history`: «Facturada (registro sin claim)» | no (oculta como hoy) |
+| 5 | `pending` | `attempt_started_at` ≥ now − N | **EN_PROCESO** | «Emitiéndose desde HH:MM» | no |
+| 6 | `pending` | `attempt_started_at` < now − N | **ERROR** | `orphan_pending`: «Emisión sin confirmar; la revisión automática está en curso» | no |
+| 7 | `unknown` | — | **ERROR** | `unknown`: `last_error` recortado | no |
+| 8 | `emitted` | historial OK o sin fila (B3) | **FACTURADO** | `invoiceId`; sin fila: «Facturada (registro pendiente de reparar)» | no |
+| 9 | `emitted` | fila de `claim.invoice_id` `Rejected` (B8) | **ERROR** | `dian_rejected`: «La DIAN rechazó la factura X» (la reconsulta es T11) | no |
+| 10 | `annulling` | sin `last_error`, inicio ≥ now − N | **EN_PROCESO** | «Anulación en curso» | no |
+| 11 | `annulling` | sin `last_error`, inicio < now − N | **ERROR** | `orphan_annulling` | no |
+| 12 | `annulling` | con `last_error` (B6, 4.9) | **FACTURADO** | `annulment_unconfirmed`: `last_error` — la factura sigue vigente | no |
+| 13 | `annulled` | — (B7) | **PENDIENTE** | `rebill`: «Factura X anulada; puede refacturarse» | **sí** (cierra B7) |
+| 14 | estado no reconocido | — | **ERROR** | `unknown_status` | no (nunca se lee como «sin claim») |
+
+- El bloqueo **nunca** cambia un estado de claim (filas 5–14 lo ignoran). En 13 (`annulled`) el bloqueo ajeno sí
+  aplica → EN_EDICIÓN.
+- `credit_note_claims` **no** cambia el estado de la fila: la consulta ya está FACTURADA y la NC parcial vive en
+  su propia cola. No entra en el cruce (no hace falta para decidir «¿se puede facturar?»).
+- `reconcile_absent_count`/«ausencia probada» no cambian el estado (fila 6 ya es ERROR); el detalle sigue en el
+  panel admin de 6.11 (requiere `audit_events`, demasiado caro por sondeo).
+
+**C. Identidad del bloqueo hoy y migración a T8.**
+- `editing_by` = **id de puesto**: 32 hex (UUID v4 sin guiones, como `generateIdempotencyKey`) generado una vez por
+  navegador y guardado en `localStorage` (`fact_vet.deviceId`). Dos pestañas del mismo navegador = mismo puesto
+  (no se avisan entre sí: es la misma persona). Lo envía el cliente en `X-Device-Id`; el servidor valida la forma
+  (Zod) y **no** confía en él para nada fiscal: falsificarlo solo altera avisos.
+- `editing_role` lo pone el **servidor** desde el JWT (`admin` → `admin`, si no `employee`).
+- La UI nunca recibe el `editing_by` ajeno: solo `editing.mine` (comparado en el servidor), `role` y `until`.
+- **T8:** `ALTER TABLE consultation_edit_locks ADD COLUMN editing_user_id text` (nullable) y la UI muestra el
+  nombre; `editing_by` sigue siendo el puesto (una persona con dos equipos sigue viendo el aviso, que es correcto).
+  Sin migración de datos: los bloqueos duran segundos.
+
+**D. Cruce en `GET /api/consultations` — 1 consulta por carga, fuera de la caché.**
+- Nuevo `src/services/queueStateStore.ts` → `readQueueState(ids, deviceId, deadline)`:
+  ```sql
+  SELECT q.id,
+         c.status, c.invoice_id, c.last_error, c.attempt_started_at,
+         (now() - c.attempt_started_at) > make_interval(mins => $2) AS stale,
+         h.has_rows, h.has_live, h.claim_row_status,
+         l.editing_role, l.editing_until, (l.editing_by = $3) AS mine
+  FROM unnest($1::text[]) AS q(id)
+  LEFT JOIN invoice_claims c ON c.consultation_id = q.id
+  LEFT JOIN LATERAL (
+    SELECT count(*) > 0 AS has_rows,
+           bool_or(i.status <> 'Annulled') AS has_live,
+           max(i.status) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_status
+    FROM invoices i WHERE i.consultation_id = q.id
+  ) h ON true
+  LEFT JOIN consultation_edit_locks l ON l.consultation_id = q.id AND l.editing_until > now()
+  ```
+  El «stale» y la vigencia del bloqueo se calculan con el `now()` de **Postgres** (un solo reloj para todos los
+  puestos y lambdas). Ids vacíos → `[]` sin tocar la BD.
+- **Orden en la ruta:** `queueReadCache.run` → `readQueueState` (ids de `rows`) → filas **nuevas**
+  `{ ...row, queueState }` (nunca mutar el payload congelado) → `NextResponse.json` → `scheduleQueueReconciliation`
+  (`:114`, sin cambios). Un hit de caché **sí** ejecuta el cruce (es por petición).
+- **Timeout:** `min(5 s, restante del deadline)` con `Promise.race`; al vencer se responde sin estado (la consulta
+  de solo lectura puede terminar en segundo plano; no hay transacción abierta).
+- **Fallo de BD** (error o timeout): **200** con las filas de Provet, `queueState: null` en cada una y
+  `meta.queueState: "unavailable"`. No 502: la lista de Provet sigue siendo útil y la emisión sigue protegida por
+  el claim (que también necesita la BD). La UI muestra un aviso persistente y **vuelve al filtro por historial**
+  (comportamiento de hoy) para no mostrar como pendiente lo facturado.
+- Respuesta (aditiva): `rows[i].queueState`, `meta.queueState: "ok" | "unavailable"`, `meta.serverNow`.
+
+**E. Bloqueo blando — `POST|DELETE /api/consultations/[id]/editing`.**
+- `requireSession` (empleado o admin); `X-Device-Id` obligatorio (400 si falta o mal formado); `id` de consulta
+  validado con la misma forma que la emisión.
+- **Adquirir/renovar** (`POST`, cuerpo `{ takeover?: boolean }`), **una sentencia**:
+  ```sql
+  WITH pruned AS (DELETE FROM consultation_edit_locks WHERE editing_until < now() - interval '1 hour')
+  INSERT INTO consultation_edit_locks AS l (consultation_id, editing_by, editing_role, editing_until)
+  VALUES ($1, $2, $3, now() + make_interval(secs => $4))
+  ON CONFLICT (consultation_id) DO UPDATE
+    SET editing_by = EXCLUDED.editing_by, editing_role = EXCLUDED.editing_role,
+        editing_since = CASE WHEN l.editing_by = EXCLUDED.editing_by THEN l.editing_since ELSE now() END,
+        editing_until = EXCLUDED.editing_until
+    WHERE l.editing_by = EXCLUDED.editing_by OR l.editing_until <= now() OR $5
+  RETURNING editing_by = $2 AS held
+  ```
+  Sin fila devuelta → el bloqueo es de otro puesto: se responde `200 { held: false, holder: { role, since, until } }`
+  (lectura aparte solo en ese caso). `takeover: true` ($5) pisa el ajeno.
+- **Liberar** (`DELETE`, y `POST …/editing?release=1` para `navigator.sendBeacon`): `DELETE … WHERE
+  consultation_id = $1 AND editing_by = $2` (solo el propio).
+- **TTL = 90 s**, renovación cada **30 s** mientras el drawer esté abierto **y** la pestaña visible (3 latidos
+  perdidos = expirado). Constantes exportadas, sin env var.
+- **Nunca bloquea la emisión:** ni `POST /api/invoices` ni ninguna otra ruta fiscal lee esta tabla (test de grafo
+  de importaciones, patrón de 2.15). Un fallo del endpoint de bloqueo **no** impide abrir el drawer ni facturar
+  (el aviso dice «no se pudo comprobar si otro puesto la tiene abierta»).
+- Auditoría: solo `takeover` (`queue.edit_takeover`, `consultation_id`, `outcome: ok`) vía `withAudit`; latidos y
+  liberaciones **no** se auditan (ruido).
+
+**F. Escenarios de concurrencia.**
+
+| Escenario | Qué pasa |
+|---|---|
+| A y B abren la misma consulta | A adquiere. B recibe `held:false` → drawer con aviso «Abierta en otro puesto desde HH:MM» y botones «Cerrar» / «Continuar de todos modos» (takeover). La cola de C muestra EN_EDICIÓN en el siguiente sondeo |
+| B toma el control (takeover) | El siguiente latido de A devuelve `held:false` → A ve «Otro puesto tomó esta consulta»; **su botón «Facturar» sigue activo** (soft) |
+| Ambos pulsan «Facturar» | El primer `acquireInvoiceClaim` gana; el otro recibe el 409 de siempre (`claimConflictMessage`). **Ninguna diferencia fiscal respecto a hoy** |
+| El bloqueo expira a mitad de edición (red caída > 90 s, pestaña oculta) | El siguiente latido lo re-adquiere si nadie lo tomó; si otro lo tomó → aviso como arriba. La emisión no se ve afectada |
+| Se cierra el navegador / la pestaña | `pagehide` → `sendBeacon` de liberación; si no llega, expira en ≤ 90 s |
+| Emisión correcta | No se toca el bloqueo en la ruta fiscal; el drawer se cierra → `DELETE`. Aunque quedara, la fila pasa a FACTURADO (el claim domina) |
+| Mismo navegador, dos pestañas | Mismo puesto → sin aviso entre ellas (el claim sigue protegiendo) |
+| BD caída | Cola: estado `unavailable` + filtro por historial. Bloqueo: aviso «no se pudo comprobar». Emisión: falla en el claim como hoy |
+
+**G. Interacciones.**
+- **T6:** el disparo `after()` de 6.10 queda **después** del cruce y de construir el 200, sin cambios (tests de 6.10
+  en verde = aceptación). Lo que la pasada cierre (`emitted`, `unknown` ambiguo, liberación) se ve en el **siguiente
+  sondeo** (≤ 20 s), no en la respuesta que la disparó. El panel admin (6.11) no cambia: sigue siendo el lugar de la
+  «ausencia probada» y del botón «Liberar». T5 añade `meta.serverNow` para que la edad de un `pending` se calcule
+  con el reloj del servidor.
+- **T7 (sonido):** T5 garantiza ids estables y estado del servidor. La regla de T7 será «suena si aparece un id en
+  PENDIENTE que no estaba en PENDIENTE en el sondeo anterior», lo que incluye una consulta re-facturable tras
+  anulación (fila 13) o liberada por T6. El estado EN_EDICIÓN de otro puesto **no** debe sonar. T5 no implementa
+  nada de esto.
+- **T8:** columna `editing_user_id` (9.2-C). `emitted_by` es T8.
+- **T11:** `dian_rejected` (fila 9) se lee hoy del historial; T11 lo hará fiable con la reconsulta y podrá añadir
+  un estado propio.
+- **T13:** tras 9.3-7 la cola ya no depende de cargar el historial entero → el historial puede paginarse sin
+  romper la cola. **T5 debe cerrarse antes que la paginación de T13** (ya lo está por orden).
+
+### 9.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea
+`consultation_edit_locks` o el índice nuevo se despliega antes de 5.2.** 5.3 y 5.4 son puros/testeables sin BD real.
+
+- [x] **5.1 — SQL de T5 (tabla de bloqueo + índice de `invoices`) y test de forma**
+  - Modelo: **Opus** — esquema de BD. Salvaguarda: `/code-review high`.
+  - Archivos: `docs/SQL_T5_cola.sql` (nuevo), `src/test/editLocksSchema.test.ts` (nuevo).
+  - Cambio: §9.2-A. Transacción con `lock_timeout`; V1–V4. Test de forma: el `CHECK` de `editing_role` contiene
+    cada rol de `CredentialRole`; el de `editing_by` coincide con el regex de `X-Device-Id` (constante compartida);
+    el SQL **no** contiene `invoice_claims` fuera de las consultas V (patrón `invoiceClaimsSchema.test.ts`).
+  - Aceptación: idempotente (2 ejecuciones = mismos V1–V4), probado en Postgres 16 local como 6.1; mutaciones (quitar
+    un rol, tocar `invoice_claims`) rompen ≥ 1 test; gates.
+  - Commit: `feat(db): T5 SQL — soft edit locks table and invoices.consultation_id index`
+  - Depende de: —.
+  - **Hecho (2026-10-05):** una transacción (`lock_timeout = 5s` → tabla → índice → **RLS sin políticas + `REVOKE
+    ALL … FROM anon, authenticated`**, como el resto de `public`; añadido por `/code-review high`, no estaba en
+    §9.2-A) y V1 (columnas), V1b (PK + 3 `CHECK`), V1c (RLS, 0 políticas, `anon` sin privilegios, `backup_reader`
+    con `SELECT`), V2 (índices de `invoices`), V3 (B9, con `max(created_at)` para decidir la ventana de 5 días), V4
+    (claims por estado + bloqueos). Constante compartida nueva `src/mappers/deviceId.ts`: `DEVICE_ID_PATTERN` y
+    `generateDeviceId()` (UUID sin guiones, 32 hex). **Corrige §9.2-C:** «como `generateIdempotencyKey`» era
+    erróneo — esa función recorta a 30 caracteres y fallaría el `CHECK`; **5.6/5.8 usan `generateDeviceId`**.
+    **Correrlo fuera del horario de atención:** `CREATE INDEX` detiene las escrituras de `invoices` hasta el
+    `COMMIT` y las nuevas hacen cola detrás de su espera (encabezado del script). **Probado en Postgres 16 local**
+    con `invoices`/`invoice_claims` mínimos y los roles de Supabase (`anon`/`authenticated` con privilegios por
+    defecto, `backup_reader` con los *default privileges* de T3): ×2 → V1–V4 idénticos (solo `NOTICE … skipping`);
+    los 3 `CHECK` rechazan mayúsculas, 31 hex, rol `root` y `until ≤ since`; el upsert de §9.2-E corre y devuelve
+    `held = t`; `SET ROLE anon` → `permission denied`; con una fila de `invoices` bloqueada → `ROLLBACK` a los 5 s y
+    0 objetos creados. Test: 10 casos; mutaciones (quitar `employee`, tocar `invoice_claims`, otro regex, quitar
+    `lock_timeout`, índice sin `IF NOT EXISTS`) rompen 1 cada una; `Record<CredentialRole, true>` hace fallar `tsc`
+    si el tipo cambia.
+
+- [ ] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
+  - Modelo: **Haiku** — solo registro.
+  - Archivos: este informe.
+  - Cambio: Jean corre `docs/SQL_T5_cola.sql` y pega V1–V4. **V3 decide la fila 4 de 9.2-B:** si hay
+    consultas con historial y sin claim **dentro** de la ventana de 5 días, se listan en §H.
+  - Aceptación: tabla con 5 columnas y 3 `CHECK`; índice presente; V3 y V4 registrados.
+  - Commit: `docs: record T5 SQL verification`
+  - Depende de: 5.1.
+
+- [ ] **5.3 — Regla pura del estado de la cola**
+  - Modelo: **Opus** — mapea estados de `invoice_claims`. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/queueState.ts` (nuevo) + test.
+  - Cambio: §9.2-B (14 filas) con tipo `QueueState` exportado (lo reusan ruta y UI); `minAgeMinutes` con el suelo
+    10 de T6 (reutilizar la constante/clamp de `claimReconciler.ts`, no copiarla).
+  - Aceptación: un test por fila de la tabla; estado desconocido → ERROR; `annulled` → PENDIENTE (B7); historial sin
+    claim → FACTURADO (B9); bloqueo nunca altera 5–12, 14; mutación «claim `annulled` → FACTURADO» y «sin claim +
+    historial → PENDIENTE» rompen ≥ 1 test cada una; gates.
+  - Commit: `feat(queue): pure per-row billing state from claims, history and soft lock`
+  - Depende de: —.
+
+- [ ] **5.4 — Lectura cruzada en una consulta**
+  - Modelo: **Opus** — lee `invoice_claims` y decide qué ve la recepción. Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/queueStateStore.ts` (nuevo) + test.
+  - Cambio: §9.2-D (`readQueueState(ids, deviceId, deadline)`): una sentencia, `now()` de Postgres, timeout
+    `min(5 s, restante)`, ids vacíos → sin BD. Devuelve filas crudas tipadas; la decisión es de 5.3.
+  - Aceptación: test con pool simulado: exactamente **1** `query` para N ids; parámetros `text[]`; timeout →
+    error tipado; probado en Postgres 16 local con el DDL de 5.1 + `invoice_claims` de 6.1 (B3, B7, B9, bloqueo
+    vencido/ajeno/propio); gates.
+  - Commit: `feat(queue): single-query claims/history/lock cross for the queue`
+  - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+
+- [ ] **5.5 — `GET /api/consultations` devuelve el estado por fila**
+  - Modelo: **Opus** — frontera caché/claims y ruta de la que depende el disparo de 6.10. Salvaguarda:
+    `/code-review high`.
+  - Archivos: `src/app/api/consultations/route.ts` + `route.test.ts` (+ mock en `route.tenant.test.ts`).
+  - Cambio: §9.2-D (orden, filas nuevas, `X-Device-Id` opcional en el GET para `editing.mine`, `meta.queueState`,
+    `meta.serverNow`).
+  - Aceptación: hit de caché → 1 cruce y 0 llamadas a Provet; el payload cacheado sigue congelado e idéntico; fallo/
+    timeout de BD → 200 con `queueState: null` y `meta.queueState: "unavailable"`; **todos los tests de 6.10 en
+    verde sin cambios** y el disparo sigue después del 200; 502/503 de Provet no consultan la BD; `settings/mapping`
+    sin cambios; gates.
+  - Commit: `feat(queue): authoritative per-row state in the consultations response`
+  - Depende de: 5.3, 5.4.
+
+- [ ] **5.6 — Endpoint de bloqueo blando**
+  - Modelo: **Opus** — esquema/escrituras de BD y autorización de una ruta nueva. Salvaguarda: `/code-review high`.
+  - Archivos: `src/app/api/consultations/[id]/editing/route.ts` (nuevo), `src/services/editLockStore.ts` (nuevo),
+    `src/mappers/auditEvent.ts` (`queue.edit_takeover`) + tests.
+  - Cambio: §9.2-E (adquirir/renovar/takeover en una sentencia, liberar solo el propio, `sendBeacon`, TTL 90 s).
+    Test de grafo: ninguna ruta de `invoices`/`credit-notes`/`partial-credit-notes` importa `editLockStore`.
+  - Aceptación: dos puestos → el 2.º `held:false` con `holder`; takeover → el 1.º pierde en su siguiente latido;
+    bloqueo vencido → lo toma otro; `DELETE` ajeno no borra; sin sesión 401; `X-Device-Id` inválido 400; rol tomado
+    del JWT aunque el cuerpo diga otra cosa; gates.
+  - Commit: `feat(queue): soft edit lock endpoint (advisory only, never gates emission)`
+  - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+
+- [ ] **5.7 — UI: la cola muestra el estado del servidor**
+  - Modelo: **Sonnet** — UI; la regla está en 5.3.
+  - Archivos: `src/app/page.tsx`, `src/components/ConsultationQueue.tsx`, `src/components/QueueStateBadge.tsx`
+    (nuevo).
+  - Cambio: `pendingRows` filtra por `queueState` (oculta FACTURADO, muestra el resto con insignia y `reason`);
+    «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO, habilitado con aviso en EN_EDICIÓN; contador «N
+    facturadas ocultas»; si `queueState` es `null` → filtro por historial de hoy + aviso persistente «No se pudo
+    verificar el estado de facturación». La columna de estado deja de usar `invoiceStatus`.
+  - Aceptación: B1–B10 de §9.1 se ven como en 9.2-B (test de componente con filas de cada estado); la paleta y
+    densidad de `03_UI_UX_DESIGN_SPEC.md`; gates.
+  - Commit: `feat(queue): render server billing state per row`
+  - Depende de: 5.5.
+
+- [ ] **5.8 — UI: el drawer toma, renueva y suelta el bloqueo**
+  - Modelo: **Sonnet** — UI y temporizadores; el endpoint ya decide.
+  - Archivos: `src/hooks/useEditLock.ts` (nuevo, incl. id de puesto en `localStorage`), `src/app/page.tsx`,
+    `src/components/QuickEditDrawer.tsx`.
+  - Cambio: al abrir → `POST`; latido 30 s solo con el drawer abierto y la pestaña visible; al cerrar → `DELETE`;
+    `pagehide` → `sendBeacon`; aviso con «Cerrar» / «Continuar de todos modos»; aviso si se pierde el bloqueo; el
+    GET de la cola envía `X-Device-Id`. **El botón de emitir nunca se deshabilita por el bloqueo.**
+  - Aceptación: tests del hook con reloj falso (latidos, pestaña oculta, pérdida, error de red → aviso sin bloqueo);
+    `localStorage` no disponible → id en memoria por pestaña; gates.
+  - Commit: `feat(queue): acquire, renew and release the soft lock from the edit drawer`
+  - Depende de: 5.6, 5.7.
+
+- [ ] **5.9 — Limpieza del estado falso del cliente**
+  - Modelo: **Sonnet** — refactor cubierto por tests.
+  - Archivos: `src/hooks/useConsultationQueue.ts`, `src/mappers/provetToQueue.ts`,
+    `src/hooks/consultationQueueCache.ts`.
+  - Cambio: retirar `setRowStatus`/la preservación de `invoiceStatus` en `mergeQueueRows` (§9.1-B) y la insignia
+    «Borrador» de la cola; la caché de `sessionStorage` no rehidrata `queueState` como autoritativo (se marca
+    obsoleto hasta el primer sondeo).
+  - Aceptación: ningún consumidor de `invoiceStatus` en la cola (grep); la pantalla de mapeo intacta; gates.
+  - Commit: `refactor(queue): drop client-invented invoice status from the queue`
+  - Depende de: 5.7.
+
+- [ ] **5.10 — 👤 Cierre de T5**
+  - Modelo: **Sonnet** — documentación.
+  - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`).
+  - Cambio: tabla de cierre contra el código (objetivo de §2 + B1–B10); prueba manual de Jean con 2 navegadores
+    (abrir la misma consulta, takeover, cerrar pestaña, emitir en uno → FACTURADO en el otro ≤ 20 s).
+  - Commit: `docs: close task 5 (authoritative queue and soft lock)`
+  - Depende de: 5.1–5.9.
+
+**Resumen de modelos:** Opus (+ `/code-review high`): 5.1, 5.3, 5.4, 5.5, 5.6 · Sonnet: 5.7, 5.8, 5.9, 5.10 ·
+Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y las respuestas de §9.5 antes de 5.3
+(preguntas 1–3) y 5.7 (pregunta 4).
+
+### 9.4 Riesgos y abiertos
+
+- **B9 (historial sin claim):** si el cruce solo mirara claims, esas consultas saldrían PENDIENTES y
+  `acquireInvoiceClaim` aceptaría una segunda factura. Mitigado con la fila 4 de 9.2-B. **No** se resuelve en
+  T5 la protección en el servidor (la ruta de emisión sigue sin mirar `invoices`): → §H «(T5 plan)», decisión de Jean.
+- **Fila 13 (refacturar tras anular) cambia el comportamiento visible:** hoy una consulta anulada desaparece; con
+  T5 vuelve a la cola. Es lo que dice el contrato de `annulled` (`invoiceClaims.ts:44-50`), pero es nuevo para la
+  recepción → pregunta 2.
+- **`dian_rejected` desde el historial (fila 9):** el historial guarda el estado de la respuesta del POST, que
+  T11 aún no refresca; puede quedar desfasado en ambos sentidos. Se muestra como ERROR informativo, no decide nada.
+- **Sondeo + BD:** +1 consulta por sondeo y por dispositivo (≈ 9/min con 3 puestos). Si la BD se degrada, la cola
+  sigue funcionando sin estado (filtro de hoy). No hay caché del cruce, a propósito (regla T5).
+- **Reloj:** edades y vigencias con `now()` de Postgres; la UI solo formatea. Un desfase de reloj del navegador no
+  afecta.
+- **Id de puesto en `localStorage`:** borrar datos del navegador = puesto nuevo (el bloqueo viejo expira en 90 s).
+  Navegación privada sin `localStorage` → id por pestaña.
+- **Coste Vercel:** latidos solo con drawer abierto y visible (≈ 2/min por puesto editando). Insignificante frente
+  al sondeo.
+- **Sin garantía de aviso:** el bloqueo blando puede no avisar (latido perdido, BD caída). Es aceptable **solo**
+  porque el claim sigue siendo el lock real; cualquier propuesta futura de «bloquear la emisión si está en
+  edición» reabre este análisis.
+
+### 9.5 Preguntas para Jean
+
+1. **¿Tabla aparte (`consultation_edit_locks`) en vez de columnas `editing_by`/`editing_until` en
+   `invoice_claims`?** Columnas en claims obligan a crear filas antes de la emisión y chocan con
+   `acquireInvoiceClaim`. **Por defecto: tabla aparte** (mismos nombres de columna que §2).
+2. **¿Una consulta anulada con NC `Accepted` vuelve a la cola como PENDIENTE («puede refacturarse»)?** Es el
+   contrato de `annulled`; hoy queda oculta para siempre. **Por defecto: sí**, con la nota «Factura X anulada».
+3. **¿TTL 90 s con latido 30 s, y «Continuar de todos modos» disponible para empleados (no solo admin)?** **Por
+   defecto: sí** (es solo un aviso; el claim protege).
+4. **¿Las FACTURADAS se ocultan de la cola (como hoy) o se muestran con insignia?** **Por defecto: ocultas**, con
+   contador «N facturadas ocultas»; EN_PROCESO, EN_EDICIÓN y ERROR siempre visibles.
+5. **¿Una consulta con fila en `invoices` y sin claim (B9) se trata como FACTURADA?** **Por defecto: sí** (es lo que
+   hace hoy el filtro del navegador); V3 de 5.2 dirá cuántas hay.
+
+**Respuestas de Jean (2026-10-05): acepta las respuestas por defecto de las 5 preguntas.**
+1. **Tabla aparte** `consultation_edit_locks` (columnas `editing_by`/`editing_until`), sin tocar `invoice_claims`.
+2. Una consulta **anulada con NC `Accepted` vuelve a la cola como PENDIENTE**, con la nota «Factura X anulada».
+3. **TTL 90 s, latido 30 s**; «Continuar de todos modos» disponible **también para empleados** (es solo un aviso).
+4. **FACTURADAS ocultas** con contador «N facturadas ocultas»; EN_PROCESO, EN_EDICIÓN y ERROR siempre visibles.
+5. Fila en `invoices` sin claim (B9) = **FACTURADA**.
 
 ---
 
@@ -3458,6 +3989,16 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
 | 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
 | 6.8 | (este commit) | 2.472 | 2026-10-05 | `POST /api/claims/reconcile`: Bearer `CRON_SECRET` (SHA-256 + `timingSafeEqual`, 503 si falta o < 32, con la cabecera solo cuenta el secreto) o sesión admin; excepción exacta ruta + método + Bearer en `proxy.ts`; respuesta solo con conteos y códigos; *throttle* global de 2 min con slot de inicio `ops.reconcile_start` bajo `pg_advisory_xact_lock` (desvío del plan: el último `ops.reconcile_run` llega al terminar la pasada). `/code-review high`: 9 hallazgos, 4 aplicados (#1 un `failed` de otro disparo liberaba el slot, #5 `inTransaction` reutilizada, #6 fila vía `sanitizeAuditEvent`, #8 `trim` del secreto), 2 descartados (#2 ventana < presupuesto: el plan fija 2 min y el lease evita solapes de claims; #9 lectura del tope en paralelo: 1 consulta), 3 → §H (#3/#4/#7). SQL del slot probado en Postgres 16 local (6 escenarios + 20 concurrentes → 1). Gates: 97 archivos / 2.472 tests, `tsc` 0, build exit 0 |
+| 6.10 | (este commit) | 2.492 | 2026-10-05 | `GET /api/consultations` programa tras su 200 (`after()`, fuera de la caché) una pasada `queue`: 1 claim, 40 s con fin absoluto ≤ `maxDuration` − 10 s, 20 s para empezar y 10 s de reserva (opción nueva `writeReserveMs`; cierra §H 6.7 «70 s > 40 s»), slot por instancia de 5 min tomado al programar y devuelto si no llega a correr. Servicio nuevo `queueReconcileTrigger.ts`. `/code-review high`: 9 hallazgos, 4 aplicados (#1 fin absoluto, #2 tope leído antes del deadline, #5 validar la reserva, #6 comentarios), 3 descartados (#3 cupo entre instancias: ≤ 6 GET por pasada; #8, #9), 2 → §H (latido filtrado por `cron` para 6.11; ruido de `ops.reconcile_run`). Gates: 98 archivos / 2.492 tests, `tsc` 0, build exit 0 |
+| 6.12 | (este commit) | 2.529 | 2026-10-05 | La pasada cron/admin repara hasta 2 huérfanos 3a–3c (4.7) tras los claims, dentro del mismo tope de Siigo, sin tocar `stop`, con backoff de 24 h por documento fallido (vía `audit_events`) y auditoría con los códigos de la ruta admin; la cola no repara. `/code-review high`: 8 hallazgos, 6 aplicados, 2 → §H. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0 |
+| 6.12 §H | (este commit) | 2.534 | 2026-10-05 | Cierra los 2 abiertos de 6.12: `listHistoryOrphans({ limit, excludeDocumentIds })` (exclusión del backoff antes del `LIMIT`; la pasada pide 2 filas) y el panel informa `historyRepairs` (fallo de reparación → aviso). SQL de listado y backoff probado en Postgres 16 local. Gates: 98 archivos / 2.534 tests, `tsc` 0, build exit 0 |
+| 6.12 §H review | (este commit) | 2.538 | 2026-10-05 | `/code-review high` sobre el commit anterior: 8 hallazgos, 5 aplicados (validar `maxHistoryRepairs`; backoff fusionado en la consulta de huérfanos como `NOT EXISTS` = 1 viaje y sin array, comentario falso eliminado; `claim_changed` no es fallo en el panel; reset de `orphanParams` en tests), 1 descartado (#2 admin fuera del backoff: diseño), 2 → §H. SQL probado en Postgres 16 local. Gates: 98 archivos / 2.538 tests, `tsc` 0, build exit 0 |
+| 6.12 §H #7 | (este commit) | 2.541 | 2026-10-05 | `mappers/historyRepairOutcome.ts`: una tabla por resultado de 4.7 (`audit`, `code`, `needsReview`) que usan el reconciliador (auditoría `history.repair`) y el panel («sin reparar»); sustituye `REPAIR_AUDIT` y `HISTORY_REPAIR_NO_ACTION`. Sin cambio de comportamiento. Gates: 99 archivos / 2.541 tests, `tsc` 0, build exit 0 |
+| 6.12 §H #2 | (este commit) | 2.543 | 2026-10-05 | Las reparaciones de la pasada auditan `detail.trigger`; el backoff de 24 h cuenta cualquier pasada (cron o «Reconciliar ahora»), no solo `system`; la ruta manual de reparación sigue fuera. Opción renombrada a `skipPassFailuresWithinHours`. SQL probado en Postgres 16 local. Gates: 99 archivos / 2.543 tests, `tsc` 0, build exit 0 |
+| 6.12 §H review 2 | (este commit) | 2.549 | 2026-10-05 | `/code-review high` sobre `dea2468..242d481`: 8 hallazgos, 8 aplicados. Backoff solo por fallos persistentes (`detail.persistent`, decidido por la pasada; transitorios y `claim_changed` se reintentan) en vez de por quién escribió la fila; sin la rama `actor_role = 'system'`; test que emula el predicado sobre los eventos escritos (segunda pasada salta / reintenta; mutaciones detectadas); contrato SQL fijado en el test; `hasOwnProperty.call` en vez de `Object.hasOwn` (bundle cliente); la ruta admin lee sus códigos de `HISTORY_REPAIR_OUTCOMES`; `audit` como subobjeto `{ outcome, code }`. SQL probado en Postgres 16 local (7 casos). Gates: 99 archivos / 2.549 tests, `tsc` 0, build exit 0 |
+| 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
+| T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
+| 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3820,6 +4361,26 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
 
+**Hallazgos de 6.10 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
+
+- **(6.10) Aplicados:** #1 el presupuesto se calculaba al programar pero el deadline empezaba al correr `after()` → la
+  pasada podía terminar después del margen de `maxDuration` (ahora fin absoluto); #2 la lectura del tope comía
+  presupuesto tras la comprobación de 20 s → pasada sin lease que gastaba el slot y escribía `ops.reconcile_run`
+  `deadline` (ahora se lee antes y se recomprueba; el slot se devuelve); #5 `writeReserveMs` sin validar (≥ el mínimo
+  para empezar = claims arrendados sin tiempo para Siigo); #6 comentarios que fijaban 70 s / 30 s.
+- **(6.10) No aplicado — cupo de Siigo entre instancias:** la pasada de la cola no usa el slot global. Con 1 claim son
+  ≤ 6 GET por pasada y por instancia cada 5 min (el revisor suponía 12): 4 instancias + cron ≈ 36 en el peor minuto,
+  < 100/min. Aceptado; un slot en BD para la cola costaría 1 transacción por sondeo cada 5 min.
+- **(6.10, para 6.11) El latido del panel debe filtrar `detail.trigger = 'cron'`:** las pasadas `queue` también
+  escriben `ops.reconcile_run`; mientras alguien tenga la cola abierta, un aviso «última pasada > 3 h» sin ese filtro
+  nunca saltaría aunque el cron esté muerto. **ABIERTO** → requisito de 6.11.
+- **(6.10) Ruido de auditoría:** cada pasada `queue` sin candidatos escribe `ops.reconcile_run` (+ 1 lectura de
+  `credentials_config` y 1 lease): ~12/h por instancia caliente. El diseño pide la fila siempre (§8.2-C.2 la usa como
+  contacto diario con la BD). **ABIERTO**, menor: omitir la fila en pasadas `queue` con 0 candidatos si molesta en el
+  panel.
+- **(6.10) No aplicado:** #8 extraer un `startReconcilePass` común con `claims/reconcile/route.ts` (2 llamadores,
+  diferencias reales de opciones) y #9 `startedAt` junto al deadline de la cola (el `Deadline` no expone su inicio).
+
 **Hallazgos de 6.8 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
 
 - **(6.8) Aplicados:** #1 el «inicio fallido no cuenta» aceptaba un `ops.reconcile_run` `failed` de **cualquier**
@@ -3859,8 +4420,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `buildAnnulmentHistory` (necesita comprobar la consulta del original antes de escribir). Unificar con
   `writeAnnulmentRows` = refactor de 4.7. **ABIERTO**, menor.
 - **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
-  defecto el disparo de la cola nunca empezaría un claim. 6.10 pasa `minClaimBudgetMs` (opción ya expuesta) y decide
-  si 40 s alcanzan para 1 página + detalle. **ABIERTO**.
+  defecto el disparo de la cola nunca empezaría un claim. **CERRADO en 6.10** (20 s para empezar, 10 s de reserva
+  con la opción nueva `writeReserveMs`).
 - **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.clinerules`). **ABIERTO**, con el resto.
 
 **Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
@@ -3914,3 +4475,53 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (4) `mappers/claimReconciliation.ts` se declara puro pero importa `creditNoteVoidsInvoice` de `invoiceClaims`
   (arrastra el pool de BD). (5) El mapper juzga edad/ausencia con el reloj de la app y el almacén con el de la BD:
   seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.
+
+- **(6.12, cerrado 2026-10-05)** ~~`listHistoryOrphans()` no tiene `LIMIT`~~: acepta
+  `{ limit, skipPersistentFailuresWithinHours }` (antes `skipSystemFailuresWithinHours`); la pasada hace **una sola consulta** con el backoff como `NOT EXISTS`
+  sobre `audit_events` **antes** del `LIMIT` (un documento en backoff nunca ocupa un hueco) y pide solo
+  `MAX_HISTORY_REPAIRS` filas; `maxHistoryRepairs` no entero → `RangeError` (si no, el `LIMIT` fallaría en silencio).
+  La ruta admin sigue sin límite ni backoff. Probado en Postgres 16 local: el backoff ignora fallos de `admin`,
+  > 24 h, `ok`, otros eventos y `document_id` nulo; esto cierra también el «no probado contra la BD real» de 6.12.
+- **(6.12, cerrado 2026-10-05)** ~~El panel de Ajustes ignora `historyRepairs`~~: `interpretReconcileResponse` añade
+  «Historial de facturas: N filas reparadas, M sin reparar (ver auditoría «history.repair»)»; `already_present` no
+  cuenta; cualquier resultado distinto de `repaired`/`already_present` baja una pasada limpia a **aviso**; un
+  `historyRepairs` ilegible = respuesta ilegible (error). `claim_changed` no cuenta como fallo (4.7 lo rechaza a
+  propósito y la siguiente pasada lo reintenta).
+- **(6.12 §H, cerrado 2026-10-05)** (1) ~~Las pasadas de «Reconciliar ahora» no alimentaban el backoff~~: cada
+  `history.repair` de la pasada lleva `detail.trigger` y, si el fallo se repetirá, `detail.persistent = true`
+  (rechazo `not_found`/`not_repairable`/`mismatch`, fila inválida, documento ilegible `invalid_payload` o 404 de
+  Siigo). El backoff cuenta **solo** `persistent`, sea cual sea el disparo: caídas, timeouts, 5xx/429, auth y
+  `claim_changed` se reintentan en la pasada siguiente; la ruta manual nunca escribe la marca. Los eventos
+  anteriores al cambio no la llevan (como mucho 24 h de reintentos de ≤ 2 documentos). Probado en Postgres 16 local.
+  (2) **Cerrado 2026-10-05:**
+  ~~la lista «sin acción» del panel se mantenía a mano junto a `REPAIR_AUDIT`~~ → tabla única
+  `HISTORY_REPAIR_OUTCOMES` en `mappers/historyRepairOutcome.ts` (puro, solo `import type` de `RepairOutcome`;
+  `Record` → `tsc` falla si 4.7 gana un resultado), con `audit`/`code` para la auditoría del reconciliador y
+  `needsReview` para el panel y el backoff; la ruta admin también lee sus códigos de error de la tabla; test: los
+  códigos de rechazo son los de `HISTORY_REPAIR_REFUSALS`.
+
+**Estado tras T6 (revisado en 6.13 contra el código, 2026-10-05) — abiertos que sobreviven al cierre:**
+
+| Hallazgo | Estado | Destino |
+|---|---|---|
+| (6.7) `annulling` ambiguo se re-escanea en cada pasada (`KNOWN_AMBIGUOUS` solo corta emisiones); claim ambiguo candidato para siempre (6.5) | **ABIERTO** (gasta cupo, no abre riesgo fiscal) | T11 / excluirlos cambia §8.2-C.1 |
+| (6.7) La ruta de anulación busca la NC sin `window`/`excludeIds` (puede tomar una NC parcial de ayer como la anulación) | **ABIERTO** | T11 |
+| (T6) `proxy.ts`: cualquier `Authorization: Bearer` salta la comprobación de cookie en `/api/claims/reconcile` | **ABIERTO** (admin con cabecera ajena → 401/503) | menor |
+| (T6) «facturas con la marca» duplicado en mapper y reconciliador; mapper «puro» importa `creditNoteVoidsInvoice` (arrastra el pool); reloj de la app vs. de la BD | **ABIERTO** (cosmético / seguro: el almacén revalida) | límite de tamaño |
+| (6.5, 6.7) `claimReconciliationStore.ts` 405 y `claimReconciler.ts` 562 líneas (límite 150) | **ABIERTO** | límite de tamaño (§H) |
+| (6.10) La pasada de la cola no usa el slot global de Siigo (1 claim) y escribe `ops.reconcile_run` sin candidatos | **ABIERTO**, aceptado | — |
+| (6.9) Disparo `schedule` y correo de fallo sin verificar | **ABIERTO** | Jean |
+| (T5 plan) `POST /api/invoices` no mira `invoices`: una consulta con fila de historial y **sin** claim (2 conocidas, `SQL_T4_verificacion.sql` consulta 4) se puede volver a emitir si llega a la ruta; hoy solo la oculta el filtro del navegador y, tras T5, el estado FACTURADO de la cola (§9.2-B fila 4) | **ABIERTO** (UX, no guard del servidor) | decisión de Jean: guard en la ruta (§1B) o crear claims `emitted` para esas filas; V3 de 5.2 da el tamaño |
+| (§8.4) P4 sin evidencia; P2 sin medir | **ABIERTO** | decide el flag `RECONCILE_AUTO_RELEASE` |
+| (6.7) Consulta de backoff y listado probados en Postgres 16 local, no en la BD de producción | **CERRADO** como riesgo (SQL estándar, 7 casos) | — |
+
+**Medición T12 en sandbox (2026-10-05, `scripts/medir-t12.ts`, 5 peticiones, 3 facturas) — cierra la excepción de forma de 12.4:**
+- Forma real de `GET /v1/invoices/{id}`: ítems con `code`, `description`, `id`, `price`, `quantity`, `total`, `taxes[]` (`id`, `name`, `percentage`, `type`, `value`); **sin `discount`, sin `taxed_price` y sin `taxes[].base_value`**. `price` es **neto** (`value` = `round2(cantidad × price × % / 100)` y `total` = base + IVA en 8/8 ítems); Σ(ítems) = Σ(pagos) = `total` en 3/3; IVA 19 %, 5 % y 0 % vistos. `stamp` ausente en 2 e `{status: Draft}` en 1.
+- **Defecto hallado y corregido:** `creditNoteFromSiigo.ts` exigía `discount` y `base_value`; toda anulación completa real habría fallado cerrada. Ahora ambos son opcionales (sin `discount` = 0; `base_value` se compara con la base solo si viene; el `value` del impuesto y el `total` se siguen comprobando; un descuento ≠ 0 sigue rechazado). Tests con la forma observada.
+- **Límites:** ninguna de las 100 facturas llevaba la marca `FEV:` (no son de la app); no se midió ninguna con descuento; no hay NC. Repetir con una factura emitida desde la app en sandbox.
+
+**(5.1) Respaldo y restauración no cuentan la tabla nueva — ABIERTO.** `docs/RESTAURACION_T3.md` (§1.6 y paso 5)
+fija la aceptación «las 6 tablas con `relrowsecurity = true`»; tras 5.2 `public` tiene **7** (`consultation_edit_locks`,
+con RLS por el propio script). El respaldo sí la incluye (`backup_reader` la lee por los *default privileges* de T3;
+V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del recuento) en 5.10 o como docs aparte;
+`.github/workflows/backup.yml:197` solo cuenta `invoice_claims` y `audit_events` y no necesita cambio.

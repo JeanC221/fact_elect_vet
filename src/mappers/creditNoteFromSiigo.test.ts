@@ -56,6 +56,27 @@ function documentedInvoice() {
   };
 }
 
+/** Shape OBSERVED in the Siigo sandbox on 2026-10-05 (`medir-t12.ts`): items carry no `discount` and taxes no `base_value`. */
+function realShape() {
+  const inv = documentedInvoice();
+  return {
+    ...inv,
+    items: [
+      {
+        id: "it-1",
+        code: "SRV-001",
+        description: "Consulta general",
+        quantity: 1,
+        price: 100000,
+        taxes: [{ id: 13156, name: "IVA 19%", type: "IVA", percentage: 19, value: 19000 }],
+        total: 119000,
+      },
+    ],
+    payments: [{ id: 5636, name: "Efectivo", value: 119000 }],
+    total: 119000,
+  };
+}
+
 const ctx = { invoiceId: INVOICE_ID, reason: "billing_error" as const, documentTypeId: 2379 };
 type Invoice = ReturnType<typeof documentedInvoice>;
 const build = (mutate: (inv: Invoice) => void = () => {}) => {
@@ -121,12 +142,10 @@ describe("creditNoteFromSiigoInvoice — fails closed (condition 1: strict shape
     ["items[].description", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).description; }],
     ["items[].quantity", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).quantity; }],
     ["items[].price", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).price; }],
-    ["items[].discount", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).discount; }],
     ["items[].taxes", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).taxes; }],
     ["items[].total", (inv) => { delete (inv.items[0] as Partial<Invoice["items"][number]>).total; }],
     ["items[].taxes[].percentage", (inv) => { delete (inv.items[0].taxes[0] as Partial<Invoice["items"][0]["taxes"][0]>).percentage; }],
     ["items[].taxes[].value", (inv) => { delete (inv.items[0].taxes[0] as Partial<Invoice["items"][0]["taxes"][0]>).value; }],
-    ["items[].taxes[].base_value", (inv) => { delete (inv.items[0].taxes[0] as Partial<Invoice["items"][0]["taxes"][0]>).base_value; }],
     ["payments[].id", (inv) => { delete (inv.payments[0] as Partial<Invoice["payments"][number]>).id; }],
     ["payments[].value", (inv) => { delete (inv.payments[0] as Partial<Invoice["payments"][number]>).value; }],
   ];
@@ -162,6 +181,24 @@ describe("creditNoteFromSiigoInvoice — fails closed (condition 1: strict shape
 });
 
 describe("creditNoteFromSiigoInvoice — fails closed (condition 2: line arithmetic)", () => {
+  it("real Siigo shape (measured 2026-10-05): no `discount`, no `taxes[].base_value` → mirrors, net price kept", () => {
+    const payload = creditNoteFromSiigoInvoice(
+      realShape(),
+      ctx,
+    );
+    expect(payload.items[0].price).toBe(100000);
+    expect(payload.items[0].taxes).toEqual([{ id: 13156 }]);
+  });
+
+  it("without `base_value` the tax value and the line total are still checked", () => {
+    const wrongTax = realShape();
+    wrongTax.items[0].taxes[0].value = 18000;
+    expect(() => creditNoteFromSiigoInvoice(wrongTax, ctx)).toThrow(/impuesto no es base/);
+    const wrongTotal = realShape();
+    wrongTotal.items[0].total = 120000;
+    expect(() => creditNoteFromSiigoInvoice(wrongTotal, ctx)).toThrow(CreditNoteSourceUnverifiedError);
+  });
+
   it("base_value ≠ round2(quantity × price) → unverified", () => {
     expect(build((inv) => { inv.items[0].taxes[0].base_value = 100000.01; })).toThrow(/base del impuesto/);
   });

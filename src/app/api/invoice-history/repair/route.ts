@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireAdmin } from "@/services/routeGuard";
 import { listHistoryOrphans, repairHistoryOrphan, type RepairOutcome } from "@/services/invoiceHistoryRepair";
+import { HISTORY_REPAIR_OUTCOMES } from "@/mappers/historyRepairOutcome";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { SiigoApiError } from "@/services/siigoApi";
 import { InvalidHistoryEntryError } from "@/services/invoiceHistoryStore";
@@ -54,14 +55,14 @@ function outcomeResponse(result: RepairOutcome): NextResponse {
       return NextResponse.json(result);
     case "not_found":
       return NextResponse.json(
-        { error: { code: "history_repair_not_found", message: "Ninguna emisión registrada corresponde a ese documento." } },
+        { error: { code: HISTORY_REPAIR_OUTCOMES.not_found.audit.code, message: "Ninguna emisión registrada corresponde a ese documento." } },
         { status: 404 },
       );
     case "not_repairable":
       return NextResponse.json(
         {
           error: {
-            code: "history_repair_not_repairable",
+            code: HISTORY_REPAIR_OUTCOMES.not_repairable.audit.code,
             message:
               `El documento no está confirmado (estado ${result.status}): no se repara aquí. ` +
               "Revíselo en Siigo Nube y en Emisiones bloqueadas (reconciliación pendiente, T6).",
@@ -71,14 +72,14 @@ function outcomeResponse(result: RepairOutcome): NextResponse {
       );
     case "mismatch":
       return NextResponse.json(
-        { error: { code: "history_repair_mismatch", message: `${result.detail} No se escribió nada.` } },
+        { error: { code: HISTORY_REPAIR_OUTCOMES.mismatch.audit.code, message: `${result.detail} No se escribió nada.` } },
         { status: 409 },
       );
     case "claim_changed":
       return NextResponse.json(
         {
           error: {
-            code: "history_repair_claim_changed",
+            code: HISTORY_REPAIR_OUTCOMES.claim_changed.audit.code,
             message: "La emisión cambió de estado mientras se reparaba. No se escribió nada; actualice la lista.",
           },
         },

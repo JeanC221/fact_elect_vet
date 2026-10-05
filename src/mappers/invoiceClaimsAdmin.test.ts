@@ -6,6 +6,13 @@ import {
   releaseConfirmationMessage,
   interpretReleaseResponse,
   extractErrorMessage,
+  parseHeartbeat,
+  heartbeatNotice,
+  claimReconcileLines,
+  needsReinforcedRelease,
+  interpretReconcileResponse,
+  REINFORCED_RELEASE_WARNING,
+  HEARTBEAT_STALE_MS,
 } from "./invoiceClaimsAdmin";
 
 const claim = {
@@ -212,5 +219,170 @@ describe("credit-note claims (C-19)", () => {
     const msg = creditNoteReleaseConfirmationMessage("60");
     expect(msg).toMatch(/#60/);
     expect(msg).toMatch(/Siigo Nube/);
+  });
+});
+
+describe("Task 6.11 — reconciliation status", () => {
+  const NOW = new Date("2026-10-05T12:00:00.000Z");
+  const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+  const ok = (lastRunAt: string, outcome = "ok", code: string | null = null) => ({ status: "ok" as const, lastRunAt, outcome, code });
+
+  describe("heartbeatNotice", () => {
+    it("is silent only for a recent pass that did not fail", () => {
+      expect(heartbeatNotice(ok(ago(60 * 60_000)), NOW)).toBeNull();
+      expect(heartbeatNotice(ok(ago(HEARTBEAT_STALE_MS)), NOW)).toBeNull();
+    });
+
+    it("warns as an error once the last cron pass is older than 3 h", () => {
+      const n = heartbeatNotice(ok(ago(HEARTBEAT_STALE_MS + 60_000)), NOW);
+      expect(n?.tone).toBe("bad");
+      expect(n?.text).toContain("3 h");
+    });
+
+    it("never reads a missing, unreadable or invalid heartbeat as healthy", () => {
+      expect(heartbeatNotice({ status: "none" }, NOW)?.tone).toBe("warn");
+      expect(heartbeatNotice({ status: "unreadable" }, NOW)?.tone).toBe("warn");
+      expect(heartbeatNotice(ok("not a date"), NOW)?.tone).toBe("warn");
+    });
+
+    it("reports a failed pass even when it is recent", () => {
+      expect(heartbeatNotice(ok(ago(60_000), "failed", "database_unavailable"), NOW)?.text).toContain("database_unavailable");
+    });
+  });
+
+  describe("parseHeartbeat", () => {
+    it("falls back to unreadable when the body has none or a malformed one", () => {
+      expect(parseHeartbeat({ claims: [], count: 0 })).toEqual({ status: "unreadable" });
+      expect(parseHeartbeat({ heartbeat: { status: "bogus" } })).toEqual({ status: "unreadable" });
+      expect(parseHeartbeat({ heartbeat: { status: "none" } })).toEqual({ status: "none" });
+    });
+  });
+
+  describe("claim rows", () => {
+    const base = { ...claim, status: "pending" as const };
+    const withState = (reconcile: unknown) => parseClaimsResponse({ claims: [{ ...base, reconcile }], count: 1 })![0];
+
+    it("still parses a claim without reconciliation state (older server / unreadable state)", () => {
+      expect(parseClaimsResponse({ claims: [base], count: 1 })).toHaveLength(1);
+      expect(claimReconcileLines(withState(null), NOW)).toBeNull();
+    });
+
+    it("shows the last check, the absences and the proven label only when proven", () => {
+      const lines = claimReconcileLines(
+        withState({ checkedAt: ago(5 * 60_000), absentCount: 2, firstAbsentAt: ago(20 * 60_000), absentProven: true }),
+        NOW,
+      );
+      expect(lines).toEqual({
+        checked: "Último chequeo hace 5 min",
+        absent: "Ausente 2 veces desde hace 20 min",
+        provenLabel: "Ausencia probada — liberación segura",
+      });
+      const unproven = claimReconcileLines(
+        withState({ checkedAt: ago(5 * 60_000), absentCount: 2, firstAbsentAt: ago(6 * 60_000), absentProven: false }),
+        NOW,
+      );
+      expect(unproven?.provenLabel).toBeNull();
+    });
+
+    it("says so when nothing was ever checked and has no absence line", () => {
+      const lines = claimReconcileLines(withState({ checkedAt: null, absentCount: 0, firstAbsentAt: null, absentProven: false }), NOW);
+      expect(lines).toEqual({ checked: "Aún sin chequeo automático", absent: null, provenLabel: null });
+    });
+
+    it("singular for one absence", () => {
+      const lines = claimReconcileLines(withState({ checkedAt: ago(60_000), absentCount: 1, firstAbsentAt: ago(60_000), absentProven: false }), NOW);
+      expect(lines?.absent).toBe("Ausente 1 vez desde hace 1 min");
+    });
+  });
+
+  describe("reinforced release warning", () => {
+    const base = { ...claim, status: "pending" as const };
+    const state = (absentCount: number) => ({ checkedAt: null, absentCount, firstAbsentAt: null, absentProven: false });
+
+    it("applies with absent_count = 0 and with unknown state; not with ≥ 1 absence", () => {
+      expect(needsReinforcedRelease({ ...base, reconcile: state(0) })).toBe(true);
+      expect(needsReinforcedRelease({ ...base, reconcile: null })).toBe(true);
+      expect(needsReinforcedRelease(base)).toBe(true);
+      expect(needsReinforcedRelease({ ...base, reconcile: state(1) })).toBe(false);
+    });
+
+    it("is appended to the confirmation only when requested", () => {
+      expect(releaseConfirmationMessage("c-1")).not.toContain(REINFORCED_RELEASE_WARNING);
+      expect(releaseConfirmationMessage("c-1", true)).toContain(REINFORCED_RELEASE_WARNING);
+    });
+  });
+
+  describe("interpretReconcileResponse", () => {
+    const body = (over: Record<string, unknown> = {}) => ({
+      throttled: false, trigger: "admin", candidates: 3, decided: 2, skipped: 1, siigoRequests: 4, stop: null, codes: {}, ...over,
+    });
+
+    it("ok for a pass that ran to the end", () => {
+      expect(interpretReconcileResponse(200, body())).toMatchObject({ kind: "ok" });
+    });
+
+    it("ok with 0 candidates says nothing was old enough — only when no stop code is present", () => {
+      const r = interpretReconcileResponse(200, body({ candidates: 0, decided: 0, skipped: 0 }));
+      expect(r.kind).toBe("ok");
+      expect(r.message).toContain("No había");
+    });
+
+    it.each(["database_unavailable", "siigo_error", "siigo_auth"])("a pass stopped by %s is an ERROR, never «sin pendientes»", (stop) => {
+      const r = interpretReconcileResponse(200, body({ stop, candidates: 0, decided: 0, skipped: 0 }));
+      expect(r.kind).toBe("error");
+      expect(r.message).not.toContain("No había");
+    });
+
+    it.each(["deadline", "siigo_cap"])("a pass cut short by %s is a warning", (stop) => {
+      expect(interpretReconcileResponse(200, body({ stop })).kind).toBe("warn");
+    });
+
+    it("an unknown stop code is a warning, not success", () => {
+      expect(interpretReconcileResponse(200, body({ stop: "something_new" })).kind).toBe("warn");
+    });
+
+    it("history repairs (6.12) are reported even with no blocked claims", () => {
+      const r = interpretReconcileResponse(200, body({ candidates: 0, decided: 0, skipped: 0, historyRepairs: { repaired: 2 } }));
+      expect(r.kind).toBe("ok");
+      expect(r.message).toContain("2 filas reparadas");
+    });
+
+    it("already_present alone adds nothing; a failed repair turns a clean pass into a warning", () => {
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { already_present: 1 } })).message).not.toContain("Historial");
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { claim_changed: 1 } }))).toMatchObject({ kind: "ok" });
+      const r = interpretReconcileResponse(200, body({ historyRepairs: { repaired: 1, mismatch: 1 } }));
+      expect(r.kind).toBe("warn");
+      expect(r.message).toContain("1 fila reparada");
+      expect(r.message).toContain("1 sin reparar");
+    });
+
+    it("a stopped pass keeps its own severity and still reports the repairs", () => {
+      const r = interpretReconcileResponse(200, body({ stop: "siigo_error", historyRepairs: { repaired: 1 } }));
+      expect(r.kind).toBe("error");
+      expect(r.message).toContain("1 fila reparada");
+    });
+
+    it("an unreadable historyRepairs makes the body unreadable", () => {
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { repaired: -1 } })).kind).toBe("error");
+    });
+
+    it("throttled is a warning and claims no result", () => {
+      const r = interpretReconcileResponse(200, { throttled: true, trigger: "admin" });
+      expect(r.kind).toBe("warn");
+      expect(r.message).toContain("2 minutos");
+    });
+
+    it("a 200 with an unreadable body is an error", () => {
+      expect(interpretReconcileResponse(200, null).kind).toBe("error");
+      expect(interpretReconcileResponse(200, { ok: true }).kind).toBe("error");
+    });
+
+    it("HTTP failures are errors, with the server's message when there is one", () => {
+      const failed = { error: { code: "reconcile_failed", message: "La reconciliación no pudo completarse." } };
+      expect(interpretReconcileResponse(503, failed)).toEqual({ kind: "error", message: "La reconciliación no pudo completarse." });
+      expect(interpretReconcileResponse(500, null).kind).toBe("error");
+      expect(interpretReconcileResponse(401, null).kind).toBe("error");
+      expect(interpretReconcileResponse(403, null).message).toContain("administrador");
+    });
   });
 });

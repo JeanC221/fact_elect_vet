@@ -34,6 +34,12 @@ const { fake } = vi.hoisted(() => {
     afterCall: null as null | ((url: string) => void),
     queries: [] as string[],
     invalidRow: false,
+    // Task 6.12 — history orphans (3a–3c): listed while their document has no history row.
+    orphans: [] as { kind: "invoice" | "annulment" | "partial_credit_note"; documentId: string; consultationId: string }[],
+    repairError: null as Error | null,
+    recentlyFailed: [] as string[],
+    /** Every audit row written in the test, so the orphan fake can apply the backoff to them. */
+    audit: [] as { event: string; outcome: string; document_id?: string | null; detail?: Record<string, unknown> }[],
   };
   return { fake };
 });
@@ -53,7 +59,11 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
-vi.mock("@/services/auditLog", () => ({ writeAuditEvent: vi.fn(async () => undefined) }));
+vi.mock("@/services/auditLog", () => ({
+  writeAuditEvent: vi.fn(async (event: { event: string; outcome: string; document_id?: string | null; detail?: Record<string, unknown> }) => {
+    fake.audit.push(event);
+  }),
+}));
 
 vi.mock("@/services/claimReconciliationStore", () => {
   const changed = (i: ClaimIdentity) => fake.changed.has(i.consultationId);
@@ -119,6 +129,36 @@ vi.mock("@/services/invoiceHistoryStore", () => ({
   }),
 }));
 
+vi.mock("@/services/invoiceHistoryRepair", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/services/invoiceHistoryRepair")>();
+  const hasRow = (id: string) => fake.history.some((h) => h.invoiceId === id);
+  // `(a.detail->>'persistent')::boolean AND outcome <> 'ok'`, over what the passes in this test audited.
+  const backedOff = (id: string) =>
+    fake.recentlyFailed.includes(id) ||
+    fake.audit.some((e) => e.event === "history.repair" && e.document_id === id && e.outcome !== "ok" && e.detail?.persistent === true);
+  return {
+    ...real,
+    // The SQL contract: backoff before the limit, on the non-ok `history.repair` rows the pass marked `persistent`.
+    listHistoryOrphans: vi.fn(async (options: { limit?: number; skipPersistentFailuresWithinHours?: number } = {}) =>
+      fake.orphans
+        .filter((o) => !hasRow(o.documentId) && !(options.skipPersistentFailuresWithinHours && backedOff(o.documentId)))
+        .slice(0, options.limit ?? Infinity)
+        .map((o) => ({ ...o, resolvedAt: null })),
+    ),
+    // The 4.7 contract: no Siigo when the row exists; otherwise ONE read through `getSiigo`, then the row.
+    repairHistoryOrphan: vi.fn(async (documentId: string, deps: { getSiigo: () => Promise<unknown> }) => {
+      const orphan = fake.orphans.find((o) => o.documentId === documentId);
+      if (!orphan) return { outcome: "not_found" };
+      const entry = { invoiceId: documentId, consultationId: orphan.consultationId };
+      if (hasRow(documentId)) return { outcome: "already_present", entry };
+      await deps.getSiigo();
+      if (fake.repairError) throw fake.repairError;
+      fake.history.push(entry);
+      return { outcome: "repaired", kind: orphan.kind, entry, annulledOriginal: null };
+    }),
+  };
+});
+
 vi.mock("@/services/invoiceClaims", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/services/invoiceClaims")>();
   return {
@@ -160,6 +200,8 @@ import { writeAuditEvent } from "@/services/auditLog";
 import * as store from "@/services/claimReconciliationStore";
 import { closeAnnulmentClaim } from "@/services/invoiceClaims";
 import { writeAnnulmentRows } from "@/services/invoiceHistoryStore";
+import { listHistoryOrphans, repairHistoryOrphan } from "@/services/invoiceHistoryRepair";
+import { SiigoApiError } from "@/services/siigoApi";
 
 const NOW = new Date("2026-10-05T15:00:00Z");
 const MIN = 60_000;
@@ -215,6 +257,12 @@ beforeEach(() => {
   fake.afterCall = null;
   fake.queries = [];
   fake.invalidRow = false;
+  fake.orphans = [];
+  fake.repairError = null;
+  fake.recentlyFailed = [];
+  fake.audit = [];
+  vi.mocked(listHistoryOrphans).mockClear();
+  vi.mocked(repairHistoryOrphan).mockClear();
   fetchMock.mockClear();
   getSiigo.mockClear();
   getSiigo.mockImplementation(async () => ({ accessToken: "tok", partnerId: "P1" }));
@@ -472,6 +520,34 @@ describe("runClaimReconciliation — Siigo quota and failures", () => {
     expect(summary.results).toEqual([expect.objectContaining({ consultationId: "C1", code: "error", persisted: true })]);
   });
 
+  it("6.10 — the queue's own budget: 40 s, start ≥ 20 s, 10 s write reserve → Siigo still gets the next page", async () => {
+    fake.remaining = 40_000;
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [filler(100), []];
+    fake.afterCall = () => {
+      fake.remaining = 29_000;
+    };
+    const summary = await run({ trigger: "queue", maxClaims: 1, minClaimBudgetMs: 20_000, writeReserveMs: 10_000 });
+    expect(store.leaseCandidates).toHaveBeenCalledWith(15, 1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({ stop: null });
+    expect(summary.results).toEqual([expect.objectContaining({ consultationId: "C1", code: "absent", persisted: true })]);
+  });
+
+  it.each([30_000, 30_001, -1, Number.NaN])("6.10 — write reserve %s with a 30 s start minimum → RangeError, nothing leased", async (writeReserveMs) => {
+    fake.candidates = [candidate("C1")];
+    await expect(run({ minClaimBudgetMs: 30_000, writeReserveMs })).rejects.toThrow(RangeError);
+    expect(store.leaseCandidates).not.toHaveBeenCalled();
+  });
+
+  it("6.10 — with the default reserve, a 40 s budget would not even lease", async () => {
+    fake.remaining = 40_000;
+    fake.candidates = [candidate("C1")];
+    const summary = await run({ trigger: "queue", maxClaims: 1 });
+    expect(store.leaseCandidates).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ stop: "deadline" });
+  });
+
   it("payment mappings are read once per pass, not per found invoice", async () => {
     fake.candidates = [candidate("A"), candidate("B")];
     fake.invoicePages = [[listed("INV-A", "KEYA"), listed("INV-B", "KEYB")]];
@@ -598,5 +674,168 @@ describe("reconcileSettings / readSiigoRequestCap", () => {
     fake.mode = new Error("db down");
     vi.spyOn(console, "error").mockImplementationOnce(() => undefined);
     expect(await readSiigoRequestCap()).toBe(4);
+  });
+});
+
+describe("runClaimReconciliation — history orphans (6.12)", () => {
+  const ORPHAN = { kind: "invoice" as const, documentId: "INV-9", consultationId: "C9" };
+
+  it("a 3a orphan gets its row; the second pass finds nothing to repair and never calls Siigo", async () => {
+    fake.orphans = [ORPHAN];
+    const first = await run();
+    expect(fake.history).toEqual([{ invoiceId: "INV-9", consultationId: "C9" }]);
+    expect(first.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
+    expect(first).toMatchObject({ siigoRequests: 1, stop: null });
+    expect(events("history.repair")).toEqual([
+      expect.objectContaining({ outcome: "ok", actor_role: "system", code: "repaired", document_id: "INV-9", consultation_id: "C9", detail: { trigger: "cron", kind: "invoice" } }),
+    ]);
+
+    getSiigo.mockClear();
+    const second = await run();
+    expect(second.historyRepairs).toEqual([]);
+    expect(second.siigoRequests).toBe(0);
+    expect(getSiigo).not.toHaveBeenCalled();
+    expect(repairHistoryOrphan).toHaveBeenCalledTimes(1);
+  });
+
+  it("a row already present → already_present, no Siigo request counted", async () => {
+    fake.orphans = [ORPHAN];
+    vi.mocked(listHistoryOrphans).mockResolvedValueOnce([{ ...ORPHAN, resolvedAt: null }]);
+    fake.history = [{ invoiceId: "INV-9", consultationId: "C9" }];
+    const summary = await run();
+    expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "already_present" }]);
+    expect(summary.siigoRequests).toBe(0);
+    expect(getSiigo).not.toHaveBeenCalled();
+  });
+
+  it("at most 2 per pass, after the claims, inside the same Siigo cap", async () => {
+    fake.orphans = ["A", "B", "C"].map((x) => ({ kind: "invoice" as const, documentId: `INV-${x}`, consultationId: `C${x}` }));
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    const summary = await run({ maxSiigoRequests: 3 });
+    // Claim: 1 list + 1 detail = 2; one repair fits the cap of 3, the second does not start.
+    expect(summary.results.map((r) => r.code)).toEqual(["emitted"]);
+    expect(summary.historyRepairs).toEqual([{ documentId: "INV-A", kind: "invoice", outcome: "repaired" }]);
+    // Every claim was reached: the repair step never turns that into a cut pass.
+    expect(summary).toMatchObject({ siigoRequests: 3, stop: null });
+
+    const wide = await run();
+    expect(wide.historyRepairs.map((r) => r.documentId)).toEqual(["INV-B", "INV-C"]);
+  });
+
+  it("a pass already cut repairs nothing", async () => {
+    fake.orphans = [ORPHAN];
+    fake.candidates = [candidate("C1")];
+    fake.statusFor = () => 429;
+    const summary = await run();
+    expect(summary.stop).toBe("siigo_error");
+    expect(listHistoryOrphans).not.toHaveBeenCalled();
+    expect(summary.historyRepairs).toEqual([]);
+  });
+
+  it("a Siigo failure during a repair ends the step: audited as failed with Siigo's code, the next orphan is not tried, stop untouched", async () => {
+    fake.orphans = [ORPHAN, { kind: "invoice", documentId: "INV-8", consultationId: "C8" }];
+    fake.repairError = new SiigoApiError("default", "HTTP 429", 429);
+    const summary = await run();
+    expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "error" }]);
+    expect(summary.stop).toBeNull();
+    expect(fake.history).toEqual([]);
+    expect(events("history.repair")).toEqual([expect.objectContaining({ outcome: "failed", code: "default", document_id: "INV-9" })]);
+    expect(events("ops.reconcile_run")).toEqual([expect.objectContaining({ outcome: "ok", code: null })]);
+  });
+
+  it("a Siigo auth failure ends the step without marking the pass", async () => {
+    fake.orphans = [ORPHAN, { kind: "invoice", documentId: "INV-8", consultationId: "C8" }];
+    getSiigo.mockRejectedValue(new Error("auth down"));
+    const summary = await run();
+    expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "error" }]);
+    expect(getSiigo).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({ stop: null, siigoRequests: 0 });
+    expect(events("history.repair")).toEqual([expect.objectContaining({ outcome: "failed", code: "siigo_auth" })]);
+  });
+
+  it("an orphan whose automatic repair failed in the last 24 h is skipped, so it cannot hide the older ones", async () => {
+    fake.orphans = [ORPHAN, { kind: "annulment", documentId: "NC-2", consultationId: "C2" }, { kind: "invoice", documentId: "INV-1", consultationId: "C1" }];
+    fake.recentlyFailed = ["INV-9"];
+    const summary = await run();
+    expect(summary.historyRepairs.map((r) => r.documentId)).toEqual(["NC-2", "INV-1"]);
+    // Only the slots it can use, with the backoff applied in the same query (never every orphan).
+    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, skipPersistentFailuresWithinHours: 24 });
+  });
+
+  it("a refusal is audited with the admin route's code", async () => {
+    fake.orphans = [ORPHAN];
+    vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "mismatch", detail: "otra factura" });
+    const summary = await run();
+    expect(summary.historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "mismatch" }]);
+    expect(events("history.repair")).toEqual([
+      expect.objectContaining({ outcome: "blocked", code: "history_repair_mismatch", detail: { trigger: "cron", persistent: true } }),
+    ]);
+  });
+
+  it("a persistent refusal in an admin pass backs the orphan off for the next passes, cron or admin", async () => {
+    fake.orphans = [ORPHAN, { kind: "invoice", documentId: "INV-8", consultationId: "C8" }];
+    vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "mismatch", detail: "otra factura" });
+    const first = await run({ trigger: "admin" });
+    expect(first.historyRepairs.map((r) => [r.documentId, r.outcome])).toEqual([["INV-9", "mismatch"], ["INV-8", "repaired"]]);
+    expect(events("history.repair")[0]).toMatchObject({ actor_role: "admin", outcome: "blocked", detail: { trigger: "admin", persistent: true } });
+
+    fake.orphans.push({ kind: "invoice", documentId: "INV-7", consultationId: "C7" });
+    const second = await run();
+    expect(second.historyRepairs.map((r) => r.documentId)).toEqual(["INV-7"]);
+  });
+
+  it.each([
+    ["Siigo outage", new SiigoApiError("service_unavailable", "down")],
+    ["Siigo 5xx", new SiigoApiError("default", "HTTP 503", 503)],
+    ["timeout", new SiigoApiError("request_timeout", "slow")],
+  ])("a transient failure (%s) is not persistent: the next pass retries the orphan", async (_name, error) => {
+    fake.orphans = [ORPHAN];
+    fake.repairError = error;
+    await run({ trigger: "admin" });
+    expect(events("history.repair")[0]).toMatchObject({ outcome: "failed", detail: { trigger: "admin" } });
+    expect(events("history.repair")[0].detail).not.toHaveProperty("persistent");
+    fake.repairError = null;
+    expect((await run()).historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
+  });
+
+  it.each([
+    ["Siigo 404", new SiigoApiError("default", "HTTP 404", 404)],
+    ["unparseable document", new SiigoApiError("invalid_payload", "bad body")],
+  ])("a document failure that repeats (%s) is persistent and backed off", async (_name, error) => {
+    fake.orphans = [ORPHAN];
+    fake.repairError = error;
+    await run();
+    expect(events("history.repair")[0]).toMatchObject({ outcome: "failed", detail: { trigger: "cron", persistent: true } });
+    fake.repairError = null;
+    expect((await run()).historyRepairs).toEqual([]);
+  });
+
+  it("claim_changed is not persistent: the next pass retries it", async () => {
+    fake.orphans = [ORPHAN];
+    vi.mocked(repairHistoryOrphan).mockResolvedValueOnce({ outcome: "claim_changed" });
+    await run();
+    expect(events("history.repair")[0].detail).toEqual({ trigger: "cron" });
+    expect((await run()).historyRepairs).toEqual([{ documentId: "INV-9", kind: "invoice", outcome: "repaired" }]);
+  });
+
+  it("a database failure listing orphans never throws", async () => {
+    vi.mocked(listHistoryOrphans).mockRejectedValueOnce(new Error("db down"));
+    const summary = await run();
+    expect(summary.historyRepairs).toEqual([]);
+    expect(summary.stop).toBeNull();
+  });
+
+  it.each([1.5, -1, Infinity, Number.NaN])("maxHistoryRepairs %s is rejected before anything runs", async (max) => {
+    await expect(run({ maxHistoryRepairs: max })).rejects.toThrow(RangeError);
+    expect(listHistoryOrphans).not.toHaveBeenCalled();
+  });
+
+  it("maxHistoryRepairs: 0 skips the step entirely", async () => {
+    fake.orphans = [ORPHAN];
+    const summary = await run({ maxHistoryRepairs: 0 });
+    expect(listHistoryOrphans).not.toHaveBeenCalled();
+    expect(summary.historyRepairs).toEqual([]);
   });
 });

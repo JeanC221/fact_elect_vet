@@ -33,7 +33,8 @@ const sourceTaxSchema = z
     id: z.number().int().positive(),
     percentage: z.number().nonnegative(),
     value: z.number().nonnegative(),
-    base_value: z.number().nonnegative(),
+    /** Absent in the real `GET /v1/invoices/{id}` (measured 2026-10-05, §H 12.4): checked only when present. */
+    base_value: z.number().nonnegative().optional(),
   })
   .passthrough();
 
@@ -44,7 +45,8 @@ const sourceItemSchema = z
     quantity: z.number().positive(),
     /** Net unit price (the response carries no `taxed_price`, §3.1). Checked against `taxes[].base_value` below. */
     price: z.number().positive(),
-    discount: z.object({ percentage: z.number(), value: z.number() }).passthrough(),
+    /** Absent when the line has no discount (measured 2026-10-05, §H 12.4); a present one must keep its documented shape. */
+    discount: z.object({ percentage: z.number(), value: z.number() }).passthrough().optional(),
     taxes: z.array(sourceTaxSchema),
     total: z.number().positive(),
   })
@@ -113,11 +115,12 @@ function assertLineArithmetic(item: SiigoInvoiceSource["items"][number], index: 
   // configuración" (§4.1): its meaning depends on the Siigo account, so a
   // discounted line cannot be mirrored with certainty. This app never sends
   // discounts (`provetToSiigo.ts`), so a non-zero one is not its own document.
-  if (toCents(item.discount.value) !== 0) throw new CreditNoteSourceUnverifiedError(`${at}: tiene descuento`);
-  const baseCents = toCents(item.quantity * item.price - item.discount.value);
+  const discountValue = item.discount?.value ?? 0;
+  if (toCents(discountValue) !== 0) throw new CreditNoteSourceUnverifiedError(`${at}: tiene descuento`);
+  const baseCents = toCents(item.quantity * item.price - discountValue);
   let taxCents = 0;
   for (const tax of item.taxes) {
-    if (toCents(tax.base_value) !== baseCents) {
+    if (tax.base_value !== undefined && toCents(tax.base_value) !== baseCents) {
       throw new CreditNoteSourceUnverifiedError(`${at}: la base del impuesto no es cantidad × precio`);
     }
     const expected = Math.round((baseCents * tax.percentage) / 100);

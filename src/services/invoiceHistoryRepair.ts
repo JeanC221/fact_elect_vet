@@ -66,24 +66,49 @@ interface OrphanRow {
 
 const asDate = (v: Date | string | null): Date | null => (v === null ? null : v instanceof Date ? v : new Date(v));
 
-/** Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. */
-export async function listHistoryOrphans(): Promise<HistoryOrphan[]> {
+export interface ListOrphansOptions {
+  /** At most this many, newest first (the reconciliation pass needs 2, not all of them). Omit for every orphan. */
+  limit?: number;
+  /**
+   * Leave out documents with a `history.repair` the reconciliation pass marked
+   * `detail.persistent` (a failure that repeats until someone looks) in this many
+   * hours: the pass's backoff. Applied before the limit. Transient failures and
+   * the admin repair route's own attempts never carry the mark.
+   */
+  skipPersistentFailuresWithinHours?: number;
+}
+
+/**
+ * Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. The
+ * backoff runs before the `LIMIT`, so skipped documents never take a slot.
+ */
+export async function listHistoryOrphans(options: ListOrphansOptions = {}): Promise<HistoryOrphan[]> {
   const result = await getPool().query<OrphanRow>(
-    `SELECT 'invoice' AS kind, c.invoice_id AS document_id, c.consultation_id, c.resolved_at, NULL AS provet_credit_note_id
-     FROM invoice_claims c
-     WHERE c.status = 'emitted' AND c.invoice_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
-     UNION ALL
-     SELECT 'annulment', c.invoice_id, c.consultation_id, c.resolved_at, NULL
-     FROM invoice_claims c
-     WHERE c.status = 'annulled' AND c.invoice_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
-     UNION ALL
-     SELECT 'partial_credit_note', n.siigo_credit_note_id, n.original_consultation_id, n.resolved_at, n.provet_credit_note_id
-     FROM credit_note_claims n
-     WHERE n.status = 'resolved' AND n.siigo_credit_note_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = n.siigo_credit_note_id)
-     ORDER BY resolved_at DESC NULLS LAST`,
+    `SELECT kind, document_id, consultation_id, resolved_at, provet_credit_note_id FROM (
+       SELECT 'invoice' AS kind, c.invoice_id AS document_id, c.consultation_id, c.resolved_at, NULL AS provet_credit_note_id
+       FROM invoice_claims c
+       WHERE c.status = 'emitted' AND c.invoice_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
+       UNION ALL
+       SELECT 'annulment', c.invoice_id, c.consultation_id, c.resolved_at, NULL
+       FROM invoice_claims c
+       WHERE c.status = 'annulled' AND c.invoice_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
+       UNION ALL
+       SELECT 'partial_credit_note', n.siigo_credit_note_id, n.original_consultation_id, n.resolved_at, n.provet_credit_note_id
+       FROM credit_note_claims n
+       WHERE n.status = 'resolved' AND n.siigo_credit_note_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = n.siigo_credit_note_id)
+     ) o
+     WHERE $1::int IS NULL OR NOT EXISTS (
+       SELECT 1 FROM audit_events a
+       WHERE a.document_id = o.document_id AND a.event = 'history.repair'
+         AND a.outcome <> 'ok' AND (a.detail->>'persistent')::boolean
+         AND a.occurred_at > now() - make_interval(hours => $1::int)
+     )
+     ORDER BY o.resolved_at DESC NULLS LAST, o.document_id
+     LIMIT $2`,
+    [options.skipPersistentFailuresWithinHours ?? null, options.limit ?? null],
   );
   return result.rows.map((row) => ({
     kind: row.kind,

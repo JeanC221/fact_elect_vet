@@ -55,11 +55,11 @@ export const MAX_LEASE = 10;
 const ATTEMPT_US = (p: string) => `(extract(epoch FROM ${p}attempt_started_at) * 1000000)::bigint`;
 
 /** `pending`/`unknown`, and `annulling` without a reason (with one it is T11, §8.2-D). */
-const CANDIDATE = (p: string) =>
+export const CANDIDATE = (p: string) =>
   `(${p}status IN ('pending', 'unknown') OR (${p}status = 'annulling' AND ${p}last_error IS NULL))`;
 
 /** §H 6.1: emission/re-claim set both columns to the same `now()`; an annulment sets only the start. */
-const RELIABLE_START = (p: string) =>
+export const RELIABLE_START = (p: string) =>
   `((${p}status IN ('pending', 'unknown') AND ${p}attempt_started_at >= ${p}claimed_at)` +
   ` OR (${p}status = 'annulling' AND ${p}attempt_started_at > ${p}claimed_at))`;
 

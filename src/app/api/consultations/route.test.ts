@@ -23,8 +23,27 @@ vi.mock("@/mappers/provetToQueue", async () => {
   return { ...actual, buildQueueFromProvet: vi.fn(() => []) };
 });
 
+/** Task 6.10 — `after()` only queues, as Next does until the response is out; `runAfter()` runs the queue. */
+const afterQueue = vi.hoisted(() => ({ tasks: [] as (() => Promise<unknown>)[] }));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (task: () => Promise<unknown>) => {
+    afterQueue.tasks.push(task);
+  },
+}));
+async function runAfter() {
+  for (const task of afterQueue.tasks.splice(0)) await task();
+}
+
+vi.mock("@/services/claimReconciler", () => ({
+  runClaimReconciliation: vi.fn(async () => ({})),
+  readSiigoRequestCap: vi.fn(async () => 12),
+}));
+
 import { NextRequest } from "next/server";
 import { GET } from "./route";
+import { runClaimReconciliation, readSiigoRequestCap } from "@/services/claimReconciler";
+import { resetQueueReconcileThrottle } from "@/services/queueReconcileTrigger";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import {
   fetchConsultations,
@@ -53,7 +72,12 @@ beforeAll(async () => {
 });
 
 // Task 2.15 — the queue read is cached per instance; every test starts cold.
-beforeEach(() => queueReadCache.clear());
+// Task 6.10 — so does the per-instance reconciliation slot.
+beforeEach(() => {
+  queueReadCache.clear();
+  resetQueueReconcileThrottle();
+  afterQueue.tasks.length = 0;
+});
 
 function authed(url: string) {
   return requestWithCookie(url, sessionCookie);
@@ -291,5 +315,88 @@ describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)"
     const anon = await GET(new NextRequest("http://localhost/api/consultations"));
     expect(anon.status).toBe(401);
     expect(fetchConsultations).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the queue loads)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(buildQueueFromProvet).mockReturnValue([{ id: "7" }] as unknown as ReturnType<typeof buildQueueFromProvet>);
+    vi.mocked(runClaimReconciliation).mockResolvedValue({} as Awaited<ReturnType<typeof runClaimReconciliation>>);
+    vi.mocked(readSiigoRequestCap).mockResolvedValue(12);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const snapshot = async (res: Response) => ({ status: res.status, headers: [...res.headers], body: await res.text() });
+
+  it("the pass runs after the response (after()), never before it", async () => {
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    expect(runClaimReconciliation).not.toHaveBeenCalled();
+    expect(afterQueue.tasks).toHaveLength(1);
+    await runAfter();
+    expect(runClaimReconciliation).toHaveBeenCalledTimes(1);
+  });
+
+  it("the queue response is identical with and without the pass", async () => {
+    const withPass = await snapshot(await GET(authed("http://localhost/api/consultations")));
+    expect(afterQueue.tasks).toHaveLength(1);
+    await runAfter();
+    // Same instance, < 5 min: throttled, no pass scheduled.
+    const withoutPass = await snapshot(await GET(authed("http://localhost/api/consultations")));
+    expect(afterQueue.tasks).toHaveLength(0);
+    expect(withPass).toEqual(withoutPass);
+    expect(JSON.parse(withPass.body)).toEqual({ rows: [{ id: "7" }], count: 1, meta: { provetConsultations: 0, syncWindowDays: syncWindowDays() } });
+  });
+
+  it("2 polls within 5 min → 1 pass; past 5 min → another", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = Date.now();
+    await GET(authed("http://localhost/api/consultations"));
+    await runAfter();
+    vi.setSystemTime(t0 + 4 * 60_000 + 59_000);
+    await GET(authed("http://localhost/api/consultations"));
+    expect(afterQueue.tasks).toHaveLength(0);
+    expect(runClaimReconciliation).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(t0 + 5 * 60_000);
+    await GET(authed("http://localhost/api/consultations"));
+    await runAfter();
+    expect(runClaimReconciliation).toHaveBeenCalledTimes(2);
+  });
+
+  it("queue trigger, 1 claim, the queue's own budget (§8.2-G)", async () => {
+    await GET(authed("http://localhost/api/consultations"));
+    await runAfter();
+    const [options, deps] = vi.mocked(runClaimReconciliation).mock.calls[0];
+    expect(options).toEqual({ trigger: "queue", maxSiigoRequests: 12, maxClaims: 1, maxHistoryRepairs: 0, minClaimBudgetMs: 20_000, writeReserveMs: 10_000 });
+    expect(deps.deadline.remainingMs()).toBeGreaterThan(30_000);
+    expect(deps.deadline.remainingMs()).toBeLessThanOrEqual(40_000);
+  });
+
+  it("a reconciler that throws does not change the queue's 200 nor escape after()", async () => {
+    vi.mocked(runClaimReconciliation).mockRejectedValue(new Error("lease failed"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(200);
+    await expect(runAfter()).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledWith("[reconcile] la pasada de la cola falló:", expect.any(Error));
+    errorSpy.mockRestore();
+  });
+
+  it("a failed queue (502) or no session (401) schedules nothing", async () => {
+    vi.mocked(fetchConsultations).mockRejectedValueOnce(new ProvetApiError("provet_error", "x"));
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(502);
+    expect((await GET(new NextRequest("http://localhost/api/consultations"))).status).toBe(401);
+    expect(afterQueue.tasks).toHaveLength(0);
+    // The slot was not spent: the next good poll still runs a pass.
+    expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
+    expect(afterQueue.tasks).toHaveLength(1);
   });
 });

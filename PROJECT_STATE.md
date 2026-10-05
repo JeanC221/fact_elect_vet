@@ -1538,6 +1538,17 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   la variable de repositorio, correr `backup.yml` tras el merge, probar el correo de fallo y el simulacro, confirmar
   Fluid. 2.200 tests.
 
+### Resolved — Tarea 6, reconciliación de claims huérfanos (2026-10-05)
+
+- **T6 cerrada con excepciones (2026-10-05, `AUDIT_REPORT.md §8.6`) — claims `pending`/`unknown`/`annulling` huérfanos:**
+  una pasada acotada (cron horario `23 * * * *`, disparo tras cargar la cola y botón «Reconciliar ahora») busca la marca
+  en Siigo con ventana anclada al intento: encontrada → cierra el claim y escribe el historial; varias → `unknown` con
+  motivo; ausente con P3–P6 → «ausencia probada» en el panel. También repara hasta 2 huérfanos 3a–3c por pasada. Un error
+  de verificación ya nunca libera un claim, y el `CHECK` de producción admite `annulling` (las anulaciones completas ya
+  no fallan). **Excepciones:** `RECONCILE_AUTO_RELEASE` **apagada** (el admin libera con un clic; activarla es decisión de
+  Jean tras ≥ 1 semana con `absent_proven` revisados a mano); **P4 sin evidencia** (¿crea Siigo el documento > 25 min
+  después?) y **P2 sin medir**; falta verificar el disparo `schedule` del workflow y el correo de fallo. 2.549 tests.
+
 ## Last Update
 
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó

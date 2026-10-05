@@ -50,6 +50,7 @@ const SUMMARY: ReconcileRunSummary = {
     { consultationId: "CONS-2", previousStatus: "unknown", code: "absent", persisted: true, documentId: null },
     { consultationId: "CONS-3", previousStatus: "pending", code: "absent", persisted: true, documentId: null },
   ],
+  historyRepairs: [{ documentId: "DOC-SECRET-2", kind: "invoice", outcome: "repaired" }],
 };
 
 beforeEach(() => {
@@ -154,6 +155,7 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
       siigoRequests: 4,
       stop: null,
       codes: { emitted: 1, absent: 2 },
+      historyRepairs: { repaired: 1 },
     });
     const text = JSON.stringify(body);
     for (const leak of ["CONS-", "DOC-SECRET", "pending", "unknown"]) expect(text).not.toContain(leak);

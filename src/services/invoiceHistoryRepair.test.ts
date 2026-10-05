@@ -35,6 +35,8 @@ const { fake, siigo } = vi.hoisted(() => {
     /** Runs right before the claim is re-locked inside the transaction (a concurrent change). */
     beforeClaimLock: null as null | (() => void),
     orphanRows: [] as unknown[],
+    orphanParams: null as unknown[] | null,
+    orphanSql: "",
   };
   const clone = (d: Db): Db => ({
     invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
@@ -74,7 +76,11 @@ const { fake, siigo } = vi.hoisted(() => {
         [...fake.db.cnClaims.values()].some((row) => row.siigo_invoice_id === id && row.original_consultation_id !== consultation);
       return foreign ? many([{ "?column?": 1 }]) : none;
     }
-    if (s.includes("UNION ALL")) return many(fake.orphanRows);
+    if (s.includes("UNION ALL")) {
+      fake.orphanParams = params;
+      fake.orphanSql = s;
+      return many(fake.orphanRows);
+    }
     if (s.startsWith("SELECT payments FROM catalog_mapping")) return many([{ payments: fake.db.payments }]);
     if (s.startsWith("SELECT consultation_id, status, resolved_at FROM invoice_claims WHERE invoice_id = $1")) {
       return many(
@@ -201,6 +207,8 @@ beforeEach(() => {
   fake.failInsert = false;
   fake.beforeClaimLock = null;
   fake.orphanRows = [];
+  fake.orphanParams = null;
+  fake.orphanSql = "";
   siigo.fetchInvoiceSource.mockReset();
   siigo.fetchCreditNoteDetail.mockReset();
   siigo.getSiigo.mockClear();
@@ -217,6 +225,16 @@ describe("listHistoryOrphans — queries 3a–3c", () => {
       { kind: "invoice", documentId: "INV-1", consultationId: "c-1", resolvedAt: RESOLVED },
       { kind: "partial_credit_note", documentId: "NC-9", consultationId: "c-2", resolvedAt: new Date("2026-10-01T00:00:00.000Z"), provetCreditNoteId: "77" },
     ]);
+  });
+
+  it("no options → every orphan, no backoff; options → backoff hours and LIMIT passed to the query", async () => {
+    await listHistoryOrphans();
+    expect(fake.orphanParams).toEqual([null, null]);
+    await listHistoryOrphans({ limit: 2, skipPersistentFailuresWithinHours: 24 });
+    expect(fake.orphanParams).toEqual([24, 2]);
+    // The backoff's contract with the pass (6.12): only its `persistent` mark counts, never who wrote the row.
+    expect(fake.orphanSql).toContain("(a.detail->>'persistent')::boolean");
+    expect(fake.orphanSql).not.toContain("actor_role");
   });
 
   it("throws on a database failure (never an empty list)", async () => {

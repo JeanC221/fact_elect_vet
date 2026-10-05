@@ -14,6 +14,8 @@ vi.mock("@/services/provetAuth", async () => {
   const actual = await vi.importActual<typeof import("@/services/provetAuth")>("@/services/provetAuth");
   return { ...actual, getProvetAccessToken: vi.fn() };
 });
+// Task 6.10 — the post-response reconciliation is covered in route.test.ts; here only Provet is on the wire.
+vi.mock("@/services/queueReconcileTrigger", () => ({ scheduleQueueReconciliation: vi.fn() }));
 
 import { GET } from "./route";
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
