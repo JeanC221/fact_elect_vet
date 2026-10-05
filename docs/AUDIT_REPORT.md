@@ -2611,7 +2611,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     regenera la contraseña y se repite el paso 2).
     **§7.6 sin responder:** aplican los valores por defecto (sin purga; **sin** latido; solo GitHub; solo la clave de Jean).
 
-- [ ] **3.13 — Workflow de respaldo nocturno**
+- [x] **3.13 — Workflow de respaldo nocturno**
   - Modelo: **Sonnet** — workflow y script; sin código de la app.
   - Archivos: `.github/workflows/backup.yml` (nuevo), `src/test/backupWorkflow.test.ts` (nuevo, test de
     forma como `vercelSecurityHeaders.test.ts`: los gates no ven el YAML).
@@ -2637,6 +2637,16 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     este workflow). Los dos secretos sí llegan con valor. Nada más se ejecutó (ni `pg_dump`). **Pregunta para Jean:** ¿se
     creó como *secreto* en vez de *variable*, con otro nombre, o dentro de un *Environment*? Debe ser variable de
     **repositorio** (Settings → Secrets and variables → Actions → *Variables*). Tarea abierta hasta una ejecución en verde.
+  - **Cierre (2026-10-05):** causa 1 = Jean la había creado como *secreto*; movida a *variable*. Segunda ejecución
+    ([run 37247191115](https://github.com/JeanC221/fact_elect_vet/actions/runs/37247191115)) ❌ en «Count rows at the
+    source»: `EAUTHQUERY unsupported or invalid secret format` porque `backup_reader` **no tenía contraseña**
+    (`rolpassword IS NULL`, comprobado en la BD); Jean la fijó y actualizó `BACKUP_DATABASE_URL`. Tercera ejecución
+    ([run 37249133349](https://github.com/JeanC221/fact_elect_vet/actions/runs/37249133349), `workflow_dispatch` sobre
+    `main`) ✅ **13/13 steps**: conteos origen = restaurado (`diff` sin diferencias) `audit_events 0, catalog_mapping 1,
+    credentials_config 1, credit_note_claims 0, invoice_claims 4, invoices 6, login_rate_limits 2` (7 tablas), todas con
+    RLS tras restaurar, artefacto `backup-2026-10-05` (20.945 B, 35 d) con `.dump.age` + `.sha256` + `counts.txt`.
+    Las flags de `pg_restore` de 3.15 son las del workflow (`--no-owner --no-privileges --exit-on-error` tras
+    `DROP SCHEMA public CASCADE`). **No verificado:** descifrar y restaurar el artefacto con la clave privada (3.15).
 
 - [ ] **3.14 — Keep-alive y retirada del disparador temporal**
   - Modelo: **Sonnet** — workflow.
@@ -2652,6 +2662,8 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     temporal retirado; test de forma ampliado (9 tests, `tsc` limpio). **Abierta:** 3.13 sigue sin ejecución en
     verde (falta `vars.BACKUP_AGE_RECIPIENT`) y, sin el `push`, el workflow solo se puede validar tras el merge a
     `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
+  - **Actualización (2026-10-05):** 3.13 ya está en verde; el job `keep-alive` sigue **sin ejecutarse** (solo corre con el
+    `schedule` de `43 19 * * *`; en la ejecución manual salió «skipped», como se diseñó). Abierta hasta su primera ejecución programada.
 
 - [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
@@ -2677,6 +2689,9 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
     **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
     desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
+  - **Actualización (2026-10-05):** (a) **hecho por Jean:** `workflow_dispatch` con `simulate_failure: true` sobre `main` y
+    **el correo de fallo llegó** (confirmado por Jean). (b) **Pendiente 👤:** simulacro de restauración con el artefacto
+    `backup-2026-10-05` y la clave privada; registrar aquí fecha y conteos.
 
 - [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
@@ -2712,7 +2727,7 @@ D1–D10 de §7.1 comprobados contra el código (no contra este informe):
 | D7 configuración sin historial | ✅ | `config.*` (3.7) |
 | D8 login sin historial | ✅ | `auth.login` + `auth.login_failed` agregado (3.9, `describeLogin`, `src/app/login/page.tsx`) |
 | D9 credenciales en Vercel | n/a | fuera de la app (§7.1) |
-| D10 sin respaldo / DDL fuera del repo | ❌ **abierto** | `backup.yml` + `src/test/backupWorkflow.test.ts` existen (3.13/3.14), pero **no hay ninguna ejecución en verde**: [run 37242110131](https://github.com/JeanC221/fact_elect_vet/actions/runs/37242110131) falló en «Check configuration» (`BACKUP_AGE_RECIPIENT` vacía) y no se ha vuelto a ejecutar; sin `push`, solo se valida tras el merge a `main`. Simulacro de restauración sin hacer (`docs/RESTAURACION_T3.md` redactado, **no probado**). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo capturaría) |
+| D10 sin respaldo / DDL fuera del repo | 🟡 **parcial** | `backup.yml` en verde: [run 37249133349](https://github.com/JeanC221/fact_elect_vet/actions/runs/37249133349) (dump cifrado con `age`, restore a `postgres:17` con conteos iguales y 7/7 tablas con RLS, artefacto 35 d); correo de fallo confirmado por Jean. **Abierto:** simulacro con la clave privada (`docs/RESTAURACION_T3.md`, no probado). El DDL de 5 de las 6 tablas sigue fuera del repo (el respaldo lo captura) |
 | Pausa | ❌ **abierto** | keep-alive escrito (3.14), **nunca ejecutado**; umbral de pausa no publicado (§7.5) |
 
 **Evidencia en ejecución real:** ninguna para D10 ni «Pausa». Para D1–D8, la evidencia es de código y tests (sin
