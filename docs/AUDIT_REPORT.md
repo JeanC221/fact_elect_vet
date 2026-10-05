@@ -3520,6 +3520,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.12 | (este commit) | 2.529 | 2026-10-05 | La pasada cron/admin repara hasta 2 huérfanos 3a–3c (4.7) tras los claims, dentro del mismo tope de Siigo, sin tocar `stop`, con backoff de 24 h por documento fallido (vía `audit_events`) y auditoría con los códigos de la ruta admin; la cola no repara. `/code-review high`: 8 hallazgos, 6 aplicados, 2 → §H. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0 |
 | 6.12 §H | (este commit) | 2.534 | 2026-10-05 | Cierra los 2 abiertos de 6.12: `listHistoryOrphans({ limit, excludeDocumentIds })` (exclusión del backoff antes del `LIMIT`; la pasada pide 2 filas) y el panel informa `historyRepairs` (fallo de reparación → aviso). SQL de listado y backoff probado en Postgres 16 local. Gates: 98 archivos / 2.534 tests, `tsc` 0, build exit 0 |
 | 6.12 §H review | (este commit) | 2.538 | 2026-10-05 | `/code-review high` sobre el commit anterior: 8 hallazgos, 5 aplicados (validar `maxHistoryRepairs`; backoff fusionado en la consulta de huérfanos como `NOT EXISTS` = 1 viaje y sin array, comentario falso eliminado; `claim_changed` no es fallo en el panel; reset de `orphanParams` en tests), 1 descartado (#2 admin fuera del backoff: diseño), 2 → §H. SQL probado en Postgres 16 local. Gates: 98 archivos / 2.538 tests, `tsc` 0, build exit 0 |
+| 6.12 §H #7 | (este commit) | 2.541 | 2026-10-05 | `mappers/historyRepairOutcome.ts`: una tabla por resultado de 4.7 (`audit`, `code`, `needsReview`) que usan el reconciliador (auditoría `history.repair`) y el panel («sin reparar»); sustituye `REPAIR_AUDIT` y `HISTORY_REPAIR_NO_ACTION`. Sin cambio de comportamiento. Gates: 99 archivos / 2.541 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4010,6 +4011,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   propósito y la siguiente pasada lo reintenta).
 - **(6.12 §H, abierto)** (1) Las pasadas de «Reconciliar ahora» auditan `actor_role = 'admin'` y no alimentan el
   backoff (solo cuenta `system`): cada clic reintenta los mismos huérfanos que fallan (≤ 2 GET, throttle de 2 min).
-  Decisión de diseño de 6.12 (el clic es un reintento explícito); revisar si molesta. (2) La lista de resultados «sin
-  acción» del panel (`HISTORY_REPAIR_NO_ACTION`) se mantiene a mano junto a `REPAIR_AUDIT` de `claimReconciler.ts`;
-  importarla arrastraría el pool de BD al mapper. Arreglo: mover la tabla a un módulo puro compartido.
+  Decisión de diseño de 6.12 (el clic es un reintento explícito); revisar si molesta. (2) **Cerrado 2026-10-05:**
+  ~~la lista «sin acción» del panel se mantenía a mano junto a `REPAIR_AUDIT`~~ → tabla única
+  `HISTORY_REPAIR_OUTCOMES` en `mappers/historyRepairOutcome.ts` (puro, solo `import type` de `RepairOutcome`;
+  `Record` → `tsc` falla si 4.7 gana un resultado), con `audit`/`code` para la auditoría del reconciliador y
+  `needsReview` para el panel; test: los códigos de rechazo son los de `HISTORY_REPAIR_REFUSALS` de la ruta admin.

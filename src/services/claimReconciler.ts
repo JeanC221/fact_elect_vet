@@ -54,6 +54,7 @@ import {
 } from "@/mappers/claimReconciliation";
 import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
 import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
+import { HISTORY_REPAIR_OUTCOMES } from "@/mappers/historyRepairOutcome";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import type { PaymentMapping } from "@/mappers/catalogMapping";
 
@@ -525,20 +526,6 @@ async function reconcileAnnulments(pass: Pass, claims: readonly ReconcileCandida
 }
 
 /**
- * `history.repair` as the admin route records it (`describeHistoryRepair`): the
- * same `code` per outcome, `ok` for a row written or found, `blocked` for a
- * refusal that wrote nothing.
- */
-const REPAIR_AUDIT: Record<RepairOutcome["outcome"], { outcome: "ok" | "blocked"; code: string }> = {
-  repaired: { outcome: "ok", code: "repaired" },
-  already_present: { outcome: "ok", code: "already_present" },
-  not_found: { outcome: "blocked", code: "history_repair_not_found" },
-  not_repairable: { outcome: "blocked", code: "history_repair_not_repairable" },
-  mismatch: { outcome: "blocked", code: "history_repair_mismatch" },
-  claim_changed: { outcome: "blocked", code: "history_repair_claim_changed" },
-};
-
-/**
  * Task 6.12 (§8.5-6) — after the claims, up to `max` history orphans (queries
  * 3a–3c) through the admin repair of 4.7: same checks, same transaction, one
  * Siigo read each (none when the row already exists). Runs only on a pass the
@@ -585,7 +572,8 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       if ("entry" in outcome) consultationId = outcome.entry.consultationId;
       if (outcome.outcome === "mismatch") console.error("[reconcile]", outcome.detail);
       result = { documentId: orphan.documentId, kind: orphan.kind, outcome: outcome.outcome };
-      audit = REPAIR_AUDIT[outcome.outcome];
+      const row = HISTORY_REPAIR_OUTCOMES[outcome.outcome];
+      audit = { outcome: row.audit, code: row.code };
     } catch (err) {
       console.error(`[reconcile] no se pudo reparar el historial de ${orphan.documentId}:`, err);
       result = { documentId: orphan.documentId, kind: orphan.kind, outcome: "error" };

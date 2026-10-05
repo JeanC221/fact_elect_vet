@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { historyRepairNeedsReview } from "@/mappers/historyRepairOutcome";
 
 /**
  * Pure layer behind the admin "Emisiones bloqueadas" panel.
@@ -204,20 +205,13 @@ const reconcileBodySchema = z.object({
   historyRepairs: z.record(z.number().int().nonnegative()).optional(),
 });
 
-/**
- * Task 6.12 outcomes that need no look: the row is in place, or the claim moved under
- * the repair (4.7 refuses on purpose; the next pass retries it). Anything else does.
- * Kept by hand: `claimReconciler.ts` (`REPAIR_AUDIT`) would pull the database pool in here.
- */
-const HISTORY_REPAIR_NO_ACTION = new Set(["repaired", "already_present", "claim_changed"]);
-
 /** The history-orphan part of a pass (6.12), or null when it repaired nothing and failed nothing. */
 function historyRepairNote(counts: Record<string, number> | undefined): { text: string; failed: boolean } | null {
   let repaired = 0;
   let failed = 0;
   for (const [outcome, n] of Object.entries(counts ?? {})) {
     if (outcome === "repaired") repaired += n;
-    else if (!HISTORY_REPAIR_NO_ACTION.has(outcome)) failed += n;
+    else if (historyRepairNeedsReview(outcome)) failed += n;
   }
   if (repaired === 0 && failed === 0) return null;
   const parts = [];
