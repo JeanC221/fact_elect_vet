@@ -3778,7 +3778,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `lock_timeout`, índice sin `IF NOT EXISTS`) rompen 1 cada una; `Record<CredentialRole, true>` hace fallar `tsc`
     si el tipo cambia.
 
-- [ ] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
+- [x] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
   - Modelo: **Haiku** — solo registro.
   - Archivos: este informe.
   - Cambio: Jean corre `docs/SQL_T5_cola.sql` y pega V1–V4. **V3 decide la fila 4 de 9.2-B:** si hay
@@ -3786,6 +3786,17 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: tabla con 5 columnas y 3 `CHECK`; índice presente; V3 y V4 registrados.
   - Commit: `docs: record T5 SQL verification`
   - Depende de: 5.1.
+  - **Resultado (2026-10-05, aplicado y verificado por Claude a petición de Jean, vía el conector de Supabase; el
+    script no se corrió desde el SQL Editor):** antes: tabla inexistente, `invoices` con 6 filas, 1 consulta activa
+    (la propia). Se ejecutó la parte transaccional (`lock_timeout 5 s`) sin error; después, V1–V4:
+    V1 = 5 columnas (`editing_since` `timestamptz` `NOT NULL` `now()`; el resto `NOT NULL`); V1b = PK + 3 `CHECK`
+    (`editing_by` 32 hex, `editing_role` `admin`/`employee`, `editing_until > editing_since`); V1c = RLS `true`, **0
+    políticas, `anon` sin privilegios (`false`), `backup_reader` con `SELECT` (`true`)**; V2 = `invoices_pkey` +
+    `invoices_consultation_id_idx` **+ `idx_invoices_consultation`**; V4 = `invoice_claims`: 4 `emitted`;
+    `consultation_edit_locks`: 0. **V3 (B9):** 2 consultas con historial y sin claim, `19` (`Draft`, 2026-09-05) y `38`
+    (`Draft`, 2026-09-04): las 2 filas `Draft` de antes del corte (SQL_T4 consulta 4), **ninguna dentro de la ventana de 5
+    días**; la fila 4 de §9.2-B no cambia (B9 = FACTURADA solo cuenta lo de la ventana). Vercel: deploy de `c922395`
+    en `READY`; los runs programados de «Reconcile claims» del 21:31 y 22:30 UTC en verde.
 
 - [ ] **5.3 — Regla pura del estado de la cola**
   - Modelo: **Opus** — mapea estados de `invoice_claims`. Salvaguarda: `/code-review high`.
@@ -4525,3 +4536,9 @@ fija la aceptación «las 6 tablas con `relrowsecurity = true`»; tras 5.2 `publ
 con RLS por el propio script). El respaldo sí la incluye (`backup_reader` la lee por los *default privileges* de T3;
 V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del recuento) en 5.10 o como docs aparte;
 `.github/workflows/backup.yml:197` solo cuenta `invoice_claims` y `audit_events` y no necesita cambio.
+
+- **(5.2, abierto, menor)** `invoices` ya tenía el índice `idx_invoices_consultation` sobre `(consultation_id)`: el plan
+  (§9.1, «esa columna no tiene índice») y 5.1 asumieron lo contrario, y `CREATE INDEX IF NOT EXISTS` por nombre creó
+  `invoices_consultation_id_idx`, **un duplicado** (costo: una escritura de más por fila en una tabla de 6 filas).
+  Decisión pendiente de Jean: dejarlo (el script del repo lo recrea siempre) o borrar uno de los dos
+  (`DROP INDEX public.idx_invoices_consultation;` conserva el nombre del repo). No afecta a 5.3–5.9.
