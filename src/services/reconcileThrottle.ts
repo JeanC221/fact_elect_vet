@@ -1,5 +1,5 @@
-import { getPool } from "@/services/db";
-import type { ReconcileTrigger } from "@/mappers/auditEvent";
+import { inTransaction } from "@/services/claimReconciliationStore";
+import { sanitizeAuditEvent, type ReconcileTrigger } from "@/mappers/auditEvent";
 
 /**
  * Task 6.8 — global throttle of `POST /api/claims/reconcile` (§8.2-E): at most
@@ -15,8 +15,10 @@ import type { ReconcileTrigger } from "@/mappers/auditEvent";
  * rolls back and the caller gets an error, never a pass.
  *
  * A start whose pass then failed (a later `ops.reconcile_run` with outcome
- * `failed`: the lease could not run, nothing was touched) does not count, so
- * the "Reintente" of a 503 is not answered "throttled".
+ * `failed` and the same trigger: the lease could not run, nothing was touched)
+ * does not count, so the "Reintente" of a 503 is not answered "throttled". The
+ * trigger match keeps a failed queue pass (§8.2-G) from freeing a cron/admin
+ * slot whose pass is still running.
  *
  * Queue-triggered passes (§8.2-G) do not go through here and are not counted:
  * they are throttled per instance and would otherwise starve the hourly cron.
@@ -36,13 +38,26 @@ const RECENT_START_SQL = `SELECT EXISTS (
       SELECT 1 FROM audit_events f
       WHERE f.event = 'ops.reconcile_run'
         AND f.outcome = 'failed'
+        AND f.detail->>'trigger' = s.detail->>'trigger'
         AND f.occurred_at >= s.occurred_at
         AND f.id > s.id
     )
 ) AS recent`;
 
 const INSERT_START_SQL = `INSERT INTO audit_events (event, outcome, actor_role, detail)
-  VALUES ('ops.reconcile_start', 'ok', $1, jsonb_build_object('trigger', $2::text))`;
+  VALUES ($1, $2, $3, $4::jsonb)`;
+
+/** The start row, through the same allow-list as `writeAuditEvent` (§7.2-A1). */
+function startRow(trigger: Exclude<ReconcileTrigger, "queue">): unknown[] {
+  const e = sanitizeAuditEvent({
+    event: "ops.reconcile_start",
+    outcome: "ok",
+    actor_role: trigger === "admin" ? "admin" : "system",
+    detail: { trigger },
+  });
+  if (!e || e.detail === null) throw new Error("ops.reconcile_start no pasa la lista blanca de auditoría.");
+  return [e.event, e.outcome, e.actor_role, JSON.stringify(e.detail)];
+}
 
 /**
  * True = this caller got the slot and may run a pass (its `ops.reconcile_start`
@@ -53,24 +68,12 @@ export async function claimReconcileSlot(
   trigger: Exclude<ReconcileTrigger, "queue">,
   windowMs: number = RECONCILE_THROTTLE_MS,
 ): Promise<boolean> {
-  const client = await getPool().connect();
-  let broken = false;
-  try {
-    await client.query("BEGIN");
+  const row = startRow(trigger);
+  return inTransaction(async (client) => {
     await client.query(`SET LOCAL statement_timeout = ${RECONCILE_SLOT_TIMEOUT_MS}`);
     await client.query("SELECT pg_advisory_xact_lock($1)", [RECONCILE_SLOT_LOCK_KEY]);
     const recent = (await client.query<{ recent: boolean }>(RECENT_START_SQL, [windowMs / 1000])).rows[0]?.recent === true;
-    if (!recent) await client.query(INSERT_START_SQL, [trigger === "admin" ? "admin" : "system", trigger]);
-    await client.query("COMMIT");
+    if (!recent) await client.query(INSERT_START_SQL, row);
     return !recent;
-  } catch (err) {
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      broken = true;
-    }
-    throw err;
-  } finally {
-    client.release(broken || undefined);
-  }
+  });
 }

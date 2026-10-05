@@ -43,6 +43,13 @@ describe("verifyCronSecret", () => {
     expect(verifyCronSecret(short, env(short))).toMatchObject({ ok: false, status: 503 });
   });
 
+  it("a secret stored with surrounding whitespace (pasted with a newline) still matches; padding never lifts a short one past 32", () => {
+    expect(verifyCronSecret(SECRET, env(`${SECRET}\n`))).toEqual({ ok: true });
+    expect(verifyCronSecret(SECRET, env(`  ${SECRET} `))).toEqual({ ok: true });
+    const short = SECRET.slice(1);
+    expect(verifyCronSecret(short, env(`${short}\n`))).toMatchObject({ ok: false, status: 503 });
+  });
+
   it("the refusal never echoes the secret or the token", () => {
     const res = verifyCronSecret("wrong-token", env(SECRET));
     expect(JSON.stringify(res)).not.toContain(SECRET);

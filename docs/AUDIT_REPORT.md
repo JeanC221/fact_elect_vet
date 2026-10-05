@@ -3264,7 +3264,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       reserva de escritura, sin excluir parciales, re-escanear ambiguos, sin filtro de marca, mapeo por hallazgo, sin
       cierre solo-claim → ≥ 1 test roto cada una; quitar un código de la lista → `tsc` falla.
 
-- [ ] **6.8 — Endpoint + autenticación de máquina**
+- [x] **6.8 — Endpoint + autenticación de máquina**
   - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/claims/reconcile/route.ts` (nuevo), `src/services/cronAuth.ts` (nuevo), `src/proxy.ts`
     + tests (incl. `proxy.test.ts`).
@@ -3273,6 +3273,30 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     empleado → 403; admin → 200; Bearer correcto en **otra** ruta → 401 (la excepción es exacta); gates.
   - Commit: `feat(reconciliation): admin and cron-secret endpoint for orphan-claim reconciliation`
   - Depende de: 6.7.
+  - **Hecho (2026-10-05):** `POST /api/claims/reconcile` (`maxDuration = 300`, deadline `REQUEST_BUDGET_MS`).
+    - **Entrada:** con cabecera `Authorization: Bearer …` solo cuenta el secreto (`verifyCronSecret`: SHA-256 +
+      `timingSafeEqual`; `CRON_SECRET` ausente o < 32 tras `trim` → 503 `cron_not_configured`; distinto → 401), aunque
+      venga una cookie de admin → disparo `cron`, actor `system`. Sin Bearer → `requireAdmin` (empleado 403, nada 401)
+      → disparo `admin`.
+    - **`proxy.ts`:** excepción exacta `POST` + `/api/claims/reconcile` + Bearer presente (mismo `bearerToken` que el
+      handler: un solo predicado). La ruta entra además en `ADMIN_ONLY_RULES`. Bearer en otro método, otra ruta,
+      subruta o mayúsculas → 401 / redirección a `/login`.
+    - **Respuesta:** solo `throttled`, `trigger`, `candidates`, `decided`, `skipped`, `siigoRequests`, `stop` y `codes`
+      (conteo por código); nunca ids de consulta/documento ni estados previos. Pasada que lanza → 503
+      `reconcile_failed` (sin afirmar que no se tocó nada).
+    - **Desvío — *throttle*:** el plan decía «último `ops.reconcile_run`»; ese evento se escribe al **terminar** la
+      pasada (hasta ~280 s después) y en modo best-effort, así que N peticiones durante una pasada no lo verían.
+      `reconcileThrottle.ts` usa un **slot de inicio**: una transacción corta (`inTransaction`, `statement_timeout`
+      5 s, `pg_advisory_xact_lock`, válido con el pooler de transacción) que comprueba e inserta
+      `ops.reconcile_start` (nuevo en la lista blanca, insertado vía `sanitizeAuditEvent`). Un inicio cuya pasada
+      registró después `ops.reconcile_run` `failed` **del mismo disparo** no cuenta (el «Reintente» de un lease fallido
+      no recibe `throttled`). Slot ocupado → 200 `{ throttled: true }` sin Siigo; la BD falla al reservar → 503
+      `database_unavailable`, nunca una pasada. Las pasadas `queue` (§8.2-G) no pasan por el slot.
+    - **Verificación en Postgres 16 local:** consulta del slot en 6 escenarios (vacío, inicio reciente, `failed` de
+      `queue` no libera, `failed` del mismo disparo libera, inicio nuevo tras él, inicio > 120 s) y 20 transacciones
+      concurrentes → 1 solo `ops.reconcile_start`.
+    - Tests: `route.test.ts` (15), `cronAuth.test.ts` (7), `reconcileThrottle.test.ts` (8 con `it.each`), `proxy.test.ts` (+3),
+      `maxDuration.test.ts` (+1). Mutaciones: sin `trim` del secreto, sin correlación por disparo → 1 test roto cada una.
 
 - [ ] **6.9 — 👤 Workflow horario**
   - Modelo: **Sonnet** — configuración de CI, sin lógica de claims.
@@ -3433,6 +3457,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
 | 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
 | 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
+| 6.8 | (este commit) | 2.472 | 2026-10-05 | `POST /api/claims/reconcile`: Bearer `CRON_SECRET` (SHA-256 + `timingSafeEqual`, 503 si falta o < 32, con la cabecera solo cuenta el secreto) o sesión admin; excepción exacta ruta + método + Bearer en `proxy.ts`; respuesta solo con conteos y códigos; *throttle* global de 2 min con slot de inicio `ops.reconcile_start` bajo `pg_advisory_xact_lock` (desvío del plan: el último `ops.reconcile_run` llega al terminar la pasada). `/code-review high`: 9 hallazgos, 4 aplicados (#1 un `failed` de otro disparo liberaba el slot, #5 `inTransaction` reutilizada, #6 fila vía `sanitizeAuditEvent`, #8 `trim` del secreto), 2 descartados (#2 ventana < presupuesto: el plan fija 2 min y el lease evita solapes de claims; #9 lectura del tope en paralelo: 1 consulta), 3 → §H (#3/#4/#7). SQL del slot probado en Postgres 16 local (6 escenarios + 20 concurrentes → 1). Gates: 97 archivos / 2.472 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3794,6 +3819,23 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
+
+**Hallazgos de 6.8 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
+
+- **(6.8) Aplicados:** #1 el «inicio fallido no cuenta» aceptaba un `ops.reconcile_run` `failed` de **cualquier**
+  disparo (una pasada `queue` fallida liberaba el slot de un cron en curso) → correlación por `detail.trigger`;
+  #5 `claimReconcileSlot` copiaba el envoltorio BEGIN/COMMIT/ROLLBACK → `inTransaction`; #6 la fila
+  `ops.reconcile_start` se insertaba con SQL crudo sin pasar por la lista blanca → `sanitizeAuditEvent`; #8
+  `CRON_SECRET` pegado con salto de línea nunca coincidía (401 confuso) → `trim` antes de la longitud.
+- **(6.8) Descartados:** #2 ventana de 120 s < presupuesto de 280 s (dos pasadas pueden solaparse): el plan fija
+  2 min, el lease (`SKIP LOCKED`) impide que tomen los mismos claims y el gasto por hora de Siigo sigue acotado por
+  inicios, no por solapes. #9 leer el tope de Siigo en paralelo con el slot: ahorra 1 consulta de ms.
+- **(6.8) Un fallo que no deja `ops.reconcile_run` `failed` mantiene el slot 2 min** (#3/#4): si la BD cae durante el
+  lease, el evento best-effort tampoco se escribe; si la pasada lanza por otra causa, su evento no es `failed`. El
+  reintento antes de 2 min recibe 200 `throttled` (el 503 ya dice «Reintente en unos minutos»), y un cron que cae en
+  esa ventana sale verde sin pasada (la siguiente hora corre). Arreglo de raíz (#7): tabla de una fila
+  `reconcile_slot(started_at, finished_at)` reclamada con un `UPDATE … RETURNING` y liberada en `finally` — exige
+  DDL de Jean. **ABIERTO** (con 6.11: el latido > 3 h cubre el caso persistente).
 
 **Hallazgos de 6.7 (2026-10-05, `/code-review high`: 10 hallazgos, 9 aplicados):**
 

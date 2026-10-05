@@ -57,13 +57,13 @@ describe("claimReconcileSlot", () => {
     ]);
     expect(db.calls[2].params).toEqual([RECONCILE_SLOT_LOCK_KEY]);
     expect(db.calls[3].params).toEqual([RECONCILE_THROTTLE_MS / 1000]);
-    expect(db.calls[4].params).toEqual(["system", "cron"]);
+    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "system", JSON.stringify({ trigger: "cron" })]);
     expect(db.released).toEqual([undefined]);
   });
 
   it("the admin's slot is written with actor admin", async () => {
     await claimReconcileSlot("admin");
-    expect(db.calls[4].params).toEqual(["admin", "admin"]);
+    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "admin", JSON.stringify({ trigger: "admin" })]);
   });
 
   it("taken slot: no INSERT, COMMIT, returns false", async () => {
@@ -81,6 +81,8 @@ describe("claimReconcileSlot", () => {
     expect(check).toContain("f.event = 'ops.reconcile_run'");
     expect(check).toContain("f.outcome = 'failed'");
     expect(check).toContain("f.id > s.id");
+    // A failed queue pass must not free a cron/admin slot whose pass is still running.
+    expect(check).toContain("f.detail->>'trigger' = s.detail->>'trigger'");
   });
 
   it.each(["pg_advisory_xact_lock", "SELECT EXISTS", "INSERT INTO"])("a failure on %s → ROLLBACK and throws (never a pass)", async (step) => {

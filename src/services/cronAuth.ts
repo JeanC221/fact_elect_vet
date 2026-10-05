@@ -9,6 +9,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * - Secret unset or shorter than 32 characters → 503, fail-closed: a weak or
  *   missing secret never opens the route, and the caller learns it is a server
  *   configuration problem, not a wrong token.
+ * - The stored secret is trimmed first: a value pasted into Vercel with a
+ *   trailing newline would otherwise never match the header token (which
+ *   `bearerToken` already reads without surrounding whitespace) and fail as a
+ *   confusing 401 on every run.
  * - Both sides are hashed with SHA-256 and compared with `timingSafeEqual`:
  *   equal-length buffers whatever the token length, so neither the content nor
  *   the length of the secret leaks through timing.
@@ -40,7 +44,7 @@ export function verifyCronSecret(
   token: string | null,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): CronAuthResult {
-  const secret = env.CRON_SECRET;
+  const secret = env.CRON_SECRET?.trim();
   if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) {
     return {
       ok: false,
