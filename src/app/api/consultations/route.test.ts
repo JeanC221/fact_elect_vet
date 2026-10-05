@@ -35,6 +35,22 @@ async function runAfter() {
   for (const task of afterQueue.tasks.splice(0)) await task();
 }
 
+/**
+ * Task 5.5 — the claims cross. Default: what `readQueueState` returns for ids
+ * with no claim, no history and no lock (empty ids → no query, `serverNow: null`).
+ */
+const SERVER_NOW = new Date("2026-10-05T15:00:00.000Z");
+vi.mock("@/services/queueStateStore", async () => {
+  const actual = await vi.importActual<typeof import("@/services/queueStateStore")>("@/services/queueStateStore");
+  return {
+    ...actual,
+    readQueueState: vi.fn(async (ids: readonly string[]) => ({
+      serverNow: ids.length ? new Date("2026-10-05T15:00:00.000Z") : null,
+      rows: new Map(ids.map((id) => [id, { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null }])),
+    })),
+  };
+});
+
 vi.mock("@/services/claimReconciler", () => ({
   runClaimReconciliation: vi.fn(async () => ({})),
   readSiigoRequestCap: vi.fn(async () => 12),
@@ -56,6 +72,7 @@ import {
   ProvetApiError,
 } from "@/services/provetApi";
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
+import { readQueueState, QueueStateReadError, type QueueStateRow } from "@/services/queueStateStore";
 
 import { queueReadCache, QUEUE_CACHE_TTL_MS } from "@/services/queueReadCache";
 import {
@@ -295,10 +312,11 @@ describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)"
       [{ id: "7", client: "https://p/client/1/", patients: [] }] as unknown as Awaited<ReturnType<typeof fetchConsultations>>,
     );
     const a = await (await GET(authed("http://localhost/api/consultations"))).json();
-    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30 });
+    // `buildQueueFromProvet` is mocked to no rows: nothing to cross, so no serverNow.
+    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30, queueState: "ok", serverNow: null });
     process.env.PROVET_SYNC_WINDOW_DAYS = "5";
     const b = await (await GET(authed("http://localhost/api/consultations"))).json();
-    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5 });
+    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5, queueState: "ok", serverNow: null });
     expect(fetchConsultations).toHaveBeenCalledTimes(2);
   });
 
@@ -353,7 +371,11 @@ describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the
     const withoutPass = await snapshot(await GET(authed("http://localhost/api/consultations")));
     expect(afterQueue.tasks).toHaveLength(0);
     expect(withPass).toEqual(withoutPass);
-    expect(JSON.parse(withPass.body)).toEqual({ rows: [{ id: "7" }], count: 1, meta: { provetConsultations: 0, syncWindowDays: syncWindowDays() } });
+    expect(JSON.parse(withPass.body)).toEqual({
+      rows: [{ id: "7", queueState: { state: "PENDIENTE", reason: null, message: null } }],
+      count: 1,
+      meta: { provetConsultations: 0, syncWindowDays: syncWindowDays(), queueState: "ok", serverNow: SERVER_NOW.toISOString() },
+    });
   });
 
   it("2 polls within 5 min → 1 pass; past 5 min → another", async () => {
@@ -398,5 +420,175 @@ describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the
     // The slot was not spent: the next good poll still runs a pass.
     expect((await GET(authed("http://localhost/api/consultations"))).status).toBe(200);
     expect(afterQueue.tasks).toHaveLength(1);
+  });
+});
+
+describe("GET /api/consultations — 5.5 (per-row billing state from claims, history and soft lock)", () => {
+  const DEVICE = "0123456789abcdef0123456789abcdef";
+  const NO_CLAIM: QueueStateRow = { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null };
+  const minutesBefore = (min: number) => new Date(SERVER_NOW.getTime() - min * 60_000);
+  const snapshotOf = (rows: Record<string, QueueStateRow>) => ({ serverNow: SERVER_NOW, rows: new Map(Object.entries(rows)) });
+  const savedMinAge = process.env.RECONCILE_MIN_AGE_MINUTES;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(buildQueueFromProvet).mockReturnValue(
+      [{ id: "7" }, { id: "9" }] as unknown as ReturnType<typeof buildQueueFromProvet>,
+    );
+    vi.mocked(readQueueState).mockReset(); // back to the default snapshot (no claim, no history, no lock)
+    delete process.env.RECONCILE_MIN_AGE_MINUTES;
+  });
+  afterEach(() => {
+    if (savedMinAge === undefined) delete process.env.RECONCILE_MIN_AGE_MINUTES;
+    else process.env.RECONCILE_MIN_AGE_MINUTES = savedMinAge;
+  });
+
+  const getQueue = async (headers: Record<string, string> = {}) => {
+    const req = authed("http://localhost/api/consultations");
+    for (const [k, v] of Object.entries(headers)) req.headers.set(k, v);
+    const res = await GET(req);
+    return { status: res.status, json: await res.json() };
+  };
+
+  it("each row carries the state of 5.3, computed with Postgres' clock; meta says ok and serverNow", async () => {
+    vi.mocked(readQueueState).mockResolvedValueOnce(
+      snapshotOf({
+        "7": NO_CLAIM,
+        "9": { ...NO_CLAIM, claim: { status: "emitted", invoiceId: "inv-1", lastError: null, attemptStartedAt: minutesBefore(60) }, history: { hasRows: true, claimRowStatus: "Accepted" } },
+      }),
+    );
+    const { status, json } = await getQueue();
+    expect(status).toBe(200);
+    expect(json.rows).toEqual([
+      { id: "7", queueState: { state: "PENDIENTE", reason: null, message: null } },
+      { id: "9", queueState: { state: "FACTURADO", reason: null, message: null, invoiceId: "inv-1" } },
+    ]);
+    expect(json.count).toBe(2);
+    expect(json.meta).toMatchObject({ queueState: "ok", serverNow: "2026-10-05T15:00:00.000Z" });
+    expect(readQueueState).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readQueueState).mock.calls[0][0]).toEqual(["7", "9"]);
+  });
+
+  it("ages a pending claim against serverNow, never the lambda's clock, with RECONCILE_MIN_AGE_MINUTES (floor 10)", async () => {
+    // SERVER_NOW is fixed in the past: by the lambda's clock both attempts would be hours old (ERROR).
+    const pending = (min: number): QueueStateRow => ({
+      ...NO_CLAIM,
+      claim: { status: "pending", invoiceId: null, lastError: null, attemptStartedAt: minutesBefore(min) },
+    });
+    vi.mocked(readQueueState).mockResolvedValue(snapshotOf({ "7": pending(2), "9": pending(20) }));
+    let { json } = await getQueue();
+    expect(json.rows.map((r: { queueState: { state: string } }) => r.queueState.state)).toEqual(["EN_PROCESO", "ERROR"]);
+    expect(json.rows[1].queueState.reason).toBe("orphan_pending");
+
+    process.env.RECONCILE_MIN_AGE_MINUTES = "30";
+    ({ json } = await getQueue());
+    expect(json.rows.map((r: { queueState: { state: string } }) => r.queueState.state)).toEqual(["EN_PROCESO", "EN_PROCESO"]);
+
+    process.env.RECONCILE_MIN_AGE_MINUTES = "1"; // below the floor → 10
+    ({ json } = await getQueue());
+    expect(json.rows.map((r: { queueState: { state: string } }) => r.queueState.state)).toEqual(["EN_PROCESO", "ERROR"]);
+  });
+
+  it("a cache hit still runs the cross (1 per request) and asks Provet nothing", async () => {
+    await getQueue();
+    await getQueue();
+    await getQueue();
+    expect(fetchConsultations).toHaveBeenCalledTimes(1);
+    expect(getProvetAccessToken).toHaveBeenCalledTimes(1);
+    expect(readQueueState).toHaveBeenCalledTimes(3);
+  });
+
+  it("the cached payload stays frozen and identical: no queueState leaks into it", async () => {
+    vi.mocked(readQueueState).mockResolvedValueOnce(
+      snapshotOf({ "7": { ...NO_CLAIM, history: { hasRows: true, claimRowStatus: null } }, "9": NO_CLAIM }),
+    );
+    const first = await getQueue();
+    expect(first.json.rows[0].queueState.state).toBe("FACTURADO");
+    const cached = await queueReadCache.run(syncWindowDays(), () => Promise.reject(new Error("must be a hit")));
+    expect(Object.isFrozen(cached.rows)).toBe(true);
+    expect(cached.rows).toEqual([{ id: "7" }, { id: "9" }]);
+    // The next request sees its own cross, not the previous one's.
+    const second = await getQueue();
+    expect(second.json.rows[0].queueState.state).toBe("PENDIENTE");
+  });
+
+  it.each([
+    ["query_failed", new QueueStateReadError("query_failed", "x")],
+    ["timeout", new QueueStateReadError("timeout", "x")],
+    ["budget_exhausted", new QueueStateReadError("budget_exhausted", "x")],
+    ["an unexpected error", new TypeError("boom")],
+  ])("%s → 200 with the Provet rows, queueState null on each and meta unavailable", async (_label, error) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(readQueueState).mockRejectedValueOnce(error);
+    const { status, json } = await getQueue();
+    expect(status).toBe(200);
+    expect(json.rows).toEqual([{ id: "7", queueState: null }, { id: "9", queueState: null }]);
+    expect(json.meta).toMatchObject({ queueState: "unavailable", serverNow: null });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
+  it("a row the rule rejects (impossible input) makes the whole cross unavailable, never a 500", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(readQueueState).mockResolvedValueOnce(
+      snapshotOf({ "7": NO_CLAIM, "9": { ...NO_CLAIM, claim: { status: "pending", invoiceId: null, lastError: null, attemptStartedAt: new Date(NaN) } } }),
+    );
+    const { status, json } = await getQueue();
+    expect(status).toBe(200);
+    expect(json.meta.queueState).toBe("unavailable");
+    expect(json.rows.every((r: { queueState: unknown }) => r.queueState === null)).toBe(true);
+    errorSpy.mockRestore();
+  });
+
+  it("a failed cross still schedules the 6.10 pass after the 200", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(readQueueState).mockRejectedValueOnce(new QueueStateReadError("timeout", "x"));
+    expect((await getQueue()).status).toBe(200);
+    expect(runClaimReconciliation).not.toHaveBeenCalled();
+    expect(afterQueue.tasks).toHaveLength(1);
+    await runAfter();
+    expect(runClaimReconciliation).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
+  it("Provet 502 and budget 503 never touch the database", async () => {
+    vi.mocked(fetchConsultations).mockRejectedValueOnce(new ProvetApiError("provet_error", "x"));
+    expect((await getQueue()).status).toBe(502);
+    vi.mocked(fetchConsultations).mockRejectedValueOnce(new ProvetApiError("request_budget_exhausted", "x"));
+    expect((await getQueue()).status).toBe(503);
+    expect(readQueueState).not.toHaveBeenCalled();
+  });
+
+  it("no session → 401 without touching the database", async () => {
+    expect((await GET(new NextRequest("http://localhost/api/consultations"))).status).toBe(401);
+    expect(readQueueState).not.toHaveBeenCalled();
+  });
+
+  it("X-Device-Id: a well-formed id reaches the cross; absent or malformed → null, never a 400/500", async () => {
+    await getQueue({ "X-Device-Id": DEVICE });
+    await getQueue();
+    await getQueue({ "X-Device-Id": DEVICE.toUpperCase() });
+    await getQueue({ "X-Device-Id": DEVICE.slice(1) });
+    await getQueue({ "X-Device-Id": `${DEVICE}0` });
+    expect(vi.mocked(readQueueState).mock.calls.map((c) => c[1])).toEqual([DEVICE, null, null, null, null]);
+  });
+
+  it("the soft lock: mine → PENDIENTE with editing.mine; another workstation's → EN_EDICION; the holder's id never leaves", async () => {
+    const lock = (mine: boolean) => ({ role: "employee" as const, since: minutesBefore(1), until: new Date(SERVER_NOW.getTime() + 60_000), mine });
+    vi.mocked(readQueueState).mockResolvedValueOnce(snapshotOf({ "7": { ...NO_CLAIM, lock: lock(true) }, "9": { ...NO_CLAIM, lock: lock(false) } }));
+    const { json } = await getQueue({ "X-Device-Id": DEVICE });
+    expect(json.rows[0].queueState).toEqual({
+      state: "PENDIENTE", reason: null, message: null,
+      editing: { mine: true, role: "employee", until: "2026-10-05T15:01:00.000Z" },
+    });
+    expect(json.rows[1].queueState).toMatchObject({ state: "EN_EDICION", reason: "editing_elsewhere", since: "2026-10-05T14:59:00.000Z" });
+    expect(JSON.stringify(json)).not.toContain(DEVICE);
   });
 });

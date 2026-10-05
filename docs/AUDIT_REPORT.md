@@ -3859,7 +3859,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     los 1.502 ms y **0 sentencias del cruce vivas en el servidor**; tabla inexistente → `query_failed`. `/code-review
     high`: 6 hallazgos, 2 aplicados (#1, #2), 4 descartados/derivados → §H.
 
-- [ ] **5.5 — `GET /api/consultations` devuelve el estado por fila**
+- [x] **5.5 — `GET /api/consultations` devuelve el estado por fila**
   - Modelo: **Opus** — frontera caché/claims y ruta de la que depende el disparo de 6.10. Salvaguarda:
     `/code-review high`.
   - Archivos: `src/app/api/consultations/route.ts` + `route.test.ts` (+ mock en `route.tenant.test.ts`).
@@ -3871,6 +3871,30 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     sin cambios; gates.
   - Commit: `feat(queue): authoritative per-row state in the consultations response`
   - Depende de: 5.3, 5.4.
+  - **Hecho (2026-10-05):** tras `queueReadCache.run`, `crossQueueState` = `readQueueState` (5.4) + `queueRowState`
+    (5.3) con `now` = `serverNow` de Postgres y `minAgeMinutes` = `RECONCILE_MIN_AGE_MINUTES` (suelo 10 en 5.3).
+    Respuesta aditiva: `rows[i].queueState` (`QueueRowState` o `null`, filas **nuevas**: el payload cacheado sigue
+    congelado y sin `queueState`), `meta.queueState: "ok" | "unavailable"`, `meta.serverNow` (ISO). **Decisión de
+    `meta.serverNow`:** `null` si el cruce falló **o** no hubo filas (sin ids no hay consulta ni reloj; nada que
+    envejecer). `X-Device-Id` se valida con `DEVICE_ID_PATTERN`; ausente o mal formado → `null` (cierra «5.4, para 5.5»
+    de §H: nunca 400/500 del sondeo). **Cualquier** fallo (`QueueStateReadError`, `RangeError` de una fila imposible o
+    un bug) → 200 con `queueState: null` en cada fila y `unavailable`; se registra solo el `code` (un error que no es
+    `QueueStateReadError` se registra entero: es un bug). 502/503 de Provet y 401 no tocan la BD. El disparo de 6.10
+    sigue después del 200 (también con el cruce fallido). Lectura de `RECONCILE_MIN_AGE_MINUTES` movida a
+    `minAgeMinutesSetting()` de `src/mappers/claimReconciliation.ts` (junto con `DEFAULT_MIN_AGE_MINUTES`), que ahora
+    usa también `reconcileSettings`: la cola marca ERROR justo cuando el reconciliador puede empezar a decidir, sin
+    importar `claimReconciler` (que el test de la ruta simula). **Desvío de la aceptación:** «tests de 6.10 sin cambios»
+    no se cumple al pie de la letra: «la respuesta es idéntica con y sin la pasada» comparaba el cuerpo exacto, que
+    ahora lleva `queueState`/`meta.queueState`/`meta.serverNow`; se actualizó solo el valor esperado (la propiedad
+    probada —idéntica con y sin pasada— se mantiene). Igual con `meta` en 2.15 y la comparación de filas de
+    `route.tenant.test.ts` (que simula el cruce: sin claim → PENDIENTE). `settings/mapping` sin cambios. Tests nuevos:
+    14 (estado por fila; antigüedad con el reloj de Postgres y el ajuste de edad mínima con su suelo; hit de caché → 1
+    cruce y 0 Provet; payload cacheado congelado e intacto; 4 fallos → `unavailable`; fila imposible → `unavailable`;
+    cruce fallido sigue disparando 6.10; 502/503/401 sin BD; `X-Device-Id` válido/ausente/mayúsculas/31/33 hex;
+    bloqueo propio/ajeno sin filtrar el id de puesto). Mutaciones: reloj de la lambda rompe 2, edad mínima fija 1, sin
+    validar el puesto 1, propagar el error 6, mutar el payload cacheado 24. Gates: `tsc` y 2636 tests en verde.
+    `/code-review high`: 9 hallazgos, 3 aplicados (un solo control de `serverNow`, docstring de registro, simulacro con
+    ids vacíos), 6 descartados/derivados → §H.
 
 - [ ] **5.6 — Endpoint de bloqueo blando**
   - Modelo: **Opus** — esquema/escrituras de BD y autorización de una ruta nueva. Salvaguarda: `/code-review high`.
@@ -4586,10 +4610,9 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(5.3, abierto, menor)** Un claim `emitted` cuya fila de historial (`invoice_id` del claim) está `Annulled` o `Draft`
   sale como FACTURADO normal (`reason: null`): la contradicción claim/historial no se señala. No está en la tabla de
   §9.2-B y no cambia «¿se puede facturar?» (no). Candidato a un `reason` propio en T11 (reconsulta DIAN).
-- **(5.4, para 5.5)** `readQueueState` lanza `RangeError` con un `deviceId` mal formado (fallo del llamador). La ruta
-  debe validar `X-Device-Id` en el GET y pasar `null` si falta **o es inválido** (el bloqueo es solo aviso: a lo sumo
-  la propia consulta sale como «abierta en otro puesto»), nunca propagar el `RangeError` como 500 del sondeo.
-  Del `/code-review high` de 5.4 (#3).
+- **(5.4, para 5.5) — CERRADO en 5.5** `readQueueState` lanza `RangeError` con un `deviceId` mal formado (fallo del
+  llamador). La ruta valida `X-Device-Id` en el GET y pasa `null` si falta **o es inválido** (`deviceIdOf`); además
+  cualquier error del cruce responde `unavailable`, nunca 500. Del `/code-review high` de 5.4 (#3).
 - **(5.4, abierto, por diseño)** `has_rows` cuenta filas de `invoices` de **cualquier** estado (fila 4 de §9.2-B,
   respuesta 5 de Jean). Una consulta cuyo único historial está `Annulled` y cuyo claim `annulled` borró un admin
   («Liberar» de 6.11 admite claims no `emitted`) queda FACTURADO (`legacy_history`) y no se puede refacturar desde la
@@ -4599,3 +4622,17 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   **toda** la cola en `unavailable` (`invalid_row`) en vez de marcar esa fila como ERROR: falla cerrado (la UI vuelve
   al filtro por historial) y lo impiden `NOT NULL`/`CHECK`. El `Promise.race` con tope sigue duplicado en forma con
   `writeAuditEvent` (semántica distinta: aquí abandona la conexión). Del `/code-review high` de 5.4 (#5, #6).
+- **(5.5, para 5.9)** La caché de `sessionStorage` del cliente (`consultationQueueCache.ts`) guarda las filas **con**
+  `queueState` y las vuelve a mostrar tras un error de red: un estado viejo se vería como actual, y `since`/
+  `editing.until` vuelven como texto (`rowReviver` solo revive `createdAt`). Hoy la UI no lee `queueState`; 5.9 ya
+  pide no rehidratarlo como autoritativo. Del `/code-review high` de 5.5 (#1).
+- **(5.5, para 5.7)** Los tipos del cliente no conocen los campos nuevos (`QueueMeta` sin `queueState`/`serverNow`,
+  `ConsultationQueueRow` sin `queueState`): 5.7 los añade al consumirlos. Del `/code-review high` de 5.5 (#6).
+- **(5.5, aceptado)** El cruce corre en **cada** petición (también en hit de caché, por diseño §9.2-D) y no se agrupa
+  entre sondeos concurrentes: cada uno toma una de las 5 conexiones del pool hasta 5 s (lectura, `statement_timeout`
+  en el servidor). Con 3–4 puestos ≈ 9–12 lecturas/min de milisegundos. Si la BD se pone lenta, las emisiones compiten
+  por conexión; medir antes de añadir *single-flight* (el `mine` depende del puesto). La pantalla `settings/mapping`
+  también lo dispara al cargar (solo usa `rows`): una lectura de más por visita, aceptada para no tocarla. Una fila
+  imposible deja toda la cola en `unavailable` (igual que `invalid_row` de 5.4: falla cerrado). `X-Device-Id` en
+  mayúsculas se descarta, no se normaliza: 5.6 responde 400 a ese id, así que nunca hay un bloqueo suyo que
+  reconocer. Del `/code-review high` de 5.5 (#2, #3, #4, #5).

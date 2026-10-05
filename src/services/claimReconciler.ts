@@ -47,6 +47,7 @@ import {
 import {
   MIN_ABSENT_GAP_MINUTES,
   decideClaim,
+  minAgeMinutesSetting,
   type ClaimDecision,
   type ClaimScan,
   type DecisionOptions,
@@ -84,8 +85,6 @@ export const SIIGO_REQUEST_CAP = { production: 12, sandbox: 4 } as const;
 export const MIN_CLAIM_BUDGET_MS = 70_000;
 /** Kept out of every Siigo lookup: up to 10 claim writes + audit events (≤ 3 s each) and `ops.reconcile_run`. */
 export const WRITE_RESERVE_MS = 30_000;
-/** §8.5-2 — `RECONCILE_MIN_AGE_MINUTES` when unset (the floor of 10 is applied by the mapper and the store). */
-export const DEFAULT_MIN_AGE_MINUTES = 15;
 /** §8.2-C.4 — a union of attempt windows wider than this is split. */
 export const MAX_UNION_DAYS = 7;
 /** Task 6.12 (§8.5-6) — history orphans (3a–3c) repaired per pass, after the claims, inside the same Siigo cap. */
@@ -104,11 +103,9 @@ const KNOWN_AMBIGUOUS = /facturas con la (?:misma )?marca/i;
 
 /** `RECONCILE_AUTO_RELEASE=on` (anything else = off, §8.5-1) and `RECONCILE_MIN_AGE_MINUTES`. */
 export function reconcileSettings(env: Readonly<Record<string, string | undefined>> = process.env): DecisionOptions {
-  const raw = env.RECONCILE_MIN_AGE_MINUTES?.trim();
-  const minAge = raw ? Number(raw) : DEFAULT_MIN_AGE_MINUTES;
   return {
     autoRelease: env.RECONCILE_AUTO_RELEASE?.trim().toLowerCase() === "on",
-    minAgeMin: Number.isFinite(minAge) ? minAge : DEFAULT_MIN_AGE_MINUTES,
+    minAgeMin: minAgeMinutesSetting(env),
     absentGapMin: MIN_ABSENT_GAP_MINUTES,
   };
 }

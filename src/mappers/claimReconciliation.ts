@@ -24,6 +24,20 @@ export const MIN_AGE_FLOOR_MINUTES = 10;
 /** §8.1-G P6 — the first and the last absent scan are at least this far apart. */
 export const MIN_ABSENT_GAP_MINUTES = 10;
 
+/** §8.5-2 — `RECONCILE_MIN_AGE_MINUTES` when unset (the floor is applied by `clampMinutes`). */
+export const DEFAULT_MIN_AGE_MINUTES = 15;
+
+/**
+ * `RECONCILE_MIN_AGE_MINUTES` as configured; unset or not a number → the
+ * default. Shared by the reconciler (T6) and the queue (5.5) so a claim turns
+ * ERROR in the queue exactly when the reconciler may start deciding on it.
+ */
+export function minAgeMinutesSetting(env: Readonly<Record<string, string | undefined>> = process.env): number {
+  const raw = env.RECONCILE_MIN_AGE_MINUTES?.trim();
+  const minAge = raw ? Number(raw) : DEFAULT_MIN_AGE_MINUTES;
+  return Number.isFinite(minAge) ? minAge : DEFAULT_MIN_AGE_MINUTES;
+}
+
 /** Minutes setting → whole minutes, never below `floor` (the store passes the same value to SQL). */
 export function clampMinutes(value: number, floor: number, what: string): number {
   if (!Number.isFinite(value)) throw new RangeError(`${what} inválido: ${value}`);

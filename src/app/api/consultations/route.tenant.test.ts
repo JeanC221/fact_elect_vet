@@ -16,6 +16,14 @@ vi.mock("@/services/provetAuth", async () => {
 });
 // Task 6.10 — the post-response reconciliation is covered in route.test.ts; here only Provet is on the wire.
 vi.mock("@/services/queueReconcileTrigger", () => ({ scheduleQueueReconciliation: vi.fn() }));
+// Task 5.5 — likewise the claims cross (route.test.ts): no claim, no history, no lock → every row PENDIENTE.
+vi.mock("@/services/queueStateStore", async () => ({
+  ...(await vi.importActual<typeof import("@/services/queueStateStore")>("@/services/queueStateStore")),
+  readQueueState: vi.fn(async (ids: readonly string[]) => ({
+    serverNow: ids.length ? new Date() : null,
+    rows: new Map(ids.map((id) => [id, { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null }])),
+  })),
+}));
 
 import { GET } from "./route";
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
@@ -204,7 +212,7 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
       CONSULTATIONS, clients, patients, invoices,
       phones.map((p) => provetPhoneNumberRawSchema.parse(p)), rows,
     );
-    expect(res.json.rows).toEqual(asJson(before));
+    expect(res.json.rows).toEqual(asJson(before.map((r) => ({ ...r, queueState: { state: "PENDIENTE", reason: null, message: null } }))));
     const [c7, c9, c11] = res.json.rows;
     expect(c7).toMatchObject({ id: "7", total: 300, hasCreditNote: true, fullyReversed: false });
     expect(c7.items.map((i: { lineTotal: number }) => i.lineTotal)).toEqual([100, 200]);
