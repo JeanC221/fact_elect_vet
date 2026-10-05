@@ -66,24 +66,39 @@ interface OrphanRow {
 
 const asDate = (v: Date | string | null): Date | null => (v === null ? null : v instanceof Date ? v : new Date(v));
 
-/** Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. */
-export async function listHistoryOrphans(): Promise<HistoryOrphan[]> {
+export interface ListOrphansOptions {
+  /** At most this many, newest first (the reconciliation pass needs 2, not all of them). Omit for every orphan. */
+  limit?: number;
+  /** Documents left out before the limit is applied (the pass's repair backoff). */
+  excludeDocumentIds?: readonly string[];
+}
+
+/**
+ * Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. The
+ * exclusion runs before the `LIMIT`, so skipped documents never take a slot.
+ */
+export async function listHistoryOrphans(options: ListOrphansOptions = {}): Promise<HistoryOrphan[]> {
   const result = await getPool().query<OrphanRow>(
-    `SELECT 'invoice' AS kind, c.invoice_id AS document_id, c.consultation_id, c.resolved_at, NULL AS provet_credit_note_id
-     FROM invoice_claims c
-     WHERE c.status = 'emitted' AND c.invoice_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
-     UNION ALL
-     SELECT 'annulment', c.invoice_id, c.consultation_id, c.resolved_at, NULL
-     FROM invoice_claims c
-     WHERE c.status = 'annulled' AND c.invoice_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
-     UNION ALL
-     SELECT 'partial_credit_note', n.siigo_credit_note_id, n.original_consultation_id, n.resolved_at, n.provet_credit_note_id
-     FROM credit_note_claims n
-     WHERE n.status = 'resolved' AND n.siigo_credit_note_id IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = n.siigo_credit_note_id)
-     ORDER BY resolved_at DESC NULLS LAST`,
+    `SELECT kind, document_id, consultation_id, resolved_at, provet_credit_note_id FROM (
+       SELECT 'invoice' AS kind, c.invoice_id AS document_id, c.consultation_id, c.resolved_at, NULL AS provet_credit_note_id
+       FROM invoice_claims c
+       WHERE c.status = 'emitted' AND c.invoice_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
+       UNION ALL
+       SELECT 'annulment', c.invoice_id, c.consultation_id, c.resolved_at, NULL
+       FROM invoice_claims c
+       WHERE c.status = 'annulled' AND c.invoice_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = c.invoice_id)
+       UNION ALL
+       SELECT 'partial_credit_note', n.siigo_credit_note_id, n.original_consultation_id, n.resolved_at, n.provet_credit_note_id
+       FROM credit_note_claims n
+       WHERE n.status = 'resolved' AND n.siigo_credit_note_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_id = n.siigo_credit_note_id)
+     ) o
+     WHERE NOT (o.document_id = ANY($1::text[]))
+     ORDER BY o.resolved_at DESC NULLS LAST, o.document_id
+     LIMIT $2`,
+    [options.excludeDocumentIds ?? [], options.limit ?? null],
   );
   return result.rows.map((row) => ({
     kind: row.kind,

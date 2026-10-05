@@ -201,7 +201,26 @@ const reconcileBodySchema = z.object({
   siigoRequests: z.number().int().nonnegative().optional(),
   stop: z.string().nullable().optional(),
   codes: z.record(z.number()).optional(),
+  historyRepairs: z.record(z.number().int().nonnegative()).optional(),
 });
+
+/** Task 6.12 outcomes that leave the history row in place; anything else needs a look. */
+const HISTORY_REPAIR_DONE = new Set(["repaired", "already_present"]);
+
+/** The history-orphan part of a pass (6.12), or null when it repaired nothing and failed nothing. */
+function historyRepairNote(counts: Record<string, number> | undefined): { text: string; failed: boolean } | null {
+  let repaired = 0;
+  let failed = 0;
+  for (const [outcome, n] of Object.entries(counts ?? {})) {
+    if (outcome === "repaired") repaired += n;
+    else if (!HISTORY_REPAIR_DONE.has(outcome)) failed += n;
+  }
+  if (repaired === 0 && failed === 0) return null;
+  const parts = [];
+  if (repaired > 0) parts.push(`${repaired} ${repaired === 1 ? "fila reparada" : "filas reparadas"}`);
+  if (failed > 0) parts.push(`${failed} sin reparar (ver auditoría «history.repair»)`);
+  return { text: `Historial de facturas: ${parts.join(", ")}.`, failed: failed > 0 };
+}
 
 const STOP_ERRORS: Record<string, string> = {
   database_unavailable: "La base de datos falló durante la pasada.",
@@ -234,12 +253,18 @@ export function interpretReconcileResponse(status: number, body: unknown): Recon
   }
   const stop = r.stop ?? null;
   const summary = `${r.candidates ?? 0} revisadas, ${r.decided ?? 0} resueltas, ${r.skipped ?? 0} sin revisar.`;
-  if (stop !== null && STOP_ERRORS[stop]) return { kind: "error", message: `${STOP_ERRORS[stop]} ${summary}` };
-  if (stop !== null) return { kind: "warn", message: `${STOP_WARNINGS[stop] ?? `La pasada terminó antes de tiempo (${stop}).`} ${summary}` };
-  if ((r.candidates ?? 0) === 0) {
-    return { kind: "ok", message: "No había emisiones bloqueadas con la antigüedad mínima para reconciliar." };
+  const history = historyRepairNote(r.historyRepairs);
+  const withHistory = (text: string) => (history ? `${text} ${history.text}` : text);
+  if (stop !== null && STOP_ERRORS[stop]) return { kind: "error", message: withHistory(`${STOP_ERRORS[stop]} ${summary}`) };
+  if (stop !== null) {
+    return { kind: "warn", message: withHistory(`${STOP_WARNINGS[stop] ?? `La pasada terminó antes de tiempo (${stop}).`} ${summary}`) };
   }
-  return { kind: "ok", message: `Reconciliación terminada: ${summary}` };
+  // A failed history repair never reads as a clean pass, even when the claims all resolved.
+  const kind = history?.failed ? "warn" : "ok";
+  if ((r.candidates ?? 0) === 0) {
+    return { kind, message: withHistory("No había emisiones bloqueadas con la antigüedad mínima para reconciliar.") };
+  }
+  return { kind, message: withHistory(`Reconciliación terminada: ${summary}`) };
 }
 
 /** Human-readable claim age, so an admin can tell a live emission from a wedged one. */

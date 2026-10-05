@@ -129,8 +129,12 @@ vi.mock("@/services/invoiceHistoryRepair", async (importOriginal) => {
   const hasRow = (id: string) => fake.history.some((h) => h.invoiceId === id);
   return {
     ...real,
-    listHistoryOrphans: vi.fn(async () =>
-      fake.orphans.filter((o) => !hasRow(o.documentId)).map((o) => ({ ...o, resolvedAt: null })),
+    // The SQL contract: exclusion before the limit.
+    listHistoryOrphans: vi.fn(async (options: { limit?: number; excludeDocumentIds?: readonly string[] } = {}) =>
+      fake.orphans
+        .filter((o) => !hasRow(o.documentId) && !(options.excludeDocumentIds ?? []).includes(o.documentId))
+        .slice(0, options.limit ?? Infinity)
+        .map((o) => ({ ...o, resolvedAt: null })),
     ),
     // The 4.7 contract: no Siigo when the row exists; otherwise ONE read through `getSiigo`, then the row.
     repairHistoryOrphan: vi.fn(async (documentId: string, deps: { getSiigo: () => Promise<unknown> }) => {
@@ -747,6 +751,8 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run();
     expect(summary.historyRepairs.map((r) => r.documentId)).toEqual(["NC-2", "INV-1"]);
     expect(fake.queries.some((q) => q.includes("audit_events") && q.includes("history.repair"))).toBe(true);
+    // Only the slots it can use, with the backoff applied in the query (never every orphan).
+    expect(listHistoryOrphans).toHaveBeenCalledWith({ limit: 2, excludeDocumentIds: ["INV-9"] });
   });
 
   it("a refusal is audited with the admin route's code", async () => {

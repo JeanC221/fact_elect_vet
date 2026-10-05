@@ -341,6 +341,30 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(interpretReconcileResponse(200, body({ stop: "something_new" })).kind).toBe("warn");
     });
 
+    it("history repairs (6.12) are reported even with no blocked claims", () => {
+      const r = interpretReconcileResponse(200, body({ candidates: 0, decided: 0, skipped: 0, historyRepairs: { repaired: 2 } }));
+      expect(r.kind).toBe("ok");
+      expect(r.message).toContain("2 filas reparadas");
+    });
+
+    it("already_present alone adds nothing; a failed repair turns a clean pass into a warning", () => {
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { already_present: 1 } })).message).not.toContain("Historial");
+      const r = interpretReconcileResponse(200, body({ historyRepairs: { repaired: 1, mismatch: 1 } }));
+      expect(r.kind).toBe("warn");
+      expect(r.message).toContain("1 fila reparada");
+      expect(r.message).toContain("1 sin reparar");
+    });
+
+    it("a stopped pass keeps its own severity and still reports the repairs", () => {
+      const r = interpretReconcileResponse(200, body({ stop: "siigo_error", historyRepairs: { repaired: 1 } }));
+      expect(r.kind).toBe("error");
+      expect(r.message).toContain("1 fila reparada");
+    });
+
+    it("an unreadable historyRepairs makes the body unreadable", () => {
+      expect(interpretReconcileResponse(200, body({ historyRepairs: { repaired: -1 } })).kind).toBe("error");
+    });
+
     it("throttled is a warning and claims no result", () => {
       const r = interpretReconcileResponse(200, { throttled: true, trigger: "admin" });
       expect(r.kind).toBe("warn");

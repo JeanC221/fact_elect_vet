@@ -544,16 +544,16 @@ const REPAIR_AUDIT: Record<RepairOutcome["outcome"], { outcome: "ok" | "blocked"
  * same way on every pass: without this, two such orphans would take both slots (and
  * a Siigo GET each) every hour and hide every older orphan behind them.
  */
-async function recentlyFailedRepairs(documentIds: readonly string[]): Promise<Set<string>> {
-  if (documentIds.length === 0) return new Set();
+async function recentlyFailedRepairs(): Promise<string[]> {
+  // Bounded by the passes themselves: ≤ MAX_HISTORY_REPAIRS system attempts per hourly pass.
   const result = await getPool().query<{ document_id: string }>(
     `SELECT DISTINCT document_id FROM audit_events
      WHERE event = 'history.repair' AND actor_role = 'system' AND outcome <> 'ok'
-       AND document_id = ANY($1::text[])
-       AND occurred_at > now() - make_interval(hours => $2)`,
-    [documentIds, REPAIR_BACKOFF_HOURS],
+       AND document_id IS NOT NULL
+       AND occurred_at > now() - make_interval(hours => $1)`,
+    [REPAIR_BACKOFF_HOURS],
   );
-  return new Set(result.rows.map((row) => row.document_id));
+  return result.rows.map((row) => row.document_id);
 }
 
 /**
@@ -570,9 +570,8 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
   if (max <= 0 || pass.stop || !roomForOne()) return;
   let due;
   try {
-    const orphans = await listHistoryOrphans();
-    const skip = await recentlyFailedRepairs(orphans.map((o) => o.documentId));
-    due = orphans.filter((o) => !skip.has(o.documentId)).slice(0, max);
+    // Backoff first, then only `max` rows: never read every orphan to use two.
+    due = await listHistoryOrphans({ limit: max, excludeDocumentIds: await recentlyFailedRepairs() });
   } catch (err) {
     console.error("[reconcile] no se pudieron listar los huérfanos del historial:", err);
     return;
