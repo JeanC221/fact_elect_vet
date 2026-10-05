@@ -201,7 +201,8 @@ const END_STREAK = "reconcile_checked_at = now(), reconcile_absent_count = 0, re
 type ClaimChanged = { outcome: "claim_changed" };
 const CHANGED: ClaimChanged = { outcome: "claim_changed" };
 
-async function inTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
+/** BEGIN → `fn` → COMMIT; ROLLBACK and rethrow on failure. Exported for 6.7 (found document + history row in one transaction). */
+export async function inTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
   const client = await getPool().connect();
   let broken = false;
   try {

@@ -149,6 +149,43 @@ describe("findCreditNoteByInvoice — window and excludeIds (task 6.4)", () => {
   });
 });
 
+describe("findCreditNoteByInvoice — maxPages and onRequest (task 6.7)", () => {
+  const full = Array.from({ length: 100 }, (_, i) => ({ id: `X-${i}`, invoice: { id: "OTHER" } }));
+
+  it("stops at maxPages and reports truncation with that page count", async () => {
+    fetchMock.mockResolvedValue(res(listOf(full)));
+    const err = await findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { maxPages: 2 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReconciliationTruncatedError);
+    expect((err as ReconciliationTruncatedError).pagesSearched).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("onRequest is called once per GET sent, also for the one that fails", async () => {
+    fetchMock.mockResolvedValueOnce(res(listOf(full))).mockResolvedValueOnce(res({}, 429));
+    const onRequest = vi.fn();
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { onRequest })).rejects.toBeInstanceOf(SiigoApiError);
+    expect(onRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("excludePartialMarks skips this app's partial credit notes; without it they still match (callers unchanged)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "NC-P", invoice: { id: "MY-INV" }, observations: "NC Provet #12 · nota" } as never])));
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludePartialMarks: true })).resolves.toBeNull();
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1")).resolves.toEqual({ id: "NC-P" });
+  });
+
+  it("excludePartialMarks keeps a full annulment (Motivo: …)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "NC-F", invoice: { id: "MY-INV" }, observations: "Motivo: Error en la factura" } as never])));
+    await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { excludePartialMarks: true })).resolves.toEqual({ id: "NC-F" });
+  });
+
+  it("an out-of-range maxPages throws before any GET", async () => {
+    for (const maxPages of [0, 6, 1.5]) {
+      await expect(findCreditNoteByInvoice("MY-INV", "tok", "P1", undefined, { maxPages })).rejects.toThrow(/páginas/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("fetchCreditNoteDetail", () => {
   it("parses a detail response with a populated stamp", async () => {
     fetchMock.mockResolvedValue(res({ id: "NC-1", stamp: { cufe: "C1", status: "Accepted" } }));

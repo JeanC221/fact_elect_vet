@@ -3211,7 +3211,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       ignorar `autoRelease` 4, ignorar inicio fiable 3, sin suelos 1, sin `ceil` 2, edad inclusiva 1, sin P3 3, sin
       `document_seen` 6, `annulling` sin `invoice_id` 1. Gates: 93 archivos / 2.393 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.7 — Orquestador de la pasada + auditoría**
+- [x] **6.7 — Orquestador de la pasada + auditoría**
   - Modelo: **Opus** — claims, historial y cupo de Siigo. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/claimReconciler.ts` (nuevo), `src/services/invoiceHistoryRepair.ts` (exporta la
     preparación de la fila desde Siigo, sin cambiar la reparación), `src/mappers/auditEvent.ts` (2 eventos) + tests.
@@ -3222,6 +3222,47 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     decidir; presupuesto < 70 s → no empieza otro claim; gates.
   - Commit: `feat(reconciliation): reconcile orphan claims against Siigo in one bounded pass`
   - Depende de: 6.3, 6.4, 6.5, 6.6.
+  - **Hecho (2026-10-05):** `runClaimReconciliation({ trigger, maxSiigoRequests, maxClaims?, minClaimBudgetMs?, settings? },
+    { getSiigo, deadline, now? })` → resumen (`candidates`, `decided`, `skipped`, `siigoRequests`, `stop`, resultados por
+    claim con código). Lanza **solo** si falla el lease (nada tocado); `ops.reconcile_run` se escribe siempre (`finally`).
+    - **Orden:** < 70 s → ni siquiera se hace el lease (estamparía `reconcile_checked_at` sin escanear) → lease (≤ 10) →
+      emisiones agrupadas por ventana (unión de ventanas P5 en orden de intento, partida si > 7 días) = **un** listado
+      por grupo → por claim `resolveMarker` + 1 GET de detalle si hay 1 coincidencia → anulaciones (NC por factura,
+      `excludeIds` de `credit_note_claims` + 1 detalle) → `decideClaim` (6.6) → almacén (6.5) → `claim.reconcile`
+      **después** de la transacción.
+    - **Tope:** cada GET cuenta (`scan.requests`; un escaneo que lanza tras llegar a Siigo cuenta todas sus páginas;
+      NC vía `onRequest`; detalle +1); el token no cuenta (caché por instancia). Páginas por listado =
+      `min(5, tope − usadas − 1)` (≥ 1): deja 1 para el detalle. `readSiigoRequestCap()` = 12 si
+      `credentials_config.mode = 'production'`, si no (o ilegible) 4. Al llegar al tope: `stop = siigo_cap`.
+    - **Corte:** cualquier fallo de Siigo salvo listado truncado (no-2xx, timeout, red, cuerpo inválido) →
+      `stop = siigo_error`; sin tiempo → `deadline`; token fallido → `siigo_auth`. Los claims ya escaneados se deciden
+      con lo leído (una ausencia de un listado completo sigue valiendo); los no alcanzados quedan arrendados, sin evento
+      (`skipped`).
+    - **Escritura:** `close_invoice` = `closeFoundInvoice` + `insertHistoryRow` en **una** transacción
+      (`inTransaction` del almacén, ahora exportada); BD caída → ROLLBACK, `persisted:false`, claim intacto, sin lanzar.
+      `close_annulment` = `lockClaimIdentity` + `closeAnnulmentClaim` + `writeAnnulmentRows` (extraída de
+      `recordAnnulment`, mismo SQL). `release` → `releaseIfProven`/`releaseAnnulmentIfProven` (el almacén re-prueba con
+      el reloj de la BD: `not_proven` → código `absent`).
+    - **Auditoría:** `claim.reconcile` (`outcome: ok` solo si el código es `emitted`/`annulled`/`released`/
+      `annulment_released` **y** se guardó) y `ops.reconcile_run` (`failed` si el lease falló, `uncertain` si Siigo cortó
+      la pasada). Actor `admin` con disparo `admin`, si no `system`. **`code` con lista cerrada** por evento
+      (`AUDIT_CODE_ALLOWLISTS`): `claim.reconcile` = los 14 códigos de 6.6 (test de tipos en ambos sentidos);
+      `ops.reconcile_run` = `database_unavailable`/`deadline`/`siigo_cap`/`siigo_error`/`siigo_auth`. `detail` de la
+      pasada lleva además `skipped` (desvío menor de §8.2-H).
+    - **Decisiones abiertas que cierra:** (6.4) coincidencia vista con escaneo incompleto → **se cierra** (el documento
+      existe, regla 1.10); (6.5) ambiguo eterno → un `pending`/`unknown` cuyo `last_error` dice «N facturas con la
+      (misma) marca» **no** vuelve a Siigo (solo `recordCheck`, código `ambiguous`): el listado seguiría mostrando las
+      dos (una anulada sigue listada).
+    - **Fuera de los archivos listados** (mínimo): `invoiceHistoryStore.ts` (`writeAnnulmentRows`),
+      `claimReconciliationStore.ts` (exporta `inTransaction`), `creditNoteReconciliation.ts` (`maxPages`, `onRequest`,
+      `excludePartialMarks`), `invoiceReconciliation.ts` (exporta `MAX_RECONCILE_PAGES`, `isEmissionMarker`);
+      `invoiceHistoryRepair.ts` exporta `prepareInvoiceRowFromSiigo` (+ `readPaymentMappings`), la reparación sin cambios.
+    - Tests: 36 en `claimReconciler.test.ts` (Siigo real tras un `fetch` falso, mapper real, almacén falso con
+      snapshot/ROLLBACK) + 5 en `creditNoteReconciliation.test.ts` + 3 en `auditEvent.test.ts`. Mutaciones (16): sin
+      tope, sin corte en no-2xx, sin umbral de 70 s (por claim y antes del lease), sin fila en la transacción, páginas
+      sin tope, no contar escaneo fallido, sin `excludeIds`, sin verificar la factura de la NC, `ok` sin persistir, sin
+      reserva de escritura, sin excluir parciales, re-escanear ambiguos, sin filtro de marca, mapeo por hallazgo, sin
+      cierre solo-claim → ≥ 1 test roto cada una; quitar un código de la lista → `tsc` falla.
 
 - [ ] **6.8 — Endpoint + autenticación de máquina**
   - Modelo: **Opus** — autorización. Salvaguarda: `/code-review high`.
@@ -3391,6 +3432,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
 | 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
 | 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
+| 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3752,6 +3794,32 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   que una clave de cliente corta (`FEV:abc`) coincidía con la factura de otra (`FEV:abcdef`). **CERRADO en 6.4**
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
+
+**Hallazgos de 6.7 (2026-10-05, `/code-review high`: 10 hallazgos, 9 aplicados):**
+
+- **(6.7) Aplicados:** #1 🔴 una NC parcial cuya fila de `credit_note_claims` ya no existe (liberada por el admin) o
+  sin id se tomaba como la anulación total → claim `annulled` y original `Annulled` sin NC total (ahora
+  `excludePartialMarks`: fuera toda fila con `observations` «NC Provet #…»); #2 una factura que no produce fila válida
+  dejaba el claim `pending` para siempre (gastando cupo y liberable por el admin) → `InvalidHistoryEntryError` cierra
+  el claim solo (`persisted:false`, la fila queda a la reparación); BD caída sigue dejando el claim intacto; #3
+  escrituras tras agotar el deadline en un listado → Siigo recibe `deadline − 30 s`; #4 ambiguos re-escaneados (ver
+  6.7); #5 una clave sin forma de marca tumbaba el grupo y contaba páginas fantasma; #6/#7 mapeo de pagos leído por
+  hallazgo y contado como petición; #8 retorno sin uso en `writeAnnulmentRows`; #9 `MAX_PAGES` duplicado.
+- **(6.7) La ruta de anulación tiene el mismo defecto que #1** (`reconcileCreditNote` en `credit-notes/route.ts` busca
+  sin `excludePartialMarks`): tras un POST ambiguo cuya NC total no se creó, una NC parcial previa de la misma factura
+  en la ventana de ayer → mañana se tomaría como la anulación. No se cambia en 6.7 (llamadores sin cambios, §8.3 6.4).
+  **ABIERTO**, microtarea propia (Opus: claims de anulación). Además, una NC parcial creada **a mano en Siigo Nube** (sin
+  la marca) sigue sin poder distinguirse de la total: `reason` no figura en la respuesta documentada del GET
+  (`API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). **ABIERTO**, medir con la primera NC real.
+- **(6.7) `annulling` ambiguo sigue re-escaneándose** cada 5 min (`markAmbiguous` no le deja motivo, a propósito: 4.9).
+  Acotado por el tope por pasada. **ABIERTO**, menor.
+- **(6.7) La reparación (`invoiceHistoryRepair.writeRow`) mantiene su copia** del `UPDATE … 'Annulled'` y de
+  `buildAnnulmentHistory` (necesita comprobar la consulta del original antes de escribir). Unificar con
+  `writeAnnulmentRows` = refactor de 4.7. **ABIERTO**, menor.
+- **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
+  defecto el disparo de la cola nunca empezaría un claim. 6.10 pasa `minClaimBudgetMs` (opción ya expuesta) y decide
+  si 40 s alcanzan para 1 página + detalle. **ABIERTO**.
+- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.clinerules`). **ABIERTO**, con el resto.
 
 **Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
 

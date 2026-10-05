@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
+import type { ReconcileCode } from "./claimReconciliation";
 import {
   sanitizeAuditEvent,
+  CLAIM_RECONCILE_CODES,
+  RECONCILE_RUN_CODES,
   describeInvoiceEmit,
   INVOICE_EMIT_CODE_OUTCOMES,
   describeAnnulmentEmit,
@@ -575,5 +578,45 @@ describe("describeLogin (task 3.9)", () => {
     const e = describeLogin(admin);
     expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role } });
     expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null });
+  });
+});
+
+describe("claim.reconcile / ops.reconcile_run (task 6.7)", () => {
+  // Every code the mapper can produce is allowed, and nothing else (type-level, both ways).
+  type Listed = (typeof CLAIM_RECONCILE_CODES)[number];
+  const everyCodeListed: [ReconcileCode] extends [Listed] ? true : never = true;
+  void everyCodeListed;
+
+  it("keeps an allowed code and the allow-listed detail only", () => {
+    const e = sanitizeAuditEvent({
+      event: "claim.reconcile",
+      outcome: "ok",
+      actor_role: "system",
+      code: "emitted",
+      consultation_id: "C1",
+      document_id: "INV-1",
+      detail: { previousStatus: "pending", absentCount: 0, trigger: "cron", persisted: true, lastError: "secret" },
+    });
+    expect(e).toMatchObject({ code: "emitted", detail: { previousStatus: "pending", absentCount: 0, trigger: "cron", persisted: true } });
+    expect(JSON.stringify(e)).not.toContain("secret");
+  });
+
+  it("drops a code outside the closed lists", () => {
+    expect(sanitizeAuditEvent({ event: "claim.reconcile", outcome: "uncertain", actor_role: "system", code: "free text" })?.code).toBeNull();
+    expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", code: "emitted" })?.code).toBeNull();
+    expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", code: "siigo_cap" })?.code).toBe("siigo_cap");
+    expect(CLAIM_RECONCILE_CODES).toHaveLength(14);
+    expect(RECONCILE_RUN_CODES).toContain("database_unavailable");
+  });
+
+  it("ops.reconcile_run keeps its counts and refuses an unknown trigger", () => {
+    const e = sanitizeAuditEvent({
+      event: "ops.reconcile_run",
+      outcome: "ok",
+      actor_role: "system",
+      detail: { trigger: "cron", candidates: 3, decided: 1, skipped: 0, siigoRequests: 4, extra: 1 },
+    });
+    expect(e?.detail).toEqual({ trigger: "cron", candidates: 3, decided: 1, skipped: 0, siigoRequests: 4 });
+    expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "nope" } })?.detail).toBeNull();
   });
 });

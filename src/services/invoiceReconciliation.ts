@@ -40,6 +40,11 @@ export function buildEmissionMarker(emissionKey: string): string {
 const EMISSION_MARKER = /^FEV:[A-Za-z0-9]+$/;
 const MARKER_TOKENS = /FEV:[A-Za-z0-9]+/g;
 
+/** Task 6.7 — `marker` has the shape `scanInvoiceMarkers` accepts (it throws on any other). */
+export function isEmissionMarker(marker: string): boolean {
+  return EMISSION_MARKER.test(marker);
+}
+
 /** Staff-facing note stored on the Siigo document. */
 export function buildObservations(consultationId: string, emissionKey: string): string {
   return `Consulta Provet #${consultationId} · ${buildEmissionMarker(emissionKey)}`;
@@ -146,7 +151,8 @@ export function windowQuery(window?: ReconcileWindow): string {
   return `created_start=${w.start}&created_end=${w.end}`;
 }
 
-const MAX_RECONCILE_PAGES = 5;
+/** Most list pages one lookup reads (C-7); also the cap of `scanInvoiceMarkers`/`findCreditNoteByInvoice`. */
+export const MAX_RECONCILE_PAGES = 5;
 
 /**
  * Per-request ceiling for a Siigo reconciliation lookup (one list page or one
