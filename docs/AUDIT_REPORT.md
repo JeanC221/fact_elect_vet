@@ -3900,3 +3900,17 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   identidad en el `WHERE` bastaría. Lo pide §8.2-B («todas releen `FOR UPDATE`»). Aceptado.
 - **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `.clinerules`). **ABIERTO**, con el
   resto de violaciones.
+
+- **(T6 pre-merge, `/code-review high` 2026-10-05) Corregido:** `EmissionUnverifiedError` ponía los textos de error del POST y de la
+  verificación (sin límite) delante de «SÍ existe» / «NO la reemita»; el corte de 500 caracteres de `last_error` podía
+  borrarlos y el guard `DOCUMENT_SEEN` del reconciliador ya no habría reconocido el claim (con
+  `RECONCILE_AUTO_RELEASE=on`, riesgo de doble factura). Ahora cada texto se acota a 100 caracteres
+  (`route.ts`, test nuevo). `.env.example` documenta `CRON_SECRET`, `RECONCILE_AUTO_RELEASE`, `RECONCILE_MIN_AGE_MINUTES`.
+- **(T6, abierto, no bloquea el merge: la liberación automática está apagada)** (1) Una anulación ambigua
+  (`annulling` con varias NC) se vuelve a escanear en cada pasada porque `KNOWN_AMBIGUOUS` solo corta las emisiones:
+  gasta cupo de Siigo. (2) La expresión «facturas con la (misma) marca» está duplicada en `claimReconciliation.ts` y
+  `claimReconciler.ts`; unificar en una constante exportada. (3) `proxy.ts`: cualquier `Authorization: Bearer` salta la
+  comprobación de cookie en la ruta de reconciliación; una sesión admin con ese encabezado ajeno recibe 401/503.
+  (4) `mappers/claimReconciliation.ts` se declara puro pero importa `creditNoteVoidsInvoice` de `invoiceClaims`
+  (arrastra el pool de BD). (5) El mapper juzga edad/ausencia con el reloj de la app y el almacén con el de la BD:
+  seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.

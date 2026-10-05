@@ -751,14 +751,30 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(db.log).not.toContain("DELETE FROM invoice_claims");
       });
 
-      it("a long POST error still reaches last_error before the 500-char cut", async () => {
+      it("found marker with long POST and lookup errors: last_error keeps 'SÍ existe' and 'NO la reemita' after the 500-char cut", async () => {
+        vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", `Siigo 500: ${"x".repeat(900)}`, 500));
+        vi.mocked(reconcileInvoice).mockRejectedValue(
+          new InvoiceDetailUnreadableError({ id: "INV-9", number: 77 }, new SiigoApiError("default", `detalle: ${"y".repeat(900)}`, 500)),
+        );
+
+        await POST(makeRequest(validBody));
+
+        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        expect(lastError).toContain("SÍ existe en Siigo (id INV-9");
+        expect(lastError).toContain("NO la reemita");
+      });
+
+      it("a long POST error reaches last_error shortened (100 chars) so the advice survives the 500-char cut", async () => {
         const longPost = `Siigo 500: ${"x".repeat(300)}`;
         vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("unhandled_error", longPost, 500));
         vi.mocked(reconcileInvoice).mockRejectedValue(new SiigoApiError("default", "La verificación en Siigo falló (HTTP 429).", 429));
 
         await POST(makeRequest(validBody));
 
-        expect(claims.get(CONSULTATION_ID)?.last_error).toContain(longPost);
+        const lastError = claims.get(CONSULTATION_ID)?.last_error ?? "";
+        expect(lastError).toContain(longPost.slice(0, 100));
+        expect(lastError).not.toContain(longPost);
+        expect(lastError).toContain("revise en Siigo Nube");
       });
 
       it("a non-Siigo failure of the lookup (unreadable answer) is unverified too, not a 400 invalid_payload", async () => {

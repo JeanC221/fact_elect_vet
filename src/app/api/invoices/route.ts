@@ -148,11 +148,11 @@ class EmissionUnverifiedError extends Error {
     const found = verificationError instanceof InvoiceDetailUnreadableError ? verificationError.foundInvoice : undefined;
     const lookup = verificationError instanceof InvoiceDetailUnreadableError ? verificationError.detailError : verificationError;
     super(
-      `Siigo falló al emitir (${errorText(postError)}) ` +
+      `Siigo falló al emitir (${boundedErrorText(postError)}) ` +
         (found
-          ? `pero la factura SÍ existe en Siigo (${foundInvoiceLabel(found)}); no se pudo leer su CUFE (${errorText(lookup)}). ` +
+          ? `pero la factura SÍ existe en Siigo (${foundInvoiceLabel(found)}); no se pudo leer su CUFE (${boundedErrorText(lookup)}). ` +
             "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo."
-          : `y la verificación también falló (${errorText(lookup)}): no se sabe si la factura se creó. ` +
+          : `y la verificación también falló (${boundedErrorText(lookup)}): no se sabe si la factura se creó. ` +
             "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla."),
     );
     this.name = "EmissionUnverifiedError";
@@ -160,6 +160,17 @@ class EmissionUnverifiedError extends Error {
 }
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/**
+ * Bounded copy for `EmissionUnverifiedError`: its message lands in the claim's
+ * `last_error`, cut at 500 chars, and the "SÍ existe" / "NO la reemita" parts that
+ * follow must survive the cut (the reconciler's document-seen guard reads them).
+ * Two texts at 100 chars plus the fixed parts stay under ~450.
+ */
+const ERROR_TEXT_MAX = 100;
+const boundedErrorText = (e: unknown): string => {
+  const text = errorText(e);
+  return text.length > ERROR_TEXT_MAX ? `${text.slice(0, ERROR_TEXT_MAX)}…` : text;
+};
 const foundInvoiceLabel = (found: ReconciledInvoice): string =>
   `id ${found.id}${found.number !== undefined ? `, número ${found.number}` : ""}`;
 
