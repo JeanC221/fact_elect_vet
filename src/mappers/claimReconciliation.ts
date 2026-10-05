@@ -107,6 +107,15 @@ export interface ClaimDecision {
 
 const MINUTE_MS = 60_000;
 
+/**
+ * Strictly older than `minAgeMin` whole minutes, like the lease's
+ * `attempt_started_at < now() - minAge`. Shared with the queue (5.3) so the
+ * queue never calls a claim orphaned that the reconciler still sees in flight.
+ */
+export function attemptOlderThan(attemptStartedAt: Date, now: Date, minAgeMin: number): boolean {
+  return now.getTime() - attemptStartedAt.getTime() > minAgeMin * MINUTE_MS;
+}
+
 const CHECK: ClaimAction = { kind: "check" };
 const FAILED_CODE = { truncated: "truncated", timeout: "error", http: "error", budget: "error", claim_changed: "claim_changed" } as const;
 
@@ -128,8 +137,7 @@ export function decideClaim(claim: DecisionClaim, scan: ClaimScan, now: Date, op
   if (Number.isNaN(now.getTime())) throw new RangeError("Hora de la decisión inválida.");
 
   const annulling = claim.status === "annulling";
-  // Strictly older, like the lease's `attempt_started_at < now() - minAge`.
-  const oldEnough = now.getTime() - claim.attemptStartedAt.getTime() > minAge * MINUTE_MS;
+  const oldEnough = attemptOlderThan(claim.attemptStartedAt, now, minAge);
   const notOurs = annulling && (claim.lastError !== null || claim.invoiceId === null);
   if (notOurs || !oldEnough) return { action: CHECK, code: "not_eligible" };
 

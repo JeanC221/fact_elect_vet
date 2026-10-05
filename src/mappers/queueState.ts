@@ -1,0 +1,219 @@
+import { attemptOlderThan, clampMinutes, MIN_AGE_FLOOR_MINUTES } from "@/mappers/claimReconciliation";
+import type { CredentialRole } from "@/services/auth";
+
+/**
+ * Task 5.3 — the billing state of one queue row (`docs/AUDIT_REPORT.md` §9.2-B).
+ * Pure: no I/O, no clock of its own — `now` is the server's (Postgres) clock
+ * that 5.4 reads, so every workstation and lambda ages a claim the same way.
+ *
+ * Precedence: claim > history without a claim > soft lock > pending. The claim
+ * is the only real lock; the soft lock only ever turns a billable row into
+ * EN_EDICION (rows 2 and 13, reason `editing_elsewhere`) and is dropped entirely
+ * everywhere else, so it can never hide, unblock or block a claim state.
+ *
+ * An unrecognised claim status is ERROR (row 14), never "no claim": reading it
+ * as absent would offer a consultation that may already hold a DIAN document.
+ */
+
+export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR";
+
+/** §9.2-B `reason` column; `editing_elsewhere` is row 2 (no billing context to report). */
+export type QueueStateReason =
+  | "editing_elsewhere"
+  | "legacy_history"
+  | "emitting"
+  | "orphan_pending"
+  | "unknown"
+  | "history_missing"
+  | "dian_rejected"
+  | "annulling"
+  | "orphan_annulling"
+  | "annulment_unconfirmed"
+  | "rebill"
+  | "unknown_status";
+
+/** The `invoice_claims` columns the rule reads (5.4 returns them raw). */
+export interface QueueClaimInput {
+  /** Typed as text on purpose: row 14 handles a status this code does not know. */
+  status: string;
+  invoiceId: string | null;
+  lastError: string | null;
+  /** `NOT NULL` since 6.2: start of the current emission or annulment attempt. */
+  attemptStartedAt: Date;
+}
+
+export interface QueueHistoryInput {
+  /** Any `invoices` row for the consultation, whatever its status. */
+  hasRows: boolean;
+  /** Status of the `invoices` row whose `invoice_id` is the claim's; `null` = no such row. */
+  claimRowStatus: string | null;
+}
+
+export interface QueueLockInput {
+  role: CredentialRole;
+  since: Date;
+  until: Date;
+  /** `editing_by` = the caller's `X-Device-Id`, compared by the server (§9.2-C). */
+  mine: boolean;
+}
+
+export interface QueueStateInput {
+  claim: QueueClaimInput | null;
+  history: QueueHistoryInput;
+  lock: QueueLockInput | null;
+  now: Date;
+  /** `RECONCILE_MIN_AGE_MINUTES`; clamped to T6's floor exactly as the reconciler does. */
+  minAgeMinutes: number;
+}
+
+export interface QueueRowState {
+  state: QueueState;
+  reason: QueueStateReason | null;
+  /** Staff-facing Spanish detail without clock times: the UI formats `since`. */
+  message: string | null;
+  /** The claim's invoice. Never set for row 13: `markClaimAnnulled` overwrote it. */
+  invoiceId?: string;
+  /** Row 13 only: the credit note that voided the invoice (`invoice_claims.invoice_id` after annulment). */
+  creditNoteId?: string;
+  since?: Date;
+  /** Only present where the lock counts (rows 1–3 and 13). The holder's id never leaves the server. */
+  editing?: { mine: boolean; role: CredentialRole; until: Date };
+}
+
+/** «Facturar» enabled; EN_EDICION is enabled with a warning (§9.2-E). */
+export function canBill(state: QueueState): boolean {
+  return state === "PENDIENTE" || state === "EN_EDICION";
+}
+
+/** A `last_error` is free text from Siigo/the routes: keep the queue cell bounded. */
+export const MAX_MESSAGE_LENGTH = 200;
+
+const ROLE_LABEL: Record<CredentialRole, string> = { admin: "admin", employee: "recepción" };
+
+/** Whitespace-collapsed and bounded; blank → `fallback`. Cuts by code point, never inside a surrogate pair. */
+function trimMessage(text: string | null, fallback: string): string {
+  const flat = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!flat) return fallback;
+  const chars = Array.from(flat);
+  return chars.length > MAX_MESSAGE_LENGTH ? `${chars.slice(0, MAX_MESSAGE_LENGTH - 1).join("")}…` : flat;
+}
+
+function assertDate(value: Date, what: string): void {
+  if (Number.isNaN(value.getTime())) throw new RangeError(`${what} inválido.`);
+}
+
+function withInvoice(row: QueueRowState, invoiceId: string | null): QueueRowState {
+  return invoiceId ? { ...row, invoiceId } : row;
+}
+
+/** Rows 1–3 and 13: a billable row, unless another workstation holds a live lock. */
+function billable(base: QueueRowState, lock: QueueLockInput | null, now: Date): QueueRowState {
+  if (!lock || lock.until.getTime() <= now.getTime()) return base;
+  const editing = { mine: lock.mine, role: lock.role, until: lock.until };
+  if (lock.mine) return { ...base, editing };
+  // The warning wins over row 13's «puede refacturarse»; `creditNoteId` still says it was annulled.
+  return {
+    ...base,
+    state: "EN_EDICION",
+    reason: "editing_elsewhere",
+    message: `Abierta en otro puesto (${ROLE_LABEL[lock.role]})`,
+    since: lock.since,
+    editing,
+  };
+}
+
+function fromClaim(claim: QueueClaimInput, history: QueueHistoryInput, stale: boolean): QueueRowState {
+  const since = claim.attemptStartedAt;
+  switch (claim.status) {
+    case "pending":
+      return stale
+        ? { state: "ERROR", reason: "orphan_pending", message: "Emisión sin confirmar; la revisión automática está en curso", since }
+        : { state: "EN_PROCESO", reason: "emitting", message: "Emitiéndose", since };
+    case "unknown":
+      return withInvoice(
+        {
+          state: "ERROR",
+          reason: "unknown",
+          message: trimMessage(claim.lastError, "El resultado de la emisión no se pudo confirmar"),
+        },
+        claim.invoiceId,
+      );
+    case "emitted": {
+      const id = claim.invoiceId;
+      if (history.claimRowStatus === "Rejected") {
+        return withInvoice(
+          { state: "ERROR", reason: "dian_rejected", message: id ? `La DIAN rechazó la factura ${id}` : "La DIAN rechazó la factura" },
+          id,
+        );
+      }
+      if (history.claimRowStatus === null) {
+        return withInvoice({ state: "FACTURADO", reason: "history_missing", message: "Facturada (registro pendiente de reparar)" }, id);
+      }
+      return withInvoice({ state: "FACTURADO", reason: null, message: null }, id);
+    }
+    case "annulling":
+      // Task 4.9 — a reason on `annulling` is a credit note the DIAN did not
+      // accept: the invoice is still alive, and nothing is in flight.
+      if (claim.lastError !== null) {
+        return withInvoice(
+          {
+            state: "FACTURADO",
+            reason: "annulment_unconfirmed",
+            message: trimMessage(claim.lastError, "La nota crédito no fue aceptada; la factura sigue vigente"),
+          },
+          claim.invoiceId,
+        );
+      }
+      if (!stale) return withInvoice({ state: "EN_PROCESO", reason: "annulling", message: "Anulación en curso", since }, claim.invoiceId);
+      // The reconciler skips an `annulling` without its invoice (`decideClaim`'s `notOurs`): do not promise a review.
+      return withInvoice(
+        {
+          state: "ERROR",
+          reason: "orphan_annulling",
+          message: claim.invoiceId
+            ? "Anulación sin confirmar; la revisión automática está en curso"
+            : "Anulación sin confirmar; requiere revisión manual en Emisiones bloqueadas",
+          since,
+        },
+        claim.invoiceId,
+      );
+    case "annulled": {
+      // `markClaimAnnulled` stores the credit note's id in `invoice_id`; the voided invoice's id is gone.
+      const creditNoteId = claim.invoiceId;
+      const row: QueueRowState = {
+        state: "PENDIENTE",
+        reason: "rebill",
+        message: creditNoteId ? `Factura anulada (nota crédito ${creditNoteId}); puede refacturarse` : "Factura anulada; puede refacturarse",
+      };
+      return creditNoteId ? { ...row, creditNoteId } : row;
+    }
+    default:
+      return {
+        state: "ERROR",
+        reason: "unknown_status",
+        message: trimMessage(`Estado de emisión no reconocido: ${claim.status}`, "Estado de emisión no reconocido"),
+      };
+  }
+}
+
+/** §9.2-B for one row. */
+export function queueRowState(input: QueueStateInput): QueueRowState {
+  const { claim, history, lock, now } = input;
+  assertDate(now, "Hora del servidor");
+  if (lock) {
+    assertDate(lock.since, "Inicio del bloqueo");
+    assertDate(lock.until, "Vencimiento del bloqueo");
+  }
+  const minAge = clampMinutes(input.minAgeMinutes, MIN_AGE_FLOOR_MINUTES, "Antigüedad mínima");
+
+  if (claim) {
+    assertDate(claim.attemptStartedAt, "Inicio del intento");
+    const row = fromClaim(claim, history, attemptOlderThan(claim.attemptStartedAt, now, minAge));
+    return claim.status === "annulled" ? billable(row, lock, now) : row;
+  }
+  if (history.hasRows) {
+    // B9 — no claim to guard it: offering it would let `acquireInvoiceClaim` stamp a second invoice.
+    return { state: "FACTURADO", reason: "legacy_history", message: "Facturada (registro sin claim)" };
+  }
+  return billable({ state: "PENDIENTE", reason: null, message: null }, lock, now);
+}

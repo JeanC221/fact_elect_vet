@@ -3798,7 +3798,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     días**; la fila 4 de §9.2-B no cambia (B9 = FACTURADA solo cuenta lo de la ventana). Vercel: deploy de `c922395`
     en `READY`; los runs programados de «Reconcile claims» del 21:31 y 22:30 UTC en verde.
 
-- [ ] **5.3 — Regla pura del estado de la cola**
+- [x] **5.3 — Regla pura del estado de la cola**
   - Modelo: **Opus** — mapea estados de `invoice_claims`. Salvaguarda: `/code-review high`.
   - Archivos: `src/mappers/queueState.ts` (nuevo) + test.
   - Cambio: §9.2-B (14 filas) con tipo `QueueState` exportado (lo reusan ruta y UI); `minAgeMinutes` con el suelo
@@ -3808,6 +3808,22 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     historial → PENDIENTE» rompen ≥ 1 test cada una; gates.
   - Commit: `feat(queue): pure per-row billing state from claims, history and soft lock`
   - Depende de: —.
+  - **Hecho (2026-10-05):** `queueRowState(input)` → `{ state, reason, message, invoiceId?, creditNoteId?, since?,
+    editing? }`; `QueueState` = `PENDIENTE | EN_EDICION | EN_PROCESO | FACTURADO | ERROR` (ASCII); `canBill(state)`
+    (solo PENDIENTE y EN_EDICION). El suelo y el redondeo vienen de `claimReconciliation.ts` (`MIN_AGE_FLOOR_MINUTES`,
+    `clampMinutes` y el nuevo `attemptOlderThan`, que `decideClaim` también usa ahora): **la constante vive en
+    `src/mappers/claimReconciliation.ts`, no en `claimReconciler.ts`** como decía el plan. Desvíos de §9.2-B:
+    (a) `message` no lleva horas («desde HH:MM» lo compone la UI con `since`; el reloj es el de Postgres);
+    (b) **fila 13: `markClaimAnnulled` sobrescribe `invoice_id` con el id de la NC** → sale como `creditNoteId`, no
+    `invoiceId`, y el texto es «Factura anulada (nota crédito X)»: el id de la factura anulada no está en el claim;
+    (c) EN_EDICION siempre lleva `reason: editing_elsewhere` (también en 13 con bloqueo ajeno; `creditNoteId` se
+    conserva); (d) `hasLiveInvoice` no se recibe: ninguna de las 14 filas lo usa (fila 4 = cualquier fila, respuesta 5
+    de Jean); (e) `editing` solo aparece donde el bloqueo cuenta (1–3, 13); (f) fila 8 sin la fila de **su**
+    `invoice_id` → `history_missing` aunque haya filas de facturas anteriores; (g) `annulling` viejo **sin**
+    `invoice_id` → ERROR con «requiere revisión manual» (el reconciliador lo salta, `notOurs`). Tests: 39 (una por
+    fila + bloqueo vs. 5–12/14 por igualdad estricta con/sin bloqueo propio/ajeno + suelo + entradas inválidas →
+    `RangeError`). Mutaciones: `annulled` → FACTURADO rompe 2, sin claim + historial → PENDIENTE rompe 1, bloqueo en
+    todos los estados rompe 10, estado desconocido → PENDIENTE rompe 4, sin suelo rompe 3.
 
 - [ ] **5.4 — Lectura cruzada en una consulta**
   - Modelo: **Opus** — lee `invoice_claims` y decide qué ve la recepción. Salvaguarda: `/code-review high`.
@@ -4010,6 +4026,7 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
 | T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
 | 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
+| 5.3 | (este commit) | 2.598 | 2026-10-05 | `src/mappers/queueState.ts` (`queueRowState`, `QueueState`, `canBill`) + 39 tests; `attemptOlderThan` exportado de `claimReconciliation.ts` y usado por `decideClaim` y la cola (un solo criterio de «huérfano»). Fila 13 → `creditNoteId` (el claim `annulled` guarda la NC). `/code-review high`: 10 hallazgos, 7 aplicados (#1 `annulling` sin factura no promete revisión automática, #2 EN_EDICION siempre `editing_elsewhere`, #3 `creditNoteId`, #4 `last_error` en blanco → texto fijo, #5 fechas del bloqueo validadas, #8 `attemptOlderThan` compartido, #9 recorte por punto de código), #6 descartado por spec (respuesta 5 de Jean), #7 → §H, #10 descartado (`CHECK` de BD + tipo). Gates: 101 archivos / 2.598 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4542,3 +4559,6 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `invoices_consultation_id_idx`, **un duplicado** (costo: una escritura de más por fila en una tabla de 6 filas).
   Decisión pendiente de Jean: dejarlo (el script del repo lo recrea siempre) o borrar uno de los dos
   (`DROP INDEX public.idx_invoices_consultation;` conserva el nombre del repo). No afecta a 5.3–5.9.
+- **(5.3, abierto, menor)** Un claim `emitted` cuya fila de historial (`invoice_id` del claim) está `Annulled` o `Draft`
+  sale como FACTURADO normal (`reason: null`): la contradicción claim/historial no se señala. No está en la tabla de
+  §9.2-B y no cambia «¿se puede facturar?» (no). Candidato a un `reason` propio en T11 (reconsulta DIAN).
