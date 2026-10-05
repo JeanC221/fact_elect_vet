@@ -66,6 +66,8 @@ export const AUDIT_DETAIL_SCHEMAS = {
     .object({ trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count })
     .partial()
     .strict(),
+  // Task 6.8 — the endpoint's throttle slot, written before a cron/admin pass (`reconcileThrottle.ts`).
+  "ops.reconcile_start": z.object({ trigger: z.enum(RECONCILE_TRIGGERS) }).partial().strict(),
 } as const;
 
 export const auditEventSchema = z.object({
