@@ -3902,6 +3902,13 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 5. **¿Una consulta con fila en `invoices` y sin claim (B9) se trata como FACTURADA?** **Por defecto: sí** (es lo que
    hace hoy el filtro del navegador); V3 de 5.2 dirá cuántas hay.
 
+**Respuestas de Jean (2026-10-05): acepta las respuestas por defecto de las 5 preguntas.**
+1. **Tabla aparte** `consultation_edit_locks` (columnas `editing_by`/`editing_until`), sin tocar `invoice_claims`.
+2. Una consulta **anulada con NC `Accepted` vuelve a la cola como PENDIENTE**, con la nota «Factura X anulada».
+3. **TTL 90 s, latido 30 s**; «Continuar de todos modos» disponible **también para empleados** (es solo un aviso).
+4. **FACTURADAS ocultas** con contador «N facturadas ocultas»; EN_PROCESO, EN_EDICIÓN y ERROR siempre visibles.
+5. Fila en `invoices` sin claim (B9) = **FACTURADA**.
+
 ---
 
 ## R. Registro de ejecución
