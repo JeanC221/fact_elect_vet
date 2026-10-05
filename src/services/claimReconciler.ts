@@ -2,7 +2,14 @@ import { getPool } from "@/services/db";
 import { writeAuditEvent } from "@/services/auditLog";
 import { closeAnnulmentClaim } from "@/services/invoiceClaims";
 import { InvalidHistoryEntryError, insertHistoryRow, writeAnnulmentRows } from "@/services/invoiceHistoryStore";
-import { prepareInvoiceRowFromSiigo, readPaymentMappings } from "@/services/invoiceHistoryRepair";
+import {
+  listHistoryOrphans,
+  prepareInvoiceRowFromSiigo,
+  readPaymentMappings,
+  repairHistoryOrphan,
+  type OrphanKind,
+  type RepairOutcome,
+} from "@/services/invoiceHistoryRepair";
 import {
   AmbiguousReconciliationError,
   MAX_RECONCILE_PAGES,
@@ -80,6 +87,10 @@ export const WRITE_RESERVE_MS = 30_000;
 export const DEFAULT_MIN_AGE_MINUTES = 15;
 /** §8.2-C.4 — a union of attempt windows wider than this is split. */
 export const MAX_UNION_DAYS = 7;
+/** Task 6.12 (§8.5-6) — history orphans (3a–3c) repaired per pass, after the claims, inside the same Siigo cap. */
+export const MAX_HISTORY_REPAIRS = 2;
+/** Task 6.12 — an orphan whose automatic repair did not succeed is not retried for this long (it would recur every pass). */
+export const REPAIR_BACKOFF_HOURS = 24;
 
 const DAY_MS = 86_400_000;
 const OK_CODES: ReadonlySet<ReconcileCode> = new Set(["emitted", "annulled", "released", "annulment_released"]);
@@ -123,6 +134,8 @@ export interface ReconcileRunOptions {
   writeReserveMs?: number;
   /** Defaults to `reconcileSettings()`. */
   settings?: DecisionOptions;
+  /** History orphans repaired after the claims (task 6.12); defaults to `MAX_HISTORY_REPAIRS`, 0 = none. */
+  maxHistoryRepairs?: number;
 }
 
 export interface ReconcileDeps {
@@ -142,6 +155,14 @@ export interface ClaimReconcileResult {
   documentId: string | null;
 }
 
+/** Task 6.12 — one history-orphan repair attempted by the pass. */
+export interface HistoryRepairResult {
+  documentId: string;
+  kind: OrphanKind;
+  /** `repairHistoryOrphan`'s outcome, or `error` when it threw (Siigo or the database; nothing is assumed written). */
+  outcome: RepairOutcome["outcome"] | "error";
+}
+
 export interface ReconcileRunSummary {
   trigger: ReconcileTrigger;
   candidates: number;
@@ -153,6 +174,11 @@ export interface ReconcileRunSummary {
   /** Why the pass ended early; null = it reached every candidate. */
   stop: ReconcileRunCode | null;
   results: ClaimReconcileResult[];
+  /**
+   * Task 6.12 — repairs attempted after the claims. Empty when the claims phase was cut (`stop` set) or no
+   * orphan was due. The repair step never sets `stop`: it only runs on what the claims left of the cap and time.
+   */
+  historyRepairs: HistoryRepairResult[];
 }
 
 interface Pass {
@@ -171,6 +197,7 @@ interface Pass {
   token: SiigoAuthResult | null;
   results: ClaimReconcileResult[];
   decided: number;
+  historyRepairs: HistoryRepairResult[];
 }
 
 /** What Siigo said about one claim, plus what the write needs. */
@@ -498,6 +525,107 @@ async function reconcileAnnulments(pass: Pass, claims: readonly ReconcileCandida
 }
 
 /**
+ * `history.repair` as the admin route records it (`describeHistoryRepair`): the
+ * same `code` per outcome, `ok` for a row written or found, `blocked` for a
+ * refusal that wrote nothing.
+ */
+const REPAIR_AUDIT: Record<RepairOutcome["outcome"], { outcome: "ok" | "blocked"; code: string }> = {
+  repaired: { outcome: "ok", code: "repaired" },
+  already_present: { outcome: "ok", code: "already_present" },
+  not_found: { outcome: "blocked", code: "history_repair_not_found" },
+  not_repairable: { outcome: "blocked", code: "history_repair_not_repairable" },
+  mismatch: { outcome: "blocked", code: "history_repair_mismatch" },
+  claim_changed: { outcome: "blocked", code: "history_repair_claim_changed" },
+};
+
+/**
+ * Documents whose automatic repair did not succeed in the last `REPAIR_BACKOFF_HOURS`.
+ * A mismatch, an unreadable document or a row Siigo's body cannot produce fails the
+ * same way on every pass: without this, two such orphans would take both slots (and
+ * a Siigo GET each) every hour and hide every older orphan behind them.
+ */
+async function recentlyFailedRepairs(documentIds: readonly string[]): Promise<Set<string>> {
+  if (documentIds.length === 0) return new Set();
+  const result = await getPool().query<{ document_id: string }>(
+    `SELECT DISTINCT document_id FROM audit_events
+     WHERE event = 'history.repair' AND actor_role = 'system' AND outcome <> 'ok'
+       AND document_id = ANY($1::text[])
+       AND occurred_at > now() - make_interval(hours => $2)`,
+    [documentIds, REPAIR_BACKOFF_HOURS],
+  );
+  return new Set(result.rows.map((row) => row.document_id));
+}
+
+/**
+ * Task 6.12 (§8.5-6) — after the claims, up to `max` history orphans (queries
+ * 3a–3c) through the admin repair of 4.7: same checks, same transaction, one
+ * Siigo read each (none when the row already exists). Runs only on a pass the
+ * claims did not cut, and only on what they left of the cap and the time; it
+ * never sets `pass.stop` (that code says why the CLAIMS were not all reached).
+ * The first Siigo failure ends the step (§8.2-C.7). Orphans that failed
+ * recently are skipped (`REPAIR_BACKOFF_HOURS`). Never throws.
+ */
+async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
+  const roomForOne = () => pass.deps.deadline.remainingMs() >= pass.minClaimBudgetMs && pass.used < pass.cap;
+  if (max <= 0 || pass.stop || !roomForOne()) return;
+  let due;
+  try {
+    const orphans = await listHistoryOrphans();
+    const skip = await recentlyFailedRepairs(orphans.map((o) => o.documentId));
+    due = orphans.filter((o) => !skip.has(o.documentId)).slice(0, max);
+  } catch (err) {
+    console.error("[reconcile] no se pudieron listar los huérfanos del historial:", err);
+    return;
+  }
+  for (const orphan of due) {
+    if (!roomForOne()) return;
+    let consultationId: string | null = orphan.consultationId;
+    let audit: { outcome: "ok" | "blocked" | "failed" | "uncertain"; code: string };
+    let result: HistoryRepairResult;
+    let siigoFailed = false;
+    let authFailed = false;
+    try {
+      const outcome = await repairHistoryOrphan(orphan.documentId, {
+        // Called only when a Siigo read is needed: one call = one GET.
+        getSiigo: async () => {
+          try {
+            pass.token ??= await pass.deps.getSiigo();
+          } catch (err) {
+            authFailed = true;
+            throw err;
+          }
+          pass.used++;
+          return pass.token;
+        },
+        deadline: pass.siigoDeadline,
+      });
+      if ("entry" in outcome) consultationId = outcome.entry.consultationId;
+      if (outcome.outcome === "mismatch") console.error("[reconcile]", outcome.detail);
+      result = { documentId: orphan.documentId, kind: orphan.kind, outcome: outcome.outcome };
+      audit = REPAIR_AUDIT[outcome.outcome];
+    } catch (err) {
+      console.error(`[reconcile] no se pudo reparar el historial de ${orphan.documentId}:`, err);
+      result = { documentId: orphan.documentId, kind: orphan.kind, outcome: "error" };
+      // As the admin route: a Siigo failure (or an invalid row) rolled back → `failed`; the database may have committed → `uncertain`.
+      siigoFailed = authFailed || err instanceof SiigoApiError || err instanceof ReconciliationBudgetExhaustedError;
+      const failed = siigoFailed || err instanceof InvalidHistoryEntryError;
+      audit = { outcome: failed ? "failed" : "uncertain", code: authFailed ? "siigo_auth" : err instanceof SiigoApiError ? err.code : "unhandled_exception" };
+    }
+    pass.historyRepairs.push(result);
+    await writeAuditEvent({
+      event: "history.repair",
+      outcome: audit.outcome,
+      actor_role: pass.trigger === "admin" ? "admin" : "system",
+      code: audit.code,
+      consultation_id: consultationId,
+      document_id: orphan.documentId,
+      ...(result.outcome === "repaired" ? { detail: { kind: orphan.kind } } : {}),
+    });
+    if (siigoFailed) return;
+  }
+}
+
+/**
  * §8.2-C — one pass. Throws only when the lease itself fails (database
  * unavailable, nothing was touched); `ops.reconcile_run` is written either way.
  */
@@ -505,6 +633,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
   const cap = options.maxSiigoRequests;
   if (!Number.isInteger(cap) || cap < 1) throw new RangeError(`Tope de peticiones a Siigo inválido: ${cap}`);
   const maxClaims = options.maxClaims ?? MAX_LEASE;
+  const maxHistoryRepairs = options.maxHistoryRepairs ?? MAX_HISTORY_REPAIRS;
   const minClaimBudgetMs = options.minClaimBudgetMs ?? MIN_CLAIM_BUDGET_MS;
   const writeReserveMs = options.writeReserveMs ?? WRITE_RESERVE_MS;
   // A reserve ≥ the start budget would lease claims Siigo then gets no time for (each loses 5 minutes).
@@ -528,6 +657,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     token: null,
     results: [],
     decided: 0,
+    historyRepairs: [],
   };
   let candidates: ReconcileCandidate[] = [];
   try {
@@ -543,6 +673,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
       }
       await reconcileEmissions(pass, candidates.filter((c) => c.identity.status !== "annulling"));
       await reconcileAnnulments(pass, candidates.filter((c) => c.identity.status === "annulling"));
+      await repairHistoryOrphans(pass, maxHistoryRepairs);
     }
   } finally {
     await writeAuditEvent({
@@ -567,5 +698,6 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     siigoRequests: pass.used,
     stop: pass.stop,
     results: pass.results,
+    historyRepairs: pass.historyRepairs,
   };
 }

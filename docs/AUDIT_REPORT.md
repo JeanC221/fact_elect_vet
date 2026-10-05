@@ -3371,13 +3371,27 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       pendientes»); `deadline`/`siigo_cap`/código desconocido, aviso; `throttled`, aviso; 200 ilegible, error.
     - Tests: mapper +20 (`invoiceClaimsAdmin.test.ts`), ruta +5. Gates: 98 archivos / 2.519 tests, `tsc` 0, build exit 0.
 
-- [ ] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
+- [x] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
   - Modelo: **Opus** — reconciliación + historial.
   - Archivos: `src/services/claimReconciler.ts` + test.
   - Cambio: tras los claims, hasta 2 `repairHistoryOrphan` por pasada dentro del mismo tope de Siigo.
   - Aceptación: huérfano 3a → fila; 2.ª pasada → `already_present` sin Siigo; gates.
   - Commit: `feat(reconciliation): repair history orphans in the reconciliation pass`
   - Depende de: 6.7.
+  - **Resultado (2026-10-05):** `repairHistoryOrphans` en `claimReconciler.ts`: tras los claims, solo si la pasada no se
+    cortó, hasta `MAX_HISTORY_REPAIRS = 2` llamadas a `repairHistoryOrphan` (4.7, sin cambios) con lo que dejaron el tope
+    de Siigo y el tiempo (cada `getSiigo` = 1 GET contado; `already_present` no gasta ninguno). Cada intento escribe un
+    `history.repair` con los **mismos códigos que la ruta admin** (`repaired`, `history_repair_mismatch`, …; fallo de Siigo
+    → `failed` con el código de Siigo). El paso **nunca toca `stop`** (sigue significando «no se llegó a todos los claims»)
+    y el primer fallo de Siigo lo termina. **Backoff:** un documento con un `history.repair` no-`ok` de `system` en las
+    últimas 24 h se salta (consulta a `audit_events`), para que dos huérfanos que fallan siempre igual no ocupen los dos
+    huecos cada hora. Respuesta del endpoint: `historyRepairs` = conteo por resultado, sin ids. La pasada de la cola
+    (6.10) **no** repara (`maxHistoryRepairs: 0`: sus 40 s y su cupo son para 1 claim). **Desviación de archivos:**
+    además de `claimReconciler.ts`, `claims/reconcile/route.ts` (conteos) y `queueReconcileTrigger.ts` (desactivarla)
+    = 3 archivos de código. `/code-review high`: 8 hallazgos, 6 aplicados (backoff ×2, `stop` intacto, códigos de
+    auditoría, tipo derivado de `RepairOutcome`, estado en `Pass`), 2 → §H (sin `LIMIT` en `listHistoryOrphans`; el panel
+    admin no muestra `historyRepairs`). **No probado contra la BD real:** la consulta de backoff (`make_interval`,
+    `ANY($1::text[])`) solo está cubierta por un mock. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0.
 
 - [ ] **6.13 — 👤 Activación y cierre de T6**
   - Modelo: **Sonnet** — documentación; la activación del flag la decide Jean.
@@ -3503,6 +3517,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
 | 6.8 | (este commit) | 2.472 | 2026-10-05 | `POST /api/claims/reconcile`: Bearer `CRON_SECRET` (SHA-256 + `timingSafeEqual`, 503 si falta o < 32, con la cabecera solo cuenta el secreto) o sesión admin; excepción exacta ruta + método + Bearer en `proxy.ts`; respuesta solo con conteos y códigos; *throttle* global de 2 min con slot de inicio `ops.reconcile_start` bajo `pg_advisory_xact_lock` (desvío del plan: el último `ops.reconcile_run` llega al terminar la pasada). `/code-review high`: 9 hallazgos, 4 aplicados (#1 un `failed` de otro disparo liberaba el slot, #5 `inTransaction` reutilizada, #6 fila vía `sanitizeAuditEvent`, #8 `trim` del secreto), 2 descartados (#2 ventana < presupuesto: el plan fija 2 min y el lease evita solapes de claims; #9 lectura del tope en paralelo: 1 consulta), 3 → §H (#3/#4/#7). SQL del slot probado en Postgres 16 local (6 escenarios + 20 concurrentes → 1). Gates: 97 archivos / 2.472 tests, `tsc` 0, build exit 0 |
 | 6.10 | (este commit) | 2.492 | 2026-10-05 | `GET /api/consultations` programa tras su 200 (`after()`, fuera de la caché) una pasada `queue`: 1 claim, 40 s con fin absoluto ≤ `maxDuration` − 10 s, 20 s para empezar y 10 s de reserva (opción nueva `writeReserveMs`; cierra §H 6.7 «70 s > 40 s»), slot por instancia de 5 min tomado al programar y devuelto si no llega a correr. Servicio nuevo `queueReconcileTrigger.ts`. `/code-review high`: 9 hallazgos, 4 aplicados (#1 fin absoluto, #2 tope leído antes del deadline, #5 validar la reserva, #6 comentarios), 3 descartados (#3 cupo entre instancias: ≤ 6 GET por pasada; #8, #9), 2 → §H (latido filtrado por `cron` para 6.11; ruido de `ops.reconcile_run`). Gates: 98 archivos / 2.492 tests, `tsc` 0, build exit 0 |
+| 6.12 | (este commit) | 2.529 | 2026-10-05 | La pasada cron/admin repara hasta 2 huérfanos 3a–3c (4.7) tras los claims, dentro del mismo tope de Siigo, sin tocar `stop`, con backoff de 24 h por documento fallido (vía `audit_events`) y auditoría con los códigos de la ruta admin; la cola no repara. `/code-review high`: 8 hallazgos, 6 aplicados, 2 → §H. Gates: 98 archivos / 2.529 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3979,3 +3994,10 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (4) `mappers/claimReconciliation.ts` se declara puro pero importa `creditNoteVoidsInvoice` de `invoiceClaims`
   (arrastra el pool de BD). (5) El mapper juzga edad/ausencia con el reloj de la app y el almacén con el de la BD:
   seguro (el almacén revalida) pero puede gastar peticiones. Candidatas a 6.10/6.12.
+
+- **(6.12, abierto)** `listHistoryOrphans()` no tiene `LIMIT`: cada pasada cron/admin lee y mapea todos los huérfanos
+  para usar 2. Irrelevante hoy (3a–3c vacías), caro tras una caída larga de la tabla de historial. Arreglo: variante
+  con `LIMIT` (toca `invoiceHistoryRepair.ts`).
+- **(6.12, abierto)** El panel de Ajustes («Reconciliar ahora», `interpretReconcileResponse` en
+  `mappers/invoiceClaimsAdmin.ts`) ignora el nuevo `historyRepairs` de la respuesta: una pasada que repara 2 filas sin
+  claims bloqueados dice «No había emisiones bloqueadas…». Candidato a 6.13 o T13.

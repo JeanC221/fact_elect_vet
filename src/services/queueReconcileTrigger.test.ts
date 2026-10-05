@@ -48,7 +48,7 @@ describe("scheduleQueueReconciliation (6.10)", () => {
     scheduleQueueReconciliation(T0, MAX, () => T0 + 45_000);
     await runScheduled();
     const [options, deps] = vi.mocked(runClaimReconciliation).mock.calls[0];
-    expect(options).toMatchObject({ trigger: "queue", maxSiigoRequests: 4, maxClaims: 1 });
+    expect(options).toMatchObject({ trigger: "queue", maxSiigoRequests: 4, maxClaims: 1, maxHistoryRepairs: 0 });
     expect(deps.deadline.remainingMs()).toBe(25_000);
   });
 

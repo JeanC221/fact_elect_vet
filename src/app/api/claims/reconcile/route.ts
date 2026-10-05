@@ -49,6 +49,9 @@ async function authenticate(req: NextRequest): Promise<Caller> {
 function summaryBody(summary: ReconcileRunSummary) {
   const codes: Record<string, number> = {};
   for (const r of summary.results) codes[r.code] = (codes[r.code] ?? 0) + 1;
+  // Task 6.12 — outcome counts of the history-orphan repairs, never their ids.
+  const historyRepairs: Record<string, number> = {};
+  for (const r of summary.historyRepairs) historyRepairs[r.outcome] = (historyRepairs[r.outcome] ?? 0) + 1;
   return {
     throttled: false,
     trigger: summary.trigger,
@@ -58,6 +61,7 @@ function summaryBody(summary: ReconcileRunSummary) {
     siigoRequests: summary.siigoRequests,
     stop: summary.stop,
     codes,
+    historyRepairs,
   };
 }
 

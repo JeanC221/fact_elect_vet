@@ -375,7 +375,7 @@ describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the
     await GET(authed("http://localhost/api/consultations"));
     await runAfter();
     const [options, deps] = vi.mocked(runClaimReconciliation).mock.calls[0];
-    expect(options).toEqual({ trigger: "queue", maxSiigoRequests: 12, maxClaims: 1, minClaimBudgetMs: 20_000, writeReserveMs: 10_000 });
+    expect(options).toEqual({ trigger: "queue", maxSiigoRequests: 12, maxClaims: 1, maxHistoryRepairs: 0, minClaimBudgetMs: 20_000, writeReserveMs: 10_000 });
     expect(deps.deadline.remainingMs()).toBeGreaterThan(30_000);
     expect(deps.deadline.remainingMs()).toBeLessThanOrEqual(40_000);
   });

@@ -79,6 +79,8 @@ async function runQueuePass(slot: number, endsAt: number, now: () => number): Pr
         maxClaims: 1,
         minClaimBudgetMs: QUEUE_RECONCILE_MIN_CLAIM_BUDGET_MS,
         writeReserveMs: QUEUE_RECONCILE_WRITE_RESERVE_MS,
+        // Task 6.12: history repairs stay in the cron/admin passes (the queue's 40 s and quota are for one claim).
+        maxHistoryRepairs: 0,
       },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );
