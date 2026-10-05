@@ -3053,7 +3053,7 @@ respuesta de la cola no cambia (T5 decidirá cómo mostrar el estado).
 Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea las
 columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir primero.
 
-- [ ] **6.1 — SQL de T6 (CHECK de `annulling` + columnas) y test de forma**
+- [x] **6.1 — SQL de T6 (CHECK de `annulling` + columnas) y test de forma**
   - Modelo: **Opus** — esquema de BD y estados de `invoice_claims`. Salvaguarda: `/code-review high`.
   - Archivos: `docs/SQL_T6_reconciliacion.sql` (nuevo), `src/test/invoiceClaimsSchema.test.ts` (nuevo).
   - Cambio: §8.2-A (parte 1 separada y ejecutable sola, con su V1); test que exige cada `InvoiceClaimStatus` en el `CHECK`.
@@ -3061,6 +3061,15 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     `annulling` del SQL; gates.
   - Commit: `feat(db): T6 SQL — allow annulling in the claims CHECK and add reconciliation columns`
   - Depende de: —.
+  - **Hecho (2026-10-05):** 2 transacciones (parte 1 sola = CHECK + V1). Parte 2: columna sin `DEFAULT` → backfill
+    `= claimed_at` solo donde `IS NULL` → `SET DEFAULT now()` + `NOT NULL` (con `DEFAULT now()` al crearla las filas
+    viejas tomarían la hora del script; sin el guard una 2.ª ejecución pisaría intentos vivos). Aborta antes del
+    backfill si hay un `annulling` sin inicio (§H 6.1). `lock_timeout = 5s` en ambas. **Probado en Postgres 16
+    local** con el DDL de `scripts/verificar-lock-nc.ts` + el CHECK medido: parte 1 sola admite `annulling`;
+    script completo ×2 → V1–V4 idénticos (solo `NOTICE … skipping`), un `attempt_started_at` escrito entre
+    ejecuciones no se pisa; caso de aborto → `ERROR` y 0 columnas nuevas (ROLLBACK). Test: 9 casos; mutaciones
+    (quitar `annulling` del SQL, quitarlo del tipo → tsc, quitar el guard `IS NULL`, quitar el `DO`, mover
+    `lock_timeout`, añadir `UPDATE invoices`) rompen ≥ 1 cada una.
 
 - [ ] **6.2 — 👤 Jean corre el SQL y se registra el resultado**
   - Modelo: **Haiku** — solo registro.
@@ -3111,7 +3120,8 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
   - Archivos: `src/mappers/claimReconciliation.ts` (nuevo) + test.
   - Cambio: `decideClaim(claim, scan, now, { autoRelease, minAgeMin, absentGapMin })` = tabla §8.2-D.
   - Aceptación: test de tabla con cada fila; 1 ausencia → nunca libera; 2 ausencias con < 10 min → no libera;
-    `autoRelease: false` → nunca `released`; error/truncado → `none`; gates.
+    `autoRelease: false` → nunca `released`; error/truncado → `none`; **inicio no fiable (§H 6.1) + ausente → nunca
+    `absent`/`absent_proven`/liberación**; gates.
   - Commit: `feat(reconciliation): pure decision table for orphan claims`
   - Depende de: — (puede ir en paralelo con 6.4/6.5).
 
@@ -3291,6 +3301,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 | T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
 | T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
+| 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3606,3 +3617,20 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (429/401/404 en la verificación). Sin test. La NC total no lo sufre (`claimResolved`). **ABIERTO → 6.3.**
 - **(T6 plan) `audit_events` tiene 0 filas en producción** (medido): la auditoría de T3 aún no se ha ejercido allí
   (¿no desplegada o sin tráfico?). Comprobar al desplegar; no es de T6.
+
+**Hallazgos de 6.1 (2026-10-05, `/code-review high`):**
+
+- **(6.1, nuevo, 🔴 para 6.6/6.7) `attempt_started_at` puede quedar viejo entre la parte 2 y el despliegue de 6.5.**
+  `DEFAULT now()` solo actúa en `INSERT`; hasta 6.5 dos `UPDATE` no lo tocan: la re-adquisición de un `annulled`
+  (`acquireInvoiceClaim`, `ON CONFLICT … DO UPDATE`, `claimed_at = now()`) y `emitted → annulling`
+  (`acquireAnnulmentClaim`, no toca `claimed_at`). Una ventana P5 anclada a ese inicio viejo no ve el documento de hoy
+  → falso «ausente» → liberación → **doble documento DIAN**. Mitigación en el SQL: aborta si al correr la parte 2
+  ya hay un `annulling` sin inicio. **Regla para 6.6 (decisión) — ABIERTO:** inicio **fiable** si
+  `pending`/`unknown` con `attempt_started_at >= claimed_at`, o `annulling` con `attempt_started_at > claimed_at`
+  (tras 6.5 ambos se cumplen siempre: `INSERT`/re-claim fijan los dos a `now()`; la anulación fija solo el inicio).
+  Inicio no fiable: documento encontrado → se cierra igual (riesgo fiscal cero); ausente → **sin decisión**, nunca
+  cuenta ausencias ni libera (queda al admin). Operativo: Jean corre las partes 1 y 2 juntas (hoy 0 anulaciones) y
+  6.2 registra cualquier fila con `difiere > 0` o `annulling` (V4).
+- **(6.1) Índice parcial vs. orden de candidatos:** `invoice_claims_reconcile_idx (attempt_started_at)` sirve el
+  filtro de §8.2-C.1; el `ORDER BY reconcile_checked_at NULLS FIRST LIMIT 10` se ordena en memoria sobre ese
+  puñado de filas. Aceptado (tabla pequeña); 6.5 no debe asumir que el índice da el orden.
