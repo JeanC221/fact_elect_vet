@@ -3347,7 +3347,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       tomado, slot no devuelto, sin corte de vida, sin recomprobar en `after()`, deadline relativo, sin `after()`, sin
       `maxClaims`, reserva ignorada, sin validar reserva, sin disparo → ≥ 1 test roto cada una.
 
-- [ ] **6.11 — Panel admin**
+- [x] **6.11 — Panel admin**
   - Modelo: **Sonnet** — UI; la regla ya está en 6.6.
   - Archivos: `src/components/InvoiceClaimsPanel.tsx`, `src/mappers/invoiceClaimsAdmin.ts`,
     `src/app/api/invoice-claims/route.ts` + test del mapper.
@@ -3355,6 +3355,21 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
   - Aceptación: error de reconciliación se muestra como error (nunca «sin pendientes»); gates.
   - Commit: `feat(settings): reconciliation status and trigger in the blocked-emissions panel`
   - Depende de: 6.8.
+  - **Hecho (2026-10-05):** `GET /api/invoice-claims` añade `reconcile` por claim (`checkedAt`, `absentCount`,
+    `firstAbsentAt`, `absentProven`) y `heartbeat` (`ok`/`none`/`unreadable`); `claimReconcileStatus.ts` (nuevo, solo
+    lectura). El panel muestra «Último chequeo», «Ausente N veces desde …», «Ausencia probada — liberación segura»,
+    botón «Reconciliar ahora» (POST `/api/claims/reconcile`) y el aviso del latido; aviso reforzado al desbloquear con
+    `absent_count = 0` o estado ilegible.
+    - **«Ausencia probada» = veredicto de la propia pasada**, no los contadores (la hora de la última ausencia no se
+      guarda y `reconcile_checked_at` también se mueve en escaneos truncados): último `claim.reconcile` de la consulta
+      con `code = 'absent_proven'`, no anterior a `attempt_started_at`, `absent_count >= 2`, inicio fiable y claim
+      candidato. Evento perdido (auditoría best-effort) → «no probada» (dirección segura).
+    - **Latido (requisito de 6.10):** solo `detail.trigger = 'cron'`. Se avisa si nunca corrió, es ilegible, tiene
+      > 3 h o la última pasada fue `failed`; solo calla un cron sano. Un fallo al leer estado o latido nunca oculta la
+      lista (`reconcile: null` / `unreadable` → aviso, no «todo bien»).
+    - **Errores:** una pasada con `stop` = `database_unavailable`/`siigo_error`/`siigo_auth` es **error** (nunca «sin
+      pendientes»); `deadline`/`siigo_cap`/código desconocido, aviso; `throttled`, aviso; 200 ilegible, error.
+    - Tests: mapper +20 (`invoiceClaimsAdmin.test.ts`), ruta +5. Gates: 98 archivos / 2.519 tests, `tsc` 0, build exit 0.
 
 - [ ] **6.12 — La pasada también repara huérfanos 3a–3c** (confirmada por Jean, §8.5 pregunta 6)
   - Modelo: **Opus** — reconciliación + historial.

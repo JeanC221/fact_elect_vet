@@ -1,13 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Unlock } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ScanSearch, Unlock } from "lucide-react";
 import {
   parseClaimsResponse,
   claimStatusPresentation,
   formatClaimAge,
   releaseConfirmationMessage,
   interpretReleaseResponse,
+  interpretReconcileResponse,
+  parseHeartbeat,
+  heartbeatNotice,
+  claimReconcileLines,
+  needsReinforcedRelease,
+  type HeartbeatWire,
   parseCreditNoteClaimsResponse,
   creditNoteClaimPresentation,
   creditNoteReleaseConfirmationMessage,
@@ -54,6 +60,8 @@ export function InvoiceClaimsPanel() {
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [banner, setBanner] = useState<Banner>(null);
+  const [heartbeat, setHeartbeat] = useState<HeartbeatWire | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -76,6 +84,7 @@ export function InvoiceClaimsPanel() {
         return;
       }
       setClaims(parsed);
+      setHeartbeat(parseHeartbeat(data));
     } catch {
       setClaims(null);
       setLoadError("Error de red al consultar las emisiones bloqueadas.");
@@ -115,6 +124,24 @@ export function InvoiceClaimsPanel() {
     [load],
   );
 
+  const handleReconcile = useCallback(async () => {
+    setIsReconciling(true);
+    setBanner(null);
+    try {
+      const { status, data } = await apiRequest("/api/claims/reconcile", { method: "POST" });
+      const outcome = interpretReconcileResponse(status, data);
+      setBanner({ tone: outcome.kind === "ok" ? "ok" : outcome.kind === "warn" ? "warn" : "bad", text: outcome.message });
+      // Reload after errors too: the pass may have resolved claims before it was cut short.
+      await load();
+    } catch {
+      setBanner({ tone: "bad", text: "Error de red al reconciliar. No se sabe si la pasada llegó a correr." });
+    } finally {
+      setIsReconciling(false);
+    }
+  }, [load]);
+
+  const notice = heartbeat ? heartbeatNotice(heartbeat) : null;
+
   return (
     <section className="flex w-full max-w-md flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-3">
       <div className="flex items-center justify-between border-b border-grid-line pb-2">
@@ -129,6 +156,23 @@ export function InvoiceClaimsPanel() {
           <RefreshCw className={`h-3 w-3 ${isLoading ? "animate-spin" : ""}`} /> Actualizar
         </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => void handleReconcile()}
+        disabled={isReconciling || isLoading}
+        className="inline-flex items-center justify-center gap-1 self-start rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50"
+        aria-label="Reconciliar ahora las emisiones bloqueadas contra Siigo"
+      >
+        {isReconciling ? <Loader2 className="h-3 w-3 animate-spin" /> : <ScanSearch className="h-3 w-3" />} Reconciliar ahora
+      </button>
+
+      {notice && (
+        <div className={`flex items-start gap-2 rounded-md border p-2 text-xs ${BANNER_TONE[notice.tone]}`} role="alert">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>{notice.text}</span>
+        </div>
+      )}
 
       <p className="text-[11px] text-muted">
         Consultas que quedaron bloqueadas tras un fallo de emisión. Desbloquear permite volver a facturarlas.
@@ -171,6 +215,7 @@ export function InvoiceClaimsPanel() {
             const presentation = claimStatusPresentation(c.status);
             const isConfirming = confirmingId === c.consultationId;
             const isReleasing = releasingId === c.consultationId;
+            const reconcileLines = claimReconcileLines(c);
             return (
               <li key={c.consultationId} className="flex flex-col gap-1 rounded-md border border-grid-line p-2">
                 <div className="flex items-center justify-between gap-2">
@@ -187,6 +232,17 @@ export function InvoiceClaimsPanel() {
                   {c.invoiceId ? ` · Factura ${c.invoiceId}` : ""}
                 </p>
                 <p className="text-2xs text-muted">{presentation.hint}</p>
+                {reconcileLines && (
+                  <div className="flex flex-col gap-0.5 text-2xs text-muted">
+                    <span>{reconcileLines.checked}</span>
+                    {reconcileLines.absent && <span>{reconcileLines.absent}</span>}
+                    {reconcileLines.provenLabel && (
+                      <span className="self-start rounded-md border border-status-accepted-border bg-status-accepted-bg px-2 py-0.5 font-semibold text-status-accepted-text">
+                        {reconcileLines.provenLabel}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {c.lastError && (
                   <p className="truncate text-2xs text-status-rejected-text" title={c.lastError}>
                     Último error: {c.lastError}
@@ -207,7 +263,7 @@ export function InvoiceClaimsPanel() {
 
                 {isConfirming && (
                   <div className="mt-1 flex flex-col gap-2 rounded-md border border-status-draft-border bg-status-draft-bg p-2">
-                    <p className="text-2xs text-status-draft-text">{releaseConfirmationMessage(c.consultationId)}</p>
+                    <p className="text-2xs text-status-draft-text">{releaseConfirmationMessage(c.consultationId, needsReinforcedRelease(c))}</p>
                     <div className="flex gap-2">
                       <button
                         type="button"

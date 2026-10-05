@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
+import { listReconcileState, readCronHeartbeat } from "@/services/claimReconcileStatus";
 import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceClaimRelease } from "@/mappers/auditEvent";
@@ -22,13 +23,48 @@ export const dynamic = "force-dynamic";
  * the only remedy is hand-written SQL against the production database.
  */
 
+/** Never throws: any failure reading or formatting the heartbeat is `unreadable`, so the panel warns instead of the list failing. */
+async function heartbeatWire() {
+  try {
+    const h = await readCronHeartbeat();
+    if (!h) return { status: "none" as const };
+    return { status: "ok" as const, lastRunAt: h.lastRunAt.toISOString(), outcome: h.outcome, code: h.code };
+  } catch {
+    return { status: "unreadable" as const };
+  }
+}
+
 /** GET — list every claim an admin might need to act on (anything not cleanly emitted). */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   try {
     const claims = await listOpenClaims();
-    return NextResponse.json({ claims, count: claims.length });
+    // Task 6.11 — the reconciliation state rides along but never hides the list: a failure here
+    // is reported as `null`/`unreadable`, which the panel shows as a warning, not as «all fine».
+    const [state, heartbeat] = await Promise.all([
+      listReconcileState().catch(() => null),
+      heartbeatWire(),
+    ]);
+    const byId = new Map((state ?? []).map((s) => [s.consultationId, s]));
+    return NextResponse.json({
+      claims: claims.map((c) => {
+        const s = byId.get(c.consultationId);
+        return {
+          ...c,
+          reconcile: s
+            ? {
+                checkedAt: s.checkedAt?.toISOString() ?? null,
+                absentCount: s.absentCount,
+                firstAbsentAt: s.firstAbsentAt?.toISOString() ?? null,
+                absentProven: s.absentProven,
+              }
+            : null,
+        };
+      }),
+      count: claims.length,
+      heartbeat,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Error al consultar las emisiones bloqueadas.";
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });

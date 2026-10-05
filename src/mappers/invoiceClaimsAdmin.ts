@@ -25,11 +25,28 @@ export const invoiceClaimWireSchema = z.object({
   invoiceId: z.string().nullable(),
   claimedAt: z.string().min(1),
   lastError: z.string().nullable(),
+  /** Task 6.11 — null when the server could not read the reconciliation state. */
+  reconcile: z
+    .object({
+      checkedAt: z.string().nullable(),
+      absentCount: z.number().int().nonnegative(),
+      firstAbsentAt: z.string().nullable(),
+      absentProven: z.boolean(),
+    })
+    .nullish(),
 });
+
+export const heartbeatWireSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("ok"), lastRunAt: z.string().min(1), outcome: z.string(), code: z.string().nullable() }),
+  z.object({ status: z.literal("none") }),
+  z.object({ status: z.literal("unreadable") }),
+]);
+export type HeartbeatWire = z.infer<typeof heartbeatWireSchema>;
 
 export const invoiceClaimsResponseSchema = z.object({
   claims: z.array(invoiceClaimWireSchema),
   count: z.number().int().nonnegative(),
+  heartbeat: heartbeatWireSchema.optional(),
 });
 
 export type InvoiceClaimWire = z.infer<typeof invoiceClaimWireSchema>;
@@ -94,6 +111,137 @@ export function parseClaimsResponse(raw: unknown): InvoiceClaimWire[] | null {
   return parsed.success ? parsed.data.claims : null;
 }
 
+/** The heartbeat of a GET body; a missing or malformed one is `unreadable`, never «fine». */
+export function parseHeartbeat(raw: unknown): HeartbeatWire {
+  const parsed = z.object({ heartbeat: heartbeatWireSchema }).safeParse(raw);
+  return parsed.success ? parsed.data.heartbeat : { status: "unreadable" };
+}
+
+// --- Task 6.11: reconciliation status (§8.2-H) ---------------------------------
+
+/** §8.2-F — the hourly cron is considered dead after this long without a pass. */
+export const HEARTBEAT_STALE_MS = 3 * 60 * 60 * 1000;
+
+export interface PanelNotice {
+  tone: "warn" | "bad";
+  text: string;
+}
+
+/**
+ * Notice above the list about the hourly cron (`trigger = 'cron'` only, §H 6.10).
+ * `null` = healthy: a pass ended less than 3 h ago and did not fail. Anything
+ * else — never ran, unreadable, stale, failed — is shown; silence is reserved
+ * for a proven-healthy cron.
+ */
+export function heartbeatNotice(heartbeat: HeartbeatWire, now: Date = new Date()): PanelNotice | null {
+  if (heartbeat.status === "unreadable") {
+    return { tone: "warn", text: "No se pudo leer cuándo corrió la última reconciliación automática. No se sabe si el cron está vivo." };
+  }
+  if (heartbeat.status === "none") {
+    return { tone: "warn", text: "La reconciliación automática (cron horario) aún no ha corrido ninguna vez." };
+  }
+  const last = new Date(heartbeat.lastRunAt);
+  if (Number.isNaN(last.getTime())) {
+    return { tone: "warn", text: "La fecha de la última reconciliación automática es ilegible. No se sabe si el cron está vivo." };
+  }
+  if (now.getTime() - last.getTime() > HEARTBEAT_STALE_MS) {
+    return {
+      tone: "bad",
+      text: `La última reconciliación automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h): el cron horario puede haber dejado de correr. Revise el workflow «reconcile-claims» en GitHub.`,
+    };
+  }
+  if (heartbeat.outcome === "failed") {
+    return { tone: "bad", text: `La última reconciliación automática (${formatClaimAge(heartbeat.lastRunAt, now)}) falló${heartbeat.code ? ` (${heartbeat.code})` : ""}. Los bloqueos no se están revisando.` };
+  }
+  return null;
+}
+
+export interface ClaimReconcileLines {
+  /** «Último chequeo hace 5 min», or that none happened yet. */
+  checked: string;
+  /** «Ausente 2 veces desde hace 20 min», or null with no absences. */
+  absent: string | null;
+  /** Only when the pass proved the absence. */
+  provenLabel: string | null;
+}
+
+export function claimReconcileLines(claim: InvoiceClaimWire, now: Date = new Date()): ClaimReconcileLines | null {
+  const r = claim.reconcile;
+  if (!r) return null;
+  return {
+    checked: r.checkedAt ? `Último chequeo ${formatClaimAge(r.checkedAt, now)}` : "Aún sin chequeo automático",
+    absent:
+      r.absentCount > 0 && r.firstAbsentAt
+        ? `Ausente ${r.absentCount} ${r.absentCount === 1 ? "vez" : "veces"} desde ${formatClaimAge(r.firstAbsentAt, now)}`
+        : null,
+    provenLabel: r.absentProven ? "Ausencia probada — liberación segura" : null,
+  };
+}
+
+/** True when no scan has ever found the document absent: the release needs the reinforced warning. */
+export function needsReinforcedRelease(claim: InvoiceClaimWire): boolean {
+  return !claim.reconcile || claim.reconcile.absentCount === 0;
+}
+
+/** Extra paragraph of the release confirmation for a claim with `absent_count = 0` (§8.2-H). */
+export const REINFORCED_RELEASE_WARNING =
+  "ATENCIÓN: la reconciliación automática nunca comprobó que esta factura NO exista en Siigo (0 ausencias registradas). " +
+  "Busque la marca en Siigo Nube con cuidado; liberar una emisión que sí existe genera un segundo documento ante la DIAN.";
+
+export type ReconcileNowOutcome =
+  | { kind: "ok"; message: string }
+  | { kind: "warn"; message: string }
+  | { kind: "error"; message: string };
+
+const reconcileBodySchema = z.object({
+  throttled: z.boolean(),
+  candidates: z.number().int().nonnegative().optional(),
+  decided: z.number().int().nonnegative().optional(),
+  skipped: z.number().int().nonnegative().optional(),
+  siigoRequests: z.number().int().nonnegative().optional(),
+  stop: z.string().nullable().optional(),
+  codes: z.record(z.number()).optional(),
+});
+
+const STOP_ERRORS: Record<string, string> = {
+  database_unavailable: "La base de datos falló durante la pasada.",
+  siigo_error: "Siigo respondió con error y la pasada se cortó.",
+  siigo_auth: "No se pudo autenticar con Siigo; la pasada no revisó nada.",
+};
+const STOP_WARNINGS: Record<string, string> = {
+  deadline: "La pasada se quedó sin tiempo antes de revisar todo.",
+  siigo_cap: "La pasada llegó al tope de peticiones a Siigo antes de revisar todo.",
+};
+
+/**
+ * Turn a POST /api/claims/reconcile response into what the admin sees. A pass
+ * that ended on an error is an error — never «no hay pendientes» — and an
+ * unreadable 200 is an error too: nothing is claimed that the body does not say.
+ */
+export function interpretReconcileResponse(status: number, body: unknown): ReconcileNowOutcome {
+  if (status === 401) return { kind: "error", message: "Su sesión expiró. Vuelva a iniciar sesión." };
+  if (status === 403) return { kind: "error", message: "Se requiere rol de administrador para reconciliar." };
+  if (status !== 200) {
+    return { kind: "error", message: extractErrorMessage(body) ?? "No se pudo reconciliar. Inténtelo de nuevo en unos minutos." };
+  }
+  const parsed = reconcileBodySchema.safeParse(body);
+  if (!parsed.success) {
+    return { kind: "error", message: "El servidor devolvió una respuesta inesperada: no se sabe si la reconciliación corrió." };
+  }
+  const r = parsed.data;
+  if (r.throttled) {
+    return { kind: "warn", message: "Ya hubo una reconciliación hace menos de 2 minutos; no se hizo otra. Espere y reintente." };
+  }
+  const stop = r.stop ?? null;
+  const summary = `${r.candidates ?? 0} revisadas, ${r.decided ?? 0} resueltas, ${r.skipped ?? 0} sin revisar.`;
+  if (stop !== null && STOP_ERRORS[stop]) return { kind: "error", message: `${STOP_ERRORS[stop]} ${summary}` };
+  if (stop !== null) return { kind: "warn", message: `${STOP_WARNINGS[stop] ?? `La pasada terminó antes de tiempo (${stop}).`} ${summary}` };
+  if ((r.candidates ?? 0) === 0) {
+    return { kind: "ok", message: "No había emisiones bloqueadas con la antigüedad mínima para reconciliar." };
+  }
+  return { kind: "ok", message: `Reconciliación terminada: ${summary}` };
+}
+
 /** Human-readable claim age, so an admin can tell a live emission from a wedged one. */
 export function formatClaimAge(claimedAt: string, now: Date = new Date()): string {
   const then = new Date(claimedAt);
@@ -109,11 +257,12 @@ export function formatClaimAge(claimedAt: string, now: Date = new Date()): strin
 }
 
 /** Confirmation text shown before a release. Names the consultation explicitly. */
-export function releaseConfirmationMessage(consultationId: string): string {
+export function releaseConfirmationMessage(consultationId: string, reinforced = false): string {
   return (
     `Va a desbloquear la consulta ${consultationId}. ` +
     "Antes de continuar, verifique en Siigo Nube que NO exista una factura para esta consulta. " +
-    "Si existe y la desbloquea, podría emitirse un segundo documento ante la DIAN."
+    "Si existe y la desbloquea, podría emitirse un segundo documento ante la DIAN." +
+    (reinforced ? ` ${REINFORCED_RELEASE_WARNING}` : "")
   );
 }
 

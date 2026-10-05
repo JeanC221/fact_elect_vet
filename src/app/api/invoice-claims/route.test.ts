@@ -94,13 +94,14 @@ beforeEach(() => {
 
 describe("GET /api/invoice-claims", () => {
   it("lists only claims an admin can act on (never cleanly emitted ones)", async () => {
-    queryMock.mockResolvedValue({
+    queryMock.mockResolvedValueOnce({
       rowCount: 2,
       rows: [
         { consultation_id: "c-1", status: "unknown", invoice_id: null, claimed_at: new Date("2026-09-01T10:00:00Z"), last_error: "Siigo no respondió en 120s." },
         { consultation_id: "c-2", status: "pending", invoice_id: null, claimed_at: new Date("2026-09-02T10:00:00Z"), last_error: null },
       ],
     });
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] }); // reconciliation state + heartbeat
 
     const res = await GET(authed("http://localhost/api/invoice-claims"));
     const json = await res.json();
@@ -109,6 +110,71 @@ describe("GET /api/invoice-claims", () => {
     expect(json.count).toBe(2);
     expect(json.claims.map((c: { consultationId: string }) => c.consultationId)).toEqual(["c-1", "c-2"]);
     expect(queryMock.mock.calls[0][0]).toContain("status <> 'emitted'");
+  });
+
+  describe("Task 6.11 — reconciliation state", () => {
+    const CLAIM_ROW = { consultation_id: "c-1", status: "unknown", invoice_id: null, claimed_at: new Date("2026-09-01T10:00:00Z"), last_error: null };
+
+    /** Routes each query by its SQL: the claim list, the per-claim state, the cron heartbeat. */
+    function mockDb(opts: { state?: unknown[] | Error; heartbeat?: unknown[] | Error } = {}) {
+      queryMock.mockImplementation(async (sql: string) => {
+        const pick = (v: unknown[] | Error | undefined) => {
+          if (v instanceof Error) throw v;
+          return { rowCount: (v ?? []).length, rows: v ?? [] };
+        };
+        if (sql.includes("FROM audit_events") && !sql.includes("invoice_claims")) return pick(opts.heartbeat);
+        if (sql.includes("LATERAL")) return pick(opts.state);
+        return { rowCount: 1, rows: [CLAIM_ROW] };
+      });
+    }
+
+    it("merges each claim's state and returns the latest cron heartbeat", async () => {
+      mockDb({
+        state: [{
+          consultation_id: "c-1", reconcile_checked_at: new Date("2026-10-05T11:00:00Z"), reconcile_absent_count: 2,
+          reconcile_first_absent_at: new Date("2026-10-05T10:00:00Z"), absent_proven: true,
+        }],
+        heartbeat: [{ occurred_at: new Date("2026-10-05T11:23:00Z"), outcome: "ok", code: null }],
+      });
+      const json = await (await GET(authed("http://localhost/api/invoice-claims"))).json();
+      expect(json.claims[0].reconcile).toEqual({
+        checkedAt: "2026-10-05T11:00:00.000Z", absentCount: 2, firstAbsentAt: "2026-10-05T10:00:00.000Z", absentProven: true,
+      });
+      expect(json.heartbeat).toEqual({ status: "ok", lastRunAt: "2026-10-05T11:23:00.000Z", outcome: "ok", code: null });
+    });
+
+    it("the heartbeat only counts cron passes, not the queue's", async () => {
+      mockDb();
+      await GET(authed("http://localhost/api/invoice-claims"));
+      const heartbeatSql = queryMock.mock.calls.map(([q]) => String(q)).find((q) => q.includes("ops.reconcile_run"))!;
+      expect(heartbeatSql).toContain("detail->>'trigger' = 'cron'");
+    });
+
+    it("reports no heartbeat as 'none', not as healthy", async () => {
+      mockDb();
+      const json = await (await GET(authed("http://localhost/api/invoice-claims"))).json();
+      expect(json.heartbeat).toEqual({ status: "none" });
+    });
+
+    it("an unreadable state or heartbeat never hides the claim list", async () => {
+      mockDb({ state: new Error("boom"), heartbeat: new Error("boom") });
+      const res = await GET(authed("http://localhost/api/invoice-claims"));
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      expect(json.count).toBe(1);
+      expect(json.claims[0].reconcile).toBeNull();
+      expect(json.heartbeat).toEqual({ status: "unreadable" });
+    });
+
+    it("«proven» requires the pass's own verdict, a reliable start and a standing streak (SQL)", async () => {
+      mockDb();
+      await GET(authed("http://localhost/api/invoice-claims"));
+      const sql = queryMock.mock.calls.map(([q]) => String(q)).find((q) => q.includes("LATERAL"))!;
+      expect(sql).toContain("last.code = 'absent_proven'");
+      expect(sql).toContain("reconcile_absent_count >= 2");
+      expect(sql).toContain("attempt_started_at >= c.claimed_at");
+      expect(sql).toContain("last.occurred_at >= c.attempt_started_at");
+    });
   });
 
   it("returns 500 rather than an empty list when the database is unreachable — an empty list would read as 'nothing is blocked'", async () => {
