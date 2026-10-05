@@ -59,9 +59,10 @@ import type { PaymentMapping } from "@/mappers/catalogMapping";
  * Bounds, so a pass never competes with a live emission for Siigo's quota:
  * - every Siigo GET counts against `maxSiigoRequests` (12 in production, 4 in
  *   sandbox — `readSiigoRequestCap`); the token is not counted (cached per instance);
- * - no claim (or listing) is started with less than 70 s left in the deadline,
- *   and Siigo never gets the last 30 s: they are kept for the writes and the
- *   audit events of the claims already scanned;
+ * - no claim (or listing) is started with less than `minClaimBudgetMs` left
+ *   (default 70 s), and Siigo never gets the last `writeReserveMs` (default
+ *   30 s): they are kept for the writes and the audit events of the claims
+ *   already scanned. The queue pass (6.10, 1 claim, 40 s) uses 20 s / 10 s;
  * - the first Siigo failure other than a truncated listing ends the pass
  *   (§8.2-C.7: a 429 must not become a burst of 429s). Claims already scanned
  *   are still decided with what was read; the rest stay leased and untouched.
@@ -118,6 +119,8 @@ export interface ReconcileRunOptions {
   maxClaims?: number;
   /** Below this much time left, no claim is started. */
   minClaimBudgetMs?: number;
+  /** Kept out of every Siigo lookup for the writes; defaults to `WRITE_RESERVE_MS` (sized for 10 claims). */
+  writeReserveMs?: number;
   /** Defaults to `reconcileSettings()`. */
   settings?: DecisionOptions;
 }
@@ -158,7 +161,7 @@ interface Pass {
   minClaimBudgetMs: number;
   settings: DecisionOptions;
   deps: ReconcileDeps;
-  /** `deps.deadline` minus `WRITE_RESERVE_MS`: what every Siigo lookup gets. */
+  /** `deps.deadline` minus the write reserve: what every Siigo lookup gets. */
   siigoDeadline: Deadline;
   now: () => Date;
   used: number;
@@ -502,15 +505,21 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
   const cap = options.maxSiigoRequests;
   if (!Number.isInteger(cap) || cap < 1) throw new RangeError(`Tope de peticiones a Siigo inválido: ${cap}`);
   const maxClaims = options.maxClaims ?? MAX_LEASE;
+  const minClaimBudgetMs = options.minClaimBudgetMs ?? MIN_CLAIM_BUDGET_MS;
+  const writeReserveMs = options.writeReserveMs ?? WRITE_RESERVE_MS;
+  // A reserve ≥ the start budget would lease claims Siigo then gets no time for (each loses 5 minutes).
+  if (!Number.isFinite(writeReserveMs) || writeReserveMs < 0 || writeReserveMs >= minClaimBudgetMs) {
+    throw new RangeError(`Reserva de escritura inválida: ${writeReserveMs} ms (mínimo para empezar: ${minClaimBudgetMs} ms)`);
+  }
   const pass: Pass = {
     trigger: options.trigger,
     cap,
-    minClaimBudgetMs: options.minClaimBudgetMs ?? MIN_CLAIM_BUDGET_MS,
+    minClaimBudgetMs,
     settings: options.settings ?? reconcileSettings(),
     deps,
     siigoDeadline: {
-      remainingMs: () => Math.max(0, deps.deadline.remainingMs() - WRITE_RESERVE_MS),
-      expired: () => deps.deadline.remainingMs() - WRITE_RESERVE_MS <= 0,
+      remainingMs: () => Math.max(0, deps.deadline.remainingMs() - writeReserveMs),
+      expired: () => deps.deadline.remainingMs() - writeReserveMs <= 0,
     },
     now: deps.now ?? (() => new Date()),
     used: 0,

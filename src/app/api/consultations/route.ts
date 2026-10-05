@@ -18,6 +18,7 @@ import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import { translateSiigoError } from "@/services/errorTranslator";
 import { SiigoApiError } from "@/services/siigoApi";
+import { scheduleQueueReconciliation } from "@/services/queueReconcileTrigger";
 
 export const dynamic = "force-dynamic";
 // QUEUE_BUDGET_MS (60 s) + 20 s margin for serialization (same pattern as 1.4).
@@ -79,6 +80,7 @@ const ranOutOfBudget = (code: string, deadline: Deadline) =>
  * useConsultationQueue.ts.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  const startedAt = Date.now();
   const deadline = createDeadline(QUEUE_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
@@ -102,11 +104,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // every endpoint). Reporting what was actually fetched, and over what
     // window, lets the UI say which of the two it is instead of showing a
     // silent blank list.
-    return NextResponse.json({
+    const response = NextResponse.json({
       rows,
       count: rows.length,
       meta: { provetConsultations, syncWindowDays: syncWindowDays() },
     });
+    // Task 6.10 (§8.2-G) — after the response, outside the cache, at most once
+    // per instance every 5 min; it never changes or fails this answer.
+    scheduleQueueReconciliation(startedAt, maxDuration * 1000);
+    return response;
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
     if (ranOutOfBudget(code, deadline)) {

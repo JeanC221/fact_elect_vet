@@ -3316,7 +3316,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     disparo `schedule` de las :23 llegue (primera ejecución programada pendiente) ni que el correo de fallo salga
     (Jean: deshabilitar/rehabilitar el workflow y probar un fallo, como en 3.15).
 
-- [ ] **6.10 — Disparo al cargar la cola**
+- [x] **6.10 — Disparo al cargar la cola**
   - Modelo: **Opus** — dispara transiciones de claims desde una ruta de empleados.
   - Archivos: `src/app/api/consultations/route.ts` + test.
   - Cambio: §8.2-G (`after()`, throttle por instancia, 40 s, máx. 1 claim, fuera de la caché).
@@ -3324,6 +3324,28 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
     del reconciliador no cambia el 200 de la cola; gates.
   - Commit: `feat(queue): opportunistic orphan-claim reconciliation after queue loads`
   - Depende de: 6.7.
+  - **Hecho (2026-10-05):** `scheduleQueueReconciliation(startedAt, maxDuration·1000)` tras construir la respuesta 200 de
+    `GET /api/consultations` (fuera de `queueReadCache.run`; un 502/503 o un 401 no disparan nada).
+    - **Throttle por instancia:** slot de módulo tomado al **programar** (sondeos durante la pasada no abren otra), 5 min;
+      una pasada que falla conserva el slot (BD caída no se martillea). No usa el slot global de 6.8; el lease (§8.2-B)
+      evita escanear el mismo claim que el cron.
+    - **Presupuesto (cierra §H 6.7 «70 s > 40 s»):** con los valores por defecto (70 s para empezar, 30 s de reserva)
+      la pasada de 40 s nunca habría hecho el lease. La cola pasa `maxClaims: 1`, `minClaimBudgetMs: 20_000` y la
+      opción **nueva** `writeReserveMs: 10_000` (1 escritura de claim + su evento + `ops.reconcile_run`): Siigo recibe
+      ≥ 10 s para cada listado/detalle que empieza (timeout por GET = `min(30 s, restante)`). Con 1 claim una pasada
+      envía como mucho 6 GET (≤ 5 páginas + 1 detalle), sea cual sea el tope.
+    - **Fin absoluto:** `min(programación + 40 s, inicio de la petición + maxDuration − 10 s)`; el `after()` que arranca
+      tarde recibe menos, no más. El tope se lee **antes** de crear el deadline; con < 20 s restantes no corre nada
+      (sin lease ni evento) y el slot se devuelve.
+    - `runClaimReconciliation` valida `writeReserveMs` (finito, ≥ 0, < `minClaimBudgetMs`) → `RangeError` antes del lease.
+    - **Fuera de los archivos listados** (mínimo): `src/services/queueReconcileTrigger.ts` (nuevo, 88 líneas: throttle y
+      presupuesto testables sin la ruta), `claimReconciler.ts` (`writeReserveMs`), `route.tenant.test.ts` (mock del
+      disparo).
+    - Tests: `route.test.ts` +6 (después de la respuesta; cuerpo/estado/cabeceras idénticos con y sin pasada; 2 sondeos
+      en 4:59 → 1 pasada, a los 5:00 → 2; opciones; reconciliador que lanza → 200; 502/401 no gastan el slot),
+      `queueReconcileTrigger.test.ts` (6), `claimReconciler.test.ts` +6. Mutaciones (11): sin throttle, slot nunca
+      tomado, slot no devuelto, sin corte de vida, sin recomprobar en `after()`, deadline relativo, sin `after()`, sin
+      `maxClaims`, reserva ignorada, sin validar reserva, sin disparo → ≥ 1 test roto cada una.
 
 - [ ] **6.11 — Panel admin**
   - Modelo: **Sonnet** — UI; la regla ya está en 6.6.
@@ -3465,6 +3487,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 | 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
 | 6.7 | (este commit) | 2.437 | 2026-10-05 | `claimReconciler.ts`: una pasada acotada (lease → un listado por grupo de ventanas → detalle → `decideClaim` → almacén → auditoría); tope por pasada (12/4 por `credentials_config.mode`), corte en el primer fallo de Siigo, ≥ 70 s para empezar, 30 s reservados a escrituras; `claim.reconcile`/`ops.reconcile_run` con `code` de lista cerrada. `/code-review high`: 10 hallazgos, 9 aplicados (NC parcial sin fila tomada como anulación, cierre solo-claim si la fila es inválida, reserva de 30 s, ambiguos sin Siigo, marca inválida aislada, mapeo de pagos una vez por pasada y antes de contar, retorno sin uso, `MAX_PAGES` duplicado), 1 → §H. Gates: 94 archivos / 2.437 tests, `tsc` 0, build exit 0 |
 | 6.8 | (este commit) | 2.472 | 2026-10-05 | `POST /api/claims/reconcile`: Bearer `CRON_SECRET` (SHA-256 + `timingSafeEqual`, 503 si falta o < 32, con la cabecera solo cuenta el secreto) o sesión admin; excepción exacta ruta + método + Bearer en `proxy.ts`; respuesta solo con conteos y códigos; *throttle* global de 2 min con slot de inicio `ops.reconcile_start` bajo `pg_advisory_xact_lock` (desvío del plan: el último `ops.reconcile_run` llega al terminar la pasada). `/code-review high`: 9 hallazgos, 4 aplicados (#1 un `failed` de otro disparo liberaba el slot, #5 `inTransaction` reutilizada, #6 fila vía `sanitizeAuditEvent`, #8 `trim` del secreto), 2 descartados (#2 ventana < presupuesto: el plan fija 2 min y el lease evita solapes de claims; #9 lectura del tope en paralelo: 1 consulta), 3 → §H (#3/#4/#7). SQL del slot probado en Postgres 16 local (6 escenarios + 20 concurrentes → 1). Gates: 97 archivos / 2.472 tests, `tsc` 0, build exit 0 |
+| 6.10 | (este commit) | 2.492 | 2026-10-05 | `GET /api/consultations` programa tras su 200 (`after()`, fuera de la caché) una pasada `queue`: 1 claim, 40 s con fin absoluto ≤ `maxDuration` − 10 s, 20 s para empezar y 10 s de reserva (opción nueva `writeReserveMs`; cierra §H 6.7 «70 s > 40 s»), slot por instancia de 5 min tomado al programar y devuelto si no llega a correr. Servicio nuevo `queueReconcileTrigger.ts`. `/code-review high`: 9 hallazgos, 4 aplicados (#1 fin absoluto, #2 tope leído antes del deadline, #5 validar la reserva, #6 comentarios), 3 descartados (#3 cupo entre instancias: ≤ 6 GET por pasada; #8, #9), 2 → §H (latido filtrado por `cron` para 6.11; ruido de `ops.reconcile_run`). Gates: 98 archivos / 2.492 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -3827,6 +3850,26 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (token completo). La clave del navegador son 30 hexadecimales fijos (`page.tsx:380`), así que el caso solo era
   alcanzable con una `X-Idempotency-Key` de cliente más corta.
 
+**Hallazgos de 6.10 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
+
+- **(6.10) Aplicados:** #1 el presupuesto se calculaba al programar pero el deadline empezaba al correr `after()` → la
+  pasada podía terminar después del margen de `maxDuration` (ahora fin absoluto); #2 la lectura del tope comía
+  presupuesto tras la comprobación de 20 s → pasada sin lease que gastaba el slot y escribía `ops.reconcile_run`
+  `deadline` (ahora se lee antes y se recomprueba; el slot se devuelve); #5 `writeReserveMs` sin validar (≥ el mínimo
+  para empezar = claims arrendados sin tiempo para Siigo); #6 comentarios que fijaban 70 s / 30 s.
+- **(6.10) No aplicado — cupo de Siigo entre instancias:** la pasada de la cola no usa el slot global. Con 1 claim son
+  ≤ 6 GET por pasada y por instancia cada 5 min (el revisor suponía 12): 4 instancias + cron ≈ 36 en el peor minuto,
+  < 100/min. Aceptado; un slot en BD para la cola costaría 1 transacción por sondeo cada 5 min.
+- **(6.10, para 6.11) El latido del panel debe filtrar `detail.trigger = 'cron'`:** las pasadas `queue` también
+  escriben `ops.reconcile_run`; mientras alguien tenga la cola abierta, un aviso «última pasada > 3 h» sin ese filtro
+  nunca saltaría aunque el cron esté muerto. **ABIERTO** → requisito de 6.11.
+- **(6.10) Ruido de auditoría:** cada pasada `queue` sin candidatos escribe `ops.reconcile_run` (+ 1 lectura de
+  `credentials_config` y 1 lease): ~12/h por instancia caliente. El diseño pide la fila siempre (§8.2-C.2 la usa como
+  contacto diario con la BD). **ABIERTO**, menor: omitir la fila en pasadas `queue` con 0 candidatos si molesta en el
+  panel.
+- **(6.10) No aplicado:** #8 extraer un `startReconcilePass` común con `claims/reconcile/route.ts` (2 llamadores,
+  diferencias reales de opciones) y #9 `startedAt` junto al deadline de la cola (el `Deadline` no expone su inicio).
+
 **Hallazgos de 6.8 (2026-10-05, `/code-review high`: 9 hallazgos, 4 aplicados):**
 
 - **(6.8) Aplicados:** #1 el «inicio fallido no cuenta» aceptaba un `ops.reconcile_run` `failed` de **cualquier**
@@ -3866,8 +3909,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `buildAnnulmentHistory` (necesita comprobar la consulta del original antes de escribir). Unificar con
   `writeAnnulmentRows` = refactor de 4.7. **ABIERTO**, menor.
 - **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
-  defecto el disparo de la cola nunca empezaría un claim. 6.10 pasa `minClaimBudgetMs` (opción ya expuesta) y decide
-  si 40 s alcanzan para 1 página + detalle. **ABIERTO**.
+  defecto el disparo de la cola nunca empezaría un claim. **CERRADO en 6.10** (20 s para empezar, 10 s de reserva
+  con la opción nueva `writeReserveMs`).
 - **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.clinerules`). **ABIERTO**, con el resto.
 
 **Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**

@@ -472,6 +472,34 @@ describe("runClaimReconciliation — Siigo quota and failures", () => {
     expect(summary.results).toEqual([expect.objectContaining({ consultationId: "C1", code: "error", persisted: true })]);
   });
 
+  it("6.10 — the queue's own budget: 40 s, start ≥ 20 s, 10 s write reserve → Siigo still gets the next page", async () => {
+    fake.remaining = 40_000;
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [filler(100), []];
+    fake.afterCall = () => {
+      fake.remaining = 29_000;
+    };
+    const summary = await run({ trigger: "queue", maxClaims: 1, minClaimBudgetMs: 20_000, writeReserveMs: 10_000 });
+    expect(store.leaseCandidates).toHaveBeenCalledWith(15, 1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({ stop: null });
+    expect(summary.results).toEqual([expect.objectContaining({ consultationId: "C1", code: "absent", persisted: true })]);
+  });
+
+  it.each([30_000, 30_001, -1, Number.NaN])("6.10 — write reserve %s with a 30 s start minimum → RangeError, nothing leased", async (writeReserveMs) => {
+    fake.candidates = [candidate("C1")];
+    await expect(run({ minClaimBudgetMs: 30_000, writeReserveMs })).rejects.toThrow(RangeError);
+    expect(store.leaseCandidates).not.toHaveBeenCalled();
+  });
+
+  it("6.10 — with the default reserve, a 40 s budget would not even lease", async () => {
+    fake.remaining = 40_000;
+    fake.candidates = [candidate("C1")];
+    const summary = await run({ trigger: "queue", maxClaims: 1 });
+    expect(store.leaseCandidates).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ stop: "deadline" });
+  });
+
   it("payment mappings are read once per pass, not per found invoice", async () => {
     fake.candidates = [candidate("A"), candidate("B")];
     fake.invoicePages = [[listed("INV-A", "KEYA"), listed("INV-B", "KEYB")]];
