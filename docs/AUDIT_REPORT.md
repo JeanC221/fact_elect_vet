@@ -4587,6 +4587,50 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Tamaño:** `dianStatusStore.ts` 150 → 175, `dianRefresher.ts` 185 → 194 (límite flexible, nota de 11.8);
     `creditNoteClaims.ts` 385 → 469 (ya violado; el cierre tardío vive con el tope que protege).
 
+- [ ] **11.9a — Historial: solo una NC `Accepted` anula el original**
+  - **Decidido (Jean, 2026-10-06):** cierra la decisión pendiente de §H (4.9) «Historial y claim discrepan» y el abierto
+    (11.9) #3. Hoy `buildAnnulmentHistory` anula el original salvo NC `Rejected`; una NC `Draft` que la DIAN rechaza
+    después deja original `Annulled` + NC `Rejected` + claim `annulling` («la factura sigue vigente»).
+  - Modelo: **Opus** — documento DIAN e historial (T4). Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/invoiceHistory.ts` (`buildAnnulmentHistory`: `annulledOriginal` solo si
+    `creditNoteStatus === "Accepted"`), `src/app/page.tsx` (toast del caso no `Accepted`: «… la factura X sigue vigente
+    hasta que la DIAN acepte la nota crédito»), tests de los cuatro llamadores que heredan la regla sin tocar su código:
+    `recordAnnulment`, reconciliador T6 (`writeAnnulmentRows`, 6.7), reparación 4.7 (`invoiceHistoryRepair.ts`) y el
+    respaldo local de `page.tsx`.
+  - Aceptación: NC `Accepted` → original `Annulled` (igual que hoy); `Draft`/sin estado/desconocido/`Rejected` → original
+    intacto y `annulledOriginal: null`; 11.9 lo anula cuando la DIAN acepta (test existente de `dianCreditNoteStore`);
+    toast correcto por estado; gates.
+  - Sin migración: `credit_note_claims` = 0 y ninguna fila `credit_note` en producción (§10.1-B).
+  - **Efectos conocidos (aceptados):** mientras la NC está `Draft`, (a) el historial muestra la factura `Accepted` con
+    «Anular» visible, pero el servidor responde 409 (claim `annulling`, `acquireAnnulmentClaim` solo mueve `emitted`);
+    (b) el detector de anulaciones (`annulmentDetector.ts:97`) la lista como candidata si Provet ya tiene la NC. Ambos
+    desaparecen cuando 11.9 lee `Accepted`.
+  - Commit: `fix(history): only a DIAN-accepted credit note annuls the original`
+  - Depende de: 11.9.
+
+- [ ] **11.9b — Claims con NC devuelta y no aceptada: no liberables por el admin**
+  - **Decidido (Jean, 2026-10-06):** revierte la decisión de 4.10 («`rejected` liberable con aviso») y cierra el
+    abierto (11.9) #5 y el riesgo (a) de §H (4.10). Con 11.9 el cierre es automático; liberar solo sirve para re-emitir
+    desde la app un documento que sigue vivo en Siigo → doble crédito / doble declaración.
+  - Modelo: **Opus** — liberación de claims (T3/T4). Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/creditNoteClaims.ts` (`releaseCreditNoteClaimAsAdmin`: el `DELETE` excluye también
+    `rejected` con `siigo_credit_note_id`), `src/services/invoiceClaims.ts` (`releaseClaimAsAdmin`: excluye `annulling`
+    con `last_error` no vacío —solo lo escribe `markAnnulmentUnconfirmed`, verificado por grep—; nuevo resultado
+    `refused_unconfirmed` → 409; `annulmentUnconfirmedMessage`: «se cierra sola cuando la DIAN la acepte; no la
+    libere»), `src/mappers/invoiceClaimsAdmin.ts` (pistas y `releasable: false` para ambos casos, como el `unknown` con
+    documento de 4.10), `src/mappers/auditEvent.ts` (código del 409 en la tabla de `claim.admin_release`), rutas
+    `invoice-claims`/`credit-note-claims` + tests.
+  - Aceptación: `annulling` **sin** motivo (intento muerto) sigue liberable; `annulling` con motivo → 409 sin borrar;
+    `rejected` con documento → 409 sin borrar; `unknown` con documento sigue 409; `pending`/`unknown` sin documento
+    siguen liberables; panel sin botón en los dos casos nuevos; auditoría del rechazo; gates.
+  - **Consecuencia aceptada:** una NC que la clínica **abandona** (no la corrige en Siigo Nube) deja el claim bloqueado
+    para siempre: NC total → `annulling` (la factura sigue vigente y facturada: correcto, pero no se puede intentar
+    otra anulación desde la app); NC parcial → `rejected` (no cuenta en el tope; esa NC de Provet no se puede re-emitir
+    desde la app). Salida: anular en Siigo Nube (respuesta 7 de §10.5) y, si hace falta reabrir, una acción admin
+    nueva «devolver a emitida» (no destructiva) → abierto, fuera de 11.9b.
+  - Commit: `fix(claims): refuse to release a claim whose credit note Siigo returned unaccepted`
+  - Depende de: 11.9.
+
 - [ ] **11.10 — Guard: solo se anula un original `Accepted` (servidor)**
   - Modelo: **Opus** — documento DIAN y anulación.
   - Archivos: `src/app/api/credit-notes/route.ts` + test, `src/services/errorTranslator.ts`.
@@ -4621,6 +4665,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Archivos: `src/components/DianStatusPanel.tsx` (nuevo), `src/app/settings/page.tsx`, `src/mappers/queueState.ts`.
   - Cambio: panel admin (rechazadas, `Draft` > 1 h con envío pedido, > 72 h «Sin respuesta DIAN», latido) con datos del
     `GET /api/invoice-history`; `reason: "dian_pending"` en FACTURADO. `canBill` sin cambio.
+    **+ (de 11.9):** anomalías de NC (`dian.refresh` con `cap_exceeded`/`cap_unproven`/`claim_unchanged`).
   - Aceptación: test de `queueState` (fila 9 intacta, `dian_pending` nuevo); gates.
   - Commit: `feat(settings): DIAN status panel and pending-DIAN queue reason`
   - Depende de: 11.6, 11.8.
@@ -4630,7 +4675,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `EVIDENCIA_APIS.md` si 11.3 corrió.
   - Cambio: tabla de cierre contra el código (objetivo de §2 + reglas de 10.1-C/D).
   - Commit: `docs: close task 11 (DIAN status tracking)`
-  - Depende de: 11.1–11.13.
+  - Depende de: 11.1–11.13 (incl. 11.9a y 11.9b).
 
 **Resumen de modelos:** Opus (+ `/code-review high`): 11.1, 11.4, 11.6, 11.7, 11.8, 11.9, 11.10, 11.12, 11.13 ·
 Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición de 11.3). **Requieren a Jean:** 11.2
@@ -4763,6 +4808,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.7 | (este commit) | 2.915 | 2026-10-06 | `src/services/dianStatusStore.ts` (150 líneas: lease con calendario ligado de 11.4 + `SKIP LOCKED`, transición guardada `status = $prev` solo para facturas, `dian_status_raw`/`dian_errors` acotados, `releaseDianLease` en µs) + test (30). Postgres 16 local: 6.000 filas contra `nextCheckAt` (370/370), 20×6 leases concurrentes sin repetidos, liberación µs-exacta, 7 mutaciones del SQL detectadas. `/code-review high`: 6 hallazgos, 3 aplicados (#1 `releaseDianLease`, #3 NUL en `dian_errors`, #5 un solo `UPDATE`), #2 descartado (nota para 11.12), #4/#6 → §H. Gates: 111 archivos / 2.915 tests, `tsc` 0, build exit 0 |
 | 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
 | 11.9 | (este commit) | 2.988 | 2026-10-06 | `src/services/dianCreditNoteStore.ts` (nuevo, 100 líneas) + test (27): NC aceptada tarde → claim `annulled`/`resolved` en una transacción con la fila; lease de 11.7 abierto a los 3 tipos; `writeStampRead` con `client`; `activeCreditCents`, `resolveLateAcceptedCreditNoteClaim`, `markLateRejectedCreditNoteClaim` en `creditNoteClaims.ts`; `markOriginalAnnulled` compartido. Postgres 16 local: escenarios + 2 carreras ×40 sin sobre-crédito ni deadlock. 14 mutaciones detectadas. `/code-review high`: 10 hallazgos, 4 aplicados (#1, #2, #6, #7), #3/#4/#5 → §H, #8/#9/#10 descartados. Gates: 113 archivos / 2.988 tests, `tsc` 0, build exit 0 |
+| 11.9a/b plan | (este commit) | 2.988 | 2026-10-06 | Solo docs. Decisiones de Jean sobre los abiertos de 11.9: 11.9a (historial: solo NC `Accepted` anula el original; cierra §H 4.9 «Historial y claim discrepan») y 11.9b (claims con NC devuelta no aceptada no liberables; revierte 4.10 «`rejected` liberable»). Anomalías de NC → panel de 11.13 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5379,15 +5425,19 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   (`Annulled` nunca se toca, regla T4). Queda NC `Rejected` + original `Annulled` + claim `annulling` («la factura sigue
   vigente»). Seguro en lo fiscal (el claim bloquea), engañoso en el historial. Es el abierto (4.9) «Historial y claim
   discrepan»; la salida es alinear el historial a «solo `Accepted` anula». Del `/code-review high` de 11.9 (#3).
+  **Decidido (Jean, 2026-10-06) → 11.9a.**
 - **(11.9, aceptado)** Tope que falla (`cap_exceeded`/`cap_unproven`): nada se escribe y la fila se re-lee en su
   calendario (`Rejected`: 1 GET/día durante 30 días; `Draft`: hasta 72 h), con un `dian.refresh` `uncertain` por
   lectura; luego sale del lease y la NC aceptada queda `Draft`/`Rejected` en local con el claim sin cerrar. Lo resuelve
   un admin (Emisiones Bloqueadas). Es el «sin cambio» de §10.2-E. Reabrir si el total de la factura llega a guardarse
-  (con él, `cap_unproven` desaparece). Del `/code-review high` de 11.9 (#4).
+  (con él, `cap_unproven` desaparece). Del `/code-review high` de 11.9 (#4). **Para 11.13:** el panel «Estado DIAN»
+  lista las anomalías `dian.refresh` (`cap_exceeded`, `cap_unproven`, `claim_unchanged`); `cap_exceeded` = crédito ya
+  aceptado por la DIAN por encima de la factura → contadora.
 - **(11.9, abierto — riesgo de 4.10 sin cambio)** NC parcial `rejected` **liberada** por un admin y luego aceptada tras
   el reenvío en Siigo Nube: 11.9 no encuentra claim (`claim_unchanged`, anomalía) y ese crédito no cuenta en ningún
   tope → otra NC parcial podría acreditar de más. Es el riesgo (a) de §H (4.10) «`rejected` fuera del tope»; 11.9 solo
-  lo hace visible en `audit_events`. Del `/code-review high` de 11.9 (#5).
+  lo hace visible en `audit_events`. Del `/code-review high` de 11.9 (#5). **Decidido (Jean, 2026-10-06) → 11.9b**
+  (claims con NC devuelta y no aceptada dejan de ser liberables).
 - **(11.9, descartados)** #8 doble `decideDianTransition` (pura, mismas entradas por construcción); #9 la suma del tope
   en una consulta aparte de los `FOR UPDATE` (lo pedía 11.9: «exponer el cálculo del tope con `client`»; 1 consulta);
   #10 sin `/stamp/errors` para NC (no documentado para NC, §10.1-C).
