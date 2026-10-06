@@ -3996,7 +3996,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `readQueueCache` descarta `queueState` al leer (el primer sondeo trae el estado real). Grep: ningún consumidor de
     `invoiceStatus` fuera de tests que afirman su ausencia. `settings/mapping` intacta. `tsc` limpio, 2752 tests.
 
-- [ ] **5.10 — 👤 Cierre de T5**
+- [x] **5.10 — 👤 Cierre de T5** _(cierre documental 2026-10-06; **prueba manual con 2 navegadores pendiente de Jean**, §9.6)_
   - Modelo: **Sonnet** — documentación.
   - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`).
   - Cambio: tabla de cierre contra el código (objetivo de §2 + B1–B10); prueba manual de Jean con 2 navegadores
@@ -4050,6 +4050,43 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 3. **TTL 90 s, latido 30 s**; «Continuar de todos modos» disponible **también para empleados** (es solo un aviso).
 4. **FACTURADAS ocultas** con contador «N facturadas ocultas»; EN_PROCESO, EN_EDICIÓN y ERROR siempre visibles.
 5. Fila en `invoices` sin claim (B9) = **FACTURADA**.
+
+### 9.6 Cierre de T5 (2026-10-06, tras 5.9)
+
+Comprobado contra el código (no contra este informe). `tsc` limpio, 2.752 tests.
+
+**Objetivo de §2** (`/api/consultations` cruza con `invoice_claims` y devuelve estado por fila; bloqueo con expiración; el claim sigue siendo el único lock real):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Estado por fila `PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR` desde el servidor | ✅ | `queueRowState` (`src/mappers/queueState.ts`), tabla 9.2-B filas 1–14 |
+| Una consulta de BD por carga, fuera de la caché, reloj de Postgres | ✅ | `readQueueState` (`src/services/queueStateStore.ts`), `crossQueueState` en `consultations/route.ts` |
+| Fallo de BD no rompe el 200 ni el disparo de T6 | ✅ | `meta.queueState = "unavailable"` y filas sin estado (5.5) |
+| Bloqueo con expiración (TTL 90 s, latido 30 s, takeover) | ✅ | `editLockStore.ts`, `POST|DELETE /api/consultations/[id]/editing` |
+| El bloqueo solo avisa | ✅ | ninguna ruta de emisión/anulación/NC importa `editLockStore` ni lee `consultation_edit_locks` (grep sobre `src/app/api/invoices`, `credit-notes`, `credit-note-queue`: 0); `canSubmit` del drawer no lee el bloqueo |
+| La UI deja de inventar estado | ✅ | 5.7 (`partitionQueueRows`, `QueueStateBadge`) y 5.9 (`invoiceStatus`, `mergeQueueRows`, `setRowStatus` y «Borrador» retirados) |
+
+**Casos B1–B10 de §9.1-B:**
+
+| # | Estado | Cómo se resuelve |
+|---|---|---|
+| B1 otro dispositivo emitiendo | ✅ | fila 5 → EN_PROCESO, sin botón |
+| B2 `unknown` | ✅ | fila 7 → ERROR con `last_error` |
+| B3 `emitted` sin fila de historial | ✅ | fila 8 → FACTURADO (`history_missing`) |
+| B4 `pending` huérfano | ✅ | fila 6 → ERROR `orphan_pending`, distinguible de B1 |
+| B5 anulación en curso | ✅ | fila 10 → EN_PROCESO |
+| B6 NC total no aceptada | ✅ | fila 12 → FACTURADO `annulment_unconfirmed` |
+| B7 anulada y re-facturable | ✅ | fila 13 → PENDIENTE `rebill` (respuesta 2 de Jean) |
+| B8 rechazada por la DIAN | ✅ | fila 9 → ERROR `dian_rejected` (la reconsulta es T11) |
+| B9 historial sin claim | ✅ en la cola; ⚠️ **no en el servidor** | fila 4 → FACTURADO `legacy_history`; `POST /api/invoices` sigue sin mirar `invoices` (§H «(T5 plan)») |
+| B10 historial caído y `localStorage` vacío | ✅ | con estado verificado la cola ya no depende del historial; sin él (`unavailable`) vuelve al filtro por historial y avisa (`unverified`) |
+
+**T5 cerrada con excepciones.** Lo que **no** está:
+- **Prueba manual con 2 navegadores: pendiente de Jean.** Guion: (1) abrir la misma consulta en A y B → B ve el aviso «Abierta en otro puesto»; (2) «Continuar de todos modos» en B → el siguiente latido de A avisa «Otro puesto tomó esta consulta» y su «Facturar» sigue activo; (3) cerrar la pestaña de A → el bloqueo desaparece en ≤ 90 s; (4) emitir en uno → FACTURADO en el otro en ≤ 20 s (un sondeo).
+- **Protección en el servidor para B9** (guard en la ruta o claims `emitted` para esas filas): decisión de Jean, abierta (§H).
+- **`invoices_consultation_id_idx` duplica `idx_invoices_consultation`** (§H 5.2): decisión de Jean.
+- **Sin test de grafo de importaciones** que impida que una ruta fiscal importe `editLockStore`: la garantía hoy es el grep de arriba. Candidato a añadirse (patrón de 2.15).
+- **Runbook `RESTAURACION_T3.md` corregido aquí:** ya no fija «6 tablas» con RLS (son 7 con `consultation_edit_locks`).
 
 ---
 
@@ -4129,6 +4166,7 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | 5.4 | (este commit) | 2.622 | 2026-10-05 | `src/services/queueStateStore.ts` (`readQueueState`, `QueueStateReadError`, `QUEUE_STATE_SQL`, `QUEUE_STATE_TIMEOUT_MS`) + 24 tests. 1 SELECT para N ids (`unnest($1::text[])`), `now()` de Postgres, en `BEGIN READ ONLY` con `statement_timeout` = restante de `min(5 s, deadline)`; la conexión que llega tras el tope se devuelve sin usar. Sin `stale`/`has_live` (los decide 5.3). Probado en Postgres 16 local (B3, B7, B9, bloqueo vencido/ajeno/propio, timeout con cancelación en servidor). `/code-review high`: 6 hallazgos, 2 aplicados (#1 tope en servidor, #2 espera de conexión), 4 → §H. Gates: 102 archivos / 2.622 tests, `tsc` 0, build exit 0 |
 | 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
 | 5.7 | `98d6d02` | 2.735 | 2026-10-06 | `src/mappers/queueStateWire.ts` (tipos de cable sin tocar la capa de BD, `partitionQueueRows`, `canBillState`, `formatQueueTime`) + `QueueStateBadge.tsx` + cola y `page.tsx`: con `meta.queueState = "ok"` se oculta FACTURADO («N facturadas ocultas») y se muestra el resto con insignia y mensaje del servidor (HH:MM en Bogotá); «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO y habilitado con aviso en EN_EDICIÓN; la columna deja de usar `invoiceStatus`. Si el estado es `unavailable`, no hay fetch vivo, error de red o fila sin clasificar → filtro por historial, `queueState` descartado y aviso persistente «No se pudo verificar el estado de facturación» (caché/mock nunca se muestran como estado vigente). Test de componente con `renderToStaticMarkup` (12). Gates: 105 archivos / 2.735 tests, `tsc` 0, build exit 0 |
+| 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
 
 ## H. Hallazgos durante la ejecución
 

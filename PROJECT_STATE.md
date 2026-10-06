@@ -1538,6 +1538,18 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   la variable de repositorio, correr `backup.yml` tras el merge, probar el correo de fallo y el simulacro, confirmar
   Fluid. 2.200 tests.
 
+### Resolved — Tarea 5, cola autoritativa y bloqueo blando (2026-10-06)
+
+- **T5 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §9.6`) — la cola deja de depender del navegador:**
+  `GET /api/consultations` cruza en una sola consulta (reloj de Postgres, fuera de la caché) `invoice_claims`,
+  historial y bloqueo, y devuelve por fila `PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`; una consulta
+  anulada vuelve a la cola como re-facturable; si la BD falla, 200 sin estado y la cola vuelve al filtro por historial.
+  Bloqueo blando por puesto (`consultation_edit_locks`, TTL 90 s, latido 30 s, «Continuar de todos modos») que
+  **solo avisa**: ninguna ruta de emisión lo lee, el claim sigue siendo el único lock. Retirado el estado inventado
+  por el cliente («Borrador», `mergeQueueRows`, `setRowStatus`). **Excepciones:** **prueba manual con 2 navegadores
+  pendiente de Jean**; `POST /api/invoices` sigue sin mirar `invoices` (B9, decisión de Jean); índice duplicado
+  `invoices_consultation_id_idx`/`idx_invoices_consultation` sin decidir. 2.752 tests.
+
 ### Resolved — Tarea 6, reconciliación de claims huérfanos (2026-10-05)
 
 - **T6 cerrada con excepciones (2026-10-05, `AUDIT_REPORT.md §8.6`) — claims `pending`/`unknown`/`annulling` huérfanos:**
