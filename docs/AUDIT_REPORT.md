@@ -3957,7 +3957,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `feat(queue): render server billing state per row`
   - Depende de: 5.5.
 
-- [ ] **5.8 — UI: el drawer toma, renueva y suelta el bloqueo**
+- [x] **5.8 — UI: el drawer toma, renueva y suelta el bloqueo**
   - Modelo: **Sonnet** — UI y temporizadores; el endpoint ya decide.
   - Archivos: `src/hooks/useEditLock.ts` (nuevo, incl. id de puesto en `localStorage`), `src/app/page.tsx`,
     `src/components/QuickEditDrawer.tsx`.
@@ -3968,6 +3968,16 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `localStorage` no disponible → id en memoria por pestaña; gates.
   - Commit: `feat(queue): acquire, renew and release the soft lock from the edit drawer`
   - Depende de: 5.6, 5.7.
+  - **Hecho (2026-10-06):** lógica sin React en `src/hooks/editLockController.ts` (`EditLockController`: `open` → `POST`,
+    latido con el `heartbeatSeconds` de la respuesta (30 s por defecto) solo con la pestaña visible, `visibilitychange`
+    → latido inmediato, `close` → `DELETE`, `pageHide` → `sendBeacon(?release=1&deviceId=)`, `takeover`); estados
+    `idle|held|other|lost|unknown`. Una respuesta que llega tras cerrar se descarta y, si adquirió, se libera; un
+    chequeo fallido no borra un aviso «otro puesto». `useEditLock` (envoltorio React), `deviceIdStorage.ts`
+    (`getDeviceId`: `localStorage` `fact_vet.deviceId`, valor inválido se reemplaza, `localStorage` bloqueado → id en
+    memoria por pestaña), `EditLockNotice.tsx` (aviso «Cerrar» / «Continuar de todos modos» = takeover; «Entendido»
+    para perdido/sin comprobar). `useConsultationQueue` envía `X-Device-Id` en el GET. **`canSubmit` del drawer no lee
+    el bloqueo** (el aviso es un componente aparte). Tests: 14 del controlador/aviso con reloj falso + 3 del id;
+    mutaciones (latido sin mirar visibilidad, `inFlight` sin reiniciar) rompen 1 cada una.
 
 - [ ] **5.9 — Limpieza del estado falso del cliente**
   - Modelo: **Sonnet** — refactor cubierto por tests.

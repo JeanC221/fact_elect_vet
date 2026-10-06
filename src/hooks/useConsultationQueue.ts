@@ -6,6 +6,7 @@ import { buildConsultationQueue } from "@/mappers/consultationQueue";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
+import { getDeviceId } from "./deviceIdStorage";
 import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import {
   buildInitialRows,
@@ -125,7 +126,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
           rows?: ConsultationQueueRow[];
           meta?: QueueMeta;
           error?: { message?: string };
-        }>("/api/consultations", { cache: "no-store" });
+        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getDeviceId() } });
         if (ok && Array.isArray(data?.rows)) {
           liveRows = data.rows as ConsultationQueueRow[];
           meta = data.meta;

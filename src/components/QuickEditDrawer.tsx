@@ -14,6 +14,8 @@ import { toCents } from "@/schemas/provet";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
+import { EditLockNotice } from "./EditLockNotice";
+import type { EditLockSnapshot } from "@/hooks/editLockController";
 
 interface QuickEditDrawerProps {
   detail: QuickEditDetail | null;
@@ -32,6 +34,8 @@ interface QuickEditDrawerProps {
   onRetryMode?: () => void;
   onClose: () => void;
   onSubmit: (values: QuickEditFormValues) => void;
+  /** Soft edit lock (T5). Advisory: only drives a notice, never `canSubmit`. */
+  lock?: EditLockSnapshot & { takeover: () => void; dismissNotice: () => void };
 }
 
 const INPUT = "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
@@ -46,7 +50,7 @@ function initialValues(d: QuickEditDetail | null): QuickEditFormValues {
   return { name: d?.clientName ?? "", identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   useEffect(() => { setValues(initialValues(detail)); setIsEditingAmount(false); }, [detail?.id]);
@@ -114,6 +118,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey disabled:opacity-40"><X className="h-4 w-4" /></button>
         </header>
         <div className="flex-1 space-y-3 p-3">
+          {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
           <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
             <div className="text-muted">Paciente</div>
             <div className="font-medium text-slate-text">{detail.patientName}</div>
