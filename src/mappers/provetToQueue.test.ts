@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   extractId,
   buildQueueFromProvet,
-  mergeQueueRows,
 } from "./provetToQueue";
 import type {
   ProvetConsultationRaw,
@@ -79,7 +78,7 @@ describe("buildQueueFromProvet", () => {
     expect(r.patientName).toBe("Rex");
     expect(r.total).toBe(92797);
     expect(r.provetStatus).toBe("closed");
-    expect(r.invoiceStatus).toBe("Draft");
+    expect(r).not.toHaveProperty("invoiceStatus");
   });
 
   it("matches a hyperlinked client relation to its client record", () => {
@@ -101,21 +100,6 @@ describe("buildQueueFromProvet", () => {
   it("uses organization_name for juridical clients", () => {
     const row = buildQueueFromProvet([con({ client: "CL-1" })], [cli({ organization_name: "Vet S.A.S." })], [], [])[0];
     expect(row.clientName).toBe("Vet S.A.S.");
-  });
-});
-
-describe("mergeQueueRows", () => {
-  it("preserves emitted DIAN status for rows still present", () => {
-    const prev = buildQueueFromProvet([con()], [cli()], [pat()], [inv()]).map((r) => ({ ...r, invoiceStatus: "Accepted" as const }));
-    const fresh = buildQueueFromProvet([con()], [cli()], [pat()], [inv()]);
-    const merged = mergeQueueRows(prev, fresh);
-    expect(merged[0].invoiceStatus).toBe("Accepted");
-  });
-
-  it("keeps Draft for brand-new rows", () => {
-    const fresh = buildQueueFromProvet([con({ id: "C-NEW" })], [cli()], [pat()], [inv()]);
-    const merged = mergeQueueRows([], fresh);
-    expect(merged[0].invoiceStatus).toBe("Draft");
   });
 });
 

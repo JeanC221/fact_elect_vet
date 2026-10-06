@@ -3979,7 +3979,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     el bloqueo** (el aviso es un componente aparte). Tests: 14 del controlador/aviso con reloj falso + 3 del id;
     mutaciones (latido sin mirar visibilidad, `inFlight` sin reiniciar) rompen 1 cada una.
 
-- [ ] **5.9 — Limpieza del estado falso del cliente**
+- [x] **5.9 — Limpieza del estado falso del cliente**
   - Modelo: **Sonnet** — refactor cubierto por tests.
   - Archivos: `src/hooks/useConsultationQueue.ts`, `src/mappers/provetToQueue.ts`,
     `src/hooks/consultationQueueCache.ts`.
@@ -3989,6 +3989,12 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: ningún consumidor de `invoiceStatus` en la cola (grep); la pantalla de mapeo intacta; gates.
   - Commit: `refactor(queue): drop client-invented invoice status from the queue`
   - Depende de: 5.7.
+  - **Hecho (2026-10-06):** `invoiceStatus` eliminado de `ConsultationQueueRow` y de los dos constructores
+    (`provetToQueue.ts`, `consultationQueue.ts`); `mergeQueueRows` y `setRowStatus` retirados (`decideAfterFetch`
+    devuelve las filas vivas tal cual; `page.tsx` ya no escribe estado local tras emitir). La insignia «Borrador»
+    ya no existía en la cola desde 5.7 (`StatusBadge` solo sirve al historial). La caché pasa a `v3` y
+    `readQueueCache` descarta `queueState` al leer (el primer sondeo trae el estado real). Grep: ningún consumidor de
+    `invoiceStatus` fuera de tests que afirman su ausencia. `settings/mapping` intacta. `tsc` limpio, 2752 tests.
 
 - [ ] **5.10 — 👤 Cierre de T5**
   - Modelo: **Sonnet** — documentación.

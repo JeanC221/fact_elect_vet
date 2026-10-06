@@ -25,7 +25,6 @@ import {
   buildAnnulmentHistory,
   buildPartialCreditNoteEntry,
   toInvoiceHistoryEntry,
-  mapSiigoInvoiceStatus,
   serializeInvoiceHistory,
   parseInvoiceHistory,
   parseHistoryResult,
@@ -53,7 +52,7 @@ const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consu
 const HISTORY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, clearFetchError, handleRefresh, setRowStatus } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, clearFetchError, handleRefresh } = useConsultationQueue();
   const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -404,7 +403,6 @@ export default function HomePage() {
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
         return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
       }, { maxRetries: 5, onRetry: (n) => setRetryAttempt(n) });
-      setRowStatus(selectedId, mapSiigoInvoiceStatus(response.status));
       const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
       updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
@@ -422,9 +420,8 @@ export default function HomePage() {
       console.error("Invoice emission failed:", error);
       const te = translateSiigoError(error);
       setTranslatedError(te);
-      if (te.quickAction === "save_draft") setRowStatus(selectedId, "Draft");
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue]);
+  }, [selectedId, selectedDetail, options, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);

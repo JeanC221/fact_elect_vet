@@ -6,7 +6,7 @@ import type {
   ProvetPhoneNumberRaw,
   ProvetInvoiceRowRaw,
 } from "@/schemas/provetApi";
-import type { ConsultationQueueRow, InvoiceStatus, ProvetStatus, QuickEditItem } from "@/mappers/consultationQueue";
+import type { ConsultationQueueRow, ProvetStatus, QuickEditItem } from "@/mappers/consultationQueue";
 import { detectFullReversal, detectTotalMismatch } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
 import { findFullReversal } from "@/mappers/partialCreditNote";
@@ -227,7 +227,6 @@ export function buildQueueFromProvet(
       total,
       paymentMethod: "Pendiente",
       provetStatus,
-      invoiceStatus: "Draft",
       createdAt: new Date(con.created),
       totalMismatch: detectTotalMismatch(total, items),
       // C-16 sees a reversal INSIDE the ordinary invoice (Σ items == 0);
@@ -236,17 +235,5 @@ export function buildQueueFromProvet(
       fullyReversed: detectFullReversal(total, items) || (hasCreditNote && findFullReversal(con.id, invoices, invoiceRows) !== null),
       hasCreditNote,
     };
-  });
-}
-
-export function mergeQueueRows(
-  prev: ConsultationQueueRow[],
-  fresh: ConsultationQueueRow[],
-): ConsultationQueueRow[] {
-  const status = new Map(prev.map((r) => [r.id, r.invoiceStatus] as const));
-  const known: InvoiceStatus[] = ["Accepted", "Draft", "Rejected", "Annulled"];
-  return fresh.map((r) => {
-    const prevStatus = status.get(r.id);
-    return prevStatus && known.includes(prevStatus) ? { ...r, invoiceStatus: prevStatus } : r;
   });
 }

@@ -59,7 +59,7 @@ export interface ConsultationQueueRow {
   /** Real line items from Provet's /consultationitem/ (hidden items excluded) — empty when Provet has none. */
   items: QuickEditItem[];
   patientName: string; total: number; paymentMethod: string;
-  provetStatus: ProvetStatus; invoiceStatus: InvoiceStatus; createdAt: Date;
+  provetStatus: ProvetStatus; createdAt: Date;
   /** C-11 guard. `null` when header and rows agree to the cent, OR when `fullyReversed` is true — see below. */
   totalMismatch: QueueTotalMismatch | null;
   /**
@@ -204,7 +204,7 @@ export interface PaymentOption {
   siigoPaymentTypeId: number;
 }
 
-/** Pure O(n) join into queue rows; invoiceStatus defaults to "Draft" until an invoice is linked. */
+/** Pure O(n) join into queue rows; the queue carries no invoice status (the server's `queueState` is the only word on billing). */
 export function buildConsultationQueue(consultations: Consultation[], clients: Client[], patients: Patient[]): ConsultationQueueRow[] {
   const clientMap = new Map(clients.map((c) => [c.id, c]));
   const patientMap = new Map(patients.map((p) => [p.id, p]));
@@ -223,7 +223,7 @@ export function buildConsultationQueue(consultations: Consultation[], clients: C
       items,
       patientName: patient?.name ?? "Paciente desconocido",
       total: c.total, paymentMethod: c.payment_method,
-      provetStatus: c.status, invoiceStatus: "Draft", createdAt: c.created_at,
+      provetStatus: c.status, createdAt: c.created_at,
       totalMismatch: detectTotalMismatch(c.total, items),
       fullyReversed: detectFullReversal(c.total, items),
       // The mock `Consultation` domain (used only by page.tsx's demo mode)

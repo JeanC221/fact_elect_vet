@@ -11,7 +11,7 @@ function row(id: string, queueState?: QueueStateWire | null): ConsultationQueueR
   return {
     id, clientId: "c", clientName: `Cliente ${id}`, clientDoc: "1", identificationType: "CC", identificationNumber: "1",
     email: "", phone: "", items: [], patientName: "Firulais", total: 1000, paymentMethod: "Efectivo", provetStatus: "closed",
-    invoiceStatus: "Draft", createdAt: new Date("2026-10-05T12:00:00Z"), totalMismatch: null, fullyReversed: false,
+    createdAt: new Date("2026-10-05T12:00:00Z"), totalMismatch: null, fullyReversed: false,
     hasCreditNote: false, queueState,
   };
 }

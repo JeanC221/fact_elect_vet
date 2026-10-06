@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ConsultationQueueRow, InvoiceStatus } from "@/mappers/consultationQueue";
+import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import type { TranslatedError } from "@/services/errorTranslator";
@@ -88,7 +88,6 @@ export interface UseConsultationQueueResult {
   /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cache/mock rows are not verified). */
   queueStateStatus: QueueStateStatus | null;
   handleRefresh: () => Promise<RefreshResult>;
-  setRowStatus: (id: string, status: InvoiceStatus) => void;
   clearFetchError: () => void;
 }
 
@@ -225,15 +224,6 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     };
   }, [maybeRevalidate]);
 
-  const setRowStatus = useCallback((id: string, status: InvoiceStatus) => {
-    const next = rowsRef.current.map((r) =>
-      r.id === id ? { ...r, invoiceStatus: status } : r,
-    );
-    rowsRef.current = next;
-    writeQueueCache(next);
-    setRows(next);
-  }, []);
-
   const clearFetchError = useCallback(() => setFetchError(null), []);
 
   return {
@@ -244,7 +234,6 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     syncWindowDays,
     queueStateStatus,
     handleRefresh,
-    setRowStatus,
     clearFetchError,
   };
 }

@@ -44,7 +44,6 @@ const row = (over: Partial<ConsultationQueueRow> = {}): ConsultationQueueRow => 
   total: 95200,
   paymentMethod: "Tarjeta Crédito",
   provetStatus: "closed",
-  invoiceStatus: "Draft",
   createdAt: new Date("2026-08-15T09:30:00.000Z"),
   totalMismatch: null,
   fullyReversed: false,
@@ -53,18 +52,27 @@ const row = (over: Partial<ConsultationQueueRow> = {}): ConsultationQueueRow => 
 });
 
 describe("readQueueCache / writeQueueCache", () => {
+  it("does not rehydrate queueState from the snapshot", () => {
+    const s = fakeStorage();
+    const state = { state: "FACTURADO", reason: null, message: null, since: "2026-10-06T10:00:00.000Z" };
+    writeQueueCache([row({ id: "CON-1", queueState: state as never })], s);
+    const out = readQueueCache(s);
+    expect(out?.[0].id).toBe("CON-1");
+    expect(out?.[0]).not.toHaveProperty("queueState");
+  });
+
   it("returns null when the cache key is absent", () => {
     expect(readQueueCache(fakeStorage())).toBeNull();
   });
 
   it("round-trips rows and rehydrates createdAt as a Date", () => {
     const s = fakeStorage();
-    const rows = [row({ id: "CON-1" }), row({ id: "CON-2", invoiceStatus: "Accepted" })];
+    const rows = [row({ id: "CON-1" }), row({ id: "CON-2" })];
     writeQueueCache(rows, s);
     const out = readQueueCache(s);
     expect(out).toHaveLength(2);
     expect(out?.[0].id).toBe("CON-1");
-    expect(out?.[1].invoiceStatus).toBe("Accepted");
+    expect(out?.[1].id).toBe("CON-2");
     expect(out?.[0].createdAt).toBeInstanceOf(Date);
     expect(out?.[0].createdAt.toISOString()).toBe("2026-08-15T09:30:00.000Z");
   });
@@ -97,12 +105,11 @@ describe("buildInitialRows", () => {
 describe("decideAfterFetch", () => {
   const mockRows = [row({ id: "MOCK-1" })];
 
-  it("merges live rows into prev preserving emitted DIAN badges", () => {
-    const prev = [row({ id: "CON-1", invoiceStatus: "Accepted" })];
-    const live = [row({ id: "CON-1" })]; // fresh, default Draft
+  it("returns the live rows untouched on success (nothing carried over from prev)", () => {
+    const prev = [row({ id: "CON-1", total: 1 })];
+    const live = [row({ id: "CON-1", total: 2 })];
     const out = decideAfterFetch(live, prev, false, mockRows);
-    expect(out).toHaveLength(1);
-    expect(out[0].invoiceStatus).toBe("Accepted");
+    expect(out).toBe(live);
   });
 
   it("returns empty on success with no live rows (not an error)", () => {
@@ -115,13 +122,13 @@ describe("decideAfterFetch", () => {
   });
 
   it("keeps prev rows on network error when prev is non-empty", () => {
-    const prev = [row({ id: "CON-1", invoiceStatus: "Accepted" })];
+    const prev = [row({ id: "CON-1", total: 1 })];
     const out = decideAfterFetch([], prev, true, mockRows);
     expect(out).toBe(prev);
   });
 
   it("drops prev rows absent from a successful live payload", () => {
-    const prev = [row({ id: "OLD-1", invoiceStatus: "Accepted" })];
+    const prev = [row({ id: "OLD-1", total: 1 })];
     const live = [row({ id: "NEW-1" })];
     const out = decideAfterFetch(live, prev, false, mockRows);
     expect(out.map((r) => r.id)).toEqual(["NEW-1"]);

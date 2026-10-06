@@ -48,10 +48,10 @@ describe("buildConsultationQueue", () => {
     expect(con3?.paymentMethod).toBe("Transferencia");
   });
 
-  it("defaults invoiceStatus to Draft and preserves provetStatus", () => {
+  it("preserves provetStatus and carries no invoiceStatus", () => {
     const rows = buildConsultationQueue(mockConsultations, mockClients, mockPatients);
     rows.forEach((r) => {
-      expect(r.invoiceStatus).toBe("Draft");
+      expect(r).not.toHaveProperty("invoiceStatus");
       expect(["pending", "closed"]).toContain(r.provetStatus);
     });
   });
@@ -486,7 +486,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       id: "CON-010", clientId: "CLI-1", clientName: "x", clientDoc: "x",
       identificationType: "CC" as const, identificationNumber: "1", email: "", phone: "",
       items: reversedItems, patientName: "x", total, paymentMethod: "Efectivo",
-      provetStatus: "closed" as const, invoiceStatus: "Draft" as const, createdAt: new Date(),
+      provetStatus: "closed" as const, createdAt: new Date(),
       totalMismatch: detectTotalMismatch(total, reversedItems),
       fullyReversed: detectFullReversal(total, reversedItems),
     };
