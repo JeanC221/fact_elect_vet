@@ -664,9 +664,9 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     const legacy = rowToEntry({
       ...originalRow(),
       stamp_requested: null, document_kind: null, target_invoice_id: null,
-      dian_status_raw: null, dian_checked_at: null, dian_errors: null,
+      dian_status_raw: null, dian_checked_at: null, dian_errors: null, dian_status_changed_at: null,
     } as never);
-    for (const k of ["stampRequested", "documentKind", "targetInvoiceId", "dianStatusRaw", "dianCheckedAt", "dianErrors"]) {
+    for (const k of ["stampRequested", "documentKind", "targetInvoiceId", "dianStatusRaw", "dianCheckedAt", "dianErrors", "dianStatusChangedAt"]) {
       expect(legacy).not.toHaveProperty(k, expect.anything());
     }
     const checked = new Date("2026-10-05T00:00:00.000Z");
@@ -674,11 +674,11 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
       rowToEntry({
         ...originalRow(),
         stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-0",
-        dian_status_raw: "Rejected", dian_checked_at: checked, dian_errors: "Regla FAK24",
+        dian_status_raw: "Rejected", dian_checked_at: checked, dian_errors: "Regla FAK24", dian_status_changed_at: checked,
       } as never),
     ).toMatchObject({
       stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-0",
-      dianStatusRaw: "Rejected", dianCheckedAt: checked, dianErrors: "Regla FAK24",
+      dianStatusRaw: "Rejected", dianCheckedAt: checked, dianErrors: "Regla FAK24", dianStatusChangedAt: checked,
     });
   });
 });

@@ -8,6 +8,7 @@ import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
+import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
 import { verifySessionToken } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
@@ -59,6 +60,7 @@ export default async function SettingsPage() {
           `isAdmin` check only avoids showing an employee a panel whose every
           request would 403.
         */}
+        {isAdmin && <DianStatusPanel />}
         {isAdmin && <InvoiceClaimsPanel />}
         {isAdmin && <HistoryRepairPanel />}
         {isAdmin && <AnnulmentDetectorPanel />}

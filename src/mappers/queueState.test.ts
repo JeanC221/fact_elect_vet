@@ -125,6 +125,48 @@ describe("queueRowState — §9.2-B, one test per row", () => {
     ).toEqual({ state: "ERROR", reason: "dian_rejected", message: "La DIAN rechazó la factura inv-1", invoiceId: "inv-1" });
   });
 
+  it("9 · unchanged by 11.13: Rejected stays ERROR dian_rejected even with stamp_requested", () => {
+    const emitted = claim({ status: "emitted", invoiceId: "inv-1" });
+    for (const claimRowStampRequested of [true, false, null, undefined]) {
+      expect(
+        queueRowState(input({ claim: emitted, history: { hasRows: true, claimRowStatus: "Rejected", claimRowStampRequested } })),
+      ).toEqual({ state: "ERROR", reason: "dian_rejected", message: "La DIAN rechazó la factura inv-1", invoiceId: "inv-1" });
+    }
+  });
+
+  it("8b · 11.13 — emitted, its row Draft with stamp requested → FACTURADO dian_pending (still not billable)", () => {
+    const row = queueRowState(
+      input({ claim: claim({ status: "emitted", invoiceId: "inv-1" }), history: { hasRows: true, claimRowStatus: "Draft", claimRowStampRequested: true } }),
+    );
+    expect(row).toEqual({ state: "FACTURADO", reason: "dian_pending", message: "Facturada (inv-1); pendiente de la DIAN", invoiceId: "inv-1" });
+    expect(canBill(row.state)).toBe(false);
+    const noId = queueRowState(
+      input({ claim: claim({ status: "emitted", invoiceId: null }), history: { hasRows: true, claimRowStatus: "Draft", claimRowStampRequested: true } }),
+    );
+    expect(noId).toEqual({ state: "FACTURADO", reason: "dian_pending", message: "Facturada; pendiente de la DIAN" });
+  });
+
+  it("8b · 11.13 — a Draft without proof of `stamp.send` (false, unknown, absent) is plain FACTURADO", () => {
+    const emitted = claim({ status: "emitted", invoiceId: "inv-1" });
+    for (const claimRowStampRequested of [false, null, undefined]) {
+      expect(
+        queueRowState(input({ claim: emitted, history: { hasRows: true, claimRowStatus: "Draft", claimRowStampRequested } })),
+      ).toEqual({ state: "FACTURADO", reason: null, message: null, invoiceId: "inv-1" });
+    }
+    // Accepted with the flag set is plain FACTURADO too: only a Draft waits on the DIAN.
+    expect(
+      queueRowState(input({ claim: emitted, history: { hasRows: true, claimRowStatus: "Accepted", claimRowStampRequested: true } })).reason,
+    ).toBeNull();
+  });
+
+  it("8b · 11.13 — dian_pending applies only to `emitted`: annulling/annulled claims ignore the flag", () => {
+    const history: QueueHistoryInput = { hasRows: true, claimRowStatus: "Draft", claimRowStampRequested: true };
+    expect(queueRowState(input({ claim: claim({ status: "annulling", invoiceId: "inv-1", lastError: "NC Draft" }), history })).reason).toBe(
+      "annulment_unconfirmed",
+    );
+    expect(queueRowState(input({ claim: claim({ status: "annulled", invoiceId: "nc-1" }), history })).reason).toBe("rebill");
+  });
+
   it("10 · annulling without reason, recent → EN_PROCESO", () => {
     const start = minAgo(5);
     expect(

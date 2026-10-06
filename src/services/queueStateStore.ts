@@ -27,14 +27,15 @@ export const QUEUE_STATE_SQL = `SELECT q.id,
        now() AS server_now,
        c.consultation_id IS NOT NULL AS has_claim,
        c.status, c.invoice_id, c.last_error, c.attempt_started_at,
-       h.has_rows, h.claim_row_status,
+       h.has_rows, h.claim_row_status, h.claim_row_stamp_requested,
        l.editing_role, l.editing_since, l.editing_until,
        COALESCE(l.editing_by = $2, false) AS mine
 FROM unnest($1::text[]) AS q(id)
 LEFT JOIN invoice_claims c ON c.consultation_id = q.id
 LEFT JOIN LATERAL (
   SELECT count(*) > 0 AS has_rows,
-         max(i.status) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_status
+         max(i.status) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_status,
+         bool_and(i.stamp_requested) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_stamp_requested
   FROM invoices i WHERE i.consultation_id = q.id
 ) h ON true
 LEFT JOIN consultation_edit_locks l ON l.consultation_id = q.id AND l.editing_until > now()`;
@@ -75,6 +76,7 @@ interface RawRow {
   attempt_started_at: Date | string | null;
   has_rows: boolean;
   claim_row_status: string | null;
+  claim_row_stamp_requested: boolean | null;
   editing_role: string | null;
   editing_since: Date | string | null;
   editing_until: Date | string | null;
@@ -122,7 +124,16 @@ function toRow(raw: RawRow): QueueStateRow {
     };
   }
 
-  return { claim, history: { hasRows: raw.has_rows === true, claimRowStatus: raw.claim_row_status }, lock };
+  return {
+    claim,
+    history: {
+      hasRows: raw.has_rows === true,
+      claimRowStatus: raw.claim_row_status,
+      // Only a literal `true` counts as «stamp asked»; NULL/unknown stays null.
+      claimRowStampRequested: raw.claim_row_stamp_requested === true ? true : raw.claim_row_stamp_requested === false ? false : null,
+    },
+    lock,
+  };
 }
 
 /** Postgres' `query_canceled`: our `statement_timeout` fired. */

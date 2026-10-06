@@ -4727,7 +4727,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Commit: `feat(dian): on-demand DIAN status check for one document`
   - Depende de: 11.7 (11.9 para NC).
 
-- [ ] **11.13 — Panel «Estado DIAN» en Ajustes y `reason` de la cola**
+- [x] **11.13 — Panel «Estado DIAN» en Ajustes y `reason` de la cola** — (este commit), 3.067 tests
   - Modelo: **Opus** — toca el mapper de estado de la cola (`queueState.ts`); el panel solo es UI.
   - Archivos: `src/components/DianStatusPanel.tsx` (nuevo), `src/app/settings/page.tsx`, `src/mappers/queueState.ts`.
   - Cambio: panel admin (rechazadas, `Draft` > 1 h con envío pedido, > 72 h «Sin respuesta DIAN», latido) con datos del
@@ -4736,6 +4736,20 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Aceptación: test de `queueState` (fila 9 intacta, `dian_pending` nuevo); gates.
   - Commit: `feat(settings): DIAN status panel and pending-DIAN queue reason`
   - Depende de: 11.6, 11.8.
+  - **Hecho.** Cola: `QueueHistoryInput.claimRowStampRequested` (`bool_and(i.stamp_requested)` de la fila del claim,
+    mismo SELECT de `QUEUE_STATE_SQL`); `emitted` + fila `Draft` + `true` literal → FACTURADO `dian_pending` («Facturada
+    (id); pendiente de la DIAN»). Fila 9 (`Rejected` → ERROR) intacta con cualquier valor del flag; `canBill` sin
+    cambio. Panel (solo admin, al montar + «Actualizar», 0 Siigo): `DianStatusPanel.tsx` + `DianDocList.tsx`; lecturas
+    en `services/dianPanelLoad.ts`; secciones en `mappers/dianStatusPanel.ts` (rechazadas con detalle, `Draft` con
+    envío pedido 1–72 h, «Sin respuesta DIAN» ≥ 72 h, bloqueos por NC sin aceptar: `annulling` con motivo + NC
+    parcial `rejected`/`unknown` con documento, marcados «la consulta automática ya no la revisa» con el mismo
+    predicado que `DUE`) y `mappers/dianAnomalies.ts` (`cap_exceeded`/`cap_unproven`/`claim_unchanged` agrupadas por
+    documento, 30 días, ≤ 5 páginas de 200 con aviso de cobertura). Latido: `heartbeatNotice` de 6.11. Una fuente
+    ilegible → aviso y sin «Sin documentos pendientes»; historial ilegible → nada.
+  - **Desvíos del plan (archivos):** además de los 3 previstos, `queueStateStore.ts` (el flag no estaba en el cruce) y
+    `invoiceHistoryStore.ts`/`invoiceHistory.ts` (`dianStatusChangedAt` en el historial: sin él, el panel no puede
+    saber si un `Rejected` salió del lease de 30 d). Los 2 módulos nuevos (`dianAnomalies.ts`, `dianPanelLoad.ts`) y
+    `DianDocList.tsx` existen para respetar las 150 líneas.
 
 - [ ] **11.14 — Cierre de T11**
   - Modelo: **Sonnet** — documentación.
@@ -4879,6 +4893,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.9a | (este commit) | 3.005 | 2026-10-06 | `buildAnnulmentHistory`: solo NC `Accepted` anula el original (4 llamadores heredan la regla); `annulmentToastMessage` + `applyAnnulmentToHistory` extraídos de `page.tsx` (toast «sigue vigente hasta que la DIAN acepte»; la respuesta del servidor sin `annulledOriginal` ya no cae al respaldo local). +17 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#4, #5, #6, #8), #1/#2/#3 → §H, #7 descartado. Gates: 113 archivos / 3.005 tests, `tsc` 0, build exit 0 |
 | 11.9b | (este commit) | 3.013 | 2026-10-06 | Claims con NC devuelta y no aceptada dejan de ser liberables: `annulling` con `last_error` → 409 `claim_annulment_unconfirmed` / `refused_unconfirmed`; NC parcial `rejected` con documento → 409 `claim_resolved`; panel sin botón en ambos. `annulmentUnconfirmedMessage` ya no pide liberar. Postgres 16 local: predicados de ambos `DELETE`. +8 tests; 4 mutaciones detectadas. `/code-review high`: 8 hallazgos, 2 aplicados (#4, #6), #1/#2 → §H (consecuencia aceptada), #3/#5/#7/#8 descartados. Gates: 113 archivos / 3.013 tests, `tsc` 0, build exit 0 |
 | 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
+| 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5542,6 +5557,15 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   (respuesta 7 de §10.5) y, para reabrir, una acción admin nueva «devolver a emitida» (no destructiva) → **ABIERTO**,
   fuera de 11.9b. Del `/code-review high` de 11.9b (#1, #2). **Para 11.13:** el panel «Estado DIAN» debería listar
   estos claims (`annulling` con motivo y `rejected` con documento fuera de lease).
+- **(11.13, abierto, bajo — `dian_pending` no se ve en la cola)** El plan pone el `reason` en FACTURADO y
+  `partitionQueueRows` oculta toda fila FACTURADO (§9.5-4): la recepción no ve «pendiente de la DIAN» en la cola; solo
+  cuenta en «N facturadas ocultas». Lo visible está en el panel «Estado DIAN» (admin) y en el historial (11.11). Salida
+  si Jean lo quiere en la cola: listar FACTURADO con `reason` ≠ null (cambia §9.5-4) o un contador aparte. Del
+  `/code-review high` de 11.13 (#7).
+- **(11.13, aceptado)** Anomalías de NC: la ruta de auditoría no filtra por `code`, así que el panel lee hasta 1.000
+  eventos `dian.refresh` de 30 días y avisa hasta dónde llegó. Una anomalía abierta se repite en cada lectura mientras
+  la fila sigue en lease; una vieja fuera de lease puede quedar fuera de la ventana. Arreglo si molesta: filtro `code`
+  en `GET /api/audit-events`.
 - **(11.4, abierto, bajo — test intermitente ajeno)** `src/services/queueStateStore.test.ts` «runs in a read-only
   transaction bounded on the server by what is left of the 5 s» falló 1 de 3 corridas de la suite completa (pasa
   4/4 aislado y en el commit base): `fixedDeadline(1_200)` usa el reloj real y bajo carga queda `statement_timeout`

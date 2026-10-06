@@ -241,11 +241,29 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     const { rows } = await readQueueState(["1", "2"], DEVICE, createDeadline(60_000));
     expect(rows.get("1")).toEqual({
       claim: { status: "emitted", invoiceId: "INV-1", lastError: null, attemptStartedAt: STARTED },
-      history: { hasRows: true, claimRowStatus: "Accepted" },
+      history: { hasRows: true, claimRowStatus: "Accepted", claimRowStampRequested: null },
       lock: null,
     });
     // A string timestamp (pg type parser off) is still a Date.
     expect(rows.get("2")?.claim).toEqual({ status: "whatever", invoiceId: null, lastError: "x", attemptStartedAt: STARTED });
+  });
+
+  it("11.13 — `stamp_requested` of the claim's row: only a literal true/false passes, anything else is unknown", async () => {
+    answer({
+      "1": { has_claim: true, status: "emitted", invoice_id: "INV-1", attempt_started_at: STARTED, has_rows: true, claim_row_status: "Draft", claim_row_stamp_requested: true },
+      "2": { has_claim: true, status: "emitted", invoice_id: "INV-2", attempt_started_at: STARTED, has_rows: true, claim_row_status: "Draft", claim_row_stamp_requested: false },
+      "3": { has_claim: true, status: "emitted", invoice_id: "INV-3", attempt_started_at: STARTED, has_rows: true, claim_row_status: "Draft", claim_row_stamp_requested: null },
+    });
+    const snap = await readQueueState(["1", "2", "3"], DEVICE, createDeadline(60_000));
+    expect(snap.rows.get("1")?.history.claimRowStampRequested).toBe(true);
+    expect(snap.rows.get("2")?.history.claimRowStampRequested).toBe(false);
+    expect(snap.rows.get("3")?.history.claimRowStampRequested).toBeNull();
+    const reason = (id: string) => queueRowState({ ...snap.rows.get(id)!, now: snap.serverNow!, minAgeMinutes: 15 }).reason;
+    expect([reason("1"), reason("2"), reason("3")]).toEqual(["dian_pending", null, null]);
+  });
+
+  it("11.13 — the flag is read from the claim's own row, in the same SELECT", () => {
+    expect(QUEUE_STATE_SQL).toContain("bool_and(i.stamp_requested) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_stamp_requested");
   });
 
   it("B9 — history without a claim: claim null, hasRows true → FACTURADO in 5.3", async () => {
@@ -253,7 +271,7 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     const snap = await readQueueState(["38"], DEVICE, createDeadline(60_000));
     const row = snap.rows.get("38")!;
     expect(row.claim).toBeNull();
-    expect(row.history).toEqual({ hasRows: true, claimRowStatus: null });
+    expect(row.history).toEqual({ hasRows: true, claimRowStatus: null, claimRowStampRequested: null });
     expect(queueRowState({ ...row, now: snap.serverNow!, minAgeMinutes: 15 }).state).toBe("FACTURADO");
   });
 

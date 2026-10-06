@@ -26,6 +26,7 @@ export type QueueStateReason =
   | "unknown"
   | "history_missing"
   | "dian_rejected"
+  | "dian_pending"
   | "annulling"
   | "orphan_annulling"
   | "annulment_unconfirmed"
@@ -47,6 +48,12 @@ export interface QueueHistoryInput {
   hasRows: boolean;
   /** Status of the `invoices` row whose `invoice_id` is the claim's; `null` = no such row. */
   claimRowStatus: string | null;
+  /**
+   * Task 11.13 — `stamp_requested` of that same row. `true` = `stamp.send` was
+   * asked, so a `Draft` there is waiting on the DIAN; `null`/absent = unknown
+   * (legacy row, repair) or no such row — never read as «sent».
+   */
+  claimRowStampRequested?: boolean | null;
 }
 
 export interface QueueLockInput {
@@ -143,6 +150,13 @@ function fromClaim(claim: QueueClaimInput, history: QueueHistoryInput, stale: bo
       if (history.claimRowStatus === "Rejected") {
         return withInvoice(
           { state: "ERROR", reason: "dian_rejected", message: id ? `La DIAN rechazó la factura ${id}` : "La DIAN rechazó la factura" },
+          id,
+        );
+      }
+      // Task 11.13 — still invoiced (`canBill` unchanged): only the reason says the DIAN has not answered.
+      if (history.claimRowStatus === "Draft" && history.claimRowStampRequested === true) {
+        return withInvoice(
+          { state: "FACTURADO", reason: "dian_pending", message: id ? `Facturada (${id}); pendiente de la DIAN` : "Facturada; pendiente de la DIAN" },
           id,
         );
       }

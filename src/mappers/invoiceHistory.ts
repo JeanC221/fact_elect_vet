@@ -75,6 +75,8 @@ export interface InvoiceHistoryEntry {
   dianCheckedAt?: Date;
   /** Sanitized `/stamp/errors` text of a rejection. Written only by the refresh (11.7+), never on insert. */
   dianErrors?: string;
+  /** Task 11.13 — last DIAN status change written by the refresh; the panel dates a rejection's 30-day re-read with it. */
+  dianStatusChangedAt?: Date;
 }
 
 /** Zod schema for persisted history entries (runtime validation on load). */
@@ -95,6 +97,7 @@ export const invoiceHistoryEntrySchema = z.object({
   dianStatusRaw: maxCodePoints(DIAN_STATUS_RAW_MAX_CHARS).optional(),
   dianCheckedAt: z.coerce.date().optional(),
   dianErrors: maxCodePoints(DIAN_ERRORS_MAX_CHARS).optional(),
+  dianStatusChangedAt: z.coerce.date().optional(),
 });
 
 /** Zod-validated JSON serialization of the full history array for localStorage persistence. */
@@ -345,6 +348,7 @@ export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistor
     "dianStatusRaw",
     "dianCheckedAt",
     "dianErrors",
+    "dianStatusChangedAt",
   ] as const;
   const cleaned: InvoiceHistoryEntry = { ...entry };
   for (const key of optional) {

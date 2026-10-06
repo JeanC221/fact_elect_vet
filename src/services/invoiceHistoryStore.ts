@@ -60,7 +60,7 @@ export interface AnnulmentWriteResult extends HistoryWriteResult {
 /** Columns of `invoices`, in the order `rowToEntry` expects. */
 export const INVOICE_COLUMNS =
   "invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at, " +
-  "stamp_requested, document_kind, target_invoice_id, dian_status_raw, dian_checked_at, dian_errors";
+  "stamp_requested, document_kind, target_invoice_id, dian_status_raw, dian_checked_at, dian_errors, dian_status_changed_at";
 
 export interface InvoiceRow {
   invoice_id: string;
@@ -81,6 +81,8 @@ export interface InvoiceRow {
   dian_status_raw: string | null;
   dian_checked_at: Date | null;
   dian_errors: string | null;
+  /** Task 11.13 — absent in rows read by callers that predate it (mocks). */
+  dian_status_changed_at?: Date | null;
 }
 
 export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
@@ -102,6 +104,7 @@ export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
     dianStatusRaw: row.dian_status_raw ?? undefined,
     dianCheckedAt: row.dian_checked_at ?? undefined,
     dianErrors: row.dian_errors ?? undefined,
+    dianStatusChangedAt: row.dian_status_changed_at ?? undefined,
   };
 }
 
