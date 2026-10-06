@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildAnnulmentHistory, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
+import { buildAnnulmentHistory, type DocumentKind, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 
 /**
  * `docs/SQL_T11_estado_dian.sql` is run by hand in Supabase and is invisible to
@@ -19,11 +19,17 @@ const noComments = sql
   .join("\n");
 
 /**
- * Every `document_kind` of §10.2-A. There is no TS type yet: 11.6 introduces it
- * and must turn this into a `Record<DocumentKind, true>` so tsc (gate 1) fails
- * when the type and the CHECK drift apart (pattern of invoiceClaimsSchema.test.ts).
+ * Every value of `DocumentKind` (§10.2-A). `Record<…>` makes tsc (gate 1) fail
+ * when a kind is added to the type and not here, or listed here and not in the
+ * type (pattern of invoiceClaimsSchema.test.ts); the assertions below then tie
+ * this list to the SQL CHECK.
  */
-const DOCUMENT_KINDS = ["credit_note", "invoice", "partial_credit_note"];
+const KINDS: Record<DocumentKind, true> = {
+  invoice: true,
+  credit_note: true,
+  partial_credit_note: true,
+};
+const DOCUMENT_KINDS = Object.keys(KINDS).sort();
 
 /**
  * The two markers the total-NC backfills match, taken from the mapper that writes

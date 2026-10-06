@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, filterInvoiceHistory,
+  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS, filterInvoiceHistory,
   historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
+import { STAMP_ERRORS_MAX_CHARS } from "@/mappers/dianStatus";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { mockSiigoInvoiceResponses } from "@/mocks/siigo";
 
@@ -151,6 +152,46 @@ const snap = { name: "Adam Love", identificationType: "CC" as const, identificat
 const payload = { customer: { identification: "9876544331" }, payments: [{ id: 1, value: 0.1 }, { id: 2, value: 0.2 }, { id: 3, value: 70 }] } as never;
 const at0 = new Date("2026-09-01T10:00:00.000Z");
 
+describe("task 11.6 — document kind and target on the built rows", () => {
+  const at = new Date("2026-09-01T10:00:00.000Z");
+  it("an invoice row is `invoice`, without target and without stampRequested (the store sets it)", () => {
+    const e = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], "CON-001", at);
+    expect(e).toMatchObject({ documentKind: "invoice" });
+    expect(e.targetInvoiceId).toBeUndefined();
+    expect(e.stampRequested).toBeUndefined();
+  });
+  it("a full credit note is `credit_note` targeting the annulled invoice; the original keeps its kind", () => {
+    const original = { ...seedEntries[0], documentKind: "invoice" as const };
+    const r = buildAnnulmentHistory({ consultationId: "C", invoiceId: original.invoiceId }, original, { id: "NC-1", status: "Accepted" }, at);
+    expect(r.creditNoteEntry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: original.invoiceId });
+    expect(r.annulledOriginal).toMatchObject({ documentKind: "invoice" });
+    expect(r.annulledOriginal?.targetInvoiceId).toBeUndefined();
+  });
+  it("a partial credit note without a Siigo invoice id → no target (never the text \"null\")", () => {
+    const e = buildPartialCreditNoteEntry({ id: "NC-9" }, { consultationId: "C", provetCreditNoteId: 1, siigoInvoiceId: null }, undefined, at);
+    expect(e).toMatchObject({ stampRequested: true, documentKind: "partial_credit_note" });
+    expect(e.targetInvoiceId).toBeUndefined();
+  });
+  it("the schema accepts rows without the T11 fields and rejects an unknown kind", () => {
+    expect(invoiceHistoryEntrySchema.safeParse(seedEntries[0]).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], documentKind: "receipt" }).success).toBe(false);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianStatusRaw: "x".repeat(51) }).success).toBe(false);
+  });
+  it("DIAN text limits count code points like Postgres' char_length (an emoji is one character)", () => {
+    expect(DIAN_ERRORS_MAX_CHARS).toBe(STAMP_ERRORS_MAX_CHARS);
+    const emojis = "😀".repeat(DIAN_ERRORS_MAX_CHARS); // 4.000 UTF-16 units, 2.000 code points
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianErrors: emojis }).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianErrors: `${emojis}x` }).success).toBe(false);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianStatusRaw: "😀".repeat(DIAN_STATUS_RAW_MAX_CHARS) }).success).toBe(true);
+  });
+  it("sanitizeEntryForStore drops an invalid T11 field and keeps the row", () => {
+    const r = sanitizeEntryForStore({ ...seedEntries[0], documentKind: "receipt" as never, targetInvoiceId: "  " });
+    expect(r).not.toBeNull();
+    expect(r?.documentKind).toBeUndefined();
+    expect(r?.targetInvoiceId).toBeUndefined();
+  });
+});
+
 describe("historySnapshotSchema (4.1a)", () => {
   it("accepts an empty object and a valid snapshot; rejects a malformed formSnapshot or a >200 patientName", () => {
     expect(historySnapshotSchema.safeParse({}).success).toBe(true);
@@ -186,6 +227,7 @@ describe("buildPartialCreditNoteEntry (4.1d)", () => {
     expect(e).toEqual({
       invoiceId: "NC-7", cufe: "CU", status: "Accepted", consultationId: "C9", paymentMethod: "Efectivo",
       observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50", emittedAt: at0, patientName: "Bart", formSnapshot: snap,
+      stampRequested: true, documentKind: "partial_credit_note", targetInvoiceId: "GUID-50",
     });
   });
   it("no original / no status → empty payment method, Draft", () => {

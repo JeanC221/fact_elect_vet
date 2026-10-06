@@ -7,6 +7,33 @@ import {
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 
+/**
+ * Task 11.6 (§10.2-A/B) — the kind of DIAN document a history row describes.
+ * Mirrors the `invoices_document_kind_check` CHECK of
+ * `docs/SQL_T11_estado_dian.sql` (`invoicesDianSchema.test.ts` keeps them equal).
+ */
+export const DOCUMENT_KINDS = ["invoice", "credit_note", "partial_credit_note"] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/**
+ * Task 11.6 — every credit note this app creates is sent with `stamp.send: true`
+ * (full: `creditNoteFromSiigoInvoice`; partial: `partial-credit-notes/route.ts`):
+ * a credit note is a legal document. So its row records `stampRequested: true`
+ * even when written by the orphan-claim reconciler or the admin repair — those
+ * only ever write the credit note of a claim, i.e. one this app POSTed.
+ */
+export const CREDIT_NOTE_STAMP_REQUESTED = true;
+
+/**
+ * Limits of the `invoices_dian_status_raw_check` / `invoices_dian_errors_check`
+ * CHECKs (`docs/SQL_T11_estado_dian.sql`). Postgres' `char_length` counts code
+ * points, not UTF-16 units: measured the same way here, or a row the database
+ * accepts (an emoji in a rejection text) would fail the whole history read.
+ */
+export const DIAN_STATUS_RAW_MAX_CHARS = 50;
+export const DIAN_ERRORS_MAX_CHARS = 2000;
+const maxCodePoints = (max: number) => z.string().refine((s) => Array.from(s).length <= max);
+
 /** Persisted emission record linking a Siigo invoice to its Provet consultation. */
 export interface InvoiceHistoryEntry {
   invoiceId: string;
@@ -30,6 +57,24 @@ export interface InvoiceHistoryEntry {
   patientName?: string;
   /** Exact Quick-Edit form values confirmed by staff at the moment of emission — the read-only "eye" view in the history table shows this verbatim, not a reconstruction from the current consultation state (which may have since changed). */
   formSnapshot?: QuickEditFormValues;
+  /**
+   * Task 11.6 — `stamp.send` of the request that created the document. Absent
+   * (NULL) = unknown: rows from before T11, and invoices written by the admin
+   * repair or the orphan-claim reconciler (they read the document, not what was
+   * asked; credit notes are always `true`, `CREDIT_NOTE_STAMP_REQUESTED`). Only
+   * `true` rows are candidates for the DIAN status refresh (§10.1-B).
+   */
+  stampRequested?: boolean;
+  /** Task 11.6 — absent (NULL) = legacy row without evidence. */
+  documentKind?: DocumentKind;
+  /** Task 11.6 — credit notes: the Siigo invoice they annul / credit. */
+  targetInvoiceId?: string;
+  /** Last raw `stamp.status` read by the DIAN refresh (or `absent`). Written only by the refresh (11.7+), never on insert. */
+  dianStatusRaw?: string;
+  /** Last DIAN status check. Written only by the refresh (11.7+), never on insert. */
+  dianCheckedAt?: Date;
+  /** Sanitized `/stamp/errors` text of a rejection. Written only by the refresh (11.7+), never on insert. */
+  dianErrors?: string;
 }
 
 /** Zod schema for persisted history entries (runtime validation on load). */
@@ -44,6 +89,12 @@ export const invoiceHistoryEntrySchema = z.object({
   emittedAt: z.coerce.date(),
   patientName: z.string().trim().min(1).optional(),
   formSnapshot: quickEditFormSchema.optional(),
+  stampRequested: z.boolean().optional(),
+  documentKind: z.enum(DOCUMENT_KINDS).optional(),
+  targetInvoiceId: z.string().trim().min(1).optional(),
+  dianStatusRaw: maxCodePoints(DIAN_STATUS_RAW_MAX_CHARS).optional(),
+  dianCheckedAt: z.coerce.date().optional(),
+  dianErrors: maxCodePoints(DIAN_ERRORS_MAX_CHARS).optional(),
 });
 
 /** Zod-validated JSON serialization of the full history array for localStorage persistence. */
@@ -110,6 +161,7 @@ export function toInvoiceHistoryEntry(
     emittedAt,
     patientName,
     formSnapshot,
+    documentKind: "invoice",
   };
 }
 
@@ -187,6 +239,9 @@ export function buildAnnulmentHistory(
     emittedAt,
     patientName: original?.patientName,
     formSnapshot: original?.formSnapshot,
+    stampRequested: CREDIT_NOTE_STAMP_REQUESTED,
+    documentKind: "credit_note",
+    targetInvoiceId: target.invoiceId,
   };
   const annulledOriginal: InvoiceHistoryEntry | null =
     original && creditNoteStatus !== "Rejected"
@@ -222,19 +277,33 @@ export function buildPartialCreditNoteEntry(
     emittedAt,
     patientName: original?.patientName,
     formSnapshot: original?.formSnapshot,
+    stampRequested: CREDIT_NOTE_STAMP_REQUESTED,
+    documentKind: "partial_credit_note",
+    targetInvoiceId: target.siigoInvoiceId ?? undefined,
   };
 }
 
 /**
  * Task 4.1 (e) — validate a row against `invoiceHistoryEntrySchema` before it is
- * stored (D4). An invalid OPTIONAL display field (`formSnapshot`, `patientName`,
- * `observations`, `invoiceNumber`) is dropped; the row is never omitted. Returns
+ * stored (D4). An invalid OPTIONAL field (`formSnapshot`, `patientName`,
+ * `observations`, `invoiceNumber`, and the T11 fields) is dropped; the row is never omitted. Returns
  * `null` only when a REQUIRED field (id, consultation, status, date) is invalid.
  */
 export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistoryEntry | null {
   const full = invoiceHistoryEntrySchema.safeParse(entry);
   if (full.success) return full.data;
-  const optional = ["invoiceNumber", "observations", "patientName", "formSnapshot"] as const;
+  const optional = [
+    "invoiceNumber",
+    "observations",
+    "patientName",
+    "formSnapshot",
+    "stampRequested",
+    "documentKind",
+    "targetInvoiceId",
+    "dianStatusRaw",
+    "dianCheckedAt",
+    "dianErrors",
+  ] as const;
   const cleaned: InvoiceHistoryEntry = { ...entry };
   for (const key of optional) {
     if (!invoiceHistoryEntrySchema.shape[key].safeParse(entry[key]).success) delete cleaned[key];

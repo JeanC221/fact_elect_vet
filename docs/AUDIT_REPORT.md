@@ -4409,7 +4409,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     (sin cambio de comportamiento; sus tests intactos). La NC y `/stamp/errors` usan un `getJson` local con el mismo
     transporte. `/stamp/errors` con 404 lanza (no se asume «sin errores»); el llamador de 11.8 decide.
 
-- [ ] **11.6 — Escribir `stamp_requested`/`document_kind` al insertar el historial**
+- [x] **11.6 — Escribir `stamp_requested`/`document_kind` al insertar el historial** — (este commit), 2.885 tests
   - Modelo: **Opus** — historial escrito en el servidor (T4).
   - Archivos: `src/services/invoiceHistoryStore.ts`, `src/mappers/invoiceHistory.ts`, `src/app/api/invoices/route.ts`
     (pasar `payload.stamp.send`).
@@ -4418,6 +4418,28 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     el `GET /api/invoice-history` sigue validando filas viejas (NULL); gates.
   - Commit: `feat(history): record requested stamp and document kind on insert`
   - Depende de: 11.2.
+  - **Hecho.** `DocumentKind`/`DOCUMENT_KINDS` en `invoiceHistory.ts`; `InvoiceHistoryEntry` y su schema ganan
+    `stampRequested`, `documentKind`, `targetInvoiceId` (escritos en el INSERT) y `dianStatusRaw`, `dianCheckedAt`,
+    `dianErrors` (solo lectura: los escribe el refresco desde 11.7; los necesitan 11.11/11.13, cuyos archivos no tocan el
+    store). Todos opcionales: fila vieja (NULL) → campo ausente, el `GET` la sigue validando. Emisión =
+    `payload.stamp.send` + `invoice`; NC total = `credit_note` + factura anulada; NC parcial = `partial_credit_note` +
+    factura (`siigoInvoiceId` null → sin destino, nunca el texto `"null"`). El tipo lo fijan los builders puros, así que
+    la reparación y el reconciliador también lo escriben (hay evidencia: el claim). `DO NOTHING` intacto; los `dian_*`
+    nunca en el INSERT. El test de forma usa `Record<DocumentKind, true>` (cierra la nota «11.1, para 11.6»).
+  - **Desvío de §10.2-B (del `/code-review high`):** NC escritas por el reconciliador o la reparación →
+    `stamp_requested = true`, no NULL. Toda NC de un claim la creó esta app con `stamp.send: true`
+    (`creditNoteFromSiigoInvoice`, `partial-credit-notes/route.ts`): con NULL una NC `Draft` reconciliada no sería nunca
+    candidata al refresco. Constante `CREDIT_NOTE_STAMP_REQUESTED` en el mapper. Facturas de reparación/reconciliador
+    siguen NULL (el modo pudo cambiar).
+  - **Corregido del `/code-review high`:** límites de `dianStatusRaw` (50) y `dianErrors` (2.000) medidos en code points
+    como `char_length` (con `.max()` de zod, un texto con emojis que la BD acepta tumbaba el historial entero con 503);
+    `target_invoice_id` en blanco → ausente al leer.
+  - **Aceptado / fuera de alcance:** (a) una factura con `persisted: false` reparada después queda `stamp_requested`
+    NULL aunque la ruta lo sabía (el claim no guarda `stamp.send`; el admin puede forzar con el botón, §10.2-B);
+    (b) el `GET` sigue todo-o-nada por fila (diseño de 4.6; pasar por `sanitizeEntryForStore` cambia su contrato);
+    (c) leer las columnas T11 exige el DDL (11.2 aplicado en producción; no hay otra base); (d) la lista de opcionales
+    de `sanitizeEntryForStore` sigue explícita (derivarla con `isOptional()` incluiría `paymentMethod`, que tiene
+    `.default`); (e) `dian_errors` viaja en el `GET` (lo pide 11.11; filas rechazadas = pocas).
 
 - [ ] **11.7 — Almacén del refresco: lease y transición de facturas**
   - Modelo: **Opus** — estados del historial bajo concurrencia.
@@ -5199,7 +5221,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   lo quiere así («el admin puede forzar»), pero el botón es para cualquier sesión. 11.12 debe decidir: exigir
   `stamp_requested IS TRUE` o NC (`document_kind` ≠ `invoice`) para empleado, y dejar el forzado solo a admin. Del
   `/code-review high` de 11.1 (#3).
-- **(11.1, para 11.6)** `DOCUMENT_KINDS` del test de forma es una lista literal porque aún no existe el tipo TS; 11.6 la
+- **(11.1, para 11.6) — Hecho en 11.6.** `DOCUMENT_KINDS` del test de forma es una lista literal porque aún no existe el tipo TS; 11.6 la
   convierte en `Record<DocumentKind, true>` (patrón de `invoiceClaimsSchema.test.ts`) para que `tsc` detecte la deriva.
 - **(11.1, descartado)** NC parcial sin claim (#5): no se clasifica por el texto «Nota crédito parcial (NC Provet #N)
   sobre <id>» porque `<id>` puede ser literalmente `null` (`siigoInvoiceId: string | null`) y en producción hay 0 NC

@@ -153,6 +153,8 @@ import {
   recordAnnulment,
   recordInvoiceEmission,
   recordPartialCreditNote,
+  rowToEntry,
+  writeAnnulmentRows,
   InvalidHistoryEntryError,
 } from "@/services/invoiceHistoryStore";
 import type { SiigoInvoiceResponse } from "@/schemas/siigo";
@@ -186,6 +188,7 @@ const emission = (over: Record<string, unknown> = {}) =>
     payload: PAYLOAD,
     snapshot: SNAPSHOT,
     paymentMethod: "Efectivo",
+    stampRequested: false,
     emittedAt: AT,
     ...over,
   });
@@ -541,5 +544,126 @@ describe("insertHistoryRow", () => {
       insertHistoryRow(client, { invoiceId: "X", cufe: "", status: "Accepted", consultationId: "", paymentMethod: "", emittedAt: AT }),
     ).rejects.toBeInstanceOf(InvalidHistoryEntryError);
     expect((client as { query: ReturnType<typeof vi.fn> }).query).not.toHaveBeenCalled();
+  });
+});
+
+describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on insert", () => {
+  const client = { query: async (sql: string, params?: unknown[]) => fake.run("client", sql, params) } as never;
+  const t11 = (id: string) => {
+    const row = fake.db.invoices.get(id)!;
+    return { stamp_requested: row.stamp_requested, document_kind: row.document_kind, target_invoice_id: row.target_invoice_id };
+  };
+
+  it("sandbox emission (stamp.send false) → stamp_requested false, invoice, no target", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    const result = await emission({ stampRequested: false });
+    expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
+    expect(result.entry).toMatchObject({ stampRequested: false, documentKind: "invoice" });
+  });
+
+  it("production emission (stamp.send true) → stamp_requested true", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    await emission({ stampRequested: true });
+    expect(t11("INV-1")).toEqual({ stamp_requested: true, document_kind: "invoice", target_invoice_id: null });
+  });
+
+  it("persisted: false still answers the requested stamp and kind", async () => {
+    fake.poolDown = true;
+    const result = await emission({ stampRequested: true });
+    expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "invoice" });
+  });
+
+  it("full annulment → the NC row is true + credit_note + the annulled invoice; the original keeps its own", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
+    fake.db.invoices.set("INV-1", originalRow({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null }));
+    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status: "Draft" }, emittedAt: AT });
+    expect(t11("NC-1")).toEqual({ stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-1" });
+    expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
+    expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
+  });
+
+  it("full annulment, database down → the answered entry still carries them", async () => {
+    fake.poolDown = true;
+    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", status: "Draft" }, emittedAt: AT });
+    expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
+  });
+
+  it("partial credit note → true + partial_credit_note + the credited invoice", async () => {
+    fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null });
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await recordPartialCreditNote({
+      provetCreditNoteId: "77",
+      consultationId: "C1",
+      siigoInvoiceId: "INV-1",
+      response: { id: "NC-P1", status: "Draft" },
+      emittedAt: AT,
+    });
+    expect(t11("NC-P1")).toEqual({ stamp_requested: true, document_kind: "partial_credit_note", target_invoice_id: "INV-1" });
+    expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "partial_credit_note", targetInvoiceId: "INV-1" });
+  });
+
+  it("writeAnnulmentRows (also the orphan-claim reconciler) → the credit note is always stamp_requested true", async () => {
+    await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status: "Accepted" }, AT);
+    expect(t11("NC-R")).toEqual({ stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-1" });
+  });
+
+  it("an entry without the T11 fields (invoice from the repair / reconciler) → all three NULL", async () => {
+    await insertHistoryRow(client, { invoiceId: "INV-9", cufe: "", status: "Draft", consultationId: "C9", paymentMethod: "", emittedAt: AT });
+    expect(t11("INV-9")).toEqual({ stamp_requested: null, document_kind: null, target_invoice_id: null });
+  });
+
+  it("an invalid document kind is dropped (D4), the row is still written", async () => {
+    await insertHistoryRow(client, {
+      invoiceId: "INV-8", cufe: "", status: "Draft", consultationId: "C8", paymentMethod: "", emittedAt: AT,
+      documentKind: "receipt" as never,
+    });
+    expect(t11("INV-8")).toMatchObject({ document_kind: null });
+  });
+
+  it("a repeated INSERT never rewrites them (DO NOTHING)", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null }));
+    const result = await insertHistoryRow(client, {
+      invoiceId: "INV-1", cufe: "", status: "Draft", consultationId: "C1", paymentMethod: "", emittedAt: AT,
+      stampRequested: true, documentKind: "credit_note", targetInvoiceId: "X",
+    });
+    expect(result.inserted).toBe(false);
+    expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
+    expect(result.entry).toMatchObject({ stampRequested: false, documentKind: "invoice" });
+    expect(result.entry.targetInvoiceId).toBeUndefined();
+  });
+
+  it("the dian_* columns are never written on insert", async () => {
+    await insertHistoryRow(client, {
+      invoiceId: "INV-7", cufe: "", status: "Draft", consultationId: "C7", paymentMethod: "", emittedAt: AT,
+      dianStatusRaw: "Rejected", dianErrors: "x", dianCheckedAt: AT,
+    });
+    const row = fake.db.invoices.get("INV-7")!;
+    expect(Object.keys(row).filter((k) => k.startsWith("dian_"))).toEqual([]);
+  });
+
+  it("rowToEntry: a blank target_invoice_id → absent", () => {
+    expect(rowToEntry({ ...originalRow(), target_invoice_id: "  " } as never).targetInvoiceId).toBeUndefined();
+  });
+
+  it("rowToEntry: NULL T11 columns → absent fields; set ones → mapped", () => {
+    const legacy = rowToEntry({
+      ...originalRow(),
+      stamp_requested: null, document_kind: null, target_invoice_id: null,
+      dian_status_raw: null, dian_checked_at: null, dian_errors: null,
+    } as never);
+    for (const k of ["stampRequested", "documentKind", "targetInvoiceId", "dianStatusRaw", "dianCheckedAt", "dianErrors"]) {
+      expect(legacy).not.toHaveProperty(k, expect.anything());
+    }
+    const checked = new Date("2026-10-05T00:00:00.000Z");
+    expect(
+      rowToEntry({
+        ...originalRow(),
+        stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-0",
+        dian_status_raw: "Rejected", dian_checked_at: checked, dian_errors: "Regla FAK24",
+      } as never),
+    ).toMatchObject({
+      stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-0",
+      dianStatusRaw: "Rejected", dianCheckedAt: checked, dianErrors: "Regla FAK24",
+    });
   });
 });

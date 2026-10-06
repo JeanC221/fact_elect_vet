@@ -487,7 +487,14 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const emitted = async (response: SiigoInvoiceResponse) =>
       NextResponse.json({
         ...response,
-        history: await recordInvoiceEmission({ consultationId: id, response, payload, snapshot, paymentMethod }),
+        history: await recordInvoiceEmission({
+          consultationId: id,
+          response,
+          payload,
+          snapshot,
+          paymentMethod,
+          stampRequested: payload.stamp.send,
+        }),
       });
 
     // Authenticate BEFORE claiming: an auth failure is unrelated to this

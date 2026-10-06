@@ -264,6 +264,10 @@ describe("repairHistoryOrphan — invoice (claim emitted)", () => {
       payment_method: "Efectivo",
       patient_name: null,
       form_snapshot: null,
+      // Task 11.6 — the repair reads the document, not what was asked: unknown.
+      stamp_requested: null,
+      document_kind: "invoice",
+      target_invoice_id: null,
     });
     // The claim's confirmation time, not the repair time.
     expect(row.emitted_at).toEqual(RESOLVED);
@@ -381,6 +385,10 @@ describe("repairHistoryOrphan — full annulment (claim annulled, invoice_id = c
       payment_method: "Efectivo",
       patient_name: "Firulais",
       observations: "Nota crédito que anula INV-1",
+      // Task 11.6 — a credit note of a claim was always POSTed with stamp.send true.
+      stamp_requested: true,
+      document_kind: "credit_note",
+      target_invoice_id: "INV-1",
     });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", observations: "Anulada vía nota crédito NC-1" });
     expect(result.outcome === "repaired" && result.annulledOriginal?.status).toBe("Annulled");
