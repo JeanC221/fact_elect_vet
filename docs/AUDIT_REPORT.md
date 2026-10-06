@@ -4343,7 +4343,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     existe, sobre un documento rechazado; se registra en `EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
     la documentada, se abre un ajuste de 11.4/11.5 **antes** de 11.8.
 
-- [ ] **11.4 — Decisión pura del estado DIAN**
+- [x] **11.4 — Decisión pura del estado DIAN** — (este commit), 2.827 tests
   - Modelo: **Opus** — decide el estado DIAN del historial.
   - Archivos: `src/mappers/dianStatus.ts` (nuevo) + test.
   - Cambio: §10.2-D (`decideDianTransition`, `nextCheckAt`, `formatStampErrors`).
@@ -4352,6 +4352,44 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     errores con 5 formas + forma desconocida; §1B por escrito en el informe de sesión; gates.
   - Commit: `feat(dian): pure DIAN status transition rules`
   - Depende de: —.
+  - **Hecho.** `decideDianTransition({ current, kind, stamp })` → `{ write: "accepted", cufe } | { write: "rejected" } |
+    { write: null, code, anomaly? }`. Orden: `Annulled` → nunca; `stamp` ausente → sin escritura; estado crudo fuera
+    de `Accepted`/`Rejected`/`Draft` (comparación **exacta**, sin `trim` ni mayúsculas) → `unknown_status`; fila
+    `Accepted` + `Rejected`/`Draft` → `regression_on_accepted` (anomalía); `Accepted` sin identificador →
+    `accepted_without_cufe` (anomalía; factura = solo `cufe`, NC = `cude` o `cufe`; el identificador se escribe con
+    `trim`); `Rejected → Draft` = sin escritura (puede estar corregida en Siigo Nube y aún sin reenviar). Estado actual
+    fuera de los 4 → lanza. `DianStampRead` (`"absent" | { statusRaw, cufe, cude }`) es el contrato que debe devolver
+    el lector de 11.5. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts` (una sola lista de los 4 estados).
+  - **Desvíos (del `/code-review high`):** (1) **firma de `nextCheckAt`** = `{ emittedAt, lastCheckedAt,
+    statusChangedAt, status, now }`, **sin `checkCount`**: el calendario por contador re-consultaba en cadena tras una
+    pasada caída y no veía el botón manual; ahora `Draft` vence en el primer punto `emittedAt + {5 min, 15 min, 1 h,
+    6 h, 24 h, 48 h}` posterior a la última consulta, y deja de ser candidato cuando `now − emittedAt ≥ 72 h`
+    (aunque nunca se haya consultado). `Rejected` vence 24 h tras la última consulta y la ventana de 30 días corre
+    desde `dian_status_changed_at` (o `emitted_at` si el rechazo vino en el POST), no desde la emisión. Bordes
+    exactos (72 h, 30 d) = fuera. **Para 11.7:** el lease debe filtrar con `DRAFT_CHECK_POINTS_MS` ligado como
+    `interval[]` (`EXISTS (… unnest($pts) p WHERE emitted_at + p <= now() AND (dian_checked_at IS NULL OR emitted_at +
+    p > dian_checked_at))`) y las constantes `*_GIVE_UP_MS`, no con una copia del calendario; `dian_check_count` queda
+    solo como métrica. (2) `formatStampErrors` lee también el sobre de error documentado de Siigo `{Status, Errors:
+    [{Code, Message}]}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §1.8) y las claves en PascalCase; 6 formas + objeto
+    suelto. Forma desconocida → «Siigo no devolvió un detalle legible (claves: …)» con **solo** claves con forma de
+    nombre de campo (`/^[A-Za-z_][A-Za-z0-9_]{0,39}$/`, máx. 10); las demás (un NIT, un nombre) se cuentan
+    («+N sin listar»), nunca se muestran. Quita caracteres de control (NUL lo rechaza Postgres) y trunca a 2.000
+    puntos de código sin partir pares sustitutos.
+  - **Compuerta §1B (por escrito):**
+    1. *¿Documentado?* Sí: estados `Draft` (sin CUFE) / `Accepted` / `Rejected` («se corrige y reenvía desde Siigo
+       Nube») en `…REFERENCIA…:486-491` [DOC, clase A′ → gana la doc]; `stamp` ausente sin envío [OBS, §1.1]; `stamp`
+       con `status: "Accepted"` + `cufe` medido en producción en 3 facturas (`EVIDENCIA_APIS.md` §1.13). Sobre de
+       error [DOC] §1.8. **No documentado:** la forma de `/stamp/errors` y el campo de la NC (`cude` vs `cufe`) → el
+       parser solo produce texto y la NC acepta cualquiera de los dos, ninguno decide un estado por sí solo.
+    2. *¿Campo/endpoint nativo?* Sí y es el que se usa: `stamp.status` del `GET /v1/invoices/{id}` /
+       `/v1/credit-notes/{id}` y `GET …/stamp/errors`. No hay webhook en alcance (§10 «Fuera»).
+    3. *¿Puede existir en los datos de la clínica?* Sí: los 3 estados son el ciclo de vida documentado de toda
+       factura electrónica, y `Accepted` + CUFE ya se vio en la cuenta real. Las ramas defensivas (desconocido,
+       ausente, `Accepted` sin CUFE, regresión sobre `Accepted`) no bloquean nada: solo **no escriben**.
+    4. *Radio si dispara mal:* ninguna rama toca la emisión ni un claim. El peor caso de un falso «sin escritura»
+       es una fila que sigue `Draft`/`Rejected` y sale «Sin respuesta DIAN» a las 72 h (visible, botón por fila);
+       el de una anomalía, un evento de auditoría. Un falso `write` es lo único caro y solo ocurre con el texto
+       exacto documentado (y CUFE no vacío para `Accepted`).
 
 - [ ] **11.5 — Lector crudo del `stamp` y de `/stamp/errors`**
   - Modelo: **Sonnet** — E/S aislada, sin decisión (la decide 11.4).
@@ -4577,6 +4615,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
 | T11 plan | `c832977` | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
 | 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
+| 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5177,3 +5216,12 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   cada latido son ~6 viajes a la BD con un pool de 5; `consultationQueueCache` persiste `queueState` y lo descarta al
   leer. Mensaje del `pending` huérfano («la revisión automática está en curso»): cierto para cerrar el claim si el
   documento existe, pero con `RECONCILE_AUTO_RELEASE` apagada no se libera solo si está ausente.
+- **(11.4, abierto, bajo)** `decideDianTransition` no recibe el CUFE guardado: una lectura `Accepted` con un CUFE
+  distinto sobre una fila `Accepted` da `already_accepted` sin anomalía (hallazgo #6 del `/code-review high`). No
+  aplicado: una fila `Accepted` nunca es candidata (lease y botón filtran `Draft`/`Rejected`, §10.2-E/G); solo se
+  vería en una carrera, que el guard `status = $prev` de 11.7 ya resuelve. Reabrir si un flujo llega a consultar
+  filas `Accepted`.
+- **(11.4, abierto, bajo — test intermitente ajeno)** `src/services/queueStateStore.test.ts` «runs in a read-only
+  transaction bounded on the server by what is left of the 5 s» falló 1 de 3 corridas de la suite completa (pasa
+  4/4 aislado y en el commit base): `fixedDeadline(1_200)` usa el reloj real y bajo carga queda `statement_timeout`
+  < 1200. Arreglo probable: reloj falso o tolerancia en el test. No se toca en 11.4.

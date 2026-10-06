@@ -82,7 +82,7 @@ export const HISTORY_STATUS_FILTERS: HistoryStatusFilter[] = [
 ];
 
 /** Known Siigo invoice statuses this app models explicitly. */
-const KNOWN_INVOICE_STATUSES: readonly InvoiceStatus[] = ["Accepted", "Draft", "Rejected", "Annulled"];
+export const KNOWN_INVOICE_STATUSES: readonly InvoiceStatus[] = ["Accepted", "Draft", "Rejected", "Annulled"];
 
 export function mapSiigoInvoiceStatus(raw: string): InvoiceStatus {
   return (KNOWN_INVOICE_STATUSES as readonly string[]).includes(raw)
