@@ -4304,7 +4304,7 @@ respuesta añade `dian: { checked, accepted, rejected, unresolved, siigoRequests
 Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea las columnas
 nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `page.tsx:414`) no dependen del DDL.
 
-- [ ] **11.1 — SQL de T11 (columnas de estado DIAN en `invoices`) y test de forma**
+- [x] **11.1 — SQL de T11 (columnas de estado DIAN en `invoices`) y test de forma** — (este commit), 2.763 tests
   - Modelo: **Opus** — esquema de BD e historial. Salvaguarda: `/code-review high`.
   - Archivos: `docs/SQL_T11_estado_dian.sql` (nuevo), `src/test/invoicesDianSchema.test.ts` (nuevo).
   - Cambio: §10.2-A; backfill solo con evidencia; `lock_timeout = 5s`; V1–V4.
@@ -4313,6 +4313,13 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     `document_kind`, quitar el guard `IS NULL` del backfill) rompen el test; gates.
   - Commit: `feat(db): T11 SQL — DIAN status tracking columns on invoices`
   - Depende de: —.
+  - **Hecho (desvío del plan, del `/code-review high`):** 4 backfills en vez de 3, y en este orden: (1) NC parcial por
+    `credit_note_claims`; (2) factura por claim `emitted` **o `annulling`** (la anulación en curso/no aceptada conserva
+    el id de la factura, `invoiceClaims.ts:36-45`); (3) NC total por el prefijo exacto de `buildAnnulmentHistory`;
+    (4) **factura ya anulada** (su claim `annulled` apunta a la NC) solo con enlace en los dos sentidos (NC «que anula
+    X» + X «Anulada vía nota crédito NC»). Claims antes que texto: `observations` de una factura es texto libre.
+    4 `CHECK` con nombre (`document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count ≥ 0`).
+    Respuestas 2 y 6 de §10.5 **asumidas por defecto** (no estaban registradas): el SQL no se ejecuta hasta 11.2.
 
 - [ ] **11.2 — 👤 Jean corre el SQL y se registra V1–V4**
   - Modelo: **Haiku** — solo registro.
@@ -4566,7 +4573,8 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
 | 5.7 | `98d6d02` | 2.735 | 2026-10-06 | `src/mappers/queueStateWire.ts` (tipos de cable sin tocar la capa de BD, `partitionQueueRows`, `canBillState`, `formatQueueTime`) + `QueueStateBadge.tsx` + cola y `page.tsx`: con `meta.queueState = "ok"` se oculta FACTURADO («N facturadas ocultas») y se muestra el resto con insignia y mensaje del servidor (HH:MM en Bogotá); «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO y habilitado con aviso en EN_EDICIÓN; la columna deja de usar `invoiceStatus`. Si el estado es `unavailable`, no hay fetch vivo, error de red o fila sin clasificar → filtro por historial, `queueState` descartado y aviso persistente «No se pudo verificar el estado de facturación» (caché/mock nunca se muestran como estado vigente). Test de componente con `renderToStaticMarkup` (12). Gates: 105 archivos / 2.735 tests, `tsc` 0, build exit 0 |
 | 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
-| T11 plan | (este commit) | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
+| T11 plan | `c832977` | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
+| 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5136,3 +5144,17 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   índice en `editing_until`). La tabla tiene a lo sumo unas pocas filas vivas (duran segundos) más las del día sin
   podar; con `SKIP LOCKED` no espera a nadie. Mover la poda al cron de reconciliación si la tabla creciera. Del
   `/code-review high` de 5.6 (#6).
+- **(11.1, para 11.12)** Tras el backfill, las 4 filas de sandbox quedan `document_kind = 'invoice'` con
+  `stamp_requested` NULL; la puerta del botón de §10.2-G («`stamp_requested` **o** `document_kind` conocido») las
+  admite, y cada pulsación gasta 1 GET de Siigo sobre un documento cuyo `Draft` es final (caso 1 de §10.1-B). §10.2-B
+  lo quiere así («el admin puede forzar»), pero el botón es para cualquier sesión. 11.12 debe decidir: exigir
+  `stamp_requested IS TRUE` o NC (`document_kind` ≠ `invoice`) para empleado, y dejar el forzado solo a admin. Del
+  `/code-review high` de 11.1 (#3).
+- **(11.1, para 11.6)** `DOCUMENT_KINDS` del test de forma es una lista literal porque aún no existe el tipo TS; 11.6 la
+  convierte en `Record<DocumentKind, true>` (patrón de `invoiceClaimsSchema.test.ts`) para que `tsc` detecte la deriva.
+- **(11.1, descartado)** NC parcial sin claim (#5): no se clasifica por el texto «Nota crédito parcial (NC Provet #N)
+  sobre <id>» porque `<id>` puede ser literalmente `null` (`siigoInvoiceId: string | null`) y en producción hay 0 NC
+  (medido §10.1-B). Índice no reemplazable al re-correr (#9): mismo patrón que T5/T6; un cambio de definición va en un
+  SQL nuevo. `dian_check_count smallint` (#10): desborda tras 32.767 consultas de un documento (≈ 22 días pulsando cada
+  60 s); 11.7 debe incrementar con `LEAST(dian_check_count + 1, 32767)`. Helpers duplicados en los 3 tests de forma
+  SQL (#8): extraerlos toca tests de T5/T6, fuera de alcance.
