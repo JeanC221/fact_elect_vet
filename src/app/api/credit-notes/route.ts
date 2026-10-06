@@ -27,6 +27,8 @@ import {
   releaseAnnulmentClaim,
 } from "@/services/invoiceClaims";
 import { recordAnnulment } from "@/services/invoiceHistoryStore";
+import { toStampRead } from "@/services/siigoDianStatus";
+import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
@@ -114,6 +116,44 @@ class AnnulmentTimeBudgetExhaustedError extends Error {
   }
 }
 
+/**
+ * Task 11.10 (§1B) — only an invoice the DIAN accepted is annulled. `Draft`
+ * and `Rejected` were never received by the DIAN (`API_SIIGO_REFERENCIA_COMPLETA.md`
+ * «Estados de factura electrónica»): a credit note against them voids nothing
+ * there. The `stamp` is read by `toStampRead` and compared raw and exact, as
+ * `decideDianTransition` (11.4) does: an unreadable or unknown status is
+ * refused too (fail-closed). Same rule the UI already applies (`page.tsx`
+ * `handleAnnul`). Returns null when the annulment may go on, else why not.
+ */
+function notAcceptedAdvice(source: unknown, invoiceId: string): string | null {
+  // Not the requested invoice: the mirror refuses it as unverifiable ("Siigo
+  // devolvió otra factura"); its DIAN status says nothing about `invoiceId`.
+  if (typeof source !== "object" || source === null || (source as Record<string, unknown>).id !== invoiceId) return null;
+  let stamp: DianStampRead;
+  try {
+    stamp = toStampRead(source);
+  } catch {
+    stamp = { statusRaw: null, cufe: null, cude: null };
+  }
+  // No `stamp` = never sent to the DIAN (the history reads it as `Draft`, `schemas/siigo.ts`).
+  const status = stamp === "absent" ? "Draft" : stamp.statusRaw;
+  if (status === "Accepted") return null;
+  if (status === "Rejected") return "La DIAN la rechazó: corríjala y reenvíela desde Siigo Nube";
+  if (status === "Draft") return "Aún no ha sido enviada o aceptada por la DIAN: espere a que la acepte";
+  return "Siigo no devolvió un estado DIAN reconocible: verifique la factura en Siigo Nube";
+}
+
+const sourceNotAccepted = (advice: string) =>
+  NextResponse.json(
+    {
+      error: {
+        code: "source_not_accepted",
+        message: `Solo se puede anular una factura aceptada por la DIAN. ${advice}. No se envió nada y la factura no quedó bloqueada.`,
+      },
+    },
+    { status: 409 },
+  );
+
 const creditNoteNotStartedTimeBudget = () =>
   NextResponse.json(
     {
@@ -187,6 +227,12 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
         return sourceUnavailable(502, `HTTP ${readErr.status}`, "verifique en Siigo Nube que la factura existe antes de reintentar");
       }
       return sourceUnavailable(502, readErr.status ? `HTTP ${readErr.status}` : "sin respuesta");
+    }
+    // Task 11.10 — refused BEFORE the mirror and the claim: nothing locked, nothing sent.
+    const notAccepted = notAcceptedAdvice(source, invoiceId);
+    if (notAccepted !== null) {
+      console.warn("[credit-notes] anulación rechazada: la factura no está aceptada por la DIAN:", invoiceId, notAccepted);
+      return sourceNotAccepted(notAccepted);
     }
     const payload = creditNoteFromSiigoInvoice(source, { invoiceId, reason, documentTypeId });
 

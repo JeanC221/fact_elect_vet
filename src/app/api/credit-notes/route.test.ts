@@ -21,6 +21,8 @@ function sourceInvoice(): Record<string, unknown> {
       { code: "VAC-002", description: "Vacuna", quantity: 2, price: 3000, discount: { percentage: 0, value: 0 }, taxes: [], total: 6000 },
     ],
     payments: [{ id: 5636, value: 125000 }],
+    // Task 11.10 — only an invoice the DIAN accepted is annulled.
+    stamp: { status: "Accepted", cufe: "CUFE-INV-1" },
   };
 }
 
@@ -874,6 +876,55 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(sent.stamp).toEqual({ send: true });
       expect(sent.reason).toBe(2);
       expect(sent.document).toEqual({ id: NC_DOCUMENT_TYPE_ID });
+    });
+
+    /**
+     * Task 11.10 — the server refuses to annul an invoice the DIAN has not
+     * accepted, BEFORE the mirror and the claim. Exact raw status, fail-closed.
+     */
+    it.each([
+      ["Draft", { status: "Draft" }, /espere a que la acepte/],
+      ["Rejected", { status: "Rejected" }, /corríjala y reenvíela desde Siigo Nube/],
+      ["no stamp (never sent)", undefined, /espere a que la acepte/],
+      ["null stamp (never sent)", null, /espere a que la acepte/],
+      ["stamp without status", { cufe: "CUFE-INV-1" }, /estado DIAN reconocible/],
+      ["status not exact (' accepted ')", { status: " accepted " }, /estado DIAN reconocible/],
+      ["unknown status", { status: "Sent" }, /estado DIAN reconocible/],
+      ["non-object stamp", "Accepted", /estado DIAN reconocible/],
+    ])("original %s → 409 source_not_accepted; no claim, no POST", async (_label, stamp, advice) => {
+      const inv = sourceInvoice();
+      if (stamp === undefined) delete inv.stamp;
+      else inv.stamp = stamp;
+      vi.mocked(fetchInvoiceSource).mockResolvedValueOnce(inv);
+
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("source_not_accepted");
+      expect(json.error.message).toMatch(/Solo se puede anular una factura aceptada por la DIAN/);
+      expect(json.error.message).toMatch(advice);
+      expect(json.error.message).toMatch(/No se envió nada y la factura no quedó bloqueada/);
+      expect(txQueryMock).not.toHaveBeenCalled();
+      nothingHappened();
+    });
+
+    it("Siigo returned ANOTHER invoice (Draft) → credit_note_source_unverified, never blamed on the DIAN status", async () => {
+      vi.mocked(fetchInvoiceSource).mockResolvedValueOnce({ ...sourceInvoice(), id: "INV-OTHER", stamp: { status: "Draft" } });
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("credit_note_source_unverified");
+      nothingHappened();
+    });
+
+    it("original Accepted → the current flow: claimed, POSTed, 200", async () => {
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(200);
+      expect(claimed()).toBe(true);
+      expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
     });
 
     it("a request that still carries a client `payload` → 400; nothing read, claimed or sent", async () => {

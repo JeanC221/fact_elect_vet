@@ -352,6 +352,7 @@ export const ANNULMENT_EMIT_RULES: CreditNoteEmitRules = {
     credit_note_not_started_time_budget: [503],
     credit_note_source_unverified: [409],
     credit_note_source_mismatch: [409],
+    source_not_accepted: [409],
     annulment_blocked_by_credit_note: [409],
     annulment_invoice_mismatch: [409],
     annulment_not_allowed: [409],

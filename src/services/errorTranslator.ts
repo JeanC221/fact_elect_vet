@@ -342,7 +342,9 @@ export function translateSiigoError(error: unknown): TranslatedError {
     if (
       error.code === "consultation_already_claimed" ||
       error.code === "annulment_not_allowed" ||
-      error.code === "annulment_blocked_by_credit_note"
+      error.code === "annulment_blocked_by_credit_note" ||
+      // Task 11.10 — the route says why (Draft, Rejected or unreadable) and what to do.
+      error.code === "source_not_accepted"
     ) {
       return {
         code: error.code,

@@ -56,6 +56,12 @@ describe("translateSiigoError", () => {
     expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
   });
 
+  it("task 11.10 — source_not_accepted keeps the route's own advice (Draft/Rejected/unreadable)", () => {
+    const message = "Solo se puede anular una factura aceptada por la DIAN. La DIAN la rechazó: corríjala y reenvíela desde Siigo Nube. No se envió nada y la factura no quedó bloqueada.";
+    const r = translateSiigoError(new SiigoApiError("source_not_accepted", message));
+    expect(r).toMatchObject({ code: "source_not_accepted", message, retryable: false });
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");

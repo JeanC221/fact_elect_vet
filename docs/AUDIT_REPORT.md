@@ -4674,7 +4674,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Tamaño:** `invoiceClaims.ts` 514 → 524, `creditNoteClaims.ts` 472 → 474, `invoiceClaimsAdmin.ts` 431 → 454
     (ya violados; cambios mínimos).
 
-- [ ] **11.10 — Guard: solo se anula un original `Accepted` (servidor)**
+- [x] **11.10 — Guard: solo se anula un original `Accepted` (servidor)** — (este commit), 3.035 tests
   - Modelo: **Opus** — documento DIAN y anulación.
   - Archivos: `src/app/api/credit-notes/route.ts` + test, `src/services/errorTranslator.ts`.
   - Cambio: tras `fetchInvoiceSource`, si `stamp.status` crudo ≠ `Accepted` → 409 `source_not_accepted` **antes** del
@@ -4683,6 +4683,22 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Aceptación: original `Draft`/`Rejected`/sin `stamp` → 409 sin claim ni POST; `Accepted` → flujo actual; gates.
   - Commit: `fix(credit-notes): refuse to annul an invoice the DIAN has not accepted`
   - Depende de: — (puede ir antes del DDL). Requiere la respuesta 5.
+  - **Hecho.** Respuesta 5 de §10.5 **asumida por defecto** (no estaba registrada; mismo criterio que 11.1 con 2 y 6).
+    `notAcceptedAdvice` en `route.ts`, tras `fetchInvoiceSource` y **antes** del espejo y del claim: lee el `stamp`
+    con `toStampRead` (11.5, ahora exportado) y compara el `status` crudo y exacto, como `decideDianTransition` (11.4).
+    `Accepted` → flujo actual; `Draft` o sin `stamp` (nunca enviada: el historial ya la lee como `Draft`,
+    `schemas/siigo.ts`) → «espere a que la DIAN la acepte»; `Rejected` → «corríjala y reenvíela desde Siigo Nube»;
+    `stamp` ilegible / estado desconocido / no exacto (`" accepted "`) → «verifique en Siigo Nube» (fail-closed). Todos
+    → 409 `source_not_accepted`, sin claim ni POST, «No se envió nada y la factura no quedó bloqueada». Si Siigo
+    devolvió **otra** factura el guard no opina y el espejo responde `credit_note_source_unverified`.
+    **Desvíos de archivos:** `auditEvent.ts` (`source_not_accepted: [409]` → `blocked`; sin él la auditoría lo
+    contaba `failed`), `siigoDianStatus.ts` (`export`), y en `errorTranslator.ts` el código va a la lista de
+    pass-through (como `annulment_not_allowed`), no a la tabla: el consejo por estado lo da la ruta.
+    **Del `/code-review high` (8 hallazgos):** aplicados #1 pass-through (la UI mostraba el texto genérico), #3 sin
+    `stamp` = `Draft`, #5 reutilizar `toStampRead` en vez de un segundo parser, #6 id antes que estado. Descartados por
+    spec: #4 comparar sin `trim` (spec: «crudo»; regla de 11.4) y #7 prefijo `credit_note_source_` (nombre fijado por
+    la spec); #8 test del camino `Accepted` redundante (es el criterio de aceptación). #2 → §H (NC parcial).
+    **Mutaciones:** guard `!== "Rejected"` → 14 tests fallan; sacar el código del pass-through → 1.
 
 - [ ] **11.11 — UI del historial y aviso en la pantalla principal**
   - Modelo: **Sonnet** — UI.
@@ -4854,6 +4870,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.9a/b plan | (este commit) | 2.988 | 2026-10-06 | Solo docs. Decisiones de Jean sobre los abiertos de 11.9: 11.9a (historial: solo NC `Accepted` anula el original; cierra §H 4.9 «Historial y claim discrepan») y 11.9b (claims con NC devuelta no aceptada no liberables; revierte 4.10 «`rejected` liberable»). Anomalías de NC → panel de 11.13 |
 | 11.9a | (este commit) | 3.005 | 2026-10-06 | `buildAnnulmentHistory`: solo NC `Accepted` anula el original (4 llamadores heredan la regla); `annulmentToastMessage` + `applyAnnulmentToHistory` extraídos de `page.tsx` (toast «sigue vigente hasta que la DIAN acepte»; la respuesta del servidor sin `annulledOriginal` ya no cae al respaldo local). +17 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#4, #5, #6, #8), #1/#2/#3 → §H, #7 descartado. Gates: 113 archivos / 3.005 tests, `tsc` 0, build exit 0 |
 | 11.9b | (este commit) | 3.013 | 2026-10-06 | Claims con NC devuelta y no aceptada dejan de ser liberables: `annulling` con `last_error` → 409 `claim_annulment_unconfirmed` / `refused_unconfirmed`; NC parcial `rejected` con documento → 409 `claim_resolved`; panel sin botón en ambos. `annulmentUnconfirmedMessage` ya no pide liberar. Postgres 16 local: predicados de ambos `DELETE`. +8 tests; 4 mutaciones detectadas. `/code-review high`: 8 hallazgos, 2 aplicados (#4, #6), #1/#2 → §H (consecuencia aceptada), #3/#5/#7/#8 descartados. Gates: 113 archivos / 3.013 tests, `tsc` 0, build exit 0 |
+| 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5521,3 +5538,9 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   transaction bounded on the server by what is left of the 5 s» falló 1 de 3 corridas de la suite completa (pasa
   4/4 aislado y en el commit base): `fixedDeadline(1_200)` usa el reloj real y bajo carga queda `statement_timeout`
   < 1200. Arreglo probable: reloj falso o tolerancia en el test. No se toca en 11.4.
+- **(11.10, abierto — NC parcial sin guard DIAN)** Del `/code-review high` de 11.10 (#2). La regla «solo contra un
+  original `Accepted`» queda solo en la anulación total. `partial-credit-notes/route.ts` no lee la factura en Siigo
+  (arma la NC desde Provet) y `acquireCreditNoteClaim` solo exige el claim `emitted`: una NC parcial contra un original
+  `Draft`/`Rejected` sale con `stamp.send = true` y no acredita nada en la DIAN. Cerrarlo cuesta un `GET
+  /v1/invoices/{id}` antes del claim (peso Siigo y tiempo de la ruta) o leer el `stamp` del historial (`invoices`),
+  que puede estar desfasado. Fuera de 11.10 (spec: solo `credit-notes`); decisión de Jean.

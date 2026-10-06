@@ -24,7 +24,7 @@ function str(v: unknown): string | null {
 }
 
 /** Body of a GET → the `stamp` block as 11.4 reads it. A body that is not an object is unreadable, not "absent". */
-function toStampRead(body: unknown): DianStampRead {
+export function toStampRead(body: unknown): DianStampRead {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new SiigoApiError("invalid_payload", "La respuesta de Siigo no tiene el formato esperado.");
   }
