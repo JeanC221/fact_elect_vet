@@ -332,6 +332,34 @@ compartan la misma validación de backend. Un POST real con más de 500 caracter
 producción) es lo único que lo sube a OBSERVADO. Hasta entonces, DOCUMENTADO con
 esta salvedad explícita, y **pendiente de confirmación empírica**.
 
+
+### 1.13 OBSERVADO (clase A) — Forma real de `GET /v1/invoices/{id}` en PRODUCCIÓN (medición T12, 2026-10-06)
+
+Medición de solo lectura con `scripts/medir-t12.ts` contra `api.siigo.com` (5 peticiones: 1 `POST /auth`,
+1 listado de 90 días con 100 facturas y 3 detalles; 0 respuestas 429). **Ninguna de las 100 facturas lleva la marca
+`FEV:`**: no son de la app (la app nunca ha emitido en producción), así que se midieron facturas de la propia
+cuenta. Qué es y qué no es extrapolable:
+
+- **OBSERVADO en las 3 (todas `stamp.status = Accepted`, con `cufe`):** claves raíz `balance, customer, date,
+  document, id, items, mail, metadata, name, number, observations, payments, prefix, public_url, seller, stamp,
+  total`. Cada ítem: `code, description, id, price, quantity, taxes[], total`; cada impuesto: `id, name, percentage,
+  type, value`.
+- **Ausentes en todos los ítems:** `taxed_price`, `discount`, `taxes[].base_value` y `currency`.
+- **`price` es NETO:** en los ítems con IVA 5 % y 19 % el `total` del ítem cuadra con
+  `round2(cantidad × price + IVA)` (2 de 3 ítems comprobables en la factura de 3 líneas; 1 de 1 en las otras). No pude
+  comprobar `base_value` porque no viene.
+- **Σ(ítems) − `total` = 0 centavos en las 3.**
+- **Ids de IVA vistos (catálogo de esta cuenta):** `18969` = 0 %, `6836` = 5 %, `6835` = 19 %. Documento
+  `document.id = 60345`, prefijo `PHV`.
+- **`payments` vino VACÍO en las 3** (`balance` presente), por lo que Σ(pagos) = 0 y el cuadre
+  «Σ(ítems) = Σ(pagos) = total» salió NO. **No se puede extrapolar a facturas de la app**: estas no las emitió la
+  app y no sé si se emitieron a crédito o si el `GET` omite los pagos. `src/mappers/creditNoteFromSiigo.ts` exige
+  `payments.min(1)`: si el `GET` de una factura de la app también viniera sin pagos, la anulación total fallaría
+  cerrada (nunca emitiría una NC incorrecta, pero bloquearía la anulación).
+- **Sin explicar:** 1 ítem de la factura de 3 líneas no fue comprobable por el script (no imprime importes).
+- **Pendiente para subir a OBSERVADO lo de la app:** repetir la medición sobre una factura emitida por la app con
+  pagos (primer emisión real, o sandbox cuando Siigo devuelva el acceso) y comprobar `payments`.
+
 ---
 
 ## 2. Provet Cloud
