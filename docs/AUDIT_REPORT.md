@@ -160,7 +160,7 @@ una sesión de planificación con Opus, como T4/T3).
 |---|---|---|---|
 | 9 | Cliente DIAN completo | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
 | 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
-| 11 | Seguimiento del estado DIAN | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
+| 11 | Seguimiento del estado DIAN (**desglose en §10**) | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
 
 ### Bloque D — Módulos extra y reprocesos
 
@@ -4090,6 +4090,405 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 2.752 tests
 
 ---
 
+## 10. Tarea 11 — Seguimiento del estado DIAN (desglose)
+
+Tercera del orden vigente (§2), tras T6 y T5. **Alcance:** volver a preguntar a Siigo, fuera de la petición de
+emisión, el estado DIAN de los documentos que la app creó con `stamp.send: true` y que no están en un estado final;
+leer el motivo de un rechazo (`GET /v1/invoices/{id}/stamp/errors`); reflejar `Rejected` («RECHAZADO_DIAN») en el
+historial, la cola y Ajustes; y cerrar las NC que la DIAN acepta **después** del POST (salidas pendientes de §H
+4.9/4.10). **Fuera:** timbrar desde la app (`POST /v1/invoices/{id}/stamp`), corregir/reenviar un documento rechazado
+(se hace en Siigo Nube), anular en Siigo (`POST …/annul`), webhooks de Siigo, identidad por persona (T8: el actor es
+`system`/sesión compartida), contrato de `mail.send` (T10).
+
+### 10.1 Diagnóstico (medido en el código y en la BD, 2026-10-06, `e35228b`)
+
+**A. Dónde vive hoy el estado DIAN y quién lo escribe.**
+
+| Pieza | Dónde (línea) | Qué hace |
+|---|---|---|
+| Columna | `invoices.status text NOT NULL`, `CHECK (status IN ('Accepted','Draft','Rejected','Annulled'))` (**medido** vía MCP) | Único sitio del estado. **No hay** columna de «última consulta», de errores DIAN, de entorno ni de tipo de documento: 11 columnas (`invoice_id` PK, `invoice_number`, `cufe NOT NULL`, `status`, `consultation_id`, `payment_method`, `observations`, `emitted_at`, `form_snapshot`, `created_at`, `patient_name`) |
+| Aplanado de la respuesta | `siigoInvoiceResponseSchema` (`src/schemas/siigo.ts:312-317`), `siigoCreditNoteResponseSchema` (`src/mappers/creditNote.ts:191-196`) | `stamp` ausente → `cufe: ""`, `status: "Draft"` |
+| Estrechado | `mapSiigoInvoiceStatus` (`src/mappers/invoiceHistory.ts:87-91`) | cualquier texto fuera de los 4 valores → `"Draft"` |
+| Escritura 1 (INSERT) | `insertHistoryRow` (`src/services/invoiceHistoryStore.ts:107-125`, `ON CONFLICT (invoice_id) DO NOTHING`) | Único INSERT. Lo llaman la emisión (`recordInvoiceEmission`, `:209`), la NC total y la parcial (`:273`, `:315`), la reparación 4.7 y el reconciliador T6. El estado es **el de la respuesta del POST** (o del GET de la reparación) **y nunca cambia después** |
+| Escritura 2 (UPDATE) | `invoiceHistoryStore.ts:248` y `invoiceHistoryRepair.ts:384` | solo `→ 'Annulled'` (original tras una NC total no `Rejected`) |
+| `PUT` del navegador | eliminado en 4.6 (`invoice-history/route.ts` solo tiene `GET`, `:13-30`) | — |
+| Lectores del estado | `GET /api/invoice-history` (`:20-26`, todo-o-nada); cola: `claim_row_status` (`queueStateStore.ts:36`) → `dian_rejected` (`queueState.ts:143-146`); UI: `StatusBadge`, XML y «Anular» solo si `Accepted` (`InvoiceHistory.tsx:157-161`), `handleAnnul` (`page.tsx:273`); detector de anulaciones (`annulment-detector/route.ts:48`) | |
+
+⇒ **F11 confirmado:** el estado se escribe una vez y nada lo refresca. Ningún módulo llama a `/stamp/errors`
+(grep: 0 usos en `src/`).
+
+**B. 🔴 «Draft» hoy significa cuatro cosas distintas, indistinguibles en la BD.**
+1. Documento creado con `stamp.send: false` (modo sandbox, `stampSendFor`, `provetToSiigo.ts:320`): nunca se envió a la DIAN; `Draft` es su estado **final**.
+2. `stamp` ausente en una respuesta con `stamp.send: true` (forma no medida, §1.3 de `EVIDENCIA_APIS.md`).
+3. Un `stamp.status` que no es uno de los 4 valores (p. ej. un estado intermedio que la doc no lista) → `mapSiigoInvoiceStatus` lo colapsa en `Draft`.
+4. Un `Draft` real devuelto por Siigo tras pedir el envío (la DIAN aún no contestó).
+
+Solo 2–4 deben refrescarse; 1 no (gastaría cupo para siempre). Hoy no hay forma de separarlos: falta **qué se pidió**
+(`stamp.send`) y **qué devolvió Siigo en crudo**. Nota: el aplanado de `siigo.ts:312-317` contradice la letra de
+`.clinerules §3` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
+comentario `siigo.ts:284-292`). T11 **no** la cambia en el POST; el refresco usa un lector crudo propio que sí
+distingue ausente / conocido / desconocido y **nunca** escribe un estado que no vio.
+
+**Medido en producción (MCP, solo metadatos, hoy):** `credentials_config.mode = 'sandbox'`; `invoices` = **6 filas,
+todas `Draft`, `cufe = ''`, de 2026-09**: 4 con claim `emitted` que apunta a ellas y **2 sin claim** (las B9 de §9);
+`invoice_claims` = 4 `emitted`; `credit_note_claims` = 0. Las 6 son del caso 1 (sandbox, `stamp.send: false`): **ninguna
+es candidata** a refresco y ninguna está rechazada. Un `Rejected` hoy solo podría venir en la respuesta del POST
+(`page.tsx:414` lo trata); un rechazo **posterior** al POST sería invisible.
+
+**C. Qué dice Siigo — documentado vs. medido.**
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `GET /v1/invoices/{id}` existe | `API_SIIGO_REFERENCIA_COMPLETA.md:209` [SDK]; ya en uso (`getInvoiceBody`, `invoiceReconciliation.ts:433-458`) | **OBS** (ruta y cuerpo; T12) |
+| Su `stamp`: `{status, cufe, cude, observations, errors}` con `errors` **texto** | `…REFERENCIA…:473-474` [DOC] | **sin medir** con CUFE (§1.3) |
+| Estados `Draft` (no enviada, sin CUFE) / `Accepted` / `Rejected` («debe corregirse y **reenviarse desde Siigo Nube**») | `…REFERENCIA…:486-491` [DOC], clase A′ → **gana la doc** | documentado |
+| `stamp` ausente si no se pidió el envío | `EVIDENCIA_APIS.md` §1.1 [OBS] | medido |
+| `GET /v1/invoices/{id}` de 3 facturas del sandbox: `stamp` ausente en 2, `{status: "Draft"}` en 1 | §H «Medición T12» (`scripts/medir-t12.ts:243-246`) | medido (no son de la app) |
+| Listado sin `stamp` | §1.4 [OBS] | medido → el refresco exige **1 GET por documento** |
+| `GET /v1/invoices/{id}/stamp/errors` | `…REFERENCIA…:213` [SDK]: **solo ruta y verbo**; ninguna forma de respuesta en el repo; «de una factura rechazada» (`:1214`) | **sin documentar ni medir** |
+| `/stamp/errors` de una NC | no aparece en el catálogo (`…REFERENCIA…:218-225`) | **no existe documentado** → para NC solo `stamp.errors` del GET |
+| `GET /v1/credit-notes/{id}` | `…REFERENCIA…:224` [SDK]; ya en uso (`fetchCreditNoteDetail`, `creditNoteReconciliation.ts:172-200`) | ruta en uso; `stamp` sin medir |
+| ¿El rechazo llega en la respuesta del POST o después? ¿Un `Rejected` corregido en Siigo Nube conserva el mismo `id`? ¿Qué texto trae un estado intermedio? | — | **NO SE SABE** (P-1) |
+
+`scripts/medir-t12.ts` no responde esto: mide estructura de ítems y solo **presencia** de `stamp`; nunca llama a
+`/stamp/errors`, y requiere credenciales (sandbox para T12; para un `stamp` con CUFE hacen falta las de producción, P-1).
+
+**Regla de diseño que se deriva (fail-closed, conforme a la forma documentada):**
+- Solo `stamp.status === "Accepted"` **con** `cufe` (factura) / `cude` o `cufe` (NC) no vacío cambia a `Accepted`.
+  `Accepted` sin CUFE = anomalía (auditoría, sin escritura).
+- Solo `stamp.status === "Rejected"` cambia a `Rejected`.
+- `stamp` ausente, `Draft`, texto desconocido, 404, timeout, no-2xx, cuerpo ilegible → **sin cambio**; se guarda el
+  estado crudo (≤ 50 caracteres) y la hora del chequeo. Nunca se infiere nada de un error.
+- `/stamp/errors` **nunca decide** un estado: es texto para la persona. Parser permisivo (texto, arreglo de textos, o
+  arreglo de objetos con `message`/`description`/`code`), truncado a 2.000 caracteres; cualquier otra forma →
+  «Siigo no devolvió un detalle legible» + las claves que vinieron. Se lee una vez por paso a `Rejected`.
+- Transiciones permitidas (monótonas): `Draft → Accepted`, `Draft → Rejected`, `Rejected → Accepted` (corregida y
+  reenviada en Siigo Nube, [DOC]). **Nunca** desde `Accepted` ni desde `Annulled`; un `Rejected` o `Draft` leído sobre
+  una fila `Accepted` = anomalía auditada, sin escritura.
+
+**D. Claims: ¿qué hace un rechazo DIAN con el claim? — la regla y su evidencia.**
+
+| Documento rechazado | Estado del claim hoy | Regla T11 | Evidencia |
+|---|---|---|---|
+| Factura `Rejected` | `emitted` (`markClaimEmitted` sin mirar el estado, `invoiceHistoryStore.ts:218`) | **sigue `emitted`** (bloquea). No se libera ni se crea estado nuevo de claim | [DOC] el documento rechazado **se corrige y reenvía en Siigo Nube** (`…REFERENCIA…:491`): sigue existiendo con su consecutivo; liberar el claim deja emitir una 2.ª factura mientras la 1.ª puede acabar `Accepted` → doble declaración. Mismo criterio que T6 (§8.2-D: «`Rejected`/`Draft` sigue siendo `emitted`») y que el contrato de `emitted` (`invoiceClaims.ts:495-500`, no liberable) |
+| NC total no aceptada | `annulling` + `last_error` (4.9, `markAnnulmentUnconfirmed`, `invoiceClaims.ts:422-437`) | `Accepted` posterior → `annulled` + original `Annulled` (mismo cierre que `closeAnnulmentClaim`); `Rejected` → sigue `annulling` con el detalle | 4.9: solo `Accepted` anula (`creditNoteVoidsInvoice`, `:390-391`) |
+| NC parcial `rejected`/`unknown` con documento | `credit_note_claims` (4.10, `closeCreditNoteClaim`, `creditNoteClaims.ts:283-305`) | `Accepted` posterior → `resolved` **solo si** Σ(NC activas) + esta ≤ total de la factura; si no, anomalía y sin cambio | §H (4.10) «`rejected` fuera del tope»: es la opción (c) |
+
+⇒ **RECHAZADO_DIAN es un estado del documento (fila de `invoices` = `'Rejected'`), no del claim.** Sin DDL en
+`invoice_claims` salvo para encontrar la NC pendiente (abajo). La cola ya lo muestra (fila 9 de §9.2-B,
+`queueState.ts:143-146`) en cuanto la fila cambie: T11 alimenta lo que T5 ya pinta.
+
+**Hueco que obliga a DDL para las NC:** el id de una NC total no aceptada **solo está en el texto** de `last_error`
+(§H 4.9 «la NC solo está en `last_error`»); el claim conserva el id de la factura. La fila de la NC sí está en
+`invoices` (si `persisted`), pero nada la distingue de una factura salvo el prefijo de `observations`
+(`invoiceHistory.ts:186`, `:221`). Se necesita `document_kind` y `target_invoice_id` en `invoices`.
+
+**🟠 Hallazgo nuevo — la anulación no comprueba el estado DIAN del original en el servidor.** `credit-notes/route.ts:172-191`
+lee la factura (`fetchInvoiceSource`) y `creditNoteFromSiigoInvoice` la espeja sin mirar `stamp.status`
+(`creditNoteFromSiigo.ts`: 0 menciones de `Accepted`). La única barrera es el navegador (`page.tsx:273`, fila del
+historial `Accepted`). Una NC contra un original `Draft`/`Rejected` no anula nada en la DIAN. → microtarea 11.10
+(guard, §1B por escrito).
+
+**🟠 Hallazgo nuevo — el mensaje de rechazo en la emisión induce a reintentar.** `page.tsx:414`: «La DIAN rechazó la
+factura. Corrija los datos y **reintente**». El reintento da 409 (claim `emitted`), y la doc dice que el rechazo se
+corrige **en Siigo Nube**. → 11.11.
+
+**E. Presupuesto y disparo.**
+
+| Límite | Valor | Fuente |
+|---|---|---|
+| Siigo | **100 / 10 req/min** por empresa; > 80 % de errores en 7 días bloquea | `…REFERENCIA…:96-115` [DOC] |
+| Pasada T6 | tope **12 prod / 4 sandbox** por pasada (`SIIGO_REQUEST_CAP`, `claimReconciler.ts:83`); claims → reparaciones (`:659-661`); corte en el primer no-2xx | §8.2-C.7 |
+| Disparos T6 | cron horario `'23 * * * *'` (`reconcile-claims.yml`), botón admin, `after()` de la cola (1 claim) | §8.6 |
+| Coste por documento | 1 GET (`/v1/invoices/{id}` o `/v1/credit-notes/{id}`) + 1 GET `/stamp/errors` solo al pasar a `Rejected` | C |
+| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `.clinerules` → **no** se le añade una fase; módulo propio |
+
+Volumen esperado (2–3 recepcionistas, decenas de facturas/día): si la DIAN contesta en minutos, casi todo pasa a
+`Accepted` en la 1.ª consulta. Con el cupo que deje la pasada (≤ 12 − lo usado) cabe con holgura cada hora.
+
+**Decisión de disparo:** (1) **pasada horaria existente** (mismo endpoint y secreto, sin minutos extra de Actions),
+**después** de claims y reparaciones, con el cupo **restante**; (2) **botón por fila** «Consultar DIAN» en el
+historial (1 documento, throttle 60 s por documento en BD, cualquier sesión: es lectura de Siigo + transición
+monótona); (3) **no** al abrir el historial ni en el sondeo de la cola (cada pestaña gastaría cupo; el historial no
+tiene caché ni dueño). El botón admin «Reconciliar ahora» de T6 ya cubre el disparo manual de la pasada.
+
+**Calendario por documento (backoff desde `emitted_at`):** 1.ª consulta ≥ 5 min; luego ≥ 15 min, 1 h, 6 h, 24 h; a
+las **72 h sin estado final** deja de ser candidato y sale como «Sin respuesta DIAN» en Ajustes (botón por fila sigue
+disponible). `Rejected` se re-consulta cada 24 h durante 30 días (por si se corrigió en Siigo Nube) y luego solo a mano.
+
+**F. UI y qué hace la recepcionista.**
+- Hoy: `StatusBadge` ya tiene «Rechazada» (`StatusBadge.tsx:22-27`) y el filtro de historial ya tiene la pestaña
+  (`HISTORY_STATUS_FILTERS`, `invoiceHistory.ts:76-82`); nada lo alimenta.
+- T11: etiqueta «Rechazada por la DIAN» + detalle del rechazo desplegable; «Última consulta DIAN: hace N min»;
+  «Consultar DIAN» por fila (`Draft` con envío pedido y `Rejected`); banner en la pantalla principal «N facturas
+  rechazadas por la DIAN» (del historial ya cargado, 0 peticiones); panel admin «Estado DIAN» en Ajustes (rechazadas
+  con detalle, `Draft` > 1 h con envío pedido, «Sin respuesta DIAN» > 72 h, latido de la última pasada).
+- **Guion ante RECHAZADO_DIAN:** (1) leer el detalle; (2) **no** volver a facturar desde la app (el claim lo
+  impide; el mensaje lo dice); (3) quien tenga acceso a Siigo Nube corrige el documento y lo reenvía allí; si el dato
+  malo venía de Provet (cliente, NIT), corregirlo también en Provet; (4) «Consultar DIAN» → `Accepted`. Si la clínica
+  decide **abandonar** el documento en vez de corregirlo, es una anulación en Siigo, fuera de la app (pregunta 7).
+
+### 10.2 Diseño
+
+**A. DDL (`docs/SQL_T11_estado_dian.sql`, idempotente, lo corre Jean).** Solo `invoices`; `invoice_claims` y el
+`CHECK` de `invoices.status` **no cambian** (`'Rejected'` ya es válido).
+- `stamp_requested boolean` (NULL = desconocido; filas viejas quedan NULL → **no candidatas**: las 6 de sandbox).
+- `document_kind text CHECK (document_kind IN ('invoice','credit_note','partial_credit_note'))` (NULL = legado).
+- `target_invoice_id text` (NC: la factura que acredita/anula).
+- `dian_status_raw text` (≤ 50, último `stamp.status` crudo o `absent`), `dian_checked_at timestamptz`,
+  `dian_check_count smallint NOT NULL DEFAULT 0`, `dian_status_changed_at timestamptz`, `dian_errors text` (≤ 2.000).
+- Backfill **solo** de `document_kind`/`target_invoice_id` donde se puede probar: id = `invoice_claims.invoice_id`
+  con claim `emitted` → `invoice`; id = `credit_note_claims.siigo_credit_note_id` → `partial_credit_note` +
+  `siigo_invoice_id`; prefijo `Nota crédito que anula <id>` → `credit_note` + `<id>`. `stamp_requested` **sin
+  backfill** (no hay evidencia de qué se pidió).
+- Índice parcial `(dian_checked_at NULLS FIRST) WHERE stamp_requested AND status IN ('Draft','Rejected')`.
+- V1–V4: columnas, `CHECK`, índice, recuento por (`document_kind`, `status`, `stamp_requested`). Sin datos personales.
+- Test de forma (patrón de `invoiceClaimsSchema.test.ts`): el SQL contiene cada `document_kind` del tipo TS.
+
+**B. Escritura en origen.** `insertHistoryRow` recibe `stampRequested` y `documentKind`/`targetInvoiceId`:
+emisión = `payload.stamp.send`, `invoice`; NC total = `true`, `credit_note`, factura; NC parcial = `true`,
+`partial_credit_note`, factura; reparación y reconciliador = `NULL` en `stamp_requested` (no lo saben; el admin puede
+forzar con el botón). `DO NOTHING` intacto: un INSERT repetido no pisa nada.
+
+**C. Lector crudo (`src/services/siigoDianStatus.ts`).** `readInvoiceStamp(id)` / `readCreditNoteStamp(id)` →
+`{ kind: "found", stamp: { statusRaw, cufe, cude, errorsText } | "absent" } | { kind: "not_found" }` (404 = «Siigo no
+lo encuentra», **no** «borrado») y lanza en todo lo demás; `readStampErrors(id)` → texto saneado. Transporte idéntico a
+`getInvoiceBody` (`fetchWithTimeout`, mín(30 s, restante), sin filtrar el status de Siigo a la respuesta). Reutiliza
+`getInvoiceBody`/`readJson` exportándolos, no los copia.
+
+**D. Decisión pura (`src/mappers/dianStatus.ts`).** `decideDianTransition({ current, kind, stamp }) → { write:
+"accepted" | "rejected" | null, code, anomaly? }` con la tabla de 10.1-C; `nextCheckAt(emittedAt, checkCount,
+status)` con el calendario de 10.1-E; `formatStampErrors(unknown) → string`. Sin E/S.
+
+**E. Almacén (`src/services/dianStatusStore.ts`).**
+- **Lease atómico:** `UPDATE invoices SET dian_checked_at = now(), dian_check_count = dian_check_count + 1 WHERE
+  invoice_id IN (SELECT … WHERE stamp_requested AND status IN ('Draft','Rejected') AND <calendario vencido> ORDER BY
+  dian_checked_at NULLS FIRST LIMIT $n FOR UPDATE SKIP LOCKED) RETURNING …` → dos pasadas nunca consultan el mismo
+  documento a la vez.
+- **Transición guardada:** `UPDATE invoices SET status = $new, cufe = $cufe, dian_status_changed_at = now(), … WHERE
+  invoice_id = $1 AND status = $prev` (0 filas = alguien lo cambió → `row_changed`, sin error).
+- **NC total `Accepted`:** en **una** transacción: fila de la NC → `Accepted`; claim `annulling` cuya factura =
+  `target_invoice_id` → `annulled` (`closeAnnulmentClaim` con `client`, guard `status = 'annulling'`); original →
+  `Annulled` (`writeAnnulmentRows`). Claim en otro estado → solo la fila + anomalía.
+- **NC parcial `Accepted`:** misma transacción con `credit_note_claims` (`FOR UPDATE` de todas las NC de la factura,
+  como `acquireCreditNoteClaim`) → `resolved` solo si cabe en el tope; si no, `cap_exceeded` (anomalía, sin cambio).
+
+**F. Pasada (`src/services/dianRefresher.ts`).** `runDianRefresh({ trigger, deadline, maxSiigoRequests, maxDocs })`:
+lease → por documento 1 GET → decisión → escritura → si `Rejected` y `dian_errors` vacío, 1 GET de `/stamp/errors`
+(si queda cupo; si no, en la próxima) → auditoría. Mismas reglas que T6: no empieza un documento con < 20 s; corta en
+el primer no-2xx de Siigo (≠ 404) para no alimentar el 80 %; token compartido. `POST /api/claims/reconcile` la llama
+**después** de `runClaimReconciliation` con `maxSiigoRequests = cap − summary.siigoRequests` (0 → no corre); la
+respuesta añade `dian: { checked, accepted, rejected, unresolved, siigoRequests, stop }`.
+
+**G. Botón por fila.** `POST /api/invoices/[id]/dian-status` (sesión admin o empleado): solo filas con
+`stamp_requested` o `document_kind` conocido, `status ∈ {Draft, Rejected}`; throttle: si `dian_checked_at` < 60 s →
+200 `throttled` sin Siigo; usa el mismo almacén y decisión (1–2 GET). Devuelve la fila actualizada. `maxDuration = 60`.
+
+**H. Auditoría.** `auditEvent.ts` (lista blanca `.strict()`): `dian.refresh` (`document_id`, `outcome`: `ok` en
+`accepted`/`rejected`, `uncertain` en el resto; `code`; `detail`: `previousStatus`, `statusRaw` ≤ 50, `trigger`,
+`kind`). **Nunca** el texto de `/stamp/errors` en `audit_events` (puede llevar datos del cliente; vive solo en
+`invoices`, que ya los tiene). `ops.reconcile_run` gana `dianChecked`/`dianSiigoRequests`.
+
+**I. Interacciones.**
+- **T4:** transiciones solo con guard `status = $prev`; `Annulled` nunca se toca; `DO NOTHING` del INSERT intacto.
+- **T5:** la cola ya mapea `claim_row_status = 'Rejected'` → ERROR `dian_rejected`; T11 añade el `reason`
+  `dian_pending` (FACTURADO, «pendiente de la DIAN») para `Draft` con envío pedido (cierra §H 5.3 en lo visible).
+  `canBill` no cambia.
+- **T6:** comparte endpoint, secreto, tope y latido; la fase DIAN va **después** (los claims tienen prioridad fiscal).
+  Cierra §H (6.7) «`annulling` ambiguo» solo en lo que toca a NC no aceptadas (por id, no por marca).
+- **T12:** guard de servidor «solo se anula un original `Accepted`» (11.10) usando el `stamp` que la ruta ya lee.
+- **P-1:** el diseño funciona sin medición (fail-closed); la medición 11.14 lo confirma o abre un ajuste.
+
+### 10.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea las columnas
+nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `page.tsx:414`) no dependen del DDL.
+
+- [ ] **11.1 — SQL de T11 (columnas de estado DIAN en `invoices`) y test de forma**
+  - Modelo: **Opus** — esquema de BD e historial. Salvaguarda: `/code-review high`.
+  - Archivos: `docs/SQL_T11_estado_dian.sql` (nuevo), `src/test/invoicesDianSchema.test.ts` (nuevo).
+  - Cambio: §10.2-A; backfill solo con evidencia; `lock_timeout = 5s`; V1–V4.
+  - Aceptación: dos ejecuciones = mismo resultado; probado en Postgres 16 local con las 6 filas sintéticas del caso
+    medido (4 con claim, 2 sin claim) → 4 `invoice`, 2 NULL, 0 `stamp_requested`; mutaciones (quitar un
+    `document_kind`, quitar el guard `IS NULL` del backfill) rompen el test; gates.
+  - Commit: `feat(db): T11 SQL — DIAN status tracking columns on invoices`
+  - Depende de: —.
+
+- [ ] **11.2 — 👤 Jean corre el SQL y se registra V1–V4**
+  - Modelo: **Haiku** — solo registro.
+  - Archivos: este informe.
+  - Aceptación: 8 columnas nuevas, `CHECK` de `document_kind`, índice parcial, recuento por tipo/estado.
+  - Commit: `docs: record T11 SQL verification`
+  - Depende de: 11.1.
+
+- [ ] **11.3 — Script de medición de `stamp` y `/stamp/errors` (P-1)**
+  - Modelo: **Sonnet** — script aislado, solo GET.
+  - Archivos: `scripts/medir-t11.ts` (nuevo).
+  - Cambio: con ids pasados por argumento, `GET /v1/invoices/{id}`, `GET /v1/invoices/{id}/stamp/errors` y
+    `GET /v1/credit-notes/{id}`; imprime **estructura** (claves, tipos, `stamp.status`, presencia de CUFE/CUDE, forma
+    de `/stamp/errors`), nunca valores personales; presupuesto ≤ 1 + 3·N peticiones, N ≤ 3; 429 → un reintento si
+    `Retry-After` ≤ 30 s (patrón de `medir-t12.ts`).
+  - Aceptación: corre en seco sin credenciales con mensaje claro; gates.
+  - Commit: `chore(scripts): add read-only DIAN stamp measurement (T11)`
+  - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción, tras la primera emisión real (P-1) y, si
+    existe, sobre un documento rechazado; se registra en `EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
+    la documentada, se abre un ajuste de 11.4/11.5 **antes** de 11.8.
+
+- [ ] **11.4 — Decisión pura del estado DIAN**
+  - Modelo: **Opus** — decide el estado DIAN del historial.
+  - Archivos: `src/mappers/dianStatus.ts` (nuevo) + test.
+  - Cambio: §10.2-D (`decideDianTransition`, `nextCheckAt`, `formatStampErrors`).
+  - Aceptación: tabla completa 10.1-C en tests (incl. `Accepted` sin CUFE → anomalía; `Rejected` sobre `Accepted` →
+    anomalía; desconocido/ausente/`Draft` → sin escritura; `Annulled` nunca); calendario en sus bordes; parser de
+    errores con 5 formas + forma desconocida; §1B por escrito en el informe de sesión; gates.
+  - Commit: `feat(dian): pure DIAN status transition rules`
+  - Depende de: —.
+
+- [ ] **11.5 — Lector crudo del `stamp` y de `/stamp/errors`**
+  - Modelo: **Sonnet** — E/S aislada, sin decisión (la decide 11.4).
+  - Archivos: `src/services/siigoDianStatus.ts` (nuevo) + test, `src/services/invoiceReconciliation.ts` (exportar
+    `getInvoiceBody`/`readJson`, sin cambiar su comportamiento).
+  - Cambio: §10.2-C.
+  - Aceptación: 404 → `not_found`; 429/401/500/timeout/cuerpo ilegible → lanza (nunca «ausente»); `stamp` ausente →
+    `absent`; deadline agotado → error de presupuesto; tests de `invoiceReconciliation` intactos; gates.
+  - Commit: `feat(siigo): raw stamp and stamp-errors readers`
+  - Depende de: —.
+
+- [ ] **11.6 — Escribir `stamp_requested`/`document_kind` al insertar el historial**
+  - Modelo: **Opus** — historial escrito en el servidor (T4).
+  - Archivos: `src/services/invoiceHistoryStore.ts`, `src/mappers/invoiceHistory.ts`, `src/app/api/invoices/route.ts`
+    (pasar `payload.stamp.send`).
+  - Cambio: §10.2-B; `rowToEntry`/`INVOICE_COLUMNS` leen los campos nuevos como opcionales.
+  - Aceptación: emisión en sandbox → `stamp_requested = false`; NC → `true` + `target_invoice_id`; reparación → NULL;
+    el `GET /api/invoice-history` sigue validando filas viejas (NULL); gates.
+  - Commit: `feat(history): record requested stamp and document kind on insert`
+  - Depende de: 11.2.
+
+- [ ] **11.7 — Almacén del refresco: lease y transición de facturas**
+  - Modelo: **Opus** — estados del historial bajo concurrencia.
+  - Archivos: `src/services/dianStatusStore.ts` (nuevo) + test.
+  - Cambio: §10.2-E (lease + transición guardada + `dian_errors`) solo para `document_kind = 'invoice'`.
+  - Aceptación: dos lease concurrentes no comparten fila; `row_changed` sin escritura; `Annulled`/`Accepted` nunca
+    candidatos; probado en Postgres 16 local además de los mocks; gates.
+  - Commit: `feat(dian): lease and guarded status transition for invoices`
+  - Depende de: 11.2, 11.4.
+
+- [ ] **11.8 — Pasada de refresco en el endpoint de T6**
+  - Modelo: **Opus** — reconciliación y cupo de Siigo.
+  - Archivos: `src/services/dianRefresher.ts` (nuevo) + test, `src/app/api/claims/reconcile/route.ts`,
+    `src/mappers/auditEvent.ts`.
+  - Cambio: §10.2-F y H (eventos `dian.refresh` + campos de `ops.reconcile_run`).
+  - Aceptación: cupo restante 0 → 0 peticiones; corte en el primer no-2xx ≠ 404; `/stamp/errors` solo al pasar a
+    `Rejected`; auditoría sin el texto del rechazo; un fallo de la fase DIAN no cambia el resultado de la de claims;
+    gates.
+  - Commit: `feat(dian): refresh DIAN status after the reconciliation pass`
+  - Depende de: 11.5, 11.6, 11.7.
+
+- [ ] **11.9 — NC no aceptadas: cierre de claims cuando la DIAN acepta**
+  - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` y tope de crédito.
+  - Archivos: `src/services/dianStatusStore.ts`, `src/services/dianRefresher.ts`, `src/services/creditNoteClaims.ts`
+    (exponer el cálculo del tope con `client`).
+  - Cambio: §10.2-E (NC total y parcial) en una transacción cada una.
+  - Aceptación: `annulling`+motivo → `annulled` + original `Annulled` con NC `Accepted`; parcial `rejected`/`unknown` →
+    `resolved` solo si cabe; `cap_exceeded` sin cambio; claim que avanzó entretanto → solo fila + anomalía; gates.
+  - Commit: `feat(dian): close unconfirmed credit-note claims once the DIAN accepts`
+  - Depende de: 11.8. Cierra §H (4.9) «sin camino de salida», (4.10) «sin salida de `unknown`/`rejected`» y la
+    opción (c) de (4.10).
+
+- [ ] **11.10 — Guard: solo se anula un original `Accepted` (servidor)**
+  - Modelo: **Opus** — documento DIAN y anulación.
+  - Archivos: `src/app/api/credit-notes/route.ts` + test, `src/services/errorTranslator.ts`.
+  - Cambio: tras `fetchInvoiceSource`, si `stamp.status` crudo ≠ `Accepted` → 409 `source_not_accepted` **antes** del
+    claim y sin POST. §1B por escrito: documentado (`Draft`/`Rejected` no recibidos por la DIAN, `…REFERENCIA…:486-491`);
+    no es artefacto de demo; radio = el mismo que ya impone la UI (`page.tsx:273`), así que no bloquea nada que hoy pase.
+  - Aceptación: original `Draft`/`Rejected`/sin `stamp` → 409 sin claim ni POST; `Accepted` → flujo actual; gates.
+  - Commit: `fix(credit-notes): refuse to annul an invoice the DIAN has not accepted`
+  - Depende de: — (puede ir antes del DDL). Requiere la respuesta 5.
+
+- [ ] **11.11 — UI del historial y aviso en la pantalla principal**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/components/InvoiceHistory.tsx`, `src/app/page.tsx`, `src/components/StatusBadge.tsx`.
+  - Cambio: §10.1-F: etiqueta «Rechazada por la DIAN», detalle desplegable, «Última consulta DIAN», «Consultar DIAN»
+    (llama a 11.12), banner «N rechazadas»; mensaje de `page.tsx:414` → «La DIAN rechazó la factura N. No la vuelva a
+    emitir aquí: corríjala y reenvíela desde Siigo Nube».
+  - Aceptación: estados por fila en test de componente; el banner no hace peticiones; gates.
+  - Commit: `feat(history): show DIAN rejection details and manual status check`
+  - Depende de: 11.6 (campos); el botón, de 11.12. El mensaje de `:414` puede ir solo y antes.
+
+- [ ] **11.12 — Consulta manual por fila**
+  - Modelo: **Opus** — escribe el estado DIAN del historial.
+  - Archivos: `src/app/api/invoices/[id]/dian-status/route.ts` (nuevo) + test, `src/mappers/auditEvent.ts`.
+  - Cambio: §10.2-G.
+  - Aceptación: throttle 60 s sin Siigo; fila `Accepted`/`Annulled` → 409 sin Siigo; empleado y admin; auditoría
+    `trigger: "manual"`; `maxDuration` en `maxDuration.test.ts`; gates.
+  - Commit: `feat(dian): on-demand DIAN status check for one document`
+  - Depende de: 11.7 (11.9 para NC).
+
+- [ ] **11.13 — Panel «Estado DIAN» en Ajustes y `reason` de la cola**
+  - Modelo: **Opus** — toca el mapper de estado de la cola (`queueState.ts`); el panel solo es UI.
+  - Archivos: `src/components/DianStatusPanel.tsx` (nuevo), `src/app/settings/page.tsx`, `src/mappers/queueState.ts`.
+  - Cambio: panel admin (rechazadas, `Draft` > 1 h con envío pedido, > 72 h «Sin respuesta DIAN», latido) con datos del
+    `GET /api/invoice-history`; `reason: "dian_pending"` en FACTURADO. `canBill` sin cambio.
+  - Aceptación: test de `queueState` (fila 9 intacta, `dian_pending` nuevo); gates.
+  - Commit: `feat(settings): DIAN status panel and pending-DIAN queue reason`
+  - Depende de: 11.6, 11.8.
+
+- [ ] **11.14 — Cierre de T11**
+  - Modelo: **Sonnet** — documentación.
+  - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `EVIDENCIA_APIS.md` si 11.3 corrió.
+  - Cambio: tabla de cierre contra el código (objetivo de §2 + reglas de 10.1-C/D).
+  - Commit: `docs: close task 11 (DIAN status tracking)`
+  - Depende de: 11.1–11.13.
+
+**Resumen de modelos:** Opus (+ `/code-review high`): 11.1, 11.4, 11.6, 11.7, 11.8, 11.9, 11.10, 11.12, 11.13 ·
+Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición de 11.3). **Requieren a Jean:** 11.2
+(SQL), ejecución de 11.3 (credenciales de producción, P-1) y las respuestas de §10.5 antes de 11.1 (2, 6), 11.7 (3, 4),
+11.9 (5→6), 11.10 (5) y 11.11 (7).
+
+### 10.4 Riesgos y abiertos
+
+- **Forma del `stamp` sin medir (P-1):** si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada**
+  (fail-closed) y todo queda «Sin respuesta DIAN» a las 72 h: visible, no silencioso. 11.3 lo confirma.
+- **`/stamp/errors` sin forma documentada:** el parser es permisivo y solo muestra texto; nunca decide. Puede traer
+  datos del cliente → no va a `audit_events` ni a logs.
+- **¿Rechazo síncrono o asíncrono?** Desconocido. El diseño cubre ambos (el POST ya guarda `Rejected`; el refresco ve
+  el asíncrono).
+- **`Rejected` corregido en Siigo Nube con otro `id`:** si Siigo creara un documento nuevo al reenviar, el refresco
+  nunca vería el `Accepted` y la fila quedaría `Rejected` (seguro: el claim sigue bloqueando; visible en el panel).
+  Solo la medición lo resuelve.
+- **Cambio sandbox → producción:** los ids de sandbox no existen en producción (404). Las filas viejas tienen
+  `stamp_requested` NULL → no candidatas; si un admin las consulta a mano, 404 = `not_found` sin escritura.
+- **Cupo compartido con emisiones en vivo:** la fase DIAN solo usa lo que dejan los claims y corta en el primer
+  no-2xx; los 404 cuentan para el 80 % de errores de Siigo → por eso `stamp_requested` NULL no es candidato.
+- **El aplanado `Draft` del POST** (`siigo.ts:312-317`) sigue existiendo; el historial puede mostrar `Draft` para un
+  estado desconocido hasta la siguiente consulta. Cambiarlo es T10/P-1.
+- **Tamaño de archivo:** módulos nuevos ≤ 150 líneas; `claimReconciler.ts` no crece.
+- **Cron sin verificar (§8.6):** si el `schedule` no corre, solo queda el botón por fila; el latido del panel lo avisa.
+
+### 10.5 Preguntas para Jean
+
+1. **¿Una factura RECHAZADA por la DIAN mantiene el claim `emitted` (no se puede volver a facturar desde la app) y se
+   corrige/reenvía en Siigo Nube?** **Por defecto: sí** (regla de 10.1-D).
+2. **DDL de 11.1** (8 columnas en `invoices` + índice; sin tocar `invoice_claims` ni el `CHECK` de estado). **Por
+   defecto: sí.**
+3. **Disparo:** pasada horaria existente + botón por fila para **cualquier** sesión; **no** al abrir el historial ni
+   en la cola. **Por defecto: sí.**
+4. **Calendario:** 5 min → 15 min → 1 h → 6 h → 24 h; a las 72 h «Sin respuesta DIAN»; `Rejected` cada 24 h durante 30
+   días. **Por defecto: sí.**
+5. **Guard de 11.10** (el servidor rechaza anular un original no `Accepted`, como ya hace la UI). **Por defecto: sí.**
+6. **¿El refresco cierra solo los claims de NC que la DIAN acepta tarde** (`annulling` → `annulled`; NC parcial
+   `rejected`/`unknown` → `resolved` si cabe en el tope)? Es la opción (c) de §H (4.10). **Por defecto: sí.**
+7. **¿Quién corrige un rechazo en Siigo Nube** (recepción, admin o contadora) y **qué pasa si se decide abandonar el
+   documento** en vez de corregirlo? **Por defecto:** el aviso lo ve todo el mundo; corrige quien tenga acceso a Siigo
+   Nube; abandonar = anulación en Siigo fuera de la app, y la fila queda `Rejected` con el claim bloqueando hasta que un
+   admin decida (se registra como abierto).
+8. **Filas viejas (las 6 `Draft` de septiembre, sandbox):** `stamp_requested` NULL → nunca se consultan solas. **Por
+   defecto: sí.**
+9. **Nombre:** «RECHAZADO_DIAN» es la etiqueta de UI/cola; en BD se mantiene el valor `'Rejected'` (ya admitido por el
+   `CHECK`), sin estado nuevo. **Por defecto: sí.**
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -4167,6 +4566,7 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 2.752 tests
 | 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
 | 5.7 | `98d6d02` | 2.735 | 2026-10-06 | `src/mappers/queueStateWire.ts` (tipos de cable sin tocar la capa de BD, `partitionQueueRows`, `canBillState`, `formatQueueTime`) + `QueueStateBadge.tsx` + cola y `page.tsx`: con `meta.queueState = "ok"` se oculta FACTURADO («N facturadas ocultas») y se muestra el resto con insignia y mensaje del servidor (HH:MM en Bogotá); «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO y habilitado con aviso en EN_EDICIÓN; la columna deja de usar `invoiceStatus`. Si el estado es `unavailable`, no hay fetch vivo, error de red o fila sin clasificar → filtro por historial, `queueState` descartado y aviso persistente «No se pudo verificar el estado de facturación» (caché/mock nunca se muestran como estado vigente). Test de componente con `renderToStaticMarkup` (12). Gates: 105 archivos / 2.735 tests, `tsc` 0, build exit 0 |
 | 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
+| T11 plan | (este commit) | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
 
 ## H. Hallazgos durante la ejecución
 
