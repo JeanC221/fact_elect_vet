@@ -1,0 +1,185 @@
+import { writeAuditEvent } from "@/services/auditLog";
+import { applyInvoiceStampRead, leaseDianCandidates, MAX_DIAN_LEASE, recordInvoiceStampErrors, releaseDianLease, statusRawForStore, type DianLease } from "@/services/dianStatusStore";
+import { readInvoiceStamp, readStampErrors, type StampReadResult as Read } from "@/services/siigoDianStatus";
+import { ReconciliationBudgetExhaustedError } from "@/services/invoiceReconciliation";
+import { SiigoApiError } from "@/services/siigoApi";
+import type { SiigoAuthResult } from "@/services/siigoAuth";
+import type { Deadline } from "@/services/httpTimeout";
+import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
+
+/**
+ * Task 11.8 — one DIAN status refresh pass over invoices (`docs/AUDIT_REPORT.md`
+ * §10.2-F), run by the T6 endpoint after the claims, on what they left of the
+ * Siigo cap. Lease (11.7) → 1 GET of the stamp (11.5) → decide and write
+ * (11.4 through 11.7) → `/stamp/errors` only for a row now `Rejected` without
+ * them → one `dian.refresh` per document read. Same rules as T6: no document is
+ * started with less than `MIN_DOC_BUDGET_MS` left, the first Siigo failure other
+ * than a 404 ends the pass, and every leased row Siigo did not answer for (not
+ * reached, or the read that failed) is given back, so it keeps the point it was
+ * due at (11.7). The text of `/stamp/errors` goes to `invoices` only, never to
+ * `audit_events`. Never throws on a Siigo or database failure.
+ */
+
+/** §10.2-F — no document is started with less than this left (two 30 s-capped GETs share it with the writes). */
+export const MIN_DOC_BUDGET_MS = 20_000;
+/** Kept out of every Siigo read: the writes and the audit event of the document being read. */
+export const DIAN_WRITE_RESERVE_MS = 5_000;
+
+export interface DianRefreshOptions {
+  trigger: ReconcileTrigger;
+  /** What the claims left of the pass's cap; ≤ 0 → nothing is leased and Siigo is not called. */
+  maxSiigoRequests: number;
+  /** Documents leased (≤ `MAX_DIAN_LEASE`). */
+  maxDocs?: number;
+}
+
+export interface DianRefreshDeps {
+  /** The pass's token (shared with the claims); called only when a document is about to be read. */
+  getSiigo: () => Promise<SiigoAuthResult>;
+  deadline: Deadline;
+}
+
+export interface DianRefreshSummary {
+  /** Documents Siigo answered for (found or 404). */
+  checked: number;
+  accepted: number;
+  rejected: number;
+  /** `checked` minus the transitions: still Draft/Rejected, unknown, 404, anomaly, row changed. */
+  unresolved: number;
+  siigoRequests: number;
+  /** Why the pass ended before every leased document; null = it read them all. */
+  stop: ReconcileRunCode | null;
+}
+
+type Outcome = { code: string; transition: boolean; statusRaw?: string | null };
+
+export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefreshDeps): Promise<DianRefreshSummary> {
+  const summary: DianRefreshSummary = { checked: 0, accepted: 0, rejected: 0, unresolved: 0, siigoRequests: 0, stop: null };
+  const cap = Math.max(0, Math.floor(options.maxSiigoRequests));
+  const maxDocs = options.maxDocs ?? MAX_DIAN_LEASE;
+  if (!Number.isInteger(maxDocs) || maxDocs < 1) throw new RangeError(`Máximo de documentos DIAN inválido: ${maxDocs}`);
+  if (cap === 0) return summary;
+  // Leasing stamps `dian_checked_at`: without time to read, a row would only lose its point.
+  if (deps.deadline.remainingMs() < MIN_DOC_BUDGET_MS) return { ...summary, stop: "deadline" };
+  const siigoDeadline: Deadline = {
+    remainingMs: () => Math.max(0, deps.deadline.remainingMs() - DIAN_WRITE_RESERVE_MS),
+    expired: () => deps.deadline.remainingMs() - DIAN_WRITE_RESERVE_MS <= 0,
+  };
+  let leases: DianLease[];
+  try {
+    leases = await leaseDianCandidates(Math.min(maxDocs, MAX_DIAN_LEASE, cap));
+  } catch (err) {
+    console.error("[dian] no se pudieron arrendar los documentos a consultar:", err);
+    return { ...summary, stop: "database_unavailable" };
+  }
+  let token: SiigoAuthResult | null = null;
+  const unread: DianLease[] = [];
+  for (const lease of leases) {
+    if (summary.stop === null && summary.siigoRequests >= cap) summary.stop = "siigo_cap";
+    if (summary.stop === null) {
+      try {
+        token ??= await deps.getSiigo();
+      } catch (err) {
+        console.error("[dian] no se pudo autenticar con Siigo; la pasada DIAN termina:", err);
+        summary.stop = "siigo_auth";
+      }
+    }
+    // Checked after the token: fetching it can take the time the read needed.
+    if (summary.stop === null && deps.deadline.remainingMs() < MIN_DOC_BUDGET_MS) summary.stop = "deadline";
+    if (summary.stop !== null || token === null) {
+      unread.push(lease);
+      continue;
+    }
+    let read: Read;
+    try {
+      summary.siigoRequests++;
+      read = await readInvoiceStamp(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
+    } catch (err) {
+      console.error("[dian] falló la consulta del estado DIAN; la pasada DIAN termina:", err);
+      summary.stop = siigoStop(err);
+      unread.push(lease);
+      await audit(options.trigger, lease, { code: summary.stop, transition: false });
+      continue;
+    }
+    summary.checked++;
+    let outcome: Outcome;
+    try {
+      outcome = await settle(lease, read, token, cap, siigoDeadline, summary);
+    } catch (err) {
+      // One UPDATE: nothing was written, so the row is given back like an unanswered one.
+      console.error("[dian] no se pudo guardar el estado DIAN; la pasada DIAN termina:", err);
+      summary.stop = "database_unavailable";
+      unread.push(lease);
+      outcome = { code: "database_unavailable", transition: false };
+    }
+    if (!outcome.transition) summary.unresolved++;
+    await audit(options.trigger, lease, outcome);
+  }
+  await releaseUnread(unread);
+  return summary;
+}
+
+function audit(trigger: ReconcileTrigger, lease: DianLease, outcome: Outcome): Promise<void> {
+  return writeAuditEvent({
+    event: "dian.refresh",
+    outcome: outcome.transition ? "ok" : "uncertain",
+    actor_role: trigger === "admin" ? "admin" : "system",
+    code: outcome.code,
+    document_id: lease.invoiceId,
+    detail: { previousStatus: lease.status, statusRaw: outcome.statusRaw ?? undefined, trigger, kind: "invoice" },
+  });
+}
+
+/** Write one answer; then, for a row now `Rejected` without them, read and store `/stamp/errors` if the cap allows. */
+async function settle(
+  lease: DianLease,
+  read: Read,
+  token: SiigoAuthResult,
+  cap: number,
+  siigoDeadline: Deadline,
+  summary: DianRefreshSummary,
+): Promise<Outcome> {
+  if (read.kind === "not_found") return { code: "not_found", transition: false };
+  const statusRaw = statusRawForStore(read.stamp);
+  const { decision, outcome } = await applyInvoiceStampRead({ invoiceId: lease.invoiceId, previous: lease.status }, read.stamp);
+  if (outcome === "row_changed") return { code: "row_changed", transition: false, statusRaw };
+  if (outcome === "accepted") summary.accepted++;
+  if (outcome === "rejected") summary.rejected++;
+  const nowRejected = outcome === "rejected" || (decision.code === "already_rejected" && !lease.hasErrors);
+  // No room → the next pass (a `Rejected` row with no errors is read again in 24 h).
+  if (nowRejected && summary.siigoRequests < cap && !siigoDeadline.expired() && summary.stop === null) {
+    summary.siigoRequests++;
+    let text: string | null = null;
+    try {
+      text = await readStampErrors(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
+    } catch (err) {
+      // A 404 is an answer with nothing to show; any other failure ends the pass (the transition stays written).
+      if (!(err instanceof SiigoApiError && err.status === 404)) {
+        console.error("[dian] falló la lectura de /stamp/errors; la pasada DIAN termina:", err);
+        summary.stop = siigoStop(err);
+      }
+    }
+    if (text !== null) {
+      try {
+        await recordInvoiceStampErrors(lease.invoiceId, text);
+      } catch (err) {
+        console.error("[dian] no se pudo guardar el detalle del rechazo; la pasada DIAN termina:", err);
+        summary.stop = "database_unavailable";
+      }
+    }
+  }
+  return { code: decision.code, transition: outcome === "accepted" || outcome === "rejected", statusRaw };
+}
+
+const siigoStop = (err: unknown): ReconcileRunCode => (err instanceof ReconciliationBudgetExhaustedError ? "deadline" : "siigo_error");
+
+/** §11.7 — give back every leased row not read, so it keeps the point it was due at. */
+async function releaseUnread(leases: readonly DianLease[]): Promise<void> {
+  for (const lease of leases) {
+    try {
+      await releaseDianLease(lease);
+    } catch (err) {
+      console.error(`[dian] no se pudo liberar el arriendo de ${lease.invoiceId}:`, err);
+    }
+  }
+}

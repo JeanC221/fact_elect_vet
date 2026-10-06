@@ -7,6 +7,7 @@ import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
+import type { DianDecision } from "@/mappers/dianStatus";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -40,10 +41,21 @@ export const CLAIM_RECONCILE_CODES = [
 export const RECONCILE_RUN_CODES = ["database_unavailable", "deadline", "siigo_cap", "siigo_error", "siigo_auth"] as const;
 export type ReconcileRunCode = (typeof RECONCILE_RUN_CODES)[number];
 
+/**
+ * Task 11.8 — `code` of `dian.refresh`: 11.4's decision, or why the document's
+ * read did not reach a decision (404, the row moved, the pass was cut on it).
+ */
+export const DIAN_REFRESH_CODES = [
+  "accepted", "rejected", "accepted_without_cufe", "regression_on_accepted", "annulled_final", "stamp_absent",
+  "unknown_status", "already_accepted", "already_rejected", "still_draft",
+  "not_found", "row_changed", "siigo_error", "deadline", "database_unavailable",
+] as const satisfies readonly (DianDecision["code"] | "not_found" | "row_changed" | ReconcileRunCode)[];
+
 /** Events whose `code` is a closed list: any other value is dropped to null. */
 export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {
   "claim.reconcile": CLAIM_RECONCILE_CODES,
   "ops.reconcile_run": RECONCILE_RUN_CODES,
+  "dian.refresh": DIAN_REFRESH_CODES,
 };
 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
@@ -64,7 +76,21 @@ export const AUDIT_DETAIL_SCHEMAS = {
     .partial()
     .strict(),
   "ops.reconcile_run": z
-    .object({ trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count })
+    .object({
+      trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count,
+      // Task 11.8 — only when the DIAN phase ran after the claims.
+      dianChecked: count, dianSiigoRequests: count, dianStop: z.enum(RECONCILE_RUN_CODES),
+    })
+    .partial()
+    .strict(),
+  // Task 11.8 — one per document read. Never the text of `/stamp/errors` (it may carry customer data; it lives in `invoices`).
+  "dian.refresh": z
+    .object({
+      // 50 code points, as `dian_status_raw` (`char_length`): `.max()` counts UTF-16 units and would drop an emoji status.
+      previousStatus: z.enum(["Draft", "Rejected"]), statusRaw: z.string().min(1).refine((s) => Array.from(s).length <= 50),
+      trigger: z.enum(RECONCILE_TRIGGERS),
+      kind: z.enum(["invoice", "credit_note", "partial_credit_note"]),
+    })
     .partial()
     .strict(),
   // Task 6.8 — the endpoint's throttle slot, written before a cron/admin pass (`reconcileThrottle.ts`).

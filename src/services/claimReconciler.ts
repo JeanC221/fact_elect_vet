@@ -54,6 +54,7 @@ import {
   type ReconcileCode,
 } from "@/mappers/claimReconciliation";
 import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
+import type { DianRefreshSummary } from "@/services/dianRefresher";
 import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { HISTORY_REPAIR_OUTCOMES } from "@/mappers/historyRepairOutcome";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
@@ -134,6 +135,11 @@ export interface ReconcileRunOptions {
   settings?: DecisionOptions;
   /** History orphans repaired after the claims (task 6.12); defaults to `MAX_HISTORY_REPAIRS`, 0 = none. */
   maxHistoryRepairs?: number;
+  /**
+   * Task 11.8 — the DIAN refresh, run last, on what the claims and repairs left of the cap, with the pass's
+   * token; only when nothing cut the pass. Its counts join `ops.reconcile_run`; it never changes the claims' result.
+   */
+  dianRefresh?: (left: { maxSiigoRequests: number; getSiigo: () => Promise<SiigoAuthResult> }) => Promise<DianRefreshSummary>;
 }
 
 export interface ReconcileDeps {
@@ -177,6 +183,8 @@ export interface ReconcileRunSummary {
    * orphan was due. The repair step never sets `stop`: it only runs on what the claims left of the cap and time.
    */
   historyRepairs: HistoryRepairResult[];
+  /** Task 11.8 — the DIAN phase's counts; null when it did not run (no cap or time left, pass cut, not asked). */
+  dian: DianRefreshSummary | null;
 }
 
 interface Pass {
@@ -196,6 +204,8 @@ interface Pass {
   results: ClaimReconcileResult[];
   decided: number;
   historyRepairs: HistoryRepairResult[];
+  /** A repair's Siigo read failed: the step ended without `stop` (task 11.8 must not call Siigo again). */
+  repairSiigoFailed: boolean;
 }
 
 /** What Siigo said about one claim, plus what the write needs. */
@@ -214,11 +224,13 @@ function canStart(pass: Pass): boolean {
   return pass.stop === null;
 }
 
+/** The pass's token, fetched once; a failure is the caller's to handle. */
+const sharedToken = (pass: Pass) => async (): Promise<SiigoAuthResult> => (pass.token ??= await pass.deps.getSiigo());
+
 async function siigoToken(pass: Pass): Promise<SiigoAuthResult | null> {
   if (pass.token) return pass.token;
   try {
-    pass.token = await pass.deps.getSiigo();
-    return pass.token;
+    return await sharedToken(pass)();
   } catch (err) {
     console.error("[reconcile] no se pudo autenticar con Siigo; la pasada termina:", err);
     pass.stop = "siigo_auth";
@@ -566,14 +578,15 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       const outcome = await repairHistoryOrphan(orphan.documentId, {
         // Called only when a Siigo read is needed: one call = one GET.
         getSiigo: async () => {
+          let token: SiigoAuthResult;
           try {
-            pass.token ??= await pass.deps.getSiigo();
+            token = await sharedToken(pass)();
           } catch (err) {
             authFailed = true;
             throw err;
           }
           pass.used++;
-          return pass.token;
+          return token;
         },
         deadline: pass.siigoDeadline,
       });
@@ -602,7 +615,21 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       // `persistent` is what the backoff counts, whichever trigger ran the pass (cron or «Reconciliar ahora»).
       detail: { trigger: pass.trigger, ...(persistent ? { persistent } : {}), ...(result.outcome === "repaired" ? { kind: orphan.kind } : {}) },
     });
-    if (siigoFailed) return;
+    if (siigoFailed) {
+      pass.repairSiigoFailed = true;
+      return;
+    }
+  }
+}
+
+/** Task 11.8 — the DIAN phase, guarded: a throw is logged and the claims' summary stays as it was. */
+async function refreshDian(pass: Pass, run: NonNullable<ReconcileRunOptions["dianRefresh"]>) {
+  if (pass.stop || pass.repairSiigoFailed || pass.used >= pass.cap) return null;
+  try {
+    return await run({ maxSiigoRequests: pass.cap - pass.used, getSiigo: sharedToken(pass) });
+  } catch (err) {
+    console.error("[reconcile] la fase DIAN falló:", err);
+    return null;
   }
 }
 
@@ -643,7 +670,9 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     results: [],
     decided: 0,
     historyRepairs: [],
+    repairSiigoFailed: false,
   };
+  let dian: DianRefreshSummary | null = null;
   let candidates: ReconcileCandidate[] = [];
   try {
     // Leasing stamps `reconcile_checked_at`: without time to scan, a claim would only lose 5 minutes.
@@ -659,6 +688,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
       await reconcileEmissions(pass, candidates.filter((c) => c.identity.status !== "annulling"));
       await reconcileAnnulments(pass, candidates.filter((c) => c.identity.status === "annulling"));
       await repairHistoryOrphans(pass, maxHistoryRepairs);
+      if (options.dianRefresh) dian = await refreshDian(pass, options.dianRefresh);
     }
   } finally {
     await writeAuditEvent({
@@ -672,6 +702,8 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
         decided: pass.decided,
         skipped: candidates.length - pass.results.length,
         siigoRequests: pass.used,
+        // The DIAN phase's own cut goes in `detail`: `code`/`outcome` stay the claims' (§10.2-F).
+        ...(dian ? { dianChecked: dian.checked, dianSiigoRequests: dian.siigoRequests, ...(dian.stop ? { dianStop: dian.stop } : {}) } : {}),
       },
     });
   }
@@ -684,5 +716,6 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     stop: pass.stop,
     results: pass.results,
     historyRepairs: pass.historyRepairs,
+    dian,
   };
 }

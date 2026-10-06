@@ -4484,7 +4484,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     La cota «vencimiento − base < 30 d» de `nextCheckAt` se omitió en SQL: la implican «vencimiento ≤ now» y
     «now − base < 30 d» (la mutación era equivalente).
 
-- [ ] **11.8 — Pasada de refresco en el endpoint de T6**
+- [x] **11.8 — Pasada de refresco en el endpoint de T6** — (este commit), 2.954 tests
   - Modelo: **Opus** — reconciliación y cupo de Siigo.
   - Archivos: `src/services/dianRefresher.ts` (nuevo) + test, `src/app/api/claims/reconcile/route.ts`,
     `src/mappers/auditEvent.ts`.
@@ -4494,6 +4494,44 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     gates.
   - Commit: `feat(dian): refresh DIAN status after the reconciliation pass`
   - Depende de: 11.5, 11.6, 11.7.
+  - **Hecho.** `src/services/dianRefresher.ts` — `runDianRefresh({ trigger, maxSiigoRequests, maxDocs? }, { getSiigo,
+    deadline })` → `{ checked, accepted, rejected, unresolved, siigoRequests, stop }`. Cupo 0 → ni lease ni token ni GET;
+    < 20 s (`MIN_DOC_BUDGET_MS`) → sin lease (sellar sin leer solo haría perder el punto). Lease de `min(maxDocs, 12,
+    cupo)` → por documento: token (uno por pasada), re-chequeo del tiempo **después** del token, 1 GET del `stamp`,
+    `applyInvoiceStampRead`, y `/stamp/errors` solo si la fila **queda** `Rejected` sin detalle (transición `rejected`, o
+    `already_rejected` con `hasErrors` falso: es «la próxima» del diseño) y queda cupo y tiempo. Lecturas Siigo con
+    deadline − 5 s (`DIAN_WRITE_RESERVE_MS`). 404 del `stamp` → `not_found`, sin escritura, sigue; 404 de `/stamp/errors`
+    → nada guardado, sigue; cualquier otro fallo de Siigo → corta (`siigo_error`, o `deadline` si fue el presupuesto); la
+    transición ya escrita se queda. Fallo de BD → `database_unavailable`. Todo lease no respondido (no alcanzado, el
+    GET que falló, el `UPDATE` que falló) se **libera** (`releaseDianLease`, contrato de 11.7). Nunca lanza por Siigo/BD
+    (`maxDocs` inválido = `RangeError`, error de programación).
+  - **Auditoría.** `dian.refresh` por documento leído (o cuyo GET falló): `ok` en `accepted`/`rejected`, `uncertain` en el
+    resto; `code` en lista cerrada `DIAN_REFRESH_CODES` (= los 10 de 11.4, verificado por tipo, + `not_found`,
+    `row_changed`, `siigo_error`, `deadline`, `database_unavailable`); `detail` = `previousStatus`, `statusRaw` (≤ 50
+    **code points**, como `char_length`), `trigger`, `kind`. El texto de `/stamp/errors` solo va a `invoices`; test con
+    un NIT y un nombre en el rechazo que no llegan a `audit_events`. `ops.reconcile_run` gana `dianChecked`,
+    `dianSiigoRequests` y `dianStop` (solo si la fase corrió); su `code`/`outcome` siguen siendo los de los claims.
+  - **Desvío de §10.2-F (forma, no efecto):** la fase no la llama la ruta **después** de `runClaimReconciliation`, sino
+    un callback `dianRefresh` que la ruta le pasa y que `runClaimReconciliation` ejecuta al final, antes de escribir
+    `ops.reconcile_run`. Motivo: ese evento (el latido) se escribe dentro de la pasada; llamarla después dejaba sus
+    campos DIAN imposibles. Efecto idéntico: corre tras claims y reparaciones, con `cap − usado`, con el **mismo token**
+    (`sharedToken`), y **no** corre si la pasada se cortó, si una reparación falló en Siigo (`repairSiigoFailed`: la
+    reparación no marca `stop`) o si no queda cupo. Un `throw` de la fase se registra y el resumen de claims no cambia
+    (test: resultado idéntico con y sin fallo). `ReconcileRunSummary.dian` (null = no corrió); la respuesta del
+    endpoint añade `dian` con esos 6 contadores. El disparo de la cola (`after()`, 1 claim) **no** la pasa (§10.1-E 3).
+  - **Del `/code-review high`:** (1) liberar también el lease cuyo GET falló (antes quedaba sellado: una `Draft` en su
+    punto de 48 h llegaba a 72 h sin leer por un solo 429); el coste aceptado es que un documento con fallo persistente
+    en Siigo encabece las pasadas siguientes y las corte (visible en `dian.refresh`/`dianStop`, se limita solo: 72 h
+    `Draft`, 30 d `Rejected`); (2) re-chequeo del tiempo tras el token (un token lento ya no deja una lectura «fantasma»
+    contada); (3) `dianStop` en `ops.reconcile_run`; (4) `statusRaw` en code points; (6) `maxDocs` inválido no se
+    reporta como BD caída; (8) el resumen DIAN viaja en el resumen de la pasada, no en una variable capturada;
+    (9) `sharedToken` en lugar de 3 copias del memo del token. **Descartados:** (5) sobreconteo de `/stamp/errors` en
+    una ventana de < 1 ms tras `expired()`; (7) liberaciones en una sola sentencia (≤ 11 `UPDATE` con ≥ 15 s libres).
+  - **Mutaciones** (todas detectadas): quitar `!lease.hasErrors`, tratar el 404 de `/stamp/errors` como fallo, quitar el
+    corte por cupo 0, quitar el tope de cupo antes de `/stamp/errors`, no liberar, `/stamp/errors` solo en
+    `already_rejected`, quitar el corte `siigo_cap` a mitad de pasada.
+  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `.clinerules`); `claimReconciler.ts` 688 → 721 (ya violado;
+    solo el callback, el memo y el flag). Partir `dianRefresher.ts` se deja para 11.9, que le añade las NC.
 
 - [ ] **11.9 — NC no aceptadas: cierre de claims cuando la DIAN acepta**
   - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` y tope de crédito.

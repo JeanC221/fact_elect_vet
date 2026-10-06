@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { ClaimIdentity, ReconcileCandidate } from "@/services/claimReconciliationStore";
 import type { Deadline } from "@/services/httpTimeout";
+import type { DianRefreshSummary } from "@/services/dianRefresher";
 
 /**
  * Task 6.7 — the reconciliation pass. Siigo is the real lookup code behind a
@@ -837,5 +838,87 @@ describe("runClaimReconciliation — history orphans (6.12)", () => {
     const summary = await run({ maxHistoryRepairs: 0 });
     expect(listHistoryOrphans).not.toHaveBeenCalled();
     expect(summary.historyRepairs).toEqual([]);
+  });
+});
+
+describe("runClaimReconciliation — DIAN phase (11.8)", () => {
+  const DIAN: DianRefreshSummary = { checked: 2, accepted: 1, rejected: 0, unresolved: 1, siigoRequests: 3, stop: null };
+  const dian = vi.fn(async (_left: { maxSiigoRequests: number; getSiigo: () => Promise<unknown> }): Promise<DianRefreshSummary> => DIAN);
+  beforeEach(() => {
+    dian.mockClear();
+    dian.mockImplementation(async () => DIAN);
+  });
+
+  it("runs last, on what the claims left of the cap; its counts join ops.reconcile_run", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    const summary = await run({ maxSiigoRequests: 12, maxHistoryRepairs: 0, dianRefresh: dian });
+    expect(dian).toHaveBeenCalledTimes(1);
+    expect(dian.mock.calls[0][0].maxSiigoRequests).toBe(10);
+    // The claims' own counts do not absorb the DIAN requests; the DIAN summary rides next to them.
+    expect(summary).toMatchObject({ siigoRequests: 2, stop: null, dian: DIAN });
+    expect(events("ops.reconcile_run")).toEqual([
+      expect.objectContaining({ outcome: "ok", code: null, detail: expect.objectContaining({ siigoRequests: 2, dianChecked: 2, dianSiigoRequests: 3 }) }),
+    ]);
+  });
+
+  it("shares the pass's token: one getSiigo for claims and DIAN", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    dian.mockImplementation(async (left) => {
+      await left.getSiigo();
+      return { ...DIAN, checked: 0, siigoRequests: 0 };
+    });
+    await run({ maxHistoryRepairs: 0, dianRefresh: dian });
+    expect(getSiigo).toHaveBeenCalledTimes(1);
+  });
+
+  it("the DIAN phase's own cut goes to detail.dianStop; code and outcome stay the claims'", async () => {
+    dian.mockImplementation(async () => ({ ...DIAN, stop: "siigo_error" }));
+    await run({ dianRefresh: dian });
+    expect(events("ops.reconcile_run")).toEqual([
+      expect.objectContaining({ outcome: "ok", code: null, detail: expect.objectContaining({ dianStop: "siigo_error" }) }),
+    ]);
+  });
+
+  it("no cap left → not run, no DIAN counts in ops.reconcile_run", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    await run({ maxSiigoRequests: 2, maxHistoryRepairs: 0, dianRefresh: dian });
+    expect(dian).not.toHaveBeenCalled();
+    expect(events("ops.reconcile_run")[0].detail).not.toHaveProperty("dianChecked");
+  });
+
+  it("a pass cut by Siigo → not run", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.statusFor = () => 429;
+    await run({ dianRefresh: dian });
+    expect(dian).not.toHaveBeenCalled();
+  });
+
+  it("a repair's Siigo failure (no stop) → not run either", async () => {
+    fake.orphans = [{ kind: "invoice", documentId: "INV-9", consultationId: "C9" }];
+    fake.repairError = new SiigoApiError("default", "HTTP 429", 429);
+    const summary = await run({ dianRefresh: dian });
+    expect(summary.stop).toBeNull();
+    expect(dian).not.toHaveBeenCalled();
+  });
+
+  it("the DIAN phase throwing does not change the claims' result", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    const before = await run({ maxHistoryRepairs: 0 });
+    vi.mocked(writeAuditEvent).mockClear();
+    fake.claims = new Map();
+    dian.mockRejectedValue(new Error("boom"));
+    const after = await run({ maxHistoryRepairs: 0, dianRefresh: dian });
+    expect(after).toEqual(before);
+    expect(after.dian).toBeNull();
+    expect(events("ops.reconcile_run")).toEqual([expect.objectContaining({ outcome: "ok", code: null })]);
+    expect(events("ops.reconcile_run")[0].detail).not.toHaveProperty("dianChecked");
   });
 });

@@ -4,6 +4,7 @@ import { requireAdmin } from "@/services/routeGuard";
 import { bearerToken, verifyCronSecret } from "@/services/cronAuth";
 import { readSiigoRequestCap, runClaimReconciliation, type ReconcileRunSummary } from "@/services/claimReconciler";
 import { claimReconcileSlot } from "@/services/reconcileThrottle";
+import { runDianRefresh } from "@/services/dianRefresher";
 import { getSiigoAccessToken } from "@/services/siigoAuth";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import type { ReconcileTrigger } from "@/mappers/auditEvent";
@@ -25,7 +26,9 @@ export const maxDuration = 300;
  * Blast radius of a leaked secret: it only starts passes (leased, idempotent,
  * capped per pass, at most one cron/admin pass per 2 minutes — an atomic start
  * slot, `reconcileThrottle.ts`) and the answer carries counts and codes only —
- * no consultation, document or customer data. Besides that slot
+ * no consultation, document or customer data. Task 11.8: after the claims,
+ * the DIAN status refresh (`dianRefresher.ts`) runs on what they left of the
+ * Siigo cap (none left → it does not run, `dian: null`). Besides that slot
  * (`ops.reconcile_start`) and the pass's own events, this route writes nothing.
  */
 
@@ -62,6 +65,7 @@ function summaryBody(summary: ReconcileRunSummary) {
     stop: summary.stop,
     codes,
     historyRepairs,
+    dian: summary.dian,
   };
 }
 
@@ -84,8 +88,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    const trigger = caller.trigger;
     const summary = await runClaimReconciliation(
-      { trigger: caller.trigger, maxSiigoRequests: await readSiigoRequestCap() },
+      {
+        trigger,
+        maxSiigoRequests: await readSiigoRequestCap(),
+        dianRefresh: ({ maxSiigoRequests, getSiigo }) => runDianRefresh({ trigger, maxSiigoRequests }, { getSiigo, deadline }),
+      },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );
     return NextResponse.json(summaryBody(summary));

@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import type { ReconcileCode } from "./claimReconciliation";
+import type { DianDecision } from "./dianStatus";
 import {
   sanitizeAuditEvent,
   CLAIM_RECONCILE_CODES,
   RECONCILE_RUN_CODES,
+  DIAN_REFRESH_CODES,
   describeInvoiceEmit,
   INVOICE_EMIT_CODE_OUTCOMES,
   describeAnnulmentEmit,
@@ -629,6 +631,40 @@ describe("claim.reconcile / ops.reconcile_run (task 6.7)", () => {
     });
     expect(e?.detail).toEqual({ trigger: "cron", candidates: 3, decided: 1, skipped: 0, siigoRequests: 4 });
     expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "nope" } })?.detail).toBeNull();
+  });
+});
+
+describe("dian.refresh / ops.reconcile_run DIAN counts (task 11.8)", () => {
+  // Every decision code of 11.4 is listed (type-level).
+  type Listed = (typeof DIAN_REFRESH_CODES)[number];
+  const everyDecisionListed: [DianDecision["code"]] extends [Listed] ? true : never = true;
+  void everyDecisionListed;
+
+  it("keeps the allow-listed detail only: never the rejection text", () => {
+    const e = sanitizeAuditEvent({
+      event: "dian.refresh",
+      outcome: "ok",
+      actor_role: "system",
+      code: "rejected",
+      document_id: "INV-1",
+      detail: { previousStatus: "Draft", statusRaw: "Rejected", trigger: "cron", kind: "invoice", errors: "NIT 900123456 no existe" },
+    });
+    expect(e).toMatchObject({ code: "rejected", detail: { previousStatus: "Draft", statusRaw: "Rejected", trigger: "cron", kind: "invoice" } });
+    expect(JSON.stringify(e)).not.toContain("900123456");
+  });
+
+  it("drops a code outside the list, a status outside Draft/Rejected and a raw status over 50", () => {
+    const base = { event: "dian.refresh", outcome: "uncertain", actor_role: "system" };
+    expect(sanitizeAuditEvent({ ...base, code: "free text" })?.code).toBeNull();
+    expect(sanitizeAuditEvent({ ...base, code: "not_found" })?.code).toBe("not_found");
+    expect(sanitizeAuditEvent({ ...base, detail: { previousStatus: "Accepted", statusRaw: "x".repeat(51) } })?.detail).toBeNull();
+    // 50 code points like `char_length`, not 50 UTF-16 units: an emoji status the row holds is kept.
+    expect(sanitizeAuditEvent({ ...base, detail: { statusRaw: "😀".repeat(50) } })?.detail).toEqual({ statusRaw: "😀".repeat(50) });
+  });
+
+  it("ops.reconcile_run keeps the DIAN counts", () => {
+    const e = sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "cron", dianChecked: 2, dianSiigoRequests: 3, dianStop: "siigo_cap" } });
+    expect(e?.detail).toEqual({ trigger: "cron", dianChecked: 2, dianSiigoRequests: 3, dianStop: "siigo_cap" });
   });
 });
 
