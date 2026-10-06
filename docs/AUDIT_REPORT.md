@@ -4800,7 +4800,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     saber si un `Rejected` salió del lease de 30 d). Los 2 módulos nuevos (`dianAnomalies.ts`, `dianPanelLoad.ts`) y
     `DianDocList.tsx` existen para respetar las 150 líneas.
 
-- [ ] **11.14 — Cierre de T11**
+- [x] **11.14 — Cierre de T11** — (este commit), 3.121 tests (cierre en §10.6)
   - Modelo: **Sonnet** — documentación.
   - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `EVIDENCIA_APIS.md` si 11.3 corrió.
   - Cambio: tabla de cierre contra el código (objetivo de §2 + reglas de 10.1-C/D).
@@ -4853,6 +4853,47 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
    defecto: sí.**
 9. **Nombre:** «RECHAZADO_DIAN» es la etiqueta de UI/cola; en BD se mantiene el valor `'Rejected'` (ya admitido por el
    `CHECK`), sin estado nuevo. **Por defecto: sí.**
+
+### 10.6 Cierre de T11 (2026-10-06, tras 11.13)
+
+Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests (120 archivos).
+
+**Objetivo de §2** (reconsultar a Siigo el estado DIAN fuera de la emisión; leer el motivo del rechazo; reflejar `Rejected` en historial, cola y Ajustes; cerrar las NC que la DIAN acepta tarde):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Columnas de estado DIAN en `invoices` (8) + índice parcial, aplicadas y verificadas en producción | ✅ | `docs/SQL_T11_estado_dian.sql`; V1–V4 en 11.2 |
+| Escritura en origen de `stamp_requested`/`document_kind`/`target_invoice_id` | ✅ | 11.6 (`invoiceHistory.ts`, `invoiceHistoryStore.ts`) |
+| Lector crudo de `stamp` y de `/stamp/errors` (parser permisivo, ≤ 2.000 car.) | ✅ | `src/services/siigoDianStatus.ts` |
+| Decisión pura fail-closed (`Accepted` solo con CUFE/CUDE; `Rejected` solo si el texto es `Rejected`; monótona) | ✅ | `src/mappers/dianStatus.ts` |
+| Lease con calendario (5 min → 15 min → 1 h → 6 h → 24 h; 72 h; `Rejected` 24 h × 30 d) y transición con guard `status = $prev` | ✅ | `src/services/dianStatusStore.ts` |
+| Pasada dentro del endpoint de T6, tras claims y reparaciones, con el cupo restante | ✅ | `src/services/dianRefresher.ts`, `src/app/api/claims/reconcile/route.ts` |
+| Auditoría `dian.refresh` sin texto de `/stamp/errors` | ✅ | `auditEvent` (lista blanca `.strict()`), `dianRefresher.ts` |
+| Botón por fila (cualquier sesión, 60 s por fila) | ✅ | `POST /api/invoices/[id]/dian-status`, `dianManualCheck.ts` |
+| `Rejected` visible: historial («Rechazada por la DIAN» + detalle), aviso en la pantalla principal, cola, panel admin en Ajustes | ✅ | `StatusBadge`, `InvoiceHistory`, `page.tsx:434,463`, `queueState.ts` (`dian_pending`), `DianStatusPanel.tsx`, `dianPanelLoad.ts` |
+| NC aceptadas tarde cierran el claim (`annulling` → `annulled` + original `Annulled`; NC parcial → `resolved` si cabe) | ✅ | `src/services/dianCreditNoteStore.ts` (11.9) |
+| Solo una NC `Accepted` anula el original (historial) y un claim con NC devuelta no se libera | ✅ | 11.9a (`buildAnnulmentHistory`), 11.9b (`releaseClaimAsAdmin`) |
+| Guard de servidor: no se anula un original que no esté `Accepted` | ✅ | `credit-notes/route.ts` (`notAcceptedAdvice`, 409 `source_not_accepted`) (11.10) |
+
+**Reglas de 10.1-C (fail-closed) y 10.1-D (claims):**
+
+| Regla | Estado | Evidencia |
+|---|---|---|
+| Solo `Accepted` + CUFE/CUDE no vacío → `Accepted`; `Accepted` sin CUFE = anomalía sin escritura | ✅ | `decideDianTransition` (`accepted_without_cufe`) |
+| Solo `Rejected` → `Rejected`; `stamp` ausente/`Draft`/desconocido/404/timeout/no-2xx → sin cambio | ✅ | `dianStatus.ts` y su test |
+| Nunca se baja desde `Accepted`/`Annulled`; `Rejected → Accepted` permitido | ✅ | `regression_on_accepted`; guard `status = $prev` en el almacén |
+| `/stamp/errors` nunca decide ni va a `audit_events` ni a logs | ✅ | solo se persiste en `invoices.dian_errors` |
+| Factura `Rejected`: el claim **sigue `emitted`** (no se libera, sin estado nuevo de claim) | ✅ | el refresco solo escribe `invoices`; `queueState` fila 9 → ERROR `dian_rejected` |
+| NC total no aceptada: `Accepted` posterior cierra; `Rejected` sigue `annulling` | ✅ | `dianCreditNoteStore.ts`, 11.9 |
+| NC parcial: `resolved` solo si Σ(NC activas) + esta ≤ total | ✅ | `dianCreditNoteStore.ts`, 11.9 |
+| Mensaje de rechazo en la emisión ya no induce a reintentar | ✅ | `page.tsx:434`: «No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube» (11.11) |
+
+**T11 cerrada con excepciones.** Lo que **no** está:
+- **P-1 sigue abierto: nadie ha medido un `stamp` real con CUFE ni la forma de `/stamp/errors`.** `scripts/medir-t11.ts` existe (11.3) pero **no se ha ejecutado** (credenciales de producción, 👤 Jean) y `EVIDENCIA_APIS.md` §1.3 **no se ha tocado**. Consecuencia ya diseñada: si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada** y todo queda «Sin respuesta DIAN» a las 72 h (visible, no silencioso). Si la forma difiere, se abre un ajuste de 11.4/11.5.
+- **Sin prueba contra Siigo real** de ninguna transición (`Draft → Accepted/Rejected`, `Rejected → Accepted`, NC aceptada tarde): todo está probado con dobles.
+- **Preguntas 7 y 8 de §10.5** (quién corrige un rechazo en Siigo Nube; abandonar el documento) quedan por defecto y abiertas.
+- **Filas anteriores a T11** (`stamp_requested` NULL) nunca se consultan solas, por diseño (pregunta 8).
+- Fuera de alcance, sin cambio: timbrar/reenviar desde la app, anular en Siigo, webhooks.
 
 ---
 
@@ -4944,6 +4985,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
 | 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
 | 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
+| 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar), sin prueba contra Siigo real, preguntas 7–8 de §10.5. |
 
 ## H. Hallazgos durante la ejecución
 

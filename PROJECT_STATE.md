@@ -760,7 +760,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | # | Origen | Qué |
 |---|---|---|
-| **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE** |
+| **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE.** **T11 cerrada sin esta medición (2026-10-06):** `scripts/medir-t11.ts` está listo y **sin ejecutar** (credenciales de producción, Jean); el refresco es fail-closed, así que una forma distinta de `status`/`cufe` deja los documentos en «Sin respuesta DIAN» a las 72 h, sin escribir nada. Ver `### Resolved — Tarea 11` |
 | **P-2** | N8 | Captura del 201 crudo de nota crédito y resolución de la contradicción del enum `reason` (la tabla lista 1,2,3,4,6,7; el esquema declara 1-6) |
 | **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito. **`maxDuration` FIJADO (Tarea 1, 2026-10-02) — ver `### Resolved — Tarea 1, P-3/N11`. Pendiente: confirmar Fluid compute en el dashboard** |
 | **P-4** | N17 | Confirmar si la ventana de reconciliación sobraba, y si `created` viene en COT o UTC |
@@ -1537,6 +1537,23 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   búsqueda de hoy, no 300 s; los 300 s dependen de Fluid compute, sin confirmar (P-3). **Pendiente de Jean:** crear
   la variable de repositorio, correr `backup.yml` tras el merge, probar el correo de fallo y el simulacro, confirmar
   Fluid. 2.200 tests.
+
+### Resolved — Tarea 11, seguimiento del estado DIAN (2026-10-06)
+
+- **T11 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §10.6`) — el estado DIAN deja de escribirse una sola vez:**
+  `invoices` gana 8 columnas de seguimiento (aplicadas y verificadas en producción, 11.2). La pasada del endpoint de T6
+  (`/api/claims/reconcile`, cron horario) reconsulta a Siigo `GET /v1/invoices/{id}` o `/v1/credit-notes/{id}` de los
+  documentos con envío pedido y sin estado final, tras claims y reparaciones y con el cupo restante (calendario 5 min → 15 min → 1 h
+  → 6 h → 24 h; a las 72 h «Sin respuesta DIAN»; `Rejected` cada 24 h durante 30 días). Decisión pura **fail-closed**:
+  solo `Accepted` con CUFE/CUDE y `Rejected` explícito escriben; todo lo demás deja la fila igual. El motivo del rechazo
+  (`/stamp/errors`) se guarda en `invoices.dian_errors`, nunca en auditoría ni logs. Un rechazo **no libera el claim**
+  (`emitted` sigue bloqueando; se corrige y reenvía en Siigo Nube). NC aceptadas tarde cierran su claim
+  (`annulling` → `annulled`, NC parcial → `resolved` si cabe en el tope); solo una NC `Accepted` anula el original y el
+  servidor rechaza anular un original no `Accepted` (409 `source_not_accepted`). UI: «Rechazada por la DIAN» con detalle,
+  botón «Consultar DIAN» por fila (60 s por fila), aviso en la pantalla principal, razón `dian_pending` en la cola y panel
+  admin «Estado DIAN» en Ajustes. **Excepciones:** **P-1 abierto** (`scripts/medir-t11.ts` sin ejecutar;
+  `EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles); preguntas 7–8 de
+  §10.5 (quién corrige un rechazo; abandonar el documento) abiertas por defecto. 3.121 tests.
 
 ### Resolved — Tarea 5, cola autoritativa y bloqueo blando (2026-10-06)
 
