@@ -126,13 +126,13 @@ T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) �
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
 planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redondeo, T9 y T10 pueden invertirse.
-Ninguna de las cinco está desglosada: cada una pasa primero por una sesión de planificación con Opus, como T4/T3).
+Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11**, las otras cuatro no).
 **Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
 
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
 | ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
-| 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9) |
+| 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9). **Desglose en §11** |
 | 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12 |
 | 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal) |
 | 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce |
@@ -160,7 +160,7 @@ Ninguna de las cinco está desglosada: cada una pasa primero por una sesión de 
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 9 | Cliente DIAN completo | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
+| 9 | Cliente DIAN completo (**desglose en §11**) | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
 | 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
 | 11 | Seguimiento del estado DIAN (**desglose en §10**) | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
 
@@ -4899,6 +4899,312 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests
 
 ---
 
+## 11. Tarea 9 — Cliente DIAN completo (desglose)
+
+Primera del orden vigente tras T11 (§2). **Alcance:** que el bloque `customer` que la app manda a Siigo identifique
+al adquirente como la DIAN lo exige: tipo de documento correcto (añadir TI, PPT, PEP, NIT extranjero, consumidor
+final), NIT con dígito de verificación **calculado y validado**, persona natural vs. empresa según Provet, nombres
+con dos apellidos sin partir mal, y `address.city` + `fiscal_responsibilities` cuando Siigo los necesite. **Fuera:**
+crear/editar terceros en Siigo desde un panel propio, sincronizar Provet ← Siigo, reconstruir en el servidor todo el
+payload desde Provet (ver hallazgo D), contrato `Partner-Id`/`mail.send`/redondeo (T10), identidad por persona (T8).
+
+### 11.1 Diagnóstico (medido en el código, 2026-10-06, `37c8151`)
+
+**A. Ruta real del dato del cliente (Provet → navegador → servidor → Siigo).**
+
+| Paso | Dónde (línea) | Qué hace hoy |
+|---|---|---|
+| Lectura de Provet | `provetClientRawSchema` (`src/schemas/provetApi.ts:32-50`) | Trae `firstname`, `lastname`, `organization_name`, `customer_type` (texto), `id_number`, `vat_number`, `email`, `street_address`, `city` (texto libre), `country`. **No hay campo de tipo de documento** en Provet |
+| Fila de cola | `inferIdentification` (`src/mappers/provetToQueue.ts:49-58`) | `organization_name` no vacío → `NIT`; si no → `CC`. **Nunca** CE/PA/TI/PPT/PEP. `clientName` (`:24-29`) concatena `firstname + lastname` en **un** texto; `customer_type`, `street_address` y `city` **se descartan** |
+| Formulario | `quickEditFormSchema` (`src/mappers/consultationQueue.ts:261-283`), `QuickEditDrawer.tsx:133-137` | Select fijo `CC/CE/NIT/PA`; `email` **obligatorio** (`.email()`), `phone` ≥ 7; reutiliza `identificationSchema` |
+| Construcción del payload (navegador) | `buildEmissionPayload` (`consultationQueue.ts:418-434`) | Ruta Provet real = `syntheticClient` con **`client_type: "natural"` fijo** y `address: "—"` |
+| Bloque `customer` | `buildSiigoCustomer` (`src/mappers/customerNormalizer.ts:100-127`) | `person_type` desde `client_type` (→ siempre `Person`); `name` = `splitName` del texto completo; `check_digit` solo si el NIT trae guion; **sin** `address`, `phones`, `fiscal_responsibilities` |
+| Validación en el servidor | `invoiceRequestSchema.payload` → `siigoCustomerSchema` (`src/schemas/siigo.ts:109-140`) | `id_type` = cualquier texto de 1–5; `identification` alfanumérico ≤ 30; `check_digit` = un dígito **sin comprobar**; Company ⇒ 1 nombre. **Nada** liga `id_type` con el formato del número ni el DV con el NIT |
+| Envío | `provetToSiigo.ts:343` | `customer: buildSiigoCustomer(client)` tal cual |
+
+**B. Defectos medidos (F9 confirmado y ampliado).**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **Empresa emitida como persona natural.** La ruta Provet fija `client_type: "natural"` ⇒ `person_type: "Person"` y la razón social se parte en dos: «Veterinaria Los Andes SAS» → `["Veterinaria Los Andes", "SAS"]`. `siigoCustomerSchema` no lo detecta (solo valida Company ⇒ 1 elemento) | `consultationQueue.ts:432`, `customerNormalizer.ts:33-37,83-92` | 🔴 |
+| B2 | **DV del NIT nunca calculado ni validado.** `900123456-1` con DV erróneo pasa; `900123456` (sin guion) se envía sin `check_digit`; `9001234561` (10 dígitos, DV pegado) pasa la regex `\d{8,11}` y se envía como NIT **9001234561**: identificación equivocada en un documento legal | `schemas/provet.ts:15`, `customerNormalizer.ts:71-80` | 🔴 |
+| B3 | **Faltan tipos de documento.** Solo `CC(13)/CE(22)/NIT(31)/PA(41)`. Sin TI(12), PEP(47), PPT(48), NIT de otro país(50), documento extranjero(42), registro civil(11), NUIP(91). Un venezolano con PPT hoy se emite como CE o PA: tipo falso ante la DIAN | `customerNormalizer.ts:10-15`, `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC] | 🔴 |
+| B4 | **Sin consumidor final.** La regex de CC (6–10 dígitos) rechaza `222222222222` (12); `email` obligatorio en el formulario impide emitir a quien no da correo | `schemas/provet.ts:14`, `consultationQueue.ts:266` | 🟠 |
+| B5 | **Dos apellidos mal partidos.** Provet separa nombre y apellidos, la cola los junta y `splitName` los vuelve a partir por el **último** espacio: «María José Pérez Gómez» → `["María José Pérez", "Gómez"]`. Una sola palabra → nombre = apellido | `provetToQueue.ts:28`, `customerNormalizer.ts:40-47` | 🟠 |
+| B6 | **Regex más estricta que Siigo.** CC 6–10 vs. Siigo 3–13 dígitos (cédulas antiguas de 3–5 dígitos se rechazan); NIT 8–11 vs. 3–13 | `API_SIIGO_REFERENCIA_COMPLETA.md:1231-1232` | 🟡 |
+| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza** | [DOC] §3.2, §5.1; sin [OBS] | 🟠 (🔴 si un tercero nuevo falla) |
+| B8 | **`id_type` sin lista blanca en el servidor** (`max(5)` de texto libre) | `siigo.ts:112` | 🟡 |
+
+**C. 🟠 Trampa de compatibilidad (la descubre este diagnóstico).** `invoiceHistoryEntrySchema.formSnapshot` y
+`historySnapshotSchema` reutilizan `quickEditFormSchema` (`src/mappers/invoiceHistory.ts:93,208`), que a su vez aplica
+`identificationSchema`. **Endurecer la validación del formulario (p. ej. exigir DV correcto) haría que filas ya
+guardadas dejen de parsear** y `GET /api/invoice-history` es todo-o-nada (§10.1-A). ⇒ T9 separa un esquema
+**estricto de entrada** (formulario y servidor en la emisión) de uno **tolerante de lectura** (historial). Ampliar el
+`enum` de tipos es superconjunto: no rompe filas viejas.
+
+**D. 🟠 Hallazgo — el servidor confía en el `customer` que arma el navegador.** C-12 rehace el **total** desde
+Provet (`invoices/route.ts:365`), pero el bloque `customer` llega del navegador y solo pasa `siigoCustomerSchema`.
+Reconstruirlo en el servidor desde Provet es más que T9 (otro viaje a `/client/`, contrato con el borrador del
+formulario). T9 lo mitiga poniendo **todas** las reglas de identificación en `siigoCustomerSchema` (servidor, no
+evadible). La reconstrucción completa → §H como abierto, no se arregla aquí.
+
+**E. Qué dice cada fuente.**
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| Códigos `id_type` (13, 31, 22, 42, 50, 91, 41, 47, 11, 43, 21, 12, 89, 48) y formato por tipo | `…REFERENCIA…:796-812` [DOC] | documentado |
+| `check_digit` «se calcula automáticamente si se omite» | `…REFERENCIA…:773` [DOC], **solo** para `POST /v1/customers` | sin medir en la factura |
+| Crear el cliente desde la factura exige `address` + `city{country_code,state_code,city_code}` | `…REFERENCIA…:495-525` [DOC] | sin medir |
+| `fiscal_responsibilities[].code` obligatorio al crear tercero; común `R-99-PN` | `…REFERENCIA…:779,816-822` [DOC] | sin medir en la factura |
+| `GET /v1/cities`, `/v1/id-types`, `/v1/fiscal-responsibilities` | `…REFERENCIA…:325-327` **[TER]** (MCP de terceros) | **forma sin documentar ni medir** |
+| `customer_settings`: el tercero debe tener contactos | `EVIDENCIA_APIS.md` §1.11 [DOC] | documentado |
+| Provet `customer_type`: 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia | `API_PROVET_CLOUD_GUIAS.md:320` [DOC] | **valor real del tenant sin medir** (el esquema lo lee como texto) |
+| DV del NIT: módulo 11 con pesos 3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71 (de derecha a izquierda); resto 0/1 → DV = resto, si no 11 − resto | algoritmo público de la DIAN (Orden Administrativa 4/1989) | se fija con vectores conocidos en el test |
+| Consumidor final: identificación `222222222222` | práctica del Anexo Técnico de FE | **No hay información confiable en el repo** sobre tipo exigido (13 vs. 31), nombre, ni límites; la búsqueda (Res. DIAN 165/2023) no lo aclara → **pregunta a Jean/contadora** |
+
+**F. Medido en producción: nada.** Ni un tercero de Siigo ni un cliente de Provet de este tenant se ha leído campo a
+campo para T9. No sé: cuántos clientes son empresa, cuántos tienen `city`, si el texto de `city` es utilizable, ni si
+los terceros ya existen en Siigo (lo más probable para clientes recurrentes, lo opuesto para uno nuevo). Por eso la
+primera microtarea es medir y las de dirección/responsabilidades son **condicionales**.
+
+**Regla de diseño que se deriva (fail-closed, §1B por cada guard):**
+- La app **nunca inventa** un tipo, un DV, una ciudad ni una responsabilidad fiscal: o se deriva con una regla
+  probada (DV, Persona/Empresa desde Provet), o la elige una persona (select en el formulario, valor por defecto que
+  configura un admin), o la emisión se bloquea con un mensaje que dice qué falta.
+- NIT: la recepcionista escribe el número **base**; el DV se calcula y se muestra (`900123456-1`). Si escribe
+  guion, el DV escrito debe coincidir o se bloquea. Un NIT de 10 dígitos sin guion cuyo último dígito **es** el DV de
+  los 9 primeros = ambiguo ⇒ se pide confirmar con guion (no se adivina).
+- Todo se valida **en el servidor** (`siigoCustomerSchema`): lista blanca de `id_type`, formato por tipo, DV.
+
+### 11.2 Diseño
+
+**A. Catálogo único de tipos (`src/mappers/identificationTypes.ts`, nuevo, puro).** Tabla
+`{ key, siigoCode, label, pattern, personTypes }` para `CC 13`, `NIT 31`, `CE 22`, `PA 41`, `TI 12`, `PEP 47`,
+`PPT 48`, `NIT_EXT 50`, `DIE 42` (los demás solo si la medición o Jean los piden). Formatos = los de Siigo [DOC]
+(CC/NIT/RC numérico 3–13; resto alfanumérico 1–20; TI ≤ 20). Consumidor final **no** es un tipo: es un preset (D).
+`identificationTypes` de `schemas/provet.ts` pasa a derivarse de esta tabla (una sola lista; el select del drawer y
+`IDENTIFICATION_TYPE_MAP` también).
+
+**B. DV (`src/mappers/nitCheckDigit.ts`, nuevo, puro).** `computeNitCheckDigit(base)`, `parseNitInput(raw) → { ok,
+base, dv } | { ok: false, code: "bad_dv" | "ambiguous" | "format" }`. Sin E/S.
+
+**C. Esquemas.** `identificationEntrySchema` (estricto: formato por tipo + DV) para formulario y emisión;
+`identificationStoredSchema` (tolerante: solo `type ∈ catálogo ∪ viejos` + texto) para `formSnapshot` del historial.
+`siigoCustomerSchema`: `id_type ∈` códigos del catálogo; `identification` según el formato del tipo; si `id_type =
+31`, `check_digit` **obligatorio** e igual a `computeNitCheckDigit`; `name.length` = 1 ⇔ `Company`.
+
+**D. Persona/Empresa y nombres.** La fila de cola lleva `firstName`, `lastName`, `organizationName`,
+`customerType` (crudo de Provet) y `street`/`city` (texto) **separados**. Regla: `customer_type ∈ {1,2,3,4}` **o**
+`organization_name` no vacío ⇒ `Company` (razón social en 1 elemento); si no ⇒ `Person` con `[firstname,
+lastname]` tal cual de Provet (sin `splitName`; `splitName` solo queda para lo que escribe la recepcionista). El
+formulario muestra Persona/Empresa editable y los campos que correspondan. Si la medición (9.1) muestra que
+`customer_type` no se usa en el tenant, se cae a `organization_name` (la regla de hoy) y queda documentado.
+
+**E. Consumidor final (condicional a la respuesta 1 de §11.5).** Botón «Consumidor final» en el drawer que fija los
+valores que diga la contadora (por defecto: `id_type 13`, `222222222222`, `Person`, `["Consumidor", "Final"]`, sin
+correo → `mail.send` no puede ser `true` sin contacto: el contrato de `mail.send` es T10; aquí solo se permite emitir
+**sin** `contacts`). El servidor acepta ese par exacto como excepción del formato de CC (lista cerrada, no regex
+laxa).
+
+**F. Ciudad y responsabilidades (condicional a 9.1/9.2).**
+- Catálogos en `siigoCatalogs.ts`: `fetchCities`, `fetchFiscalResponsibilities`, `fetchIdTypes` (mismo transporte con
+  timeout; caché en el `catalog_mapping` o en memoria según tamaño medido).
+- `catalog_mapping` gana `defaultCity {countryCode, stateCode, cityCode}` y `defaultFiscalResponsibility`
+  (por defecto `R-99-PN`), elegidos por un admin en Ajustes. Campos con `.default(null)` en el JSON ⇒ **sin DDL** si
+  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo).
+- Ciudad por cliente: el texto `city` de Provet se busca **exacto normalizado** (sin tildes, minúsculas) en el
+  catálogo; 1 coincidencia ⇒ preseleccionada; 0 o >1 ⇒ `defaultCity` preseleccionada y **visible** en el drawer para
+  que la recepcionista la confirme o cambie. Nunca se elige por similitud.
+- **Rama X (Siigo usa el tercero existente e ignora el cuerpo):** se envían `address`/`city`/`fiscal_responsibilities`
+  siempre (solo sirven al crear). **Rama Y (el cuerpo actualiza el tercero):** se envían **solo** si el tercero no
+  existe ⇒ 1 `GET /v1/customers?identification=&branch_office=0` previo en el servidor (cupo: +1 por emisión).
+  **Rama Z (no medible):** se queda en X y se documenta el riesgo. Se decide en 9.2 con la evidencia.
+
+**G. Errores.** `errorTranslator`: mensajes por código nuevo (`bad_dv`, `ambiguous_nit`, `unsupported_id_type`,
+`missing_city`) y `customer_settings` (el tercero no tiene contactos en Siigo) con acción concreta.
+
+**H. Interacciones.**
+- **T4/T11:** el historial lee `formSnapshot` con el esquema tolerante; ninguna fila vieja deja de cargar (test con
+  las formas de las 6 filas medidas).
+- **T5:** la cola no cambia de estado por T9; solo lleva más campos del cliente (mismo `/client/` ya descargado por
+  ids, 0 peticiones a Provet extra).
+- **T12/NC:** la NC copia el `customer` de la factura de Siigo (`creditNoteFromSiigo.ts`); T9 no la toca. Test de
+  que una NC de una factura con NIT + DV conserva `check_digit`.
+- **T10:** `mail.send` sin contacto (consumidor final) y `Partner-Id` son de T10; T9 deja anotado el cruce.
+
+### 11.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 9.1–9.2 no bloquean 9.3–9.8
+(DV, tipos, Persona/Empresa no dependen de la medición); **sí** bloquean 9.9–9.10 (ciudad/responsabilidades).
+
+- [ ] **9.1 — Script de medición del cliente (Siigo + Provet), solo lectura**
+  - Modelo: **Sonnet** — script aislado, solo GET.
+  - Archivos: `scripts/medir-t9.ts` (nuevo).
+  - Cambio: Siigo: `GET /v1/id-types`, `/v1/fiscal-responsibilities`, `/v1/cities` (claves, tipos, nº de elementos,
+    paginación, ¿filtra por departamento?); `GET /v1/customers?identification=<id>&branch_office=0` para ids pasados
+    por argumento (N ≤ 5) incl. `222222222222`: **presencia** de `id_type`, `check_digit`, `person_type`,
+    `address.city.*`, `fiscal_responsibilities`, nº de `contacts`. Provet: `GET /client/?id__in=` (ids por argumento):
+    distribución de `customer_type`, nº con `organization_name`, `city`, `street_address`, `id_number`, `vat_number`.
+    **Nunca** imprime valores personales (solo claves, tipos, recuentos y longitudes). Presupuesto ≤ 1 + 3 + N
+    peticiones a Siigo; 429 → un reintento si `Retry-After` ≤ 30 s (patrón de `medir-t11.ts`).
+  - Aceptación: corre en seco sin credenciales con mensaje claro; test de que no imprime un valor de muestra; gates.
+  - Commit: `chore(scripts): add read-only customer measurement (T9)`
+  - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción.
+
+- [ ] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
+  - Modelo: **Opus** — decide qué datos fiscales se envían.
+  - Archivos: `EVIDENCIA_APIS.md` (sección nueva), este informe.
+  - Cambio: pegar la salida de 9.1; si Jean autoriza la prueba de sandbox (pregunta 6), registrar qué devuelve
+    `POST /v1/invoices` (`stamp.send: false`, **solo sandbox**) para un tercero inexistente sin dirección y con
+    dirección, y si un cuerpo completo cambia un tercero existente. Fijar rama X/Y/Z y ajustar 9.9–9.10 **antes**
+    de ejecutarlas.
+  - Commit: `docs: record T9 customer measurement`
+  - Depende de: 9.1.
+
+- [ ] **9.3 — DV del NIT (puro)**
+  - Modelo: **Opus** — identificación del adquirente en el documento DIAN.
+  - Archivos: `src/mappers/nitCheckDigit.ts` (nuevo) + test.
+  - Cambio: §11.2-B.
+  - Aceptación: vectores conocidos (≥ 10, incl. resto 0 y 1, NIT de persona natural de 10 dígitos); entrada con
+    puntos/espacios/guion; DV erróneo → `bad_dv`; 10 dígitos cuyo último = DV de los 9 primeros → `ambiguous`;
+    mutaciones (cambiar un peso, invertir el sentido) rompen el test; §1B por escrito; gates.
+  - Commit: `feat(customer): NIT check digit computation and validation`
+  - Depende de: —.
+
+- [ ] **9.4 — Catálogo único de tipos de identificación + esquemas estricto/tolerante**
+  - Modelo: **Opus** — esquema del documento DIAN y lectura del historial (T4).
+  - Archivos: `src/mappers/identificationTypes.ts` (nuevo) + test, `src/schemas/provet.ts`,
+    `src/mappers/invoiceHistory.ts` (usar el tolerante en `formSnapshot`).
+  - Cambio: §11.2-A y C (sin tocar aún `siigo.ts` ni la UI).
+  - Aceptación: los 4 tipos viejos mapean igual (13/22/31/41); TI/PEP/PPT/NIT_EXT/DIE con su código y formato
+    [DOC]; CC 3–13; **las formas de las 6 filas medidas del historial** y un `formSnapshot` con NIT sin DV siguen
+    parseando; un tipo desconocido en el formulario se rechaza; gates.
+  - Commit: `feat(customer): single identification-type catalog with strict entry and tolerant stored schemas`
+  - Depende de: 9.3.
+
+- [ ] **9.5 — Guard de servidor en `siigoCustomerSchema`**
+  - Modelo: **Opus** — validación no evadible del documento DIAN. Salvaguarda: `/code-review high`.
+  - Archivos: `src/schemas/siigo.ts` + test, `src/mappers/customerNormalizer.ts` (enviar siempre `check_digit`
+    calculado para 31; tipo desde el catálogo).
+  - Cambio: §11.2-C; cierra B2 y B8 en el servidor (y lo que deja abierto el hallazgo D).
+  - Aceptación: `POST /api/invoices` con `id_type` fuera del catálogo / NIT con DV erróneo / NIT sin `check_digit` /
+    CC con letras → 400 **antes del claim**; payload correcto pasa igual que hoy; la NC (que copia el cliente de
+    Siigo) no se ve afectada (test); §1B por escrito (¿puede un NIT legítimo fallar el DV? no: el DV es función del
+    número); gates.
+  - Commit: `fix(customer): validate id type, format and NIT check digit on the server`
+  - Depende de: 9.4.
+
+- [ ] **9.6 — Persona/Empresa y nombres desde Provet**
+  - Modelo: **Opus** — nombre y tipo de persona del adquirente.
+  - Archivos: `src/mappers/provetToQueue.ts`, `src/mappers/consultationQueue.ts`, `src/mappers/customerNormalizer.ts`
+    (+ tests).
+  - Cambio: §11.2-D; quitar `client_type: "natural"` fijo del `syntheticClient`; la fila de cola lleva
+    nombre/apellidos/razón social/`customer_type`/calle/ciudad separados; `inferIdentification` deja de ser la única
+    fuente del tipo (la sugiere; la decide el formulario).
+  - Aceptación: empresa con razón social de 4 palabras → `Company` + 1 elemento; «María José» / «Pérez Gómez» →
+    `["María José", "Pérez Gómez"]`; nombre de una palabra sin apellido → bloquea con mensaje (no duplica); filas de
+    cola en caché del navegador sin los campos nuevos siguen funcionando (opcionales); gates.
+  - Commit: `fix(customer): person type and names from Provet's own fields`
+  - Depende de: 9.4.
+
+- [ ] **9.7 — Formulario: tipos nuevos, DV visible, Persona/Empresa**
+  - Modelo: **Sonnet** — UI con la lógica ya probada en 9.3–9.6.
+  - Archivos: `src/components/QuickEditDrawer.tsx` (+ test de componente), `src/mappers/consultationQueue.ts`
+    (`quickEditFormSchema` con los campos nuevos).
+  - Cambio: select con etiquetas del catálogo; NIT muestra «900123456-**1**» calculado en vivo; aviso de NIT ambiguo;
+    toggle Persona/Empresa con nombre+apellidos o razón social; pistas de formato por tipo.
+  - Aceptación: test de componente por tipo; `formSnapshot` nuevo parsea con el esquema tolerante; gates.
+  - Commit: `feat(quick-edit): new id types, live NIT check digit and person/company fields`
+  - Depende de: 9.6.
+
+- [ ] **9.8 — Consumidor final (condicional a la respuesta 1 de §11.5)**
+  - Modelo: **Opus** — excepción de formato en el guard del servidor.
+  - Archivos: `src/mappers/identificationTypes.ts` (preset), `src/schemas/siigo.ts`, `QuickEditDrawer.tsx`.
+  - Cambio: §11.2-E. Si la respuesta es «no», la microtarea se cierra sin código y se registra.
+  - Aceptación: el preset exacto pasa el servidor; `222222222222` con otro nombre/tipo no; emitir sin correo solo con
+    el preset; test de que no reabre la CC laxa; gates.
+  - Commit: `feat(customer): final-consumer preset`
+  - Depende de: 9.5, 9.7, respuesta de Jean (y de 9.2 si el tercero `222222222222` no existe en Siigo).
+
+- [ ] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
+  - Modelo: **Sonnet** — E/S de catálogo y configuración.
+  - Archivos: `src/services/siigoCatalogs.ts` (+ test), `src/mappers/catalogMapping.ts`, `src/app/api/catalog-mapping/route.ts`.
+  - Cambio: §11.2-F (catálogos + `defaultCity`/`defaultFiscalResponsibility`); verificar primero cómo se persiste
+    `catalog_mapping` (si exige DDL, se para y se planifica un SQL aparte, Opus).
+  - Aceptación: forma del catálogo = la medida en 9.2 (no la del MCP de terceros); timeout y error tipado; mapeos
+    viejos sin los campos siguen cargando; gates.
+  - Commit: `feat(catalogs): Siigo cities and fiscal responsibilities with admin defaults`
+  - Depende de: 9.2.
+
+- [ ] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
+  - Modelo: **Opus** — datos fiscales del adquirente; posible GET previo en la emisión. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible) — y
+    en rama Y `src/app/api/invoices/route.ts` (GET de tercero dentro del deadline de T1, antes del claim).
+  - Cambio: §11.2-F con la rama fijada; ciudad de Provet por coincidencia exacta o la por defecto, siempre visible.
+  - Aceptación: sin `defaultCity` configurada y sin coincidencia → bloqueo con mensaje (nunca ciudad inventada);
+    rama Y: GET fallido/timeout → bloquea sin claim (no emite a ciegas); gates.
+  - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
+  - Depende de: 9.2, 9.7, 9.9.
+
+- [ ] **9.11 — Traducción de errores del cliente**
+  - Modelo: **Sonnet** — textos.
+  - Archivos: `src/services/errorTranslator.ts` + test.
+  - Cambio: §11.2-G.
+  - Aceptación: cada código nuevo con mensaje y acción; `invalid_identification` ya no dice «cédula o NIT» si el
+    tipo es otro; gates.
+  - Commit: `feat(errors): customer identification messages`
+  - Depende de: 9.5.
+
+- [ ] **9.12 — Cierre de T9**
+  - Modelo: **Opus** — comprobar contra el código, no contra este informe.
+  - Archivos: este informe (§11.6), `PROJECT_STATE.md` (`### Resolved`).
+  - Aceptación: tabla objetivo de §2 + B1–B8 con evidencia por línea; abiertos explícitos (hallazgo D, medición).
+  - Commit: `docs: close task 9 (complete DIAN customer)`
+  - Depende de: todas.
+
+Reparto: **Opus 8** (9.2, 9.3, 9.4, 9.5, 9.6, 9.8, 9.10, 9.12), **Sonnet 4** (9.1, 9.7, 9.9, 9.11),
+Haiku 0.
+
+### 11.4 Riesgos y abiertos
+
+- **Comportamiento de Siigo con un tercero inexistente: sin medir.** Hoy cada factura a un cliente nuevo puede estar
+  fallando o creando un tercero incompleto; no hay evidencia en ningún sentido. 9.1/9.2 lo resuelven; hasta
+  entonces 9.10 no se ejecuta.
+- **`/v1/cities` y `/v1/fiscal-responsibilities` solo [TER]:** si no existen o tienen otra forma en la cuenta real,
+  9.9 se replantea (catálogo manual mínimo de la ciudad de la clínica, elegido por admin).
+- **DV calculado vs. dato de Provet:** si Provet guarda el NIT con el DV pegado sin guion, la regla «ambiguo ⇒
+  confirmar» añade un paso a la recepcionista. Preferible a emitir un NIT equivocado.
+- **Responsabilidades fiscales de empresas** (O-13, O-15…): `R-99-PN` por defecto puede ser falso para un gran
+  contribuyente. Si el tercero ya existe en Siigo con sus responsabilidades, la rama X/Y decide si se pisan. No se
+  infiere nada desde Provet (no tiene el dato).
+- **Hallazgo D (servidor confía en el `customer` del navegador):** mitigado por el guard de 9.5, no resuelto. → §H.
+- **Tamaño de archivo:** `consultationQueue.ts` (434 líneas) y `invoices/route.ts` (678) ya superan 150; las piezas
+  nuevas van en módulos propios (`nitCheckDigit.ts`, `identificationTypes.ts`).
+- **Mocks y fixtures con DV falso:** `src/mocks/provet.ts:19` y la pista del drawer usan `900123456-1`; el DV de
+  `900123456` por módulo 11 es **8** (cálculo a mano en esta planificación; 9.3 lo fija en test). 9.5 rompe esos
+  tests: se corrige el dato de prueba, no la regla.
+
+### 11.5 Preguntas para Jean
+
+1. **¿Se factura a «consumidor final»?** Si sí: ¿con qué identificación, tipo y nombre exactos (lo que use la
+   contadora en Siigo Nube), y existe ya ese tercero en Siigo? **No lo sé y la búsqueda no lo aclara**; por defecto
+   **no** se implementa hasta tener la respuesta (9.8 condicional).
+2. **¿Qué tipos de documento ve la clínica en la práctica?** Por defecto: CC, NIT, CE, PA, TI, PEP, PPT, NIT
+   extranjero y documento extranjero.
+3. **NIT escrito sin guion = número base sin DV**, y el DV lo calcula la app (10 dígitos ambiguos ⇒ pedir guion).
+   **Por defecto: sí.**
+4. **Ciudad por defecto** (la de la clínica) y **responsabilidad fiscal por defecto `R-99-PN`**, configurables por
+   admin. **Por defecto: sí**; ¿cuál es la ciudad?
+5. **Empresa = `customer_type` 1–4 de Provet o razón social no vacía.** **Por defecto: sí.**
+6. **¿Autoriza una prueba en sandbox** (`POST /v1/invoices` con `stamp.send: false`) con un tercero inexistente para
+   ver qué hace Siigo? **Por defecto: no** (solo lectura; si 9.1 no basta, se queda en rama Z).
+7. **¿Ejecuta `scripts/medir-t9.ts` con credenciales de producción** cuando exista (9.1)? Sin eso, 9.9–9.10 no
+   avanzan.
+8. **Correo opcional:** ¿se puede emitir sin correo del cliente (hoy es obligatorio en el formulario)? **Por
+   defecto: solo** con el preset de consumidor final; el resto sigue exigiéndolo (T10 decide `mail.send`).
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -4988,6 +5294,7 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests
 | 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
 | 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
 | 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
+| T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5679,3 +5986,9 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `Draft`/`Rejected` sale con `stamp.send = true` y no acredita nada en la DIAN. Cerrarlo cuesta un `GET
   /v1/invoices/{id}` antes del claim (peso Siigo y tiempo de la ruta) o leer el `stamp` del historial (`invoices`),
   que puede estar desfasado. Fuera de 11.10 (spec: solo `credit-notes`); decisión de Jean.
+- **(T9 plan, abierto — el servidor confía en el `customer` del navegador)** C-12 rehace el total desde Provet
+  (`invoices/route.ts:365`), pero el bloque `customer` del payload lo arma el navegador (`buildEmissionPayload`,
+  `consultationQueue.ts:418-434`) y el servidor solo aplica `siigoCustomerSchema`. Una sesión válida puede emitir a
+  nombre de cualquier identificación bien formada. T9 lo mitiga (9.5: tipo, formato y DV en el servidor); reconstruir
+  el cliente en el servidor desde `/client/` (y confirmar los cambios del drawer contra Provet) queda fuera de T9;
+  decisión de Jean.
