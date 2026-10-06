@@ -1,6 +1,7 @@
 import { writeAuditEvent } from "@/services/auditLog";
 import { applyInvoiceStampRead, leaseDianCandidates, MAX_DIAN_LEASE, recordInvoiceStampErrors, releaseDianLease, statusRawForStore, type DianLease } from "@/services/dianStatusStore";
-import { readInvoiceStamp, readStampErrors, type StampReadResult as Read } from "@/services/siigoDianStatus";
+import { applyCreditNoteStampRead } from "@/services/dianCreditNoteStore";
+import { readCreditNoteStamp, readInvoiceStamp, readStampErrors, type StampReadResult as Read } from "@/services/siigoDianStatus";
 import { ReconciliationBudgetExhaustedError } from "@/services/invoiceReconciliation";
 import { SiigoApiError } from "@/services/siigoApi";
 import type { SiigoAuthResult } from "@/services/siigoAuth";
@@ -8,10 +9,11 @@ import type { Deadline } from "@/services/httpTimeout";
 import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
 
 /**
- * Task 11.8 — one DIAN status refresh pass over invoices (`docs/AUDIT_REPORT.md`
- * §10.2-F), run by the T6 endpoint after the claims, on what they left of the
- * Siigo cap. Lease (11.7) → 1 GET of the stamp (11.5) → decide and write
- * (11.4 through 11.7) → `/stamp/errors` only for a row now `Rejected` without
+ * Task 11.8 — one DIAN status refresh pass over invoices and (11.9) credit
+ * notes (`docs/AUDIT_REPORT.md` §10.2-F), run by the T6 endpoint after the
+ * claims, on what they left of the Siigo cap. Lease (11.7) → 1 GET of the stamp (11.5) → decide and write
+ * (11.4 through 11.7; a credit note through `dianCreditNoteStore`, which also
+ * closes its claim) → `/stamp/errors` only for an invoice now `Rejected` without
  * them → one `dian.refresh` per document read. Same rules as T6: no document is
  * started with less than `MIN_DOC_BUDGET_MS` left, the first Siigo failure other
  * than a 404 ends the pass, and every leased row Siigo did not answer for (not
@@ -51,7 +53,8 @@ export interface DianRefreshSummary {
   stop: ReconcileRunCode | null;
 }
 
-type Outcome = { code: string; transition: boolean; statusRaw?: string | null };
+/** `anomaly`: written, but a person must look (11.9: a credit note accepted whose claim did not close). */
+type Outcome = { code: string; transition: boolean; anomaly?: boolean; statusRaw?: string | null };
 
 export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefreshDeps): Promise<DianRefreshSummary> {
   const summary: DianRefreshSummary = { checked: 0, accepted: 0, rejected: 0, unresolved: 0, siigoRequests: 0, stop: null };
@@ -93,7 +96,8 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
     let read: Read;
     try {
       summary.siigoRequests++;
-      read = await readInvoiceStamp(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
+      const reader = lease.kind === "invoice" ? readInvoiceStamp : readCreditNoteStamp;
+      read = await reader(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
     } catch (err) {
       console.error("[dian] falló la consulta del estado DIAN; la pasada DIAN termina:", err);
       summary.stop = siigoStop(err);
@@ -106,7 +110,7 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
     try {
       outcome = await settle(lease, read, token, cap, siigoDeadline, summary);
     } catch (err) {
-      // One UPDATE: nothing was written, so the row is given back like an unanswered one.
+      // One UPDATE (or one transaction): nothing was written, so the row is given back like an unanswered one.
       console.error("[dian] no se pudo guardar el estado DIAN; la pasada DIAN termina:", err);
       summary.stop = "database_unavailable";
       unread.push(lease);
@@ -122,15 +126,15 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
 function audit(trigger: ReconcileTrigger, lease: DianLease, outcome: Outcome): Promise<void> {
   return writeAuditEvent({
     event: "dian.refresh",
-    outcome: outcome.transition ? "ok" : "uncertain",
+    outcome: outcome.transition && !outcome.anomaly ? "ok" : "uncertain",
     actor_role: trigger === "admin" ? "admin" : "system",
     code: outcome.code,
     document_id: lease.invoiceId,
-    detail: { previousStatus: lease.status, statusRaw: outcome.statusRaw ?? undefined, trigger, kind: "invoice" },
+    detail: { previousStatus: lease.status, statusRaw: outcome.statusRaw ?? undefined, trigger, kind: lease.kind },
   });
 }
 
-/** Write one answer; then, for a row now `Rejected` without them, read and store `/stamp/errors` if the cap allows. */
+/** Write one answer; then, for an invoice now `Rejected` without them, read and store `/stamp/errors` if the cap allows. */
 async function settle(
   lease: DianLease,
   read: Read,
@@ -141,6 +145,11 @@ async function settle(
 ): Promise<Outcome> {
   if (read.kind === "not_found") return { code: "not_found", transition: false };
   const statusRaw = statusRawForStore(read.stamp);
+  if (lease.kind !== "invoice") {
+    const note = await applyCreditNoteStampRead(lease, read.stamp);
+    if (note.write !== null) summary[note.write]++;
+    return { code: note.code, transition: note.write !== null, anomaly: note.anomaly, statusRaw };
+  }
   const { decision, outcome } = await applyInvoiceStampRead({ invoiceId: lease.invoiceId, previous: lease.status }, read.stamp);
   if (outcome === "row_changed") return { code: "row_changed", transition: false, statusRaw };
   if (outcome === "accepted") summary.accepted++;

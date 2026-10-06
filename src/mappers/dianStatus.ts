@@ -23,6 +23,13 @@ export type DianDecision =
       code: "annulled_final" | "stamp_absent" | "unknown_status" | "already_accepted" | "already_rejected" | "still_draft";
     };
 
+/**
+ * Task 11.9 — why a credit note's DIAN read did not simply close its claim:
+ * accepted but the claim is not the expected one (`claim_unchanged`, the row is
+ * written), or the partial cap failed (`cap_exceeded`/`cap_unproven`, nothing written).
+ */
+export type CreditNoteReadCode = "claim_unchanged" | "cap_exceeded" | "cap_unproven";
+
 function assertStatus(status: InvoiceStatus): void {
   if (!KNOWN_INVOICE_STATUSES.includes(status)) throw new Error(`dianStatus: estado actual desconocido: ${String(status)}`);
 }

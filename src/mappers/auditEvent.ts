@@ -7,7 +7,7 @@ import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
-import type { DianDecision } from "@/mappers/dianStatus";
+import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -43,13 +43,15 @@ export type ReconcileRunCode = (typeof RECONCILE_RUN_CODES)[number];
 
 /**
  * Task 11.8 — `code` of `dian.refresh`: 11.4's decision, or why the document's
- * read did not reach a decision (404, the row moved, the pass was cut on it).
+ * read did not reach a decision (404, the row moved, the pass was cut on it);
+ * 11.9 — or why a credit note's acceptance did not close its claim.
  */
 export const DIAN_REFRESH_CODES = [
   "accepted", "rejected", "accepted_without_cufe", "regression_on_accepted", "annulled_final", "stamp_absent",
   "unknown_status", "already_accepted", "already_rejected", "still_draft",
   "not_found", "row_changed", "siigo_error", "deadline", "database_unavailable",
-] as const satisfies readonly (DianDecision["code"] | "not_found" | "row_changed" | ReconcileRunCode)[];
+  "claim_unchanged", "cap_exceeded", "cap_unproven",
+] as const satisfies readonly (DianDecision["code"] | "not_found" | "row_changed" | ReconcileRunCode | CreditNoteReadCode)[];
 
 /** Events whose `code` is a closed list: any other value is dropped to null. */
 export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {

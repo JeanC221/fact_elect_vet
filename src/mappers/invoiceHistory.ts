@@ -215,6 +215,9 @@ export interface AnnulmentResponse {
   status?: string;
 }
 
+/** `observations` of an invoice a full credit note voided (also task 11.9's late acceptance). */
+export const annulledOriginalObservations = (creditNoteId: string): string => `Anulada vía nota crédito ${creditNoteId}`;
+
 /**
  * Task 12.5 (D5) — history rows produced by a full annulment. The credit-note
  * row takes `status`/`cufe` from Siigo's response (a `Draft` stays `Draft`, it
@@ -245,7 +248,7 @@ export function buildAnnulmentHistory(
   };
   const annulledOriginal: InvoiceHistoryEntry | null =
     original && creditNoteStatus !== "Rejected"
-      ? { ...original, status: "Annulled", observations: `Anulada vía nota crédito ${response.id}` }
+      ? { ...original, status: "Annulled", observations: annulledOriginalObservations(response.id) }
       : null;
   return { creditNoteEntry, annulledOriginal, creditNoteStatus };
 }

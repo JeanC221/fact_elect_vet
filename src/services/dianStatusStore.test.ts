@@ -32,7 +32,8 @@ const { db, queryMock } = vi.hoisted(() => {
     if (!r || !/invoice_id = \$1/.test(where)) return { rowCount: 0, rows: [] };
     const status = where.match(/AND status = \$(\d)/);
     if (status && r.status !== p(status[1])) return { rowCount: 0, rows: [] };
-    if (/AND document_kind = 'invoice'/.test(where) && r.document_kind !== "invoice") return { rowCount: 0, rows: [] };
+    const kind = where.match(/AND document_kind = \$(\d)/);
+    if (kind && r.document_kind !== p(kind[1])) return { rowCount: 0, rows: [] };
     const set = text.slice(text.indexOf("SET"), text.indexOf("WHERE"));
     const next = { ...r };
     const newStatus = set.match(/status = '(\w+)'/);
@@ -60,7 +61,9 @@ import {
   recordInvoiceStampErrors,
   releaseDianLease,
   statusRawForStore,
+  writeStampRead,
 } from "@/services/dianStatusStore";
+import type { Queryable } from "@/services/db";
 import { DRAFT_CHECK_POINTS_MS, DRAFT_GIVE_UP_MS, REJECTED_GIVE_UP_MS, REJECTED_RECHECK_MS } from "@/mappers/dianStatus";
 
 function seed(id: string, row: Partial<Row> & { status: string }) {
@@ -96,7 +99,8 @@ describe("leaseDianCandidates", () => {
     expect(sql).toMatch(/SELECT invoice_id, \(extract\(epoch FROM dian_checked_at\) \* 1000000\)::bigint::text AS previous_us/);
     expect(sql).toMatch(/\(extract\(epoch FROM i\.dian_checked_at\) \* 1000000\)::bigint::text AS checked_us, picked\.previous_us/);
     // Same condition inside (pick) and outside (re-check after waiting on a lock).
-    expect(sql.match(/stamp_requested AND \S*status IN \('Draft', 'Rejected'\) AND \S*document_kind = 'invoice'/g)).toHaveLength(2);
+    // 11.9 — every kind the app writes (a NULL legacy row is never a candidate).
+    expect(sql.match(/stamp_requested AND \S*status IN \('Draft', 'Rejected'\)\s+AND \S*document_kind IN \('invoice', 'credit_note', 'partial_credit_note'\)/g)).toHaveLength(2);
     expect(sql).toMatch(/AND i\.stamp_requested AND i\.status IN/);
     // Accepted/Annulled are never named as candidates.
     expect(sql).not.toMatch(/'Accepted'|'Annulled'/);
@@ -106,6 +110,8 @@ describe("leaseDianCandidates", () => {
     db.lease = [
       {
         invoice_id: "F1",
+        document_kind: "invoice",
+        target_invoice_id: null,
         status: "Rejected",
         emitted_at: "2026-10-01T10:00:00.000Z",
         dian_status_changed_at: "2026-10-02T10:00:00.000Z",
@@ -114,7 +120,9 @@ describe("leaseDianCandidates", () => {
         previous_us: "1791120677352001",
       },
       {
-        invoice_id: "F2",
+        invoice_id: "NC2",
+        document_kind: "partial_credit_note",
+        target_invoice_id: "F9",
         status: "Draft",
         emitted_at: new Date("2026-10-06T10:00:00.000Z"),
         dian_status_changed_at: null,
@@ -126,6 +134,8 @@ describe("leaseDianCandidates", () => {
     expect(await leaseDianCandidates(2)).toEqual([
       {
         invoiceId: "F1",
+        kind: "invoice",
+        targetInvoiceId: null,
         status: "Rejected",
         emittedAt: new Date("2026-10-01T10:00:00.000Z"),
         statusChangedAt: new Date("2026-10-02T10:00:00.000Z"),
@@ -133,7 +143,9 @@ describe("leaseDianCandidates", () => {
         token: { checkedUs: "1791207077352720", previousUs: "1791120677352001" },
       },
       {
-        invoiceId: "F2",
+        invoiceId: "NC2",
+        kind: "partial_credit_note",
+        targetInvoiceId: "F9",
         status: "Draft",
         emittedAt: new Date("2026-10-06T10:00:00.000Z"),
         statusChangedAt: null,
@@ -196,11 +208,21 @@ describe("applyInvoiceStampRead", () => {
     expect(db.rows.get("F1")).toMatchObject({ status: "Accepted", cufe: "CUFE-1", dian_status_raw: "Accepted" });
   });
 
-  it("a credit note is never transitioned here (11.9 closes its claims in one transaction)", async () => {
+  it("a credit note is never transitioned by the invoice write (11.9: `dianCreditNoteStore` closes its claim)", async () => {
     seed("NC1", { status: "Draft", document_kind: "credit_note" });
     const result = await applyInvoiceStampRead({ invoiceId: "NC1", previous: "Draft" }, read("Accepted", null, "CUDE"));
     expect(result.outcome).toBe("row_changed");
     expect(db.rows.get("NC1")).toMatchObject({ status: "Draft", dian_status_raw: null });
+  });
+
+  it("writeStampRead — a credit note is decided with its CUDE and guarded by its own kind", async () => {
+    seed("NC1", { status: "Draft", document_kind: "partial_credit_note" });
+    const client = { query: queryMock } as unknown as Queryable;
+    const wrongKind = await writeStampRead(client, { documentId: "NC1", kind: "credit_note", previous: "Draft" }, read("Accepted", null, "CUDE-1"));
+    expect(wrongKind.outcome).toBe("row_changed");
+    const result = await writeStampRead(client, { documentId: "NC1", kind: "partial_credit_note", previous: "Draft" }, read("Accepted", null, " CUDE-1 "));
+    expect(result).toMatchObject({ outcome: "accepted", decision: { code: "accepted", cufe: "CUDE-1" } });
+    expect(db.rows.get("NC1")).toMatchObject({ status: "Accepted", cufe: "CUDE-1", dian_status_changed: true });
   });
 
   it("missing row → row_changed", async () => {

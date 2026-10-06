@@ -17,6 +17,9 @@ const { fake } = vi.hoisted(() => ({
     applyError: null as Error | null,
     recordError: null as Error | null,
     rowChanged: new Set<string>(),
+    /** 11.9 — what the credit-note store answers, by document id; missing = 11.4's decision, no anomaly. */
+    noteResults: new Map<string, { code: string; write: "accepted" | "rejected" | null; anomaly: boolean }>(),
+    noteReads: [] as { id: string; kind: string; target: string | null }[],
     released: [] as string[],
     writes: [] as { id: string; write: string | null }[],
     errorsStored: [] as { id: string; text: string }[],
@@ -55,6 +58,17 @@ vi.mock("@/services/dianStatusStore", async () => {
   };
 });
 
+vi.mock("@/services/dianCreditNoteStore", async () => {
+  const { decideDianTransition } = await import("@/mappers/dianStatus");
+  return {
+    applyCreditNoteStampRead: vi.fn(async (l: DianLease, stamp: DianStampRead) => {
+      fake.noteReads.push({ id: l.invoiceId, kind: l.kind, target: l.targetInvoiceId });
+      const decision = decideDianTransition({ current: l.status, kind: l.kind, stamp });
+      return fake.noteResults.get(l.invoiceId) ?? { code: decision.code, write: decision.write, anomaly: "anomaly" in decision };
+    }),
+  };
+});
+
 vi.mock("@/services/auditLog", () => ({ writeAuditEvent: vi.fn(async () => undefined) }));
 
 import { runDianRefresh, MIN_DOC_BUDGET_MS, type DianRefreshOptions } from "./dianRefresher";
@@ -73,8 +87,11 @@ const deadline: Deadline = { remainingMs: () => fake.remaining, expired: () => f
 const getSiigo = vi.fn(async () => ({ accessToken: "tok", partnerId: "P1" }));
 const EMITTED = new Date("2026-10-06T10:00:00Z");
 
+function noteLease(id: string, kind: "credit_note" | "partial_credit_note", status: "Draft" | "Rejected" = "Draft"): DianLease {
+  return { ...lease(id, status), kind, targetInvoiceId: "F1" };
+}
 function lease(id: string, status: "Draft" | "Rejected" = "Draft", hasErrors = false): DianLease {
-  return { invoiceId: id, status, emittedAt: EMITTED, statusChangedAt: null, hasErrors, token: { checkedUs: "1", previousUs: null } };
+  return { invoiceId: id, kind: "invoice", targetInvoiceId: null, status, emittedAt: EMITTED, statusChangedAt: null, hasErrors, token: { checkedUs: "1", previousUs: null } };
 }
 const stamp = (id: string, s: Record<string, unknown> | null, status = 200) => fake.routes.set(`/v1/invoices/${id}`, [status, s === null ? {} : { stamp: s }]);
 const errors = (id: string, body: unknown, status = 200) => fake.routes.set(`/v1/invoices/${id}/stamp/errors`, [status, body]);
@@ -86,7 +103,7 @@ function run(over: Partial<DianRefreshOptions> = {}) {
 }
 
 beforeEach(() => {
-  Object.assign(fake, { leases: [], leaseError: null, applyError: null, recordError: null, rowChanged: new Set(), released: [], writes: [], errorsStored: [], remaining: 280_000, routes: new Map() });
+  Object.assign(fake, { leases: [], leaseError: null, applyError: null, recordError: null, rowChanged: new Set(), noteResults: new Map(), noteReads: [], released: [], writes: [], errorsStored: [], remaining: 280_000, routes: new Map() });
   fetchMock.mockClear();
   getSiigo.mockReset().mockImplementation(async () => ({ accessToken: "tok", partnerId: "P1" }));
   vi.mocked(writeAuditEvent).mockClear();
@@ -319,5 +336,53 @@ describe("runDianRefresh — cuts (§8.2-C.7) and leases given back", () => {
     const { releaseDianLease } = await import("@/services/dianStatusStore");
     vi.mocked(releaseDianLease).mockRejectedValueOnce(new Error("db down"));
     await expect(run()).resolves.toMatchObject({ stop: "siigo_auth" });
+  });
+});
+
+describe("runDianRefresh — credit notes (11.9)", () => {
+  const noteStamp = (id: string, st: Record<string, unknown>) => fake.routes.set(`/v1/credit-notes/${id}`, [200, { stamp: st }]);
+
+  it("reads /v1/credit-notes/{id}, writes through the credit-note store (claims), never /stamp/errors", async () => {
+    fake.leases = [noteLease("NC1", "credit_note"), noteLease("PNC1", "partial_credit_note", "Rejected")];
+    noteStamp("NC1", { status: "Accepted", cude: "CUDE-1" });
+    noteStamp("PNC1", { status: "Rejected" });
+    await expect(run()).resolves.toEqual({ checked: 2, accepted: 1, rejected: 0, unresolved: 1, siigoRequests: 2, stop: null });
+    expect(paths()).toEqual(["/v1/credit-notes/NC1", "/v1/credit-notes/PNC1"]);
+    expect(fake.noteReads).toEqual([{ id: "NC1", kind: "credit_note", target: "F1" }, { id: "PNC1", kind: "partial_credit_note", target: "F1" }]);
+    expect(fake.writes).toEqual([]);
+    expect(audits()).toEqual([
+      expect.objectContaining({ code: "accepted", outcome: "ok", document_id: "NC1", detail: expect.objectContaining({ kind: "credit_note", previousStatus: "Draft" }) }),
+      expect.objectContaining({ code: "already_rejected", outcome: "uncertain", detail: expect.objectContaining({ kind: "partial_credit_note" }) }),
+    ]);
+  });
+
+  it("Draft → Rejected counts as rejected, still without /stamp/errors (not documented for a credit note)", async () => {
+    fake.leases = [noteLease("NC1", "credit_note")];
+    noteStamp("NC1", { status: "Rejected" });
+    await expect(run()).resolves.toMatchObject({ rejected: 1, siigoRequests: 1 });
+    expect(paths()).toEqual(["/v1/credit-notes/NC1"]);
+  });
+
+  it.each([
+    ["claim_unchanged", "accepted", 1, 0],
+    ["cap_exceeded", null, 0, 1],
+    ["cap_unproven", null, 0, 1],
+  ] as const)("%s → an `uncertain` event the allowlist keeps", async (code, write, acceptedCount, unresolved) => {
+    fake.leases = [noteLease("PNC1", "partial_credit_note", "Rejected")];
+    noteStamp("PNC1", { status: "Accepted", cude: "CUDE-1" });
+    fake.noteResults.set("PNC1", { code, write, anomaly: true });
+    await expect(run()).resolves.toMatchObject({ accepted: acceptedCount, unresolved });
+    const [event] = audits();
+    expect(event).toMatchObject({ code, outcome: "uncertain" });
+    expect(sanitizeAuditEvent(event)?.code).toBe(code);
+  });
+
+  it("the credit-note transaction failing → database_unavailable, the row given back", async () => {
+    fake.leases = [noteLease("NC1", "credit_note"), lease("B")];
+    noteStamp("NC1", { status: "Accepted", cude: "CUDE-1" });
+    const { applyCreditNoteStampRead } = await import("@/services/dianCreditNoteStore");
+    vi.mocked(applyCreditNoteStampRead).mockRejectedValueOnce(new Error("db down"));
+    await expect(run()).resolves.toMatchObject({ checked: 1, unresolved: 1, stop: "database_unavailable" });
+    expect(fake.released).toEqual(["NC1", "B"]);
   });
 });

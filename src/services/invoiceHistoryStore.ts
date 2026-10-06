@@ -267,14 +267,19 @@ export async function writeAnnulmentRows(
   const entry = (await insertHistoryRow(client, storable(built.creditNoteEntry))).entry;
   let originalAnnulled = false;
   if (built.annulledOriginal) {
-    const updated = await client.query(
-      `UPDATE invoices SET status = 'Annulled', observations = $2
-       WHERE invoice_id = $1 AND status <> 'Annulled'`,
-      [target.invoiceId, built.annulledOriginal.observations ?? null],
-    );
-    originalAnnulled = Boolean(updated.rowCount);
+    originalAnnulled = await markOriginalAnnulled(client, target.invoiceId, built.annulledOriginal.observations ?? null);
   }
   return { entry, originalAnnulled };
+}
+
+/** The original invoice → `Annulled` (a row already `Annulled` is left alone). Also task 11.9's late acceptance. */
+export async function markOriginalAnnulled(client: Queryable, invoiceId: string, observations: string | null): Promise<boolean> {
+  const updated = await client.query(
+    `UPDATE invoices SET status = 'Annulled', observations = $2
+     WHERE invoice_id = $1 AND status <> 'Annulled'`,
+    [invoiceId, observations],
+  );
+  return Boolean(updated.rowCount);
 }
 
 export interface RecordAnnulmentInput {

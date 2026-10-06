@@ -1,13 +1,14 @@
-import { getPool } from "@/services/db";
+import { getPool, type Queryable } from "@/services/db";
 import { decideDianTransition, DRAFT_CHECK_POINTS_MS, DRAFT_GIVE_UP_MS, REJECTED_GIVE_UP_MS, REJECTED_RECHECK_MS } from "@/mappers/dianStatus";
-import { STAMP_ERRORS_MAX_CHARS, type DianDecision, type DianStampRead } from "@/mappers/dianStatus";
+import { STAMP_ERRORS_MAX_CHARS, type DianDecision, type DianDocumentKind, type DianStampRead } from "@/mappers/dianStatus";
 
 /**
  * Task 11.7 — the database side of the DIAN status refresh for invoices
  * (`docs/AUDIT_REPORT.md` §10.2-E). No Siigo: 11.8 reads, 11.4 decides; this
  * module hands out due rows and writes a read back only while the row is still
- * in the status it was read in. Credit notes are 11.9 (their acceptance closes
- * claims in the same transaction), so every statement is `document_kind = 'invoice'`.
+ * in the status it was read in. The lease hands out every document kind; the
+ * writes here are the invoice's (11.9: a credit note's acceptance closes its
+ * claim in the same transaction, `dianCreditNoteStore.ts`, through `writeStampRead`).
  *
  * - The schedule is `nextCheckAt`'s, bound from the same constants (never copied
  *   into SQL): stamping `dian_checked_at = now()` makes a row not due, so the
@@ -18,7 +19,11 @@ import { STAMP_ERRORS_MAX_CHARS, type DianDecision, type DianStampRead } from "@
 export type RefreshableStatus = "Draft" | "Rejected";
 
 export interface DianLease {
+  /** The document's `invoices.invoice_id` (an invoice or, 11.9, a credit note). */
   invoiceId: string;
+  kind: DianDocumentKind;
+  /** Credit notes: the invoice they annul or credit (null = unknown). */
+  targetInvoiceId: string | null;
   status: RefreshableStatus;
   emittedAt: Date;
   statusChangedAt: Date | null;
@@ -35,7 +40,8 @@ export const MAX_DIAN_LEASE = 12;
 const REJECTED_DUE = (p: string) =>
   `(GREATEST(${p}dian_checked_at, COALESCE(${p}dian_status_changed_at, ${p}emitted_at)) + $4::bigint * interval '1 millisecond')`;
 
-const DUE = (p: string) => `${p}stamp_requested AND ${p}status IN ('Draft', 'Rejected') AND ${p}document_kind = 'invoice'
+const DUE = (p: string) => `${p}stamp_requested AND ${p}status IN ('Draft', 'Rejected')
+       AND ${p}document_kind IN ('invoice', 'credit_note', 'partial_credit_note')
        AND (
          (${p}status = 'Draft' AND now() - ${p}emitted_at < $1::bigint * interval '1 millisecond'
            AND EXISTS (SELECT 1 FROM unnest($2::bigint[]) AS pt(ms)
@@ -50,6 +56,8 @@ const DUE = (p: string) => `${p}stamp_requested AND ${p}status IN ('Draft', 'Rej
 type Time = Date | string;
 interface LeaseRow {
   invoice_id: string;
+  document_kind: string;
+  target_invoice_id: string | null;
   status: string;
   emitted_at: Time;
   dian_status_changed_at: Time | null;
@@ -76,12 +84,14 @@ export async function leaseDianCandidates(limit: number): Promise<DianLease[]> {
      ) AS picked
      WHERE i.invoice_id = picked.invoice_id
        AND ${DUE("i.")}
-     RETURNING i.invoice_id, i.status, i.emitted_at, i.dian_status_changed_at,
+     RETURNING i.invoice_id, i.document_kind, i.target_invoice_id, i.status, i.emitted_at, i.dian_status_changed_at,
        (i.dian_errors IS NOT NULL AND i.dian_errors <> '') AS has_errors, ${US("i.dian_checked_at")}::text AS checked_us, picked.previous_us`,
     [DRAFT_GIVE_UP_MS, [...DRAFT_CHECK_POINTS_MS], REJECTED_GIVE_UP_MS, REJECTED_RECHECK_MS, Math.min(limit, MAX_DIAN_LEASE)],
   );
   return result.rows.map((row) => ({
     invoiceId: row.invoice_id,
+    kind: row.document_kind as DianDocumentKind,
+    targetInvoiceId: row.target_invoice_id === null || row.target_invoice_id.trim() === "" ? null : row.target_invoice_id,
     status: row.status as RefreshableStatus,
     emittedAt: asDate(row.emitted_at),
     statusChangedAt: row.dian_status_changed_at === null ? null : asDate(row.dian_status_changed_at),
@@ -116,35 +126,50 @@ export function statusRawForStore(stamp: DianStampRead): string | null {
 
 export type DianWriteOutcome = "accepted" | "rejected" | "recorded" | "row_changed";
 
-const GUARD = "invoice_id = $1 AND status = $2 AND document_kind = 'invoice'";
-
 /** Extra SET of each decision; every write records the raw status ($3). */
 const CHANGED = "dian_status_changed_at = now(), dian_errors = NULL";
-const TRANSITION_SET = { accepted: `, status = 'Accepted', cufe = $4, ${CHANGED}`, rejected: `, status = 'Rejected', ${CHANGED}`, none: "" };
+const TRANSITION_SET = { accepted: `, status = 'Accepted', cufe = $5, ${CHANGED}`, rejected: `, status = 'Rejected', ${CHANGED}`, none: "" };
+const GUARD = "invoice_id = $1 AND status = $2 AND document_kind = $4";
+
+export interface StampReadTarget {
+  documentId: string;
+  kind: DianDocumentKind;
+  previous: RefreshableStatus;
+}
 
 /**
- * Write one read of `stamp` for an invoice read while it was `previous`. 11.4
- * decides; a transition stamps `dian_status_changed_at` and clears `dian_errors`
- * (a new rejection gets its own); otherwise only the raw status is recorded.
- * 0 rows (status moved, not an invoice) → `row_changed`, nothing written.
+ * Decide (11.4) and write one read of `stamp` for a document read while it was
+ * `previous`, on `client` (11.9 runs it inside the credit note's transaction).
+ * A transition stamps `dian_status_changed_at` and clears `dian_errors` (a new
+ * rejection gets its own); otherwise only the raw status is recorded.
+ * 0 rows (status moved, another kind) → `row_changed`, nothing written.
  */
-export async function applyInvoiceStampRead(
+export async function writeStampRead(
+  client: Queryable,
+  target: StampReadTarget,
+  stamp: DianStampRead,
+): Promise<{ decision: DianDecision; outcome: DianWriteOutcome }> {
+  const { documentId, kind, previous } = target;
+  if (previous !== "Draft" && previous !== "Rejected") throw new RangeError(`writeStampRead: estado previo no refrescable: ${String(previous)}`);
+  const decision = decideDianTransition({ current: previous, kind, stamp });
+  const raw = statusRawForStore(stamp);
+  const params = [documentId, previous, raw, kind, ...(decision.write === "accepted" ? [decision.cufe] : [])];
+  const updated = await client.query(`UPDATE invoices SET dian_status_raw = $3${TRANSITION_SET[decision.write ?? "none"]} WHERE ${GUARD}`, params);
+  if (!updated.rowCount) return { decision, outcome: "row_changed" };
+  return { decision, outcome: decision.write ?? "recorded" };
+}
+
+/** `writeStampRead` of an invoice, on its own (an invoice's acceptance touches no claim). */
+export function applyInvoiceStampRead(
   target: { invoiceId: string; previous: RefreshableStatus },
   stamp: DianStampRead,
 ): Promise<{ decision: DianDecision; outcome: DianWriteOutcome }> {
-  const { invoiceId, previous } = target;
-  if (previous !== "Draft" && previous !== "Rejected") throw new RangeError(`applyInvoiceStampRead: estado previo no refrescable: ${String(previous)}`);
-  const decision = decideDianTransition({ current: previous, kind: "invoice", stamp });
-  const raw = statusRawForStore(stamp);
-  const params = [invoiceId, previous, raw, ...(decision.write === "accepted" ? [decision.cufe] : [])];
-  const updated = await getPool().query(`UPDATE invoices SET dian_status_raw = $3${TRANSITION_SET[decision.write ?? "none"]} WHERE ${GUARD}`, params);
-  if (!updated.rowCount) return { decision, outcome: "row_changed" };
-  return { decision, outcome: decision.write ?? "recorded" };
+  return writeStampRead(getPool(), { documentId: target.invoiceId, kind: "invoice", previous: target.previous }, stamp);
 }
 
 /** `/stamp/errors` text (`formatStampErrors`) of a still-`Rejected` invoice; NUL and the CHECK length re-enforced. */
 export async function recordInvoiceStampErrors(invoiceId: string, text: string): Promise<"ok" | "row_changed"> {
   const clipped = Array.from(text.replace(/\u0000/g, " ")).slice(0, STAMP_ERRORS_MAX_CHARS).join("");
-  const updated = await getPool().query(`UPDATE invoices SET dian_errors = $3 WHERE ${GUARD}`, [invoiceId, "Rejected", clipped]);
+  const updated = await getPool().query(`UPDATE invoices SET dian_errors = $3 WHERE ${GUARD}`, [invoiceId, "Rejected", clipped, "invoice"]);
   return updated.rowCount ? "ok" : "row_changed";
 }
