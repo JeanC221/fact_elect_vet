@@ -4391,7 +4391,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
        el de una anomalía, un evento de auditoría. Un falso `write` es lo único caro y solo ocurre con el texto
        exacto documentado (y CUFE no vacío para `Accepted`).
 
-- [ ] **11.5 — Lector crudo del `stamp` y de `/stamp/errors`**
+- [x] **11.5 — Lector crudo del `stamp` y de `/stamp/errors`** — (este commit), 2.863 tests
   - Modelo: **Sonnet** — E/S aislada, sin decisión (la decide 11.4).
   - Archivos: `src/services/siigoDianStatus.ts` (nuevo) + test, `src/services/invoiceReconciliation.ts` (exportar
     `getInvoiceBody`/`readJson`, sin cambiar su comportamiento).
@@ -4400,6 +4400,13 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     `absent`; deadline agotado → error de presupuesto; tests de `invoiceReconciliation` intactos; gates.
   - Commit: `feat(siigo): raw stamp and stamp-errors readers`
   - Depende de: —.
+  - **Hecho.** `readInvoiceStamp` / `readCreditNoteStamp` → `{ kind: "found", stamp: DianStampRead } | { kind: "not_found" }`
+    (`DianStampRead` de 11.4: `"absent"` o `{ statusRaw, cufe, cude }`, valores crudos sin `trim`); `readStampErrors` →
+    `formatStampErrors(body)`. Solo el 404 es respuesta; 429/401/5xx, red, timeout (también a mitad de cuerpo), deadline
+    agotado (`ReconciliationBudgetExhaustedError`, sin petición) y cuerpo/`stamp` que no es objeto lanzan. En
+    `invoiceReconciliation.ts` solo se **exportan** `getInvoiceBody`, `readJson`, `lookupTimeoutMs` y `lookupTimeoutError`
+    (sin cambio de comportamiento; sus tests intactos). La NC y `/stamp/errors` usan un `getJson` local con el mismo
+    transporte. `/stamp/errors` con 404 lanza (no se asume «sin errores»); el llamador de 11.8 decide.
 
 - [ ] **11.6 — Escribir `stamp_requested`/`document_kind` al insertar el historial**
   - Modelo: **Opus** — historial escrito en el servidor (T4).

@@ -208,12 +208,12 @@ export class InvoiceDetailUnreadableError extends Error {
 }
 
 /** Task 1.10 — each lookup gets min(30 s, time left in the request). */
-function lookupTimeoutMs(deadline?: Deadline): number {
+export function lookupTimeoutMs(deadline?: Deadline): number {
   return deadline ? Math.min(SIIGO_RECONCILE_TIMEOUT_MS, deadline.remainingMs()) : SIIGO_RECONCILE_TIMEOUT_MS;
 }
 
 /** A timeout shorter than our own ceiling can only come from the request deadline. */
-function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
+export function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
   if (timeoutMs < SIIGO_RECONCILE_TIMEOUT_MS) return new ReconciliationBudgetExhaustedError(what);
   return new SiigoApiError("request_timeout", `Siigo no respondió en ${timeoutMs / 1000} s al ${what}.`);
 }
@@ -223,7 +223,7 @@ function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
  * `res.json()` can reject with a raw TimeoutError. Mapped to the same
  * status-less `request_timeout` as a hung request: unresolved, never "absent".
  */
-async function readJson(res: Response, timeoutMs: number, what: string): Promise<unknown> {
+export async function readJson(res: Response, timeoutMs: number, what: string): Promise<unknown> {
   try {
     return await res.json();
   } catch (err) {
@@ -431,7 +431,7 @@ export async function fetchInvoiceSource(
 }
 
 /** GET /v1/invoices/{id} → JSON body. `subject` names the document in the Spanish errors. */
-async function getInvoiceBody(
+export async function getInvoiceBody(
   invoiceId: string,
   accessToken: string,
   partnerId: string,
