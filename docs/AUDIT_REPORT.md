@@ -4441,7 +4441,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     de `sanitizeEntryForStore` sigue explícita (derivarla con `isOptional()` incluiría `paymentMethod`, que tiene
     `.default`); (e) `dian_errors` viaja en el `GET` (lo pide 11.11; filas rechazadas = pocas).
 
-- [ ] **11.7 — Almacén del refresco: lease y transición de facturas**
+- [x] **11.7 — Almacén del refresco: lease y transición de facturas** — (este commit), 2.915 tests
   - Modelo: **Opus** — estados del historial bajo concurrencia.
   - Archivos: `src/services/dianStatusStore.ts` (nuevo) + test.
   - Cambio: §10.2-E (lease + transición guardada + `dian_errors`) solo para `document_kind = 'invoice'`.
@@ -4449,6 +4449,40 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     candidatos; probado en Postgres 16 local además de los mocks; gates.
   - Commit: `feat(dian): lease and guarded status transition for invoices`
   - Depende de: 11.2, 11.4.
+  - **Hecho.** `src/services/dianStatusStore.ts` (150 líneas):
+    - `leaseDianCandidates(limit)` (tope `MAX_DIAN_LEASE = 12`, el cupo entero de una pasada): un solo `UPDATE … FROM
+      (SELECT … FOR UPDATE SKIP LOCKED)` con la condición repetida fuera (patrón de `leaseCandidates` de T6). Filtra
+      `stamp_requested AND status IN ('Draft','Rejected') AND document_kind = 'invoice'` (predicado del índice parcial)
+      y el calendario de `nextCheckAt` **ligado como parámetros** (`DRAFT_CHECK_POINTS_MS` como `bigint[]` en ms,
+      `*_GIVE_UP_MS`, `REJECTED_RECHECK_MS`), nunca copiado en SQL. El lease **es** el sello `dian_checked_at = now()`:
+      tras él la fila deja de vencer. `dian_check_count = LEAST(+1, 32767)` (nota de 11.1), solo métrica. Devuelve
+      `{ invoiceId, status, emittedAt, statusChangedAt, hasErrors, token: { checkedUs, previousUs } }`.
+    - `applyInvoiceStampRead({ invoiceId, previous }, stamp)` → `{ decision, outcome }`: decide con
+      `decideDianTransition` (11.4) y escribe en **un** `UPDATE … WHERE invoice_id = $1 AND status = $2 AND
+      document_kind = 'invoice'`. `accepted` → `status`, `cufe` (con `trim`), `dian_status_changed_at = now()`,
+      `dian_errors = NULL`; `rejected` → igual sin `cufe` (los errores los trae 11.8); el resto → solo
+      `dian_status_raw`. 0 filas → `row_changed`. `previous` fuera de `Draft`/`Rejected` → `RangeError` sin consulta.
+    - `dian_status_raw` = `stamp.status` crudo o `absent` (`statusRawForStore`: control → espacio, ≤ 50 code points).
+    - `recordInvoiceStampErrors(id, text)`: solo sobre una factura aún `Rejected`; NUL → espacio, ≤ 2.000 code points.
+  - **Desvío (del `/code-review high`, #1):** `releaseDianLease(lease)` — §10.2-E no lo tenía. El lease sella antes de
+    leer Siigo; si 11.8 se corta (sin tiempo, sin cupo, primer no-2xx) una `Draft` sellada en su último punto (48 h)
+    no vuelve a vencer y llega a las 72 h sin leerse. La liberación restaura el sello anterior **en µs** (el `token` lo
+    lee Postgres; un `Date` pierde los µs, nota de T6) y resta el contador, solo si el sello sigue siendo el de este
+    lease. **Para 11.8:** liberar cada fila arrendada que no se llegó a consultar.
+  - **Descartado (#2):** que `applyInvoiceStampRead` selle `dian_checked_at`. El sello es el lease; sellar también al
+    escribir contaría dos veces. **Para 11.12:** el botón debe tomar un lease de **una** fila con el throttle de 60 s
+    (`dian_checked_at < now() − 60 s`) y luego llamar a `applyInvoiceStampRead`, no escribir sin lease.
+  - **Postgres 16 local** (DDL de producción de `invoices` + `SQL_T11_estado_dian.sql`): (1) calendario — 6.000 filas
+    aleatorias con bordes ±1 ms (5 min, 48 h, 72 h, 30 d), `now()` congelado en una transacción, lote de 12 → el lease
+    toma **exactamente** las filas que `nextCheckAt` da por vencidas (370/370) y ninguna otra (incl.
+    `stamp_requested` false/NULL, NC, `Accepted`, `Annulled`), y un segundo lease en el mismo instante no toma nada;
+    (2) concurrencia — 20 rondas × 6 leases simultáneos sobre 30 filas → 30 tomadas, 0 repetidas, contador = 1;
+    (3) transiciones, `row_changed`, NC intacta, `dian_status_raw` de 80 emojis → 50, contador tope 32.767;
+    (4) liberación µs-exacta, doble liberación y sello movido → `row_changed`. **Mutaciones del SQL** (`<`→`<=` en
+    72 h y 30 d, `>`→`>=` en el punto, `<=`→`<` en el vencimiento, `GREATEST`→`COALESCE`, quitar `document_kind`) →
+    todas detectadas. Quitar la condición exterior no lo detecta ninguna prueba (solo cubre la carrera, igual que T6).
+    La cota «vencimiento − base < 30 d» de `nextCheckAt` se omitió en SQL: la implican «vencimiento ≤ now» y
+    «now − base < 30 d» (la mutación era equivalente).
 
 - [ ] **11.8 — Pasada de refresco en el endpoint de T6**
   - Modelo: **Opus** — reconciliación y cupo de Siigo.
@@ -4645,6 +4679,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
 | T11 plan | `c832977` | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
 | 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
+| 11.7 | (este commit) | 2.915 | 2026-10-06 | `src/services/dianStatusStore.ts` (150 líneas: lease con calendario ligado de 11.4 + `SKIP LOCKED`, transición guardada `status = $prev` solo para facturas, `dian_status_raw`/`dian_errors` acotados, `releaseDianLease` en µs) + test (30). Postgres 16 local: 6.000 filas contra `nextCheckAt` (370/370), 20×6 leases concurrentes sin repetidos, liberación µs-exacta, 7 mutaciones del SQL detectadas. `/code-review high`: 6 hallazgos, 3 aplicados (#1 `releaseDianLease`, #3 NUL en `dian_errors`, #5 un solo `UPDATE`), #2 descartado (nota para 11.12), #4/#6 → §H. Gates: 111 archivos / 2.915 tests, `tsc` 0, build exit 0 |
 | 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
 
 ## H. Hallazgos durante la ejecución
@@ -5251,6 +5286,11 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   aplicado: una fila `Accepted` nunca es candidata (lease y botón filtran `Draft`/`Rejected`, §10.2-E/G); solo se
   vería en una carrera, que el guard `status = $prev` de 11.7 ya resuelve. Reabrir si un flujo llega a consultar
   filas `Accepted`.
+- **(11.7, aceptado — duplicación)** `asDate` (`Date | string` → `Date`) queda con 5 copias locales
+  (`claimReconciliationStore`, `creditNoteClaims`, `claimReconcileStatus`, `invoiceHistoryRepair`, `dianStatusStore`) y
+  el recorte «N code points + caracteres de control» con 2 (`dianStatus.ts` privado, `dianStatusStore.ts`; el primero
+  conserva `\n`, el segundo lo blanquea en `dian_status_raw`). Extraerlos toca 4 módulos fuera de 11.7. Del
+  `/code-review high` de 11.7 (#4, #6).
 - **(11.4, abierto, bajo — test intermitente ajeno)** `src/services/queueStateStore.test.ts` «runs in a read-only
   transaction bounded on the server by what is left of the 5 s» falló 1 de 3 corridas de la suite completa (pasa
   4/4 aislado y en el commit base): `fixedDeadline(1_200)` usa el reloj real y bajo carga queda `statement_timeout`
