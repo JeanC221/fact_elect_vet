@@ -409,6 +409,11 @@ export default function HomePage() {
       // C-19 — a consultation with a partial credit note just got its
       // invoice: its credit note may now be ready to emit.
       void loadCreditNoteQueue();
+      // The server's per-row state is the queue's only filter now (5.7/5.9): ask
+      // for it again so the row just emitted (or rejected) leaves the list at once
+      // instead of staying billable until the next poll. Not a history filter: a
+      // re-billable annulled consultation has history rows and must stay listed.
+      void handleRefresh();
       const number = response.number ?? response.id;
       if (response.status === "Accepted") { setSelectedId(null); showToast(`Factura ${number} generada con éxito · CUFE: ${response.cufe}`); }
       else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: "La DIAN rechazó la factura. Corrija los datos y reintente.", severity: "error", quickAction: "none", retryable: false }); }
@@ -421,7 +426,7 @@ export default function HomePage() {
       const te = translateSiigoError(error);
       setTranslatedError(te);
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue]);
+  }, [selectedId, selectedDetail, options, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);

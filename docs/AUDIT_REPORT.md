@@ -5160,3 +5160,20 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   SQL nuevo. `dian_check_count smallint` (#10): desborda tras 32.767 consultas de un documento (≈ 22 días pulsando cada
   60 s); 11.7 debe incrementar con `LEAST(dian_check_count + 1, 32767)`. Helpers duplicados en los 3 tests de forma
   SQL (#8): extraerlos toca tests de T5/T6, fuera de alcance.
+
+- **(T5 pre-merge, `/code-review high` 2026-10-06) Corregido:** tras emitir con éxito, la fila seguía como PENDIENTE y
+  facturable hasta el siguiente sondeo (5.9 retiró `setRowStatus` y `partitionQueueRows` ignora el historial local con
+  estado de servidor `ok`). Un segundo clic llegaba al claim y daba un 409 de una consulta ya facturada. `handleSubmit`
+  ahora pide `handleRefresh()` tras el éxito (se descartó filtrar por historial local: ocultaría las consultas anuladas
+  y re-facturables, B7). `page.tsx`.
+- **(T5, abierto, bajo)** `editLockController.ts`: (1) un `acquire` en vuelo que resuelve `held` tras `close()` envía un
+  `DELETE` del mismo puesto y consulta y puede borrar el bloqueo que un drawer reabierto acaba de tomar (también en el
+  doble montaje de StrictMode); (2) «Entendido» solo oculta el aviso `lost`/`unknown` hasta el siguiente latido
+  (30 s); (3) `pagehide` suelta el bloqueo y no hay re-adquisición en `pageshow` si la página vuelve del bfcache con el
+  drawer abierto. El bloqueo solo avisa: ninguno afecta a la emisión.
+- **(T5, abierto, bajo)** `ConsultationQueue.tsx:237`: el título del botón en `EN_EDICION` oculta los avisos de
+  `totalMismatch` / `hasCreditNote`. Duplicación: `canBillState` (`queueStateWire.ts`) copia `canBill`
+  (`queueState.ts`); `editLockStore.bounded()` copia el patrón de `queueStateStore.runCross` (y `toDate`, `isRole`);
+  cada latido son ~6 viajes a la BD con un pool de 5; `consultationQueueCache` persiste `queueState` y lo descarta al
+  leer. Mensaje del `pending` huérfano («la revisión automática está en curso»): cierto para cerrar el claim si el
+  documento existe, pero con `RECONCILE_AUTO_RELEASE` apagada no se libera solo si está ausente.
