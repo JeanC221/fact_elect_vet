@@ -406,7 +406,7 @@ async function apply(pass: Pass, claim: ReconcileCandidate, decision: ClaimDecis
         const closed = await inTransaction(async (client) => {
           if (!(await lockClaimIdentity(client, identity))) return false;
           if (!(await closeAnnulmentClaim(identity.consultationId, action, client))) return false;
-          // Same rows as `recordAnnulment`: the credit note's, and the original → `Annulled` unless `Rejected`.
+          // Same rows as `recordAnnulment`: the credit note's, and the original → `Annulled` only if `Accepted` (11.9a).
           await writeAnnulmentRows(client, { consultationId: identity.consultationId, invoiceId: action.invoiceId }, creditNote, claim.attemptStartedAt);
           return true;
         });

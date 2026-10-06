@@ -560,6 +560,21 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(String(kept[0][1]?.[1])).toContain("La DIAN rechazó la nota crédito NC-1");
       });
 
+      it("NC Draft → NC row written, original left intact (only Accepted annuls, 11.9a), claim NOT annulled", async () => {
+        stamped("Draft");
+
+        const res = await POST(postCreditNote(annulRequest));
+        const json = await res.json();
+
+        expect(res.status).toBe(200);
+        expect(json.history.persisted).toBe(true);
+        expect(json.history.annulledOriginal).toBeNull();
+        expect(invoicesTable.get("NC-1")?.status).toBe("Draft");
+        expect(invoicesTable.get("INV-1")).toMatchObject({ status: "Accepted", observations: null });
+        expect(txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoices"))).toBe(false);
+        expect(annulCalls()).toHaveLength(0);
+      });
+
       it.each(["Draft", "Rejected"] as const)("NC %s → the client still gets 200 with the document (it exists in Siigo)", async (status) => {
         stamped(status);
         const res = await POST(postCreditNote(annulRequest));

@@ -192,8 +192,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
 
     /**
      * Task 4.4 (§6.2-A, D3) — Siigo returned a credit note: claim `annulled` +
-     * its history row + the original row → `Annulled` (unless the credit note
-     * is `Rejected`) in one transaction. `recordAnnulment` never throws: a
+     * its history row + the original row → `Annulled` (only if the credit note
+     * is `Accepted`, task 11.9a) in one transaction. `recordAnnulment` never throws: a
      * database failure here is NOT a failure of the annulment, so the answer is
      * always 200 with the document and `history.persisted` says whether the
      * rows were stored. Task 4.9 — the claim becomes `annulled` (consultation

@@ -4587,7 +4587,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Tamaño:** `dianStatusStore.ts` 150 → 175, `dianRefresher.ts` 185 → 194 (límite flexible, nota de 11.8);
     `creditNoteClaims.ts` 385 → 469 (ya violado; el cierre tardío vive con el tope que protege).
 
-- [ ] **11.9a — Historial: solo una NC `Accepted` anula el original**
+- [x] **11.9a — Historial: solo una NC `Accepted` anula el original** — (este commit), 3.005 tests
   - **Decidido (Jean, 2026-10-06):** cierra la decisión pendiente de §H (4.9) «Historial y claim discrepan» y el abierto
     (11.9) #3. Hoy `buildAnnulmentHistory` anula el original salvo NC `Rejected`; una NC `Draft` que la DIAN rechaza
     después deja original `Annulled` + NC `Rejected` + claim `annulling` («la factura sigue vigente»).
@@ -4607,6 +4607,20 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     desaparecen cuando 11.9 lee `Accepted`.
   - Commit: `fix(history): only a DIAN-accepted credit note annuls the original`
   - Depende de: 11.9.
+  - **Hecho.** `buildAnnulmentHistory`: `annulledOriginal` solo si `creditNoteStatus === "Accepted"` (antes `!== "Rejected"`).
+    Los cuatro llamadores heredan la regla sin cambiar su lógica: `recordAnnulment` (route), `writeAnnulmentRows`
+    (reconciliador T6), reparación 4.7 y el respaldo local de `page.tsx`. **`page.tsx`:** toast y fusión del historial
+    extraídos a `annulmentToastMessage` y `applyAnnulmentToHistory` (en `invoiceHistory.ts`, testeables); el toast no
+    `Accepted`/`Rejected` dice «… la factura X sigue vigente hasta que la DIAN acepte la nota crédito». **Del
+    `/code-review high` (#4):** la respuesta del servidor sin `annulledOriginal` (NC no aceptada, rollback,
+    `persisted: false`) ya no cae al respaldo local (`??` → `server ? … : local`): antes la UI podía mostrar `Annulled`
+    un original que la BD no anuló. Tests: mapper (`Draft`/sin estado/`Sent`/`Annulled`/`Rejected` → `null`; solo
+    `Accepted` anula; toast por estado; fusión con y sin servidor), `recordAnnulment` (`Draft`/sin estado → original
+    `Accepted`, sin `UPDATE invoices`), `writeAnnulmentRows` (`Accepted`/`Draft`/`Rejected`), reparación (`Draft`),
+    route (`Draft` → `annulledOriginal: null`). El cierre tardío ya lo cubría 11.9 (`dianCreditNoteStore.test.ts`).
+    **Mutaciones:** volver a `!== "Rejected"` → 11 tests fallan; volver a `??` en la fusión → 1. Comentarios de la regla
+    vieja actualizados (`route.ts`, `invoiceHistoryStore.ts` ×3, `claimReconciler.ts`).
+  - **Tamaño:** `invoiceHistory.ts` 419 → 449, `page.tsx` 465 → 459.
 
 - [ ] **11.9b — Claims con NC devuelta y no aceptada: no liberables por el admin**
   - **Decidido (Jean, 2026-10-06):** revierte la decisión de 4.10 («`rejected` liberable con aviso») y cierra el
@@ -4809,6 +4823,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
 | 11.9 | (este commit) | 2.988 | 2026-10-06 | `src/services/dianCreditNoteStore.ts` (nuevo, 100 líneas) + test (27): NC aceptada tarde → claim `annulled`/`resolved` en una transacción con la fila; lease de 11.7 abierto a los 3 tipos; `writeStampRead` con `client`; `activeCreditCents`, `resolveLateAcceptedCreditNoteClaim`, `markLateRejectedCreditNoteClaim` en `creditNoteClaims.ts`; `markOriginalAnnulled` compartido. Postgres 16 local: escenarios + 2 carreras ×40 sin sobre-crédito ni deadlock. 14 mutaciones detectadas. `/code-review high`: 10 hallazgos, 4 aplicados (#1, #2, #6, #7), #3/#4/#5 → §H, #8/#9/#10 descartados. Gates: 113 archivos / 2.988 tests, `tsc` 0, build exit 0 |
 | 11.9a/b plan | (este commit) | 2.988 | 2026-10-06 | Solo docs. Decisiones de Jean sobre los abiertos de 11.9: 11.9a (historial: solo NC `Accepted` anula el original; cierra §H 4.9 «Historial y claim discrepan») y 11.9b (claims con NC devuelta no aceptada no liberables; revierte 4.10 «`rejected` liberable»). Anomalías de NC → panel de 11.13 |
+| 11.9a | (este commit) | 3.005 | 2026-10-06 | `buildAnnulmentHistory`: solo NC `Accepted` anula el original (4 llamadores heredan la regla); `annulmentToastMessage` + `applyAnnulmentToHistory` extraídos de `page.tsx` (toast «sigue vigente hasta que la DIAN acepte»; la respuesta del servidor sin `annulledOriginal` ya no cae al respaldo local). +17 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#4, #5, #6, #8), #1/#2/#3 → §H, #7 descartado. Gates: 113 archivos / 3.005 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5053,8 +5068,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (UI, Sonnet) o T6.
 - **(4.9) Historial y claim discrepan con NC `Draft`/sin estado.** `buildAnnulmentHistory` (12.5) marca el original
   `Annulled` salvo `Rejected`, y el toast dice «la factura … se marcó anulada»; el claim ahora la trata como vigente.
-  Seguro en lo fiscal (bloquea), confuso en pantalla. **ABIERTO** → decisión de Jean: alinear el historial a «solo
-  `Accepted` anula» (mapper + `page.tsx`) en 4.11/T11.
+  Seguro en lo fiscal (bloquea), confuso en pantalla. ~~ABIERTO~~ **Cerrado en 11.9a** (historial y toast: solo
+  `Accepted` anula).
 - **(4.9) NC no aceptada + fallo de BD → la reparación no la encuentra.** Con `persisted: false` la NC `Rejected`
   queda sin fila y el claim conserva el id de la factura (el de la NC solo está en `last_error`): 3b solo mira
   claims `annulled` → `not_found`. Requiere dos fallos seguidos. **ABIERTO**, mismo arreglo que (4.7) «Huérfanos…».
@@ -5425,7 +5440,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   (`Annulled` nunca se toca, regla T4). Queda NC `Rejected` + original `Annulled` + claim `annulling` («la factura sigue
   vigente»). Seguro en lo fiscal (el claim bloquea), engañoso en el historial. Es el abierto (4.9) «Historial y claim
   discrepan»; la salida es alinear el historial a «solo `Accepted` anula». Del `/code-review high` de 11.9 (#3).
-  **Decidido (Jean, 2026-10-06) → 11.9a.**
+  **Decidido (Jean, 2026-10-06) → 11.9a. Cerrado en 11.9a.**
 - **(11.9, aceptado)** Tope que falla (`cap_exceeded`/`cap_unproven`): nada se escribe y la fila se re-lee en su
   calendario (`Rejected`: 1 GET/día durante 30 días; `Draft`: hasta 72 h), con un `dian.refresh` `uncertain` por
   lectura; luego sale del lease y la NC aceptada queda `Draft`/`Rejected` en local con el claim sin cerrar. Lo resuelve
@@ -5441,6 +5456,26 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(11.9, descartados)** #8 doble `decideDianTransition` (pura, mismas entradas por construcción); #9 la suma del tope
   en una consulta aparte de los `FOR UPDATE` (lo pedía 11.9: «exponer el cálculo del tope con `client`»; 1 consulta);
   #10 sin `/stamp/errors` para NC (no documentado para NC, §10.1-C).
+- **(11.9a, abierto — ventana del refresco)** Con «solo `Accepted` anula», el original de una NC no aceptada al
+  escribirse solo se anula si 11.9 la lee `Accepted` **dentro del lease**: `Draft` < 72 h desde `emitted_at`,
+  `Rejected` < 30 d desde el cambio de estado (`dianStatusStore.ts` DUE). Aceptada después (p. ej. reenviada desde
+  Siigo Nube a las 5 semanas) → original `Accepted` + NC `Draft`/`Rejected` + claim `annulling` para siempre, aunque la
+  DIAN la anuló. Coherente entre historial y claim (los dos dicen «vigente»), pero falso frente a la DIAN; antes de
+  11.9a el `Draft` se anulaba al instante (y mal si luego se rechazaba). Mismo límite que ya tenía el claim con 11.9
+  (§H «Tope que falla»). Agravante: el reconciliador T6 escribe la NC con `emitted_at = claim.attemptStartedAt`, así
+  que una NC `Draft` encontrada > 72 h después del intento nace fuera del lease. Salida posible: re-lectura sin plazo
+  para filas `credit_note` cuyo claim siga `annulling`, o que T6 use `now()` para la NC. **Para 11.13:** listar en el
+  panel «Estado DIAN» las NC `credit_note` fuera de lease con claim `annulling`. Del `/code-review high` de 11.9a (#1, #2).
+- **(11.9a, aceptado)** Reparación 4.7 de una anulación: solo corre con claim `annulled` (que por 4.9 prueba NC
+  `Accepted`), pero aplica la regla al `stamp.status` que devuelve `GET /v1/credit-notes/{id}`; sin `stamp` → `Draft` →
+  el original queda `Accepted` junto a una consulta ya re-facturable. Requiere un detalle sin `stamp` para una NC que el
+  POST vio `Accepted` (no observado; `credit_note_claims` = 0 y ninguna fila `credit_note` en producción). Se respeta
+  «sin tocar su código» del plan; arreglo si aparece: con claim `annulled`, tratar la NC como `Accepted`. Del
+  `/code-review high` de 11.9a (#3).
+- **(11.9a, descartado)** #7 dos predicados de «solo `Accepted`» (`creditNoteVoidsInvoice` sobre el texto crudo en
+  `invoiceClaims.ts`, `=== "Accepted"` sobre el estado mapeado en `invoiceHistory.ts`): equivalentes por construcción
+  (`mapSiigoInvoiceStatus` es una lista blanca exacta, sin normalizar). Unificarlos obliga a importar un servicio con
+  `pg` desde un mapper que usa `page.tsx` (bundle del cliente) o a mover el predicado en 4 módulos fuera de 11.9a.
 - **(11.9, nota)** `invoiceHistoryRepair.ts:384` conserva su propia copia del `UPDATE … 'Annulled'` (11.9 solo unificó
   `writeAnnulmentRows` y el cierre tardío). El registro R no tiene filas de 11.2/11.3/11.5/11.6/11.8 (preexistente).
 - **(11.4, abierto, bajo — test intermitente ajeno)** `src/services/queueStateStore.test.ts` «runs in a read-only

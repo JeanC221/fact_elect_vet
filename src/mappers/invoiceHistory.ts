@@ -222,8 +222,9 @@ export const annulledOriginalObservations = (creditNoteId: string): string => `A
  * Task 12.5 (D5) — history rows produced by a full annulment. The credit-note
  * row takes `status`/`cufe` from Siigo's response (a `Draft` stays `Draft`, it
  * is never promoted to `Accepted`), and the original invoice becomes `Annulled`
- * ONLY if the credit note did not come back `Rejected`: a rejected NC annuls
- * nothing at the DIAN. A missing status is `Draft` (mirrors `mapSiigoInvoiceStatus`).
+ * ONLY if the credit note came back `Accepted` (task 11.9a): a `Draft` NC the
+ * DIAN rejects later annuls nothing, and task 11.9 annuls the original when the
+ * DIAN accepts it. A missing status is `Draft` (mirrors `mapSiigoInvoiceStatus`).
  */
 export function buildAnnulmentHistory(
   target: { consultationId: string; invoiceId: string },
@@ -247,10 +248,17 @@ export function buildAnnulmentHistory(
     targetInvoiceId: target.invoiceId,
   };
   const annulledOriginal: InvoiceHistoryEntry | null =
-    original && creditNoteStatus !== "Rejected"
+    original && creditNoteStatus === "Accepted"
       ? { ...original, status: "Annulled", observations: annulledOriginalObservations(response.id) }
       : null;
   return { creditNoteEntry, annulledOriginal, creditNoteStatus };
+}
+
+/** Toast after a full annulment, by the credit note's status (task 11.9a: only `Accepted` annuls). */
+export function annulmentToastMessage(creditNoteId: string, invoiceId: string, creditNoteStatus: InvoiceStatus): string {
+  if (creditNoteStatus === "Rejected") return `La DIAN rechazó la nota crédito ${creditNoteId}; la factura ${invoiceId} NO quedó anulada.`;
+  if (creditNoteStatus === "Accepted") return `Nota crédito ${creditNoteId} generada · Factura ${invoiceId} anulada`;
+  return `Nota crédito ${creditNoteId} generada con estado ${creditNoteStatus}; la factura ${invoiceId} sigue vigente hasta que la DIAN acepte la nota crédito.`;
 }
 
 /** The fields of the server's partial credit-note response the history needs. */
@@ -342,6 +350,28 @@ export function parseHistoryResult(response: unknown): HistoryResult | null {
   const parsed = historyResultSchema.safeParse((response as { history?: unknown }).history);
   if (!parsed.success) return null;
   return { persisted: parsed.data.persisted, entry: parsed.data.entry, annulledOriginal: parsed.data.annulledOriginal ?? undefined };
+}
+
+/**
+ * The client's history after a full annulment. The server's rows win; without
+ * them (older server) the local ones are used, as before 4.4. A server answer
+ * without `annulledOriginal` (NC not `Accepted`, rolled back, no row) annuls
+ * nothing locally either: the local rule never overrides the server's.
+ */
+export function applyAnnulmentToHistory(
+  prev: InvoiceHistoryEntry[],
+  server: HistoryResult | null,
+  local: Pick<ReturnType<typeof buildAnnulmentHistory>, "creditNoteEntry" | "annulledOriginal">,
+): { history: InvoiceHistoryEntry[]; creditNoteEntry: InvoiceHistoryEntry } {
+  const creditNoteEntry = server?.entry ?? local.creditNoteEntry;
+  const annulledOriginal = server ? server.annulledOriginal : local.annulledOriginal;
+  const history = [
+    ...prev
+      .filter((e) => e.invoiceId !== creditNoteEntry.invoiceId)
+      .map((e) => (annulledOriginal && e.invoiceId === annulledOriginal.invoiceId ? annulledOriginal : e)),
+    creditNoteEntry,
+  ];
+  return { history, creditNoteEntry };
 }
 
 /**

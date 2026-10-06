@@ -403,6 +403,16 @@ describe("repairHistoryOrphan — full annulment (claim annulled, invoice_id = c
     expect(result.outcome === "repaired" && result.annulledOriginal).toBeNull();
   });
 
+  it("credit note Draft → its row, the original stays alive until the DIAN accepts it (11.9a)", async () => {
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1", "Draft"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("NC-1")!.status).toBe("Draft");
+    expect(fake.db.invoices.get("INV-1")!.status).toBe("Accepted");
+    expect(result.outcome === "repaired" && result.annulledOriginal).toBeNull();
+  });
+
   it("original without a row → the credit note's row with empty display fields", async () => {
     siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
     const result = await repairHistoryOrphan("NC-1", deps);

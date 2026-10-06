@@ -23,6 +23,8 @@ import {
 import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
+  annulmentToastMessage,
+  applyAnnulmentToHistory,
   buildPartialCreditNoteEntry,
   toInvoiceHistoryEntry,
   serializeInvoiceHistory,
@@ -308,19 +310,11 @@ export default function HomePage() {
         response,
         new Date(),
       );
-      const creditNoteEntry = server?.entry ?? local.creditNoteEntry;
-      const annulledOriginal = server?.annulledOriginal ?? local.annulledOriginal;
-      const creditNoteStatus = creditNoteEntry.status;
-      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== creditNoteEntry.invoiceId).map((e) => (annulledOriginal && e.invoiceId === annulledOriginal.invoiceId ? annulledOriginal : e)), creditNoteEntry]);
+      const creditNoteStatus = (server?.entry ?? local.creditNoteEntry).status;
+      updateHistory((prev) => applyAnnulmentToHistory(prev, server, local).history);
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
-      showToast(
-        creditNoteStatus === "Rejected"
-          ? `La DIAN rechazó la nota crédito ${response.id}; la factura ${annulTarget.invoiceId} NO quedó anulada.`
-          : creditNoteStatus === "Accepted"
-          ? `Nota crédito ${response.id} generada · Factura ${annulTarget.invoiceId} anulada`
-          : `Nota crédito ${response.id} generada con estado ${creditNoteStatus}; la factura ${annulTarget.invoiceId} se marcó anulada.`,
-      );
+      showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
   }, [annulTarget, showToast, updateHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);

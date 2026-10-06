@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS, filterInvoiceHistory,
+  annulmentToastMessage, applyAnnulmentToHistory, buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS, filterInvoiceHistory,
   historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "./invoiceHistory";
@@ -121,10 +121,21 @@ describe("buildAnnulmentHistory (12.5)", () => {
   const original = seedEntries[0];
   const at = new Date("2026-09-01T10:00:00.000Z");
 
-  it("a Draft credit note stays Draft (never promoted to Accepted) and still annuls the original", () => {
+  it("a Draft credit note stays Draft (never promoted to Accepted) and annuls nothing yet (11.9a)", () => {
     const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "", status: "Draft" }, at);
     expect(r.creditNoteEntry.status).toBe("Draft");
-    expect(r.annulledOriginal?.status).toBe("Annulled");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it.each([undefined, "Sent", "Annulled"])("status %s (missing or not Accepted) → original untouched (11.9a)", (status) => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", status }, at);
+    expect(r.creditNoteEntry.status).not.toBe("Accepted");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it("only an Accepted credit note annuls the original (11.9a)", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", status: "Accepted" }, at);
+    expect(r.annulledOriginal).toMatchObject({ invoiceId: original.invoiceId, status: "Annulled" });
   });
 
   it("takes status and cufe from the response", () => {
@@ -147,6 +158,51 @@ describe("buildAnnulmentHistory (12.5)", () => {
   });
 });
 
+describe("applyAnnulmentToHistory (page.tsx, 11.9a)", () => {
+  const original = { ...seedEntries[0], status: "Accepted" as const };
+  const target = { consultationId: original.consultationId, invoiceId: original.invoiceId };
+  const at = new Date("2026-09-01T10:00:00.000Z");
+  const local = (status: string) => buildAnnulmentHistory(target, original, { id: "NC-1", status }, at);
+
+  it("no server rows (older server), NC Draft → the local rule: original untouched, NC appended", () => {
+    const { history, creditNoteEntry } = applyAnnulmentToHistory([original], null, local("Draft"));
+    expect(history).toEqual([original, creditNoteEntry]);
+    expect(creditNoteEntry).toMatchObject({ invoiceId: "NC-1", status: "Draft" });
+  });
+
+  it("no server rows, NC Accepted → the local rule annuls the original", () => {
+    const { history } = applyAnnulmentToHistory([original], null, local("Accepted"));
+    expect(history[0]).toMatchObject({ invoiceId: original.invoiceId, status: "Annulled" });
+  });
+
+  it("server rows without annulledOriginal (rolled back / not persisted) → nothing annulled even if the local rule would", () => {
+    const { history } = applyAnnulmentToHistory([original], { persisted: false, entry: undefined, annulledOriginal: undefined }, local("Accepted"));
+    expect(history[0]).toEqual(original);
+    expect(history[1]).toMatchObject({ invoiceId: "NC-1" });
+  });
+
+  it("server rows win: its NC row replaces a previous one with the same id, its annulled original replaces the row", () => {
+    const serverEntry = { ...local("Accepted").creditNoteEntry, cufe: "SERVER" };
+    const serverOriginal = { ...original, status: "Annulled" as const, observations: "servidor" };
+    const stale = { ...serverEntry, cufe: "OLD" };
+    const { history } = applyAnnulmentToHistory([original, stale], { persisted: true, entry: serverEntry, annulledOriginal: serverOriginal }, local("Draft"));
+    expect(history).toEqual([serverOriginal, serverEntry]);
+  });
+});
+
+describe("annulmentToastMessage (11.9a)", () => {
+  it("Accepted → annulled", () => {
+    expect(annulmentToastMessage("NC-1", "INV-1", "Accepted")).toBe("Nota crédito NC-1 generada · Factura INV-1 anulada");
+  });
+  it("Rejected → NOT annulled", () => {
+    expect(annulmentToastMessage("NC-1", "INV-1", "Rejected")).toBe("La DIAN rechazó la nota crédito NC-1; la factura INV-1 NO quedó anulada.");
+  });
+  it("Draft → the invoice stays valid until the DIAN accepts the credit note (never «se marcó anulada»)", () => {
+    const msg = annulmentToastMessage("NC-1", "INV-1", "Draft");
+    expect(msg).toBe("Nota crédito NC-1 generada con estado Draft; la factura INV-1 sigue vigente hasta que la DIAN acepte la nota crédito.");
+    expect(msg).not.toContain("anulada");
+  });
+});
 
 const snap = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 1, netConfirmed: false };
 const payload = { customer: { identification: "9876544331" }, payments: [{ id: 1, value: 0.1 }, { id: 2, value: 0.2 }, { id: 3, value: 70 }] } as never;

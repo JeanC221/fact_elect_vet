@@ -370,15 +370,18 @@ describe("recordAnnulment", () => {
     expect(claim.last_error).toContain("La DIAN rechazó la nota crédito NC-1");
   });
 
-  it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); history rule unchanged", async (status) => {
+  it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); original untouched (11.9a)", async (status) => {
     fake.db.invoices.set("INV-1", originalRow());
     const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
     expect(result.persisted).toBe(true);
     const claim = fake.db.invoiceClaims.get("C1")!;
     expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
     expect(claim.last_error).toContain("no confirmó que la DIAN aceptara la nota crédito NC-1");
-    // 12.5's history rule is not touched here: only `Rejected` keeps the original row.
-    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled" });
+    // 11.9a — only an `Accepted` NC annuls the original; 11.9 does it when the DIAN accepts.
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ status: "Draft" });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+    expect(result.annulledOriginal).toBeNull();
+    expect(fake.log).not.toContain("client: UPDATE invoices SET");
   });
 
   it("Rejected + INSERT fails → ROLLBACK; the fallback also keeps the claim annulling with the reason (never annulled)", async () => {
@@ -600,6 +603,18 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     });
     expect(t11("NC-P1")).toEqual({ stamp_requested: true, document_kind: "partial_credit_note", target_invoice_id: "INV-1" });
     expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "partial_credit_note", targetInvoiceId: "INV-1" });
+  });
+
+  it.each([
+    ["Accepted", "Annulled", true],
+    ["Draft", "Accepted", false],
+    ["Rejected", "Accepted", false],
+  ] as const)("writeAnnulmentRows (T6 reconciler's path) — NC %s → original %s (11.9a)", async (status, originalStatus, annulled) => {
+    fake.db.invoices.set("INV-1", originalRow());
+    const result = await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status }, AT);
+    expect(fake.db.invoices.get("NC-R")).toMatchObject({ status });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: originalStatus });
+    expect(result.originalAnnulled).toBe(annulled);
   });
 
   it("writeAnnulmentRows (also the orphan-claim reconciler) → the credit note is always stamp_requested true", async () => {

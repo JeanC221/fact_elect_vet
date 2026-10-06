@@ -53,7 +53,7 @@ export interface HistoryWriteResult {
 }
 
 export interface AnnulmentWriteResult extends HistoryWriteResult {
-  /** The original invoice's row after the annulment, or null if it was not changed (no row, NC `Rejected`, already `Annulled`, rolled back). */
+  /** The original invoice's row after the annulment, or null if it was not changed (no row, NC not `Accepted` — task 11.9a, already `Annulled`, rolled back). */
   annulledOriginal: InvoiceHistoryEntry | null;
 }
 
@@ -250,8 +250,8 @@ export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): 
  * The history rows of a full annulment, inside the caller's transaction and
  * AFTER its claim transition (lock order claim → `invoices`): the original is
  * read `FOR UPDATE`, the credit note's row inserted (`DO NOTHING`) and the
- * original → `Annulled` unless the credit note came back `Rejected`
- * (`buildAnnulmentHistory`). Shared by `recordAnnulment` and the orphan-claim
+ * original → `Annulled` only if the credit note came back `Accepted`
+ * (`buildAnnulmentHistory`, task 11.9a). Shared by `recordAnnulment` and the orphan-claim
  * reconciler (task 6.7). `onBuilt` sees the rows before the first write.
  */
 export async function writeAnnulmentRows(
@@ -292,8 +292,8 @@ export interface RecordAnnulmentInput {
 
 /**
  * Full annulment: `closeAnnulmentClaim` + the credit note's row + the original
- * row → `Annulled` unless the credit note came back `Rejected` (rule of
- * `buildAnnulmentHistory`). The original is read `FOR UPDATE`; without a row
+ * row → `Annulled` only if the credit note came back `Accepted` (rule of
+ * `buildAnnulmentHistory`, task 11.9a). The original is read `FOR UPDATE`; without a row
  * the credit note's display fields stay empty. Task 4.9 — the claim becomes
  * `annulled` only for an `Accepted` credit note; otherwise it stays
  * `annulling` with the reason (`markAnnulmentUnconfirmed`).
