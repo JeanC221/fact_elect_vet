@@ -117,6 +117,9 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (neqGuard && current.status === neqGuard[1]) {
         return { rowCount: 0, rows: [] };
       }
+      if (/NOT \(status = 'annulling' AND last_error IS NOT NULL\)/.test(sql) && current.status === "annulling" && current.last_error != null) {
+        return { rowCount: 0, rows: [] };
+      }
       claims.delete(id);
       return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id, status: current.status, invoice_id: current.invoice_id }] : [] };
     }
@@ -157,6 +160,7 @@ import {
   releaseInvoiceClaim,
   markClaimAnnulled,
   closeAnnulmentClaim,
+  markAnnulmentUnconfirmed,
   creditNoteVoidsInvoice,
   listOpenClaims,
   releaseClaimAsAdmin,
@@ -570,7 +574,7 @@ describe("releaseClaimAsAdmin", () => {
   });
 
   it("task 3.5 — returns the state and invoice id the deleted row held, read by the DELETE itself", async () => {
-    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: "La DIAN rechazó la nota crédito NC-1" });
+    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
     await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "annulling", invoiceId: "INV-7" } });
     expect(queryMock.mock.calls[0][0]).toContain("RETURNING status, invoice_id");
     expect(queryMock).toHaveBeenCalledTimes(1); // no read before or after: the RETURNING is the state that was deleted
@@ -584,6 +588,25 @@ describe("releaseClaimAsAdmin", () => {
 
   it("reports 'not_found' when there is no claim for that consultation", async () => {
     await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "not_found" });
+  });
+
+  it("task 11.9b — sends the unconfirmed-annulment exclusion on the DELETE", async () => {
+    seed(ID, { status: "pending" });
+    await releaseClaimAsAdmin(ID);
+    expect(queryMock.mock.calls[0][0]).toContain("AND NOT (status = 'annulling' AND last_error IS NOT NULL)");
+  });
+
+  it("task 11.9b — refuses an `annulling` whose credit note Siigo returned unaccepted, without deleting it", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-7" });
+    await markAnnulmentUnconfirmed(ID, "NC-1", "INV-7", "Rejected");
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "refused_unconfirmed" });
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-7" });
+  });
+
+  it("task 11.9b — an `annulling` without a reason (a dead attempt) stays releasable", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
+    await expect(releaseClaimAsAdmin(ID)).resolves.toMatchObject({ outcome: "released" });
+    expect(claims.has(ID)).toBe(false);
   });
 });
 

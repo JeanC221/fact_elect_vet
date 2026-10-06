@@ -212,7 +212,7 @@ export function InvoiceClaimsPanel() {
       {claims !== null && claims.length > 0 && (
         <ul className="flex flex-col gap-2">
           {claims.map((c) => {
-            const presentation = claimStatusPresentation(c.status);
+            const presentation = claimStatusPresentation(c.status, c.lastError);
             const isConfirming = confirmingId === c.consultationId;
             const isReleasing = releasingId === c.consultationId;
             const reconcileLines = claimReconcileLines(c);

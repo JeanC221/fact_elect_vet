@@ -104,7 +104,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       if (g && current.status !== g) return { rowCount: 0, rows: [] };
       const n = neqGuard(s);
       if (n && current.status === n) return { rowCount: 0, rows: [] };
-      if (/NOT \(status = 'unknown' AND siigo_credit_note_id IS NOT NULL\)/.test(s) && current.status === "unknown" && current.siigo_credit_note_id !== null) {
+      if (/NOT \(status IN \('unknown', 'rejected'\) AND siigo_credit_note_id IS NOT NULL\)/.test(s) && ["unknown", "rejected"].includes(current.status) && current.siigo_credit_note_id !== null) {
         return { rowCount: 0, rows: [] };
       }
       cn.delete(id);
@@ -446,10 +446,18 @@ describe("admin", () => {
     expect(await releaseCreditNoteClaimAsAdmin("61")).toEqual({
       outcome: "released", previous: { status: "unknown", siigoCreditNoteId: null, originalConsultationId: "7" },
     });
-    seedCn("62", { status: "rejected", siigo_credit_note_id: "NC-S-2" });
+    seedCn("62", { status: "rejected", siigo_credit_note_id: null });
     expect(await releaseCreditNoteClaimAsAdmin("62")).toEqual({
-      outcome: "released", previous: { status: "rejected", siigoCreditNoteId: "NC-S-2", originalConsultationId: "7" },
+      outcome: "released", previous: { status: "rejected", siigoCreditNoteId: null, originalConsultationId: "7" },
     });
+  });
+
+  it("task 11.9b — a `rejected` pinned to a Siigo document is refused: the clinic may resend it from Siigo Nube", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
+    expect(cn.get("60")?.status).toBe("rejected");
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
+    expect(cn.get("60")).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-S-1" });
   });
 
   it("task 3.6 — returns what the deleted row held, read by the DELETE itself", async () => {

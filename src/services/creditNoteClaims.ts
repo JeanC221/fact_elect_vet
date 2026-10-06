@@ -440,8 +440,10 @@ export type CreditNoteClaimReleaseResult =
  * that row is the only record that a DIAN document exists for this Provet
  * credit note, and deleting it re-opens a second emission. Task 4.10 — same
  * for an `unknown` pinned to a Siigo document (returned without a DIAN
- * `Accepted`: it exists and may be declared). A `rejected` one stays
- * releasable: the DIAN credited nothing (the admin panel warns about a resend).
+ * `Accepted`: it exists and may be declared). Task 11.9b — same for a
+ * `rejected` one pinned to a document: it stays in Siigo, the clinic may resend
+ * it, and the DIAN pass moves the claim to `resolved` once accepted (11.9);
+ * released, that credit would count in no cap and a second note could pass.
  */
 export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseResult> {
   // Task 3.6 — `RETURNING` reads the deleted row in the same statement: a
@@ -449,7 +451,7 @@ export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string):
   const deleted = await getPool().query<{ status: string; siigo_credit_note_id: string | null; original_consultation_id: string }>(
     `DELETE FROM credit_note_claims
      WHERE provet_credit_note_id = $1 AND status <> 'resolved'
-       AND NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL)
+       AND NOT (status IN ('unknown', 'rejected') AND siigo_credit_note_id IS NOT NULL)
      RETURNING status, siigo_credit_note_id, original_consultation_id`,
     [provetCreditNoteId],
   );

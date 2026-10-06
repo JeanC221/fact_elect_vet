@@ -394,7 +394,7 @@ export function creditNoteVoidsInvoice(creditNoteStatus: string | undefined): bo
 /** Task 4.9 — `last_error` of a claim whose credit note the DIAN did not accept (admin panel + 409s). */
 export function annulmentUnconfirmedMessage(creditNoteId: string, invoiceId: string, creditNoteStatus: string | undefined): string {
   const next =
-    "No la anule otra vez desde la app. Cuando la DIAN la acepte, un administrador libera este bloqueo para volver a facturar la consulta.";
+    "No la anule otra vez desde la app. El bloqueo se cierra solo cuando la DIAN la acepte; no lo libere.";
   if (creditNoteStatus === "Rejected") {
     return `La DIAN rechazó la nota crédito ${creditNoteId}: la factura ${invoiceId} sigue vigente. Corríjala y reenvíela en Siigo Nube. ${next}`;
   }
@@ -456,7 +456,7 @@ export async function closeAnnulmentClaim(
  * the row it deleted: the state and invoice id that motivated it would
  * otherwise vanish with the row (`claim.admin_release`).
  */
-export type ClaimReleaseOutcome = "released" | "not_found" | "refused_emitted";
+export type ClaimReleaseOutcome = "released" | "not_found" | "refused_emitted" | "refused_unconfirmed";
 export type ClaimReleaseResult =
   | { outcome: "released"; previous: { status: InvoiceClaimStatus; invoiceId: string | null } }
   | { outcome: Exclude<ClaimReleaseOutcome, "released"> };
@@ -497,6 +497,14 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
  * standing between the clinic and a second DIAN document for an invoice that
  * demonstrably exists. The correct way to make an emitted consultation
  * billable again is a credit note, which routes through markClaimAnnulled.
+ *
+ * Task 11.9b — nor is an `annulling` with a reason (`markAnnulmentUnconfirmed`
+ * is its only writer): its credit note lives in Siigo without a DIAN
+ * `Accepted`, and the DIAN pass closes the claim when it is accepted (11.9).
+ * Releasing it lets the app bill the consultation again while the original
+ * invoice is still alive. An `annulling` without a reason (a dead attempt)
+ * stays releasable. "With a reason" is `last_error IS NOT NULL`, the same
+ * predicate as the reconciler (`claimReconciliationStore.ts`).
  */
 export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseResult> {
   // Task 3.5 — `RETURNING` reads the deleted row in the same statement: a
@@ -504,11 +512,13 @@ export async function releaseClaimAsAdmin(consultationId: string): Promise<Claim
   const deleted = await getPool().query<{ status: string; invoice_id: string | null }>(
     `DELETE FROM invoice_claims
      WHERE consultation_id = $1 AND status <> 'emitted'
+       AND NOT (status = 'annulling' AND last_error IS NOT NULL)
      RETURNING status, invoice_id`,
     [consultationId],
   );
   const row = deleted.rows[0];
   if (row) return { outcome: "released", previous: { status: row.status as InvoiceClaimStatus, invoiceId: row.invoice_id } };
   const existing = await getInvoiceClaim(consultationId);
-  return { outcome: existing ? "refused_emitted" : "not_found" };
+  if (!existing) return { outcome: "not_found" };
+  return { outcome: existing.status === "annulling" && existing.lastError !== null ? "refused_unconfirmed" : "refused_emitted" };
 }

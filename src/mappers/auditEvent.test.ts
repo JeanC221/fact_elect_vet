@@ -317,6 +317,7 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
   it.each([
     [404, "claim_not_found", "not_found"],
     [409, "claim_emitted", "refused_emitted"],
+    [409, "claim_annulment_unconfirmed", "refused_unconfirmed"],
     [401, "unauthorized", "unauthorized"],
     [403, "forbidden", "forbidden"],
   ])("%i %s → blocked / %s", (status, code, recorded) => {
@@ -327,7 +328,8 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
 
   it("every refusal is listed at exactly one status", () => {
     expect(Object.fromEntries(Object.entries(CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
-      claim_not_found: 404, claim_emitted: 409, invalid_consultation_id: 400, unauthorized: 401, forbidden: 403,
+      claim_not_found: 404, claim_emitted: 409, claim_annulment_unconfirmed: 409, invalid_consultation_id: 400,
+      unauthorized: 401, forbidden: 403,
     });
   });
 

@@ -479,13 +479,14 @@ const GUARD_RELEASE_REFUSALS = Object.fromEntries(
 
 /**
  * `DELETE /api/invoice-claims` error code → `code` recorded and outcome, valid
- * only at the status the route answers it with. `not_found`/`refused_emitted`
- * are the service's own outcomes (§7.2-A1): nothing was deleted. A 500 is
+ * only at the status the route answers it with. `not_found`/`refused_emitted`/
+ * `refused_unconfirmed` (11.9b) are the service's own outcomes (§7.2-A1): nothing was deleted. A 500 is
  * `uncertain`: the `DELETE` may have committed before the connection dropped.
  */
 export const CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
   claim_not_found: { status: 404, code: "not_found" },
   claim_emitted: { status: 409, code: "refused_emitted" },
+  claim_annulment_unconfirmed: { status: 409, code: "refused_unconfirmed" },
   invalid_consultation_id: { status: 400, code: "invalid_consultation_id" },
   ...GUARD_RELEASE_REFUSALS,
 };
@@ -522,8 +523,9 @@ export const describeInvoiceClaimRelease: AuditDescriber = ({ query, status, res
 /**
  * `DELETE /api/credit-note-claims` error code → `code` recorded, valid only at
  * the status the route answers it with. `refused_resolved` is the service's
- * own outcome and covers both refusals of task 4.10 (a `resolved` claim and an
- * `unknown` one pinned to a Siigo document): the 409 does not tell them apart.
+ * own outcome and covers every refusal: a `resolved` claim, and an `unknown`
+ * (4.10) or `rejected` (11.9b) one pinned to a Siigo document. The 409 does not
+ * tell them apart.
  */
 export const CREDIT_NOTE_CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
   claim_not_found: { status: 404, code: "not_found" },

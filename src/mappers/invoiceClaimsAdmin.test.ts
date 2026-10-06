@@ -66,6 +66,18 @@ describe("claimStatusPresentation", () => {
 
   it("marks annulling as releasable too — same wedged-process reasoning as pending", () => {
     expect(claimStatusPresentation("annulling").releasable).toBe(true);
+    expect(claimStatusPresentation("annulling", null).releasable).toBe(true);
+    // Same predicate as the server and the reconciler: `last_error IS NOT NULL`.
+    expect(claimStatusPresentation("annulling", "").releasable).toBe(false);
+  });
+
+  it("task 11.9b — an `annulling` with a reason (credit note without DIAN `Accepted`) is NOT releasable", () => {
+    const p = claimStatusPresentation("annulling", "La DIAN rechazó la nota crédito NC-1: la factura F-1 sigue vigente.");
+    expect(p).toMatchObject({ label: "NC sin aceptación de la DIAN", tone: "danger", releasable: false });
+    expect(p.hint).toMatch(/se cierra solo cuando la DIAN la acepte/);
+    // The reason only matters on `annulling`.
+    expect(claimStatusPresentation("unknown", "timeout").releasable).toBe(true);
+    expect(claimStatusPresentation("pending", "x").releasable).toBe(true);
   });
 
   it("REFUSES to mark an emitted claim as releasable — that guard prevents a duplicate DIAN document", () => {
@@ -199,7 +211,13 @@ describe("credit-note claims (C-19)", () => {
     expect(parseCreditNoteClaimsResponse({ claims: [{ ...wire, status: "rejected", siigoCreditNoteId: "NC-S-1" }], count: 1 })?.[0].status).toBe("rejected");
     const p = creditNoteClaimPresentation("rejected");
     expect(p).toMatchObject({ label: "NC rechazada por la DIAN", tone: "danger", releasable: true });
-    expect(p.hint).toMatch(/no se va a reenviar/);
+    expect(p.hint).toMatch(/Siigo no devolvió ningún documento/);
+  });
+
+  it("task 11.9b — a `rejected` pinned to a Siigo document is NOT releasable (the server refuses it too)", () => {
+    const p = creditNoteClaimPresentation("rejected", "NC-S-1");
+    expect(p).toMatchObject({ label: "NC rechazada por la DIAN", tone: "danger", releasable: false });
+    expect(p.hint).toMatch(/NC-S-1.*se cierra solo cuando la DIAN la acepte/);
   });
 
   it("task 4.10 — an `unknown` pinned to a Siigo document is NOT releasable (the server refuses it too)", () => {
