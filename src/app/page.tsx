@@ -44,6 +44,7 @@ import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
 import { useConsultationQueue } from "@/hooks/useConsultationQueue";
+import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history";
 
@@ -51,7 +52,7 @@ const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consu
 const HISTORY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, clearFetchError, handleRefresh, setRowStatus } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, clearFetchError, handleRefresh, setRowStatus } = useConsultationQueue();
   const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -234,9 +235,11 @@ export default function HomePage() {
     () => new Set(history.map((e) => e.consultationId)),
     [history],
   );
-  const pendingRows = useMemo(
-    () => rows.filter((r) => !invoicedConsultationIds.has(r.id)),
-    [rows, invoicedConsultationIds],
+  // Task 5.7 — the server's per-row state decides what is listed; the history
+  // filter only applies when that state could not be verified (B10).
+  const queueView = useMemo(
+    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),
+    [rows, queueStateStatus, invoicedConsultationIds],
   );
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
@@ -437,7 +440,7 @@ export default function HomePage() {
         {tab === "queue" ? (
           <>
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} />
-          <ConsultationQueue rows={pendingRows} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
+          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
           </>
         ) : (
           <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} />

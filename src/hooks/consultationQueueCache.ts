@@ -1,3 +1,4 @@
+import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { mergeQueueRows } from "@/mappers/provetToQueue";
 
@@ -168,6 +169,9 @@ export function shouldPollNow(
 export interface QueueMeta {
   provetConsultations: number;
   syncWindowDays: number;
+  /** Task 5.7: whether the rows' `queueState` could be read (absent on older servers = not verified). */
+  queueState?: QueueStateStatus;
+  serverNow?: string | null;
 }
 
 /** A non-error notice rendered in the same banner as fetch failures. */

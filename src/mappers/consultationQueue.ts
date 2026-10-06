@@ -11,6 +11,7 @@ import {
   type Patient,
 } from "@/schemas/provet";
 import type { SiigoInvoicePayload } from "@/schemas/siigo";
+import type { QueueStateWire } from "@/mappers/queueStateWire";
 import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 
@@ -81,6 +82,11 @@ export interface ConsultationQueueRow {
    * by construction, no longer fires for these consultations.
    */
   hasCreditNote: boolean;
+  /**
+   * Task 5.7 — the server's billing state for this row (`GET /api/consultations`, §9.2-B).
+   * Absent on mock/cached rows; `null` when the server could not classify it.
+   */
+  queueState?: QueueStateWire | null;
 }
 
 /**
