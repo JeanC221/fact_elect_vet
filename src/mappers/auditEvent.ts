@@ -638,6 +638,31 @@ export const describeHistoryRepair: AuditDescriber = ({ request, status, respons
   return { ...base, outcome: status === 502 || status === 504 ? "failed" : "uncertain", code };
 };
 
+// --- Soft edit lock (task 5.6, §9.2-E) ------------------------------------------------------
+
+/**
+ * `queue.edit_takeover`: a workstation displaced another one's live soft lock
+ * («Continuar de todos modos»). Only that is recorded — heartbeats, releases,
+ * refusals and a takeover that found nobody to displace are noise (§9.2-E). The
+ * consultation comes from the response (the route echoes the id it validated);
+ * the lock is advisory, so there is no `blocked`/`failed` to record. A takeover
+ * that threw, or whose 503 `edit_lock_unavailable` abandoned a transaction that
+ * may still commit, is `uncertain`.
+ */
+export const describeEditTakeover: AuditDescriber = ({ request, query, status, response }) => {
+  if (query?.release === "1" || asRecord(request).takeover !== true) return null;
+  const base = { event: "queue.edit_takeover", http_status: status };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  const parsed = consultationIdSchema.safeParse(body.consultationId);
+  const consultation_id = parsed.success ? parsed.data : null;
+  if (status === 503 && errorCode(body) === "edit_lock_unavailable") {
+    return { ...base, outcome: "uncertain", code: "edit_lock_unavailable", consultation_id };
+  }
+  if (status !== 200 || body.held !== true || body.tookOver !== true) return null;
+  return { ...base, outcome: "ok", code: "taken_over", consultation_id };
+};
+
 // --- Login (task 3.9, §7.2-A1/A5/A8) --------------------------------------------------------
 
 /**

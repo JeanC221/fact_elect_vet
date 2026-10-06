@@ -13,6 +13,7 @@ import {
   describeCreditNoteClaimRelease,
   describeCatalogMappingChange,
   describeEmissionModeChange,
+  describeEditTakeover,
   describeHistoryRepair,
   describeLogin,
   HISTORY_REPAIR_REFUSALS,
@@ -628,5 +629,48 @@ describe("claim.reconcile / ops.reconcile_run (task 6.7)", () => {
     });
     expect(e?.detail).toEqual({ trigger: "cron", candidates: 3, decided: 1, skipped: 0, siigoRequests: 4 });
     expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "nope" } })?.detail).toBeNull();
+  });
+});
+
+describe("describeEditTakeover (task 5.6)", () => {
+  const took = { held: true, consultationId: "c1", tookOver: true };
+
+  it("a takeover that displaced someone → ok with the consultation the route echoed", () => {
+    expect(describeEditTakeover({ request: { takeover: true }, status: 200, response: took })).toEqual({
+      event: "queue.edit_takeover", http_status: 200, outcome: "ok", code: "taken_over", consultation_id: "c1",
+    });
+    const e = sanitizeAuditEvent({ ...describeEditTakeover({ request: { takeover: true }, status: 200, response: took }), actor_role: "employee" });
+    expect(e).toMatchObject({ event: "queue.edit_takeover", consultation_id: "c1", detail: null });
+  });
+
+  it.each([
+    ["a heartbeat", { request: {}, status: 200, response: took }],
+    ["takeover not strictly true", { request: { takeover: "true" }, status: 200, response: took }],
+    ["a release beacon", { request: { takeover: true }, query: { release: "1" }, status: 200, response: took }],
+    ["nobody displaced", { request: { takeover: true }, status: 200, response: { ...took, tookOver: false } }],
+    ["refused (held:false)", { request: { takeover: true }, status: 200, response: { held: false, consultationId: "c1" } }],
+    ["another 503", { request: { takeover: true }, status: 503, response: { error: { code: "other" }, consultationId: "c1" } }],
+    ["a 400", { request: { takeover: true }, status: 400, response: { error: { code: "invalid_device_id" } } }],
+  ])("%s → nothing recorded", (_name, exchange) => {
+    expect(describeEditTakeover(exchange)).toBeNull();
+  });
+
+  it("a handler that threw on a takeover → uncertain (the upsert may have committed)", () => {
+    expect(describeEditTakeover({ request: { takeover: true }, status: null, response: undefined })).toEqual({
+      event: "queue.edit_takeover", http_status: null, outcome: "uncertain", code: "unhandled_exception",
+    });
+  });
+
+  it("a 503 edit_lock_unavailable on a takeover → uncertain: the abandoned upsert may still commit", () => {
+    const response = { error: { code: "edit_lock_unavailable", message: "x" }, consultationId: "c1" };
+    expect(describeEditTakeover({ request: { takeover: true }, status: 503, response })).toEqual({
+      event: "queue.edit_takeover", http_status: 503, outcome: "uncertain", code: "edit_lock_unavailable", consultation_id: "c1",
+    });
+    expect(describeEditTakeover({ request: {}, status: 503, response })).toBeNull();
+  });
+
+  it("an echoed id the route would not accept is dropped", () => {
+    const d = describeEditTakeover({ request: { takeover: true }, status: 200, response: { ...took, consultationId: "x".repeat(101) } });
+    expect(d).toMatchObject({ outcome: "ok", consultation_id: null });
   });
 });

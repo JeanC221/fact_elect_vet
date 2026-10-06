@@ -3896,7 +3896,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `/code-review high`: 9 hallazgos, 3 aplicados (un solo control de `serverNow`, docstring de registro, simulacro con
     ids vacíos), 6 descartados/derivados → §H.
 
-- [ ] **5.6 — Endpoint de bloqueo blando**
+- [x] **5.6 — Endpoint de bloqueo blando**
   - Modelo: **Opus** — esquema/escrituras de BD y autorización de una ruta nueva. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/consultations/[id]/editing/route.ts` (nuevo), `src/services/editLockStore.ts` (nuevo),
     `src/mappers/auditEvent.ts` (`queue.edit_takeover`) + tests.
@@ -3907,6 +3907,42 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     del JWT aunque el cuerpo diga otra cosa; gates.
   - Commit: `feat(queue): soft edit lock endpoint (advisory only, never gates emission)`
   - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+  - **Hecho (2026-10-06):** `src/services/editLockStore.ts` (`acquireEditLock`, `releaseEditLock`, `EditLockError`,
+    `EDIT_LOCK_TTL_SECONDS = 90`, `EDIT_LOCK_HEARTBEAT_SECONDS = 30`, `EDIT_LOCK_TIMEOUT_MS = 5 s`) y
+    `POST|DELETE /api/consultations/[id]/editing`. Respuestas: `200 { held: true, consultationId, since, until,
+    tookOver, ttlSeconds, heartbeatSeconds }` · `200 { held: false, consultationId, holder: { role, since, until } }`
+    (nunca el `editing_by` ajeno) · release `200 { released, consultationId }` · 400 `invalid_consultation_id`
+    (`consultationIdSchema`, la forma de la emisión), `invalid_device_id`, `invalid_payload` (cuerpo `{ takeover?:
+    boolean }` estricto; vacío = latido) · 401 del guard · 503 `edit_lock_unavailable` («no se pudo comprobar»). Rol
+    del JWT (`admin` → `admin`, si no `employee`); un `role` en el cuerpo es 400. Desvíos de §9.2-E: (a) **la
+    adquisición son 2 sentencias en una transacción**: `SELECT … FOR UPDATE` de la fila actual + el upsert de §9.2-E
+    (sigue siendo **una** la sentencia que decide); la primera fija el titular previo, así `tookOver` (auditoría) es
+    exacto y, si el upsert rechaza, el titular sale de esa fila sin otra lectura (solo si no existía —primer insert
+    concurrente— se lee aparte, con la fila bloqueada por el upsert rechazado). (b) La poda de bloqueos muertos hace
+    1 h va en el mismo upsert con **`FOR UPDATE SKIP LOCKED`** y excluye `$1`. (c) `sendBeacon` no puede enviar
+    cabeceras: **en una liberación** (`DELETE` o `POST ?release=1`) el puesto se acepta también en `?deviceId=`
+    (la cabecera manda si está); al adquirir solo la cabecera. (d) Tope en los dos lados: carrera de 5 s que cubre la
+    espera de conexión y `SET LOCAL statement_timeout` **re-armado antes de cada sentencia con lo que queda** (nunca
+    0, que lo desactivaría). (e) Auditoría `queue.edit_takeover` solo si el takeover **desplazó** a otro puesto
+    (`code: taken_over`, `outcome: ok`, `consultation_id` del 200); un takeover respondido con 503 o que lanzó →
+    `uncertain` (la transacción abandonada puede confirmar); latidos, rechazos, liberaciones y takeover sin titular
+    no se registran. Test de grafo: **solo** la ruta de edición alcanza `editLockStore` (todas las demás rutas,
+    incl. `invoices`/`credit-notes`/`partial-credit-notes`); el recorredor de 2.15 pasa a `src/test/importGraph.ts`
+    (compartido con `queueReadCache.test.ts`). Tests: 49 del store (pool simulado + grafo, un caso por ruta), 26 de la ruta (modelo en memoria
+    de la sentencia: dos puestos, takeover → el 1.º pierde en su latido, vencido → lo toma otro, `DELETE` ajeno no
+    borra, 401, `X-Device-Id` ausente/mayúsculas/31/33 hex/UUID con guiones → 400, rol del JWT, beacon, auditoría), 11
+    del describer. Mutaciones: poda sin excluir `$1` rompe 2, `DELETE` sin `editing_by` 1, takeover siempre 1, rol fijo
+    `admin` 5, puesto por query al adquirir 2, auditar todo takeover 3, `invoices/route.ts` importando el store 2.
+    **Probado en Postgres 16 local** con el DDL de 5.1: A toma; A renueva (`since` igual, `until` avanza); B →
+    `held:false` con titular `employee`; B takeover → `tookOver: true`; latido de A → `held:false` (titular `admin`);
+    takeover de B sobre lo propio → `tookOver: false`; `DELETE` de A → `released:false` y la fila sigue; vencido →
+    C lo toma sin takeover; propio vencido → `since` nuevo; fila muerta de otra consulta podada y la de `$1`
+    sobrescrita; carrera de 10 puestos → 1 ganador; fila bloqueada por otra transacción → `timeout` a los 5.000 ms;
+    tabla inexistente → `query_failed`. **Estrés de la poda** (30 rondas × 8 adquisiciones concurrentes sobre filas
+    muertas): sin `SKIP LOCKED` **239/240 fallan** (esperas cruzadas hasta el tope); con `SKIP LOCKED` 0/240.
+    `/code-review high`: 7 hallazgos, 4 aplicados (#1 poda con `SKIP LOCKED`, #2 503 de takeover → `uncertain`, #3/#7
+    `tookOver` exacto con `FOR UPDATE` en vez de la instantánea del `WITH prev`, #4 tope re-armado por sentencia), 2 →
+    §H (#5, #6).
 
 - [ ] **5.7 — UI: la cola muestra el estado del servidor**
   - Modelo: **Sonnet** — UI; la regla está en 5.3.
@@ -4075,6 +4111,7 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
 | 5.3 | (este commit) | 2.598 | 2026-10-05 | `src/mappers/queueState.ts` (`queueRowState`, `QueueState`, `canBill`) + 39 tests; `attemptOlderThan` exportado de `claimReconciliation.ts` y usado por `decideClaim` y la cola (un solo criterio de «huérfano»). Fila 13 → `creditNoteId` (el claim `annulled` guarda la NC). `/code-review high`: 10 hallazgos, 7 aplicados (#1 `annulling` sin factura no promete revisión automática, #2 EN_EDICION siempre `editing_elsewhere`, #3 `creditNoteId`, #4 `last_error` en blanco → texto fijo, #5 fechas del bloqueo validadas, #8 `attemptOlderThan` compartido, #9 recorte por punto de código), #6 descartado por spec (respuesta 5 de Jean), #7 → §H, #10 descartado (`CHECK` de BD + tipo). Gates: 101 archivos / 2.598 tests, `tsc` 0, build exit 0 |
 | 5.4 | (este commit) | 2.622 | 2026-10-05 | `src/services/queueStateStore.ts` (`readQueueState`, `QueueStateReadError`, `QUEUE_STATE_SQL`, `QUEUE_STATE_TIMEOUT_MS`) + 24 tests. 1 SELECT para N ids (`unnest($1::text[])`), `now()` de Postgres, en `BEGIN READ ONLY` con `statement_timeout` = restante de `min(5 s, deadline)`; la conexión que llega tras el tope se devuelve sin usar. Sin `stale`/`has_live` (los decide 5.3). Probado en Postgres 16 local (B3, B7, B9, bloqueo vencido/ajeno/propio, timeout con cancelación en servidor). `/code-review high`: 6 hallazgos, 2 aplicados (#1 tope en servidor, #2 espera de conexión), 4 → §H. Gates: 102 archivos / 2.622 tests, `tsc` 0, build exit 0 |
+| 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4636,3 +4673,11 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   imposible deja toda la cola en `unavailable` (igual que `invalid_row` de 5.4: falla cerrado). `X-Device-Id` en
   mayúsculas se descarta, no se normaliza: 5.6 responde 400 a ese id, así que nunca hay un bloqueo suyo que
   reconocer. Del `/code-review high` de 5.5 (#2, #3, #4, #5).
+- **(5.6, aceptado)** `editLockStore.bounded` repite la forma del tope de `queueStateStore.runCross` (carrera +
+  conexión tardía devuelta + `ROLLBACK`/destruir) y `isRole`/`toDate`; difieren en el re-armado por sentencia (5.6) y
+  en `READ ONLY`. Extraer un `runBoundedTransaction` compartido toca 5.4 y sus tests de secuencia de sentencias: fuera
+  de alcance. Un arreglo en uno no llega al otro. Del `/code-review high` de 5.6 (#5).
+- **(5.6, aceptado)** La poda (bloqueos muertos hace > 1 h) corre en **cada** latido y recorre la tabla entera (sin
+  índice en `editing_until`). La tabla tiene a lo sumo unas pocas filas vivas (duran segundos) más las del día sin
+  podar; con `SKIP LOCKED` no espera a nadie. Mover la poda al cron de reconciliación si la tabla creciera. Del
+  `/code-review high` de 5.6 (#6).
