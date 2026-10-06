@@ -54,7 +54,7 @@ const DUE = (p: string) => `${p}stamp_requested AND ${p}status IN ('Draft', 'Rej
        )`;
 
 type Time = Date | string;
-interface LeaseRow {
+export interface LeaseRow {
   invoice_id: string;
   document_kind: string;
   target_invoice_id: string | null;
@@ -66,8 +66,13 @@ interface LeaseRow {
   previous_us: string | null;
 }
 
-const US = (col: string) => `(extract(epoch FROM ${col}) * 1000000)::bigint`;
+/** µs since the epoch, as text-safe bigint (11.12 shares it with the manual lease). */
+export const US = (col: string) => `(extract(epoch FROM ${col}) * 1000000)::bigint`;
 const asDate = (v: Time): Date => (v instanceof Date ? v : new Date(v));
+
+/** What every lease returns (`toLease`); `picked.previous_us` is the stamp it replaced. */
+export const LEASE_RETURNING = `RETURNING i.invoice_id, i.document_kind, i.target_invoice_id, i.status, i.emitted_at, i.dian_status_changed_at,
+       (i.dian_errors IS NOT NULL AND i.dian_errors <> '') AS has_errors, ${US("i.dian_checked_at")}::text AS checked_us, picked.previous_us`;
 
 /** §10.2-E — pick up to `limit` due invoices (oldest check first) and stamp them in the same statement. */
 export async function leaseDianCandidates(limit: number): Promise<DianLease[]> {
@@ -84,21 +89,22 @@ export async function leaseDianCandidates(limit: number): Promise<DianLease[]> {
      ) AS picked
      WHERE i.invoice_id = picked.invoice_id
        AND ${DUE("i.")}
-     RETURNING i.invoice_id, i.document_kind, i.target_invoice_id, i.status, i.emitted_at, i.dian_status_changed_at,
-       (i.dian_errors IS NOT NULL AND i.dian_errors <> '') AS has_errors, ${US("i.dian_checked_at")}::text AS checked_us, picked.previous_us`,
+     ${LEASE_RETURNING}`,
     [DRAFT_GIVE_UP_MS, [...DRAFT_CHECK_POINTS_MS], REJECTED_GIVE_UP_MS, REJECTED_RECHECK_MS, Math.min(limit, MAX_DIAN_LEASE)],
   );
-  return result.rows.map((row) => ({
-    invoiceId: row.invoice_id,
-    kind: row.document_kind as DianDocumentKind,
-    targetInvoiceId: row.target_invoice_id === null || row.target_invoice_id.trim() === "" ? null : row.target_invoice_id,
-    status: row.status as RefreshableStatus,
-    emittedAt: asDate(row.emitted_at),
-    statusChangedAt: row.dian_status_changed_at === null ? null : asDate(row.dian_status_changed_at),
-    hasErrors: row.has_errors === true,
-    token: { checkedUs: String(row.checked_us), previousUs: row.previous_us === null ? null : String(row.previous_us) },
-  }));
+  return result.rows.map(toLease);
 }
+
+export const toLease = (row: LeaseRow): DianLease => ({
+  invoiceId: row.invoice_id,
+  kind: row.document_kind as DianDocumentKind,
+  targetInvoiceId: row.target_invoice_id === null || row.target_invoice_id.trim() === "" ? null : row.target_invoice_id,
+  status: row.status as RefreshableStatus,
+  emittedAt: asDate(row.emitted_at),
+  statusChangedAt: row.dian_status_changed_at === null ? null : asDate(row.dian_status_changed_at),
+  hasErrors: row.has_errors === true,
+  token: { checkedUs: String(row.checked_us), previousUs: row.previous_us === null ? null : String(row.previous_us) },
+});
 
 /**
  * Give back a lease never read (11.8 stopped: no time, no quota, a Siigo error):

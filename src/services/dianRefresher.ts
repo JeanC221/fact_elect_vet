@@ -6,7 +6,7 @@ import { ReconciliationBudgetExhaustedError } from "@/services/invoiceReconcilia
 import { SiigoApiError } from "@/services/siigoApi";
 import type { SiigoAuthResult } from "@/services/siigoAuth";
 import type { Deadline } from "@/services/httpTimeout";
-import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
+import type { DianRefreshTrigger, ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
 
 /**
  * Task 11.8 — one DIAN status refresh pass over invoices and (11.9) credit
@@ -27,18 +27,22 @@ export const MIN_DOC_BUDGET_MS = 20_000;
 /** Kept out of every Siigo read: the writes and the audit event of the document being read. */
 export const DIAN_WRITE_RESERVE_MS = 5_000;
 
-export interface DianRefreshOptions {
-  trigger: ReconcileTrigger;
+/** Who started it: a pass (actor `system`, or `admin` from the panel) or, task 11.12, a row's button (the session's role). */
+type DianRefreshCaller = { trigger: ReconcileTrigger } | { trigger: "manual"; actor: "admin" | "employee" };
+
+export type DianRefreshOptions = DianRefreshCaller & {
   /** What the claims left of the pass's cap; ≤ 0 → nothing is leased and Siigo is not called. */
   maxSiigoRequests: number;
   /** Documents leased (≤ `MAX_DIAN_LEASE`). */
   maxDocs?: number;
-}
+};
 
 export interface DianRefreshDeps {
   /** The pass's token (shared with the claims); called only when a document is about to be read. */
   getSiigo: () => Promise<SiigoAuthResult>;
   deadline: Deadline;
+  /** Task 11.12 — the documents to read instead of the schedule's (`leaseDianCandidates`): the button's one row. */
+  lease?: (limit: number) => Promise<DianLease[]>;
 }
 
 export interface DianRefreshSummary {
@@ -70,7 +74,7 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
   };
   let leases: DianLease[];
   try {
-    leases = await leaseDianCandidates(Math.min(maxDocs, MAX_DIAN_LEASE, cap));
+    leases = await (deps.lease ?? leaseDianCandidates)(Math.min(maxDocs, MAX_DIAN_LEASE, cap));
   } catch (err) {
     console.error("[dian] no se pudieron arrendar los documentos a consultar:", err);
     return { ...summary, stop: "database_unavailable" };
@@ -102,7 +106,7 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
       console.error("[dian] falló la consulta del estado DIAN; la pasada DIAN termina:", err);
       summary.stop = siigoStop(err);
       unread.push(lease);
-      await audit(options.trigger, lease, { code: summary.stop, transition: false });
+      await audit(options, lease, { code: summary.stop, transition: false });
       continue;
     }
     summary.checked++;
@@ -117,17 +121,18 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
       outcome = { code: "database_unavailable", transition: false };
     }
     if (!outcome.transition) summary.unresolved++;
-    await audit(options.trigger, lease, outcome);
+    await audit(options, lease, outcome);
   }
   await releaseUnread(unread);
   return summary;
 }
 
-function audit(trigger: ReconcileTrigger, lease: DianLease, outcome: Outcome): Promise<void> {
+function audit(caller: DianRefreshCaller, lease: DianLease, outcome: Outcome): Promise<void> {
+  const trigger: DianRefreshTrigger = caller.trigger;
   return writeAuditEvent({
     event: "dian.refresh",
     outcome: outcome.transition && !outcome.anomaly ? "ok" : "uncertain",
-    actor_role: trigger === "admin" ? "admin" : "system",
+    actor_role: caller.trigger === "manual" ? caller.actor : caller.trigger === "admin" ? "admin" : "system",
     code: outcome.code,
     document_id: lease.invoiceId,
     detail: { previousStatus: lease.status, statusRaw: outcome.statusRaw ?? undefined, trigger, kind: lease.kind },

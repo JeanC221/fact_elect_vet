@@ -4715,10 +4715,9 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     el rechazo (solo `Rejected` con `dian_errors`) + instrucción de Siigo Nube, «Última consulta DIAN: hace N min», y
     botón «Consultar DIAN» **solo si llega `onCheckDian`**. `page.tsx`: banner «N facturas rechazadas por la DIAN»
     (derivado de `history`, 0 peticiones) y mensaje de `:414` con el número de factura.
-  - **Pendiente (11.12):** `page.tsx` **no** pasa `onCheckDian` todavía (la ruta no existe); 11.12 cablea el botón y
-    `busyDianCheck`. Test: `InvoiceHistory.test.ts` (`renderToStaticMarkup`, como `ConsultationQueue.test.ts`).
+  - **Hecho en 11.12:** `page.tsx` pasa `onCheckDian` y `busyDianCheck` (`handleCheckDian`). Test: `InvoiceHistory.test.ts` (`renderToStaticMarkup`, como `ConsultationQueue.test.ts`).
 
-- [ ] **11.12 — Consulta manual por fila**
+- [x] **11.12 — Consulta manual por fila** — (este commit), 3.121 tests
   - Modelo: **Opus** — escribe el estado DIAN del historial.
   - Archivos: `src/app/api/invoices/[id]/dian-status/route.ts` (nuevo) + test, `src/mappers/auditEvent.ts`.
   - Cambio: §10.2-G.
@@ -4726,6 +4725,56 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     `trigger: "manual"`; `maxDuration` en `maxDuration.test.ts`; gates.
   - Commit: `feat(dian): on-demand DIAN status check for one document`
   - Depende de: 11.7 (11.9 para NC).
+  - **Hecho.** `POST /api/invoices/[id]/dian-status` (`requireSession`, empleado y admin; id con el schema de la
+    descarga, movido a `schemas/siigoDocumentId.ts`; `maxDuration = 60`, presupuesto `DIAN_CHECK_BUDGET_MS = 50 s`,
+    fijado en `maxDuration.test.ts`). Lógica en `services/dianManualCheck.ts` — `checkDianDocument` corre **la misma
+    pasada de 11.8** (`runDianRefresh`, `maxSiigoRequests = 2`, `maxDocs = 1`) con el lease inyectado
+    (`deps.lease`, nuevo): mismo lector, decisión, escrituras (factura y, 11.9, NC con su claim), `/stamp/errors`,
+    liberación del lease no leído y `dian.refresh`. Así se cumple la nota de 11.7 (#2): lease de **una** fila y luego
+    `applyInvoiceStampRead`, nunca escribir sin lease.
+    - **Lease manual** (`leaseDianDocument`): el mismo sello que `leaseDianCandidates` (`dian_checked_at = now()`,
+      contador con tope), puerta `status ∈ {Draft, Rejected}`, `document_kind` conocido, `stamp_requested IS TRUE`
+      salvo admin (`$2`), y `dian_checked_at` ≤ now − 60 s (`DIAN_MANUAL_THROTTLE_MS`) en lugar del calendario.
+      Condición repetida dentro (`FOR UPDATE`, sin `SKIP LOCKED`: espera y re-evalúa) y fuera. Tras un clic el punto
+      del calendario queda consumido (la pasada no relee el mismo punto).
+    - **Sin lease → por qué** (una lectura de la fila): no existe → 404 `invoice_not_found`; `Accepted`/`Annulled` →
+      409 `dian_check_not_applicable` (`settled`); `document_kind` NULL → 409 (`unknown_kind`, también admin);
+      `stamp_requested` no `true` y empleado → 409 (`stamp_not_requested`); leída en 60 s → 200 `throttled` con la
+      fila; pasa todas las puertas sin lease (se movió bajo el clic) → 409 `dian_check_busy`. Ninguno llama a Siigo.
+    - **Con lease:** 200 `{ result: "checked", outcome: accepted | rejected | unchanged, entry }` (la fila releída;
+      `null` si la relectura falla). Siigo no respondió / sin tiempo → 502 `siigo_unavailable` (lease devuelto: el
+      reintento no queda limitado). Escritura fallida → 503.
+    - **Auditoría:** `DIAN_REFRESH_TRIGGERS` = `RECONCILE_TRIGGERS` + `manual`, solo en `dian.refresh` (los demás
+      eventos no lo aceptan); `actor_role` = rol de la sesión (`DianRefreshOptions` es una unión: `manual` exige
+      `actor`).
+    - **UI:** `page.tsx` cablea `onCheckDian`/`busyDianCheck` (11.11); `mappers/dianCheck.ts` parsea la respuesta,
+      reemplaza la fila por id y arma el toast desde el estado **actual** de la fila (nunca promete otra consulta
+      automática). El botón sigue con `canCheckDian` (factura con envío pedido): el forzado de admin existe en el
+      servidor, sin botón propio.
+  - **Decisión (§H «11.1, para 11.12»):** empleado = solo `stamp_requested IS TRUE`; admin fuerza filas `NULL`/`false`
+    (cada clic = 1 GET sobre un `Draft` que puede ser final). Filas legadas sin `document_kind`: nadie (la decisión
+    de 11.4 necesita el tipo).
+  - **Desvíos de archivos:** además de los 2 previstos, `dianManualCheck.ts` (nuevo, para no inflar
+    `dianStatusStore.ts`: este solo exporta `US`, `LeaseRow`, `LEASE_RETURNING`, `toLease`), `dianRefresher.ts`
+    (`deps.lease`, trigger `manual`), `httpTimeout.ts` (`DIAN_CHECK_BUDGET_MS`), `schemas/siigoDocumentId.ts`
+    (schema compartido, sin duplicarlo), `mappers/dianCheck.ts` y `page.tsx` (botón de 11.11).
+  - **Postgres 16 local** (`invoices` mínima + `SQL_T11_estado_dian.sql`): matriz de 12 filas × empleado/admin
+    (estados, `stamp_requested` NULL/false, `document_kind` NULL/NC/parcial, 59 s/61 s/futuro), liberación
+    µs-exacta y contador restaurado; 20 × 8 clics simultáneos → exactamente 1 lease por ronda, contador = 1;
+    20 × clic vs `leaseDianCandidates` → exactamente 1 lector; extremo a extremo con Siigo falso (`Accepted` →
+    fila `Accepted` + CUFE, 1 GET; segundo clic → `settled` sin GET; 5 s → `throttled`; 500 → lease devuelto
+    µs-exacto; sin tiempo → fila intacta). 39/39. **Mutaciones** (todas detectadas): sin puerta `stamp_requested`
+    (2), throttle invertido (4), `Accepted` candidata (1), sin `FOR UPDATE` **y** sin condición exterior (2);
+    `throttled` sin `recent`, forzar siempre, clasificar sin puerta de empleado (tests unitarios). Quitar solo una de
+    las dos guardas de concurrencia no lo detecta nada: cada una basta sola (el `UPDATE` re-evalúa tras esperar).
+  - **Del `/code-review high` (9 hallazgos):** aplicados #1 (503 tras un fallo al guardar el detalle con el lease
+    retenido: mensaje «reintente en 1 minuto», válido en ambos casos), #3 (toast «se volverá a consultar
+    automáticamente» falso tras 72 h, fila forzada, 404 o `row_changed`: ahora dice el estado actual), #4
+    (`busyDianCheck` de un solo id: el `finally` de A soltaba el de B), #5 (`recent` sin usar: ahora distingue
+    `throttled` de `busy`), #6 (doble lectura de la fila), #7 (lease dentro de `deps.lease`: sin bandera ni
+    liberación propia) y #8 (`as DianRefreshOptions` del test anulaba la unión). #2 y #9 → §H.
+  - **Tamaño:** `dianRefresher.ts` 194 → 199, `dianStatusStore.ts` 175 → 181 (límite flexible, nota de 11.8);
+    `page.tsx` 468 → 488 (ya violado).
 
 - [x] **11.13 — Panel «Estado DIAN» en Ajustes y `reason` de la cola** — (este commit), 3.067 tests
   - Modelo: **Opus** — toca el mapper de estado de la cola (`queueState.ts`); el panel solo es UI.
@@ -4894,6 +4943,7 @@ Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición d
 | 11.9b | (este commit) | 3.013 | 2026-10-06 | Claims con NC devuelta y no aceptada dejan de ser liberables: `annulling` con `last_error` → 409 `claim_annulment_unconfirmed` / `refused_unconfirmed`; NC parcial `rejected` con documento → 409 `claim_resolved`; panel sin botón en ambos. `annulmentUnconfirmedMessage` ya no pide liberar. Postgres 16 local: predicados de ambos `DELETE`. +8 tests; 4 mutaciones detectadas. `/code-review high`: 8 hallazgos, 2 aplicados (#4, #6), #1/#2 → §H (consecuencia aceptada), #3/#5/#7/#8 descartados. Gates: 113 archivos / 3.013 tests, `tsc` 0, build exit 0 |
 | 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
 | 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
+| 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5464,7 +5514,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   índice en `editing_until`). La tabla tiene a lo sumo unas pocas filas vivas (duran segundos) más las del día sin
   podar; con `SKIP LOCKED` no espera a nadie. Mover la poda al cron de reconciliación si la tabla creciera. Del
   `/code-review high` de 5.6 (#6).
-- **(11.1, para 11.12)** Tras el backfill, las 4 filas de sandbox quedan `document_kind = 'invoice'` con
+- **(11.1, para 11.12) — Hecho en 11.12** (empleado: solo `stamp_requested IS TRUE`; admin fuerza). Tras el backfill, las 4 filas de sandbox quedan `document_kind = 'invoice'` con
   `stamp_requested` NULL; la puerta del botón de §10.2-G («`stamp_requested` **o** `document_kind` conocido») las
   admite, y cada pulsación gasta 1 GET de Siigo sobre un documento cuyo `Draft` es final (caso 1 de §10.1-B). §10.2-B
   lo quiere así («el admin puede forzar»), pero el botón es para cualquier sesión. 11.12 debe decidir: exigir
@@ -5562,6 +5612,15 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   cuenta en «N facturadas ocultas». Lo visible está en el panel «Estado DIAN» (admin) y en el historial (11.11). Salida
   si Jean lo quiere en la cola: listar FACTURADO con `reason` ≠ null (cambia §9.5-4) o un contador aparte. Del
   `/code-review high` de 11.13 (#7).
+- **(11.12, abierto, bajo — sin tope global de Siigo en el botón)** El límite es por fila (60 s), no global: una
+  sesión puede pulsar N filas (o un script, N ids) → hasta 2 GET por fila y minuto fuera del tope por pasada de
+  §10.1-E; y un GET fallido devuelve el lease (necesario para no perder el punto del calendario), así que durante una
+  caída de Siigo cada clic vuelve a llamar. Radio: solo filas `Draft`/`Rejected` con envío pedido (pocas) y sesión
+  válida; Siigo corta con 429 y el lector lo trata como fallo. Salida si se mide presión: un contador global por
+  minuto (patrón `reconcileThrottle.ts`) o no devolver el lease en el camino manual. Del `/code-review high` de 11.12 (#2).
+- **(11.12, descartado)** Los clics manuales suman `dian.refresh` y `dian_check_count` (#9): ambos registran
+  lecturas reales; una anomalía de NC vista en un clic es la misma anomalía (su conteo «veces» es correcto). El
+  tope de 5 × 200 eventos del panel (11.13) ya avisa cuando no cubre los 30 días.
 - **(11.13, aceptado)** Anomalías de NC: la ruta de auditoría no filtra por `code`, así que el panel lee hasta 1.000
   eventos `dian.refresh` de 30 días y avisa hasta dónde llegó. Una anomalía abierta se repite en cada lectura mientras
   la fila sigue en lease; una vieja fuera de lease puede quedar fuera de la ventana. Arreglo si molesta: filtro `code`

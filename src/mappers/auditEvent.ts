@@ -30,6 +30,9 @@ const count = z.number().int().min(0);
 /** Task 6.7 — what started a reconciliation pass (§8.2-E/F/G). */
 export const RECONCILE_TRIGGERS = ["cron", "queue", "admin"] as const;
 export type ReconcileTrigger = (typeof RECONCILE_TRIGGERS)[number];
+/** Task 11.12 — `dian.refresh` also runs from a row's «Consultar DIAN» button (`manual`); no other event does. */
+export const DIAN_REFRESH_TRIGGERS = [...RECONCILE_TRIGGERS, "manual"] as const;
+export type DianRefreshTrigger = (typeof DIAN_REFRESH_TRIGGERS)[number];
 
 /** `code` of `claim.reconcile`: the §8.2-D table plus 6.6's extra codes, nothing else. */
 export const CLAIM_RECONCILE_CODES = [
@@ -90,7 +93,7 @@ export const AUDIT_DETAIL_SCHEMAS = {
     .object({
       // 50 code points, as `dian_status_raw` (`char_length`): `.max()` counts UTF-16 units and would drop an emoji status.
       previousStatus: z.enum(["Draft", "Rejected"]), statusRaw: z.string().min(1).refine((s) => Array.from(s).length <= 50),
-      trigger: z.enum(RECONCILE_TRIGGERS),
+      trigger: z.enum(DIAN_REFRESH_TRIGGERS),
       kind: z.enum(["invoice", "credit_note", "partial_credit_note"]),
     })
     .partial()

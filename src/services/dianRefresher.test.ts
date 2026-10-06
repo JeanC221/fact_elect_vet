@@ -71,10 +71,10 @@ vi.mock("@/services/dianCreditNoteStore", async () => {
 
 vi.mock("@/services/auditLog", () => ({ writeAuditEvent: vi.fn(async () => undefined) }));
 
-import { runDianRefresh, MIN_DOC_BUDGET_MS, type DianRefreshOptions } from "./dianRefresher";
+import { runDianRefresh, MIN_DOC_BUDGET_MS } from "./dianRefresher";
 import { leaseDianCandidates } from "@/services/dianStatusStore";
 import { writeAuditEvent } from "@/services/auditLog";
-import { sanitizeAuditEvent } from "@/mappers/auditEvent";
+import { sanitizeAuditEvent, type ReconcileTrigger } from "@/mappers/auditEvent";
 
 const fetchMock = vi.fn(async (url: string) => {
   const path = new URL(url).pathname;
@@ -98,7 +98,7 @@ const errors = (id: string, body: unknown, status = 200) => fake.routes.set(`/v1
 const paths = () => fetchMock.mock.calls.map(([u]) => new URL(u).pathname);
 const audits = () => vi.mocked(writeAuditEvent).mock.calls.map(([e]) => e);
 
-function run(over: Partial<DianRefreshOptions> = {}) {
+function run(over: { trigger?: ReconcileTrigger; maxSiigoRequests?: number; maxDocs?: number } = {}) {
   return runDianRefresh({ trigger: "cron", maxSiigoRequests: 12, ...over }, { getSiigo, deadline });
 }
 
@@ -194,6 +194,25 @@ describe("runDianRefresh — one read per document", () => {
     fake.leases = [lease("A")];
     await run({ trigger: "admin" });
     expect(audits()[0]).toMatchObject({ actor_role: "admin", detail: expect.objectContaining({ trigger: "admin" }) });
+  });
+
+  it("11.12 — the manual trigger writes as the session's role, and the dian.refresh event keeps `manual`", async () => {
+    fake.leases = [lease("A")];
+    stamp("A", { status: "Draft" });
+    await runDianRefresh({ trigger: "manual", actor: "employee", maxSiigoRequests: 12 }, { getSiigo, deadline });
+    const event = audits()[0];
+    expect(event).toMatchObject({ actor_role: "employee", detail: expect.objectContaining({ trigger: "manual" }) });
+    expect(sanitizeAuditEvent(event)?.detail).toMatchObject({ trigger: "manual" });
+  });
+
+  it("11.12 — an injected lease replaces the schedule's (the button's one row)", async () => {
+    stamp("B", { status: "Accepted", cufe: "CUFE-B" });
+    const own = vi.fn(async () => [lease("B")]);
+    const summary = await runDianRefresh({ trigger: "manual", actor: "admin", maxSiigoRequests: 2, maxDocs: 1 }, { getSiigo, deadline, lease: own });
+    expect(own).toHaveBeenCalledWith(1);
+    expect(leaseDianCandidates).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ checked: 1, accepted: 1, siigoRequests: 1 });
+    expect(audits()[0]).toMatchObject({ actor_role: "admin", document_id: "B" });
   });
 });
 

@@ -64,3 +64,11 @@ export const REQUEST_BUDGET_MS = 280_000;
  * margin (same pattern as REQUEST_BUDGET_MS); keep them in sync.
  */
 export const QUEUE_BUDGET_MS = 60_000;
+
+/**
+ * Task 11.12 — budget of one «Consultar DIAN» (`POST /api/invoices/[id]/dian-status`):
+ * a token plus 1–2 Siigo GETs capped at 30 s each, the first only with ≥ 20 s
+ * left (`MIN_DOC_BUDGET_MS`). The route's `maxDuration` (60) is this + 10 s
+ * margin for the writes; keep them in sync.
+ */
+export const DIAN_CHECK_BUDGET_MS = 50_000;

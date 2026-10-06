@@ -41,6 +41,7 @@ import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import { translateSiigoError, retryWithBackoff, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
+import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
@@ -73,6 +74,7 @@ export default function HomePage() {
   const [isAnnulling, setIsAnnulling] = useState(false);
   const [annulError, setAnnulError] = useState<string | null>(null);
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
+  const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
   const options = useEmissionOptions();
   // C-19 — partial credit-note queue.
@@ -271,6 +273,24 @@ export default function HomePage() {
     }
   }, [showToast, history]);
 
+  // Task 11.12 — one row's «Consultar DIAN»: the server reads Siigo (≤ 1/min per row) and returns the row as it is now.
+  const handleCheckDian = useCallback(async (invoiceId: string) => {
+    setBusyDianCheck(invoiceId);
+    const label = history.find((e) => e.invoiceId === invoiceId)?.invoiceNumber ?? invoiceId;
+    try {
+      const { ok, data } = await apiRequest<{ error?: { message?: string } }>(`/api/invoices/${encodeURIComponent(invoiceId)}/dian-status`, { method: "POST" });
+      const parsed = ok ? parseDianCheckResponse(data) : null;
+      if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento."); return; }
+      updateHistory((prev) => applyDianCheckToHistory(prev, parsed.entry));
+      showToast(dianCheckToastMessage(label, parsed));
+    } catch {
+      showToast("Error de red al consultar el estado DIAN. Reintente en un momento.");
+    } finally {
+      // Another row's check may have started meanwhile: clear only this one's.
+      setBusyDianCheck((current) => (current === invoiceId ? null : current));
+    }
+  }, [history, showToast, updateHistory]);
+
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
     if (!row || row.status !== "Accepted") { showToast("Solo se pueden anular facturas aceptadas por la DIAN."); return; }
@@ -451,7 +471,7 @@ export default function HomePage() {
           <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
           </>
         ) : (
-          <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} />
+          <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} documentTypeId={options.documentTypeId} sellerId={options.sellerId} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
