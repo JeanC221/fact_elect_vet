@@ -4531,7 +4531,9 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     corte por cupo 0, quitar el tope de cupo antes de `/stamp/errors`, no liberar, `/stamp/errors` solo en
     `already_rejected`, quitar el corte `siigo_cap` a mitad de pasada.
   - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `.clinerules`); `claimReconciler.ts` 688 → 721 (ya violado;
-    solo el callback, el memo y el flag). Partir `dianRefresher.ts` se deja para 11.9, que le añade las NC.
+    solo el callback, el memo y el flag). Aceptado por Jean (2026-10-06): el límite de 150 es flexible en archivos
+    importantes si el exceso es pequeño. **Para 11.9:** la lógica de NC va en su propio módulo, no dentro de
+    `dianRefresher.ts` (crecería a ~250+).
 
 - [ ] **11.9 — NC no aceptadas: cierre de claims cuando la DIAN acepta**
   - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` y tope de crédito.
