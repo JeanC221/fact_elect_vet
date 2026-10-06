@@ -1552,8 +1552,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   servidor rechaza anular un original no `Accepted` (409 `source_not_accepted`). UI: «Rechazada por la DIAN» con detalle,
   botón «Consultar DIAN» por fila (60 s por fila), aviso en la pantalla principal, razón `dian_pending` en la cola y panel
   admin «Estado DIAN» en Ajustes. **Excepciones:** **P-1 abierto** (`scripts/medir-t11.ts` sin ejecutar;
-  `EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles); preguntas 7–8 de
-  §10.5 (quién corrige un rechazo; abandonar el documento) abiertas por defecto. 3.121 tests.
+  `EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles). Preguntas 7–8 de §10.5 respondidas por Jean: corrige el admin/contadora en Siigo Nube; abandonar = anular en Siigo, fuera de la app. 3.121 tests.
 
 ### Resolved — Tarea 5, cola autoritativa y bloqueo blando (2026-10-06)
 
