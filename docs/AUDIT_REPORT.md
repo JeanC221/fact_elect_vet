@@ -4700,7 +4700,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     la spec); #8 test del camino `Accepted` redundante (es el criterio de aceptación). #2 → §H (NC parcial).
     **Mutaciones:** guard `!== "Rejected"` → 14 tests fallan; sacar el código del pass-through → 1.
 
-- [ ] **11.11 — UI del historial y aviso en la pantalla principal**
+- [x] **11.11 — UI del historial y aviso en la pantalla principal** — (este commit), 3.043 tests
   - Modelo: **Sonnet** — UI.
   - Archivos: `src/components/InvoiceHistory.tsx`, `src/app/page.tsx`, `src/components/StatusBadge.tsx`.
   - Cambio: §10.1-F: etiqueta «Rechazada por la DIAN», detalle desplegable, «Última consulta DIAN», «Consultar DIAN»
@@ -4709,6 +4709,14 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Aceptación: estados por fila en test de componente; el banner no hace peticiones; gates.
   - Commit: `feat(history): show DIAN rejection details and manual status check`
   - Depende de: 11.6 (campos); el botón, de 11.12. El mensaje de `:414` puede ir solo y antes.
+  - **Hecho.** `StatusBadge`: «Rechazada por la DIAN». `InvoiceHistoryRow` lleva `stampRequested`, `documentKind`,
+    `dianCheckedAt`, `dianErrors`; helpers puros `canCheckDian` (mismo predicado que 11.7: `stampRequested` + `invoice` +
+    `Draft`/`Rejected`), `countDianRejected`, `formatDianCheckedAgo(checkedAt, now)`. `InvoiceHistory`: `<details>` con
+    el rechazo (solo `Rejected` con `dian_errors`) + instrucción de Siigo Nube, «Última consulta DIAN: hace N min», y
+    botón «Consultar DIAN» **solo si llega `onCheckDian`**. `page.tsx`: banner «N facturas rechazadas por la DIAN»
+    (derivado de `history`, 0 peticiones) y mensaje de `:414` con el número de factura.
+  - **Pendiente (11.12):** `page.tsx` **no** pasa `onCheckDian` todavía (la ruta no existe); 11.12 cablea el botón y
+    `busyDianCheck`. Test: `InvoiceHistory.test.ts` (`renderToStaticMarkup`, como `ConsultationQueue.test.ts`).
 
 - [ ] **11.12 — Consulta manual por fila**
   - Modelo: **Opus** — escribe el estado DIAN del historial.

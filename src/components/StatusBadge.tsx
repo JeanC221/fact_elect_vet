@@ -20,7 +20,7 @@ const STATUS_CONFIG: Record<
     Icon: Clock,
   },
   Rejected: {
-    label: "Rechazada",
+    label: "Rechazada por la DIAN",
     text: "text-status-rejected-text",
     bg: "bg-status-rejected-bg",
     border: "border-status-rejected-border",

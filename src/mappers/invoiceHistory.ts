@@ -120,6 +120,37 @@ export interface InvoiceHistoryRow {
   paymentMethod: string;
   emittedAt: Date;
   formSnapshot?: QuickEditFormValues;
+  /** Task 11.11 — DIAN tracking, straight from the entry (absent = never checked / legacy row). */
+  stampRequested?: boolean;
+  documentKind?: DocumentKind;
+  dianCheckedAt?: Date;
+  dianErrors?: string;
+}
+
+/**
+ * Task 11.11 — rows the manual «Consultar DIAN» applies to: an invoice whose
+ * stamp was requested and that the DIAN has not settled (same predicate as the
+ * refresh candidates, `dianStatusStore.ts`).
+ */
+export function canCheckDian(
+  r: Pick<InvoiceHistoryRow, "status" | "stampRequested" | "documentKind">,
+): boolean {
+  return r.stampRequested === true && r.documentKind === "invoice" && (r.status === "Draft" || r.status === "Rejected");
+}
+
+/** Task 11.11 — «N facturas rechazadas por la DIAN» banner count (from the loaded history, 0 requests). */
+export function countDianRejected(entries: ReadonlyArray<Pick<InvoiceHistoryEntry, "status">>): number {
+  return entries.filter((e) => e.status === "Rejected").length;
+}
+
+/** Task 11.11 — «hace N min» for the last DIAN check. Pure: `now` is passed in. */
+export function formatDianCheckedAgo(checkedAt: Date, now: Date): string {
+  const min = Math.max(0, Math.floor((now.getTime() - new Date(checkedAt).getTime()) / 60_000));
+  if (min < 1) return "hace menos de 1 min";
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `hace ${h} h`;
+  return `hace ${Math.floor(h / 24)} d`;
 }
 
 /** DIAN status filter tabs for the history view. */
@@ -412,6 +443,10 @@ export function buildInvoiceHistory(
       paymentMethod: e.paymentMethod || "Pendiente",
       emittedAt: e.emittedAt,
       formSnapshot: e.formSnapshot,
+      stampRequested: e.stampRequested,
+      documentKind: e.documentKind,
+      dianCheckedAt: e.dianCheckedAt,
+      dianErrors: e.dianErrors,
     };
   });
 }

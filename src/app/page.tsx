@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
-import { CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
@@ -30,6 +30,7 @@ import {
   serializeInvoiceHistory,
   parseInvoiceHistory,
   parseHistoryResult,
+  countDianRejected,
   historyNotPersistedMessage,
   invoiceHistoryEntrySchema,
   type InvoiceHistoryEntry,
@@ -410,7 +411,7 @@ export default function HomePage() {
       void handleRefresh();
       const number = response.number ?? response.id;
       if (response.status === "Accepted") { setSelectedId(null); showToast(`Factura ${number} generada con éxito · CUFE: ${response.cufe}`); }
-      else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: "La DIAN rechazó la factura. Corrija los datos y reintente.", severity: "error", quickAction: "none", retryable: false }); }
+      else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: `La DIAN rechazó la factura ${number}. No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.`, severity: "error", quickAction: "none", retryable: false }); }
       else {
         setSelectedId(null);
         showToast("Factura guardada como borrador en Siigo (pendiente de timbrar).");
@@ -425,6 +426,8 @@ export default function HomePage() {
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
 
+  const dianRejected = countDianRejected(history);
+
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
       <NavBar />
@@ -434,6 +437,12 @@ export default function HomePage() {
             <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}</button>
           ))}
         </nav>
+        {dianRejected > 0 && (
+          <div role="alert" className="flex items-center gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2 text-sm font-semibold text-status-rejected-text">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{dianRejected === 1 ? "1 factura rechazada por la DIAN" : `${dianRejected} facturas rechazadas por la DIAN`}. Corríjalas y reenvíelas desde Siigo Nube; no las emita de nuevo aquí.</span>
+          </div>
+        )}
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={displayError} retryAttempt={retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
         {tab === "queue" ? (
