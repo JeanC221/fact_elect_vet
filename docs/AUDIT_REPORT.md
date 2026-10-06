@@ -4321,12 +4321,13 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     4 `CHECK` con nombre (`document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count ≥ 0`).
     Respuestas 2 y 6 de §10.5 **asumidas por defecto** (no estaban registradas): el SQL no se ejecuta hasta 11.2.
 
-- [ ] **11.2 — 👤 Jean corre el SQL y se registra V1–V4**
+- [x] **11.2 — 👤 Jean corre el SQL y se registra V1–V4**
   - Modelo: **Haiku** — solo registro.
   - Archivos: este informe.
   - Aceptación: 8 columnas nuevas, `CHECK` de `document_kind`, índice parcial, recuento por tipo/estado.
   - Commit: `docs: record T11 SQL verification`
   - Depende de: 11.1.
+  - **Resultado (2026-10-06, proyecto `fact-elect-vet`):** SQL aplicado vía SQL Editor de Supabase (idempotente; segunda ejecución no pisa nada). V1 = **19 columnas** (11 originales + 8 nuevas: `stamp_requested`, `document_kind`, `target_invoice_id`, `dian_status_raw`, `dian_checked_at`, `dian_check_count`, `dian_status_changed_at`, `dian_errors`), con tipos correctos (boolean, text, smallint, timestamptz) y nullability ✅; V2 = **5 CHECK constraints** nombrados (status con 4 valores + `invoices_document_kind_check` con 3 valores + `invoices_dian_status_raw_check` ≤ 50 + `invoices_dian_errors_check` ≤ 2.000 + `invoices_dian_check_count_check` ≥ 0) ✅; V3 = **índice parcial** `invoices_dian_refresh_idx` (dian_checked_at NULLS FIRST, WHERE stamp_requested AND status IN ('Draft', 'Rejected')) ✅; V4 = recuento por tipo/estado/envío: 4 filas con `document_kind='invoice'`/`status='Draft'`/`stamp_requested=NULL`, 2 con `document_kind=NULL`/`status='Draft'`/`stamp_requested=NULL`, 0 con `target_invoice_id` (todavía), 0 con `dian_checked_at` ✅. Ningún código que lea las columnas nuevas se deploya antes de este punto.
 
 - [ ] **11.3 — Script de medición de `stamp` y `/stamp/errors` (P-1)**
   - Modelo: **Sonnet** — script aislado, solo GET.
