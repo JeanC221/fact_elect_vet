@@ -26,7 +26,8 @@
  *   POST /auth                        1
  *   por --invoice:  GET factura + GET /stamp/errors     2
  *   por --credit-note: GET nota crédito                 1
- *   Total ≤ 1 + 3·N, con N ≤ 3 documentos (≤ 10)
+ *   por --name (resolver el id): GET /v1/invoices?name= 1 (+ lo de --invoice)
+ *   Total ≤ 1 + 4·N, con N ≤ 3 documentos (≤ 13)
  *
  * Salvaguardas: timeout de 30 s por petición; ante un 429 reintenta UNA vez si
  * `Retry-After` ≤ 30 s, si no, lo reporta y no insiste; nunca hay bucles.
@@ -35,6 +36,12 @@
  * entorno a medir (producción, tras la primera emisión real):
  *   npx tsx --env-file=.env.local scripts/medir-t11.ts \
  *     --invoice=<id> [--invoice=<id>] [--credit-note=<id>] > medicion-t11.txt
+ *
+ * Si solo se tiene el NOMBRE del documento tal como lo muestra Siigo Nube
+ * (prefijo-número, p. ej. FV-003-457; `name` está documentado en §3.3 del
+ * catálogo), se puede pasar `--name=FV-003-457` en lugar de `--invoice=<id>`:
+ * el script resuelve el id con `GET /v1/invoices?name=` y exige UNA sola
+ * coincidencia exacta. No sirve para notas crédito (usar --credit-note=<id>).
  * Sin ids o sin credenciales sale con un mensaje claro y 0 peticiones.
  *
  * Variables: SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID,
@@ -48,7 +55,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRY_AFTER_S = 30;
 const MAX_DOCS = 3;
 const USAGE =
-  "Uso: npx tsx --env-file=.env.local scripts/medir-t11.ts --invoice=<id> [--invoice=<id>] [--credit-note=<id>]  (máx. 3 ids en total)";
+  "Uso: npx tsx --env-file=.env.local scripts/medir-t11.ts --invoice=<id> [--invoice=<id>] [--name=<FV-003-457>] [--credit-note=<id>]  (máx. 3 documentos en total)";
 
 type Json = unknown;
 type Rec = Record<string, unknown>;
@@ -159,21 +166,23 @@ function describeStampErrors(n: number, status: number, body: unknown): void {
 
 interface Args {
   invoices: string[];
+  names: string[];
   creditNotes: string[];
 }
 
 function parseArgs(argv: string[]): Args {
   const invoices: string[] = [];
+  const names: string[] = [];
   const creditNotes: string[] = [];
   for (const a of argv) {
-    const m = /^--(invoice|credit-note)=(.+)$/.exec(a);
+    const m = /^--(invoice|credit-note|name)=(.+)$/.exec(a);
     if (!m) throw new Error(`Argumento no reconocido: ${a}\n${USAGE}`);
-    (m[1] === "invoice" ? invoices : creditNotes).push(m[2].trim());
+    (m[1] === "invoice" ? invoices : m[1] === "name" ? names : creditNotes).push(m[2].trim());
   }
-  const total = invoices.length + creditNotes.length;
+  const total = invoices.length + names.length + creditNotes.length;
   if (total === 0) throw new Error(`No se pasó ningún id; no se hizo ninguna petición.\n${USAGE}`);
   if (total > MAX_DOCS) throw new Error(`Máximo ${MAX_DOCS} ids en total (presupuesto de peticiones); se pasaron ${total}.`);
-  return { invoices, creditNotes };
+  return { invoices, names, creditNotes };
 }
 
 function requireEnv(name: string): string {
@@ -182,8 +191,22 @@ function requireEnv(name: string): string {
   return v;
 }
 
+/** Resuelve `name` → id con el listado; falla si no hay exactamente una coincidencia exacta. */
+async function resolveInvoiceId(name: string, headers: Record<string, string>): Promise<string> {
+  const res = await http("GET", `/v1/invoices?name=${encodeURIComponent(name)}&page=1&page_size=25`, headers);
+  const results = isRec(res.json) && Array.isArray(res.json.results) ? res.json.results : [];
+  const hits = results.filter((r): r is Rec => isRec(r) && r.name === name && typeof r.id === "string");
+  if (res.status !== 200 || hits.length !== 1) {
+    throw new Error(
+      `No se pudo resolver «${name}»: HTTP ${res.status}, ${hits.length} coincidencias exactas (se exige 1). ` +
+        `Revise el nombre tal como lo muestra Siigo Nube (p. ej. FV-003-457) y que las credenciales sean de ese entorno.`,
+    );
+  }
+  return hits[0].id as string;
+}
+
 async function main(): Promise<void> {
-  const { invoices, creditNotes } = parseArgs(process.argv.slice(2));
+  const { invoices: invoiceIds, names, creditNotes } = parseArgs(process.argv.slice(2));
   const partnerId = requireEnv("SIIGO_PARTNER_ID");
   const username = requireEnv("SIIGO_USERNAME");
   const accessKey = requireEnv("SIIGO_ACCESS_KEY");
@@ -198,6 +221,8 @@ async function main(): Promise<void> {
     );
   }
   const headers = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
+  const invoices = [...invoiceIds];
+  for (const name of names) invoices.push(await resolveInvoiceId(name, headers));
 
   L("=".repeat(78));
   L(`T11 — forma real de \`stamp\` y /stamp/errors (Siigo) · ${new Date().toISOString()}`);
@@ -222,7 +247,7 @@ async function main(): Promise<void> {
   }
 
   L("## Consumo");
-  L(`Peticiones HTTP: ${requestCount} (presupuesto ≤ ${1 + 3 * n}) · 429 recibidos: ${rateLimited}`);
+  L(`Peticiones HTTP: ${requestCount} (presupuesto ≤ ${1 + 3 * n + names.length}) · 429 recibidos: ${rateLimited}`);
   L("");
   L("=".repeat(78));
   console.log(out.join("\n"));

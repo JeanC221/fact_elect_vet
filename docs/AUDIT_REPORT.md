@@ -4345,6 +4345,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción, tras la primera emisión real (P-1) y, si
     existe, sobre un documento rechazado; se registra en `EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
     la documentada, se abre un ajuste de 11.4/11.5 **antes** de 11.8.
+  - **Ampliación (2026-10-06):** opción `--name=<prefijo-número>` (p. ej. `FV-003-457`, el nombre que muestra Siigo Nube) que resuelve el id con `GET /v1/invoices?name=` (1 petición más; exige 1 coincidencia exacta). Permite medir cualquier factura aceptada de producción sin esperar a la primera emisión de la app. Presupuesto ≤ 1 + 3·N + nº de `--name`.
 
 - [x] **11.4 — Decisión pura del estado DIAN** — (este commit), 2.827 tests
   - Modelo: **Opus** — decide el estado DIAN del historial.
