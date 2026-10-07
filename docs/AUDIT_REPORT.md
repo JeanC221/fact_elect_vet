@@ -5723,7 +5723,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `docs(siigo): record current Partner-Id, rate-limit and payments contract`
   - Depende de: —.
 
-- [ ] **10.2 — URL base única: módulo y núcleo**
+- [x] **10.2 — URL base única: módulo y núcleo**
   - Modelo: **Sonnet** — configuración.
   - Archivos: `src/services/siigoConfig.ts` (nuevo) + test, `siigoApi.ts`, `siigoAuth.ts`, `siigoCatalogs.ts`.
   - Cambio: §12.2-A. `siigoApi.ts` deja de exportar la constante y exporta `siigoApiBaseUrl` (re-export) para no romper

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl, SiigoApiError } from "@/services/siigoApi";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoCreditNoteResponseSchema, type SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import {
@@ -132,7 +132,7 @@ export async function findCreditNoteByInvoice(
   const matches: { id: string }[] = [];
   let lastPageWasFull = false;
   for (let page = 1; page <= maxPages; page++) {
-    const url = `${SIIGO_API_BASE_URL}/v1/credit-notes?${query}&page=${page}&page_size=100`;
+    const url = `${siigoApiBaseUrl()}/v1/credit-notes?${query}&page=${page}&page_size=100`;
     const timeoutMs = lookupTimeoutMs(deadline);
     if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
     let res: Response;
@@ -181,7 +181,7 @@ export async function fetchCreditNoteDetail(
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `${SIIGO_API_BASE_URL}/v1/credit-notes/${encodeURIComponent(creditNoteId)}`,
+      `${siigoApiBaseUrl()}/v1/credit-notes/${encodeURIComponent(creditNoteId)}`,
       { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
       timeoutMs,
     );

@@ -10,6 +10,7 @@ import {
   type SiigoSeller,
 } from "@/schemas/siigo";
 import { SiigoApiError, toSiigoError } from "./siigoApi";
+import { siigoApiBaseUrl } from "./siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
 
 /**
@@ -18,19 +19,15 @@ import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
  */
 const SIIGO_CATALOG_TIMEOUT_MS = 30_000;
 
-/** Base URL for the Siigo Nube API (override via SIIGO_API_BASE_URL env var). */
-function siigoBaseUrl(): string {
-  return process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com";
-}
-
 /** Shared GET with Partner-Id + Authorization headers; Zod-validates the response. */
 async function getFromSiigo(
   path: string, schema: z.ZodType<unknown>, accessToken: string, partnerId: string,
 ): Promise<unknown> {
+  const url = `${siigoApiBaseUrl()}${path}`;
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `${siigoBaseUrl()}${path}`,
+      url,
       {
         method: "GET",
         headers: {

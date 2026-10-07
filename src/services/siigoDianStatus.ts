@@ -1,4 +1,4 @@
-import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl, SiigoApiError } from "@/services/siigoApi";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import {
   getInvoiceBody,
@@ -55,7 +55,7 @@ async function getJson(
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `${SIIGO_API_BASE_URL}${path}`,
+      `${siigoApiBaseUrl()}${path}`,
       { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
       timeoutMs,
     );

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl, SiigoApiError } from "@/services/siigoApi";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoInvoiceResponseSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { formatColombiaDate } from "@/schemas/provet";
@@ -352,7 +352,7 @@ async function scanListing(
   if (matches.size === 0) return { matches, requests: 0 };
   let requests = 0;
   for (let page = 1; page <= maxPages; page++) {
-    const url = `${SIIGO_API_BASE_URL}/v1/invoices?${query}&page=${page}&page_size=100`;
+    const url = `${siigoApiBaseUrl()}/v1/invoices?${query}&page=${page}&page_size=100`;
     let results: z.infer<typeof listedInvoiceSchema>[];
     requests++;
     try {
@@ -444,7 +444,7 @@ export async function getInvoiceBody(
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}`,
+      `${siigoApiBaseUrl()}/v1/invoices/${encodeURIComponent(invoiceId)}`,
       { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
       timeoutMs,
     );

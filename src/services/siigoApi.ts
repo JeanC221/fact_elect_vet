@@ -6,6 +6,7 @@ import {
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
 
 /** Custom error class wrapping Siigo/DIAN error responses. */
 export class SiigoApiError extends Error {
@@ -15,8 +16,7 @@ export class SiigoApiError extends Error {
   }
 }
 
-/** Base URL for the Siigo Nube API (override via SIIGO_API_BASE_URL env var). */
-export const SIIGO_API_BASE_URL = process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com";
+export { siigoApiBaseUrl };
 
 /** Unique idempotency key (alphanumeric, max 30 chars) — prevents duplicate documents per Siigo spec. */
 export function generateIdempotencyKey(): string {
@@ -115,9 +115,10 @@ async function postToSiigo<B, R>(
   const validPartnerId = partnerIdHeaderSchema.parse(partnerId);
   const validIdempotencyKey = idempotencyKeyHeaderSchema.parse(idempotencyKey);
   console.info(`[Siigo] payload validated against official contract before POST ${path}`);
+  const url = `${siigoApiBaseUrl()}${path}`;
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${SIIGO_API_BASE_URL}${path}`, {
+    res = await fetchWithTimeout(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -205,6 +206,7 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 async function fetchInvoiceFile(
   invoiceId: string, format: "pdf" | "xml", accessToken: string, partnerId: string,
 ): Promise<Blob> {
+  const baseUrl = siigoApiBaseUrl();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SIIGO_POST_TIMEOUT_MS);
   let res: Response;
@@ -214,7 +216,7 @@ async function fetchInvoiceFile(
     // sink, and it is reachable from any future caller: a raw `/` or `?` here
     // would silently retarget the request at a different Siigo resource. For
     // a well-formed id this encoding is a no-op.
-    res = await fetch(`${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}/${format}`, {
+    res = await fetch(`${baseUrl}/v1/invoices/${encodeURIComponent(invoiceId)}/${format}`, {
       method: "GET",
       headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` },
       signal: controller.signal,

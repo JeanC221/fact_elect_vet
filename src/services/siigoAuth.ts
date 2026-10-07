@@ -2,6 +2,7 @@ import { z } from "zod";
 import { siigoErrorSchema } from "@/schemas/siigo";
 import { SiigoApiError, SIIGO_POST_TIMEOUT_MS } from "./siigoApi";
 import { singleFlight } from "./singleFlight";
+import { siigoApiBaseUrl } from "./siigoConfig";
 import {
   fetchWithTimeout,
   HttpTimeoutError,
@@ -40,14 +41,6 @@ const tokenFlight = singleFlight<string, SiigoAuthResult>();
 /** Reset the in-memory token cache (test hook). */
 export function resetSiigoAuthCache(): void {
   tokenCache.clear();
-}
-
-function siigoBaseUrl(): string {
-  return (
-    process.env.SIIGO_API_BASE_URL ??
-    process.env.SIIGO_BASE_URL ??
-    "https://api.siigo.com"
-  );
 }
 
 function requireEnv(name: string): string {
@@ -122,7 +115,7 @@ export async function getSiigoAccessToken(
   credentials?: SiigoCredentials,
   deadline?: Deadline,
 ): Promise<SiigoAuthResult> {
-  const baseUrl = siigoBaseUrl();
+  const baseUrl = siigoApiBaseUrl();
   const { username, accessKey, partnerId } = resolveCreds(credentials);
   const key = cacheKeyFor(partnerId, username, accessKey);
 
