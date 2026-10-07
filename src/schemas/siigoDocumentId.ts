@@ -21,7 +21,7 @@ import { z } from "zod";
  *   - `Content-Disposition: attachment; filename="${id}.${format}"` — a `"`
  *     would close the quoted string and let the caller append arbitrary
  *     header parameters; CR/LF would split the response headers entirely.
- *   - `${SIIGO_API_BASE_URL}/v1/invoices/${id}/${format}` in siigoApi.ts —
+ *   - `${siigoApiBaseUrl()}/v1/invoices/${id}/${format}` in siigoApi.ts —
  *     `/` and `..` would traverse to a different Siigo resource, `?` and `&`
  *     would inject query parameters, `%` would smuggle an encoded traversal.
  *

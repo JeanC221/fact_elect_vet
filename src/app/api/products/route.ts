@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { siigoProductSchema } from "@/schemas/siigo";
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   try {
     const { accessToken, partnerId } = await getSiigoAccessToken();
-    const baseUrl = process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com";
+    const baseUrl = siigoApiBaseUrl();
     let res: Response;
     try {
       res = await fetch(`${baseUrl}/v1/products`, {

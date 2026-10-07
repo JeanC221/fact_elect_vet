@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { siigoApiBaseUrl, SiigoApiError } from "@/services/siigoApi";
+import { SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoCreditNoteResponseSchema, type SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import {

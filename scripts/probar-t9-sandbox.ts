@@ -16,7 +16,7 @@
  * producción sale sin hacer ninguna petición. Usar un archivo de entorno aparte:
  *   npx tsx --env-file=.env.sandbox scripts/probar-t9-sandbox.ts > prueba-t9.txt
  * Variables: SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID, SIIGO_SANDBOX_MODE,
- * SIIGO_API_BASE_URL (por defecto https://api.siigo.com). Opcional:
+ * la URL base de Siigo (ver .env.example; por defecto https://api.siigo.com). Opcional:
  *   --document-type=<id>  tipo de factura a usar (por defecto el primer FV activo)
  *
  * PRESUPUESTO (sandbox: 10 peticiones/min; Siigo bloquea al usuario API si > 80 %
@@ -31,6 +31,7 @@
  * Sin alias `@/` ni imports de `src/`. Progreso por stderr, informe por stdout.
  */
 
+import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 const TIMEOUT_MS = 30_000;
 const PAUSE_MS = 6_500;
 const MAX_5XX_RETRIES = 2;
@@ -48,7 +49,7 @@ function env(name: string): string {
   if (!v) throw new Error(`Falta la variable de entorno ${name}; no se hizo ninguna petición. Use --env-file=.env.sandbox.`);
   return v;
 }
-const base = () => (process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com").replace(/\/$/, "");
+const base = () => siigoApiBaseUrl();
 
 let requests = 0;
 let failures = 0;

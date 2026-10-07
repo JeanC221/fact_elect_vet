@@ -50,7 +50,7 @@
  * Sin argumentos o sin credenciales sale con un mensaje claro y 0 peticiones.
  *
  * Variables: SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID,
- * SIIGO_API_BASE_URL (o SIIGO_BASE_URL; por defecto https://api.siigo.com);
+ * la URL base de Siigo (ver .env.example; por defecto https://api.siigo.com);
  * PROVET_BASE_URL, PROVET_TOKEN_URL, PROVET_CLIENT_ID, PROVET_CLIENT_SECRET.
  *
  * Sin alias `@/` y sin importar nada de `src/` (convención de `medir-t11.ts`):
@@ -58,6 +58,7 @@
  * resumen se exportan para el test (`src/test/medirT9.test.ts`).
  */
 
+import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRY_AFTER_S = 30;
 const MAX_CUSTOMERS = 5;
@@ -228,7 +229,7 @@ function requireEnv(name: string): string {
 }
 
 function siigoBase(): string {
-  return (process.env.SIIGO_API_BASE_URL ?? process.env.SIIGO_BASE_URL ?? "https://api.siigo.com").replace(/\/$/, "");
+  return siigoApiBaseUrl();
 }
 
 let requestCount = 0;

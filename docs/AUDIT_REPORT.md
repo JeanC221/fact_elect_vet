@@ -5733,7 +5733,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `fix(siigo): resolve one Siigo base URL for every request`
   - Depende de: —.
 
-- [ ] **10.3 — URL base única: lectores, scripts y docs de entorno**
+- [x] **10.3 — URL base única: lectores, scripts y docs de entorno**
   - Modelo: **Sonnet**.
   - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts` (+ scripts
     `medir-t9/t11/t12.ts`, `smoke-h11.ts`, `probar-t9-sandbox.ts`, `.env.example`, `README.md` — no cuentan como código

@@ -52,12 +52,13 @@
  *
  * Variables (las mismas de la app, ya en `.env.example`):
  *   SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID,
- *   SIIGO_API_BASE_URL (o SIIGO_BASE_URL; por defecto https://api.siigo.com).
+ *   la URL base de Siigo (ver .env.example; por defecto https://api.siigo.com).
  *
  * Sin alias `@/` y sin importar nada de `src/` (convención de `medir-h1.ts` y
  * `medir-t2.ts`): el progreso va por stderr, el informe por stdout.
  */
 
+import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_RETRY_AFTER_S = 30;
 const MAX_DETAILS = 3;
@@ -91,7 +92,7 @@ function siigoErrorDetail(body: unknown): string {
 }
 
 function baseUrl(): string {
-  return (process.env.SIIGO_API_BASE_URL ?? process.env.SIIGO_BASE_URL ?? "https://api.siigo.com").replace(/\/$/, "");
+  return siigoApiBaseUrl();
 }
 
 let requestCount = 0;
