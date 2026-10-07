@@ -294,6 +294,18 @@ function serveCreditNotes(served: ProvetInvoiceRaw[]) {
 }
 
 /**
+ * Task 10.7 — runs every timer at once and reports its delay to `onWait` (a
+ * fake clock), so a Siigo 429 wait costs no real time. Restore after use.
+ */
+function instantTimers(onWait: (ms: number) => void = () => {}) {
+  return vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    onWait(ms ?? 0);
+    fn();
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  }) as unknown as typeof setTimeout);
+}
+
+/**
  * Task 3.3 (§7.2-A7) — every suite below runs twice: with an audit writer that
  * THROWS and with one that never answers. Their assertions are unchanged, so
  * the status, the body and the claim state cannot depend on the audit.
@@ -557,9 +569,19 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     it("releases the claim on a Siigo rate-limit error (429 creates no document)", async () => {
       vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("requests_limit", "Límite excedido.", 429));
+      const timers = instantTimers();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      const res = await POST(makeRequest(validBody));
+      let res: Response;
+      try {
+        res = await POST(makeRequest(validBody));
+      } finally {
+        timers.mockRestore();
+        warn.mockRestore();
+      }
 
+      // Task 10.7 — the server waited twice before giving up.
+      expect(submitInvoice).toHaveBeenCalledTimes(3);
       expect(res.status).toBe(429);
       expect((await res.json()).error.code).toBe("requests_limit");
       expect(claims.has(CONSULTATION_ID)).toBe(false);
@@ -1089,6 +1111,168 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(502);
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+  });
+
+  /**
+   * Task 10.7 (§12.2-C) — a Siigo 429 on the invoice POST is waited out inside
+   * the request budget. Same fake clock as task 1.5; timers run at once and
+   * move the clock by their delay.
+   */
+  describe("POST /api/invoices — task 10.7: bounded wait on a Siigo 429", () => {
+    let clock = 0;
+    let start = 0;
+    const advance = (ms: number) => { clock += ms; };
+    const siigo429 = (retryAfter?: string) => new SiigoApiError("requests_limit", "Límite excedido.", 429, retryAfter);
+    const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
+    const ok = (id: string) => ({ id, number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
+    let timers: ReturnType<typeof instantTimers>;
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      clock = Date.now();
+      start = clock;
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      timers = instantTimers(advance);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+      process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    });
+    afterEach(() => {
+      // A persistent 429 must not leak into suites that never set `submitInvoice`.
+      vi.mocked(submitInvoice).mockReset();
+      timers.mockRestore();
+      vi.mocked(Date.now).mockRestore();
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it("429 → waits Retry-After → 200: new Idempotency-Key, same marker, claim emitted", async () => {
+      vi.mocked(submitInvoice)
+        .mockRejectedValueOnce(siigo429("2"))
+        .mockResolvedValueOnce(ok("INV-AFTER-429"));
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      const [first, second] = vi.mocked(submitInvoice).mock.calls;
+      expect(first[3]).toBe("IDEMKEYFIRST");
+      expect(second[3]).not.toBe("IDEMKEYFIRST");
+      expect(second[0].observations).toBe(first[0].observations);
+      expect(second[0].observations).toContain("FEV:IDEMKEYFIRST");
+      expect(clock - start).toBe(2_000);
+      expect(reconcileInvoice).not.toHaveBeenCalled();
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-AFTER-429" });
+    });
+
+    it("429 ×3 → two waits, three POSTs, then the claim is released and the 429 returned", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(siigo429());
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(429);
+      expect((await res.json()).error.code).toBe("requests_limit");
+      expect(submitInvoice).toHaveBeenCalledTimes(3);
+      expect(new Set(vi.mocked(submitInvoice).mock.calls.map((c) => c[3])).size).toBe(3);
+      expect(reconcileInvoice).not.toHaveBeenCalled();
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("429 with no time left for a wait + short POST + reconciliation → same as before: one POST, claim released, 429", async () => {
+      // 200 s gone → 80 s left < 1 s wait + 30 s POST + 60 s reconciliation.
+      vi.mocked(submitInvoice).mockImplementationOnce(async () => { advance(200_000); throw siigo429(); });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(429);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(200_000);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("worst case stays inside the deadline: each retry's timeout leaves the reconciliation reserve", async () => {
+      // Every POST burns its whole timeout before the 429; Retry-After at the 10 s cap.
+      const remainingAtCall: number[] = [];
+      vi.mocked(submitInvoice).mockImplementation(async (_p, _t, _pid, _k, timeoutMs) => {
+        remainingAtCall.push(280_000 - (clock - start));
+        advance(timeoutMs ?? 0);
+        throw siigo429("10");
+      });
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(429);
+      // 120 s POST → 160 s left → 10 s wait → min(120, 150 − 60) = 90 s POST → 60 s left: no third.
+      expect(vi.mocked(submitInvoice).mock.calls.map((c) => c[4])).toEqual([120_000, 90_000]);
+      vi.mocked(submitInvoice).mock.calls.forEach((c, i) => expect(c[4]).toBeLessThanOrEqual(remainingAtCall[i] - 60_000));
+      expect(clock - start).toBeLessThanOrEqual(280_000);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
+    });
+
+    it("a 500 after a 429 follows the usual reconciliation by the original marker", async () => {
+      vi.mocked(submitInvoice)
+        .mockRejectedValueOnce(siigo429())
+        .mockRejectedValueOnce(siigo500());
+      vi.mocked(reconcileInvoice).mockResolvedValueOnce(ok("INV-FOUND"));
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(reconcileInvoice).mock.calls[0][0]).toBe("FEV:IDEMKEYFIRST");
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-FOUND" });
+    });
+
+    it("a 500 after a 429 at the edge of the budget: the reconciliation still gets its reserve, claim `unknown`", async () => {
+      vi.mocked(submitInvoice)
+        .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo429("10"); })
+        .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo500(); });
+      vi.mocked(reconcileInvoice).mockImplementationOnce(async (_m, _t, _p, deadline) => {
+        expect(deadline?.remainingMs()).toBe(60_000);
+        advance(deadline?.remainingMs() ?? 0);
+        throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
+      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(504);
+      expect((await res.json()).error.code).toBe("emission_time_budget_exhausted");
+      expect(clock - start).toBe(280_000);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      errSpy.mockRestore();
+    });
+
+    it("a 429 on the retry after an ambiguous 500 is waited out too (shared wait budget)", async () => {
+      vi.mocked(submitInvoice)
+        .mockRejectedValueOnce(siigo500())
+        .mockRejectedValueOnce(siigo429())
+        .mockResolvedValueOnce(ok("INV-3RD"));
+
+      const res = await POST(makeRequest(validBody, "IDEMKEYFIRST"));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(3);
+      expect(reconcileInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-3RD" });
+    });
+
+    it("a 4xx other than 429 is not waited on", async () => {
+      vi.mocked(submitInvoice).mockRejectedValueOnce(new SiigoApiError("invalid_reference", "Cliente inexistente.", 400));
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(400);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(0);
+      expect(claims.has(CONSULTATION_ID)).toBe(false);
     });
   });
 

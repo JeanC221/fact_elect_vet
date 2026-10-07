@@ -5783,7 +5783,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     Sin llamadores aún (10.7/10.8). Un test ajeno (`queueStateStore`, `statement_timeout 1199 ≠ 1200`) falló una vez por
     reloj y pasó en la repetición: intermitente, no tocado.
 
-- [ ] **10.7 — Espera ante 429 en el POST de factura**
+- [x] **10.7 — Espera ante 429 en el POST de factura** — 3.359 tests / 129 archivos
   - Modelo: **Opus** — claim, Idempotency-Key, deadline. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts` (+ test).
   - Cambio: §12.2-C, POST. **§1B:** rama defensiva nueva — entrada que cite «429 = nada creado» como supuesto heredado.
@@ -5791,6 +5791,29 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     que hoy; el peor caso respeta el deadline (reloj falso); un 500 tras un 429 sigue la reconciliación de siempre.
   - Commit: `fix(invoices): back off on Siigo 429 inside the request budget`
   - Depende de: 10.6.
+  - **Hecho:** `submitWithRateLimitWait` (local a la ruta) envuelve **los dos** POST (#1 y el reintento tras 500
+    ambiguo). Ante `SiigoApiError` con `status 429` que `provablyCreatedNothing` también da por «nada creado»:
+    `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs: MIN_POST_TIMEOUT_MS + reconcileReserveMs() })`;
+    `null` ⇒ se relanza el 429 (claim liberado, como antes). Si hay espera: `sleep`, timeout del nuevo POST =
+    `min(120 s, restante − reserva de reconciliación)` (si un timer tardío lo deja < 30 s, el 429 se mantiene) y
+    **clave nueva**; la marca (`observations`) no cambia. Contador de esperas **compartido** por la petición (máx. 2):
+    ≤ 3 POST en la cadena de 429; combinado con el reintento por 500, ≤ 4 POST, todos dentro del deadline. Log
+    `console.warn` con `observations` (consulta + marca). 8 tests nuevos ×2 modos de auditoría (reloj falso +
+    `setTimeout` instantáneo): aceptación completa, 4xx ≠ 429 sin espera, 429 en el POST #2. Peor caso medido en test:
+    120 s POST → 10 s espera → 90 s POST → 500 → reconciliación con sus 60 s ⇒ 280 s exactos, claim `unknown`.
+  - **§1B (por escrito):** (1) ¿Documentado? Siigo documenta el 429 `requests_limit` y recomienda «retirada
+    exponencial» (§12.1-A); **no** documenta `Retry-After` ni si un 429 crea documento o consume la clave. (2) ¿Nativo?
+    No hay endpoint de cupo; la clave de idempotencia es el mecanismo nativo y se respeta (clave nueva por reintento,
+    misma marca). (3) ¿Existe en datos reales? Sí: el cupo es 100/min (10/min sandbox) y es compartido entre
+    instancias; 0 capturados en producción (§12.1-E). (4) Radio de impacto: **supuesto heredado, no introducido —
+    «429 = nada creado»** (ya era la regla de `provablyCreatedNothing` para liberar el claim). Si fuera falso, hoy
+    el navegador reintenta con la misma clave (→ `400 documents_service`, opaco); con 10.7 el servidor reintenta con
+    clave nueva y misma marca, y un duplicado sale en la reconciliación como `AmbiguousReconciliationError` (409),
+    no en silencio. Sin espera posible el comportamiento es el de antes.
+  - **`/code-review high`:** 10 hallazgos. Arreglados: log sin consulta/marca; spies del test viejo sin `finally`.
+    No arreglados (→ §H o decisión de diseño): reintentos navegador × servidor (lo cierra **10.9**), `Retry-After` > 10 s
+    y `Retry-After: 0` en el helper de 10.6, espera que deja el 500 posterior sin segundo reintento (fail-closed
+    correcto), clave nueva sin reconciliar antes (diseño §12.2-C), helper no compartido con NC/Provet.
 
 - [ ] **10.8 — Una espera ante 429 en las lecturas bajo deadline**
   - Modelo: **Opus** — reconciliación.
@@ -6786,3 +6809,14 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
 - **(plan T10, abierto) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
   10.9 solo lo quita de la emisión de factura; si 10.7 se extiende a `credit-notes/route.ts`, quitarlo también aquí.
+- **(10.7, abierto, 🟠 hasta 10.9) No desplegar 10.7 sin 10.9.** El servidor ya hace hasta 3 POST ante 429 (≤ ~220 s) y
+  el navegador sigue reintentando `requests_limit` 5× (`page.tsx:402`): un clic puede llegar a ~18 POST contra un cupo
+  agotado y varios minutos de espera. 10.9 lo cierra.
+- **(10.7, abierto, bajo) Helper de 10.6:** `Retry-After` > 10 s cae a 1–4 s de backoff (reintento casi seguro a otro
+  429; `provetApi.ts` falla rápido en ese caso) y `Retry-After: 0` gasta una espera en 0 ms. Ningún `Retry-After` de
+  Siigo medido: decidir cuando se vea uno. Además duplica el parser de `provetApi.ts` (`retryDelayMs`).
+- **(10.7, abierto, bajo) Una espera reduce el margen del reintento por 500.** Un 500 tras un 429 esperado se reconcilia
+  igual, pero el segundo POST (exige 120 s + reserva) cabe menos: más casos acaban en `emission_time_budget_exhausted`
+  con claim `unknown` donde antes el 429 liberaba. Fail-closed correcto; anotado por si se observa en producción.
+- **(10.7, abierto) NC total y parcial sin espera ante 429 en el servidor** (`credit-notes`, `partial-credit-notes`):
+  si se extiende, mover `submitWithRateLimitWait` junto a los `submit*` de `siigoApi.ts` con la función como parámetro.
