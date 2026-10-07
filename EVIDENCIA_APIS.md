@@ -379,6 +379,13 @@ Dos mediciones de Jean, insumo de la microtarea 9.2 de `docs/AUDIT_REPORT.md` §
   `customer_type` = 0 en todos, 0 con `organization_name`/`id_number`/`vat_number`, 5/5 con `city` y
   `street_address`).
 
+- **Dónde guarda Provet la cédula** (`scripts/buscar-cedula-provet.ts`, sandbox `awstest.provetcloud.com`,
+  2026-10-07T02:36Z, los 11 clientes del sandbox): `id_number` con valor en **1/11** (solo dígitos, 11 caracteres;
+  cliente id 7), `vat_number` 0/11, `organization_name` 0/11, `customer_type` 11/11. **Ningún otro campo** tiene
+  forma de documento salvo `zip_code` (7/11, código postal). Campos de texto libre sin revisar por dentro:
+  `critical_notes` 6/11, `remarks` 1/11 (el script solo mira si el campo **entero** parece un documento). Conclusión:
+  la app lee el campo correcto; en el sandbox casi ningún cliente tiene la cédula cargada. Producción: sin medir.
+
 Salida de la segunda ejecución, sin editar salvo la codificación (la consola de Windows mostró el UTF-8 como CP850;
 se re-decodificó, no se cambió ningún dato):
 
