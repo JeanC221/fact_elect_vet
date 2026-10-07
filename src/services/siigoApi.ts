@@ -24,7 +24,7 @@ export function generateIdempotencyKey(): string {
 }
 
 /** Runtime validation for mandatory Siigo headers (defense-in-depth for non-UI callers). */
-const partnerIdHeaderSchema = z.string().trim().min(3, "Partner-Id requiere 3-100 caracteres").max(100).regex(/^[A-Za-z0-9]+$/, "Partner-Id inválido: solo caracteres alfanuméricos, sin guiones ni espacios.");
+export const partnerIdHeaderSchema = z.string().trim().min(3, "Partner-Id requiere 3-100 caracteres").max(100).regex(/^[A-Za-z0-9]+$/, "Partner-Id inválido: solo caracteres alfanuméricos, sin guiones ni espacios.");
 /**
  * Strictly alphanumeric. Siigo's Idempotencia page requires "alfanumérico, sin
  * caracteres especiales, sin espacios en blanco, máximo 30 caracteres", and the

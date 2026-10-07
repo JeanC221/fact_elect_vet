@@ -5752,13 +5752,22 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `chore(api): remove unused Siigo catalog routes`
   - Depende de: —.
 
-- [ ] **10.5 — `Partner-Id` en `POST /auth`**
+- [x] **10.5 — `Partner-Id` en `POST /auth`** — (este commit), 3.335 tests
   - Modelo: **Sonnet** — cabecera + validación con tests.
   - Archivos: `siigoAuth.ts`, `siigoApi.ts` (exportar `partnerIdHeaderSchema`), `siigoCatalogs.ts`.
   - Cambio: §12.2-B. **§1B:** guard nuevo (Partner-Id inválido ⇒ sin petición) — escribir la entrada.
   - Aceptación: test de que `/auth` lleva `Partner-Id`; inválido ⇒ `invalid_partner_id` y 0 `fetch`; catálogos validan.
   - Commit: `fix(siigo): send Partner-Id on the token request`
   - Depende de: —.
+  - **Hecho:** `partnerIdHeaderSchema` exportado; `requestSiigoToken` lo valida antes del `fetch` y envía la cabecera
+    saneada (`invalid_partner_id`, 0 peticiones); `getFromSiigo` valida igual. Los tests con `VET-PARTNER-01`,
+    `PARTNER-A/B`, `P1`, `P2` usaban guiones o <3 caracteres (inválidos para Siigo): renombrados.
+  - **§1B (por escrito):** (1) documentado: `Partner-Id` 3–100 alfanuméricos y cabecera de `/auth`
+    (`API_SIIGO_REFERENCIA_COMPLETA.md §1.2`, 10.1); se reutiliza el esquema que ya validaba el POST, no se inventa
+    otro. (2) No hay campo nativo alternativo. (3) La forma no depende de datos de clínica: es configuración de
+    entorno/credenciales. (4) Radio de impacto: si `SIIGO_PARTNER_ID` en Vercel tiene guion o espacio, **toda** la app
+    queda sin token (antes ya fallaba en el POST de factura y no en catálogos); verificar el valor real (pregunta 1,
+    §12.5) antes de desplegar.
 
 - [ ] **10.6 — Helper puro de espera ante 429**
   - Modelo: **Sonnet** — código nuevo aislado.

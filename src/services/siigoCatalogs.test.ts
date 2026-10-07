@@ -23,12 +23,12 @@ const callAt = (i: number): [string, RequestInit] =>
 describe("fetchPaymentTypes", () => {
   it("GETs /v1/payment-types?document_type=FV with Partner-Id + Authorization headers", async () => {
     fetchMock.mockResolvedValue(fakeRes([{ id: 10948, name: "Efectivo", type: "cash", active: true }]));
-    const result = await fetchPaymentTypes("tok-123", "PARTNER-01");
+    const result = await fetchPaymentTypes("tok-123", "Partner01");
     expect(result).toEqual([{ id: 10948, name: "Efectivo", type: "cash", active: true }]);
     const [url, init] = callAt(0);
     expect(url).toBe("https://api.siigo.com/v1/payment-types?document_type=FV");
     expect(init.method).toBe("GET");
-    expect((init.headers as Record<string, string>)["Partner-Id"]).toBe("PARTNER-01");
+    expect((init.headers as Record<string, string>)["Partner-Id"]).toBe("Partner01");
     expect((init.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok-123");
   });
 
@@ -43,6 +43,16 @@ describe("fetchPaymentTypes", () => {
   });
 });
 
+describe("Partner-Id validation", () => {
+  it.each(["", "ab", "has-hyphen", "has space"])(
+    "rejects Partner-Id %j with invalid_partner_id and makes no request",
+    async (partnerId) => {
+      await expect(fetchPaymentTypes("tok", partnerId)).rejects.toMatchObject({ code: "invalid_partner_id" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("fetchProducts", () => {
   it("GETs /v1/products and returns Zod-validated products (unwraps paginated results)", async () => {
     fetchMock.mockResolvedValue(fakeRes({
@@ -51,7 +61,7 @@ describe("fetchProducts", () => {
         { id: "PROD-001", code: "SERV-CG-01", name: "Consulta General", price: 50000, tax_classification: "IVA_19" },
       ],
     }));
-    const result = await fetchProducts("tok-123", "PARTNER-01");
+    const result = await fetchProducts("tok-123", "Partner01");
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("PROD-001");
     const [url] = callAt(0);
@@ -73,7 +83,7 @@ describe("fetchDocumentTypes", () => {
       { id: 2372, code: "1", name: "documento de ingreso", description: "Factura de venta", type: "FV", active: true },
       { id: 27860, code: "4", name: "Factura electrónica de venta", description: "Factura Servicio", type: "FV", active: true },
     ]));
-    const result = await fetchDocumentTypes("tok-123", "PARTNER-01", "FV");
+    const result = await fetchDocumentTypes("tok-123", "Partner01", "FV");
     expect(result).toHaveLength(2);
     expect(result[0].id).toBe(2372);
     const [url] = callAt(0);
@@ -114,7 +124,7 @@ describe("fetchSellers", () => {
         { id: 916, username: "sandbox@siigoapi.com", first_name: "Pruebas Api", last_name: "Api", email: "sandbox@siigoapi.com", active: true, identification: "901659428" },
       ],
     }));
-    const result = await fetchSellers("tok-123", "PARTNER-01");
+    const result = await fetchSellers("tok-123", "Partner01");
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe(916);
     const [url] = callAt(0);
@@ -148,7 +158,7 @@ async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
 
 describe("catalog timeouts (task 1.3)", () => {
   it("a hung catalog GET throws request_timeout", async () => {
-    const err = await withHungFetch(() => fetchPaymentTypes("tok", "P1"));
+    const err = await withHungFetch(() => fetchPaymentTypes("tok", "Pid1"));
     expect(err).toBeInstanceOf(SiigoApiError);
     expect((err as SiigoApiError).code).toBe("request_timeout");
     expect((err as SiigoApiError).status).toBeUndefined();

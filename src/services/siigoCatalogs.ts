@@ -9,7 +9,7 @@ import {
   type SiigoDocumentTypeCatalogEntry,
   type SiigoSeller,
 } from "@/schemas/siigo";
-import { SiigoApiError, toSiigoError } from "./siigoApi";
+import { SiigoApiError, toSiigoError, partnerIdHeaderSchema } from "./siigoApi";
 import { siigoApiBaseUrl } from "./siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
 
@@ -23,6 +23,10 @@ const SIIGO_CATALOG_TIMEOUT_MS = 30_000;
 async function getFromSiigo(
   path: string, schema: z.ZodType<unknown>, accessToken: string, partnerId: string,
 ): Promise<unknown> {
+  const validPartnerId = partnerIdHeaderSchema.safeParse(partnerId);
+  if (!validPartnerId.success) {
+    throw new SiigoApiError("invalid_partner_id", validPartnerId.error.issues[0].message);
+  }
   const url = `${siigoApiBaseUrl()}${path}`;
   let res: Response;
   try {
@@ -31,7 +35,7 @@ async function getFromSiigo(
       {
         method: "GET",
         headers: {
-          "Partner-Id": partnerId,
+          "Partner-Id": validPartnerId.data,
           Authorization: `Bearer ${accessToken}`,
         },
       },
