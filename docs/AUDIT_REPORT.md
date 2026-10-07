@@ -5011,7 +5011,7 @@ laxa).
   timeout; caché en el `catalog_mapping` o en memoria según tamaño medido).
 - `catalog_mapping` gana `defaultCity {countryCode, stateCode, cityCode}` y `defaultFiscalResponsibility`
   (por defecto `R-99-PN`), elegidos por un admin en Ajustes. Campos con `.default(null)` en el JSON ⇒ **sin DDL** si
-  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo).
+  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo). **Verificado en 9.9: falso** — `catalog_mapping` usa columnas propias (`document_type_id`, `seller_id`…), así que hubo DDL: `docs/SQL_T9_ciudad_responsabilidad.sql`.
 - Ciudad por cliente: el texto `city` de Provet se busca **exacto normalizado** (sin tildes, minúsculas) en el
   catálogo; 1 coincidencia ⇒ preseleccionada; 0 o >1 ⇒ `defaultCity` preseleccionada y **visible** en el drawer para
   que la recepcionista la confirme o cambie. Nunca se elige por similitud.
@@ -5332,7 +5332,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       ignoran ⇒ la factura sale a ese tercero existente; el correo tecleado va en `contacts` (no medido qué hace Siigo
       con él en un tercero existente). Abierto para 9.12.
 
-- [ ] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
+- [x] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
   - Modelo: **Sonnet** — E/S de catálogo y configuración.
   - Archivos: `src/mappers/customerFiscalCatalog.ts` (nuevo, puro, + test), `src/mappers/catalogMapping.ts`,
     `src/app/api/catalog-mapping/route.ts`. **No** se toca `src/services/siigoCatalogs.ts` (sin E/S nueva).
@@ -5350,6 +5350,11 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     cargando (`.default(null)`); búsqueda de la ciudad de Provet exacta normalizada (sin tildes, minúsculas) sobre la
     lista; gates.
   - Commit: `feat(catalogs): closed city and fiscal responsibility lists with admin defaults`
+  - **Hecho (2026-10-07):** `customerFiscalCatalog.ts` (+ test), `defaultCity`/`defaultFiscalResponsibility` en el esquema
+    (`.nullable().optional()` en vez de `.default(null)`: los literales de ~40 tests y los mapeos viejos siguen
+    válidos; la ruta guarda `NULL`), ruta con 2 columnas nuevas y tests. SQL aplicado por Jean (verificado: ambas
+    columnas `text`, `YES` nulable). **Abierto:** no hay select en Ajustes (`settings/mapping/page.tsx` no estaba en los
+    archivos de 9.9); sin él nadie fija los defaults → entra en 9.10 o se decide aparte. Gates: tsc y 3297 tests verdes.
   - Depende de: 9.2.
 
 - [ ] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
