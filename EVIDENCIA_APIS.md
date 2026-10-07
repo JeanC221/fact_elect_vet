@@ -868,6 +868,16 @@ atendida.
 - **Producción (Provet Cloud ID 5904) sigue sin medir.** No hay credenciales de
   producción todavía. Que la plantilla del sandbox esté bien no implica que la de
   producción lo esté; es otra plantilla.
+- **Actualización 2026-10-07 (respuesta escrita de soporte de Provet, DOCUMENTADO):**
+  (1) Producción 5904 **aún no está habilitada**: soporte se corrigió a sí mismo y avisará cuando
+  lo esté, con los pasos de activación; hasta entonces no hay credenciales ni medición de producción.
+  (2) `partial_refund` **no es un permiso aparte**: es una acción de `/invoice/{id}/partial_refund/`
+  cubierta por el permiso de facturas y exige **escritura** de facturas, que permite crear y cambiar
+  facturas en Provet. La solicitud original no pedía escritura y no se añadió. La app **no la
+  necesita**: solo lee de Provet (el único `POST` a Provet en `src/` es la autenticación,
+  `provetAuth.ts`), y las notas crédito se leen de Provet y se emiten en Siigo. **No pedir escritura**
+  (mínimo privilegio). Cuando 5904 esté listo, repetir `scripts/verificar-permisos-provet.ts` y la
+  parte Provet de `scripts/medir-t9.ts` contra producción.
 - **Mide ACCESO, no consumo.** Ningún archivo de `src/` llama a los siete
   endpoints de catálogo (verificado por `grep` el 2026-09-17). El permiso está
   concedido y el consumidor no existe. Ver el ítem de backlog correspondiente.
