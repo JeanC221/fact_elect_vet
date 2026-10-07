@@ -2,6 +2,7 @@ import { SiigoApiError } from "./siigoApi";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 import { EmptyConsultationError, MissingEmissionSettingError } from "@/mappers/provetToSiigo";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
+import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 
 /** Action the user can take to resolve the error. */
 export type QuickAction =
@@ -36,9 +37,37 @@ interface TranslationEntry {
 const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   invalid_identification: {
     message:
-      "La cédula o NIT ingresado no es válido para procesamiento DIAN. Corrija la identificación y reintente.",
+      "El tipo o el número de identificación del cliente no es válido para la DIAN. Revise que el número corresponda al tipo de documento elegido, corríjalo y reintente.",
     severity: "error",
     quickAction: "edit_identification",
+    retryable: false,
+  },
+  bad_dv: {
+    message:
+      "El dígito de verificación no corresponde al NIT. Corrija el NIT o su dígito (ej. 900123456-8) y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  ambiguous_nit: {
+    message:
+      "El NIT es ambiguo: no se sabe cuál es el dígito de verificación. Escríbalo con guion antes del dígito (ej. 900123456-8) y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  unsupported_id_type: {
+    message:
+      "El tipo de documento del cliente no está soportado para facturar. Elija otro tipo de documento en la identificación del cliente y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  missing_city: {
+    message:
+      "No se pudo determinar la ciudad del cliente y no hay una ciudad por defecto. Pida a un administrador que configure la ciudad por defecto en Ajustes → Mapeo de Catálogo, o elija la ciudad del cliente.",
+    severity: "error",
+    quickAction: "none",
     retryable: false,
   },
   invalid_total_payments: {
@@ -321,6 +350,16 @@ export function translateSiigoError(error: unknown): TranslatedError {
       message: error.message,
       severity: "error",
       quickAction: error.reason === "no_fallback_configured" ? "edit_payments" : "none",
+      retryable: false,
+    };
+  }
+  if (error instanceof IncompleteCustomerNameError) {
+    // Task 9.11 — the message already says what to write; the drawer holds the name fields.
+    return {
+      code: "incomplete_customer_name",
+      message: error.message,
+      severity: "error",
+      quickAction: "edit_identification",
       retryable: false,
     };
   }

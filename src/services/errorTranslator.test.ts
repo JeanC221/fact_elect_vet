@@ -1,3 +1,4 @@
+import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   translateSiigoError,
@@ -13,7 +14,7 @@ describe("translateSiigoError", () => {
   it("maps invalid_identification to error/edit_identification/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_identification", "raw id msg"));
     expect(r).toMatchObject({ code: "invalid_identification", severity: "error", quickAction: "edit_identification", retryable: false });
-    expect(r.message).toContain("cédula");
+    expect(r.message).toContain("identificación");
     expect(r.detail).toBe("raw id msg");
   });
 
@@ -142,6 +143,33 @@ describe("translateSiigoError", () => {
     const r = translateSiigoError(new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API."));
     expect(r.message).not.toContain("NO fue enviada");
     expect(r.message).toContain("Siigo Nube");
+  });
+});
+
+describe("customer identification messages (task 9.11)", () => {
+  it.each(["bad_dv", "ambiguous_nit", "unsupported_id_type"])("%s → error/edit_identification with its own message", (code) => {
+    const r = translateSiigoError(new SiigoApiError(code, "raw"));
+    expect(r).toMatchObject({ code, severity: "error", quickAction: "edit_identification", retryable: false });
+    expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
+    expect(r.detail).toBe("raw");
+  });
+
+  it("missing_city points at the default-city setting", () => {
+    const r = translateSiigoError(new SiigoApiError("missing_city", "raw"));
+    expect(r).toMatchObject({ code: "missing_city", severity: "error", quickAction: "none", retryable: false });
+    expect(r.message).toContain("Ajustes");
+  });
+
+  it("invalid_identification no longer assumes a cédula or NIT", () => {
+    const r = translateSiigoError(new SiigoApiError("invalid_identification", "raw"));
+    expect(r.message).not.toMatch(/cédula o NIT/i);
+    expect(r.message).toMatch(/tipo/i);
+  });
+
+  it("IncompleteCustomerNameError keeps its own message and opens the drawer", () => {
+    const err = new IncompleteCustomerNameError();
+    const r = translateSiigoError(err);
+    expect(r).toMatchObject({ code: "incomplete_customer_name", message: err.message, severity: "error", quickAction: "edit_identification", retryable: false });
   });
 });
 

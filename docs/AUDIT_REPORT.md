@@ -5373,13 +5373,19 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
   - Depende de: 9.2, 9.7, 9.9.
 
-- [ ] **9.11 — Traducción de errores del cliente**
+- [x] **9.11 — Traducción de errores del cliente**
   - Modelo: **Sonnet** — textos.
   - Archivos: `src/services/errorTranslator.ts` + test.
   - Cambio: §11.2-G.
   - Aceptación: cada código nuevo con mensaje y acción; `invalid_identification` ya no dice «cédula o NIT» si el
     tipo es otro; gates.
   - Commit: `feat(errors): customer identification messages`
+  - **Hecho (2026-10-07):** `errorTranslator.ts`: `invalid_identification` sin «cédula o NIT» (habla de tipo y número);
+    entradas `bad_dv`, `ambiguous_nit`, `unsupported_id_type` (acción `edit_identification`) y `missing_city` (sin
+    acción, apunta a Ajustes); rama para `IncompleteCustomerNameError` (`incomplete_customer_name`, conserva su mensaje,
+    `edit_identification`); `customer_settings` ya existía. **Abierto:** ningún código emite aún `bad_dv`/`ambiguous_nit`/
+    `unsupported_id_type`/`missing_city` (la ruta sigue devolviendo `invalid_payload` por Zod, y `missing_city` lo
+    emitirá 9.10); las entradas quedan listas, el cableado de la ruta no estaba en los archivos de 9.11.
   - Depende de: 9.5.
 
 - [ ] **9.12 — Cierre de T9**
