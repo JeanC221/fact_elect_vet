@@ -222,6 +222,11 @@ describe("quickEditFormSchema", () => {
     expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "123456" }).success).toBe(false);
   });
 
+  it("accepts an empty phone (optional: Res. DIAN 0165/2023 does not allow requiring it)", () => {
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "   " }).success).toBe(true);
+  });
+
   it("rejects a negative paidAmount", () => {
     expect(quickEditFormSchema.safeParse({ ...validFormValues, paidAmount: -100 }).success).toBe(false);
   });

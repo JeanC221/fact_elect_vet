@@ -184,6 +184,21 @@ describe("buildSiigoCustomer", () => {
     expect(customer).not.toHaveProperty("check_digit");
   });
 
+  it("sends the contact without phone when the phone is empty", () => {
+    const customer = buildSiigoCustomer({
+      id: "CLI-011",
+      identification: { type: "CC", number: "1234567890" },
+      name: "María García López",
+      email: "maria@test.co",
+      address: "Calle 80",
+      city_key: "bogota",
+      phone: "",
+      client_type: "natural",
+    });
+    expect(customer.contacts?.[0]?.email).toBe("maria@test.co");
+    expect(customer.contacts?.[0]).not.toHaveProperty("phone");
+  });
+
   it("task 9.6: an empty Person name blocks instead of becoming «Cliente sin nombre»", () => {
     expect(() => buildSiigoCustomer({
       id: "CLI-010", identification: { type: "CC", number: "1234567890" }, name: "", email: "",

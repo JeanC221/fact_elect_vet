@@ -128,7 +128,7 @@ export const clientSchema = z.object({
   name: sanitizedText({ max: 100, message: "Client name is required" }),
   email: z.string().trim().max(254).email("Invalid email address"),
   address: sanitizedText({ max: 200, message: "Address is required" }),
-  phone: z.string().trim().min(7).max(20),
+  phone: z.string().trim().max(20).refine((v) => v === "" || v.length >= 7),
   client_type: z.enum(["natural", "juridical"]),
   /**
    * Task 9.6 — Provet's own `[firstname, lastname]` for a natural person,

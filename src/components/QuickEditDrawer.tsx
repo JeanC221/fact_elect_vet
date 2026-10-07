@@ -220,7 +220,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             <Field label="Correo electrónico" error={errors.email ? (values.email.trim() ? errors.email : "Falta correo") : undefined}>
               <input type="email" value={values.email} onChange={(e) => update({ email: e.target.value })} className={INPUT} disabled={isSubmitting} />
             </Field>
-            <Field label="Teléfono" error={errors.phone ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
+            <Field label="Teléfono (opcional)" error={errors.phone ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
               <input value={values.phone} onChange={(e) => update({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={INPUT} disabled={isSubmitting} placeholder="Ej. 3105550101" />
             </Field>
           </div>

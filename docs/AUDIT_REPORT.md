@@ -5529,8 +5529,9 @@ revisión y la emisión real siguen pendientes (abajo).
   `bad_dv`/`ambiguous_nit`/`unsupported_id_type` existen en `errorTranslator.ts` pero nada los produce
   (`missing_city`/`missing_address` sí, desde `MissingCustomerAddressError`, tras la revisión de 9.10).
   Impacto bajo: el formulario estricto bloquea antes con mensaje por campo.
-- **Teléfono obligatorio** (`consultationQueue.ts:297`, `min(7)`): la Res. DIAN 0165/2023 no lo incluye entre los
-  datos que se pueden exigir (9.8). Sin cambio en T9; decisión de Jean.
+- ~~**Teléfono obligatorio**~~ **Hecho tras el cierre (decisión de Jean, 2026-10-07):** teléfono opcional en
+  `quickEditFormSchema` (vacío o 7–20) y `clientSchema`; el contacto de Siigo ya lo omitía si venía vacío
+  (`customerNormalizer.ts`). Etiqueta «Teléfono (opcional)» en el drawer.
 - **Rama X:** para un tercero que ya existe en Siigo, nombre, tipo, dirección, ciudad y responsabilidad del drawer se
   ignoran (aviso visible, `QuickEditDrawer.tsx:224`). Corregir terceros (`PUT /v1/customers`) queda fuera.
 - **Hallazgo D** (el servidor confía en el `customer` del navegador): mitigado por 9.5 y 9.10 (listas cerradas en el
