@@ -79,16 +79,43 @@ export function splitNitCheckDigit(
   return { identification: cleaned.slice(0, -1), checkDigit: cleaned.slice(-1) };
 }
 
-/** Siigo customer name: Company → single business-name element; Person → [first, last]. */
+/**
+ * Task 9.6 — a Person needs both names for the DIAN document. Thrown instead
+ * of duplicating a lone word into [name, name] (B5): the buyer's surname is
+ * not something this code may invent.
+ */
+export class IncompleteCustomerNameError extends Error {
+  constructor() {
+    super(
+      "El cliente es persona natural y le falta el nombre o el apellido. Escriba nombre y apellidos " +
+        "(ej. «María José Pérez Gómez») o complete el cliente en Provet antes de emitir.",
+    );
+    this.name = "IncompleteCustomerNameError";
+  }
+}
+
+/**
+ * Siigo customer name: Company → single business-name element; Person →
+ * [first names, last names]. `personNames` = Provet's own `firstname` /
+ * `lastname`, used verbatim (§11.2-D: «María José» / «Pérez Gómez» is never
+ * re-split); without them, `fullName` is what a person typed and `splitName`
+ * applies. A Person missing either half throws `IncompleteCustomerNameError`.
+ */
 export function buildCustomerName(
   fullName: string,
   personType: "Person" | "Company",
+  personNames?: readonly [string, string],
 ): [string] | [string, string] {
   if (personType === "Company") {
     const business = sanitizeText(fullName.trim());
     return [business.length > 0 ? business : "Cliente sin nombre"];
   }
-  return buildSiigoName(fullName);
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  const [first, last] = personNames
+    ? [sanitizeText(personNames[0].trim()), sanitizeText(personNames[1].trim())]
+    : words.length >= 2 ? buildSiigoName(fullName) : ["", ""];
+  if (!first || !last) throw new IncompleteCustomerNameError();
+  return [first, last];
 }
 
 /**
@@ -108,12 +135,14 @@ export function buildSiigoCustomer(client: Client): SiigoCustomer {
     id_type: mapIdentificationType(client.identification.type),
     identification,
     branch_office: 0,
-    name: buildCustomerName(client.name || "Cliente sin nombre", personType),
+    name: buildCustomerName(client.name, personType, client.person_names),
   };
   if (checkDigit) customer.check_digit = checkDigit;
   const email = sanitizeEmail(client.email ?? "");
   if (email.length > 0) {
-    const [first, last] = splitName(client.name || "Cliente sin nombre");
+    // A Person's contact carries the same names as the buyer; a Company's
+    // contact keeps the old split of the business name.
+    const [first, last] = customer.name.length === 2 ? customer.name : splitName(client.name || "Cliente sin nombre");
     customer.contacts = [
       {
         first_name: sanitizeText(first),

@@ -4,6 +4,7 @@ import {
   buildSiigoCustomer,
   buildSiigoName,
   cleanIdentification,
+  IncompleteCustomerNameError,
   cleanPhone,
   mapIdentificationType,
   mapPersonType,
@@ -110,7 +111,30 @@ describe("buildCustomerName", () => {
 
   it("strips typographic smart quotes and unescaped quotes from Person names", () => {
     expect(buildCustomerName("“Charles Montgomery” Burns", "Person")).toEqual(["Charles Montgomery", "Burns"]);
-    expect(buildCustomerName("O’Connor", "Person")).toEqual(["O Connor", "O Connor"]);
+    expect(buildCustomerName("O’Connor Ruiz", "Person")).toEqual(["O Connor", "Ruiz"]);
+  });
+
+  it("task 9.6: a one-word Person name blocks instead of duplicating it into [name, name]", () => {
+    expect(() => buildCustomerName("O’Connor", "Person")).toThrow(IncompleteCustomerNameError);
+    expect(() => buildCustomerName("Juan", "Person")).toThrow(/nombre o el apellido/);
+    expect(() => buildCustomerName("  ", "Person")).toThrow(IncompleteCustomerNameError);
+  });
+
+  it("task 9.6: Provet's own names go out verbatim, never re-split by the last space", () => {
+    expect(buildCustomerName("María José Pérez Gómez", "Person", ["María José", "Pérez Gómez"])).toEqual(["María José", "Pérez Gómez"]);
+    // Without them, the same text typed by a person is split as before.
+    expect(buildCustomerName("María José Pérez Gómez", "Person")).toEqual(["María José Pérez", "Gómez"]);
+    expect(buildCustomerName("x", "Person", [" “Ana” ", " Ruiz "])).toEqual(["Ana", "Ruiz"]);
+  });
+
+  it("task 9.6: Provet names with an empty half block, whatever the full name says", () => {
+    expect(() => buildCustomerName("Juan Pérez", "Person", ["Juan", ""])).toThrow(IncompleteCustomerNameError);
+    expect(() => buildCustomerName("Pérez", "Person", ["", "Pérez"])).toThrow(IncompleteCustomerNameError);
+    expect(() => buildCustomerName("Juan", "Person", ["Juan", " "])).toThrow(IncompleteCustomerNameError);
+  });
+
+  it("task 9.6: a Company ignores person names and keeps a 4-word business name in one element", () => {
+    expect(buildCustomerName("Veterinaria Los Andes SAS", "Company", ["a", "b"])).toEqual(["Veterinaria Los Andes SAS"]);
   });
 
   it("strips typographic smart quotes from Company business names", () => {
@@ -156,5 +180,28 @@ describe("buildSiigoCustomer", () => {
     expect(customer.contacts).toBeUndefined();
     expect(customer.name).toEqual(["María García", "López"]);
     expect(customer).not.toHaveProperty("check_digit");
+  });
+
+  it("task 9.6: an empty Person name blocks instead of becoming «Cliente sin nombre»", () => {
+    expect(() => buildSiigoCustomer({
+      id: "CLI-010", identification: { type: "CC", number: "1234567890" }, name: "", email: "",
+      address: "—", phone: "3105550101", client_type: "natural",
+    })).toThrow(IncompleteCustomerNameError);
+  });
+
+  it("task 9.6: a Person's contact carries the same Provet names as the buyer", () => {
+    const customer = buildSiigoCustomer({
+      id: "CLI-009",
+      identification: { type: "CC", number: "1234567890" },
+      name: "María José Pérez Gómez",
+      email: "mj@test.co",
+      address: "—",
+      phone: "3105550101",
+      client_type: "natural",
+      person_names: ["María José", "Pérez Gómez"],
+    });
+    expect(customer.person_type).toBe("Person");
+    expect(customer.name).toEqual(["María José", "Pérez Gómez"]);
+    expect(customer.contacts?.[0]).toMatchObject({ first_name: "María José", last_name: "Pérez Gómez" });
   });
 });

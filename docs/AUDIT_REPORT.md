@@ -5220,7 +5220,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     - **Abierto:** el guard no detecta un NIT con el DV pegado cuyo número completo tenga DV coherente
       (`9001234568` + `8` pasa: el servidor no puede distinguirlo; lo cubre `ambiguous` en el cliente, 9.3/9.4).
 
-- [ ] **9.6 — Persona/Empresa y nombres desde Provet**
+- [x] **9.6 — Persona/Empresa y nombres desde Provet**
   - Modelo: **Opus** — nombre y tipo de persona del adquirente.
   - Archivos: `src/mappers/provetToQueue.ts`, `src/mappers/consultationQueue.ts`, `src/mappers/customerNormalizer.ts`
     (+ tests).
@@ -5232,6 +5232,48 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     cola en caché del navegador sin los campos nuevos siguen funcionando (opcionales); gates.
   - Commit: `fix(customer): person type and names from Provet's own fields`
   - Depende de: 9.4.
+  - **Hecho (2026-10-07, 3.255 tests):** la fila de cola lleva `customer?: QueueCustomer` (`firstName`, `lastName`,
+    `organizationName`, `customerType` crudo, `street`, `city`; calle/ciudad sin consumidor hasta 9.10) y
+    `QuickEditDetail` la arrastra (`page.tsx`, 1 línea). `isQueueCustomerCompany`: `customer_type ∈ {1,2,3,4}` **o**
+    `organization_name` no vacío (respuesta 5 de §11.5). El `syntheticClient` deja el `client_type: "natural"` fijo:
+    `customerIdentity` da `juridical` a una empresa (razón social en 1 elemento) y, a una persona, `person_names =
+    [firstname, lastname]` de Provet **tal cual** mientras el nombre del drawer sea el que dio Provet (espacios aparte).
+    `buildCustomerName(fullName, personType, personNames?)`: con las mitades de Provet no hay `splitName`; sin ellas
+    (texto escrito por la recepcionista) se parte como antes; persona sin nombre o sin apellido ⇒
+    `IncompleteCustomerNameError` (mensaje en español), nunca `[x, x]` ni «Cliente sin nombre». El contacto de una
+    persona lleva los mismos nombres. `inferIdentification` usa la misma regla de empresa y solo **sugiere** el tipo.
+    - **Aceptación:** «Veterinaria Los Andes SAS» (`customer_type 1`) → `Company` + `["Veterinaria Los Andes SAS"]` y
+      pasa `siigoInvoicePayloadSchema`; «María José»/«Pérez Gómez» → `["María José", "Pérez Gómez"]`; «Juan» sin
+      apellido → bloquea con mensaje (escribir «Juan Pérez» en el drawer desbloquea); fila sin `customer` (caché de
+      sesión previa a 9.6) → emite como antes (`Person`, nombre partido del texto); test de punta a punta desde
+      `provetClientRawSchema` (`customer_type: 0` numérico → `"0"`).
+    - **Mutaciones (a mano, 6):** `natural` fijo (3 tests rompen), regla de empresa sin `customer_type` (2), sin
+      `person_names` (3), duplicar la palabra única (1), ignorar si el nombre se editó (2), `inferIdentification` vieja (1).
+    - **Desvíos menores:** (1) toca `src/schemas/provet.ts` (`Client.person_names` opcional: el `Client` es el único
+      canal hasta `buildSiigoCustomer` sin tocar `provetToSiigo.ts`) y `src/app/page.tsx` (`customer: row.customer` en
+      el detalle de respaldo); 5 archivos de código en vez de 3. (2) Fixtures con nombre de una palabra («Cliente»,
+      «O’Connor») cambiados al dato, no a la regla: ahora bloquean, que es la aceptación. (3) Si Provet guarda el nombre
+      completo en `firstname` con `lastname` vacío, se parte el nombre mostrado como texto escrito (comportamiento previo)
+      en vez de bloquear: bloquear dejaba el drawer sin salida (reescribir el mismo nombre no lo cambiaba).
+    - **`/code-review high`:** 9 hallazgos. Aplicados: #2 callejón sin salida con `lastname` vacío (desvío 3), #6
+      `Person` con nombre vacío → «Cliente sin nombre» inventado (ahora bloquea), #8 comentario «C-11 escape hatch»
+      desplazado por el código nuevo. **No aplicados** (→ §H): #1 clave de caché `v3` sin subir, #3 una edición del
+      nombre pierde la partición de Provet, #4 sin rama en `errorTranslator`, #5 Persona/Empresa sin control en el
+      drawer ni cruce con el tipo, #7 `customer_type` 1–4 sugiere NIT con `id_number`; #9 (normalización de espacios
+      repetida en 3 sitios) coste nulo.
+    - **§1B (por escrito)** — el único guard nuevo es el bloqueo de nombre incompleto:
+      1. *¿Documentado?* Siigo: `name` de Person = **2** elementos (`API_SIIGO_REFERENCIA_COMPLETA.md:774` [DOC]);
+         Provet: `customer_type` 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia (`API_PROVET_CLOUD_GUIAS.md` §4
+         [DOC]). Ninguno dice qué hacer con una persona sin apellido: duplicar el nombre era invención propia.
+      2. *¿Nativo?* Provet separa `firstname`/`lastname`: se usan en vez de reconstruirlos con `splitName`.
+      3. *¿Forma posible en la clínica?* Sí: un cliente de una sola palabra o con el nombre entero en un campo es una
+         entrada de teclado real, no un artefacto del tenant demo. **Sin medir** en producción: el sandbox (11 clientes)
+         tiene `customer_type 0` y 0 con `organization_name` (9.2); ni una empresa medida.
+      4. *Radio si falla:* un falso bloqueo = mensaje en el drawer antes de cualquier petición (nada enviado ni
+         bloqueado; se corrige escribiendo nombre y apellido). Un `customer_type` mal leído (texto ≠ dígito) cae en
+         `Person` = el comportamiento anterior a 9.6.
+    - **Rama X (9.2):** para un tercero que **ya existe** en Siigo, el nombre y `person_type` enviados se ignoran;
+      9.6 solo corrige terceros nuevos (§11.4).
 
 - [ ] **9.7 — Formulario: tipos nuevos, DV visible, Persona/Empresa**
   - Modelo: **Sonnet** — UI con la lógica ya probada en 9.3–9.6.
@@ -5455,6 +5497,7 @@ Haiku 0.
 | T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
 | 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
 | 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
+| 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -6152,3 +6195,18 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   nombre de cualquier identificación bien formada. T9 lo mitiga (9.5: tipo, formato y DV en el servidor); reconstruir
   el cliente en el servidor desde `/client/` (y confirmar los cambios del drawer contra Provet) queda fuera de T9;
   decisión de Jean.
+- **(9.6, abierto — `/code-review high` #1) Clave de caché de la cola sin subir.** `consultationQueueCache.ts` pide subir
+  `v3` al añadir un campo en el que confíe la UI; 9.6 no la sube porque su aceptación exige que las filas en caché sin
+  `customer` sigan funcionando, y sin `customer` se emite **como antes de 9.6** (no como «comprobado»). Riesgo acotado
+  a una pestaña abierta antes del despliegue cuyo primer sondeo falle: una empresa sale como `Person` (B1). Subir la
+  clave lo cierra a costa de mostrar mocks si ese sondeo falla.
+- **(9.6, abierto → 9.7) Una edición del nombre pierde la partición de Provet** (#3): hasta que el drawer tenga campos
+  de nombre y apellidos separados, corregir una tilde vuelve a partir por el último espacio (B5 para nombres editados).
+- **(9.6, abierto → 9.7) Persona/Empresa sin control en el drawer** (#5) y sin cruce con el tipo de documento:
+  `Company` + CC/CE/TI… pasa (lo dejó 9.5 para 9.6). **No se bloquea**: la doc de Siigo no liga `person_type` con
+  `id_type` (§1B, pregunta 1); el toggle de 9.7 da la salida. Ninguna empresa medida en Provet.
+- **(9.6, abierto → 9.11) `IncompleteCustomerNameError` sin rama en `errorTranslator`** (#4): el mensaje útil sale
+  solo en el detalle del aviso genérico.
+- **(9.6, abierto, bajo) `customer_type` 1–4 sugiere NIT con `id_number`** si no hay `vat_number` (#7): misma regla que
+  ya tenía la razón social; es una sugerencia que la recepcionista confirma y el DV estricto la frena si no cuadra.
+

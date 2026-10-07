@@ -214,6 +214,7 @@ export default function HomePage() {
       totalMismatch: row.totalMismatch,
       fullyReversed: row.fullyReversed,
       hasCreditNote: row.hasCreditNote,
+      customer: row.customer,
     };
     return fallback;
   }, [selectedId, rows, options.mapping]);

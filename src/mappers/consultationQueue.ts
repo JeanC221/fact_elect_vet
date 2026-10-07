@@ -50,8 +50,36 @@ export interface QueueTotalMismatch {
   deltaCents: number;
 }
 
+/**
+ * Task 9.6 (§11.2-D) — Provet's client fields, separate. `customerType` is
+ * Provet's raw `customer_type` (0 person, 1 company, 2 EU company, 3/4
+ * charity — `API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` are carried for
+ * 9.10; nothing reads them yet.
+ */
+export interface QueueCustomer {
+  firstName: string;
+  lastName: string;
+  organizationName: string;
+  customerType: string | null;
+  street: string;
+  city: string;
+}
+
+const COMPANY_CUSTOMER_TYPES = new Set(["1", "2", "3", "4"]);
+
+/** Company ⇔ Provet `customer_type` 1–4 OR a non-empty `organization_name` (§11.5, answer 5). */
+export function isQueueCustomerCompany(c: QueueCustomer): boolean {
+  return COMPANY_CUSTOMER_TYPES.has((c.customerType ?? "").trim()) || c.organizationName.trim().length > 0;
+}
+
 export interface ConsultationQueueRow {
   id: string; clientId: string; clientName: string; clientDoc: string;
+  /**
+   * Task 9.6. Optional: a row cached in the tab's sessionStorage before 9.6
+   * has none, and emits as before (Person, name split from `clientName`)
+   * until the next poll replaces it.
+   */
+  customer?: QueueCustomer;
   /** Colombian document type inferred from Provet's client record — see provetToQueue.ts. */
   identificationType: (typeof identificationTypes)[number];
   identificationNumber: string;
@@ -247,6 +275,8 @@ export interface QuickEditDetail {
   total: number; items: QuickEditItem[]; createdAt: Date;
   /** C-11 guard, carried through from the queue row. `null` when they agree, OR when `fullyReversed` is true. */
   totalMismatch: QueueTotalMismatch | null;
+  /** Task 9.6, carried through from the queue row. See `ConsultationQueueRow.customer`. */
+  customer?: QueueCustomer;
   /** C-16 guard, carried through from the queue row. See `ConsultationQueueRow.fullyReversed`. */
   fullyReversed: boolean;
   /**
@@ -359,6 +389,30 @@ function toSiigoLine(it: QuickEditItem): Consultation["items"][number] {
   };
 }
 
+const sameName = (a: string, b: string): boolean => a.trim().split(/\s+/).join(" ") === b.trim().split(/\s+/).join(" ");
+
+/**
+ * Task 9.6 (§11.2-D) — Person/Company and the person's names from Provet's
+ * own fields, replacing the `client_type: "natural"` every real emission
+ * carried (B1). Provet's `[firstname, lastname]` go out as they are only
+ * while the drawer's name is the one Provet gave; once a person retypes it,
+ * the typed text is split (`buildCustomerName`): an edit, even one accent,
+ * loses Provet's split until 9.7 gives the drawer separate fields. A row
+ * without `customer` (cached before 9.6) keeps the old behavior.
+ */
+function customerIdentity(detail: QuickEditDetail, typedName: string): Pick<Client, "client_type" | "person_names"> {
+  const c = detail.customer;
+  if (!c) return { client_type: "natural" };
+  if (isQueueCustomerCompany(c)) return { client_type: "juridical" };
+  // Both halves or neither: with one empty (the whole name in `firstname`),
+  // the shown name is split like typed text, so the drawer is never a dead
+  // end — a single word still blocks.
+  const provetHalves = c.firstName.trim().length > 0 && c.lastName.trim().length > 0;
+  return provetHalves && sameName(typedName, detail.clientName)
+    ? { client_type: "natural", person_names: [c.firstName, c.lastName] }
+    : { client_type: "natural" };
+}
+
 /**
  * C-11 escape hatch, deliberately explicit and deliberately ugly to write.
  *
@@ -442,7 +496,7 @@ export function buildInvoicePayloadFromQuickEdit(
     payment_method: values.paymentMethod, status: "closed",
     created_at: fallbackDetail.createdAt, updated_at: fallbackDetail.createdAt,
   };
-  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, client_type: "natural" };
+  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, ...customerIdentity(fallbackDetail, values.name) };
   const syntheticPatient: Patient = { id: `PAT-${fallbackDetail.id}`, name: fallbackDetail.patientName, species: "Canino", owner_id: `CLI-${fallbackDetail.id}` };
   return provetToSiigoInvoice(syntheticConsultation, syntheticClient, syntheticPatient, options);
 }

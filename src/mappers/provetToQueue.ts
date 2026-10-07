@@ -6,8 +6,8 @@ import type {
   ProvetPhoneNumberRaw,
   ProvetInvoiceRowRaw,
 } from "@/schemas/provetApi";
-import type { ConsultationQueueRow, ProvetStatus, QuickEditItem } from "@/mappers/consultationQueue";
-import { detectFullReversal, detectTotalMismatch } from "@/mappers/consultationQueue";
+import type { ConsultationQueueRow, ProvetStatus, QueueCustomer, QuickEditItem } from "@/mappers/consultationQueue";
+import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 
@@ -46,10 +46,27 @@ function pickPhoneNumber(candidates: ProvetPhoneNumberRaw[] | undefined): string
 
 type IdType = (typeof identificationTypes)[number];
 
-function inferIdentification(c: ProvetClientRaw | undefined): { type: IdType; number: string } {
-  if (!c) return { type: "CC", number: "" };
-  const isCompany = c.organization_name.trim().length > 0;
-  if (isCompany) {
+/** Task 9.6 — Provet's client fields, kept apart instead of collapsed into `clientName`. */
+function queueCustomer(c: ProvetClientRaw | undefined): QueueCustomer | undefined {
+  if (!c) return undefined;
+  return {
+    firstName: c.firstname,
+    lastName: c.lastname,
+    organizationName: c.organization_name,
+    customerType: c.customer_type || null,
+    street: c.street_address ?? "",
+    city: c.city ?? "",
+  };
+}
+
+/**
+ * Suggested document type only: the drawer pre-selects it and the person
+ * decides (§11.2-D). Person/Company is NOT derived from it — that comes from
+ * `customer_type` / `organization_name` (`isQueueCustomerCompany`).
+ */
+function inferIdentification(c: ProvetClientRaw | undefined, customer: QueueCustomer | undefined): { type: IdType; number: string } {
+  if (!c || !customer) return { type: "CC", number: "" };
+  if (isQueueCustomerCompany(customer)) {
     const nit = c.vat_number?.trim() || c.id_number?.trim() || "";
     return { type: "NIT", number: nit };
   }
@@ -209,7 +226,8 @@ export function buildQueueFromProvet(
     const patient = patientKey ? patientById.get(patientKey) : undefined;
     const invoice = invoiceByConsultation.get(con.id);
     const provetStatus: ProvetStatus = con.finished || invoice ? "closed" : "pending";
-    const { type: identificationType, number: identificationNumber } = inferIdentification(client);
+    const customer = queueCustomer(client);
+    const { type: identificationType, number: identificationNumber } = inferIdentification(client, customer);
     const items = itemsByConsultation.get(con.id) ?? [];
     const total = invoice?.total_with_vat ?? invoice?.total ?? 0;
     const hasCreditNote = creditNoteConsultationIds.has(con.id);
@@ -220,6 +238,7 @@ export function buildQueueFromProvet(
       clientDoc: clientDoc(client),
       identificationType,
       identificationNumber,
+      ...(customer ? { customer } : {}),
       email: client?.email?.trim() || "",
       phone: clientKey ? pickPhoneNumber(phonesByClient.get(clientKey)) : "",
       items,

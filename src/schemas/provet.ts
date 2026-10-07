@@ -130,6 +130,12 @@ export const clientSchema = z.object({
   address: sanitizedText({ max: 200, message: "Address is required" }),
   phone: z.string().trim().min(7).max(20),
   client_type: z.enum(["natural", "juridical"]),
+  /**
+   * Task 9.6 — Provet's own `[firstname, lastname]` for a natural person,
+   * when the name shown was not edited. `buildSiigoCustomer` sends them as
+   * they are instead of re-splitting `name` by its last space (B5).
+   */
+  person_names: z.tuple([z.string(), z.string()]).optional(),
 });
 
 export const patientSchema = z.object({
