@@ -78,7 +78,7 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
       person_type: "Company",
       id_type: "31",
       identification: "900123456",
-      check_digit: "1",
+      check_digit: "8",
       branch_office: 0,
       name: ["Veterinaria Los Andes S.A.S."],
       contacts: [{ first_name: "Veterinaria Los Andes", last_name: "S.A.S.", email: "factura@losandes.co", phone: { number: "6045550102" } }],

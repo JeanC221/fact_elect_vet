@@ -5173,7 +5173,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       (`QuickEditDrawer.tsx:137`) solo cambia texto (CC 3–13, ejemplo `900123456-8`); el select sigue con 4 tipos
       hasta 9.7.
 
-- [ ] **9.5 — Guard de servidor en `siigoCustomerSchema`**
+- [x] **9.5 — Guard de servidor en `siigoCustomerSchema`**
   - Modelo: **Opus** — validación no evadible del documento DIAN. Salvaguarda: `/code-review high`.
   - Archivos: `src/schemas/siigo.ts` + test, `src/mappers/customerNormalizer.ts` (enviar siempre `check_digit`
     calculado para 31; tipo desde el catálogo).
@@ -5184,6 +5184,41 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     número); gates.
   - Commit: `fix(customer): validate id type, format and NIT check digit on the server`
   - Depende de: 9.4.
+  - **Hecho (2026-10-07, 3.236 tests):** `siigoCustomerSchema` (`src/schemas/siigo.ts`) valida con el catálogo de
+    9.4: `id_type ∈ SIIGO_ID_TYPE_CODES`; `identification` con el `pattern` del tipo (CC/NIT 3–13 dígitos, resto
+    alfanumérico 1–20); NIT ⇒ `check_digit` **obligatorio** e igual a `computeNitCheckDigit`; `check_digit` en un tipo
+    ≠ NIT ⇒ rechazado; `name` = 1 ⇔ `Company` (Person exige 2). Corre dentro de `invoiceRequestSchema.parse`, la
+    primera línea de la ruta ⇒ 400 `invalid_payload` **antes** de Provet, de la auth de Siigo y del claim (test de
+    ruta: 4 casos de la aceptación + NIT correcto emite igual que antes). `src/schemas/siigoCustomer.test.ts` (nuevo).
+    - **Normalizador:** `splitNitCheckDigit` usa `parseNitInput`: NIT válido ⇒ base + DV **calculado** (también sin
+      guion); NIT rechazado ⇒ nunca se «arregla»: con guion conserva el DV tecleado (el guard dice «no coincide»), sin
+      guion va sin DV (el guard dice «obligatorio»). Mock `src/mocks/siigo.ts` `900123456-1` → `-8` (dato, no regla).
+    - **NC:** `siigoCreditNoteSchema` **no lleva `customer`** (`creditNote.ts`: el vínculo es `invoice` por GUID) y
+      `creditNoteFromSiigoInvoice` no lee el cliente de la factura. §11.2-H («la NC copia el `customer`») es inexacto
+      en eso. Test: una factura cuyo cliente el guard rechazaría (tipo `99`, DV erróneo) sigue generando su NC válida.
+    - **Mutaciones (a mano, 5):** sin lista blanca (7 tests rompen), sin formato (6), sin comparar DV (3), sin
+      exigir DV (1, tras fijar el mensaje en el test), sin regla de nombre de Person (1).
+    - **`/code-review high`:** 8 hallazgos. Aplicados: DV tecleado erróneo se reenvía en vez de pegarse al número
+      (mensaje engañoso), `check_digit` en tipo ≠ NIT, issue duplicado (regex base + formato del tipo / DV de 2
+      dígitos), `"31"` hardcodeado → `type.key === "NIT"`. **No aplicados:** (a) `Company` + tipo solo de persona (CC,
+      CE…) — rechazarlo cambiaría payloads que hoy pasan (cliente Provet `juridical` con CC); queda para **9.6**, que
+      decide Persona/Empresa; (b) códigos de error por motivo (`bad_dv`, `unsupported_id_type`) en vez de
+      `invalid_payload` — es **9.11**; (c) doble búsqueda del código y tests dentro de `describe.each` — coste nulo /
+      patrón del archivo.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* Códigos y formatos: `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC]; `check_digit` 0–9 y
+         «se calcula si se omite» solo en `POST /v1/customers` (`:773` [DOC]), nada para la factura ⇒ se envía
+         siempre. Algoritmo DV: DIAN, vectores públicos (9.3).
+      2. *¿Nativo?* Siigo no valida el DV de forma documentada en `POST /v1/invoices` ni expone un endpoint de
+         validación (9.1: catálogos 404). El guard es propio.
+      3. *¿Puede un NIT legítimo fallar?* No por el DV: es función del número. Sí por formato si un NIT real tuviera
+         < 3 o > 13 dígitos de base (fuera de lo que admite Siigo [DOC]). Un tipo legítimo fuera del catálogo (RC, NUIP…)
+         sí se bloquea: es la decisión de 9.4 (solo los 9 tipos), ampliable en la tabla.
+      4. *Radio si falla:* un falso rechazo = 400 antes del claim (nada enviado, nada bloqueado; se corrige y se
+         reintenta). Un falso aceptado = el mismo riesgo de antes de 9.5. Clientes en caché del navegador con el
+         payload viejo: el builder viejo solo enviaba DV con guion ⇒ un NIT sin guion da 400 hasta recargar.
+    - **Abierto:** el guard no detecta un NIT con el DV pegado cuyo número completo tenga DV coherente
+      (`9001234568` + `8` pasa: el servidor no puede distinguirlo; lo cubre `ambiguous` en el cliente, 9.3/9.4).
 
 - [ ] **9.6 — Persona/Empresa y nombres desde Provet**
   - Modelo: **Opus** — nombre y tipo de persona del adquirente.

@@ -104,6 +104,17 @@ describe("creditNoteFromSiigoInvoice — mirror of the stamped invoice", () => {
     expect(cn.observations).toBe("Motivo: Error de facturación");
   });
 
+  it("task 9.5: is not affected by the invoice customer guard — the NC carries no customer and reads none", () => {
+    // A customer the emission guard (`siigoCustomerSchema`) would refuse:
+    // id_type outside the catalog, NIT whose DV is wrong. An invoice already
+    // stamped must still be reversible.
+    const cn = build((inv) => {
+      (inv as Record<string, unknown>).customer = { id: "c-1", id_type: { code: "99" }, identification: "900123456", check_digit: "1", branch_office: 0 };
+    })();
+    expect(cn).not.toHaveProperty("customer");
+    expect(() => siigoMirroredCreditNoteSchema.parse(cn)).not.toThrow();
+  });
+
   it("produces a payload that passes the mirrored credit-note contract", () => {
     expect(() => siigoMirroredCreditNoteSchema.parse(build()())).not.toThrow();
   });

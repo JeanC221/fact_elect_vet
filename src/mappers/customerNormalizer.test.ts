@@ -11,6 +11,7 @@ import {
   splitName,
   splitNitCheckDigit,
 } from "./customerNormalizer";
+import { computeNitCheckDigit } from "./nitCheckDigit";
 
 describe("cleanIdentification", () => {
   it("strips dots, dashes and spaces from cédulas into a flat string", () => {
@@ -72,9 +73,20 @@ describe("sanitizeEmail", () => {
 });
 
 describe("splitNitCheckDigit", () => {
-  it("splits the verification digit only for hyphenated NITs", () => {
-    expect(splitNitCheckDigit("900.123.456 - 1", "NIT")).toEqual({ identification: "900123456", checkDigit: "1" });
-    expect(splitNitCheckDigit("9001234561", "NIT")).toEqual({ identification: "9001234561" });
+  it("always sends the computed DV for a NIT, with or without a typed one", () => {
+    expect(splitNitCheckDigit("900.123.456 - 8", "NIT")).toEqual({ identification: "900123456", checkDigit: "8" });
+    expect(splitNitCheckDigit("900123456", "NIT")).toEqual({ identification: "900123456", checkDigit: "8" });
+    expect(splitNitCheckDigit("9001234561", "NIT")).toEqual({
+      identification: "9001234561",
+      checkDigit: computeNitCheckDigit("9001234561"),
+    });
+  });
+
+  it("never fixes a NIT it cannot read safely, so the server guard rejects it", () => {
+    // Wrong typed DV: kept as typed (the guard reports the mismatch), never replaced by the computed one.
+    expect(splitNitCheckDigit("900123456-1", "NIT")).toEqual({ identification: "900123456", checkDigit: "1" });
+    // 900123456 + its DV 8 pasted without hyphen: ambiguous, not guessed.
+    expect(splitNitCheckDigit("9001234568", "NIT")).toEqual({ identification: "9001234568" });
   });
 
   it("never splits non-NIT documents", () => {
@@ -110,7 +122,7 @@ describe("buildSiigoCustomer", () => {
   it("composes flat identification, branch_office 0 and contacts from a Client", () => {
     const customer = buildSiigoCustomer({
       id: "CLI-002",
-      identification: { type: "NIT", number: "900123456-1" },
+      identification: { type: "NIT", number: "900123456-8" },
       name: "Veterinaria Los Andes S.A.S.",
       email: "FACTURA@LosAndes.co ",
       address: "Cra 15 #92-38",
@@ -121,7 +133,7 @@ describe("buildSiigoCustomer", () => {
       person_type: "Company",
       id_type: "31",
       identification: "900123456",
-      check_digit: "1",
+      check_digit: "8",
       branch_office: 0,
       name: ["Veterinaria Los Andes S.A.S."],
     });

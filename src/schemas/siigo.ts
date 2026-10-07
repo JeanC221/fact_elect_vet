@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { hasMaxDecimals, sanitizedText } from "./provet";
+import { identificationTypeBySiigoCode, SIIGO_ID_TYPE_CODES } from "@/mappers/identificationTypes";
+import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
 
 /** Siigo document type discriminator (Factura de Venta, Nota Crédito, ...). */
 export const siigoDocumentTypeSchema = z.object({ id: z.number().int().positive() });
@@ -105,11 +107,23 @@ export const siigoContactSchema = z.object({
   phone: siigoPhoneSchema.optional(),
 });
 
-/** Official Siigo customer (Invoice + Customer - Create): flat identification + branch_office 0. */
+/**
+ * Official Siigo customer (Invoice + Customer - Create): flat identification + branch_office 0.
+ *
+ * Task 9.5 (§11.2-C) — the server's own check of the buyer's identification,
+ * since the block is built in the browser (hallazgo D): `id_type` from the
+ * catalog only, `identification` in that type's format, and for a NIT
+ * (`31`) a `check_digit` that is mandatory and equal to the DIAN DV of the
+ * number. A legitimate NIT cannot fail this: the DV is a function of the
+ * number. Runs inside `invoiceRequestSchema`, i.e. a 400 before the claim.
+ */
 export const siigoCustomerSchema = z
   .object({
     person_type: z.enum(["Person", "Company"]),
-    id_type: z.string().trim().min(1).max(5),
+    id_type: z
+      .string()
+      .trim()
+      .refine((code) => SIIGO_ID_TYPE_CODES.includes(code), "id_type is not in the identification catalog"),
     identification: z
       .string()
       .trim()
@@ -135,6 +149,36 @@ export const siigoCustomerSchema = z
         path: ["name"],
         message: "Company customers must emit a single business-name element",
       });
+    }
+    if (customer.person_type === "Person" && customer.name.length !== 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["name"],
+        message: "Person customers must emit [first names, last names]",
+      });
+    }
+    const type = identificationTypeBySiigoCode(customer.id_type);
+    if (!type) return; // already reported on id_type
+    if (type.key !== "NIT") {
+      // The DIAN check digit only exists for a NIT; Siigo must not receive one on a cédula.
+      if (customer.check_digit !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: `check_digit only applies to a NIT (id_type ${customer.id_type})` });
+      }
+    }
+    // A number the base regex already refused is reported once, not twice.
+    if (/^[A-Za-z0-9]+$/.test(customer.identification) && !type.pattern.test(customer.identification)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["identification"],
+        message: `identification does not match the format of id_type ${customer.id_type}`,
+      });
+      return;
+    }
+    if (type.key !== "NIT" || !type.pattern.test(customer.identification)) return;
+    if (customer.check_digit === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit is required for a NIT" });
+    } else if (/^\d$/.test(customer.check_digit) && customer.check_digit !== computeNitCheckDigit(customer.identification)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit does not match the NIT" });
     }
   });
 

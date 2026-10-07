@@ -392,6 +392,35 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
+    /** Task 9.5 — the server's own check of the buyer's identification (hallazgo D). */
+    const company = { person_type: "Company", branch_office: 0, name: ["Veterinaria Los Andes S.A.S."] } as const;
+    it.each([
+      ["an id_type outside the catalog", { ...validPayload.customer, id_type: "99" }],
+      ["a NIT whose check_digit is wrong", { ...company, id_type: "31", identification: "900123456", check_digit: "1" }],
+      ["a NIT without check_digit", { ...company, id_type: "31", identification: "900123456" }],
+      ["a CC with letters", { ...validPayload.customer, id_type: "13", identification: "12345A678" }],
+    ])("returns 400 for %s, before the claim and before Provet or Siigo", async (_label, customer) => {
+      const res = await POST(makeRequest({ ...validBody, payload: { ...validPayload, customer } }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("emits a NIT with its correct check_digit exactly as before", async () => {
+      vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-NIT", number: 9, cufe: "C", status: "Accepted" as const, observations: undefined });
+      const customer = { ...company, id_type: "31", identification: "900123456", check_digit: "8" };
+
+      const res = await POST(makeRequest({ ...validBody, payload: { ...validPayload, customer } }));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledWith(expect.objectContaining({ customer }), mockAccessToken, mockPartnerId, expect.any(String), 120_000);
+    });
+
     it("returns 400 total_mismatch when the payload lines do not add up to Provet's header total", async () => {
       // Invoice 12 of the live tenant, in the shape it reaches the route:
       // Provet's header says 158.28, the lines built from the filtered rows say

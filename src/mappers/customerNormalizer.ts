@@ -1,6 +1,7 @@
 import { sanitizeText, type Client, type Identification } from "@/schemas/provet";
 import type { SiigoCustomer } from "@/schemas/siigo";
 import { siigoIdTypeCode } from "@/mappers/identificationTypes";
+import { parseNitInput } from "@/mappers/nitCheckDigit";
 
 /** Remove dots, dashes and spaces from any identification raw value. */
 function cleanIdChars(raw: string): string {
@@ -57,18 +58,24 @@ export function buildSiigoName(fullName: string): [string, string] {
 }
 
 /**
- * Splits the DIAN verification digit out of a NIT. Only hyphenated NITs
- * carry an explicit check digit ("900123456-1"); plain-digit NITs pass
- * through unchanged since a trailing digit cannot be assumed to be the DV.
+ * Identification fields for Siigo. A NIT always carries the DIAN check digit
+ * computed from the number (task 9.5), never one copied from the input: a
+ * typed DV is only accepted when it matches. A NIT `parseNitInput` refuses
+ * is never "fixed" here: a hyphenated one keeps its typed DV (a wrong DV →
+ * the server guard says it does not match); one without hyphen goes out
+ * without `check_digit` (DV possibly pasted → the guard says it is
+ * missing). Either way `siigoCustomerSchema` rejects it before the claim
+ * instead of emitting a guessed number.
  */
 export function splitNitCheckDigit(
   raw: string,
   type: Identification["type"],
 ): { identification: string; checkDigit?: string } {
   const cleaned = cleanIdChars(raw);
-  if (type !== "NIT" || !raw.includes("-") || cleaned.length < 2) {
-    return { identification: cleaned };
-  }
+  if (type !== "NIT") return { identification: cleaned };
+  const nit = parseNitInput(raw);
+  if (nit.ok) return { identification: nit.base, checkDigit: nit.dv };
+  if (!raw.includes("-") || cleaned.length < 2) return { identification: cleaned };
   return { identification: cleaned.slice(0, -1), checkDigit: cleaned.slice(-1) };
 }
 
@@ -86,8 +93,8 @@ export function buildCustomerName(
 
 /**
  * Composes the official Siigo customer block from a Provet Client:
- * flat alphanumeric `identification`, numeric `branch_office` 0, optional
- * `check_digit` for hyphenated NITs, and `contacts` whenever an email is
+ * flat alphanumeric `identification`, numeric `branch_office` 0, the
+ * computed `check_digit` for a NIT, and `contacts` whenever an email is
  * available (Siigo requires a contact to honor `mail.send: true`).
  */
 export function buildSiigoCustomer(client: Client): SiigoCustomer {
