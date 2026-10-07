@@ -5815,7 +5815,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     y `Retry-After: 0` en el helper de 10.6, espera que deja el 500 posterior sin segundo reintento (fail-closed
     correcto), clave nueva sin reconciliar antes (diseño §12.2-C), helper no compartido con NC/Provet.
 
-- [x] **10.8 — Una espera ante 429 en las lecturas bajo deadline** — 3.387 tests / 129 archivos
+- [x] **10.8 — Una espera ante 429 en las lecturas bajo deadline** — `db2ebbf`, 3.387 tests / 129 archivos
   - Modelo: **Opus** — reconciliación.
   - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts`.
   - Cambio: §12.2-C, lecturas. Sin espera posible ⇒ error de hoy.
