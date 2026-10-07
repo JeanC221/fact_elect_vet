@@ -5307,6 +5307,23 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - **Cerrada sin código (2026-10-07):** respuesta 1 de §11.5 = **no** se factura a consumidor final por ahora. Sin
     preset, sin excepción en el servidor, sin emitir sin correo (§11.2-E queda como diseño en espera; reabrirla es una
     tarea nueva con los valores exactos de la contadora).
+    - **Origen del «no»:** Jean respondió «por defecto en todas» y el defecto de la pregunta 1 era «no se implementa
+      hasta tener respuesta»; no fue un «no» explícito. Revisado con Jean el mismo día: **se deja cerrada** porque la
+      clínica pide siempre los datos del cliente y la factura se le envía por correo.
+    - **Norma (Res. DIAN 000165 de 2023 y doctrina, búsqueda 2026-10-07):** para facturar a nombre del adquirente solo
+      se pueden pedir **nombre, identificación y correo** (pedir dirección u otros datos personales está prohibido; el
+      teléfono no es dato mínimo). El adquirente **no está obligado** a darlos: si no pide la factura a su nombre o no
+      se identifica, la factura se emite igual a «consumidor final» `222222222222`, sin obligación de pedirle datos.
+      Fuentes: [Res. 0165/2023](https://normograma.mintic.gov.co/docs/pdf/resolucion_dian_0165_2023.pdf),
+      [Gerencie](https://www.gerencie.com/facturacion-electronica-cuando-el-cliente-no-se-identifica.html),
+      [El Tiempo](https://www.eltiempo.com/economia/finanzas-personales/resolucion-de-la-dian-introduce-cambios-en-la-factura-electronica-hay-datos-que-no-se-deben-pedir-evite-sanciones-3456589).
+    - **Encaje con la app:** el formulario exige identificación, nombre y correo = los datos mínimos; no pide
+      dirección. **Pero exige teléfono** (`quickEditFormSchema`, `consultationQueue.ts:296`: `min(7)`), que la norma
+      no incluye entre los datos que se pueden pedir: si un cliente no lo da, la app no emite. Viene prellenado de
+      Provet; **no se cambia en 9.8** (abierto para 9.12: volverlo opcional). **Hueco:** un cliente que **se niega** a dar datos debe facturarse igual y la
+      app no emite sin correo. Hoy se resuelve a mano: CC `222222222222` + el correo de la clínica.
+    - **Cuándo reabrir:** si en la clínica hay clientes que se niegan a identificarse. Antes, confirmar con la contadora
+      cómo está creado el consumidor final en Siigo Nube (tipo, nombre, correo) y aplicar §11.2-E.
     - **Medido en el código tras 9.4 (no lo cubría B4):** `222222222222` ya **pasa** como CC (`NUMERIC_3_13`,
       `identificationTypes.ts:23,36`: 12 dígitos ⊂ 3–13) con cualquier nombre y con correo obligatorio. La mitad
       «regex rechaza» de B4 ya no es cierta; la de «correo obligatorio» sigue. No se bloquea: no hay requisito que lo
