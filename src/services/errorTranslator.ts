@@ -430,6 +430,8 @@ export function calculateBackoff(attempt: number, maxRetries = 5): number {
 /** Options for retryWithBackoff. */
 export interface RetryOptions {
   maxRetries: number;
+  /** Retryable codes that must still fail at once (e.g. `requests_limit` on an emission the server already retried). */
+  nonRetryableCodes?: readonly string[];
   onRetry?: (attempt: number, delayMs: number) => void;
 }
 
@@ -450,7 +452,7 @@ export async function retryWithBackoff<T>(
       return await fn();
     } catch (err) {
       const code = err instanceof SiigoApiError ? err.code : "default";
-      if (!isRetryable(code)) throw err;
+      if (!isRetryable(code) || opts.nonRetryableCodes?.includes(code)) throw err;
       const delay = calculateBackoff(attempt, opts.maxRetries);
       if (delay < 0) throw err;
       opts.onRetry?.(attempt + 1, delay);

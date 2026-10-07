@@ -242,6 +242,20 @@ describe("retryWithBackoff", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("task 10.9 — nonRetryableCodes makes a retryable code fail at once, others still retry", async () => {
+    const limited = vi.fn().mockRejectedValue(new SiigoApiError("requests_limit", "rate"));
+    const onRetry = vi.fn();
+    await expect(retryWithBackoff(limited, { maxRetries: 5, nonRetryableCodes: ["requests_limit"], onRetry })).rejects.toMatchObject({ code: "requests_limit" });
+    expect(limited).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+
+    const down = vi.fn().mockRejectedValueOnce(new SiigoApiError("service_unavailable", "down")).mockResolvedValue("ok");
+    const promise = retryWithBackoff(down, { maxRetries: 3, nonRetryableCodes: ["requests_limit"] });
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(promise).resolves.toBe("ok");
+    expect(down).toHaveBeenCalledTimes(2);
+  });
+
   it("throws immediately on non-retryable errors", async () => {
     const fn = vi.fn().mockRejectedValue(new SiigoApiError("invalid_identification", "bad"));
     await expect(retryWithBackoff(fn, { maxRetries: 3 })).rejects.toMatchObject({ code: "invalid_identification" });

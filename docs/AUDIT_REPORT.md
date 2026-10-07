@@ -5841,13 +5841,17 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     por operación y siempre dentro del deadline (el error final sigue siendo el de hoy: «no se pudo verificar», nunca
     «ausente»).
 
-- [ ] **10.9 — El navegador deja de reintentar `requests_limit` en la emisión**
+- [x] **10.9 — El navegador deja de reintentar `requests_limit` en la emisión**
   - Modelo: **Sonnet** — UI.
   - Archivos: `src/app/page.tsx`, `errorTranslator.ts` (opción para excluir códigos).
   - Cambio: §12.2-C, navegador.
   - Aceptación: test de que un 429 de `/api/invoices` se muestra sin reintento; la NC total no cambia.
   - Commit: `fix(ui): stop client retries of rate-limited emissions`
   - Depende de: 10.7.
+  - **Hecho:** `RetryOptions.nonRetryableCodes` en `retryWithBackoff`; `page.tsx` (emisión de factura) pasa
+    `["requests_limit"]` ⇒ un 429 se muestra sin reintento del navegador (el servidor ya reintentó, 10.7). Otros
+    códigos reintentables (`service_unavailable`) siguen igual. La NC total (`page.tsx:313`) no cambia. Test nuevo en
+    `errorTranslator.test.ts`.
 
 - [ ] **10.10 — Ítem sin mapear bloqueado en el mapper**
   - Modelo: **Opus** — impuestos del documento DIAN. `/code-review high`.

@@ -418,7 +418,7 @@ export default function HomePage() {
         // unparseable 2xx body — same fail-loud outcome as the original
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
         return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
-      }, { maxRetries: 5, onRetry: (n) => setRetryAttempt(n) });
+      }, { maxRetries: 5, nonRetryableCodes: ["requests_limit"], onRetry: (n) => setRetryAttempt(n) });
       const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
       updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
