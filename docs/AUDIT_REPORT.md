@@ -5850,7 +5850,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
     `EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: §12.2-F.2–3. **Escritura en sandbox: solo con autorización explícita de Jean** (pregunta 3); sin ella, R3.
-    **Variante propuesta (2026-10-07, pendiente del OK de Jean: +2 facturas):** los mismos 2 importes enviados como
+    **Variante autorizada por Jean (2026-10-07): 4 facturas en sandbox en total** (2 con `taxed_price` + 2 así; cupo: ≤ 1 `/auth` + 4 POST + 4 GET): los mismos 2 importes enviados como
     `price` **neto con 6 decimales** (`items.price` admite 6, `API_SIIGO_REFERENCIA_COMPLETA.md:378`; la app hoy
     redondea a 2 y envía `taxed_price`, `provetToSiigo.ts:291`): 35.000 / 1,19 = 29.411,764706. Si Siigo calcula el
     IVA sobre la base sin redondear (5.588,235 → 5.588,24) el total da 35.000,00 exacto y R2 no requiere tolerancia.
@@ -5941,7 +5941,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 |---|---|---|
 | 1 | `.env.local` tenía `SandboxPartner123`; **Jean ya lo cambió** (2026-10-07) | Era un **marcador**, no el nombre del software. Jean **sobrescribe** `SIIGO_PARTNER_ID` en Vercel (Production y Preview) y en `.env.local` con `factElectVet` (alfanumérico, camelCase, 3–100). No hace falta ver el valor viejo para reemplazarlo |
 | 2 | Casi siempre un solo pago; el mixto puede pasar | **Por defecto: no** en T10; el cobro mixto se factura en Siigo Nube |
-| 3 | **Sí** (2026-10-07) | **Sonda autorizada** en sandbox (10.16): 2 facturas con `stamp.send: false`, ≤ 1 `/auth` + 2 POST + 2 GET. Producción: no |
+| 3 | **Sí**, ampliada a **4 facturas** (2026-10-07) | **Sonda autorizada** en sandbox (10.16): 4 facturas con `stamp.send: false` (35.000 al 19 % y 58.000 al 5 %, cada una como `taxed_price` y como `price` neto de 6 decimales), ≤ 1 `/auth` + 4 POST + 4 GET. Producción: no |
 | 4 | «¿Por qué se descuadraría?» | Explicado: Siigo no recibe el total, lo **recalcula** (base neta redondeada + IVA redondeado). Hipótesis sin medir (B8). **Decisión de Jean: (a)**, se acepta ±1 centavo por línea frente a Provet si sale R2 (10.17). No consta que lo haya confirmado la contadora |
 | 5 | «¿El medio de pago da igual?» | **No da igual:** cada forma de pago de Siigo lleva su cuenta contable (caja vs. bancos/datáfono) y su código de medio DIAN. **Por defecto: sí**, la recepcionista es la fuente. Retenciones: sin respuesta ⇒ **por defecto no** |
 | 6 | «Elige lo mejor» | **Sí:** `stamp.send` lo decide el servidor (10.14) |
