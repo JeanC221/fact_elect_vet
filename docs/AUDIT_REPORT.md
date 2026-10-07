@@ -5815,13 +5815,31 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     y `Retry-After: 0` en el helper de 10.6, espera que deja el 500 posterior sin segundo reintento (fail-closed
     correcto), clave nueva sin reconciliar antes (diseño §12.2-C), helper no compartido con NC/Provet.
 
-- [ ] **10.8 — Una espera ante 429 en las lecturas bajo deadline**
+- [x] **10.8 — Una espera ante 429 en las lecturas bajo deadline** — 3.387 tests / 129 archivos
   - Modelo: **Opus** — reconciliación.
   - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts`.
   - Cambio: §12.2-C, lecturas. Sin espera posible ⇒ error de hoy.
   - Aceptación: 429 + 200 ⇒ resultado; 429 + 429 ⇒ error de hoy; ninguna espera fuera del deadline.
   - Commit: `fix(siigo): retry one rate-limited read when the budget allows`
   - Depende de: 10.6.
+  - **Hecho:** `RateLimitWait` + `withRateLimitWait` (`invoiceReconciliation.ts`): ante `SiigoApiError` 429,
+    `rateLimitWaitMs({ attempt: 0, … reserveMs })` (reserva por defecto `RATE_LIMIT_READ_RESERVE_MS` = 10 s, valor de
+    diseño: un GET); `null`, sin `deadline` o ya esperado ⇒ se relanza el 429. **Una** espera por objeto, compartida por
+    todas las GET de la operación (páginas + detalle de una reconciliación). Las lecturas guardan `Retry-After` crudo
+    en el error (`retryAfterOf`). `getJson` de `siigoDianStatus.ts` se fusionó en `getSiigoJson` (era copia de
+    `getInvoiceBody`). `onRequest` de `findCreditNoteByInvoice` cuenta también la GET reintentada.
+  - **Opt-in, no por defecto (desviación de §12.2-I):** la espera solo existe donde **una persona espera** la
+    respuesta: reconciliación de `POST /api/invoices` y `POST /api/credit-notes`, lectura de la factura fuente de la NC
+    total (reserva = lectura + POST mínimo + reconciliación, antes del claim) y «Consultar DIAN» (`rateLimitWait: true`
+    en `runDianRefresh`; la GET extra **cuenta** contra su tope de 2 y en el tope no hay reintento). Las pasadas
+    programadas (T6 `claimReconciler`, reparación de historial, pasada DIAN del cron) **no** esperan: §8.2-C.7 exige
+    que toda GET cuente contra `maxSiigoRequests` y que el primer fallo corte la pasada; un reintento invisible al
+    contador rompía ese tope. Una lectura sin `RateLimitWait` se comporta exactamente como antes.
+  - **§1B (por escrito):** (1) Siigo documenta el 429 y recomienda retirada exponencial; `Retry-After` no documentado
+    (§12.1-A). (2) No hay endpoint de cupo. (3) 0 respuestas 429 capturadas (§12.1-E). (4) Radio de impacto: una GET
+    es de solo lectura — reintentarla no crea nada; lo peor es una lectura más contra un cupo ya agotado, acotada a 1
+    por operación y siempre dentro del deadline (el error final sigue siendo el de hoy: «no se pudo verificar», nunca
+    «ausente»).
 
 - [ ] **10.9 — El navegador deja de reintentar `requests_limit` en la emisión**
   - Modelo: **Sonnet** — UI.
@@ -5951,6 +5969,9 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 - **Tercero existente sin contactos** (rama X): `mail.send: true` puede fallar con `customer_settings`; no detectable sin
   un `GET` extra.
 - **NC parcial** sin el guard de ítems (D) → §H.
+- **Pasadas programadas sin espera ante 429 (10.8):** T6 y la pasada DIAN del cron cortan en el primer 429 (§8.2-C.7);
+  el siguiente cron vuelve a leer. Si el cupo compartido hace que el cron corte de forma recurrente, la espera puede
+  extenderse contando la GET extra en `pass.used`/`scan.requests` (hoy `scanInvoiceMarkers` no la acepta).
 - **Tamaño de archivo:** `invoices/route.ts` (678) y `provetToSiigo.ts` (398) ya superan 150: las piezas nuevas van en
   `siigoRateLimit.ts`, `payloadItemGuard.ts`, `siigoRounding.ts`, `siigoConfig.ts`.
 

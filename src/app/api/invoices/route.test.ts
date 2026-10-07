@@ -240,6 +240,7 @@ import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
   reconcileInvoice,
+  RateLimitWait,
   AmbiguousReconciliationError,
   InvoiceDetailUnreadableError,
   ReconciliationBudgetExhaustedError,
@@ -669,6 +670,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(await res.json()).toEqual({ ...stamped, history: expect.objectContaining({ persisted: true }) });
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
       expect(submitInvoice).toHaveBeenCalledTimes(1);
+      // Task 10.8 — the lookup may wait once on a 429, keeping one read's worth of the deadline.
+      const wait = vi.mocked(reconcileInvoice).mock.calls[0][4];
+      expect(wait).toBeInstanceOf(RateLimitWait);
+      expect(wait?.reserveMs).toBe(10_000);
     });
 
     it("retries with a FRESH idempotency key once Siigo confirms nothing was created", async () => {

@@ -12,9 +12,11 @@ import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote } from "@/services/siigoApi";
 import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import { RATE_LIMIT_READ_RESERVE_MS } from "@/services/siigoRateLimit";
 import {
   AmbiguousReconciliationError,
   fetchInvoiceSource,
+  RateLimitWait,
   ReconciliationBudgetExhaustedError as InvoiceReadBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
@@ -210,7 +212,9 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // locked and nothing sent.
     let source: unknown;
     try {
-      source = await fetchInvoiceSource(invoiceId, accessToken, partnerId, deadline);
+      // Task 10.8 — one wait on a 429, only if the read, a short POST and its reconciliation still fit after it.
+      const wait = new RateLimitWait(RATE_LIMIT_READ_RESERVE_MS + MIN_POST_TIMEOUT_MS + reconcileReserveMs());
+      source = await fetchInvoiceSource(invoiceId, accessToken, partnerId, deadline, wait);
     } catch (readErr) {
       // A non-JSON 200 (a gateway page) says nothing about the invoice.
       if (readErr instanceof SyntaxError) return sourceUnavailable(502, "la respuesta no es JSON");
@@ -284,7 +288,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       await sleep(reconcileDelayMs());
       let existing;
       try {
-        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline);
+        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline, new RateLimitWait());
       } catch (reconcileErr) {
         // The CHECK itself failed — genuinely unresolved, not proof of
         // anything. Leave the claim `annulling`, surfaced via the admin panel.

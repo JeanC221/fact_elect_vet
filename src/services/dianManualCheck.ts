@@ -16,7 +16,7 @@ import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
  * `Draft` may be final.
  */
 
-/** Most Siigo GETs of one click: the stamp, then `/stamp/errors` for a new rejection. */
+/** Most Siigo GETs of one click: the stamp, then `/stamp/errors` for a new rejection (a GET retried after a 429, task 10.8, is one of them). */
 export const MANUAL_DIAN_MAX_REQUESTS = 2;
 
 /** Why nothing was read (the row exists): already settled, a legacy row of unknown kind, or not requested and not an admin. */
@@ -107,7 +107,7 @@ export async function checkDianDocument(
 ): Promise<ManualDianCheckResult> {
   let leased: "not_tried" | DianLease | null = "not_tried";
   const summary = await runDianRefresh(
-    { trigger: "manual", actor: input.actor, maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS, maxDocs: 1 },
+    { trigger: "manual", actor: input.actor, maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS, maxDocs: 1, rateLimitWait: true },
     {
       ...deps,
       lease: async () => {

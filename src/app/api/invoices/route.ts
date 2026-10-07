@@ -16,6 +16,7 @@ import {
   reconcileInvoice,
   AmbiguousReconciliationError,
   InvoiceDetailUnreadableError,
+  RateLimitWait,
   type ReconciledInvoice,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
@@ -195,7 +196,8 @@ async function reconcileWithinBudget(
   postError: unknown,
 ): Promise<SiigoInvoiceResponse | null> {
   try {
-    return await reconcileInvoice(marker, accessToken, partnerId, deadline);
+    // Task 10.8 — one wait on a 429 for the whole lookup, only if a read still fits after it.
+    return await reconcileInvoice(marker, accessToken, partnerId, deadline, new RateLimitWait());
   } catch (err) {
     if (err instanceof AmbiguousReconciliationError || err instanceof ReconciliationTruncatedError) throw err;
     if (!(err instanceof ReconciliationBudgetExhaustedError)) {

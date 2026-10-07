@@ -9,6 +9,12 @@ export const RATE_LIMIT_MAX_RETRY_AFTER_MS = 10_000;
 export const RATE_LIMIT_BASE_MS = 1_000;
 export const RATE_LIMIT_MAX_BACKOFF_MS = 4_000;
 export const RATE_LIMIT_MAX_JITTER_MS = 250;
+/**
+ * Task 10.8 — time a read must still have after its one wait (§12.2-C,
+ * lecturas). Design value: a third of the 30 s read ceiling, enough for one
+ * GET; a shorter retry would only end in `ReconciliationBudgetExhaustedError`.
+ */
+export const RATE_LIMIT_READ_RESERVE_MS = 10_000;
 
 export interface RateLimitWaitInput {
   /** 0-based count of waits already done for this request. */

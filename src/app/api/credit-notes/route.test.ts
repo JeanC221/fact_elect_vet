@@ -211,6 +211,7 @@ import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/servi
 import {
   AmbiguousReconciliationError,
   fetchInvoiceSource,
+  RateLimitWait,
   ReconciliationBudgetExhaustedError as InvoiceReadBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
@@ -299,6 +300,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect({ ...json, history: undefined }).toEqual(siigoResponse);
       expect(json.history.persisted).toBe(true);
+      // Task 10.8 — a wait on the source read keeps a read, a short POST and its reconciliation.
+      const wait = vi.mocked(fetchInvoiceSource).mock.calls[0][4];
+      expect(wait).toBeInstanceOf(RateLimitWait);
+      expect(wait?.reserveMs).toBeGreaterThanOrEqual(10_000 + 30_000 + 60_000);
       expect(submitMirroredCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123", 120_000);
       // Task 4.4 — the claim moves inside the history transaction, not on the pool.
       expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1"]]);
@@ -427,7 +432,13 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
         expect(res.status).toBe(200);
         expect({ ...json, history: undefined }).toEqual(reconciled);
-        expect(reconcileCreditNote).toHaveBeenCalledWith(validCreditNote.invoice, mockAccessToken, mockPartnerId, expect.objectContaining({ remainingMs: expect.any(Function) }));
+        expect(reconcileCreditNote).toHaveBeenCalledWith(
+          validCreditNote.invoice,
+          mockAccessToken,
+          mockPartnerId,
+          expect.objectContaining({ remainingMs: expect.any(Function) }),
+          expect.any(RateLimitWait),
+        );
         expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-RECONCILED"]]);
         // Task 4.4 (D3) — the reconciled path writes its rows too, in the same transaction.
         expect(json.history.persisted).toBe(true);

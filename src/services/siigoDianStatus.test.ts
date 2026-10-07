@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readInvoiceStamp, readCreditNoteStamp, readStampErrors } from "./siigoDianStatus";
-import { ReconciliationBudgetExhaustedError } from "./invoiceReconciliation";
+import { RateLimitWait, ReconciliationBudgetExhaustedError } from "./invoiceReconciliation";
 import { createDeadline } from "./httpTimeout";
 
 const fetchMock = vi.fn();
@@ -110,5 +110,44 @@ describe("readStampErrors", () => {
     await expect(readStampErrors("9", "t", "p", createDeadline(0))).rejects.toBeInstanceOf(
       ReconciliationBudgetExhaustedError,
     );
+  });
+});
+
+describe("one wait on a 429 under the deadline (task 10.8)", () => {
+  const tooMany = (): Response =>
+    ({ ok: false, status: 429, headers: new Headers({ "Retry-After": "0" }), json: async () => ({}) }) as Response;
+  const all: [string, (w?: RateLimitWait, d?: ReturnType<typeof createDeadline>) => Promise<unknown>, unknown, unknown][] = [
+    ["readInvoiceStamp", (w, d) => readInvoiceStamp("1", "t", "p", d, w), { stamp: { status: "Accepted" } }, { kind: "found", stamp: { statusRaw: "Accepted", cufe: null, cude: null } }],
+    ["readCreditNoteStamp", (w, d) => readCreditNoteStamp("1", "t", "p", d, w), { stamp: { status: "Accepted" } }, { kind: "found", stamp: { statusRaw: "Accepted", cufe: null, cude: null } }],
+    ["readStampErrors", (w, d) => readStampErrors("1", "t", "p", d, w), [], expect.any(String)],
+  ];
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => warn.mockRestore());
+
+  it.each(all)("%s: 429 then 200 → the answer", async (_n, read, body, expected) => {
+    fetchMock.mockResolvedValueOnce(tooMany()).mockResolvedValueOnce(res(body));
+    await expect(read(new RateLimitWait(), createDeadline(60_000))).resolves.toEqual(expected);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(all)("%s: 429 then 429 → thrown, never absent", async (_n, read) => {
+    fetchMock.mockResolvedValue(tooMany());
+    await expect(read(new RateLimitWait(), createDeadline(60_000))).rejects.toMatchObject({ status: 429 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(all)("%s: no room for the wait, or no RateLimitWait → one GET, thrown", async (_n, read) => {
+    fetchMock.mockResolvedValue(tooMany());
+    await expect(read(new RateLimitWait(), createDeadline(9_999))).rejects.toMatchObject({ status: 429 });
+    await expect(read(undefined, createDeadline(60_000))).rejects.toMatchObject({ status: 429 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 404 after the wait is still `not_found`", async () => {
+    fetchMock.mockResolvedValueOnce(tooMany()).mockResolvedValueOnce(res({}, 404));
+    await expect(readInvoiceStamp("1", "t", "p", createDeadline(60_000), new RateLimitWait())).resolves.toEqual({ kind: "not_found" });
   });
 });

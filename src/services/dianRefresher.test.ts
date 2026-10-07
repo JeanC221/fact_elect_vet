@@ -98,7 +98,7 @@ const errors = (id: string, body: unknown, status = 200) => fake.routes.set(`/v1
 const paths = () => fetchMock.mock.calls.map(([u]) => new URL(u).pathname);
 const audits = () => vi.mocked(writeAuditEvent).mock.calls.map(([e]) => e);
 
-function run(over: { trigger?: ReconcileTrigger; maxSiigoRequests?: number; maxDocs?: number } = {}) {
+function run(over: { trigger?: ReconcileTrigger; maxSiigoRequests?: number; maxDocs?: number; rateLimitWait?: boolean } = {}) {
   return runDianRefresh({ trigger: "cron", maxSiigoRequests: 12, ...over }, { getSiigo, deadline });
 }
 
@@ -403,5 +403,48 @@ describe("runDianRefresh — credit notes (11.9)", () => {
     vi.mocked(applyCreditNoteStampRead).mockRejectedValueOnce(new Error("db down"));
     await expect(run()).resolves.toMatchObject({ checked: 1, unresolved: 1, stop: "database_unavailable" });
     expect(fake.released).toEqual(["NC1", "B"]);
+  });
+});
+
+describe("runDianRefresh — one wait on a 429 (task 10.8)", () => {
+  const tooManyOnce = () =>
+    fetchMock.mockImplementationOnce(async () =>
+      ({ ok: false, status: 429, headers: new Headers({ "Retry-After": "0" }), json: async () => ({}) }) as Response,
+    );
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  it("opted in: 429 then 200 → the document is read, the retry counted", async () => {
+    fake.leases = [lease("A")];
+    stamp("A", { status: "Accepted", cufe: "CUFE-A" });
+    tooManyOnce();
+    await expect(run({ rateLimitWait: true })).resolves.toMatchObject({ checked: 1, accepted: 1, siigoRequests: 2, stop: null });
+    expect(paths()).toEqual(["/v1/invoices/A", "/v1/invoices/A"]);
+  });
+
+  it("opted in, at the cap: no retry, the 429 ends the pass as before", async () => {
+    fake.leases = [lease("A")];
+    stamp("A", { status: "Accepted" });
+    tooManyOnce();
+    await expect(run({ rateLimitWait: true, maxSiigoRequests: 1 })).resolves.toMatchObject({ checked: 0, siigoRequests: 1, stop: "siigo_error" });
+    expect(fake.released).toEqual(["A"]);
+  });
+
+  it("the retried stamp read uses the cap the /stamp/errors read needed: no errors read past the cap", async () => {
+    fake.leases = [lease("A")];
+    stamp("A", { status: "Rejected" });
+    errors("A", []);
+    tooManyOnce();
+    await expect(run({ rateLimitWait: true, maxSiigoRequests: 2 })).resolves.toMatchObject({ rejected: 1, siigoRequests: 2 });
+    expect(paths()).toEqual(["/v1/invoices/A", "/v1/invoices/A"]);
+  });
+
+  it("a scheduled pass (not opted in): the 429 ends it with no wait (§8.2-C.7)", async () => {
+    fake.leases = [lease("A")];
+    stamp("A", { status: "Accepted" });
+    tooManyOnce();
+    await expect(run()).resolves.toMatchObject({ checked: 0, siigoRequests: 1, stop: "siigo_error" });
+    expect(paths()).toEqual(["/v1/invoices/A"]);
   });
 });

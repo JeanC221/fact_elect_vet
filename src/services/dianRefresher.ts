@@ -2,7 +2,7 @@ import { writeAuditEvent } from "@/services/auditLog";
 import { applyInvoiceStampRead, leaseDianCandidates, MAX_DIAN_LEASE, recordInvoiceStampErrors, releaseDianLease, statusRawForStore, type DianLease } from "@/services/dianStatusStore";
 import { applyCreditNoteStampRead } from "@/services/dianCreditNoteStore";
 import { readCreditNoteStamp, readInvoiceStamp, readStampErrors, type StampReadResult as Read } from "@/services/siigoDianStatus";
-import { ReconciliationBudgetExhaustedError } from "@/services/invoiceReconciliation";
+import { RateLimitWait, ReconciliationBudgetExhaustedError } from "@/services/invoiceReconciliation";
 import { SiigoApiError } from "@/services/siigoApi";
 import type { SiigoAuthResult } from "@/services/siigoAuth";
 import type { Deadline } from "@/services/httpTimeout";
@@ -35,6 +35,12 @@ export type DianRefreshOptions = DianRefreshCaller & {
   maxSiigoRequests: number;
   /** Documents leased (≤ `MAX_DIAN_LEASE`). */
   maxDocs?: number;
+  /**
+   * Task 10.8 — a read Siigo answers 429 gets one wait (inside the deadline) and
+   * one more GET, counted in `siigoRequests` and only while under the cap. For
+   * the button, where a person waits; a scheduled pass ends on the 429 (§8.2-C.7).
+   */
+  rateLimitWait?: boolean;
 };
 
 export interface DianRefreshDeps {
@@ -68,6 +74,13 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
   if (cap === 0) return summary;
   // Leasing stamps `dian_checked_at`: without time to read, a row would only lose its point.
   if (deps.deadline.remainingMs() < MIN_DOC_BUDGET_MS) return { ...summary, stop: "deadline" };
+  // Task 10.8 — the retried GET counts against the cap like any other; at the cap there is no retry.
+  const countRetry = (): boolean => {
+    if (summary.siigoRequests >= cap) return false;
+    summary.siigoRequests++;
+    return true;
+  };
+  const readWait = (): RateLimitWait | undefined => (options.rateLimitWait ? new RateLimitWait(undefined, countRetry) : undefined);
   const siigoDeadline: Deadline = {
     remainingMs: () => Math.max(0, deps.deadline.remainingMs() - DIAN_WRITE_RESERVE_MS),
     expired: () => deps.deadline.remainingMs() - DIAN_WRITE_RESERVE_MS <= 0,
@@ -101,7 +114,7 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
     try {
       summary.siigoRequests++;
       const reader = lease.kind === "invoice" ? readInvoiceStamp : readCreditNoteStamp;
-      read = await reader(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
+      read = await reader(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline, readWait());
     } catch (err) {
       console.error("[dian] falló la consulta del estado DIAN; la pasada DIAN termina:", err);
       summary.stop = siigoStop(err);
@@ -112,7 +125,7 @@ export async function runDianRefresh(options: DianRefreshOptions, deps: DianRefr
     summary.checked++;
     let outcome: Outcome;
     try {
-      outcome = await settle(lease, read, token, cap, siigoDeadline, summary);
+      outcome = await settle(lease, read, token, cap, siigoDeadline, summary, readWait());
     } catch (err) {
       // One UPDATE (or one transaction): nothing was written, so the row is given back like an unanswered one.
       console.error("[dian] no se pudo guardar el estado DIAN; la pasada DIAN termina:", err);
@@ -147,6 +160,7 @@ async function settle(
   cap: number,
   siigoDeadline: Deadline,
   summary: DianRefreshSummary,
+  wait: RateLimitWait | undefined,
 ): Promise<Outcome> {
   if (read.kind === "not_found") return { code: "not_found", transition: false };
   const statusRaw = statusRawForStore(read.stamp);
@@ -165,7 +179,7 @@ async function settle(
     summary.siigoRequests++;
     let text: string | null = null;
     try {
-      text = await readStampErrors(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline);
+      text = await readStampErrors(lease.invoiceId, token.accessToken, token.partnerId, siigoDeadline, wait);
     } catch (err) {
       // A 404 is an answer with nothing to show; any other failure ends the pass (the transition stays written).
       if (!(err instanceof SiigoApiError && err.status === 404)) {

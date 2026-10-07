@@ -97,7 +97,13 @@ describe("checkDianDocument — the lease", () => {
   it("the pass leases through it: trigger manual, the session's role, ≤ 2 Siigo GETs, 1 document", async () => {
     db.lease = [leaseRow];
     const out = await checkDianDocument({ documentId: "A", actor: "employee" }, deps);
-    expect(pass.options[0]).toEqual({ trigger: "manual", actor: "employee", maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS, maxDocs: 1 });
+    expect(pass.options[0]).toEqual({
+      trigger: "manual",
+      actor: "employee",
+      maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS,
+      maxDocs: 1,
+      rateLimitWait: true,
+    });
     expect(MANUAL_DIAN_MAX_REQUESTS).toBe(2);
     expect(vi.mocked(runDianRefresh).mock.calls[0][1]).toMatchObject({ getSiigo: deps.getSiigo, deadline: deps.deadline });
     expect(pass.leased[0]).toEqual([expect.objectContaining({ invoiceId: "A", token: { checkedUs: "200", previousUs: "100" } })]);
