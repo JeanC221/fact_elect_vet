@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CITY_KEYS, FISCAL_RESPONSIBILITY_CODES } from "@/mappers/customerFiscalCatalog";
 import type { Consultation } from "@/schemas/provet";
 import type { SiigoProduct, SiigoPaymentType, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 
@@ -21,6 +22,10 @@ export const catalogMappingSchema = z.object({
   creditNoteDocumentTypeId: z.number().int().positive().nullable().default(null),
   /** Active Siigo seller/user id — account-specific, set in Ajustes. */
   sellerId: z.number().int().positive().nullable().default(null),
+  /** T9: key of `FISCAL_CITIES` used when Provet's city has no exact match. Closed list, set in Ajustes. Optional (not `.default`) so existing literals and old rows keep loading. */
+  defaultCity: z.enum(CITY_KEYS).nullable().optional(),
+  /** T9: code of `FISCAL_RESPONSIBILITIES` sent for a new customer. Closed list, set in Ajustes. */
+  defaultFiscalResponsibility: z.enum(FISCAL_RESPONSIBILITY_CODES).nullable().optional(),
 });
 export type ItemMapping = z.infer<typeof itemMappingSchema>;
 export type PaymentMapping = z.infer<typeof paymentMappingSchema>;
@@ -347,6 +352,8 @@ export function reconcileMapping(
     documentTypeId: fresh(mapping.documentTypeId, fvIds),
     creditNoteDocumentTypeId: fresh(mapping.creditNoteDocumentTypeId, ncIds),
     sellerId: fresh(mapping.sellerId, sellerIds),
+    defaultCity: mapping.defaultCity ?? null,
+    defaultFiscalResponsibility: mapping.defaultFiscalResponsibility ?? null,
     version: mapping.version,
     updatedAt: new Date().toISOString(),
   };
