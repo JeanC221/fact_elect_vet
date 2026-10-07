@@ -5879,7 +5879,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Archivos: `errorTranslator.ts` (+ test).
   - Cambio: §12.2-H. Cierra §H (1.10) «texto de `emission_time_budget_exhausted`».
   - Commit: `fix(errors): accurate texts for time budget, rounding and Siigo contract codes`
-  - Depende de: 10.5, 10.7, 10.12.
+  - Depende de: 10.2, 10.5, 10.7, 10.12 (10.2 produce `siigo_base_url_conflict`; 10.10 `unmapped_item`, vía 10.12).
 
 - [ ] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
   - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
