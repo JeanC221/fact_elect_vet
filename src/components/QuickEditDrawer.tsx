@@ -5,12 +5,16 @@ import { AlertTriangle, CheckCircle2, Loader2, Pencil, X } from "lucide-react";
 import {
   formatCOP,
   formatDate,
+  isQueueCustomerCompany,
   quickEditFormSchema,
   sumQuickEditItems,
   type QuickEditDetail,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 import { toCents } from "@/schemas/provet";
+import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
+import { parseNitInput } from "@/mappers/nitCheckDigit";
+import { buildSiigoName } from "@/mappers/customerNormalizer";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
@@ -46,8 +50,28 @@ function Field({ label, error, hint, children }: { label: string; error?: string
   return (<div><label className={LABEL}>{label}</label>{children}{error && <p className={ERROR}>{error}</p>}{hint && !error && <p className="text-2xs text-muted">{hint}</p>}</div>);
 }
 
+/** Person/Company and the two name halves, from Provet's own fields (9.6) or, without them, the shown name. */
+function initialIdentity(d: QuickEditDetail | null): Pick<QuickEditFormValues, "personType" | "firstName" | "lastName"> {
+  const name = d?.clientName ?? "";
+  const c = d?.customer;
+  if (c && isQueueCustomerCompany(c)) return { personType: "Company", firstName: "", lastName: "" };
+  if (c && c.firstName.trim() && c.lastName.trim()) return { personType: "Person", firstName: c.firstName.trim(), lastName: c.lastName.trim() };
+  const [firstName, lastName] = name.trim().split(/\s+/).filter(Boolean).length >= 2 ? buildSiigoName(name) : [name.trim(), ""];
+  return { personType: "Person", firstName, lastName };
+}
+
+const joinNames = (a?: string, b?: string): string => `${a ?? ""} ${b ?? ""}`.trim();
+
 function initialValues(d: QuickEditDetail | null): QuickEditFormValues {
-  return { name: d?.clientName ?? "", identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
+  return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
+}
+
+/** Live NIT reading: «900123456-8» with the computed DV in bold, or the ambiguity warning. */
+function NitCheck({ number }: { number: string }) {
+  const r = parseNitInput(number);
+  if (r.ok) return <p className="text-2xs text-muted" data-testid="nit-dv">NIT a emitir: {r.base}-<strong>{r.dv}</strong></p>;
+  if (r.code === "ambiguous") return <p className="text-2xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>;
+  return null;
 }
 
 export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
@@ -125,17 +149,39 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             <div className="mt-1 text-muted">Fecha</div>
             <div className="font-medium text-slate-text">{formatDate(detail.createdAt)}</div>
           </div>
-          <Field label="Nombre del Cliente" error={errors.name}>
-            <input value={values.name} onChange={(e) => update({ name: e.target.value })} className={INPUT} disabled={isSubmitting} />
+          <Field label="Tipo de cliente">
+            <div role="radiogroup" aria-label="Tipo de cliente" className="flex gap-2">
+              {(["Person", "Company"] as const).map((t) => (
+                <label key={t} className="flex items-center gap-1 text-sm text-slate-text">
+                  <input type="radio" name="personType" checked={values.personType === t} onChange={() => update({ personType: t, name: t === "Person" ? joinNames(values.firstName, values.lastName) : values.name })} disabled={isSubmitting} />
+                  {t === "Person" ? "Persona" : "Empresa"}
+                </label>
+              ))}
+            </div>
           </Field>
+          {values.personType === "Company" ? (
+            <Field label="Razón social" error={errors.name}>
+              <input value={values.name} onChange={(e) => update({ name: e.target.value })} className={INPUT} disabled={isSubmitting} />
+            </Field>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Nombres" error={errors.firstName}>
+                <input value={values.firstName ?? ""} onChange={(e) => update({ firstName: e.target.value, name: joinNames(e.target.value, values.lastName) })} className={INPUT} disabled={isSubmitting} />
+              </Field>
+              <Field label="Apellidos" error={errors.lastName}>
+                <input value={values.lastName ?? ""} onChange={(e) => update({ lastName: e.target.value, name: joinNames(values.firstName, e.target.value) })} className={INPUT} disabled={isSubmitting} />
+              </Field>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tipo ID">
               <select value={values.identificationType} onChange={(e) => update({ identificationType: e.target.value as QuickEditFormValues["identificationType"] })} className={INPUT} disabled={isSubmitting}>
-                {["CC", "CE", "NIT", "PA"].map((t) => (<option key={t} value={t}>{t}</option>))}
+                {identificationTypes.map((t) => (<option key={t} value={t}>{IDENTIFICATION_TYPES[t].label}</option>))}
               </select>
             </Field>
-            <Field label="Número / NIT" error={errors.identificationNumber} hint={values.identificationType === "CC" ? "Cédula válida: 3–13 dígitos" : values.identificationType === "NIT" ? "NIT: número base o con su dígito de verificación (ej. 900123456-8)" : undefined}>
+            <Field label="Número / NIT" error={errors.identificationNumber} hint={identificationHint(values.identificationType as IdentificationTypeKey)}>
               <input value={values.identificationNumber} onChange={(e) => update({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} className={INPUT} disabled={isSubmitting} />
+              {values.identificationType === "NIT" && <NitCheck number={values.identificationNumber} />}
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">

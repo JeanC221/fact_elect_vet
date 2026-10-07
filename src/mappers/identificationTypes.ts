@@ -55,3 +55,9 @@ export function siigoIdTypeCode(key: IdentificationTypeKey): string {
 export function identificationTypeBySiigoCode(code: string): IdentificationTypeDef | undefined {
   return identificationTypes.map((k) => IDENTIFICATION_TYPES[k]).find((d) => d.siigoCode === code);
 }
+
+/** Task 9.7 — format hint shown under the number field, derived from the catalog pattern. */
+export function identificationHint(key: IdentificationTypeKey): string {
+  if (key === "NIT") return "NIT: número base o con su dígito de verificación (ej. 900123456-8)";
+  return IDENTIFICATION_TYPES[key].pattern === NUMERIC_3_13 ? `${key}: 3–13 dígitos` : `${key}: 1–20 letras o números`;
+}

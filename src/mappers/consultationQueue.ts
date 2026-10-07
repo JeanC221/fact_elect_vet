@@ -306,6 +306,15 @@ const quickEditFormObject = z.object({
      * `consultationInvoiceTotal.ts`), never taken on this value's word alone.
      */
     netConfirmed: z.boolean().default(false),
+    /**
+     * Task 9.7 — Person/Company and the person's names, typed in the drawer.
+     * Optional so history snapshots saved before 9.7 still parse; absent means
+     * "as Provet gave it" (`customerIdentity`). `name` stays the full display
+     * name (Person: «first last»; Company: the business name).
+     */
+    personType: z.enum(["Person", "Company"]).optional(),
+    firstName: z.string().trim().max(100).optional(),
+    lastName: z.string().trim().max(100).optional(),
   });
 
 /** Applies an identification schema to the form's two identification fields. */
@@ -316,8 +325,18 @@ function refineIdentification(schema: typeof identificationSchema | typeof ident
   };
 }
 
-/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4). */
-export const quickEditFormSchema = quickEditFormObject.superRefine(refineIdentification(identificationSchema));
+/** Task 9.7 — a Person needs both names (Siigo `name` has 2 elements, §11.2-D); a Company only its business name. */
+function refinePersonNames(data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) {
+  if (data.personType !== "Person") return;
+  if (!data.firstName) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Nombres requeridos", path: ["firstName"] });
+  if (!data.lastName) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Apellidos requeridos", path: ["lastName"] });
+}
+
+/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4) and person names (9.7). */
+export const quickEditFormSchema = quickEditFormObject.superRefine((data, ctx) => {
+  refineIdentification(identificationSchema)(data, ctx);
+  refinePersonNames(data, ctx);
+});
 
 /**
  * Task 9.4 — the same form read back from storage (history `formSnapshot`,
@@ -400,7 +419,10 @@ const sameName = (a: string, b: string): boolean => a.trim().split(/\s+/).join("
  * loses Provet's split until 9.7 gives the drawer separate fields. A row
  * without `customer` (cached before 9.6) keeps the old behavior.
  */
-function customerIdentity(detail: QuickEditDetail, typedName: string): Pick<Client, "client_type" | "person_names"> {
+function customerIdentity(detail: QuickEditDetail, typedName: string, form?: Pick<QuickEditFormValues, "personType" | "firstName" | "lastName">): Pick<Client, "client_type" | "person_names"> {
+  // Task 9.7: the drawer's own Person/Company toggle and name fields decide.
+  const fromForm = form && formIdentity(form);
+  if (fromForm) return fromForm;
   const c = detail.customer;
   if (!c) return { client_type: "natural" };
   if (isQueueCustomerCompany(c)) return { client_type: "juridical" };
@@ -411,6 +433,17 @@ function customerIdentity(detail: QuickEditDetail, typedName: string): Pick<Clie
   return provetHalves && sameName(typedName, detail.clientName)
     ? { client_type: "natural", person_names: [c.firstName, c.lastName] }
     : { client_type: "natural" };
+}
+
+/** Task 9.7 — the form's Person/Company choice as `Client` fields; nothing when the form carries none (pre-9.7 callers). */
+function formIdentity(values: Pick<QuickEditFormValues, "personType" | "firstName" | "lastName">): Pick<Client, "client_type" | "person_names"> | undefined {
+  if (values.personType === "Company") return { client_type: "juridical" };
+  if (values.personType === "Person") {
+    return values.firstName && values.lastName
+      ? { client_type: "natural", person_names: [values.firstName, values.lastName] }
+      : { client_type: "natural" };
+  }
+  return undefined;
 }
 
 /**
@@ -483,7 +516,7 @@ export function buildInvoicePayloadFromQuickEdit(
   }
 
   if (consultation && client) {
-    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone };
+    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...(formIdentity(values) ?? {}) };
     const overriddenConsultation: Consultation = { ...consultation, payment_method: values.paymentMethod };
     return provetToSiigoInvoice(overriddenConsultation, overriddenClient, patient ?? { id: consultation.patient_id, name: "Paciente desconocido", species: "—", owner_id: client.id }, options);
   }
@@ -496,7 +529,7 @@ export function buildInvoicePayloadFromQuickEdit(
     payment_method: values.paymentMethod, status: "closed",
     created_at: fallbackDetail.createdAt, updated_at: fallbackDetail.createdAt,
   };
-  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, ...customerIdentity(fallbackDetail, values.name) };
+  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, ...customerIdentity(fallbackDetail, values.name, values) };
   const syntheticPatient: Patient = { id: `PAT-${fallbackDetail.id}`, name: fallbackDetail.patientName, species: "Canino", owner_id: `CLI-${fallbackDetail.id}` };
   return provetToSiigoInvoice(syntheticConsultation, syntheticClient, syntheticPatient, options);
 }

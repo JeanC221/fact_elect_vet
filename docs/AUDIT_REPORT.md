@@ -5275,7 +5275,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     - **Rama X (9.2):** para un tercero que **ya existe** en Siigo, el nombre y `person_type` enviados se ignoran;
       9.6 solo corrige terceros nuevos (§11.4).
 
-- [ ] **9.7 — Formulario: tipos nuevos, DV visible, Persona/Empresa**
+- [x] **9.7 — Formulario: tipos nuevos, DV visible, Persona/Empresa**
   - Modelo: **Sonnet** — UI con la lógica ya probada en 9.3–9.6.
   - Archivos: `src/components/QuickEditDrawer.tsx` (+ test de componente), `src/mappers/consultationQueue.ts`
     (`quickEditFormSchema` con los campos nuevos).
@@ -5284,6 +5284,17 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: test de componente por tipo; `formSnapshot` nuevo parsea con el esquema tolerante; gates.
   - Commit: `feat(quick-edit): new id types, live NIT check digit and person/company fields`
   - Depende de: 9.6.
+  - **Hecho (2026-10-07, 3.274 tests):** `QuickEditDrawer.tsx`: select con las 9 etiquetas del catálogo; pista por tipo
+    (`identificationHint`, derivada del patrón); NIT muestra «900123456-**8**» en vivo (`parseNitInput`) o el aviso de
+    NIT ambiguo; radio Persona/Empresa con Nombres + Apellidos o Razón social, inicializado desde `customer` (9.6) o,
+    sin él, partiendo el nombre mostrado. `quickEditFormObject` gana `personType`/`firstName`/`lastName` **opcionales**
+    (un `formSnapshot` previo a 9.7 sigue parseando con el esquema tolerante); el estricto exige ambos nombres a una
+    Persona. `customerIdentity`/`overriddenClient` toman la elección del formulario antes que la lectura de Provet:
+    cierra §H «edición del nombre pierde la partición» y «Persona/Empresa sin control» (9.6 #3 y #5).
+    - **Sin bloquear** `Company` + CC/CE/TI…: la doc de Siigo no liga `person_type` con `id_type` (§1B, pregunta 1).
+    - **Tests:** `QuickEditDrawer.test.ts` (render estático por tipo, DV, ambiguo, persona/empresa/sin `customer`;
+      esquema; payload con mitades tipeadas y toggle que sobrescribe a Provet). Sin pruebas de interacción (el repo no
+      tiene jsdom/testing-library).
 
 - [ ] **9.8 — Consumidor final (condicional a la respuesta 1 de §11.5)**
   - Modelo: **Opus** — excepción de formato en el guard del servidor.
