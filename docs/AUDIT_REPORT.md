@@ -5069,6 +5069,13 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     de ejecutarlas.
   - Commit: `docs: record T9 customer measurement`
   - Depende de: 9.1.
+  - **Avance (2026-10-07), sin cerrar:** medición de 9.1 ejecutada por Jean. **Siigo (producción):** `/v1/id-types`,
+    `/v1/fiscal-responsibilities` y `/v1/cities` → **404** (el origen [TER] era falso; 9.9 hay que replantearla con listas
+    propias); 2 NIT/CC consultados no existen en Siigo; el consumidor final `222222222222` **existe** (con `check_digit`,
+    `address.city` como objeto sin claves, 1 responsabilidad fiscal, 1 contacto). **Provet (sandbox 9174, 5 clientes):**
+    `customer_type` = 0 en los 5, 0 con `organization_name`, 0 con `id_number`/`vat_number`, 5/5 con `city` y
+    `street_address` (**nada sobre empresas ni sobre producción**). B7 sigue abierto: `scripts/probar-t9-sandbox.ts`
+    (solo sandbox, `stamp.send:false`) lo cierra; el contenedor de Claude no alcanza `api.siigo.com`, lo corre Jean.
 
 - [ ] **9.3 — DV del NIT (puro)**
   - Modelo: **Opus** — identificación del adquirente en el documento DIAN.
