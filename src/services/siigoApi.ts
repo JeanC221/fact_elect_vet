@@ -10,7 +10,7 @@ import { siigoApiBaseUrl } from "@/services/siigoConfig";
 
 /** Custom error class wrapping Siigo/DIAN error responses. */
 export class SiigoApiError extends Error {
-  constructor(public code: string, message: string, public status?: number) {
+  constructor(public code: string, message: string, public status?: number, public retryAfter?: string) {
     super(message);
     this.name = "SiigoApiError";
   }
@@ -83,24 +83,26 @@ function extractSiigoError(body: unknown): ExtractedSiigoError | null {
  */
 export async function toSiigoError(res: Response): Promise<SiigoApiError> {
   const fallback = STATUS_ERROR_CODES[res.status] ?? "default";
+  const retryAfter = res.headers?.get?.("Retry-After") ?? undefined;
   let rawBody: unknown;
   try {
     rawBody = await res.json();
   } catch {
-    return new SiigoApiError(fallback, `Siigo request failed with HTTP ${res.status}.`, res.status);
+    return new SiigoApiError(fallback, `Siigo request failed with HTTP ${res.status}.`, res.status, retryAfter);
   }
   const parsed = siigoErrorSchema.safeParse(rawBody);
   if (parsed.success) {
-    return new SiigoApiError(parsed.data.code, parsed.data.message, res.status);
+    return new SiigoApiError(parsed.data.code, parsed.data.message, res.status, retryAfter);
   }
   const extracted = extractSiigoError(rawBody);
   if (extracted) {
-    return new SiigoApiError(extracted.code ?? fallback, extracted.message, res.status);
+    return new SiigoApiError(extracted.code ?? fallback, extracted.message, res.status, retryAfter);
   }
   return new SiigoApiError(
     fallback,
     `Siigo request failed with HTTP ${res.status}. Body: ${JSON.stringify(rawBody).slice(0, 300)}`,
     res.status,
+    retryAfter,
   );
 }
 

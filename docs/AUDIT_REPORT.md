@@ -5769,13 +5769,19 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     queda sin token (antes ya fallaba en el POST de factura y no en catálogos); verificar el valor real (pregunta 1,
     §12.5) antes de desplegar.
 
-- [ ] **10.6 — Helper puro de espera ante 429**
+- [x] **10.6 — Helper puro de espera ante 429** — 3.343 tests
   - Modelo: **Sonnet** — código nuevo aislado.
   - Archivos: `src/services/siigoRateLimit.ts` (nuevo) + test, `siigoApi.ts` (`toSiigoError` guarda `retryAfter`).
   - Cambio: §12.2-C, primer punto.
   - Aceptación: vectores: sin `Retry-After`, con `Retry-After` 3/30/no numérico, deadline justo, `attempt` 2 ⇒ `null`.
   - Commit: `feat(siigo): add a bounded rate-limit wait helper`
   - Depende de: —.
+  - **Hecho:** `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs, random? })` → `number | null`.
+    `Retry-After` numérico ≤ 10 s se respeta; > 10 s, no numérico (incluida fecha HTTP) o ausente ⇒ `1 s × 2^attempt` +
+    0–250 ms de jitter, tope 4 s. `null` si `attempt ≥ 2` o `espera + reserveMs > remainingMs` (igual a `remainingMs`
+    ⇒ cabe). `SiigoApiError.retryAfter?` (4.º parámetro) guarda el valor crudo en los 4 caminos de `toSiigoError`.
+    Sin llamadores aún (10.7/10.8). Un test ajeno (`queueStateStore`, `statement_timeout 1199 ≠ 1200`) falló una vez por
+    reloj y pasó en la repetición: intermitente, no tocado.
 
 - [ ] **10.7 — Espera ante 429 en el POST de factura**
   - Modelo: **Opus** — claim, Idempotency-Key, deadline. `/code-review high` antes del push.

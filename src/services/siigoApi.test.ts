@@ -8,6 +8,7 @@ import {
   submitCreditNote,
   submitInvoice,
   submitMirroredCreditNote,
+  toSiigoError,
 } from "./siigoApi";
 import { toCreditNotePayload } from "@/mappers/creditNote";
 import { mockSiigoInvoicePayloads, mockSiigoInvoiceResponses } from "@/mocks/siigo";
@@ -436,5 +437,26 @@ describe("submitMirroredCreditNote", () => {
   it("still enforces the field contract (negative price) before any network call", async () => {
     await expect(submitMirroredCreditNote({ ...mirror, items: [{ ...mirror.items[0], price: -1 }] }, "t", "PARTNER1")).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("toSiigoError retryAfter", () => {
+  const resWith = (body: unknown, retryAfter?: string): Response =>
+    ({
+      ok: false,
+      status: 429,
+      json: async () => body,
+      headers: new Headers(retryAfter ? { "Retry-After": retryAfter } : {}),
+    }) as Response;
+
+  it("keeps the raw Retry-After on the error", async () => {
+    const err = await toSiigoError(resWith({ code: "requests_limit", message: "slow down" }, "3"));
+    expect(err.retryAfter).toBe("3");
+    expect(err.code).toBe("requests_limit");
+  });
+  it("keeps it for non-JSON bodies and leaves it undefined when absent", async () => {
+    const bad = { ok: false, status: 429, json: async () => { throw new Error("x"); }, headers: new Headers({ "Retry-After": "abc" }) } as unknown as Response;
+    expect((await toSiigoError(bad)).retryAfter).toBe("abc");
+    expect((await toSiigoError(resWith({ code: "requests_limit", message: "m" }))).retryAfter).toBeUndefined();
   });
 });
