@@ -143,16 +143,16 @@ async function main(): Promise<void> {
 
   // `price` varies in C: with the same customer, items, date and value Siigo rejects the second POST as a
   // duplicate document (HTTP 409) before it ever looks at the customer block, which measures nothing.
-  const invoice = (customer: Rec, price = 1000) => ({
+  const invoice = (customer: Rec, variant = false) => ({
     document: { id: dt },
     date: today,
     customer,
     seller,
-    items: [{ code: product.code, description: "Prueba T9", quantity: 1, price }],
-    payments: [{ id: pt, value: price }],
+    items: [{ code: product.code, description: variant ? "Prueba T9 variante C" : "Prueba T9", quantity: variant ? 2 : 1, price: variant ? 2500 : 1000 }],
+    payments: [{ id: pt, value: variant ? 5000 : 1000 }],
     stamp: { send: false },
     mail: { send: false },
-    observations: "T9 prueba sandbox (datos inventados)",
+    observations: variant ? "T9 prueba sandbox C (otra factura, datos inventados)" : "T9 prueba sandbox (datos inventados)",
   });
   const contacts = [{ first_name: "Prueba", last_name: "Tres", email: "t9-prueba@example.com" }];
   const person = { person_type: "Person", id_type: "13", identification: idn, branch_office: 0, contacts };
@@ -174,9 +174,11 @@ async function main(): Promise<void> {
     fiscal_responsibilities: [{ code: "R-99-PN" }],
   });
   const bStatus = await showWith(bId, "B — tercero nuevo CON address.city + fiscal_responsibilities", invoice(withData(CITY.A, "Calle 1 # 2-3 Bogota", ["Prueba", "Beta"])));
-  // C: el tercero de B ya existe; se reenvía con otro nombre, otra dirección y otra ciudad.
+  // C: el tercero de B ya existe (la factura de C cambia ítem, cantidad, valor y observaciones: no puede ser un duplicado); se reenvía con otro nombre, otra dirección y otra ciudad.
   if (bStatus === 200 || bStatus === 201) {
-    await showWith(bId, "C — tercero EXISTENTE con cuerpo distinto (otro nombre, dirección y ciudad)", invoice(withData(CITY.C, "Carrera 9 # 8-7 Medellin", ["Prueba", "Gamma"]), 2500));
+    L("(C factura 2 × 2500 = 5000, con otra descripción y otras observaciones que B)");
+    L();
+    await showWith(bId, "C — tercero EXISTENTE con cuerpo distinto (otro nombre, dirección y ciudad)", invoice(withData(CITY.C, "Carrera 9 # 8-7 Medellin", ["Prueba", "Gamma"]), true));
   } else {
     L("C — omitida: B no creó el tercero, no hay uno existente que actualizar.");
     L();
