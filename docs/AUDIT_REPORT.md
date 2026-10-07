@@ -5783,7 +5783,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     Sin llamadores aún (10.7/10.8). Un test ajeno (`queueStateStore`, `statement_timeout 1199 ≠ 1200`) falló una vez por
     reloj y pasó en la repetición: intermitente, no tocado.
 
-- [x] **10.7 — Espera ante 429 en el POST de factura** — 3.359 tests / 129 archivos
+- [x] **10.7 — Espera ante 429 en el POST de factura** — `7d0b8d0`, 3.359 tests / 129 archivos
   - Modelo: **Opus** — claim, Idempotency-Key, deadline. `/code-review high` antes del push.
   - Archivos: `src/app/api/invoices/route.ts` (+ test).
   - Cambio: §12.2-C, POST. **§1B:** rama defensiva nueva — entrada que cite «429 = nada creado» como supuesto heredado.
