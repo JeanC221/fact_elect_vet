@@ -5296,7 +5296,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       esquema; payload con mitades tipeadas y toggle que sobrescribe a Provet). Sin pruebas de interacción (el repo no
       tiene jsdom/testing-library).
 
-- [ ] **9.8 — Consumidor final (condicional a la respuesta 1 de §11.5)**
+- [x] **9.8 — Consumidor final (condicional a la respuesta 1 de §11.5)**
   - Modelo: **Opus** — excepción de formato en el guard del servidor.
   - Archivos: `src/mappers/identificationTypes.ts` (preset), `src/schemas/siigo.ts`, `QuickEditDrawer.tsx`.
   - Cambio: §11.2-E. Si la respuesta es «no», la microtarea se cierra sin código y se registra.
@@ -5304,6 +5304,16 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     el preset; test de que no reabre la CC laxa; gates.
   - Commit: `feat(customer): final-consumer preset`
   - Depende de: 9.5, 9.7, respuesta de Jean (y de 9.2 si el tercero `222222222222` no existe en Siigo).
+  - **Cerrada sin código (2026-10-07):** respuesta 1 de §11.5 = **no** se factura a consumidor final por ahora. Sin
+    preset, sin excepción en el servidor, sin emitir sin correo (§11.2-E queda como diseño en espera; reabrirla es una
+    tarea nueva con los valores exactos de la contadora).
+    - **Medido en el código tras 9.4 (no lo cubría B4):** `222222222222` ya **pasa** como CC (`NUMERIC_3_13`,
+      `identificationTypes.ts:23,36`: 12 dígitos ⊂ 3–13) con cualquier nombre y con correo obligatorio. La mitad
+      «regex rechaza» de B4 ya no es cierta; la de «correo obligatorio» sigue. No se bloquea: no hay requisito que lo
+      pida y bloquearlo sería un guard nuevo sin §1B.
+    - **Radio:** el tercero `222222222222` **existe** en Siigo (9.1) y, por la rama X (9.2), el nombre/tipo enviados se
+      ignoran ⇒ la factura sale a ese tercero existente; el correo tecleado va en `contacts` (no medido qué hace Siigo
+      con él en un tercero existente). Abierto para 9.12.
 
 - [ ] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
   - Modelo: **Sonnet** — E/S de catálogo y configuración.
@@ -5403,7 +5413,7 @@ Haiku 0.
    defecto: solo** con el preset de consumidor final; el resto sigue exigiéndolo (T10 decide `mail.send`).
 
 **Respuestas de Jean (2026-10-07): por defecto en todas, y la ciudad es Barranquilla.**
-1. **No** se factura a consumidor final por ahora: la 9.8 queda en espera.
+1. **No** se factura a consumidor final por ahora: la 9.8 se cierra sin código (ver 9.8).
 2. Tipos: CC, NIT, CE, PA, TI, PEP, PPT, NIT extranjero y documento extranjero.
 3. NIT sin guion = número base; la app calcula el DV (10 dígitos ambiguos ⇒ pedir guion).
 4. **Ciudad por defecto: Barranquilla** (Atlántico); responsabilidad fiscal por defecto `R-99-PN`; ambas configurables
@@ -5509,6 +5519,7 @@ Haiku 0.
 | 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
 | 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
 | 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
+| 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
 
 ## H. Hallazgos durante la ejecución
 
