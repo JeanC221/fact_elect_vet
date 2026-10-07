@@ -4,21 +4,29 @@ import {
   MissingEmissionSettingError,
   PaymentTypeRequiresDueDateError,
   MissingGiftTaxBaseError,
+  UnmappedItemError,
+  findUnmappedItems,
   type ProvetToSiigoOptions,
 } from "./provetToSiigo";
 import { UnmappedPaymentMethodError, type CatalogMapping } from "@/mappers/catalogMapping";
 import type { EnvironmentMode } from "@/mappers/credentials";
-import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
+import { siigoInvoicePayloadSchema, type SiigoProduct } from "@/schemas/siigo";
 import { mockConsultations, mockClients, mockPatients } from "@/mocks/provet";
 import { mockSiigoProducts } from "@/mocks/siigo";
+
+// 10.10: every line must bill under a catalog product, so the mock lines with
+// no counterpart in `mockSiigoProducts` get one here (same code as in Provet).
+const labProduct: SiigoProduct = { id: "PROD-LAB", code: "LAB-HEM-01", name: "Hemograma Completo" };
+const nailProduct: SiigoProduct = { id: "PROD-CUN", code: "SERV-CUN-01", name: "Corte de Uñas" };
+const testProducts: SiigoProduct[] = [...mockSiigoProducts, labProduct, nailProduct];
 
 const baseMapping: CatalogMapping = {
   items: [
     { provetCode: "SERV-CG-01", siigoProductId: "PROD-001" },
-    { provetCode: "LAB-HEM-01", siigoProductId: null },
+    { provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" },
     { provetCode: "VAC-OCT-01", siigoProductId: "PROD-002" },
     { provetCode: "MED-DES-05", siigoProductId: "PROD-003" },
-    { provetCode: "SERV-CUN-01", siigoProductId: null },
+    { provetCode: "SERV-CUN-01", siigoProductId: "PROD-CUN" },
   ],
   payments: [
     { provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 },
@@ -35,7 +43,7 @@ const baseMapping: CatalogMapping = {
 const opts = (
   mode: EnvironmentMode = "sandbox",
   mapping: CatalogMapping = baseMapping,
-): ProvetToSiigoOptions => ({ mapping, siigoProducts: mockSiigoProducts, mode, documentTypeId: 2372, sellerId: 62 });
+): ProvetToSiigoOptions => ({ mapping, siigoProducts: testProducts, mode, documentTypeId: 2372, sellerId: 62 });
 
 const map = (i: number, o: ProvetToSiigoOptions = opts()) =>
   provetToSiigoInvoice(mockConsultations[i], mockClients[i], mockPatients[i], o);
@@ -91,19 +99,18 @@ describe("provetToSiigoInvoice", () => {
   it("resolves the Siigo product code from the catalog mapping", () => {
     const mapping: CatalogMapping = {
       ...baseMapping,
-      items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-003" }],
+      items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-003" }, { provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }],
     };
     const result = map(0, opts("sandbox", mapping));
     expect(result.items[0].code).toBe("PROD-DES-05");
   });
 
-  it("keeps the Provet code when the mapped product no longer exists", () => {
+  it("10.10 — refuses a line whose mapped product is no longer in the catalog, instead of sending the Provet code", () => {
     const mapping: CatalogMapping = {
       ...baseMapping,
-      items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-GONE" }],
+      items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-GONE" }, { provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }],
     };
-    const result = map(0, opts("sandbox", mapping));
-    expect(result.items[0].code).toBe("SERV-CG-01");
+    expect(() => map(0, opts("sandbox", mapping))).toThrow(UnmappedItemError);
   });
 
   it("transforms CON-002 (IVA_5 product, Efectivo) correctly", () => {
@@ -117,7 +124,7 @@ describe("provetToSiigoInvoice", () => {
     expect(() => siigoInvoicePayloadSchema.parse(result)).not.toThrow();
   });
 
-  it("transforms CON-003 (EXENTO product + unmapped fallback) correctly", () => {
+  it("transforms CON-003 (EXENTO product + a second mapped service) correctly", () => {
     const result = map(2);
     expect(result.items[0].code).toBe("PROD-DES-05");
     expect(result.items[1].code).toBe("SERV-CUN-01");
@@ -148,7 +155,7 @@ describe("provetToSiigoInvoice", () => {
   });
 
   it("throws MissingEmissionSettingError('sellerId') specifically when only documentTypeId is configured", () => {
-    const partial: ProvetToSiigoOptions = { mapping: baseMapping, siigoProducts: mockSiigoProducts, mode: "sandbox", documentTypeId: 2372 };
+    const partial: ProvetToSiigoOptions = { mapping: baseMapping, siigoProducts: testProducts, mode: "sandbox", documentTypeId: 2372 };
     expect(() =>
       provetToSiigoInvoice(mockConsultations[0], mockClients[0], mockPatients[0], partial),
     ).toThrow(/vendedor/i);
@@ -202,14 +209,15 @@ describe("IVA discriminado en la factura DIAN", () => {
     id: "PROD-EX", code: "SERV-CG-01", name: "Servicio excluido",
     tax_classification: "Excluded",
   };
+  // mockConsultations[0]'s second line (LAB-HEM-01) is mapped to labProduct throughout.
   const optsWith = (products: unknown[]) => ({
     mapping: {
-      items: [{ provetCode: "SERV-CG-01", siigoProductId: products[0] ? (products[0] as { id: string }).id : "x" }],
+      items: [{ provetCode: "SERV-CG-01", siigoProductId: products[0] ? (products[0] as { id: string }).id : "x" }, { provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }],
       payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }],
       version: 1, updatedAt: "2026-08-26T00:00:00.000Z",
       documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62,
     },
-    siigoProducts: products as never,
+    siigoProducts: [...products, labProduct] as never,
     mode: "sandbox" as const,
     documentTypeId: 2372,
     sellerId: 62,
@@ -236,9 +244,8 @@ describe("IVA discriminado en la factura DIAN", () => {
     expect(taxed.payments[0].value).toBe(plain.payments[0].value);
   });
 
-  it("omits taxes when the item has no mapped Siigo product", () => {
-    const result = provetToSiigoInvoice(mockConsultations[0], mockClients[0], mockPatients[0], optsWith([]));
-    expect(result.items[0].taxes).toBeUndefined();
+  it("10.10 — refuses a line with no mapped Siigo product instead of sending it without taxes", () => {
+    expect(() => provetToSiigoInvoice(mockConsultations[0], mockClients[0], mockPatients[0], optsWith([]))).toThrow(UnmappedItemError);
   });
 });
 
@@ -330,7 +337,7 @@ describe("provetToSiigoInvoice — gift lines (price: 0, H-18)", () => {
     ).toThrow(MissingGiftTaxBaseError);
   });
 
-  it("throws MissingGiftTaxBaseError when the item has no mapped Siigo product at all", () => {
+  it("10.10 — an unmapped gift line is an UnmappedItemError, not a MissingGiftTaxBaseError", () => {
     const opts = {
       mapping: {
         items: [{ provetCode: "VAC-FREE-01", siigoProductId: null }],
@@ -344,7 +351,77 @@ describe("provetToSiigoInvoice — gift lines (price: 0, H-18)", () => {
       sellerId: 62,
     };
     expect(() => provetToSiigoInvoice(giftConsultation, mockClients[0], mockPatients[0], opts)).toThrow(
-      MissingGiftTaxBaseError,
+      UnmappedItemError,
     );
+  });
+});
+
+/** 10.10 (§12.2-D.1) — no line reaches Siigo without a product of the loaded catalog. */
+describe("UnmappedItemError — unmapped lines are blocked in the mapper", () => {
+  const withMapping = (items: CatalogMapping["items"], extra: Partial<ProvetToSiigoOptions> = {}): ProvetToSiigoOptions =>
+    ({ ...opts("sandbox", { ...baseMapping, items }), ...extra });
+  const thrown = (o: ProvetToSiigoOptions, i = 0): UnmappedItemError => {
+    try { map(i, o); } catch (e) { if (e instanceof UnmappedItemError) return e; throw e; }
+    throw new Error("expected UnmappedItemError");
+  };
+
+  it("an item with no mapping entry is refused by name, even if its Provet code exists in Siigo (the IVA-0 case)", () => {
+    // SERV-CG-01 IS a Siigo product code (PROD-001): before 10.10 the line was
+    // accepted by Siigo under that code and with no `taxes`, i.e. IVA 0.
+    const err = thrown(withMapping([{ provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }]));
+    expect(err.items).toEqual([{ name: "Consulta General", code: "SERV-CG-01", reason: "no_mapping" }]);
+    expect(err.message).toContain("Consulta General");
+    expect(err.message).toContain("Ajustes → Mapeo de Catálogo");
+  });
+
+  it("an item mapped to null (explicitly unmapped in Ajustes) is refused", () => {
+    const err = thrown(withMapping([{ provetCode: "SERV-CG-01", siigoProductId: "PROD-001" }, { provetCode: "LAB-HEM-01", siigoProductId: null }]));
+    expect(err.items).toEqual([{ name: "Hemograma Completo", code: "LAB-HEM-01", reason: "no_mapping" }]);
+  });
+
+  it("an item mapped to a product absent from the loaded catalog is refused", () => {
+    const err = thrown(withMapping(baseMapping.items, { siigoProducts: mockSiigoProducts }));
+    expect(err.items).toEqual([{ name: "Hemograma Completo", code: "LAB-HEM-01", reason: "product_not_in_catalog" }]);
+  });
+
+  it("an empty catalog (never synced on this device) refuses every line, all named at once", () => {
+    const err = thrown(withMapping(baseMapping.items, { siigoProducts: [] }));
+    expect(err.items.map((i) => i.name)).toEqual(["Consulta General", "Hemograma Completo"]);
+    expect(err.message).toContain("estos ítems");
+  });
+
+  describe("fallback code (consultation with no lines)", () => {
+    const empty = { ...mockConsultations[0], items: [], total: 95200, subtotal: 0, tax_total: 0 };
+    const mapEmpty = (o: ProvetToSiigoOptions) => provetToSiigoInvoice(empty, mockClients[0], mockPatients[0], o);
+
+    it("resolves to the catalog product with that code, and carries its taxes", () => {
+      const taxed: SiigoProduct = { id: "PROD-CONS", code: "CONS-GEN-01", name: "Consulta", taxes: [{ id: 1270, name: "IVA 19%", type: "IVA", percentage: 19 }] };
+      const result = mapEmpty({ ...opts(), siigoProducts: [...testProducts, taxed], fallbackItemCode: "CONS-GEN-01" });
+      expect(result.items).toEqual([expect.objectContaining({ code: "CONS-GEN-01", taxes: [{ id: 1270 }], taxed_price: 95200 })]);
+    });
+
+    it("a fallback code absent from the catalog is refused, not sent as free text", () => {
+      expect(() => mapEmpty({ ...opts(), fallbackItemCode: "NO-EXISTE" })).toThrow(UnmappedItemError);
+      expect(findUnmappedItems([], { ...opts(), fallbackItemCode: "NO-EXISTE" })).toEqual([
+        { name: "Consulta Veterinaria General", code: "NO-EXISTE", reason: "fallback_not_in_catalog" },
+      ]);
+    });
+
+    it("a fallback code shared by two catalog products is ambiguous and refused", () => {
+      const twins: SiigoProduct[] = [{ id: "A", code: "DUP-01", name: "A" }, { id: "B", code: "DUP-01", name: "B" }];
+      expect(() => mapEmpty({ ...opts(), siigoProducts: twins, fallbackItemCode: "DUP-01" })).toThrow(UnmappedItemError);
+    });
+  });
+
+  it("a mapped product with no taxes (exempt/excluded) still emits, with `taxes` omitted as before", () => {
+    const result = map(0);
+    expect(result.items[0]).not.toHaveProperty("taxes");
+    expect(result.items[0].code).toBe("SERV-CG-01");
+  });
+
+  it("findUnmappedItems agrees with the mapper: empty when it emits, the same list when it throws", () => {
+    expect(findUnmappedItems(mockConsultations[0].items, opts())).toEqual([]);
+    const o = withMapping(baseMapping.items, { siigoProducts: mockSiigoProducts });
+    expect(findUnmappedItems(mockConsultations[0].items, o)).toEqual(thrown(o).items);
   });
 });

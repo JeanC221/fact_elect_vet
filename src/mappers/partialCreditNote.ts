@@ -274,8 +274,9 @@ export function toPartialCreditNotePayload(
     const product = productId ? productById.get(productId) : undefined;
     const taxes = product?.taxes?.length ? product.taxes.map((t) => ({ id: t.id })) : undefined;
     return {
-      // Same code resolution as the invoice path (provetToSiigo.ts), so the
-      // credit note names the product the invoice named.
+      // The invoice's pre-10.10 resolution: an unmapped line falls back to the
+      // Provet code with no `taxes`. The invoice path now refuses that
+      // (UnmappedItemError); this one does not yet — open in §H (T10, §12.2-D).
       code: product?.code ?? line.itemCode,
       description: sanitizeText(line.name).slice(0, 200) || "Ítem",
       quantity: line.quantity,

@@ -7,7 +7,7 @@ import {
   calculateBackoff,
   retryWithBackoff,
 } from "./errorTranslator";
-import { EmptyConsultationError } from "@/mappers/provetToSiigo";
+import { EmptyConsultationError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { SiigoApiError } from "./siigoApi";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 
@@ -273,6 +273,14 @@ describe("retryWithBackoff", () => {
     expect(result).toMatchObject({ code: "service_unavailable" });
     expect(fn).toHaveBeenCalledTimes(3);
     expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("10.10 — surfaces the unmapped items by name as unmapped_item, not as generic advice", () => {
+    const r = translateSiigoError(new UnmappedItemError([{ name: "Hemograma", code: "LAB-1", reason: "no_mapping" }]));
+    expect(r.code).toBe("unmapped_item");
+    expect(r.retryable).toBe(false);
+    expect(r.message).toContain("Hemograma");
+    expect(r.message).not.toContain("intente nuevamente");
   });
 
   it("surfaces the empty-consultation remedy verbatim instead of generic retry advice", () => {

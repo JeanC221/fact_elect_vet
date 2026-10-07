@@ -22,7 +22,7 @@ function html(d: QuickEditDetail): string {
   }));
 }
 
-const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+const options = { mapping: { items: [{ provetCode: "P1", siigoProductId: "ID-P1" }], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [{ id: "ID-P1", code: "P1", name: "Consulta" }], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
 const company = { firstName: "", lastName: "", organizationName: "Veterinaria Los Andes SAS", customerType: "1", street: "", city: "" };
 const person = { firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "", city: "" };
 
@@ -138,5 +138,30 @@ describe("QuickEditDrawer address and city (9.10)", () => {
 
   it("says city and responsibility only apply to a customer Siigo does not have yet (rama X)", () => {
     expect(render(detail({ customer: { ...person, street: "Calle 1", city: "Medellín" } }))).toContain("solo se usan si el cliente aún no existe en Siigo");
+  });
+});
+
+describe("QuickEditDrawer — unmapped items (10.10)", () => {
+  const render = (unmappedItems?: { name: string; code: string; reason: "no_mapping" | "product_not_in_catalog" | "fallback_not_in_catalog" }[]) =>
+    renderToStaticMarkup(createElement(QuickEditDrawer, {
+      detail: detail({ customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }), isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1, unmappedItems,
+      gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never,
+      onClose: () => {}, onSubmit: () => {},
+    }));
+  const submitDisabled = (out: string) => /<button type="button"[^>]*disabled=""[^>]*>Emitir Factura/.test(out);
+
+  it("names each unmapped line and blocks the button before submit", () => {
+    const out = render([{ name: "Consulta", code: "P1", reason: "no_mapping" }]);
+    expect(out).toContain('data-testid="unmapped-items"');
+    expect(out).toContain("«Consulta» (código P1 sin mapear)");
+    expect(out).toContain("Ajustes → Mapeo de Catálogo");
+    expect(submitDisabled(out)).toBe(true);
+  });
+
+  it("with every line mapped, no notice and the button stays enabled", () => {
+    const out = render([]);
+    expect(out).not.toContain("unmapped-items");
+    expect(submitDisabled(out)).toBe(false);
+    expect(submitDisabled(render())).toBe(false);
   });
 });

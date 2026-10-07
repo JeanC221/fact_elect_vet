@@ -10,7 +10,7 @@ import { mockConsultations, mockClients, mockPatients } from "@/mocks/provet";
 import { mockSiigoProducts } from "@/mocks/siigo";
 
 const baseMapping: CatalogMapping = {
-  items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-001" }],
+  items: [{ provetCode: "SERV-CG-01", siigoProductId: "PROD-001" }, { provetCode: "LAB-HEM-01", siigoProductId: "PROD-LAB" }],
   payments: [
     { provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 },
     { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 },
@@ -24,7 +24,8 @@ const baseMapping: CatalogMapping = {
 
 const opts = (): ProvetToSiigoOptions => ({
   mapping: baseMapping,
-  siigoProducts: mockSiigoProducts,
+  // 10.10: the fallback code and LAB-HEM-01 must exist in the catalog.
+  siigoProducts: [...mockSiigoProducts, { id: "PROD-LAB", code: "LAB-HEM-01", name: "Hemograma" }, { id: "PROD-CONS", code: "CONS-GEN-01", name: "Consulta" }],
   mode: "sandbox",
   documentTypeId: 2372,
   sellerId: 62,

@@ -120,7 +120,7 @@ describe("quick-edit form and payload (9.10)", () => {
       items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 1000 }], createdAt: new Date("2026-10-05T12:00:00Z"),
       totalMismatch: null, fullyReversed: false,
     };
-    const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: [{ provetCode: "P1", siigoProductId: "ID-P1" }], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [{ id: "ID-P1", code: "P1", name: "Consulta" }], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const p = buildInvoicePayloadFromQuickEdit([], [], [], "C1", values, options, detail);
     expect(p?.customer.address).toEqual({ address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "05", city_code: "05001" } });
     expect(p?.customer.fiscal_responsibilities).toEqual([{ code: "O-47" }]);

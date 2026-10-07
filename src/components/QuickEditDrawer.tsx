@@ -17,6 +17,7 @@ import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { buildSiigoName } from "@/mappers/customerNormalizer";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES, initialCityKey } from "@/mappers/customerFiscalCatalog";
 import type { EmissionGate } from "@/mappers/emissionModeState";
+import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
 import { EditLockNotice } from "./EditLockNotice";
@@ -29,6 +30,8 @@ interface QuickEditDrawerProps {
   errorDetail?: string | null;
   /** Configured fallback Siigo product code (Ajustes → Mapeo), used when a consultation has no items. */
   fallbackItemCode?: string;
+  /** 10.10: lines with no Siigo product to bill under (`findUnmappedItems`). Non-empty blocks the button. */
+  unmappedItems?: readonly UnmappedItem[];
   /** Configured Siigo invoice (FV) document type id — required to emit, no hardcoded fallback. */
   documentTypeId?: number;
   /** Configured Siigo seller id — required to emit, no hardcoded fallback. */
@@ -85,7 +88,7 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
@@ -146,7 +149,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // note backs this consultation before honoring that confirmation
   // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
   // never, on its own, sufficient to emit.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -280,6 +283,17 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>Esta consulta no tiene ítems registrados en Provet.</span>
+            </div>
+          )}
+          {/* 10.10. Same check as the mapper's UnmappedItemError, shown before submit. Styled as a
+              rejection: emitting would bill these lines without IVA or under an unknown code. */}
+          {unmappedItems.length > 0 && (
+            <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text" data-testid="unmapped-items">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>
+                Sin producto de Siigo válido: {unmappedItems.map((i) => `«${i.name}» (${unmappedItemDetail(i)})`).join(", ")}.
+                Mapee cada ítem y sincronice el catálogo en Ajustes → Mapeo de Catálogo antes de emitir.
+              </span>
             </div>
           )}
           {missingSiigoSettings && (

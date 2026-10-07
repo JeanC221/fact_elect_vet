@@ -6,10 +6,13 @@ import {
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { mockConsultations, mockClients, mockPatients } from "@/mocks/provet";
-import { mockSiigoProducts } from "@/mocks/siigo";
+import { identityItemCatalog } from "@/mocks/siigo";
+
+// 10.10: every mock line maps to a catalog product with its own code.
+const catalog = identityItemCatalog(mockConsultations.flatMap((c) => c.items.map((i) => i.code)));
 
 const baseMapping: CatalogMapping = {
-  items: [],
+  items: catalog.items,
   payments: [
     { provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 },
     { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 },
@@ -24,7 +27,7 @@ const baseMapping: CatalogMapping = {
 
 const opts = (over: Partial<ProvetToSiigoOptions> = {}): ProvetToSiigoOptions => ({
   mapping: baseMapping,
-  siigoProducts: mockSiigoProducts,
+  siigoProducts: catalog.products,
   mode: "sandbox",
   documentTypeId: 2372,
   sellerId: 62,

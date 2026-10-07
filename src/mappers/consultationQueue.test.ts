@@ -22,12 +22,15 @@ import { toCents } from "@/schemas/provet";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { TotalMismatchError, CorruptInvoiceRowError, ReversedConsultationError, ConsultationHasCreditNoteError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
-import { mockSiigoProducts } from "@/mocks/siigo";
+import { identityItemCatalog } from "@/mocks/siigo";
+
+// 10.10: every line code used below maps to a catalog product with that code.
+const catalog = identityItemCatalog(["SERV-CG-01", "LAB-HEM-01", "VAC-OCT-01", "MED-DES-05", "SERV-CUN-01", "1", "2", "3", "6", "13", "40", "74", "75", "84", "155", "156", "157", "165", "A", "B"]);
 
 const validFormValues: QuickEditFormValues = { name: "María García López", identificationType: "CC", identificationNumber: "1234567890", email: "nueva@mail.co", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 95200, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN" };
 
 /** Dynamic catalog for emission — Task 4: payment ids resolve ONLY from options.mapping.payments. */
-const emitOpts: ProvetToSiigoOptions = { mapping: { items: [], payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-08-26T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62 }, siigoProducts: mockSiigoProducts, mode: "sandbox", documentTypeId: 2372, sellerId: 62 };
+const emitOpts: ProvetToSiigoOptions = { mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-08-26T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62 }, siigoProducts: catalog.products, mode: "sandbox", documentTypeId: 2372, sellerId: 62 };
 /** Mapped catalog for Quick-Edit detail — only active mapped payments appear in the dropdown. */
 const testMapping: CatalogMapping = emitOpts.mapping;
 
@@ -295,8 +298,8 @@ describe("Siigo line shape: whole quantity, line total as unit price", () => {
     email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
   const options = {
-    mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
-    siigoProducts: [], mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
   };
 
   it("never sends a quantity with more than 2 decimals — Siigo's items.quantity limit", () => {
@@ -374,8 +377,8 @@ describe("C-11 — emission is blocked when Provet's two totals disagree", () =>
     email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 158.28, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
   const options = {
-    mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
-    siigoProducts: [], mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
   };
 
   it("throws instead of returning a well-formed payload for the wrong amount", () => {
@@ -521,7 +524,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -555,7 +558,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -574,7 +577,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -616,7 +619,7 @@ describe("C-18 — a real credit note blocks emission with an honest message, no
     name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
     email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 2380.85, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
-  const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+  const options = { mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
 
   it("items and header now agree — totalMismatch would not have fired on its own", () => {
     expect(detailWithCreditNote.totalMismatch).toBeNull();
@@ -669,8 +672,8 @@ describe("C-18 — a real credit note blocks emission with an honest message, no
 describe("task 9.6 — Person/Company and names from Provet's own fields (§11.2-D)", () => {
   const items = [{ code: "74", name: "Consulta general", quantity: 1, lineTotal: 100 }];
   const options = {
-    mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: null, sellerId: 62 },
-    siigoProducts: [], mode: "sandbox" as const, documentTypeId: 2372, sellerId: 62,
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: null, sellerId: 62 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 2372, sellerId: 62,
   };
   const customer = (over: Partial<QueueCustomer> = {}): QueueCustomer => ({
     firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "Calle 1", city: "Barranquilla", ...over,

@@ -4,6 +4,7 @@ import type {
   SiigoPaymentType,
   SiigoProduct,
 } from "@/schemas/siigo";
+import type { ItemMapping } from "@/mappers/catalogMapping";
 
 export const mockSiigoProducts: SiigoProduct[] = [
   {
@@ -130,3 +131,16 @@ export const mockSiigoInvoiceResponses: SiigoInvoiceResponse[] = [
     observations: "DIAN Error: invalid_identification — NIT inválido.",
   },
 ];
+
+/**
+ * 10.10 — test support: one Siigo product per Provet code (same code, no
+ * taxes) and the mapping to it, so fixtures that are not about item mapping
+ * can still emit now that an unmapped line throws `UnmappedItemError`.
+ */
+export function identityItemCatalog(codes: readonly string[]): { items: ItemMapping[]; products: SiigoProduct[] } {
+  const unique = [...new Set(codes)];
+  return {
+    items: unique.map((code) => ({ provetCode: code, siigoProductId: `ID-${code}` })),
+    products: unique.map((code) => ({ id: `ID-${code}`, code, name: code })),
+  };
+}

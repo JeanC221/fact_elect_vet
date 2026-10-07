@@ -5853,7 +5853,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     códigos reintentables (`service_unavailable`) siguen igual. La NC total (`page.tsx:313`) no cambia. Test nuevo en
     `errorTranslator.test.ts`.
 
-- [ ] **10.10 — Ítem sin mapear bloqueado en el mapper**
+- [x] **10.10 — Ítem sin mapear bloqueado en el mapper** — 3.404 tests / 130 archivos
   - Modelo: **Opus** — impuestos del documento DIAN. `/code-review high`.
   - Archivos: `provetToSiigo.ts`, `consultationQueue.ts` (propagar el error), `QuickEditDrawer.tsx` (mensaje).
   - Cambio: §12.2-D.1. **§1B:** guard nuevo.
@@ -5861,6 +5861,32 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     los nombres; ítem mapeado sin impuestos (exento) pasa con `taxes` omitido como hoy.
   - Commit: `fix(invoices): block unmapped items before Siigo`
   - Depende de: —.
+  - **Hecho:** `UnmappedItemError(items: { name, code, reason }[])`, `reason` ∈ `no_mapping` (sin entrada o mapeado a
+    `null`), `product_not_in_catalog`, `fallback_not_in_catalog` (el código de respaldo es código **Siigo** y debe
+    coincidir con **exactamente un** producto del catálogo; duplicado = desconocido). Fuera `?? item.code`: cada línea
+    sale con `product.code` y, si el producto tiene `taxes`, con sus ids; sin `taxes` (exento) se omite como antes. Se
+    lanza tras `EmptyConsultationError` y con **todas** las líneas a la vez. `MissingGiftTaxBaseError` pierde
+    `no_mapped_product` (inalcanzable). `findUnmappedItems` (pura, misma función que usa el mapper) alimenta el drawer:
+    aviso con nombres y botón deshabilitado **antes** de enviar (`page.tsx` la calcula; una consulta sin líneas y $0 no
+    la usa, es `EmptyConsultationError`). `consultationQueue.ts` sin cambios: `buildInvoicePayloadFromQuickEdit` ya
+    propaga sin `catch`. Traductor: `unmapped_item` con el mensaje tal cual. **Fuera del plan, por `/code-review`:**
+    `readProducts` (`emissionOptionsStorage.ts`) caía a `mockSiigoProducts` en un dispositivo sin sincronizar, lo que
+    dejaba pasar el guard contra fixtures (respaldo = código de un mock ⇒ línea sin IVA); ahora `[]`. Fixtures de tests
+    que emitían ítems sin mapear: `identityItemCatalog` (`mocks/siigo.ts`); dos tests que fijaban el comportamiento
+    viejo («conserva el código de Provet», «omite taxes sin producto») pasan a esperar `UnmappedItemError`.
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+    [OBS]); un código desconocido ⇒ 400. (2) Nativo: el `code` y los `taxes` del producto del catálogo de Siigo son la
+    fuente; no se inventa nada. (3) Datos reales: catálogo de producción **no medido** (B11, página 1); una cuenta con
+    ítems sin mapear verá el bloqueo en cada consulta afectada hasta mapearlos — es el comportamiento buscado. (4) Radio de
+    impacto: un dispositivo que nunca sincronizó el catálogo de Siigo ya **no** puede emitir (antes emitía con códigos de
+    Provet y sin IVA); el mensaje indica Ajustes → Mapeo. Capa de navegador (UX): un POST directo o una pestaña con el
+    bundle viejo siguen pasando — lo cierra **10.12**.
+  - **`/code-review high`:** 8 hallazgos. Arreglados: semilla de mocks en `readProducts`; acople por índice
+    líneas↔productos (ahora pares); aviso del drawer en una consulta $0 sin líneas; comentario falso en
+    `partialCreditNote.ts`. No arreglados: NC parcial con `?? line.itemCode` (fuera de alcance por §12.2-D, → §H);
+    producto gravado sin `taxes` en la caché y POST directo (→ 10.11/10.12, instantánea + guard de servidor); respaldo
+    sensible a mayúsculas y sin pasar por el mapeo (es código Siigo por diseño; el error lo nombra); join
+    mapeo↔catálogo repetido en `catalogMapping.ts`/`partialCreditNote.ts` (se unifica con 10.11/10.12).
 
 - [ ] **10.11 — Instantánea de código e impuestos en el mapeo + respaldo en BD**
   - Modelo: **Opus** — fuente del guard fiscal del servidor.

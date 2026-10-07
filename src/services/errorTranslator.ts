@@ -1,6 +1,6 @@
 import { SiigoApiError } from "./siigoApi";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
-import { EmptyConsultationError, MissingEmissionSettingError } from "@/mappers/provetToSiigo";
+import { EmptyConsultationError, MissingEmissionSettingError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 import { MissingCustomerAddressError } from "@/mappers/customerAddress";
@@ -351,6 +351,16 @@ export function translateSiigoError(error: unknown): TranslatedError {
       message: error.message,
       severity: "error",
       quickAction: error.reason === "no_fallback_configured" ? "edit_payments" : "none",
+      retryable: false,
+    };
+  }
+  if (error instanceof UnmappedItemError) {
+    // 10.10 — the message names each line and the fix (Ajustes → Mapeo); nothing reached Siigo.
+    return {
+      code: "unmapped_item",
+      message: error.message,
+      severity: "error",
+      quickAction: "none",
       retryable: false,
     };
   }

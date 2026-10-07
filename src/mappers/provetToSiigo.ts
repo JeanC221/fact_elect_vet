@@ -226,6 +226,100 @@ export class ConsultationHasCreditNoteError extends Error {
   }
 }
 
+/** Why a line has no Siigo product to bill it under. */
+export type UnmappedItemReason = "no_mapping" | "product_not_in_catalog" | "fallback_not_in_catalog";
+
+/** One line that cannot be billed: Provet name and code, and why. */
+export interface UnmappedItem {
+  name: string;
+  code: string;
+  reason: UnmappedItemReason;
+}
+
+/**
+ * T10 (10.10, §12.2-D.1) — thrown when a line has no Siigo product to bill it
+ * under. Replaces `code: product?.code ?? item.code`: an unmapped line went to
+ * Siigo with Provet's own code and no `taxes`, and if that code happened to
+ * exist in Siigo the invoice was accepted with zero IVA (Siigo applies no tax
+ * on its own, `EVIDENCIA_APIS.md §1.7`). Three cases, all fail-closed:
+ *   - `no_mapping`: the Provet code has no Siigo product in Ajustes → Mapeo.
+ *   - `product_not_in_catalog`: the mapped product is not in the loaded Siigo
+ *     catalog (deleted, inactive, or the catalog was never synced here).
+ *   - `fallback_not_in_catalog`: the configured fallback code does not match
+ *     exactly one product of the catalog.
+ * This is the browser layer (UX); the server guard is 10.12.
+ */
+export class UnmappedItemError extends Error {
+  readonly items: readonly UnmappedItem[];
+  constructor(items: readonly UnmappedItem[]) {
+    super(
+      `No se emite: ${items.length === 1 ? "este ítem no tiene" : "estos ítems no tienen"} un producto de Siigo ` +
+        `válido: ${items.map((i) => `"${i.name}" (${unmappedItemDetail(i)})`).join(", ")}. Sin ese producto la factura ` +
+        `saldría sin IVA o con un código que Siigo no reconoce. Mapee cada ítem y sincronice el catálogo de Siigo en ` +
+        `Ajustes → Mapeo de Catálogo antes de emitir.`,
+    );
+    this.name = "UnmappedItemError";
+    this.items = items;
+  }
+}
+
+/** Short Spanish reason for one unmapped line, shared by the error and the drawer. */
+export function unmappedItemDetail(item: UnmappedItem): string {
+  switch (item.reason) {
+    case "no_mapping": return `código ${item.code} sin mapear`;
+    case "product_not_in_catalog": return `código ${item.code}: el producto mapeado no está en el catálogo de Siigo`;
+    case "fallback_not_in_catalog": return `código de respaldo ${item.code} no está en el catálogo de Siigo`;
+  }
+}
+
+/** Name of the synthetic line billed when a consultation has no items. */
+const FALLBACK_ITEM_NAME = "Consulta Veterinaria General";
+
+type ProductOptions = Pick<ProvetToSiigoOptions, "mapping" | "siigoProducts" | "fallbackItemCode">;
+
+/**
+ * Each line paired with its Siigo product, or the lines that have none.
+ * Ordinary lines go through the mapping (Provet code → product id) and the id
+ * must be in the loaded catalog. The fallback line has no Provet code: its
+ * configured code is a Siigo code and must match exactly one catalog product
+ * (a duplicated code is as unknown as an absent one).
+ */
+function resolveLineProducts<T extends { code: string; name: string }>(
+  items: readonly T[],
+  { mapping, siigoProducts }: ProductOptions,
+  isFallback: boolean,
+): { lines: { item: T; product: SiigoProduct }[]; unmapped: UnmappedItem[] } {
+  const lines: { item: T; product: SiigoProduct }[] = [];
+  const unmapped: UnmappedItem[] = [];
+  const productIdByItemCode = new Map(mapping.items.map((m) => [m.provetCode, m.siigoProductId]));
+  const productById = new Map(siigoProducts.map((p) => [p.id, p]));
+  for (const item of items) {
+    if (isFallback) {
+      const matches = siigoProducts.filter((p) => p.code === item.code);
+      if (matches.length === 1) lines.push({ item, product: matches[0] });
+      else unmapped.push({ name: item.name, code: item.code, reason: "fallback_not_in_catalog" });
+      continue;
+    }
+    const productId = productIdByItemCode.get(item.code);
+    const product = productId ? productById.get(productId) : undefined;
+    if (product) lines.push({ item, product });
+    else unmapped.push({ name: item.name, code: item.code, reason: productId ? "product_not_in_catalog" : "no_mapping" });
+  }
+  return { lines, unmapped };
+}
+
+/**
+ * The lines `provetToSiigoInvoice` would refuse with `UnmappedItemError` — for
+ * the drawer to show before submit. With no lines, the fallback code stands in
+ * for the one synthetic line; no lines and no fallback is
+ * `EmptyConsultationError`'s case, not this one, so it resolves to nothing.
+ */
+export function findUnmappedItems(items: readonly { code: string; name: string }[], options: ProductOptions): UnmappedItem[] {
+  if (items.length > 0) return resolveLineProducts(items, options, false).unmapped;
+  if (!options.fallbackItemCode) return [];
+  return resolveLineProducts([{ code: options.fallbackItemCode, name: FALLBACK_ITEM_NAME }], options, true).unmapped;
+}
+
 /**
  * H-18 — thrown when a gift line (Provet `sum_total: 0`, e.g. PureVax DH2PP
  * Vaccine — measured against the live tenant: 10 of 223 invoicerows) cannot
@@ -239,14 +333,13 @@ export class ConsultationHasCreditNoteError extends Error {
  */
 export class MissingGiftTaxBaseError extends Error {
   readonly itemName: string;
-  readonly reason: "no_mapped_product" | "no_price" | "ambiguous_price";
-  constructor(itemName: string, reason: "no_mapped_product" | "no_price" | "ambiguous_price") {
+  readonly reason: "no_price" | "ambiguous_price";
+  constructor(itemName: string, reason: "no_price" | "ambiguous_price") {
+    // An unmapped gift line never gets here: `UnmappedItemError` (10.10) stops it first.
     const detail =
-      reason === "no_mapped_product"
-        ? "no tiene un producto Siigo mapeado"
-        : reason === "no_price"
-          ? "su producto Siigo mapeado no tiene un precio de lista configurado"
-          : "su producto Siigo mapeado tiene más de un precio de lista configurado, y no hay forma de saber cuál declarar";
+      reason === "no_price"
+        ? "su producto Siigo mapeado no tiene un precio de lista configurado"
+        : "su producto Siigo mapeado tiene más de un precio de lista configurado, y no hay forma de saber cuál declarar";
     super(
       `La línea "${itemName}" de esta consulta viene de Provet con importe $0 (obsequio) y ${detail}. ` +
         `Siigo exige declarar el valor real del regalo (tax_base) para poder facturarlo. Configure un único precio de lista para ese producto en Siigo, o mapee otro producto, antes de emitir.`,
@@ -268,9 +361,8 @@ export class MissingGiftTaxBaseError extends Error {
  * oversight — treated the same as missing.
  */
 function resolveGiftTaxBase(
-  product: SiigoProduct | undefined,
-): { ok: true; value: number } | { ok: false; reason: "no_mapped_product" | "no_price" | "ambiguous_price" } {
-  if (!product) return { ok: false, reason: "no_mapped_product" };
+  product: SiigoProduct,
+): { ok: true; value: number } | { ok: false; reason: "no_price" | "ambiguous_price" } {
   if (!product.prices || product.prices.length === 0) return { ok: false, reason: "no_price" };
   if (product.prices.length > 1) return { ok: false, reason: "ambiguous_price" };
   const priceList = product.prices[0].price_list;
@@ -305,11 +397,6 @@ export function provetToSiigoInvoice(
   if (documentTypeId === undefined) throw new MissingEmissionSettingError("documentTypeId");
   if (sellerId === undefined) throw new MissingEmissionSettingError("sellerId");
 
-  const productIdByItemCode = new Map(
-    mapping.items.map((m) => [m.provetCode, m.siigoProductId]),
-  );
-  const productById = new Map(siigoProducts.map((p) => [p.id, p]));
-
   const paymentTypeId = resolvePaymentTypeId(consultation.payment_method, mapping.payments);
   // H-6: block emission rather than let Siigo reject the document with
   // parameter_required for a payment type this integration cannot supply a
@@ -326,7 +413,7 @@ export function provetToSiigoInvoice(
     if (!fallbackItemCode) throw new EmptyConsultationError("no_fallback_configured");
     if (!(consultation.total > 0)) throw new EmptyConsultationError("no_amount");
     sourceItems = [{
-      name: "Consulta Veterinaria General",
+      name: FALLBACK_ITEM_NAME,
       code: fallbackItemCode,
       quantity: 1,
       unit_price: consultation.total,
@@ -334,6 +421,11 @@ export function provetToSiigoInvoice(
       discount: 0,
     }];
   }
+  // 10.10: every line bills under a Siigo product of the loaded catalog, or
+  // nothing is emitted — see UnmappedItemError for what `?? item.code` did.
+  const usesFallback = consultation.items.length === 0;
+  const { lines, unmapped } = resolveLineProducts(sourceItems, { mapping, siigoProducts }, usesFallback);
+  if (unmapped.length > 0) throw new UnmappedItemError(unmapped);
   const paymentValue = sumLineTotals(sourceItems);
   const date = todayInColombia();
 
@@ -342,9 +434,7 @@ export function provetToSiigoInvoice(
     date,
     customer: buildSiigoCustomer(client),
     seller: sellerId,
-    items: sourceItems.map((item) => {
-      const productId = productIdByItemCode.get(item.code);
-      const product = productId ? productById.get(productId) : undefined;
+    items: lines.map(({ item, product }) => {
       // Siigo applies NO tax on its own: a line without an explicit `taxes`
       // array is stored with zero IVA even when the product is configured as
       // Taxed 19% (verified against the live API — a 19% product billed at
@@ -352,7 +442,7 @@ export function provetToSiigoInvoice(
       // invoice must break the IVA out, so the mapped product's tax ids are
       // forwarded. Combined with `taxed_price` Siigo derives the taxable base
       // and the tax amount, leaving the total unchanged.
-      const taxes = product?.taxes?.length
+      const taxes = product.taxes?.length
         ? product.taxes.map((t) => ({ id: t.id }))
         : undefined;
       const unitPrice = lineUnitPrice(item);
@@ -361,14 +451,13 @@ export function provetToSiigoInvoice(
       // `price: 0` + `tax_base` + `taxpayer` to represent it (§3.8) — sending
       // `taxed_price: 0` the normal way is rejected outright (`.positive()`).
       // `tax_base` comes ONLY from the mapped product's own Siigo list price;
-      // no mapped product, no price configured, or more than one configured
-      // price all block emission by name rather than fabricate a number on a
+      // no price configured or more than one configured price both block emission by name rather than fabricate a number on a
       // document that becomes legally binding once the DIAN stamps it.
       if (unitPrice === 0) {
         const resolved = resolveGiftTaxBase(product);
         if (!resolved.ok) throw new MissingGiftTaxBaseError(item.name, resolved.reason);
         return {
-          code: product?.code ?? item.code,
+          code: product.code,
           description: item.name,
           quantity: item.quantity,
           ...(taxes ? { taxes } : {}),
@@ -378,7 +467,7 @@ export function provetToSiigoInvoice(
         };
       }
       return {
-        code: product?.code ?? item.code,
+        code: product.code,
         description: item.name,
         quantity: item.quantity,
         ...(taxes ? { taxes } : {}),
