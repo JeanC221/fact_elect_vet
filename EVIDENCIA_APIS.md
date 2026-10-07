@@ -470,6 +470,20 @@ alguno se rechaza).
 
 ---
 
+### 1.15 DOCUMENTADO (clase A) — Contrato vigente de Siigo: `Partner-Id`, límites y pagos (leído 2026-10-07)
+
+Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es OBSERVADO**: es lo que dice la documentación el 2026-10-07 y ninguna llamada real lo ha confirmado. `developers.siigo.com` bloqueó el proxy de la sesión (`EGRESS_BLOCKED`); se leyó por un lector web externo. Detalle y tablas en `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1, §1.2 y §1.4 (aquí solo punteros y estado).
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `Partner-Id` también va en `POST /auth` (la página de Autenticación lo declara; su `curl` no lo lleva) | `developers.siigo.com/docs/siigoapi/autenticacion/autenticacion` | [DOC] 2026-10-07; efecto de omitirlo en `/auth`: sin medir |
+| El valor es el nombre del software en camelCase, igual para todas las empresas; no es una credencial ni lo emite Siigo (corrige `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1) | Portal de clientes de Siigo, «Campo obligatorio para Siigo API Partner-id» (URL exacta no registrada) | [DOC, manual] 2026-10-07 |
+| Sandbox: 10 peticiones/min; producción: 100/min por empresa; HTTP 429 `requests_limit`; retirada exponencial recomendada | `developers.siigo.com/docs/siigoapi/manejo-de-errores/`, `…/codigos-de-estado-http/` | [DOC] 2026-10-07; 0 × 429 capturados |
+| `Retry-After` en el 429 | — | **No documentado / no hay información confiable** |
+| `payments[]` admite varios medios; solo uno con `due_date`; Σ pagos = total | `developers.siigo.com/docs/siigoapi/invoice/1-create-invoice` | [DOC] 2026-10-07; sin emisión mixta observada |
+
+Vigencia: clase A (contrato); reverificar si Siigo cambia la doc o aparece un 429 real.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

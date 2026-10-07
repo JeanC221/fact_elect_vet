@@ -5712,7 +5712,7 @@ administrador», sin `edit_payments`. Nuevos: `unmapped_item`, `item_taxes_misma
 Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 10.1–10.4 son independientes;
 10.6 → 10.7/10.8; 10.10 → 10.11 → 10.12; 10.15 → 10.16 → 10.17; 10.19 espera las respuestas de §12.5.
 
-- [ ] **10.1 — Docs: contrato vigente de Siigo**
+- [x] **10.1 — Docs: contrato vigente de Siigo**
   - Modelo: **Sonnet** — solo docs, con juicio sobre fuentes.
   - Archivos: `API_SIIGO_REFERENCIA_COMPLETA.md` (§1.1, §1.2, §1.4), `EVIDENCIA_APIS.md` (§1.15 nueva, [DOC] fechado
     2026-10-07).

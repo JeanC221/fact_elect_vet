@@ -30,9 +30,12 @@ Cada endpoint lleva una marca de procedencia. **No mezcles los niveles al escrib
 
 **[DOC/OBS]** Client Credentials. Devuelve un JWT con validez de 24 h.
 
+**[DOC, 2026-10-07]** La página de Autenticación (`developers.siigo.com/docs/siigoapi/autenticacion/autenticacion`) declara `Authorization` y `Partner-Id` como cabeceras de `POST /auth`; su `curl` de ejemplo no incluye `Partner-Id` (la doc se contradice). Se sigue la regla general de §1.2: enviarlo también en `/auth`. Nadie ha medido qué responde Siigo si falta.
+
 ```
 POST https://api.siigo.com/auth
 Content-Type: application/json
+Partner-Id: <nombreDelSoftware>
 
 {
   "username": "<usuario API>",
@@ -49,7 +52,7 @@ Respuesta:
 }
 ```
 
-Las credenciales se generan en **Siigo Nube → Alianzas → Mi credencial API**, que entrega tres valores: **Partner-ID**, **Usuario API** y **Access Key**. Requiere un plan compatible (Profesional Independiente, Emprendedor o Premium).
+Las credenciales se generan en **Siigo Nube → Alianzas → Mi credencial API**. ~~Entrega tres valores: Partner-ID, Usuario API y Access Key~~ **(corregido 2026-10-07: `Partner-Id` no es una credencial ni lo emite Siigo; ver §1.2)**. Requiere un plan compatible (Profesional Independiente, Emprendedor o Premium).
 
 El token se envía después como `Authorization: Bearer <access_token>`.
 
@@ -67,6 +70,10 @@ El token se envía después como `Authorization: Bearer <access_token>`.
 - Formato inválido → error `invalid_partner_id`.
 
 > ⚠️ **El guion es carácter especial.** `mi-app` es inválido; `miapp` es válido.
+
+**[DOC, 2026-10-07] Qué es el valor.** Es el **nombre del software integrado**, en camelCase (ejemplo de la doc: `shopifyEcommerce`), el mismo para todas las empresas. **No es una credencial ni lo emite Siigo.** Fuente: Portal de clientes de Siigo, artículo «Campo obligatorio para Siigo API Partner-id» (manual, leído por un lector web externo; **URL exacta no registrada** — pendiente de anotar). Contradice la frase anterior de §1.1 que decía que la pantalla de credenciales entrega un «Partner-ID».
+
+**[DOC, 2026-10-07] Dónde va.** En todas las peticiones, incluida `POST /auth`: `developers.siigo.com/docs/siigoapi/partner-id/` y `developers.siigo.com/docs/siigoapi/autenticacion/autenticacion` (ver §1.1).
 
 ### 1.3 Header `Idempotency-Key`
 
@@ -99,6 +106,10 @@ No lo envíes en GET, PUT ni DELETE — no tiene efecto.
 | Empresa de pruebas (sandbox) | **10 peticiones / minuto** |
 
 Al superarlo: HTTP **429**, error `requests_limit`. Siigo recomienda **retirada exponencial**.
+
+Fuentes (leídas 2026-10-07): `developers.siigo.com/docs/siigoapi/manejo-de-errores/` y `developers.siigo.com/docs/siigoapi/codigos-de-estado-http/` (100/min producción, 10/min empresa de pruebas, `requests_limit`, retirada exponencial).
+
+**`Retry-After` no está documentado.** Ninguna de las páginas anteriores menciona esa cabecera en el 429 y el proyecto nunca ha capturado un 429 de Siigo (T2, T12: 0). No hay información confiable: el código debe tratarla como opcional y aplicar retirada exponencial cuando falte.
 
 ### 1.5 Tiempos de respuesta
 
@@ -393,6 +404,8 @@ Prerrequisito: **el cliente debe existir y estar activo en Siigo Nube**, o crear
 | `payments[].id` | number | **Sí** | Medio de pago. Consultar `/payment-types`. **Solo se permite UN medio con vencimiento** |
 | `payments[].value` | number | **Sí** | Máximo 2 decimales |
 | `payments[].due_date` | string | Condicional | **Obligatorio si el medio de pago maneja vencimiento**. `yyyy-MM-dd` |
+
+> **[DOC, 2026-10-07]** (`developers.siigo.com/docs/siigoapi/invoice/1-create-invoice`) `payments[]` admite **varios medios de pago** (pago mixto); **solo uno** puede llevar `due_date` y Σ `payments[].value` debe igualar el total de la factura (`invalid_total_payments`). Que Siigo lo soporte no implica que la app lo emita hoy.
 
 #### Límites duros
 
