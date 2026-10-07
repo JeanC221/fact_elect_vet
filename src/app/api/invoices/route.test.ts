@@ -393,12 +393,16 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     /** Task 9.5 — the server's own check of the buyer's identification (hallazgo D). */
-    const company = { person_type: "Company", branch_office: 0, name: ["Veterinaria Los Andes S.A.S."] } as const;
+    const company = { person_type: "Company", branch_office: 0, name: ["Veterinaria Los Andes S.A.S."], address: { address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "08", city_code: "08001" } }, fiscal_responsibilities: [{ code: "R-99-PN" }] } as const;
     it.each([
       ["an id_type outside the catalog", { ...validPayload.customer, id_type: "99" }],
       ["a NIT whose check_digit is wrong", { ...company, id_type: "31", identification: "900123456", check_digit: "1" }],
       ["a NIT without check_digit", { ...company, id_type: "31", identification: "900123456" }],
       ["a CC with letters", { ...validPayload.customer, id_type: "13", identification: "12345A678" }],
+      // Task 9.10 — address/city/responsibility from the closed lists only.
+      ["a customer without address", { ...validPayload.customer, address: undefined }],
+      ["a city outside the list", { ...validPayload.customer, address: { address: "Calle 1", city: { country_code: "Co", state_code: "76", city_code: "76001" } } }],
+      ["a fiscal responsibility outside the list", { ...validPayload.customer, fiscal_responsibilities: [{ code: "R-99-XX" }] }],
     ])("returns 400 for %s, before the claim and before Provet or Siigo", async (_label, customer) => {
       const res = await POST(makeRequest({ ...validBody, payload: { ...validPayload, customer } }));
       const json = await res.json();

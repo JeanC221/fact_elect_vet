@@ -868,6 +868,17 @@ atendida.
 - **Producción (Provet Cloud ID 5904) sigue sin medir.** No hay credenciales de
   producción todavía. Que la plantilla del sandbox esté bien no implica que la de
   producción lo esté; es otra plantilla.
+- **Respuesta de soporte de Provet (Peter, 2026-10-07, correo a Jean):** (1) producción
+  **5904 todavía NO está habilitada**: un primer mensaje decía que sí y él mismo lo
+  corrigió; avisará cuando esté y qué hay que hacer para activarla. Sin credenciales
+  de producción no se mide nada allí. (2) **`partial_refund` no es un permiso aparte**:
+  es una acción de `/invoice/{id}/partial_refund/` cubierta por el permiso de facturas
+  y **requiere acceso de ESCRITURA a facturas** (crear y modificar facturas, no solo
+  notas crédito). La solicitud original no pidió escritura y no la añadieron.
+  **Decisión recomendada: no pedirla.** La app solo LEE de Provet (el único `POST` a
+  Provet es el del token, `src/services/provetAuth.ts`); las notas crédito se leen de
+  Provet y se emiten en Siigo. Pedir escritura daría a la integración poder de
+  modificar facturas en Provet sin que ninguna función lo use.
 - **Actualización 2026-10-07 (respuesta escrita de soporte de Provet, DOCUMENTADO):**
   (1) Producción 5904 **aún no está habilitada**: soporte se corrigió a sí mismo y avisará cuando
   lo esté, con los pasos de activación; hasta entonces no hay credenciales ni medición de producción.

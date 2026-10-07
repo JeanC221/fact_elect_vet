@@ -15,6 +15,7 @@ import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { buildSiigoName } from "@/mappers/customerNormalizer";
+import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES, initialCityKey } from "@/mappers/customerFiscalCatalog";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
@@ -32,6 +33,9 @@ interface QuickEditDrawerProps {
   documentTypeId?: number;
   /** Configured Siigo seller id — required to emit, no hardcoded fallback. */
   sellerId?: number;
+  /** T9 (9.10): admin defaults from Ajustes → Mapeo; city preselected when Provet's has no exact match. */
+  defaultCity?: string | null;
+  defaultFiscalResponsibility?: string | null;
   /** Emission-mode gate. Blocks the button when the mode could not be confirmed. */
   gate: EmissionGate;
   isRetryingMode?: boolean;
@@ -62,8 +66,15 @@ function initialIdentity(d: QuickEditDetail | null): Pick<QuickEditFormValues, "
 
 const joinNames = (a?: string, b?: string): string => `${a ?? ""} ${b ?? ""}`.trim();
 
-function initialValues(d: QuickEditDetail | null): QuickEditFormValues {
-  return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
+interface FiscalDefaults { defaultCity?: string | null; defaultFiscalResponsibility?: string | null }
+
+/** 9.10 — street and city from Provet (`customer`), else the admin default city; never an invented one. */
+function initialAddress(d: QuickEditDetail | null, f: FiscalDefaults): Pick<QuickEditFormValues, "address" | "cityKey" | "fiscalResponsibility"> {
+  return { address: d?.customer?.street.trim() ?? "", cityKey: initialCityKey(d?.customer?.city, f.defaultCity), fiscalResponsibility: f.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY };
+}
+
+function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {}): QuickEditFormValues {
+  return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", ...initialAddress(d, f), paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
 }
 
 /** Live NIT reading: «900123456-8» with the computed DV in bold, or the ambiguity warning. */
@@ -74,10 +85,12 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
-  const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail));
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
+  const defaults = { defaultCity, defaultFiscalResponsibility };
+  const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
-  useEffect(() => { setValues(initialValues(detail)); setIsEditingAmount(false); }, [detail?.id]);
+  // The defaults load with the mapping; a late load re-prefills the form once.
+  useEffect(() => { setValues(initialValues(detail, defaults)); setIsEditingAmount(false); }, [detail?.id, defaultCity, defaultFiscalResponsibility]);
   const update = (patch: Partial<QuickEditFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
   const parsed = quickEditFormSchema.safeParse(values);
@@ -192,6 +205,23 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
               <input value={values.phone} onChange={(e) => update({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={INPUT} disabled={isSubmitting} placeholder="Ej. 3105550101" />
             </Field>
           </div>
+          <Field label="Dirección" error={errors.address}>
+            <input value={values.address ?? ""} onChange={(e) => update({ address: e.target.value })} className={INPUT} disabled={isSubmitting} placeholder="Ej. Calle 80 #45-23" />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Ciudad" error={errors.cityKey} hint={detail.customer?.city ? `En Provet: ${detail.customer.city}` : undefined}>
+              <select value={values.cityKey ?? ""} onChange={(e) => update({ cityKey: e.target.value })} className={INPUT} disabled={isSubmitting} data-testid="city-select">
+                <option value="">Seleccionar ciudad</option>
+                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </Field>
+            <Field label="Responsabilidad fiscal" error={errors.fiscalResponsibility}>
+              <select value={values.fiscalResponsibility ?? ""} onChange={(e) => update({ fiscalResponsibility: e.target.value })} className={INPUT} disabled={isSubmitting}>
+                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+              </select>
+            </Field>
+          </div>
+          <p className="text-2xs text-muted" data-testid="existing-customer-notice">Dirección, ciudad y responsabilidad solo se usan si el cliente aún no existe en Siigo. Si ya existe, la factura sale con los datos guardados en Siigo Nube (nombre incluido): corríjalos allí.</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Método de pago">
               <select value={values.paymentMethod} onChange={(e) => update({ paymentMethod: e.target.value })} className={INPUT} disabled={isSubmitting}>

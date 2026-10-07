@@ -150,6 +150,7 @@ describe("buildSiigoCustomer", () => {
       name: "Veterinaria Los Andes S.A.S.",
       email: "FACTURA@LosAndes.co ",
       address: "Cra 15 #92-38",
+      city_key: "medellin",
       phone: "(604) 555-0102",
       client_type: "juridical",
     });
@@ -174,6 +175,7 @@ describe("buildSiigoCustomer", () => {
       name: "María García López",
       email: "",
       address: "Calle 80",
+      city_key: "bogota",
       phone: "3105550101",
       client_type: "natural",
     });
@@ -195,7 +197,8 @@ describe("buildSiigoCustomer", () => {
       identification: { type: "CC", number: "1234567890" },
       name: "María José Pérez Gómez",
       email: "mj@test.co",
-      address: "—",
+      address: "Calle 1",
+      city_key: "barranquilla",
       phone: "3105550101",
       client_type: "natural",
       person_names: ["María José", "Pérez Gómez"],

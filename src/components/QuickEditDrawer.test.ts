@@ -72,7 +72,7 @@ describe("QuickEditDrawer (9.7)", () => {
 
 const base: QuickEditFormValues = {
   name: "Juan Pérez", identificationType: "CC", identificationNumber: "123456", email: "a@b.co", phone: "3105550101",
-  paymentMethod: "Efectivo", paidAmount: 1000, netConfirmed: false,
+  paymentMethod: "Efectivo", paidAmount: 1000, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
 };
 
 describe("form schema with person/company fields (9.7)", () => {
@@ -100,5 +100,43 @@ describe("form schema with person/company fields (9.7)", () => {
   it("toggle overrides Provet's reading: a person row switched to Company emits Company", () => {
     const p = buildInvoicePayloadFromQuickEdit([], [], [], "C1", { ...base, name: "Clínica X", personType: "Company" }, options, detail({ customer: person }));
     expect(p?.customer.person_type).toBe("Company");
+  });
+});
+
+describe("QuickEditDrawer address and city (9.10)", () => {
+  const render = (d: QuickEditDetail, defaultCity: string | null = null) => renderToStaticMarkup(createElement(QuickEditDrawer, {
+    detail: d, isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1, defaultCity,
+    gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {},
+  }));
+  const selectedCity = (out: string) => out.match(/data-testid="city-select"[^>]*>.*?<option value="([^"]*)" selected=""/)?.[1] ?? "";
+  const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>Emitir Factura/.test(out);
+
+  it("Provet's street prefilled and its city preselected by exact match; Provet's text shown", () => {
+    const out = render(detail({ customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }), "barranquilla");
+    expect(out).toContain('value="Cra 15 #92-38"');
+    expect(selectedCity(out)).toBe("medellin");
+    expect(out).toContain("En Provet: Medellín");
+    expect(emitDisabled(out)).toBe(false); // control: the regex sees an enabled button
+  });
+
+  it("no match → the admin default city is preselected and visible", () => {
+    expect(selectedCity(render(detail({ customer: { ...person, street: "Calle 1", city: "Cali" } }), "barranquilla"))).toBe("barranquilla");
+  });
+
+  it("no match and no default → no city selected, a message, and the button stays disabled", () => {
+    const out = render(detail({ customer: { ...person, street: "Calle 1", city: "Cali" } }));
+    expect(selectedCity(out)).toBe("");
+    expect(out).toContain("Seleccione la ciudad");
+    expect(emitDisabled(out)).toBe(true);
+  });
+
+  it("empty street → message and disabled button", () => {
+    const out = render(detail({ customer: { ...person, street: "", city: "Medellín" } }));
+    expect(out).toContain("Dirección requerida");
+    expect(emitDisabled(out)).toBe(true);
+  });
+
+  it("says city and responsibility only apply to a customer Siigo does not have yet (rama X)", () => {
+    expect(render(detail({ customer: { ...person, street: "Calle 1", city: "Medellín" } }))).toContain("solo se usan si el cliente aún no existe en Siigo");
   });
 });

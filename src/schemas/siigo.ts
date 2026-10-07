@@ -2,6 +2,7 @@ import { z } from "zod";
 import { hasMaxDecimals, sanitizedText } from "./provet";
 import { identificationTypeBySiigoCode, SIIGO_ID_TYPE_CODES } from "@/mappers/identificationTypes";
 import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
+import { FISCAL_RESPONSIBILITY_CODES, isListedCity } from "@/mappers/customerFiscalCatalog";
 
 /** Siigo document type discriminator (Factura de Venta, Nota Crédito, ...). */
 export const siigoDocumentTypeSchema = z.object({ id: z.number().int().positive() });
@@ -141,6 +142,27 @@ export const siigoCustomerSchema = z
       .min(1)
       .max(2),
     contacts: z.array(siigoContactSchema).min(1).optional(),
+    /**
+     * Task 9.10 (rama X, 9.2) — always sent: Siigo only reads them when it
+     * creates the customer (an existing one ignores the body, `EVIDENCIA_APIS.md`
+     * §1.14). Required and from the closed lists of 9.9 only, so a browser
+     * cannot create a customer with an invented city (hallazgo D).
+     */
+    address: z.object({
+      address: sanitizedText({ max: 256 }),
+      city: z
+        .object({
+          country_code: z.string().trim(),
+          state_code: z.string().trim(),
+          city_code: z.string().trim(),
+        })
+        .refine(isListedCity, "address.city is not in the city list"),
+    }),
+    fiscal_responsibilities: z
+      .array(z.object({ code: z.enum(FISCAL_RESPONSIBILITY_CODES) }))
+      .min(1)
+      .max(FISCAL_RESPONSIBILITY_CODES.length)
+      .refine((rs) => new Set(rs.map((r) => r.code)).size === rs.length, "fiscal_responsibilities has repeated codes"),
   })
   .superRefine((customer, ctx) => {
     if (customer.person_type === "Company" && customer.name.length !== 1) {

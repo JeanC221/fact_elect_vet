@@ -15,6 +15,7 @@ import type { SiigoInvoicePayload } from "@/schemas/siigo";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
 import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
+import { FISCAL_RESPONSIBILITY_CODES, findCityByKey } from "@/mappers/customerFiscalCatalog";
 
 /** DIAN invoice lifecycle status, surfaced per consultation row. */
 export type InvoiceStatus = "Accepted" | "Draft" | "Rejected" | "Annulled";
@@ -53,8 +54,8 @@ export interface QueueTotalMismatch {
 /**
  * Task 9.6 (§11.2-D) — Provet's client fields, separate. `customerType` is
  * Provet's raw `customer_type` (0 person, 1 company, 2 EU company, 3/4
- * charity — `API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` are carried for
- * 9.10; nothing reads them yet.
+ * charity — `API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` prefill the
+ * drawer's address and city (9.10).
  */
 export interface QueueCustomer {
   firstName: string;
@@ -315,6 +316,14 @@ const quickEditFormObject = z.object({
     personType: z.enum(["Person", "Company"]).optional(),
     firstName: z.string().trim().max(100).optional(),
     lastName: z.string().trim().max(100).optional(),
+    /**
+     * Task 9.10 — street, city (key of `FISCAL_CITIES`) and fiscal
+     * responsibility for a customer Siigo does not have yet. Optional so
+     * snapshots saved before 9.10 still parse; the strict schema requires them.
+     */
+    address: z.string().trim().max(200).optional(),
+    cityKey: z.string().optional(),
+    fiscalResponsibility: z.string().optional(),
   });
 
 /** Applies an identification schema to the form's two identification fields. */
@@ -332,10 +341,18 @@ function refinePersonNames(data: z.infer<typeof quickEditFormObject>, ctx: z.Ref
   if (!data.lastName) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Apellidos requeridos", path: ["lastName"] });
 }
 
-/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4) and person names (9.7). */
+/** Task 9.10 — street, a city of the closed list and a listed responsibility; never invented (§11.2-F). */
+function refineCustomerAddress(data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) {
+  if (!data.address) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Dirección requerida", path: ["address"] });
+  if (!findCityByKey(data.cityKey)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Seleccione la ciudad (o configure la ciudad por defecto en Ajustes)", path: ["cityKey"] });
+  if (!FISCAL_RESPONSIBILITY_CODES.includes(data.fiscalResponsibility ?? "")) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Seleccione la responsabilidad fiscal", path: ["fiscalResponsibility"] });
+}
+
+/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4), person names (9.7) and address (9.10). */
 export const quickEditFormSchema = quickEditFormObject.superRefine((data, ctx) => {
   refineIdentification(identificationSchema)(data, ctx);
   refinePersonNames(data, ctx);
+  refineCustomerAddress(data, ctx);
 });
 
 /**
@@ -446,6 +463,11 @@ function formIdentity(values: Pick<QuickEditFormValues, "personType" | "firstNam
   return undefined;
 }
 
+/** Task 9.10 — the form's street/city/responsibility as `Client` fields; each one the form leaves empty keeps `base`'s. */
+function formAddress(values: Pick<QuickEditFormValues, "address" | "cityKey" | "fiscalResponsibility">, base: Partial<Pick<Client, "address" | "city_key" | "fiscal_responsibility">>): Pick<Client, "address" | "city_key" | "fiscal_responsibility"> {
+  return { address: values.address || base.address || "", city_key: values.cityKey || base.city_key, fiscal_responsibility: values.fiscalResponsibility || base.fiscal_responsibility };
+}
+
 /**
  * C-11 escape hatch, deliberately explicit and deliberately ugly to write.
  *
@@ -516,7 +538,7 @@ export function buildInvoicePayloadFromQuickEdit(
   }
 
   if (consultation && client) {
-    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...(formIdentity(values) ?? {}) };
+    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...(formIdentity(values) ?? {}), ...formAddress(values, client) };
     const overriddenConsultation: Consultation = { ...consultation, payment_method: values.paymentMethod };
     return provetToSiigoInvoice(overriddenConsultation, overriddenClient, patient ?? { id: consultation.patient_id, name: "Paciente desconocido", species: "—", owner_id: client.id }, options);
   }
@@ -529,7 +551,7 @@ export function buildInvoicePayloadFromQuickEdit(
     payment_method: values.paymentMethod, status: "closed",
     created_at: fallbackDetail.createdAt, updated_at: fallbackDetail.createdAt,
   };
-  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, ...customerIdentity(fallbackDetail, values.name, values) };
+  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...customerIdentity(fallbackDetail, values.name, values), ...formAddress(values, {}) };
   const syntheticPatient: Patient = { id: `PAT-${fallbackDetail.id}`, name: fallbackDetail.patientName, species: "Canino", owner_id: `CLI-${fallbackDetail.id}` };
   return provetToSiigoInvoice(syntheticConsultation, syntheticClient, syntheticPatient, options);
 }

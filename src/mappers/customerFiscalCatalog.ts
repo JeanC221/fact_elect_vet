@@ -65,3 +65,17 @@ export function matchProvetCity(provetCity: string | null | undefined): FiscalCi
   const hits = FISCAL_CITIES.filter((c) => norm(c.label.replace(/\s*\(.*\)\s*$/, "")) === target || norm(c.key) === target);
   return hits.length === 1 ? hits[0] : null;
 }
+
+/**
+ * T9 (9.10) — the drawer's preselected city: Provet's text when it matches the
+ * list exactly, else the admin's default, else none (the form then blocks:
+ * a city is never invented).
+ */
+export function initialCityKey(provetCity: string | null | undefined, defaultCity: string | null | undefined): string {
+  return matchProvetCity(provetCity)?.key ?? findCityByKey(defaultCity)?.key ?? "";
+}
+
+/** True when `{country_code, state_code, city_code}` is exactly one entry of the closed list. */
+export function isListedCity(city: { country_code: string; state_code: string; city_code: string }): boolean {
+  return FISCAL_CITIES.some((c) => c.countryCode === city.country_code && c.stateCode === city.state_code && c.cityCode === city.city_code);
+}

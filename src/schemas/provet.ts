@@ -136,6 +136,13 @@ export const clientSchema = z.object({
    * they are instead of re-splitting `name` by its last space (B5).
    */
   person_names: z.tuple([z.string(), z.string()]).optional(),
+  /**
+   * Task 9.10 — key of `FISCAL_CITIES` and the fiscal responsibility code
+   * chosen in the drawer. `buildSiigoCustomer` blocks without a city; Provet
+   * has neither, so they only come from the form.
+   */
+  city_key: z.string().optional(),
+  fiscal_responsibility: z.string().optional(),
 });
 
 export const patientSchema = z.object({

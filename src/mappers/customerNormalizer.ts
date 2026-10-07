@@ -2,6 +2,7 @@ import { sanitizeText, type Client, type Identification } from "@/schemas/provet
 import type { SiigoCustomer } from "@/schemas/siigo";
 import { siigoIdTypeCode } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
+import { buildCustomerAddress } from "@/mappers/customerAddress";
 
 /** Remove dots, dashes and spaces from any identification raw value. */
 function cleanIdChars(raw: string): string {
@@ -136,6 +137,7 @@ export function buildSiigoCustomer(client: Client): SiigoCustomer {
     identification,
     branch_office: 0,
     name: buildCustomerName(client.name, personType, client.person_names),
+    ...buildCustomerAddress(client), // 9.10: address, city, fiscal responsibility
   };
   if (checkDigit) customer.check_digit = checkDigit;
   const email = sanitizeEmail(client.email ?? "");

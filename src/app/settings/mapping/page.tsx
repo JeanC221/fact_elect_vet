@@ -30,6 +30,7 @@ import { EmissionSettings } from "@/components/EmissionSettings";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
+import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -316,6 +317,12 @@ export default function MappingPage() {
     setDirty(true);
   }, []);
 
+  // T9 (9.10): closed lists only — the select's empty option stores `null`.
+  const handleFiscalDefaultChange = useCallback((patch: Pick<CatalogMappingState, "defaultCity"> | Pick<CatalogMappingState, "defaultFiscalResponsibility">) => {
+    setMapping((p) => ({ ...p, ...patch }));
+    setDirty(true);
+  }, []);
+
   return (
     <main className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-cool-grey p-2">
       <header className="flex items-center justify-between px-1">
@@ -401,6 +408,28 @@ export default function MappingPage() {
           onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
           onSellerChange={handleSellerChange}
         />
+        <div className="rounded-md border border-grid-line bg-pure-white p-3">
+          <p className="block text-xs font-semibold text-slate-text">Cliente nuevo en Siigo — valores por defecto</p>
+          <p className="mb-2 text-[11px] text-muted">
+            Solo se usan cuando el cliente aún no existe en Siigo. La ciudad por defecto se preselecciona si la ciudad de Provet no está en la lista; sin ella, la factura no se emite hasta elegir una. La recepcionista puede cambiar ambas en el formulario.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs text-muted">
+              Ciudad por defecto
+              <select value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+                <option value="">Sin ciudad por defecto</option>
+                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </label>
+            <label className="text-xs text-muted">
+              Responsabilidad fiscal por defecto
+              <select value={mapping.defaultFiscalResponsibility ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value || null })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+                <option value="">R-99-PN (predeterminada)</option>
+                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+              </select>
+            </label>
+          </div>
+        </div>
         <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} />
         <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} />
       </div>

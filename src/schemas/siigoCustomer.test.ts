@@ -8,8 +8,8 @@ import { IDENTIFICATION_TYPES, identificationTypes } from "@/mappers/identificat
  * a direct POST must not be able to emit an id_type, format or NIT DV the
  * form would have refused.
  */
-const person = { person_type: "Person", branch_office: 0, name: ["Ana", "Ruiz"] } as const;
-const company = { person_type: "Company", branch_office: 0, name: ["Veterinaria Los Andes S.A.S."] } as const;
+const person = { person_type: "Person", branch_office: 0, name: ["Ana", "Ruiz"], address: { address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "08", city_code: "08001" } }, fiscal_responsibilities: [{ code: "R-99-PN" }] } as const;
+const company = { person_type: "Company", branch_office: 0, name: ["Veterinaria Los Andes S.A.S."], address: { address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "08", city_code: "08001" } }, fiscal_responsibilities: [{ code: "R-99-PN" }] } as const;
 
 function parse(customer: Record<string, unknown>) {
   return siigoCustomerSchema.safeParse(customer);

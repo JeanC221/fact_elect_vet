@@ -33,6 +33,7 @@ const basePayload = {
     identification: "1020304050",
     branch_office: 0 as const,
     name: ["Ana", "Ruiz"],
+    address: { address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "08", city_code: "08001" } }, fiscal_responsibilities: [{ code: "R-99-PN" }],
   },
   seller: 7,
   items: [{ code: "SRV-01", description: "Consulta general", quantity: 1, taxed_price: 119000 }],
