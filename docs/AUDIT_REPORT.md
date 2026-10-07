@@ -5091,6 +5091,9 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     con `country_code: "Co"`. **No reportado:** el resultado de A (tercero nuevo **sin** `address` ni
     `fiscal_responsibilities`) ni qué guardó B en `address.city`/`fiscal_responsibilities`; la salida cruda no está
     pegada (`EVIDENCIA_APIS.md` §1.14 la deja pendiente). Para la rama da igual: X envía siempre esos campos.
+    **Segunda ejecución de `medir-t9.ts`** (01:02:54Z, salida pegada en §1.14): dos identificaciones de 9 y 10
+    caracteres **no existen** en Siigo (0 coincidencias); `222222222222` igual que antes, y el `GET` devuelve `id_type`
+    como objeto `{code, name}` y una clave `vat_responsible`; Provet devolvió 0 de 2 clientes (nada medido).
     Registro en `EVIDENCIA_APIS.md` §1.14. **Ajustes:** §11.2-F (decisión), 9.9 (listas propias: los 3 catálogos
     dan 404), 9.10 (sin GET previo ni cambios en `invoices/route.ts`), §11.4 y respuesta 4 de §11.5.
     **Barranquilla verificada:** DIVIPOLA del DANE `08001` (departamento Atlántico `08`, municipio capital `001`). Que

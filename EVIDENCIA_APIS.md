@@ -368,9 +368,76 @@ Dos mediciones de Jean, insumo de la microtarea 9.2 de `docs/AUDIT_REPORT.md` §
 - `GET /v1/id-types`, `GET /v1/fiscal-responsibilities` y `GET /v1/cities` → **HTTP 404**. El origen
   [TER] de `API_SIIGO_REFERENCIA_COMPLETA.md` (MCP de terceros) era falso para esta cuenta: no hay catálogos de
   Siigo para ciudades, responsabilidades ni tipos de documento; la app usa listas propias.
-- El tercero de consumidor final `222222222222` **existe**: con `check_digit`, `address.city` como objeto **sin
-  claves**, 1 responsabilidad fiscal y 1 contacto. Los otros dos ids de la prueba eran marcadores (`CC1`, `CC2`), no
-  identificaciones: su «no existe» no dice nada.
+- El tercero de consumidor final `222222222222` (12 caracteres) **existe**: claves raíz `active, address,
+  branch_office, check_digit, contacts, fiscal_responsibilities, id, id_type, identification, metadata, name,
+  person_type, type, vat_responsible`; `id_type` llega como **objeto `{code, name}`** (en el `POST` es texto);
+  `check_digit` de 1 carácter; `address.city` objeto **sin claves**; 1 responsabilidad fiscal; 1 contacto.
+- Segunda ejecución (`01:02:54Z`): dos identificaciones de 9 y 10 caracteres → `HTTP 200` con **0 coincidencias**
+  (no existen en Siigo). La primera ejecución usó los marcadores `CC1`/`CC2` y no cuenta.
+- Provet: 2 ids pedidos, **0 devueltos** ⇒ en esta ejecución no se midió nada de Provet (los ids no existen en
+  la cuenta consultada). Lo único medido de Provet es la primera ejecución contra el sandbox 9174 (5 clientes,
+  `customer_type` = 0 en todos, 0 con `organization_name`/`id_number`/`vat_number`, 5/5 con `city` y
+  `street_address`).
+
+Salida de la segunda ejecución, sin editar salvo la codificación (la consola de Windows mostró el UTF-8 como CP850;
+se re-decodificó, no se cambió ningún dato):
+
+```
+==============================================================================
+T9 — cliente DIAN: Siigo y Provet (solo lectura) · 2026-10-07T01:02:54.260Z
+==============================================================================
+Siigo: api.siigo.com
+
+## Siigo — catálogos [TER]
+
+### /v1/id-types: HTTP 404
+  (sin cuerpo utilizable)
+
+### /v1/fiscal-responsibilities: HTTP 404
+  (sin cuerpo utilizable)
+
+### /v1/cities: HTTP 404
+  (sin cuerpo utilizable)
+
+## Siigo — terceros existentes
+
+### Tercero 1 (identificación de 9 caracteres): HTTP 200
+Coincidencias: 0 → el tercero NO existe en Siigo
+
+### Tercero 2 (identificación de 10 caracteres): HTTP 200
+Coincidencias: 0 → el tercero NO existe en Siigo
+
+### Tercero 3 (identificación de 12 caracteres): HTTP 200
+Coincidencias: 1
+Claves raíz: active, address, branch_office, check_digit, contacts, fiscal_responsibilities, id, id_type, identification, metadata, name, person_type, type, vat_responsible
+  id_type                    object
+  check_digit                string
+  person_type                string
+  address                    object
+  address.city               object
+  fiscal_responsibilities    array
+  id_type claves: code, name
+  check_digit longitud: 1
+  address.city claves: 
+  fiscal_responsibilities: 1 elemento(s)
+  contacts: 1 elemento(s)
+
+## Provet — clientes
+
+### Clientes de Provet: HTTP 200
+Pedidos: 2 · devueltos: 0
+customer_type: (sin filas)
+  organization_name    con valor: 0/0
+  city                 con valor: 0/0
+  street_address       con valor: 0/0
+  id_number            con valor: 0/0
+  vat_number           con valor: 0/0
+
+## Consumo
+Peticiones HTTP: 9 · 429 recibidos: 0
+
+==============================================================================
+```
 
 **b) Sandbox, escritura (`scripts/probar-t9-sandbox.ts`, `stamp.send:false`, `mail.send:false`, datos inventados,
 sandbox compartido §1.6):**
@@ -387,7 +454,8 @@ Rama X de `AUDIT_REPORT.md` §11.2-F. `country_code: "Co"` fue aceptado en B (la
 alguno se rechaza).
 
 **Pendiente:**
-- Pegar la salida cruda de ambos scripts (solo la conclusión está registrada aquí).
+- Pegar la salida cruda de `probar-t9-sandbox.ts` (la de `medir-t9.ts` está arriba; la primera ejecución, con
+  `CC1`/`CC2` y el sandbox de Provet, no se conserva).
 - Caso A: ¿falla o crea un tercero incompleto sin dirección? Sin dato.
 - Ciudad de la clínica: Barranquilla = DIVIPOLA del DANE **`08001`** (departamento Atlántico `08`), verificado contra
   el DANE. Que Siigo acepte `{Co, 08, 08001}` **no está observado** (solo es coherente con los ejemplos `11/11001` y
