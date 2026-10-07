@@ -5853,7 +5853,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     códigos reintentables (`service_unavailable`) siguen igual. La NC total (`page.tsx:313`) no cambia. Test nuevo en
     `errorTranslator.test.ts`.
 
-- [x] **10.10 — Ítem sin mapear bloqueado en el mapper** — 3.404 tests / 130 archivos
+- [x] **10.10 — Ítem sin mapear bloqueado en el mapper** — `a94012b`, 3.404 tests / 130 archivos
   - Modelo: **Opus** — impuestos del documento DIAN. `/code-review high`.
   - Archivos: `provetToSiigo.ts`, `consultationQueue.ts` (propagar el error), `QuickEditDrawer.tsx` (mensaje).
   - Cambio: §12.2-D.1. **§1B:** guard nuevo.
