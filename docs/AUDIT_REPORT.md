@@ -5752,7 +5752,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `chore(api): remove unused Siigo catalog routes`
   - Depende de: —.
 
-- [x] **10.5 — `Partner-Id` en `POST /auth`** — (este commit), 3.335 tests
+- [x] **10.5 — `Partner-Id` en `POST /auth`** — `4fbe415`, 3.335 tests
   - Modelo: **Sonnet** — cabecera + validación con tests.
   - Archivos: `siigoAuth.ts`, `siigoApi.ts` (exportar `partnerIdHeaderSchema`), `siigoCatalogs.ts`.
   - Cambio: §12.2-B. **§1B:** guard nuevo (Partner-Id inválido ⇒ sin petición) — escribir la entrada.
