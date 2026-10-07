@@ -141,13 +141,15 @@ async function main(): Promise<void> {
   const idn = `99${stamp}`; // 10 dígitos inventados, prefijo 99 para reconocerlos
   const today = new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
 
-  const invoice = (customer: Rec) => ({
+  // `price` varies in C: with the same customer, items, date and value Siigo rejects the second POST as a
+  // duplicate document (HTTP 409) before it ever looks at the customer block, which measures nothing.
+  const invoice = (customer: Rec, price = 1000) => ({
     document: { id: dt },
     date: today,
     customer,
     seller,
-    items: [{ code: product.code, description: "Prueba T9", quantity: 1, price: 1000 }],
-    payments: [{ id: pt, value: 1000 }],
+    items: [{ code: product.code, description: "Prueba T9", quantity: 1, price }],
+    payments: [{ id: pt, value: price }],
     stamp: { send: false },
     mail: { send: false },
     observations: "T9 prueba sandbox (datos inventados)",
@@ -174,7 +176,7 @@ async function main(): Promise<void> {
   const bStatus = await showWith(bId, "B — tercero nuevo CON address.city + fiscal_responsibilities", invoice(withData(CITY.A, "Calle 1 # 2-3 Bogota", ["Prueba", "Beta"])));
   // C: el tercero de B ya existe; se reenvía con otro nombre, otra dirección y otra ciudad.
   if (bStatus === 200 || bStatus === 201) {
-    await showWith(bId, "C — tercero EXISTENTE con cuerpo distinto (otro nombre, dirección y ciudad)", invoice(withData(CITY.C, "Carrera 9 # 8-7 Medellin", ["Prueba", "Gamma"])));
+    await showWith(bId, "C — tercero EXISTENTE con cuerpo distinto (otro nombre, dirección y ciudad)", invoice(withData(CITY.C, "Carrera 9 # 8-7 Medellin", ["Prueba", "Gamma"]), 2500));
   } else {
     L("C — omitida: B no creó el tercero, no hay uno existente que actualizar.");
     L();
