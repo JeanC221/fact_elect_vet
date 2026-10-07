@@ -4932,7 +4932,7 @@ payload desde Provet (ver hallazgo D), contrato `Partner-Id`/`mail.send`/redonde
 | B4 | **Sin consumidor final.** La regex de CC (6–10 dígitos) rechaza `222222222222` (12); `email` obligatorio en el formulario impide emitir a quien no da correo | `schemas/provet.ts:14`, `consultationQueue.ts:266` | 🟠 |
 | B5 | **Dos apellidos mal partidos.** Provet separa nombre y apellidos, la cola los junta y `splitName` los vuelve a partir por el **último** espacio: «María José Pérez Gómez» → `["María José Pérez", "Gómez"]`. Una sola palabra → nombre = apellido | `provetToQueue.ts:28`, `customerNormalizer.ts:40-47` | 🟠 |
 | B6 | **Regex más estricta que Siigo.** CC 6–10 vs. Siigo 3–13 dígitos (cédulas antiguas de 3–5 dígitos se rechazan); NIT 8–11 vs. 3–13 | `API_SIIGO_REFERENCIA_COMPLETA.md:1231-1232` | 🟡 |
-| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza** | [DOC] §3.2, §5.1; sin [OBS] | 🟠 (🔴 si un tercero nuevo falla) |
+| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza**. **9.2 (sandbox):** con dirección crea el tercero; un tercero existente **no** se actualiza ⇒ rama X; sin dirección, sin reportar | [DOC] §3.2, §5.1; [OBS] sandbox `EVIDENCIA_APIS.md` §1.14 | 🟠 (🔴 si un tercero nuevo falla) |
 | B8 | **`id_type` sin lista blanca en el servidor** (`max(5)` de texto libre) | `siigo.ts:112` | 🟡 |
 
 **C. 🟠 Trampa de compatibilidad (la descubre este diagnóstico).** `invoiceHistoryEntrySchema.formSnapshot` y
@@ -4956,7 +4956,7 @@ evadible). La reconstrucción completa → §H como abierto, no se arregla aquí
 | `check_digit` «se calcula automáticamente si se omite» | `…REFERENCIA…:773` [DOC], **solo** para `POST /v1/customers` | sin medir en la factura |
 | Crear el cliente desde la factura exige `address` + `city{country_code,state_code,city_code}` | `…REFERENCIA…:495-525` [DOC] | sin medir |
 | `fiscal_responsibilities[].code` obligatorio al crear tercero; común `R-99-PN` | `…REFERENCIA…:779,816-822` [DOC] | sin medir en la factura |
-| `GET /v1/cities`, `/v1/id-types`, `/v1/fiscal-responsibilities` | `…REFERENCIA…:325-327` **[TER]** (MCP de terceros) | **forma sin documentar ni medir** |
+| `GET /v1/cities`, `/v1/id-types`, `/v1/fiscal-responsibilities` | `…REFERENCIA…:325-327` **[TER]** (MCP de terceros) | **404 en producción** (9.1, medido 2026-10-07): el [TER] era falso |
 | `customer_settings`: el tercero debe tener contactos | `EVIDENCIA_APIS.md` §1.11 [DOC] | documentado |
 | Provet `customer_type`: 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia | `API_PROVET_CLOUD_GUIAS.md:320` [DOC] | **valor real del tenant sin medir** (el esquema lo lee como texto) |
 | DV del NIT: módulo 11 con pesos 3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71 (de derecha a izquierda); resto 0/1 → DV = resto, si no 11 − resto | algoritmo público de la DIAN (Orden Administrativa 4/1989) | se fija con vectores conocidos en el test |
@@ -5019,6 +5019,14 @@ laxa).
   siempre (solo sirven al crear). **Rama Y (el cuerpo actualiza el tercero):** se envían **solo** si el tercero no
   existe ⇒ 1 `GET /v1/customers?identification=&branch_office=0` previo en el servidor (cupo: +1 por emisión).
   **Rama Z (no medible):** se queda en X y se documenta el riesgo. Se decide en 9.2 con la evidencia.
+- **Decidido en 9.2 (2026-10-07): rama X** (sandbox: un tercero existente no cambia con otro nombre, dirección y
+  ciudad; `EVIDENCIA_APIS.md` §1.14). Consecuencias: (1) `address`/`city`/`fiscal_responsibilities` van **siempre**
+  en el bloque `customer`, sin `GET` previo (0 peticiones extra por emisión); (2) para un tercero que ya existe,
+  **todo** el bloque salvo `identification`/`branch_office` se ignora: nombre, Persona/Empresa, ciudad y
+  responsabilidad que la recepcionista corrija en el drawer **no** llegan a la factura; los datos del adquirente son
+  los guardados en Siigo, y corregirlos es tarea en Siigo Nube (fuera de T9).
+- **Catálogos: los 3 endpoints dan 404 en producción** (9.1). `fetchCities`/`fetchFiscalResponsibilities`/
+  `fetchIdTypes` **no se implementan**; las listas son propias y cerradas (9.9).
 
 **G. Errores.** `errorTranslator`: mensajes por código nuevo (`bad_dv`, `ambiguous_nit`, `unsupported_id_type`,
 `missing_city`) y `customer_settings` (el tercero no tiene contactos en Siigo) con acción concreta.
@@ -5060,7 +5068,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     inferir de si el elemento de `/v1/cities` trae `state_code`/`state`/`department`; probar un filtro costaría otra
     petición y no está documentado. **Falta la ejecución real (👤 Jean)** → insumo de 9.2.
 
-- [ ] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
+- [x] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
   - Modelo: **Opus** — decide qué datos fiscales se envían.
   - Archivos: `EVIDENCIA_APIS.md` (sección nueva), este informe.
   - Cambio: pegar la salida de 9.1; si Jean autoriza la prueba de sandbox (pregunta 6), registrar qué devuelve
@@ -5076,6 +5084,18 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `customer_type` = 0 en los 5, 0 con `organization_name`, 0 con `id_number`/`vat_number`, 5/5 con `city` y
     `street_address` (**nada sobre empresas ni sobre producción**). B7 sigue abierto: `scripts/probar-t9-sandbox.ts`
     (solo sandbox, `stamp.send:false`) lo cierra; el contenedor de Claude no alcanza `api.siigo.com`, lo corre Jean.
+  - **Hecho (2026-10-07): rama X.** Jean corrió `scripts/probar-t9-sandbox.ts` (sandbox, `stamp.send:false`,
+    `mail.send:false`). Lo que reportó: **C → HTTP 201** y el tercero creado en B **no cambia** aunque el cuerpo de C
+    trae otro nombre (`["Prueba","Gamma"]`), otra dirección y otra ciudad (Medellín `05001` en vez de Bogotá `11001`).
+    Deducido del script, no reportado: B respondió 200/201 y creó el tercero (C solo corre en ese caso), y lo hizo
+    con `country_code: "Co"`. **No reportado:** el resultado de A (tercero nuevo **sin** `address` ni
+    `fiscal_responsibilities`) ni qué guardó B en `address.city`/`fiscal_responsibilities`; la salida cruda no está
+    pegada (`EVIDENCIA_APIS.md` §1.14 la deja pendiente). Para la rama da igual: X envía siempre esos campos.
+    Registro en `EVIDENCIA_APIS.md` §1.14. **Ajustes:** §11.2-F (decisión), 9.9 (listas propias: los 3 catálogos
+    dan 404), 9.10 (sin GET previo ni cambios en `invoices/route.ts`), §11.4 y respuesta 4 de §11.5.
+    **Barranquilla verificada:** DIVIPOLA del DANE `08001` (departamento Atlántico `08`, municipio capital `001`). Que
+    Siigo acepte `{Co, 08, 08001}` **no está observado**: los ejemplos de la doc de Siigo (`11/11001`, `05/05001`)
+    coinciden con DIVIPOLA, de ahí la inferencia; la primera emisión a un tercero nuevo lo confirma o lo tumba (9.10).
 
 - [ ] **9.3 — DV del NIT (puro)**
   - Modelo: **Opus** — identificación del adquirente en el documento DIAN.
@@ -5144,21 +5164,36 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [ ] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
   - Modelo: **Sonnet** — E/S de catálogo y configuración.
-  - Archivos: `src/services/siigoCatalogs.ts` (+ test), `src/mappers/catalogMapping.ts`, `src/app/api/catalog-mapping/route.ts`.
-  - Cambio: §11.2-F (catálogos + `defaultCity`/`defaultFiscalResponsibility`); verificar primero cómo se persiste
-    `catalog_mapping` (si exige DDL, se para y se planifica un SQL aparte, Opus).
-  - Aceptación: forma del catálogo = la medida en 9.2 (no la del MCP de terceros); timeout y error tipado; mapeos
-    viejos sin los campos siguen cargando; gates.
-  - Commit: `feat(catalogs): Siigo cities and fiscal responsibilities with admin defaults`
+  - Archivos: `src/mappers/customerFiscalCatalog.ts` (nuevo, puro, + test), `src/mappers/catalogMapping.ts`,
+    `src/app/api/catalog-mapping/route.ts`. **No** se toca `src/services/siigoCatalogs.ts` (sin E/S nueva).
+  - Cambio (**replanteada en 9.2**: `/v1/cities`, `/v1/fiscal-responsibilities` y `/v1/id-types` → 404 en producción):
+    listas **propias y cerradas**. Ciudades: `{ key, label, countryCode: "Co", stateCode, cityCode }` con
+    Barranquilla `08/08001` (DIVIPOLA verificada en 9.2) y las dos documentadas por Siigo, Bogotá `11/11001` y Medellín
+    `05/05001`; ampliar la lista es un cambio de código con su fuente DIVIPOLA, nunca texto libre. Responsabilidades:
+    las 5 de `API_SIIGO_REFERENCIA_COMPLETA.md` §5.1 (`R-99-PN`, `O-13`, `O-15`, `O-23`, `O-47`). `catalog_mapping`
+    gana `defaultCity` (una `key` de la lista) y `defaultFiscalResponsibility` (por defecto `R-99-PN`), elegidos por
+    admin en Ajustes (select, no texto); verificar primero cómo se persiste `catalog_mapping` (si exige DDL, se para y
+    se planifica un SQL aparte, Opus). `country_code` = `"Co"`: es lo que aceptó el sandbox en 9.2 (la doc escribe
+    `"CO"`; no se probó cuál rechaza).
+  - Aceptación: códigos de la lista con formato `^\d{2}$`/`^\d{5}$` y `cityCode` empieza por `stateCode` (test);
+    `defaultCity` fuera de la lista → rechazado por el esquema (400 en la ruta); mapeos viejos sin los campos siguen
+    cargando (`.default(null)`); búsqueda de la ciudad de Provet exacta normalizada (sin tildes, minúsculas) sobre la
+    lista; gates.
+  - Commit: `feat(catalogs): closed city and fiscal responsibility lists with admin defaults`
   - Depende de: 9.2.
 
 - [ ] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
-  - Modelo: **Opus** — datos fiscales del adquirente; posible GET previo en la emisión. Salvaguarda: `/code-review high`.
-  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible) — y
-    en rama Y `src/app/api/invoices/route.ts` (GET de tercero dentro del deadline de T1, antes del claim).
-  - Cambio: §11.2-F con la rama fijada; ciudad de Provet por coincidencia exacta o la por defecto, siempre visible.
+  - Modelo: **Opus** — datos fiscales del adquirente. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible). **Rama
+    X (9.2):** sin `GET` de tercero y sin cambios en `src/app/api/invoices/route.ts`.
+  - Cambio: §11.2-F rama X: `address` (calle de Provet o la escrita), `address.city` y `fiscal_responsibilities`
+    siempre en el bloque `customer`; ciudad de Provet por coincidencia exacta en la lista de 9.9 o la por defecto,
+    siempre visible. El drawer dice que ciudad y responsabilidad **solo se usan si el cliente aún no existe en
+    Siigo** (rama X: un tercero existente ignora el cuerpo).
   - Aceptación: sin `defaultCity` configurada y sin coincidencia → bloqueo con mensaje (nunca ciudad inventada);
-    rama Y: GET fallido/timeout → bloquea sin claim (no emite a ciegas); gates.
+    `siigoCustomerSchema` acepta solo `city`/`fiscal_responsibilities` de las listas de 9.9 (el servidor no confía
+    en el navegador, hallazgo D); calle vacía → bloqueo con mensaje; gates. **Primera emisión real a un tercero
+    nuevo:** confirmar que Siigo acepta `{Co, 08, 08001}` (no observado en 9.2) y anotarlo en `EVIDENCIA_APIS.md` §1.14.
   - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
   - Depende de: 9.2, 9.7, 9.9.
 
@@ -5183,11 +5218,16 @@ Haiku 0.
 
 ### 11.4 Riesgos y abiertos
 
-- **Comportamiento de Siigo con un tercero inexistente: sin medir.** Hoy cada factura a un cliente nuevo puede estar
-  fallando o creando un tercero incompleto; no hay evidencia en ningún sentido. 9.1/9.2 lo resuelven; hasta
-  entonces 9.10 no se ejecuta.
-- **`/v1/cities` y `/v1/fiscal-responsibilities` solo [TER]:** si no existen o tienen otra forma en la cuenta real,
-  9.9 se replantea (catálogo manual mínimo de la ciudad de la clínica, elegido por admin).
+- **Comportamiento de Siigo con un tercero inexistente: medido a medias (9.2).** Con `address` + `city` +
+  responsabilidad crea el tercero (B); un tercero existente ignora el cuerpo (C) ⇒ rama X. **Sin reportar:** qué pasa
+  **sin** dirección (A). Hoy (antes de 9.10) la app no envía dirección, así que cada factura a un cliente nuevo puede
+  estar fallando o creando un tercero incompleto hasta que 9.10 esté desplegada.
+- **Rama X: los datos del adquirente los decide Siigo, no el drawer.** Un tercero existente con nombre, tipo o
+  ciudad equivocados sale así en la factura DIAN aunque la recepcionista lo corrija en la app. Mitigación: aviso en
+  el drawer (9.10); la corrección es manual en Siigo Nube. Actualizar el tercero (`PUT /v1/customers`) queda fuera de T9.
+- **`/v1/cities` y `/v1/fiscal-responsibilities` → 404 en producción (9.1):** 9.9 usa listas propias cerradas.
+  Riesgo: una ciudad fuera de la lista cae en la por defecto (visible, la recepcionista la ve); `{Co, 08, 08001}`
+  sin observar en Siigo hasta la primera emisión a un tercero nuevo.
 - **DV calculado vs. dato de Provet:** si Provet guarda el NIT con el DV pegado sin guion, la regla «ambiguo ⇒
   confirmar» añade un paso a la recepcionista. Preferible a emitir un NIT equivocado.
 - **Responsabilidades fiscales de empresas** (O-13, O-15…): `R-99-PN` por defecto puede ser falso para un gran
@@ -5224,7 +5264,8 @@ Haiku 0.
 2. Tipos: CC, NIT, CE, PA, TI, PEP, PPT, NIT extranjero y documento extranjero.
 3. NIT sin guion = número base; la app calcula el DV (10 dígitos ambiguos ⇒ pedir guion).
 4. **Ciudad por defecto: Barranquilla** (Atlántico); responsabilidad fiscal por defecto `R-99-PN`; ambas configurables
-   por admin. El código DANE de la ciudad se toma de `GET /v1/cities` en 9.9, no se escribe a mano.
+   por admin. ~~El código DANE de la ciudad se toma de `GET /v1/cities` en 9.9~~ (**corregido en 9.2:** el endpoint da
+   404; se usa DIVIPOLA `08001`, departamento `08`, verificado contra el DANE, en la lista cerrada de 9.9).
 5. Empresa = `customer_type` 1–4 de Provet o razón social no vacía.
 6. **Sin** prueba en sandbox: solo lectura.
 7. Jean corre `scripts/medir-t9.ts` con credenciales de producción cuando exista (como la medición de T12).
@@ -5322,6 +5363,7 @@ Haiku 0.
 | 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
 | 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
 | T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
+| 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
 
 ## H. Hallazgos durante la ejecución
 

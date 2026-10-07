@@ -360,6 +360,39 @@ cuenta. Qué es y qué no es extrapolable:
 - **Pendiente para subir a OBSERVADO lo de la app:** repetir la medición sobre una factura emitida por la app con
   pagos (primer emisión real, o sandbox cuando Siigo devuelva el acceso) y comprobar `payments`.
 
+### 1.14 OBSERVADO (clase A) — Bloque `customer` de la factura: un tercero existente ignora el cuerpo; catálogos 404 (T9, 2026-10-07)
+
+Dos mediciones de Jean, insumo de la microtarea 9.2 de `docs/AUDIT_REPORT.md` §11.3.
+
+**a) Producción, solo lectura (`scripts/medir-t9.ts`, `api.siigo.com`):**
+- `GET /v1/id-types`, `GET /v1/fiscal-responsibilities` y `GET /v1/cities` → **HTTP 404**. El origen
+  [TER] de `API_SIIGO_REFERENCIA_COMPLETA.md` (MCP de terceros) era falso para esta cuenta: no hay catálogos de
+  Siigo para ciudades, responsabilidades ni tipos de documento; la app usa listas propias.
+- El tercero de consumidor final `222222222222` **existe**: con `check_digit`, `address.city` como objeto **sin
+  claves**, 1 responsabilidad fiscal y 1 contacto. Los otros dos ids de la prueba eran marcadores (`CC1`, `CC2`), no
+  identificaciones: su «no existe» no dice nada.
+
+**b) Sandbox, escritura (`scripts/probar-t9-sandbox.ts`, `stamp.send:false`, `mail.send:false`, datos inventados,
+sandbox compartido §1.6):**
+
+| Caso | Cuerpo `customer` | Resultado |
+|---|---|---|
+| A | tercero nuevo **sin** `address` ni `fiscal_responsibilities` | **no reportado** |
+| B | tercero nuevo **con** `address.city {Co, 11, 11001}` + `R-99-PN` | 200/201 y tercero creado (**deducido**: el script solo corre C en ese caso) |
+| C | el tercero de B con otro `name`, otra dirección y otra ciudad `{Co, 05, 05001}` (factura distinta para no dar 409) | **HTTP 201**; el tercero **no cambia** |
+
+Conclusión: **un tercero existente ignora todo el bloque `customer`** salvo lo que lo identifica
+(`identification` + `branch_office`); `name`, `address`, `city` y `fiscal_responsibilities` solo sirven al crearlo.
+Rama X de `AUDIT_REPORT.md` §11.2-F. `country_code: "Co"` fue aceptado en B (la doc escribe `"CO"`; no se probó si
+alguno se rechaza).
+
+**Pendiente:**
+- Pegar la salida cruda de ambos scripts (solo la conclusión está registrada aquí).
+- Caso A: ¿falla o crea un tercero incompleto sin dirección? Sin dato.
+- Ciudad de la clínica: Barranquilla = DIVIPOLA del DANE **`08001`** (departamento Atlántico `08`), verificado contra
+  el DANE. Que Siigo acepte `{Co, 08, 08001}` **no está observado** (solo es coherente con los ejemplos `11/11001` y
+  `05/05001` de la doc). Se sube a OBSERVADO con la primera factura a un tercero nuevo con esa ciudad.
+
 ---
 
 ## 2. Provet Cloud
