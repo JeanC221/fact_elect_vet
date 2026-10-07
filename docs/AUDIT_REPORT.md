@@ -5743,7 +5743,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `refactor(siigo): route every Siigo reader through the single base URL`
   - Depende de: 10.2.
 
-- [ ] **10.4 — Borrar `/api/products` y `/api/payment-types`**
+- [x] **10.4 — Borrar `/api/products` y `/api/payment-types`**
   - Modelo: **Sonnet** — borrado con verificación.
   - Archivos: `src/app/api/products/route.ts`, `src/app/api/payment-types/route.ts` (+ sus tests si existen,
     `proxy.ts` si las lista).
