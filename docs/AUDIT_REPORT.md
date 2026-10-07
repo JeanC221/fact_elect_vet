@@ -5100,7 +5100,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     Siigo acepte `{Co, 08, 08001}` **no está observado**: los ejemplos de la doc de Siigo (`11/11001`, `05/05001`)
     coinciden con DIVIPOLA, de ahí la inferencia; la primera emisión a un tercero nuevo lo confirma o lo tumba (9.10).
 
-- [ ] **9.3 — DV del NIT (puro)**
+- [x] **9.3 — DV del NIT (puro)**
   - Modelo: **Opus** — identificación del adquirente en el documento DIAN.
   - Archivos: `src/mappers/nitCheckDigit.ts` (nuevo) + test.
   - Cambio: §11.2-B.
@@ -5109,6 +5109,36 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     mutaciones (cambiar un peso, invertir el sentido) rompen el test; §1B por escrito; gates.
   - Commit: `feat(customer): NIT check digit computation and validation`
   - Depende de: —.
+  - **Hecho (2026-10-07, 3.163 tests):** `src/mappers/nitCheckDigit.ts` (`computeNitCheckDigit`, `parseNitInput`)
+    + `nitCheckDigit.test.ts` (30 casos). Sin E/S; aún **no se usa** en ningún sitio (lo cablean 9.4–9.5).
+    - **Vectores (14):** DIAN `800197268-4`, Davivienda `860034313-7` y SENA `899999034-1` contrastados con
+      documentos públicos (normograma DIAN, SECOP II); Ecopetrol `-1`, Bancolombia `-8`, Éxito `-9`, EPM `-1`,
+      `901351524-1` (SECOP II); sintéticos calculados a mano: resto 0 (`860000000-0`), resto 1 (SENA/Ecopetrol/EPM),
+      persona natural de 10 dígitos (`1012345678-9`), dos de 13 dígitos (los 13 pesos que admite Siigo) y el mínimo
+      de 3. **Confirmado: el DV de `900123456` es 8** (la pista `900123456-1` de mocks/drawer → `bad_dv`; lo rompe 9.5).
+    - **Mutaciones:** el test comprueba que el juego de vectores distingue la implementación de 40 mutantes (cada peso
+      1–13 ±1, 12 pares de pesos adyacentes intercambiados, lectura de izquierda a derecha, sin la rama resto 0/1). Encontró un
+      hueco real (peso 12 +1 sobrevivía: restos 10 y 1 dan el mismo DV 1) → segundo vector de 13 dígitos. Además,
+      6 mutaciones aplicadas a mano sobre `nitCheckDigit.ts` (peso 13, peso 3, sentido, sin rama 0/1, umbral de
+      ambigüedad, comparación del DV escrito): las 6 rompen el test.
+    - **Formato:** se ignoran puntos y espacios (también alrededor del guion); base de 3–13 dígitos (Siigo, id_type 31
+      [DOC]); como mucho un guion y DV de un dígito; letras, comas, raya larga, guion sin DV → `format`.
+    - **Desvío menor:** la regla «ambiguo» se aplica a **≥ 10** dígitos sin guion, no solo a 10 (`10123456789` =
+      cédula de 10 + DV pegado sería un NIT de 11 dígitos equivocado). 9 dígitos nunca es ambiguo (longitud del NIT de
+      empresa; marcarlo bloquearía ~1 de cada 11 NIT legítimos). Coste: ~1 de cada 11 NIT de persona de ≥ 10 dígitos
+      escritos sin guion pide confirmar con guion.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* Siigo: `check_digit` 0–9, «se calcula si se omite» **solo** en `POST /v1/customers`
+         (`API_SIIGO_REFERENCIA_COMPLETA.md:773` [DOC]); nada para la factura. El algoritmo es el público de la DIAN
+         (pesos y mod 11), fijado con NIT reales publicados. Formato 3–13 dígitos: `…REFERENCIA…:1232` [DOC].
+      2. *¿Nativo?* No hay endpoint de validación de NIT en Siigo (los catálogos auxiliares dan 404, 9.1). Ni Provet
+         ni Siigo exponen el DV para un NIT arbitrario.
+      3. *¿Forma posible en la clínica?* Sí: NIT con DV erróneo, sin guion o con el DV pegado son entradas de teclado
+         reales (B2), no artefactos del tenant demo. Sin datos medidos de cuántos NIT hay (Provet sandbox: 0 con
+         `id_number`/`vat_number`).
+      4. *Radio si falla:* hoy ninguno (función pura sin consumidores). Cuando 9.4/9.5 la usen: un falso `bad_dv`
+         bloquea la emisión a ese cliente con mensaje (corregible tecleando el DV del RUT); un falso `ambiguous` pide
+         escribir el guion. Un falso positivo aceptado emitiría un NIT equivocado: los vectores públicos lo acotan.
 
 - [ ] **9.4 — Catálogo único de tipos de identificación + esquemas estricto/tolerante**
   - Modelo: **Opus** — esquema del documento DIAN y lectura del historial (T4).
