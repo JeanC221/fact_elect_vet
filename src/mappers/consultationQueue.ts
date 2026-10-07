@@ -5,6 +5,7 @@ import {
   roundTo,
   formatColombiaDate,
   identificationSchema,
+  identificationStoredSchema,
   identificationTypes,
   type Client,
   type Consultation,
@@ -257,9 +258,7 @@ export interface QuickEditDetail {
   hasCreditNote?: boolean;
 }
 
-/** Zod schema for the Quick-Edit form (reuses identificationSchema for NIT/Cédula rules). */
-export const quickEditFormSchema = z
-  .object({
+const quickEditFormObject = z.object({
     name: z.string().trim().min(1, "Nombre del cliente requerido").max(100),
     identificationType: z.enum(identificationTypes),
     identificationNumber: z.string().trim().min(1, "Identificación requerida"),
@@ -277,11 +276,25 @@ export const quickEditFormSchema = z
      * `consultationInvoiceTotal.ts`), never taken on this value's word alone.
      */
     netConfirmed: z.boolean().default(false),
-  })
-  .superRefine((data, ctx) => {
-    const r = identificationSchema.safeParse({ type: data.identificationType, number: data.identificationNumber });
-    if (!r.success) r.error.issues.forEach((i) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: i.message, path: ["identificationNumber"] }));
   });
+
+/** Applies an identification schema to the form's two identification fields. */
+function refineIdentification(schema: typeof identificationSchema | typeof identificationStoredSchema) {
+  return (data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) => {
+    const r = schema.safeParse({ type: data.identificationType, number: data.identificationNumber });
+    if (!r.success) r.error.issues.forEach((i) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: i.message, path: ["identificationNumber"] }));
+  };
+}
+
+/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4). */
+export const quickEditFormSchema = quickEditFormObject.superRefine(refineIdentification(identificationSchema));
+
+/**
+ * Task 9.4 — the same form read back from storage (history `formSnapshot`,
+ * emission `history` field): TOLERANT identification, so a row saved under
+ * older rules (NIT without DV, a 5-digit CC) keeps loading (§11.1-C).
+ */
+export const quickEditFormStoredSchema = quickEditFormObject.superRefine(refineIdentification(identificationStoredSchema));
 
 export type QuickEditFormValues = z.infer<typeof quickEditFormSchema>;
 

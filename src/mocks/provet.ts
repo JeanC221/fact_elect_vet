@@ -16,7 +16,7 @@ export const mockClients: Client[] = [
   },
   {
     id: "CLI-002",
-    identification: { type: "NIT", number: "900123456-1" },
+    identification: { type: "NIT", number: "900123456-8" },
     name: "Veterinaria Los Andes S.A.S.",
     email: "factura@losandes.co",
     address: "Cra 15 #92-38, Medellín",

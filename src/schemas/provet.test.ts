@@ -222,19 +222,36 @@ describe("sanitizeText", () => {
 describe("identificationSchema — per-type format rules", () => {
   it.each([
     ["CC", "1020304050"],
+    ["CC", "123"],
+    ["CC", "1234567890123"],
     ["NIT", "900123456"],
-    ["NIT", "900123-4"],
+    ["NIT", "900123-1"],
+    ["NIT", "900.123.456-8"],
     ["CE", "AB12345"],
+    ["CE", "A"],
     ["PA", "PA987654"],
-  ])("accepts a valid %s", (type, number) => {
+    ["TI", "1098765432"],
+    ["PEP", "PEP123456789"],
+    ["PPT", "4567890"],
+    ["NIT_EXT", "ABC12345678901234567"],
+    ["DIE", "X1"],
+  ])("accepts a valid %s (%s)", (type, number) => {
     expect(identificationSchema.safeParse({ type, number }).success).toBe(true);
   });
 
   it.each([
-    ["CC", "12345"],
-    ["CC", "10203040506"],
-    ["NIT", "12345"],
-    ["CE", "AB1"],
+    ["CC", "12"],
+    ["CC", "12345678901234"],
+    ["CC", "1.234.567"],
+    ["CC", "12A45"],
+    ["NIT", "12"],
+    ["NIT", "900123456-1"],
+    ["NIT", "9001234568"],
+    ["NIT", "ABC"],
+    ["CE", "AB-12"],
+    ["PA", "A".repeat(21)],
+    ["TI", "12 34"],
+    ["PPT", "PPT-1"],
   ])("rejects an invalid %s (%s)", (type, number) => {
     const result = identificationSchema.safeParse({ type, number });
     expect(result.success).toBe(false);

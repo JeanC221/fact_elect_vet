@@ -134,7 +134,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
                 {["CC", "CE", "NIT", "PA"].map((t) => (<option key={t} value={t}>{t}</option>))}
               </select>
             </Field>
-            <Field label="Número / NIT" error={errors.identificationNumber} hint={values.identificationType === "CC" ? "Cédula válida: 6–10 dígitos" : values.identificationType === "NIT" ? "NIT requiere dígito de verificación (ej. 900123456-1)" : undefined}>
+            <Field label="Número / NIT" error={errors.identificationNumber} hint={values.identificationType === "CC" ? "Cédula válida: 3–13 dígitos" : values.identificationType === "NIT" ? "NIT: número base o con su dígito de verificación (ej. 900123456-8)" : undefined}>
               <input value={values.identificationNumber} onChange={(e) => update({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} className={INPUT} disabled={isSubmitting} />
             </Field>
           </div>

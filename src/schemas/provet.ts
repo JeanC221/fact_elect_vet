@@ -1,29 +1,53 @@
 import { z } from "zod";
+import { IDENTIFICATION_TYPES, identificationTypes } from "@/mappers/identificationTypes";
+import { parseNitInput, type NitParseError } from "@/mappers/nitCheckDigit";
 
-/** Colombian identification document types (DIAN Resolution 948). */
-export const identificationTypes = ["CC", "CE", "NIT", "PA"] as const;
+/** Colombian identification document types — derived from the single catalog (task 9.4). */
+export { identificationTypes };
 
-/** Cedula / NIT / foreign ID with per-type format validation. */
+const NIT_ERROR_MESSAGES: Record<NitParseError, string> = {
+  bad_dv: "El dígito de verificación no corresponde al NIT",
+  ambiguous: "NIT ambiguo: escríbalo con guion antes del dígito de verificación (ej. 900123456-8)",
+  format: "NIT inválido: 3–13 dígitos, opcionalmente con guion y dígito de verificación",
+};
+
+/**
+ * Task 9.4 — STRICT entry schema (form and emission): type from the catalog,
+ * format per type, and for NIT a DV that matches (`parseNitInput`). Only for
+ * what a person types now; stored data is read with
+ * `identificationStoredSchema` (§11.1-C: tightening this must never make an
+ * already-saved history row unreadable).
+ */
 export const identificationSchema = z
   .object({
     type: z.enum(identificationTypes),
     number: z.string().trim().min(1).max(30),
   })
   .superRefine(({ type, number }, ctx) => {
-    const formats: Record<(typeof identificationTypes)[number], RegExp> = {
-      CC: /^\d{6,10}$/,
-      NIT: /^(?:\d{8,11}|\d{6,9}-\d{1})$/,
-      CE: /^[A-Za-z0-9]{5,20}$/,
-      PA: /^[A-Za-z0-9]{5,20}$/,
-    };
-    if (!formats[type].test(number)) {
+    if (type === "NIT") {
+      const r = parseNitInput(number);
+      if (!r.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: NIT_ERROR_MESSAGES[r.code], path: ["number"] });
+      return;
+    }
+    if (!IDENTIFICATION_TYPES[type].pattern.test(number)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Invalid ${type} identification format`,
+        message: `Formato de ${type} inválido`,
         path: ["number"],
       });
     }
   });
+
+/**
+ * Task 9.4 — TOLERANT read schema for stored identifications (history
+ * `formSnapshot`): type in the catalog (a superset of the legacy four) and any
+ * non-empty text. No format nor DV check: rows written under older rules —
+ * e.g. the NIT without DV the server stores — must keep loading.
+ */
+export const identificationStoredSchema = z.object({
+  type: z.enum(identificationTypes),
+  number: z.string().trim().min(1).max(30),
+});
 
 /**
  * N24 — `n * 10**decimals` can land a hair under an exact `x.5` boundary

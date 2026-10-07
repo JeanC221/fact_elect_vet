@@ -192,8 +192,20 @@ describe("quickEditFormSchema", () => {
   });
 
   it("accepts a NIT with or without the verification-digit hyphen", () => {
-    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456-1" }).success).toBe(true);
-    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "9001234561" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456-8" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456" }).success).toBe(true);
+  });
+
+  it("task 9.4 — rejects a NIT whose DV does not match, or a 10-digit NIT that may carry a pasted DV", () => {
+    for (const identificationNumber of ["900123456-1", "9001234568"]) {
+      const r = quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0].path).toEqual(["identificationNumber"]);
+    }
+  });
+
+  it("task 9.4 — rejects an identification type outside the catalog", () => {
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "RC", identificationNumber: "123456" }).success).toBe(false);
   });
 
   it("rejects a paidAmount with more than 2 decimals", () => {

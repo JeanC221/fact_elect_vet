@@ -89,7 +89,7 @@ describe("filterInvoiceHistory", () => {
   it("matches by NIT / document", () => {
     const r = filterInvoiceHistory(historyRows, { search: "900123456", status: "All" });
     expect(r).toHaveLength(1);
-    expect(r[0].clientDoc).toBe("NIT 900123456-1");
+    expect(r[0].clientDoc).toBe("NIT 900123456-8");
   });
   it("matches by invoice id", () => {
     const r = filterInvoiceHistory(historyRows, { search: "INV-7753", status: "All" });

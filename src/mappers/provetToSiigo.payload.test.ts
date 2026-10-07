@@ -83,7 +83,7 @@ describe("Siigo POST /v1/invoices payload invariants", () => {
   it("splits the NIT check digit out of identification (F2)", () => {
     const { customer } = map(1);
     expect(customer.identification).toBe("900123456");
-    expect(customer.check_digit).toBe("1");
+    expect(customer.check_digit).toBe("8");
   });
 
   it("emits a single business-name element for Company customers (F4)", () => {

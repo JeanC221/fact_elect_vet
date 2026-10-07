@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
-  quickEditFormSchema,
+  quickEditFormStoredSchema,
   type ConsultationQueueRow,
   type InvoiceStatus,
   type QuickEditFormValues,
@@ -90,7 +90,7 @@ export const invoiceHistoryEntrySchema = z.object({
   observations: z.string().optional(),
   emittedAt: z.coerce.date(),
   patientName: z.string().trim().min(1).optional(),
-  formSnapshot: quickEditFormSchema.optional(),
+  formSnapshot: quickEditFormStoredSchema.optional(),
   stampRequested: z.boolean().optional(),
   documentKind: z.enum(DOCUMENT_KINDS).optional(),
   targetInvoiceId: z.string().trim().min(1).optional(),
@@ -205,7 +205,7 @@ export function toInvoiceHistoryEntry(
  * decides a claim; the server derives everything else from the validated payload.
  */
 export const historySnapshotSchema = z.object({
-  formSnapshot: quickEditFormSchema.optional(),
+  formSnapshot: quickEditFormStoredSchema.optional(),
   patientName: z.string().trim().min(1).max(200).optional(),
 });
 export type HistorySnapshot = z.infer<typeof historySnapshotSchema>;

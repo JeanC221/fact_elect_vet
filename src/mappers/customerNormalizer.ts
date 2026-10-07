@@ -1,18 +1,11 @@
 import { sanitizeText, type Client, type Identification } from "@/schemas/provet";
 import type { SiigoCustomer } from "@/schemas/siigo";
+import { siigoIdTypeCode } from "@/mappers/identificationTypes";
 
 /** Remove dots, dashes and spaces from any identification raw value. */
 function cleanIdChars(raw: string): string {
   return raw.replace(/[.\s]/g, "").replace(/-/g, "");
 }
-
-/** Siigo identification-type codes (DIAN Resolution 948 → Siigo Nube). */
-const IDENTIFICATION_TYPE_MAP: Record<Identification["type"], string> = {
-  CC: "13",
-  CE: "22",
-  NIT: "31",
-  PA: "41",
-};
 
 /**
  * Normalizes a raw identification number for Siigo as a flat string:
@@ -24,9 +17,9 @@ export function cleanIdentification(raw: string): string {
   return cleanIdChars(raw);
 }
 
-/** Maps a Provet identification type to its Siigo numeric code for `id_type`. */
+/** Maps an identification type to its Siigo `id_type` code (single catalog, task 9.4). */
 export function mapIdentificationType(type: Identification["type"]): string {
-  return IDENTIFICATION_TYPE_MAP[type];
+  return siigoIdTypeCode(type);
 }
 
 /** Maps a Provet client type to Siigo's person_type enumeration. */

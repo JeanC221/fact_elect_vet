@@ -5140,7 +5140,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
          bloquea la emisión a ese cliente con mensaje (corregible tecleando el DV del RUT); un falso `ambiguous` pide
          escribir el guion. Un falso positivo aceptado emitiría un NIT equivocado: los vectores públicos lo acotan.
 
-- [ ] **9.4 — Catálogo único de tipos de identificación + esquemas estricto/tolerante**
+- [x] **9.4 — Catálogo único de tipos de identificación + esquemas estricto/tolerante**
   - Modelo: **Opus** — esquema del documento DIAN y lectura del historial (T4).
   - Archivos: `src/mappers/identificationTypes.ts` (nuevo) + test, `src/schemas/provet.ts`,
     `src/mappers/invoiceHistory.ts` (usar el tolerante en `formSnapshot`).
@@ -5150,6 +5150,28 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     parseando; un tipo desconocido en el formulario se rechaza; gates.
   - Commit: `feat(customer): single identification-type catalog with strict entry and tolerant stored schemas`
   - Depende de: 9.3.
+  - **Hecho (2026-10-07, 3.201 tests):** `src/mappers/identificationTypes.ts` (tabla `{key, siigoCode, label,
+    pattern, personTypes}` para CC 13, CE 22, NIT 31, PA 41, TI 12, PEP 47, PPT 48, NIT_EXT 50, DIE 42; formatos
+    `…REFERENCIA…:796-812` [DOC]: CC/NIT numérico 3–13, resto alfanumérico 1–20) + `identificationTypes.test.ts`
+    (19 casos). `identificationTypes` de `schemas/provet.ts` y `mapIdentificationType` se derivan de la tabla.
+    - **Estricto** (`identificationSchema`, `quickEditFormSchema`): formato por tipo; NIT vía `parseNitInput`
+      (`bad_dv` / `ambiguous` / `format` con mensaje propio en `identificationNumber`). CC pasa de 6–10 a 3–13 (B6).
+    - **Tolerante** (`identificationStoredSchema`, `quickEditFormStoredSchema`): tipo del catálogo + texto 1–30.
+      Lo usan `invoiceHistoryEntrySchema.formSnapshot` **y** `historySnapshotSchema` (campo `history` de la
+      emisión: es solo visualización, §6.4; con el estricto, un NIT con DV erróneo en el snapshot daría 400 antes del
+      claim por un dato que no alimenta nada fiscal). El guard fiscal del servidor es 9.5.
+    - **«Las 6 filas medidas»:** el informe solo midió metadatos (6 `Draft`, `cufe = ''`, sandbox), **no** la forma de
+      su `form_snapshot`, y no la leí en producción. El test cubre todas las formas que el código anterior podía
+      escribir: NIT sin DV (lo que el servidor guarda), `900123456-1` (DV erróneo), `9001234561`, CC/CE/PA viejos, fila
+      sin `formSnapshot`, snapshot sin `netConfirmed`.
+    - **Mutaciones:** volver al esquema estricto en `formSnapshot` o en `quickEditFormStoredSchema` rompe el test.
+    - **Desvíos menores:** (1) toca `consultationQueue.ts` (el esquema tolerante del formulario vive junto al
+      estricto; +13 líneas en un archivo que ya excedía 150) y `customerNormalizer.ts` (`IDENTIFICATION_TYPE_MAP`
+      era `Record<tipo, …>` y no compila con 9 tipos; ahora lee el catálogo); `check_digit` sigue igual hasta 9.5.
+      (2) El DV erróneo del mock (`src/mocks/provet.ts`, `900123456-1`) se corrige a `-8` aquí y no en 9.5: el
+      formulario estricto ya lo rechaza; 4 tests ajustados al dato (no a la regla). (3) La pista del drawer
+      (`QuickEditDrawer.tsx:137`) solo cambia texto (CC 3–13, ejemplo `900123456-8`); el select sigue con 4 tipos
+      hasta 9.7.
 
 - [ ] **9.5 — Guard de servidor en `siigoCustomerSchema`**
   - Modelo: **Opus** — validación no evadible del documento DIAN. Salvaguarda: `/code-review high`.
@@ -5397,6 +5419,7 @@ Haiku 0.
 | 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
 | T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
 | 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
+| 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

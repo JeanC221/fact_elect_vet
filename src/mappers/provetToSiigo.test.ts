@@ -113,7 +113,7 @@ describe("provetToSiigoInvoice", () => {
     expect(result.payments[0].id).toBe(10948);
     expect(result.payments[0].value).toBe(52500);
     expect(result.customer.name).toEqual(["Veterinaria Los Andes S.A.S."]);
-    expect(result.customer).toMatchObject({ identification: "900123456", check_digit: "1", id_type: "31", person_type: "Company", branch_office: 0 });
+    expect(result.customer).toMatchObject({ identification: "900123456", check_digit: "8", id_type: "31", person_type: "Company", branch_office: 0 });
     expect(() => siigoInvoicePayloadSchema.parse(result)).not.toThrow();
   });
 
