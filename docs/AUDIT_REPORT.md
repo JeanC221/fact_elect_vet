@@ -5354,12 +5354,13 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     (`.nullable().optional()` en vez de `.default(null)`: los literales de ~40 tests y los mapeos viejos siguen
     válidos; la ruta guarda `NULL`), ruta con 2 columnas nuevas y tests. SQL aplicado por Jean (verificado: ambas
     columnas `text`, `YES` nulable). **Abierto:** no hay select en Ajustes (`settings/mapping/page.tsx` no estaba en los
-    archivos de 9.9); sin él nadie fija los defaults → entra en 9.10 o se decide aparte. Gates: tsc y 3297 tests verdes.
+    archivos de 9.9); sin él nadie fija los defaults → **entra en 9.10** (decidido por Jean). Gates: tsc y 3297 tests verdes.
   - Depende de: 9.2.
 
 - [ ] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
   - Modelo: **Opus** — datos fiscales del adquirente. Salvaguarda: `/code-review high`.
-  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible). **Rama
+  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible),
+    `src/app/settings/mapping/page.tsx` (selects de `defaultCity` y `defaultFiscalResponsibility`, solo admin; movido desde 9.9). **Rama
     X (9.2):** sin `GET` de tercero y sin cambios en `src/app/api/invoices/route.ts`.
   - Cambio: §11.2-F rama X: `address` (calle de Provet o la escrita), `address.city` y `fiscal_responsibilities`
     siempre en el bloque `customer`; ciudad de Provet por coincidencia exacta en la lista de 9.9 o la por defecto,
