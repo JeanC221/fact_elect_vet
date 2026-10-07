@@ -1538,6 +1538,22 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   la variable de repositorio, correr `backup.yml` tras el merge, probar el correo de fallo y el simulacro, confirmar
   Fluid. 2.200 tests.
 
+### Resolved — Tarea 9, cliente DIAN completo (2026-10-07)
+
+- **T9 cerrada con excepciones (2026-10-07, `AUDIT_REPORT.md §11.6`) — el adquirente sale identificado como pide la
+  DIAN (F9):** catálogo único de 9 tipos (CC, CE, NIT, PA, TI, PEP, PPT, NIT extranjero, documento extranjero; CC/NIT
+  3–13 dígitos); DV del NIT calculado (mód. 11) y validado, con aviso de NIT ambiguo; guard de servidor en
+  `siigoCustomerSchema` (lista blanca de `id_type`, formato por tipo, `check_digit` = DV) antes del claim; esquema
+  estricto para el formulario y tolerante para el historial; Persona/Empresa desde `customer_type` 1–4 o razón social,
+  editable en el drawer; nombres y apellidos de Provet sin re-partir; `address` + ciudad + responsabilidad fiscal
+  siempre en el bloque `customer` (rama X: solo cuentan al crear el tercero) desde **listas propias cerradas**
+  (Barranquilla `08001`, Bogotá, Medellín; 5 responsabilidades, `R-99-PN` por defecto) porque `/v1/cities` y
+  `/v1/fiscal-responsibilities` dan 404 en producción; defaults por admin en Ajustes. Consumidor final **no**
+  (respuesta de Jean). **Excepciones:** el código de 9.10 entró en `cd08596` con mensaje de otro commit y **sin
+  `/code-review high`**; `{Co, 08, 08001}` sin observar en Siigo (primera emisión a un tercero nuevo, 👤 Jean);
+  códigos de error de 9.11 sin emisor; teléfono sigue obligatorio (la Res. DIAN 0165/2023 no lo exige); hallazgo D
+  (el servidor confía en el `customer` del navegador) mitigado, no resuelto. 3.332 tests.
+
 ### Resolved — Tarea 11, seguimiento del estado DIAN (2026-10-06)
 
 - **T11 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §10.6`) — el estado DIAN deja de escribirse una sola vez:**

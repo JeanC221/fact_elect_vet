@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → **T9 → T10 → T8 → T13 → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abiertas 9.10 sin revisión y `{Co, 08, 08001}` sin observar) → **T10 → T8 → T13 → T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -5372,6 +5372,12 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     nuevo:** confirmar que Siigo acepta `{Co, 08, 08001}` (no observado en 9.2) y anotarlo en `EVIDENCIA_APIS.md` §1.14.
   - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
   - Depende de: 9.2, 9.7, 9.9.
+  - **Código presente sin registrar (detectado en 9.12, 2026-10-07):** entró en `cd08596` con mensaje de otro commit
+    («docs: record Provet support's answer…»). Verificado en 9.12: `customerAddress.ts` (+ test, 12 casos), `siigo.ts`
+    (address/city/responsabilidades de las listas, obligatorios), `refineCustomerAddress` en el formulario, ciudad y
+    responsabilidad visibles con aviso de rama X en el drawer, selects de defaults en Ajustes. Aceptación cubierta
+    por tests (sin ciudad → bloqueo; calle vacía → bloqueo; ciudad fuera de lista → 400). **Sigue sin marcar:** falta
+    `/code-review high` y la primera emisión real (`{Co, 08, 08001}`). Ver §11.6.
 
 - [x] **9.11 — Traducción de errores del cliente**
   - Modelo: **Sonnet** — textos.
@@ -5388,12 +5394,15 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     emitirá 9.10); las entradas quedan listas, el cableado de la ruta no estaba en los archivos de 9.11.
   - Depende de: 9.5.
 
-- [ ] **9.12 — Cierre de T9**
+- [x] **9.12 — Cierre de T9**
   - Modelo: **Opus** — comprobar contra el código, no contra este informe.
   - Archivos: este informe (§11.6), `PROJECT_STATE.md` (`### Resolved`).
   - Aceptación: tabla objetivo de §2 + B1–B8 con evidencia por línea; abiertos explícitos (hallazgo D, medición).
   - Commit: `docs: close task 9 (complete DIAN customer)`
   - Depende de: todas.
+  - **Hecho (2026-10-07, 3.332 tests):** §11.6. **T9 cerrada con excepciones:** 9.10 con código pero sin
+    `/code-review high` ni registro (entró en `cd08596`); `{Co, 08, 08001}` sin observar en Siigo; códigos de error de
+    9.11 sin emisor; teléfono obligatorio; hallazgo D.
 
 Reparto: **Opus 8** (9.2, 9.3, 9.4, 9.5, 9.6, 9.8, 9.10, 9.12), **Sonnet 4** (9.1, 9.7, 9.9, 9.11),
 Haiku 0.
@@ -5452,6 +5461,69 @@ Haiku 0.
 6. **Sin** prueba en sandbox: solo lectura.
 7. Jean corre `scripts/medir-t9.ts` con credenciales de producción cuando exista (como la medición de T12).
 8. Correo obligatorio salvo con el preset de consumidor final (que hoy no existe).
+
+### 11.6 Cierre de T9 (2026-10-07, tras 9.11)
+
+Comprobado contra el código (no contra este informe), HEAD `582bfbe`. `tsc` 0, **3.332 tests (128 archivos)**,
+`next build` exit 0.
+
+**⚠️ Hallazgo del cierre — 9.10 sin registrar.** El código de 9.10 **está** en la rama, pero entró dentro del commit
+`cd08596` con mensaje equivocado («docs: record Provet support's answer…», 19 archivos, +377 líneas:
+`customerAddress.ts` + test, `siigo.ts`, `consultationQueue.ts`, `QuickEditDrawer.tsx`, `settings/mapping/page.tsx`,
+`page.tsx`, `schemas/provet.ts`, mocks). No hubo commit `feat(customer): send address city…`, ni fila en §R, ni
+`/code-review high` (salvaguarda de 9.10). 9.12 verificó su aceptación contra el código y los tests (tabla B7); la
+revisión y la emisión real siguen pendientes (abajo).
+
+**Objetivo de §2** (tipos PPT/PEP/TI/NIT extranjero; consumidor final; DV calculado y validado; `address.city` +
+`fiscal_responsibilities`; dos apellidos; §1B por guard):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Catálogo único de 9 tipos (CC 13, CE 22, NIT 31, PA 41, TI 12, PEP 47, PPT 48, NIT_EXT 50, DIE 42) | ✅ | `src/mappers/identificationTypes.ts:36-44`; select del drawer y `IDENTIFICATION_TYPE_MAP` derivados (9.4, 9.7) |
+| DV del NIT calculado (mód. 11) y validado; `ambiguous` para ≥ 10 dígitos sin guion | ✅ | `src/mappers/nitCheckDigit.ts:28,51`; vista en vivo `QuickEditDrawer.tsx:81,197` (9.3, 9.7) |
+| Guard de servidor: lista blanca de `id_type`, formato por tipo, `check_digit` obligatorio = DV calculado | ✅ | `src/schemas/siigo.ts:124-127,182-203`, dentro de `invoiceRequestSchema` ⇒ 400 antes del claim (9.5) |
+| Esquema estricto (formulario/emisión) vs. tolerante (historial) | ✅ | `quickEditFormSchema` / `quickEditFormStoredSchema` (`consultationQueue.ts`), `invoiceHistory.ts` (9.4) |
+| Persona/Empresa desde Provet + control en el drawer | ✅ | `isQueueCustomerCompany` (`consultationQueue.ts:72`), `customerIdentity`/`formIdentity` (`:439,456`); `siigo.ts:168-180` (9.6, 9.7) |
+| Nombres con dos apellidos sin `splitName` | ✅ | `buildCustomerName` (`customerNormalizer.ts:105`) con `person_names` de Provet o del drawer (9.6, 9.7) |
+| `address.city` + `fiscal_responsibilities` | ✅ con desvío | Listas **propias cerradas** (`customerFiscalCatalog.ts`), no `GET /v1/cities`/`/v1/fiscal-responsibilities` (404 en producción, 9.1); `customerAddress.ts:24-35`; `siigo.ts:151-165` (9.9, 9.10) |
+| Defaults de ciudad/responsabilidad por admin | ✅ | `settings/mapping/page.tsx` (selects), columnas de `docs/SQL_T9_ciudad_responsabilidad.sql` aplicadas (9.9, 9.10) |
+| Consumidor final | ❌ por decisión | Respuesta 1 de §11.5 = no (9.8). `222222222222` pasa como CC con correo |
+| Mensajes de error por código | ⚠️ parcial | Entradas en `errorTranslator.ts` (9.11); **ningún código las emite** (ver abiertos) |
+| §1B por guard | ✅ | Escrito en 9.3, 9.5, 9.6; 9.7 lo cita para no bloquear `Company` + CC |
+
+**B1–B8 (§11.1-B) contra el código:**
+
+| # | Estado | Evidencia |
+|---|---|---|
+| B1 Empresa emitida como persona | ✅ cerrado | `client_type: "natural"` fijo eliminado: `consultationQueue.ts:439-461`; `Company` ⇔ 1 elemento en el servidor `siigo.ts:168-173`. Test «Veterinaria Los Andes SAS» → `Company` (9.6) |
+| B2 DV nunca calculado ni validado | ✅ cerrado | `splitNitCheckDigit` (`customerNormalizer.ts:71`) envía el DV calculado; `siigo.ts:200-203` rechaza DV ausente o erróneo. **Residual:** NIT con DV pegado cuyo número completo sea coherente (`9001234568`) solo lo frena `ambiguous` en el navegador |
+| B3 Faltan tipos | ✅ cerrado | `identificationTypes.ts:36-44` (los 9 de la respuesta 2). RC/NUIP/otros: fuera, ampliable en la tabla |
+| B4 Sin consumidor final | ⚪ no se implementa | 9.8 cerrada sin código. Mitad «regex rechaza» ya falsa (CC 3–13); «correo obligatorio» sigue (`consultationQueue.ts:296`) |
+| B5 Dos apellidos mal partidos | ✅ cerrado | `[firstname, lastname]` de Provet o campos Nombres/Apellidos del drawer; persona sin apellido ⇒ `IncompleteCustomerNameError` |
+| B6 Regex más estricta que Siigo | ✅ cerrado | `NUMERIC_3_13` (`identificationTypes.ts:23`) para CC y NIT |
+| B7 Sin `address.city`/`fiscal_responsibilities` | ✅ en código, ⚠️ sin observar en Siigo | Siempre en el bloque (rama X): `customerNormalizer.ts:140` → `customerAddress.ts`; calle vacía o `—` / sin ciudad ⇒ `MissingCustomerAddressError`; formulario `refineCustomerAddress` (`consultationQueue.ts:345`); servidor acepta solo triples y códigos de las listas (`siigo.ts:151-165`). Tests: `customerAddress.test.ts` (12), `route.test.ts:402-404`. **Sin observar:** que Siigo acepte `{Co, 08, 08001}` y qué hace sin dirección (caso A de 9.2) |
+| B8 `id_type` sin lista blanca | ✅ cerrado | `siigo.ts:124-127` |
+
+**T9 cerrada con excepciones.** Lo que **no** está:
+- **9.10 sin `/code-review high` ni registro** (hallazgo de arriba). El código cumple la aceptación con tests; la
+  revisión adversarial que pedía la microtarea no se hizo. **Pendiente** antes de desplegar.
+- **Primera emisión real a un tercero nuevo (👤 Jean):** confirmar que Siigo acepta `{Co, 08, 08001}` y anotarlo en
+  `EVIDENCIA_APIS.md` §1.14. Hasta entonces Barranquilla es inferencia (DIVIPOLA = ejemplos de la doc de Siigo).
+- **Ninguna regla de T9 probada contra Siigo real** salvo la rama X en sandbox (9.2): todo lo demás con dobles.
+- **Códigos de error sin emisor:** el servidor sigue devolviendo `invalid_payload` (Zod) para DV, tipo y ciudad;
+  `bad_dv`/`ambiguous_nit`/`unsupported_id_type`/`missing_city` existen en `errorTranslator.ts` pero nada los produce,
+  y `MissingCustomerAddressError` no tiene rama `instanceof` (sale como aviso genérico con el mensaje en el detalle).
+  Impacto bajo: el formulario estricto bloquea antes con mensaje por campo.
+- **Teléfono obligatorio** (`consultationQueue.ts:297`, `min(7)`): la Res. DIAN 0165/2023 no lo incluye entre los
+  datos que se pueden exigir (9.8). Sin cambio en T9; decisión de Jean.
+- **Rama X:** para un tercero que ya existe en Siigo, nombre, tipo, dirección, ciudad y responsabilidad del drawer se
+  ignoran (aviso visible, `QuickEditDrawer.tsx:224`). Corregir terceros (`PUT /v1/customers`) queda fuera.
+- **Hallazgo D** (el servidor confía en el `customer` del navegador): mitigado por 9.5 y 9.10 (listas cerradas en el
+  servidor), no resuelto → §H.
+- **Clave de caché de la cola `v3` sin subir** (§H, 9.6 #1): tras 9.10, una fila en caché sin `customer` ya no emite
+  en silencio como `Person` sin dirección: el formulario exige calle y ciudad. Riesgo B1 residual igual.
+- **Medición de producción:** ninguna empresa de Provet medida (sandbox: `customer_type 0` en los 5); la regla
+  `customer_type 1–4 ∨ razón social` está sin contrastar con datos reales.
 
 ---
 
@@ -5549,6 +5621,7 @@ Haiku 0.
 | 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
 | 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
 | 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
+| 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -6246,17 +6319,22 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   nombre de cualquier identificación bien formada. T9 lo mitiga (9.5: tipo, formato y DV en el servidor); reconstruir
   el cliente en el servidor desde `/client/` (y confirmar los cambios del drawer contra Provet) queda fuera de T9;
   decisión de Jean.
+- **(9.12, abierto) Código de 9.10 sin revisión ni registro.** Entró en `cd08596` («docs: record Provet support's
+  answer…») junto a docs ajenos; falta `/code-review high` (salvaguarda de 9.10). Ver §11.6.
+- **(9.12, abierto, bajo) Códigos de error de T9 sin emisor.** `bad_dv`/`ambiguous_nit`/`unsupported_id_type`/
+  `missing_city` en `errorTranslator.ts` sin productor (la ruta devuelve `invalid_payload`); `MissingCustomerAddressError`
+  sin rama `instanceof`. El formulario estricto bloquea antes con mensaje por campo.
 - **(9.6, abierto — `/code-review high` #1) Clave de caché de la cola sin subir.** `consultationQueueCache.ts` pide subir
   `v3` al añadir un campo en el que confíe la UI; 9.6 no la sube porque su aceptación exige que las filas en caché sin
   `customer` sigan funcionando, y sin `customer` se emite **como antes de 9.6** (no como «comprobado»). Riesgo acotado
   a una pestaña abierta antes del despliegue cuyo primer sondeo falle: una empresa sale como `Person` (B1). Subir la
   clave lo cierra a costa de mostrar mocks si ese sondeo falla.
-- **(9.6, abierto → 9.7) Una edición del nombre pierde la partición de Provet** (#3): hasta que el drawer tenga campos
+- **(9.6, **cerrado en 9.7**) Una edición del nombre pierde la partición de Provet** (#3): hasta que el drawer tenga campos
   de nombre y apellidos separados, corregir una tilde vuelve a partir por el último espacio (B5 para nombres editados).
-- **(9.6, abierto → 9.7) Persona/Empresa sin control en el drawer** (#5) y sin cruce con el tipo de documento:
+- **(9.6, **cerrado en 9.7** — toggle; el cruce con el tipo sigue sin bloquear) Persona/Empresa sin control en el drawer** (#5) y sin cruce con el tipo de documento:
   `Company` + CC/CE/TI… pasa (lo dejó 9.5 para 9.6). **No se bloquea**: la doc de Siigo no liga `person_type` con
   `id_type` (§1B, pregunta 1); el toggle de 9.7 da la salida. Ninguna empresa medida en Provet.
-- **(9.6, abierto → 9.11) `IncompleteCustomerNameError` sin rama en `errorTranslator`** (#4): el mensaje útil sale
+- **(9.6, **cerrado en 9.11**) `IncompleteCustomerNameError` sin rama en `errorTranslator`** (#4): el mensaje útil sale
   solo en el detalle del aviso genérico.
 - **(9.6, abierto, bajo) `customer_type` 1–4 sugiere NIT con `id_number`** si no hay `vat_number` (#7): misma regla que
   ya tenía la razón social; es una sugerencia que la recepcionista confirma y el DV estricto la frena si no cuadra.
