@@ -5934,13 +5934,13 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 | # | Respuesta | Decisión vigente |
 |---|---|---|
-| 1 | `.env.local` tiene `SandboxPartner123`; el valor de Vercel no se ve (variable sensible) | Es un **marcador**, no el nombre del software. Jean **sobrescribe** `SIIGO_PARTNER_ID` en Vercel (Production y Preview) y en `.env.local` con `factElectVet` (alfanumérico, camelCase, 3–100). No hace falta ver el valor viejo para reemplazarlo |
+| 1 | `.env.local` tenía `SandboxPartner123`; **Jean ya lo cambió** (2026-10-07) | Era un **marcador**, no el nombre del software. Jean **sobrescribe** `SIIGO_PARTNER_ID` en Vercel (Production y Preview) y en `.env.local` con `factElectVet` (alfanumérico, camelCase, 3–100). No hace falta ver el valor viejo para reemplazarlo |
 | 2 | Casi siempre un solo pago; el mixto puede pasar | **Por defecto: no** en T10; el cobro mixto se factura en Siigo Nube |
-| 3 | Preguntó qué es | Explicada; **pendiente la autorización explícita**. Sin ella ⇒ R3 |
-| 4 | «¿Por qué se descuadraría?» | Explicado: Siigo no recibe el total, lo **recalcula** (base neta redondeada + IVA redondeado). Hipótesis sin medir (B8). **Pendiente contadora**; por defecto (b) |
+| 3 | **Sí** (2026-10-07) | **Sonda autorizada** en sandbox (10.16): 2 facturas con `stamp.send: false`, ≤ 1 `/auth` + 2 POST + 2 GET. Producción: no |
+| 4 | «¿Por qué se descuadraría?» | Explicado: Siigo no recibe el total, lo **recalcula** (base neta redondeada + IVA redondeado). Hipótesis sin medir (B8). **Decisión de Jean: (a)**, se acepta ±1 centavo por línea frente a Provet si sale R2 (10.17). No consta que lo haya confirmado la contadora |
 | 5 | «¿El medio de pago da igual?» | **No da igual:** cada forma de pago de Siigo lleva su cuenta contable (caja vs. bancos/datáfono) y su código de medio DIAN. **Por defecto: sí**, la recepcionista es la fuente. Retenciones: sin respuesta ⇒ **por defecto no** |
 | 6 | «Elige lo mejor» | **Sí:** `stamp.send` lo decide el servidor (10.14) |
-| 7 | «Las mismas del repo» | El repo (`.env.example`) declara **ambas vacías**: no responde cuál existe en Vercel. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
+| 7 | «Las mismas del repo» | El repo (`.env.example`) declara **ambas vacías**; en Vercel Jean **no puede ver** las variables. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
 
 ---
 
