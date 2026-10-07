@@ -5037,7 +5037,7 @@ laxa).
 Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 9.1–9.2 no bloquean 9.3–9.8
 (DV, tipos, Persona/Empresa no dependen de la medición); **sí** bloquean 9.9–9.10 (ciudad/responsabilidades).
 
-- [ ] **9.1 — Script de medición del cliente (Siigo + Provet), solo lectura**
+- [x] **9.1 — Script de medición del cliente (Siigo + Provet), solo lectura**
   - Modelo: **Sonnet** — script aislado, solo GET.
   - Archivos: `scripts/medir-t9.ts` (nuevo).
   - Cambio: Siigo: `GET /v1/id-types`, `/v1/fiscal-responsibilities`, `/v1/cities` (claves, tipos, nº de elementos,
@@ -5050,6 +5050,15 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: corre en seco sin credenciales con mensaje claro; test de que no imprime un valor de muestra; gates.
   - Commit: `chore(scripts): add read-only customer measurement (T9)`
   - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción.
+  - **Hecho (2026-10-07, 3.129 tests):** `scripts/medir-t9.ts` + `src/test/medirT9.test.ts` (8 casos). Bloques
+    opcionales: `--customer=<id>` (≤ 5; activa los 3 catálogos de Siigo) o `--catalogs` solo; `--provet-client=<id>`
+    (≤ 25, **una** petición `id__in`). Presupuesto Siigo ≤ 1 + 3 + N. Credenciales verificadas **antes** de la primera
+    petición (sin medición a medias). Las funciones de resumen son puras y exportadas; `main` no corre bajo Vitest.
+    **Desvío menor:** imprime los `code` de `/v1/id-types` y `/v1/fiscal-responsibilities` (catálogo de referencia, tope
+    40) y los valores de `customer_type` de Provet (solo si son un dígito 0–9); el resto, solo claves, tipos, recuentos y
+    longitudes. Los ids pasados por argumento no se imprimen (solo su longitud). «¿Filtra por departamento?» solo se puede
+    inferir de si el elemento de `/v1/cities` trae `state_code`/`state`/`department`; probar un filtro costaría otra
+    petición y no está documentado. **Falta la ejecución real (👤 Jean)** → insumo de 9.2.
 
 - [ ] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
   - Modelo: **Opus** — decide qué datos fiscales se envían.
