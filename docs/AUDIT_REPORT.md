@@ -5203,6 +5203,17 @@ Haiku 0.
 8. **Correo opcional:** ¿se puede emitir sin correo del cliente (hoy es obligatorio en el formulario)? **Por
    defecto: solo** con el preset de consumidor final; el resto sigue exigiéndolo (T10 decide `mail.send`).
 
+**Respuestas de Jean (2026-10-07): por defecto en todas, y la ciudad es Barranquilla.**
+1. **No** se factura a consumidor final por ahora: la 9.8 queda en espera.
+2. Tipos: CC, NIT, CE, PA, TI, PEP, PPT, NIT extranjero y documento extranjero.
+3. NIT sin guion = número base; la app calcula el DV (10 dígitos ambiguos ⇒ pedir guion).
+4. **Ciudad por defecto: Barranquilla** (Atlántico); responsabilidad fiscal por defecto `R-99-PN`; ambas configurables
+   por admin. El código DANE de la ciudad se toma de `GET /v1/cities` en 9.9, no se escribe a mano.
+5. Empresa = `customer_type` 1–4 de Provet o razón social no vacía.
+6. **Sin** prueba en sandbox: solo lectura.
+7. Jean corre `scripts/medir-t9.ts` con credenciales de producción cuando exista (como la medición de T12).
+8. Correo obligatorio salvo con el preset de consumidor final (que hoy no existe).
+
 ---
 
 ## R. Registro de ejecución
