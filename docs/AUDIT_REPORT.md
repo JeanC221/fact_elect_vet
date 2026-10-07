@@ -126,14 +126,14 @@ T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) �
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
 planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redondeo, T9 y T10 pueden invertirse.
-Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11**, las otras cuatro no).
+Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12**, las otras tres no).
 **Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
 
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
 | ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
 | 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9). **Desglose en §11** |
-| 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12 |
+| 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12. **Desglose en §12** |
 | 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal) |
 | 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce |
 | 5 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
@@ -161,7 +161,7 @@ Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
 | 9 | Cliente DIAN completo (**desglose en §11**) | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
-| 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
+| 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores (**desglose en §12**) | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
 | 11 | Seguimiento del estado DIAN (**desglose en §10**) | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
 
 ### Bloque D — Módulos extra y reprocesos
@@ -5543,6 +5543,395 @@ revisión y la emisión real siguen pendientes (abajo).
 
 ---
 
+## 12. Tarea 10 — Contrato Siigo (desglose)
+
+Segunda del orden vigente tras T9 (§2). **Alcance:** que cada petición a Siigo cumpla el contrato documentado y que
+ningún documento llegue a Siigo con un dato que la app no puede justificar: `Partner-Id` también en `POST /auth`; una
+sola URL base; espera ante 429 en el servidor (no solo en el navegador); `mail.send` ligado a `stamp.send` y a la
+existencia de un contacto; ítem sin mapear bloqueado **antes** de Siigo; redondeo comprobado contra la fórmula
+documentada y la forma real de §1.13; decisión escrita sobre pago mixto, retenciones y medio de pago de Provet (H-17).
+Incluye F10 y los ítems de §H con destino T10: `res.json()` crudo en `siigoCatalogs.ts` y el texto de
+`emission_time_budget_exhausted`. **Fuera:** reconstruir el payload entero en el servidor desde Provet (hallazgo D de
+§11.1), actualizar terceros (`PUT /v1/customers`), descargas PDF/XML (T13), identidad por persona (T8), refactor de
+presupuesto de §H (1.6).
+
+### 12.1 Diagnóstico (medido en el código, 2026-10-07, `dfe1ca2`)
+
+Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no se corrió: sesión solo de docs).
+
+**A. Fuentes externas consultadas hoy (2026-10-07).** `developers.siigo.com` bloquea el proxy de esta sesión
+(`EGRESS_BLOCKED`); se leyó por un lector web externo. Lo que dice la doc **vigente**:
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `Partner-Id` va en **todas** las peticiones, 3–100 alfanuméricos sin espacios ni especiales; Siigo bloquea usuarios API que no envíen «información real» | `developers.siigo.com/docs/siigoapi/partner-id/` [DOC] | igual que `API_SIIGO_REFERENCIA_COMPLETA.md §1.2` |
+| La página de **Autenticación** declara `Authorization` y `Partner-Id` como cabeceras de `POST /auth` (el `curl` de ejemplo no lo lleva: la doc se contradice; se sigue la regla general) | `…/siigoapi/autenticacion/autenticacion` [DOC] | **nuevo**: el repo no lo tenía |
+| El **valor** de `Partner-Id` es el **nombre del software integrado**, en camelCase (`shopifyEcommerce`), igual para todas las empresas; **no** lo emite Siigo | Portal de clientes, «Campo obligatorio para Siigo API Partner-id» [DOC, manual] | **contradice** `…REFERENCIA…:52` («Mi credencial API entrega Partner-ID») |
+| Límite: **100 req/min por empresa** en producción, **10 req/min** en la empresa de pruebas; error `requests_limit` (HTTP 429); «recomendamos una retirada exponencial» | `…/manejo-de-errores/`, `…/codigos-de-estado-http/` [DOC] | igual que `…REFERENCIA…§1.4` |
+| Bloqueo temporal si en 7 días los errores superan el **80 %** de las peticiones | `…/bloqueo-de-usuarios/` [DOC] | igual |
+| `Retry-After` en el 429 | — | **No hay información confiable**: la doc no lo menciona y nunca se ha capturado un 429 (T2, T12: 0) |
+| `mail.send` / `stamp.send`: opcionales, por defecto `false` | `…/invoice/1-create-invoice` [DOC] | igual |
+| `payments[]`: varios medios permitidos; **solo uno** con `due_date`; Σ `payments` = total de la factura | ídem [DOC] | ⇒ pago mixto **soportado** por Siigo |
+| `retentions[]`: ids de ReteICA, ReteIVA o Autorretención (`/taxes`), según la configuración del comprobante; `invalid_retentions` si no aplica | ídem + `manejo-de-errores` [DOC] | igual |
+| Total por ítem: `ValorBase = Redondear(Cant × ValorUnitario − Desc, 2)`, `IVA = Redondear(Base × % / 100, 2)`, `Total = Redondear(Base + IVA, 2)` | `manejo-de-errores` (`invalid_total_payments`) [DOC] | igual que `EVIDENCIA_APIS.md §1.7` |
+| Cómo deriva Siigo `price` (neto) a partir de `taxed_price` | — | **No documentado. No lo sé.** |
+
+**B. Defectos medidos (F10 confirmado y ampliado).**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **`POST /auth` sin `Partner-Id`.** Cabeceras = solo `Content-Type`. Si Siigo empieza a exigirlo (la doc ya lo declara) **toda** la app queda sin token. `partnerId` se resuelve y se devuelve, pero no se envía ni se valida antes del POST | `siigoAuth.ts:167-175` (headers en `:171`) | 🟠 |
+| B2 | **Dos URL base que pueden divergir.** `siigoAuth.ts:45-51` lee `SIIGO_API_BASE_URL ?? SIIGO_BASE_URL`; `siigoApi.ts:19` (constante de módulo), `siigoCatalogs.ts:22-24`, `products/route.ts:27`, `payment-types/route.ts:28` leen **solo** `SIIGO_API_BASE_URL`. Con solo `SIIGO_BASE_URL` definida —lo que pide el `README.md:62,138,171`— el token sale de esa URL y el POST de la factura, la reconciliación y la DIAN van a `https://api.siigo.com` por defecto. `.env.example:77-80` documenta ambas («Base usada por el chequeo de salud/autenticación»). Scripts: `?? SIIGO_BASE_URL` en `medir-t9/t11/t12.ts`, `smoke-h11.ts`; no en `probar-t9-sandbox.ts:51` | líneas citadas | 🟠 (🔴 si Vercel solo tiene `SIIGO_BASE_URL` apuntando a sandbox: token sandbox contra producción) |
+| B3 | **Sin espera ante 429 en el servidor.** `toSiigoError` mapea 429 → `requests_limit` (`siigoApi.ts:43-46`); la ruta lo ve como 4xx «nada creado» (`invoices/route.ts:267-271`), **libera el claim** y devuelve 429. Quien reintenta es el **navegador**: `retryWithBackoff` hasta **5 veces** (1–16 s) con la **misma** `X-Idempotency-Key` (`page.tsx:401-418`, `errorTranslator.ts:415-462`). Cada reintento repite `getProvetAccessToken` + 2–3 lecturas de Provet + (si el token caducó) `/auth` + POST. Si Siigo registra la clave aunque responda 429 (como con el 500, `EVIDENCIA_APIS.md §1.5`), el 2.º intento sale `400 documents_service` → liberado → error opaco. **No sé** si un 429 consume la clave | líneas citadas | 🟠 |
+| B4 | **429 en lecturas tras un POST ambiguo** = `EmissionUnverifiedError` → claim `unknown` (`invoices/route.ts:188-217`); igual en la NC. Correcto (fail-closed) pero sin una sola espera: un pico de cupo convierte un 500 recuperable en un bloqueo manual | `invoiceReconciliation.ts:355,447`, `creditNoteReconciliation.ts:135,184` | 🟡 |
+| B5 | **Ítem sin mapear llega a Siigo con el código de Provet y sin IVA.** `code: product?.code ?? item.code` y `taxes` solo si hay producto mapeado (`provetToSiigo.ts:346-357,371,381`). Si el código de Provet **coincide** con un producto de Siigo, la factura se acepta **sin `taxes`** ⇒ IVA 0 en un documento DIAN (Siigo no aplica impuestos por su cuenta, `EVIDENCIA_APIS.md §1.7` [OBS]). Si no coincide, 400 y el claim se libera (menor). El servidor **no** comprueba códigos ni impuestos: el payload lo arma el navegador (`consultationQueue.ts:546,559`) | líneas citadas | 🔴 |
+| B6 | **El código de respaldo vive en `localStorage`** de cada navegador (`emissionOptionsStorage.ts:29`, `useEmissionOptions.ts:55`), texto libre, y se envía tal cual sin `taxes` (`provetToSiigo.ts:328-335` + B5) | líneas citadas | 🟠 |
+| B7 | **`mail.send: true` fijo** en la factura (`provetToSiigo.ts:395-397`), también con `stamp.send: false` (sandbox): Siigo enviaría al cliente un documento **sin validez DIAN**. Sin contacto (sin correo) el bloque `contacts` se omite (`customerNormalizer.ts:144`) y `mail.send` sigue `true`; Siigo documenta que el tercero debe tener contactos (`customer_settings`, `EVIDENCIA_APIS.md §1.11`). Hoy el formulario exige correo (T9), así que el caso sin contacto solo llega por POST directo o por un tercero **existente** sin contactos en Siigo (rama X de T9: el cuerpo se ignora). NC: `mail.send: true` con `stamp.send: true` fijos (`creditNoteFromSiigo.ts:178-179`, `partialCreditNote.ts:304-305`) — ligados ya, pero sin mirar contactos. El servidor no valida la relación (`siigo.ts:302-303`) | líneas citadas | 🟠 |
+| B8 | **Redondeo: el cuadre depende de cómo Siigo trate `taxed_price`, que nadie ha medido.** La app envía `taxed_price = round2(unit × (1+t) − desc/q)` y `payments.value = round2(Σ taxed_price × q)` (`provetToSiigo.ts:290-295,337`); el servidor compara `Σ q × taxed_price` con el total de Provet al centavo (`invoices/route.ts:228-246`). **Simulación de esta planificación** (`scratchpad`, no código del repo) aplicando la fórmula documentada sobre `price = taxed_price / (1 + t)`: con precios enteros en pesos, **15,9 %** de los casos al 19 % y **4,1 %** al 5 % salen a ±1 centavo del pago (p. ej. **35.000 al 19 % → base 29.411,76 + IVA 5.588,23 = 34.999,99**; 58.000 al 5 % → 58.000,01). Si Siigo calcula así, esas facturas vuelven con `invalid_total_payments` (400 ⇒ claim liberado, nada creado). Hay totales **inalcanzables** al 19 %: ninguna base da 35.000,00 exacto (cada centavo de base mueve el total 1,19 centavos). **Contraevidencia:** `EVIDENCIA_APIS.md §1.7` [OBS] (`taxed_price 119` + 19 % → 100 + 19 = 119, caso limpio) y §1.13 [OBS] (Σ ítems − total = 0 en 3 facturas de producción **no** emitidas por la app, ítems con `price` neto). **Ninguna emisión con un precio «sucio» observada** | simulación + líneas citadas | 🔴 si la hipótesis se confirma (bloquea ~1 de cada 6 líneas al 19 %); ⚪ si Siigo fuerza total = `taxed_price` |
+| B9 | **`invalid_total_payments` mal traducido**: «Verifique los montos», acción `edit_payments` (`errorTranslator.ts:74-79`). Si B8 ocurre, manda a la recepcionista a corregir datos que están bien (ya anotado en `EVIDENCIA_APIS.md §1.7`) | línea citada | 🟡 |
+| B10 | **`res.json()` crudo en catálogos (§H 1.5 → T10).** `getFromSiigo` hace `schema.parse(await res.json())` (`siigoCatalogs.ts:53`): un timeout mientras llega el cuerpo sale como `DOMException` y un cuerpo no-JSON como `SyntaxError`, no como `SiigoApiError`; un cuerpo con otra forma, como `ZodError` crudo | `siigoCatalogs.ts:52-53` | 🟡 |
+| B11 | **Catálogos sin paginar.** `fetchProducts` y `fetchSellers` leen **solo la página 1** de `/v1/products` y `/v1/users` (`siigoCatalogs.ts:76-82,102-107`); el `page_size` por defecto del ejemplo de la doc es 25 (`…REFERENCIA…:175`). Con más productos que una página, los restantes **no se pueden mapear** ⇒ alimentan B5. **No sé** cuántos productos tiene la cuenta de producción | líneas citadas | 🟠 |
+| B12 | **Texto de `emission_time_budget_exhausted` (§H 1.10 → T10).** El traductor dice «Siigo falló y no se reintentó por tiempo» (`errorTranslator.ts:187-195`), pero desde 1.10 el mismo código cubre también «la reconciliación se quedó sin tiempo» y «la factura **SÍ existe**, NO la reemita» (`invoices/route.ts:204-215`). El banner muestra `detail` debajo (`ErrorBanner.tsx:78-79`), pero el texto principal es falso en 2 de los 3 casos | líneas citadas | 🟡 |
+| B13 | **Rutas sin uso que leen su propia URL y hacen `fetch` sin timeout**: `GET /api/products`, `GET /api/payment-types` (0 llamadores en `src/`, verificado con grep) | `products/route.ts:27-34`, `payment-types/route.ts:28-31` | 🟡 |
+
+**C. Pago, retenciones y medio de pago (lo que hay, sin juicio).**
+- **Un solo pago** por factura: `payments: [{ id: paymentTypeId, value: paymentValue }]` (`provetToSiigo.ts:393`); el medio
+  sale de lo que elige la recepcionista en el drawer (`resolvePaymentTypeId`, `catalogMapping.ts:302-306`), mapeado a un
+  `payment-type` de Siigo; un medio con `due_date` se bloquea (H-6, `provetToSiigo.ts:313-318`).
+- **Sin retenciones:** el payload no tiene `retentions` (`siigo.ts:291-304`). Siigo las admite según la configuración del
+  comprobante.
+- **Medio de pago de Provet ignorado (H-17, abierto «sin decidir»):** Provet registra su `payment_type`; la app no lo lee
+  (`/paymentmethod/` → 403) y pregunta a la recepcionista. Si eligen distinto, el documento DIAN y el registro clínico
+  divergen en silencio (`PROJECT_STATE.md` H-17). El enum de Provet está incompleto (`EVIDENCIA_APIS.md §2.11-quinquies`).
+
+**D. 🟠 Hallazgo — el servidor confía en `stamp.send` del navegador.** El modo de emisión vive en `credentials_config`
+(`GET /api/emission-mode`), pero `POST /api/invoices` usa `payload.stamp.send` tal cual (`invoices/route.ts:496`); un
+navegador con el modo viejo en caché, o un POST directo, decide si la factura va a la DIAN. Ligar `mail.send` a
+`stamp.send` sin cerrar esto deja la regla del lado del cliente. **Propuesta:** guard de servidor «`stamp.send` = modo
+de BD» (10.14, condicional a la pregunta 6 de §12.5).
+
+**E. Medido en producción: nada de T10.** 0 respuestas 429 capturadas (T2, T12); ninguna factura emitida por la app;
+ningún `Retry-After` visto; valores de `SIIGO_PARTNER_ID`, `SIIGO_API_BASE_URL` y `SIIGO_BASE_URL` en Vercel
+**desconocidos** (la lectura de nombres de variables por el conector de Vercel dio 403 en esta sesión).
+
+**Regla de diseño que se deriva (fail-closed, §1B por guard):**
+- Ningún dato fiscal sale de un valor por defecto que nadie eligió: un ítem sin producto Siigo mapeado, o con impuestos
+  distintos a los del producto mapeado, **no se emite**.
+- Una espera ante 429 solo se hace si **cabe** en el deadline de la petición (T1) y nunca convierte un error ambiguo en
+  «nada creado».
+- Cada guard nuevo vive **en el servidor** (`invoiceRequestSchema` o la ruta, antes del claim); el del navegador es UX.
+
+### 12.2 Diseño
+
+**A. URL base única (`src/services/siigoConfig.ts`, nuevo, puro salvo `process.env`).** `siigoApiBaseUrl()`:
+`SIIGO_API_BASE_URL` es la variable canónica; `SIIGO_BASE_URL` queda como **alias en lectura** solo si la canónica no
+existe; si **ambas** existen y difieren (sin `/` final) ⇒ `SiigoConfigError("siigo_base_url_conflict")`, sin petición.
+Se evalúa **en cada llamada** (fuera la constante de módulo `SIIGO_API_BASE_URL` de `siigoApi.ts:19`). Todos los
+lectores (auth, POST, reconciliación ×2, DIAN, catálogos, descargas, scripts) usan esta función. `.env.example` y
+`README.md` pasan a una sola variable. Las rutas muertas `/api/products` y `/api/payment-types` se **borran** (la
+sincronización de Ajustes usa `/api/catalogs/sync`).
+
+**B. `Partner-Id` en `/auth`.** `partnerIdHeaderSchema` se exporta desde `siigoApi.ts` (hoy privado, `:27`) y se aplica
+en `requestSiigoToken` **antes** del `fetch`: inválido ⇒ `SiigoAuthError("invalid_partner_id")`, 0 peticiones (no suma al
+80 % de errores). La cabecera también entra en `getFromSiigo` validada (hoy pasa sin validar, `siigoCatalogs.ts:37`). El
+**valor** lo decide Jean (pregunta 1): la doc dice «nombre del software en camelCase», no un id de Siigo.
+
+**C. 429 en el servidor.**
+- Helper puro `src/services/siigoRateLimit.ts`: `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs })` →
+  `number | null`. Espera = `Retry-After` en segundos si viene y ≤ 10 s; si no, `1 s × 2^attempt` + 0–250 ms de jitter,
+  tope 4 s. `null` si `espera + reserveMs > remainingMs` o `attempt ≥ 2`. Valores de diseño, no medidos (el 429 nunca se
+  ha visto). `toSiigoError` conserva el `Retry-After` crudo en el `SiigoApiError` (campo nuevo opcional).
+- **POST de factura (ruta):** un 429 en el POST #1 (o #2) ⇒ si el helper da espera ⇒ `sleep` y **nuevo** POST con
+  **nueva** `Idempotency-Key` (no se sabe si el 429 consume la clave; una clave nueva es segura porque el claim y la marca
+  `observations` siguen siendo los mismos) y `reserveMs = MIN_POST_TIMEOUT_MS + reconcileReserveMs()`. Sin espera posible
+  ⇒ comportamiento de hoy (liberar + 429). **Supuesto que se mantiene, no se introduce:** 429 = nada creado (ya es la
+  regla de `provablyCreatedNothing`; §1B lo anota explícito). Máximo 2 esperas por petición ⇒ ≤ 3 POST a Siigo.
+- **Lecturas bajo deadline** (reconciliación factura/NC, lectura DIAN): un 429 ⇒ como mucho **una** espera si cabe;
+  después, el error de hoy (fail-closed).
+- **Navegador:** `retryWithBackoff` deja de reintentar `requests_limit` en `/api/invoices` (el servidor ya esperó;
+  reintentar multiplica peticiones y errores). Se mantiene para la NC total (su ruta no cambia aquí) — anotado en §H si
+  la NC necesita lo mismo.
+- **Sin** contador global de cupo entre instancias (necesitaría estado compartido en BD; el riesgo sigue en §H 11.12).
+
+**D. Ítem sin mapear (dos capas).**
+1. **Mapper (UX, navegador):** `provetToSiigoInvoice` lanza `UnmappedItemError(items[])` si un ítem no tiene producto
+   Siigo mapeado, o si el producto mapeado no está en el catálogo cargado (hoy `?? item.code`). El drawer lo muestra
+   antes de enviar. Mismo trato al código de respaldo: debe resolver a un producto del catálogo.
+2. **Servidor (no evadible):** el mapeo guarda, por cada `siigoProductId`, una **instantánea** `siigoProductCode` y
+   `siigoTaxIds` tomada del catálogo al guardar en Ajustes (campos opcionales en el JSON de `catalog_mapping.items` ⇒
+   **sin DDL**). El código de respaldo pasa a una entrada reservada del mismo JSON (`provetCode: "__fallback__"`), no a
+   `localStorage`. La ruta, en la **misma** consulta que ya hace a `catalog_mapping` (`readPaymentMappings`,
+   `invoices/route.ts:54`), exige: cada `items[].code` ∈ códigos de la instantánea **y** `taxes` (como conjunto) = los
+   `siigoTaxIds` de ese código; si no ⇒ 400 `unmapped_item` / `item_taxes_mismatch` **antes del claim**. Una fila de
+   mapeo sin instantánea (mapeos guardados antes de T10) ⇒ el guard bloquea con «guarde de nuevo el mapeo en Ajustes».
+   Coste: 0 peticiones extra a Siigo.
+   - Regalos (`price: 0`, H-18) pasan por el mismo guard de código e impuestos.
+   - **No** cubre la NC parcial (`partial-credit-notes`), cuyo payload también lo arma el navegador → §H.
+
+**E. `mail.send`.** Regla única `mailSendFor(stampSend, customer) = stampSend && (customer.contacts?.length ?? 0) > 0`
+en el mapper de factura y en los dos de NC. Servidor: `superRefine` en `siigoInvoicePayloadSchema`/`invoiceRequestSchema`:
+`mail.send ⇒ stamp.send ∧ contacts ≥ 1`, si no ⇒ 400 antes del claim. **Tercero existente sin contactos en Siigo** (rama
+X): no detectable sin un `GET /v1/customers`; queda como riesgo (12.4) con su error ya traducido (`customer_settings`).
+
+**F. Redondeo.** Primero medir, luego decidir (no se cambia la fórmula a ciegas):
+1. Función pura `siigoLineTotal(q, unitNet, discount, rate)` con la fórmula documentada + vectores (35.000 al 19 %,
+   58.000 al 5 %, 119 al 19 %, regalo) — solo referencia y tests, sin efecto en la emisión.
+2. 👤 **Sonda en sandbox** (si Jean la autoriza, como en 9.2): `POST /v1/invoices` con `stamp.send: false` y
+   `taxed_price` 35.000 (IVA 19 %) y 58.000 (IVA 5 %) + sus `payments` = `taxed_price`; registrar si Siigo acepta y qué
+   `total`, `price` e impuestos devuelve. ≤ 1 `/auth` + 2 POST + 2 GET (cupo sandbox 10/min).
+3. **Rama R1** (Siigo acepta y `total = taxed_price`): nada que cambiar; se documenta en `EVIDENCIA_APIS.md` y B8 se
+   cierra. **Rama R2** (`invalid_total_payments` o total ≠): el cuadre de la app debe usar la fórmula de Siigo para
+   `payments` y el guard C-12 necesita una tolerancia explícita frente a Provet (Σ ±1 centavo por línea) — **decisión de
+   Jean/contadora** (pregunta 4), en 10.17. **Rama R3** (no medible): se queda como hoy y B8 queda abierto con el
+   traductor corregido (B9).
+
+**G. Pago mixto, retenciones, medio de pago de Provet — propuesta (decide Jean):**
+
+| Tema | Propuesta por defecto | Por qué |
+|---|---|---|
+| Pago mixto | **No** en T10: un solo medio por factura; un cobro mixto se factura en Siigo Nube | Siigo lo soporta, pero exige drawer con N líneas y Σ = total al centavo (choca con B8), historial y NC parcial con un solo `paymentMethod`; frecuencia en la clínica **desconocida** |
+| Retenciones | **No** se envían | La retención la practica el comprador agente retenedor; el emisor solo la informa si su comprobante la tiene configurada. Clientes mayoritariamente personas naturales. **Confirmar con la contadora** |
+| Medio de pago de Provet | **La recepcionista decide** (como hoy) y queda documentado como fuente de verdad del documento DIAN; aviso de divergencia **no** en T10 | Leer `invoicepayment` de Provet es otra petición y otro permiso sin medir; el enum de Provet está incompleto (§2.11-quinquies) |
+
+**H. Errores (`errorTranslator.ts`).** `emission_time_budget_exhausted`: texto válido para los 3 casos («No quedó tiempo
+para confirmar el resultado en Siigo; la consulta quedó bloqueada. El detalle dice si la factura ya existe: no la
+reemita, revísela en Siigo Nube»). `invalid_total_payments`: «diferencia de redondeo entre la app y Siigo; avise al
+administrador», sin `edit_payments`. Nuevos: `unmapped_item`, `item_taxes_mismatch`, `invalid_partner_id`,
+`header_required`, `siigo_base_url_conflict`, `requests_limit` (ya sin «reintento automático»).
+
+**I. Interacciones.**
+- **T1:** toda espera nueva descuenta del deadline y respeta `MIN_POST_TIMEOUT_MS` + `reconcileReserveMs()`; el peor
+  caso sigue ≤ 280 s (test con reloj falso).
+- **T6/T11:** la reconciliación y la pasada DIAN no cambian de contrato; solo ganan una espera opcional ante 429.
+- **T9:** `mail.send` sin contacto era el cruce pendiente (§11.2-H); el correo sigue obligatorio en el formulario.
+- **T12:** la NC total copia ítems de Siigo (código e impuestos ya válidos): el guard D no se le aplica.
+- **T13:** las descargas usan `siigoApiBaseUrl()` (10.2) pero su `fetch` sin `fetchWithTimeout` sigue siendo T13.
+
+### 12.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 10.1–10.4 son independientes;
+10.6 → 10.7/10.8; 10.10 → 10.11 → 10.12; 10.15 → 10.16 → 10.17; 10.19 espera las respuestas de §12.5.
+
+- [ ] **10.1 — Docs: contrato vigente de Siigo**
+  - Modelo: **Sonnet** — solo docs, con juicio sobre fuentes.
+  - Archivos: `API_SIIGO_REFERENCIA_COMPLETA.md` (§1.1, §1.2, §1.4), `EVIDENCIA_APIS.md` (§1.15 nueva, [DOC] fechado
+    2026-10-07).
+  - Cambio: `Partner-Id` también en `/auth` (página de Autenticación); el valor es el nombre del software en camelCase,
+    no una credencial (corrige `:52`); sandbox 10/min; `Retry-After` **no documentado**; pago mixto permitido (un solo
+    medio con `due_date`).
+  - Aceptación: cada frase con su URL y fecha; nada marcado OBSERVADO.
+  - Commit: `docs(siigo): record current Partner-Id, rate-limit and payments contract`
+  - Depende de: —.
+
+- [ ] **10.2 — URL base única: módulo y núcleo**
+  - Modelo: **Sonnet** — configuración.
+  - Archivos: `src/services/siigoConfig.ts` (nuevo) + test, `siigoApi.ts`, `siigoAuth.ts`, `siigoCatalogs.ts`.
+  - Cambio: §12.2-A. `siigoApi.ts` deja de exportar la constante y exporta `siigoApiBaseUrl` (re-export) para no romper
+    los importadores hasta 10.3.
+  - Aceptación: tests de las 4 combinaciones (ninguna, solo canónica, solo alias, ambas iguales/distintas ⇒ conflicto
+    sin `fetch`); auth y POST usan la misma URL en el mismo test.
+  - Commit: `fix(siigo): resolve one Siigo base URL for every request`
+  - Depende de: —.
+
+- [ ] **10.3 — URL base única: lectores, scripts y docs de entorno**
+  - Modelo: **Sonnet**.
+  - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts` (+ scripts
+    `medir-t9/t11/t12.ts`, `smoke-h11.ts`, `probar-t9-sandbox.ts`, `.env.example`, `README.md` — no cuentan como código
+    de la app, pero se listan).
+  - Cambio: todos a `siigoApiBaseUrl()`; `.env.example` y `README.md` con una sola variable y nota del alias.
+  - Aceptación: `grep -rn "SIIGO_BASE_URL\|SIIGO_API_BASE_URL" src scripts` solo en `siigoConfig.ts` y tests; gates.
+  - Commit: `refactor(siigo): route every Siigo reader through the single base URL`
+  - Depende de: 10.2.
+
+- [ ] **10.4 — Borrar `/api/products` y `/api/payment-types`**
+  - Modelo: **Sonnet** — borrado con verificación.
+  - Archivos: `src/app/api/products/route.ts`, `src/app/api/payment-types/route.ts` (+ sus tests si existen,
+    `proxy.ts` si las lista).
+  - Cambio: re-verificar 0 llamadores (grep en `src/`, `scripts/`, `proxy.ts`) y borrar.
+  - Aceptación: build sin esas rutas; ningún test las importa.
+  - Commit: `chore(api): remove unused Siigo catalog routes`
+  - Depende de: —.
+
+- [ ] **10.5 — `Partner-Id` en `POST /auth`**
+  - Modelo: **Sonnet** — cabecera + validación con tests.
+  - Archivos: `siigoAuth.ts`, `siigoApi.ts` (exportar `partnerIdHeaderSchema`), `siigoCatalogs.ts`.
+  - Cambio: §12.2-B. **§1B:** guard nuevo (Partner-Id inválido ⇒ sin petición) — escribir la entrada.
+  - Aceptación: test de que `/auth` lleva `Partner-Id`; inválido ⇒ `invalid_partner_id` y 0 `fetch`; catálogos validan.
+  - Commit: `fix(siigo): send Partner-Id on the token request`
+  - Depende de: —.
+
+- [ ] **10.6 — Helper puro de espera ante 429**
+  - Modelo: **Sonnet** — código nuevo aislado.
+  - Archivos: `src/services/siigoRateLimit.ts` (nuevo) + test, `siigoApi.ts` (`toSiigoError` guarda `retryAfter`).
+  - Cambio: §12.2-C, primer punto.
+  - Aceptación: vectores: sin `Retry-After`, con `Retry-After` 3/30/no numérico, deadline justo, `attempt` 2 ⇒ `null`.
+  - Commit: `feat(siigo): add a bounded rate-limit wait helper`
+  - Depende de: —.
+
+- [ ] **10.7 — Espera ante 429 en el POST de factura**
+  - Modelo: **Opus** — claim, Idempotency-Key, deadline. `/code-review high` antes del push.
+  - Archivos: `src/app/api/invoices/route.ts` (+ test).
+  - Cambio: §12.2-C, POST. **§1B:** rama defensiva nueva — entrada que cite «429 = nada creado» como supuesto heredado.
+  - Aceptación: 429 → espera → 200 con clave nueva y misma marca; 429 ×3 → claim liberado + 429; 429 sin tiempo ⇒ igual
+    que hoy; el peor caso respeta el deadline (reloj falso); un 500 tras un 429 sigue la reconciliación de siempre.
+  - Commit: `fix(invoices): back off on Siigo 429 inside the request budget`
+  - Depende de: 10.6.
+
+- [ ] **10.8 — Una espera ante 429 en las lecturas bajo deadline**
+  - Modelo: **Opus** — reconciliación.
+  - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts`.
+  - Cambio: §12.2-C, lecturas. Sin espera posible ⇒ error de hoy.
+  - Aceptación: 429 + 200 ⇒ resultado; 429 + 429 ⇒ error de hoy; ninguna espera fuera del deadline.
+  - Commit: `fix(siigo): retry one rate-limited read when the budget allows`
+  - Depende de: 10.6.
+
+- [ ] **10.9 — El navegador deja de reintentar `requests_limit` en la emisión**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/app/page.tsx`, `errorTranslator.ts` (opción para excluir códigos).
+  - Cambio: §12.2-C, navegador.
+  - Aceptación: test de que un 429 de `/api/invoices` se muestra sin reintento; la NC total no cambia.
+  - Commit: `fix(ui): stop client retries of rate-limited emissions`
+  - Depende de: 10.7.
+
+- [ ] **10.10 — Ítem sin mapear bloqueado en el mapper**
+  - Modelo: **Opus** — impuestos del documento DIAN. `/code-review high`.
+  - Archivos: `provetToSiigo.ts`, `consultationQueue.ts` (propagar el error), `QuickEditDrawer.tsx` (mensaje).
+  - Cambio: §12.2-D.1. **§1B:** guard nuevo.
+  - Aceptación: ítem sin mapeo, mapeo a producto ausente del catálogo y respaldo no resoluble ⇒ `UnmappedItemError` con
+    los nombres; ítem mapeado sin impuestos (exento) pasa con `taxes` omitido como hoy.
+  - Commit: `fix(invoices): block unmapped items before Siigo`
+  - Depende de: —.
+
+- [ ] **10.11 — Instantánea de código e impuestos en el mapeo + respaldo en BD**
+  - Modelo: **Opus** — fuente del guard fiscal del servidor.
+  - Archivos: `catalogMapping.ts`, `settings/mapping/page.tsx`, `useEmissionOptions.ts`.
+  - Cambio: §12.2-D.2 (campos opcionales `siigoProductCode`, `siigoTaxIds`; entrada `__fallback__`; migración de
+    `localStorage` → mapeo al guardar). Sin DDL (verificar antes que `items` es JSON: `catalog-mapping/route.ts:117`).
+  - Aceptación: guardar escribe la instantánea; `reconcileMapping` la refresca al sincronizar; filas viejas siguen
+    parseando.
+  - Commit: `feat(mapping): snapshot Siigo product code and taxes per mapped item`
+  - Depende de: 10.10.
+
+- [ ] **10.12 — Guard de servidor de código e impuestos por ítem**
+  - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
+  - Archivos: `src/mappers/payloadItemGuard.ts` (nuevo, puro) + test, `invoices/route.ts`.
+  - Cambio: §12.2-D.2, ruta (una sola consulta a `catalog_mapping` para pagos e ítems). **§1B.**
+  - Aceptación: código fuera de la instantánea ⇒ 400 `unmapped_item` sin claim; impuestos distintos ⇒ 400
+    `item_taxes_mismatch`; mapeo sin instantánea ⇒ 400 con instrucción; regalo válido pasa.
+  - Commit: `fix(invoices): verify item codes and taxes against the saved mapping`
+  - Depende de: 10.11.
+
+- [ ] **10.13 — `mail.send` ligado a `stamp.send` y al contacto**
+  - Modelo: **Opus** — cambia el payload DIAN y un guard de servidor.
+  - Archivos: `provetToSiigo.ts`, `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (+ `schemas/siigo.ts` refine).
+  - Cambio: §12.2-E. **§1B.**
+  - Aceptación: sandbox ⇒ `mail.send: false`; producción con correo ⇒ `true`; sin contacto ⇒ `false`; POST con
+    `mail.send: true` y `stamp.send: false` ⇒ 400 antes del claim.
+  - Commit: `fix(siigo): send the customer email only for stamped documents with a contact`
+  - Depende de: —.
+
+- [ ] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD**
+  - Modelo: **Opus** — decide si un documento va a la DIAN.
+  - Archivos: `invoices/route.ts`, lector del modo (`credentials_config`).
+  - Cambio: §12.1-D: el servidor lee el modo y rechaza un `stamp.send` distinto (400 antes del claim). Si Jean dice no,
+    se cierra sin código y queda en §H.
+  - Commit: `fix(invoices): enforce the stored emission mode on stamp.send`
+  - Depende de: 10.13.
+
+- [ ] **10.15 — Fórmula de Siigo como función pura + vectores**
+  - Modelo: **Sonnet** — código nuevo aislado, sin efecto en la emisión.
+  - Archivos: `src/mappers/siigoRounding.ts` (nuevo) + test.
+  - Cambio: §12.2-F.1, con los vectores de B8.
+  - Commit: `test(siigo): pin Siigo's documented line-total rounding`
+  - Depende de: —.
+
+- [ ] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3**
+  - Modelo: **Opus** — decide montos del documento DIAN.
+  - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
+    `EVIDENCIA_APIS.md` (§1.16), este informe.
+  - Cambio: §12.2-F.2–3. **Escritura en sandbox: solo con autorización explícita de Jean** (pregunta 3); sin ella, R3.
+  - Commit: `docs: record Siigo rounding probe (T10)`
+  - Depende de: 10.15.
+
+- [ ] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo**
+  - Modelo: **Opus** — montos. `/code-review high`.
+  - Archivos: `provetToSiigo.ts`, `invoices/route.ts` (tolerancia C-12), `consultationQueue.ts`.
+  - Cambio: según la decisión de la pregunta 4. Si R1/R3, se cierra sin código.
+  - Commit: `fix(invoices): match Siigo's per-line rounding`
+  - Depende de: 10.16.
+
+- [ ] **10.18 — Catálogos: cuerpo leído con error tipado + paginación**
+  - Modelo: **Sonnet**.
+  - Archivos: `siigoCatalogs.ts` (+ test).
+  - Cambio: B10 (timeout de cuerpo ⇒ `request_timeout`; no-JSON/forma ⇒ `invalid_payload`) y B11 (`page_size=100`,
+    páginas hasta `total_results`, tope 10 páginas ⇒ error explícito si se trunca; cada página respeta 10.6).
+  - Aceptación: tests de cuerpo cortado, no-JSON, 3 páginas, truncado.
+  - Commit: `fix(catalogs): type Siigo catalog body errors and page through products`
+  - Depende de: 10.6.
+
+- [ ] **10.19 — Textos de error**
+  - Modelo: **Sonnet** — UI/textos.
+  - Archivos: `errorTranslator.ts` (+ test).
+  - Cambio: §12.2-H. Cierra §H (1.10) «texto de `emission_time_budget_exhausted`».
+  - Commit: `fix(errors): accurate texts for time budget, rounding and Siigo contract codes`
+  - Depende de: 10.5, 10.7, 10.12.
+
+- [ ] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
+  - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
+  - Archivos: `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` (H-17), este informe.
+  - Cambio: registrar las respuestas 2 y 5 de §12.5 con fecha; si alguna es «sí», abrir tarea nueva (no se implementa
+    en T10).
+  - Commit: `docs: record payment, retention and payment-source decisions (T10)`
+  - Depende de: respuestas de Jean.
+
+- [ ] **10.21 — Cierre de T10**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar B1–B13 y el objetivo de §2 contra el código; §R; `PROJECT_STATE.md` (F10, Partner-Id, H-17);
+    abrir en §H lo que quede.
+  - Commit: `docs: close task 10 (Siigo contract)`
+
+### 12.4 Riesgos y abiertos
+
+- **Redondeo (B8) sin medir:** la simulación usa la fórmula documentada y una hipótesis sobre `taxed_price`; si es
+  cierta, ~16 % de las líneas al 19 % fallan con `invalid_total_payments` (sin documento creado, pero sin emisión). Hasta
+  10.16 no hay forma de saberlo salvo la primera emisión real (P-1).
+- **Totales inalcanzables (R2):** al 19 % algunos totales de Provet no existen bajo la fórmula de Siigo: el documento
+  DIAN diferiría de Provet en 1 centavo por línea. Es decisión fiscal, no técnica.
+- **«429 = nada creado»** es supuesto heredado (`provablyCreatedNothing`), no medido. 10.7 no lo empeora (reintenta con
+  la misma marca y nueva clave, y la reconciliación sigue cubriendo 5xx).
+- **Cupo compartido sin coordinación:** las instancias serverless no comparten contador; 3 recepcionistas + cron T6 +
+  pasada DIAN pueden rozar 100/min en un pico. Los 429 cuentan probablemente para el 80 % de errores (no documentado).
+- **Partner-Id real desconocido:** si `SIIGO_PARTNER_ID` en Vercel es un valor aleatorio o un id, Siigo puede bloquear
+  el usuario API (doc). Lo corrige Jean en Vercel, no el código.
+- **URL base en Vercel desconocida:** si hoy solo existe `SIIGO_BASE_URL`, 10.2 cambia a qué host va el POST (lo
+  corrige: auth y POST al mismo). Verificar antes de desplegar (pregunta 7).
+- **Tercero existente sin contactos** (rama X): `mail.send: true` puede fallar con `customer_settings`; no detectable sin
+  un `GET` extra.
+- **NC parcial** sin el guard de ítems (D) → §H.
+- **Tamaño de archivo:** `invoices/route.ts` (678) y `provetToSiigo.ts` (398) ya superan 150: las piezas nuevas van en
+  `siigoRateLimit.ts`, `payloadItemGuard.ts`, `siigoRounding.ts`, `siigoConfig.ts`.
+
+### 12.5 Preguntas para Jean
+
+1. **Valor de `SIIGO_PARTNER_ID`:** la doc pide el nombre del software en camelCase (p. ej. `vetFacturacionProvet`), no
+   un id. ¿Qué valor está hoy en Vercel? **Por defecto:** se mantiene la variable; si no es un nombre de software, Jean
+   lo cambia.
+2. **Pago mixto:** ¿cuántas veces al mes se cobra una consulta con dos medios? **Por defecto: no** en T10 (se factura en
+   Siigo Nube).
+3. **¿Autoriza la sonda de redondeo en sandbox** (2 facturas con `stamp.send: false`, como en 9.2)? **Por defecto: no**
+   ⇒ rama R3 y B8 queda abierto hasta P-1.
+4. **Si R2:** ¿qué prefiere la contadora — (a) documento DIAN con la fórmula de Siigo y diferencia de ±1 centavo por
+   línea frente a Provet, aceptada por la app, o (b) bloquear esas líneas y facturarlas a mano? **Por defecto: (b)**
+   hasta que la contadora responda.
+5. **Retenciones:** ¿algún cliente de la clínica es agente retenedor y exige ReteIVA/ReteICA en la factura? **Por
+   defecto: no** se envían. **Medio de pago:** ¿la recepcionista sigue siendo la fuente del medio de pago del documento
+   DIAN aunque Provet registre otro? **Por defecto: sí.**
+6. **`stamp.send` decidido por el servidor** desde el modo guardado en BD (10.14). **Por defecto: sí.**
+7. **Variables de URL en Vercel:** ¿existe `SIIGO_BASE_URL`, `SIIGO_API_BASE_URL` o ambas, y con qué host? (el conector
+   de Vercel dio 403). **Por defecto:** 10.2 acepta el alias y falla si ambas difieren.
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -5639,6 +6028,7 @@ revisión y la emisión real siguen pendientes (abajo).
 | 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
 | 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
 | 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
+| plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -5649,13 +6039,13 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | Hallazgo | Estado | Destino |
 |---|---|---|
 | (1.5) `reconcileInvoice` sin deadline | **CERRADO** en 1.10 (NC en 1.6) | — |
-| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 |
+| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 (**10.18**, §12) |
 | (1.6) POST de NC recortado + reconciliación `null` libera el claim | **ABIERTO** (riesgo de NC duplicada) | T12 / C-19 |
 | (1.6) Presupuesto calculado a mano en 3 rutas | **ABIERTO** (verificado: `invoices/route.ts:209-220` y `credit-notes/route.ts`) | refactor, tras 1.10 |
 | (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
 | (1.10, nuevo) `ReconciliationBudgetExhaustedError` + helpers duplicados en `invoiceReconciliation.ts` y `creditNoteReconciliation.ts` | **ABIERTO** | mismo refactor |
 | (1.10, nuevo) Timeout del POST #1 calculado antes del claim | **ABIERTO** (ya listado en (1.6) «Presupuesto…»); con 1.10 una espera de claim > 60 s ya no rebasa el deadline en la reconciliación, pero sí adelanta el 504 | mismo refactor |
-| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI |
+| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI (**10.19**, §12) |
 | (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
@@ -5804,7 +6194,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `requests_limit`/`service_unavailable`).
 - **(12.6) `mail.send: true` fijo en la NC de anulación** (`creditNoteFromSiigo.ts`),
   igual que `stamp.send`: siempre se envía correo al cliente al timbrar. Si T10 hace
-  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo).
+  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo). → **10.13** (§12).
 - **(12.6) D4 aceptado:** sin identidad individual (credenciales compartidas), la
   anulación no deja rastro de quién la pidió. Revisar cuando exista login por persona.
 - **(12.6) Las NC parciales (C-19) y la reconciliación con `null` que libera el claim**
@@ -6359,3 +6749,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(9.6, abierto, bajo) `customer_type` 1–4 sugiere NIT con `id_number`** si no hay `vat_number` (#7): misma regla que
   ya tenía la razón social; es una sugerencia que la recepcionista confirma y el DV estricto la frena si no cuadra.
 
+- **(plan T10, abierto) NC parcial sin guard de ítems.** `buildPartialPayloadFromQueueItem` arma en el navegador los
+  ítems de la NC parcial con el mismo mapeo que la factura (`page.tsx:351-358`); el guard de código e impuestos de
+  10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
+- **(plan T10, abierto) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
+  10.9 solo lo quita de la emisión de factura; si 10.7 se extiende a `credit-notes/route.ts`, quitarlo también aquí.
