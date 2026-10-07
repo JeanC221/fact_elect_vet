@@ -5850,6 +5850,11 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
     `EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: §12.2-F.2–3. **Escritura en sandbox: solo con autorización explícita de Jean** (pregunta 3); sin ella, R3.
+    **Variante propuesta (2026-10-07, pendiente del OK de Jean: +2 facturas):** los mismos 2 importes enviados como
+    `price` **neto con 6 decimales** (`items.price` admite 6, `API_SIIGO_REFERENCIA_COMPLETA.md:378`; la app hoy
+    redondea a 2 y envía `taxed_price`, `provetToSiigo.ts:291`): 35.000 / 1,19 = 29.411,764706. Si Siigo calcula el
+    IVA sobre la base sin redondear (5.588,235 → 5.588,24) el total da 35.000,00 exacto y R2 no requiere tolerancia.
+    Ruta alternativa si ninguna variante cuadra: línea de ajuste de ±0,01 exenta — **no** sin aval de la contadora.
   - Commit: `docs: record Siigo rounding probe (T10)`
   - Depende de: 10.15.
 
@@ -5940,7 +5945,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 | 4 | «¿Por qué se descuadraría?» | Explicado: Siigo no recibe el total, lo **recalcula** (base neta redondeada + IVA redondeado). Hipótesis sin medir (B8). **Decisión de Jean: (a)**, se acepta ±1 centavo por línea frente a Provet si sale R2 (10.17). No consta que lo haya confirmado la contadora |
 | 5 | «¿El medio de pago da igual?» | **No da igual:** cada forma de pago de Siigo lleva su cuenta contable (caja vs. bancos/datáfono) y su código de medio DIAN. **Por defecto: sí**, la recepcionista es la fuente. Retenciones: sin respuesta ⇒ **por defecto no** |
 | 6 | «Elige lo mejor» | **Sí:** `stamp.send` lo decide el servidor (10.14) |
-| 7 | «Las mismas del repo» | El repo (`.env.example`) declara **ambas vacías**; en Vercel Jean **no puede ver** las variables. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
+| 7 | «Las mismas del repo»; en Vercel están marcadas **Sensitive** (el valor no se puede leer, por diseño) | Recomendación: en Production dejar **una sola**, `SIIGO_API_BASE_URL = https://api.siigo.com` (no es secreto: puede ir sin Sensitive), y borrar `SIIGO_BASE_URL`. Hoy `siigoApi.ts:19` solo lee `SIIGO_API_BASE_URL` y `siigoAuth.ts:47-48` lee ambas: si difieren, token de un host y facturas a otro. El repo (`.env.example`) declara **ambas vacías**. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
 
 ---
 
