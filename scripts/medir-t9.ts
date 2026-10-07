@@ -161,6 +161,7 @@ export function describeProvetClients(status: number, json: unknown, requested: 
   if (status !== 200) return [...out, "  (sin cuerpo utilizable)", ""];
   const rows = listItems(json).filter(isRec);
   out.push(`Pedidos: ${requested} · devueltos: ${rows.length}`);
+  out.push("Sobre / paginación (claves y tipos):", ...envelopeLines(json));
   const dist = new Map<string, number>();
   for (const r of rows) {
     const t = r.customer_type;

@@ -32,13 +32,14 @@ describe("medir-t9 (privacidad: solo estructura)", () => {
   it("clientes de Provet: solo recuentos y customer_type enumerado", () => {
     const text = describeProvetClients(
       200,
-      { results: [
+      { count: 2, results: [
         { customer_type: 1, organization_name: "Vet SAS", city: "Bogota", street_address: "Calle 12 #3-4", id_number: "900123456", vat_number: "" },
         { customer_type: "texto raro con Maria Perez", organization_name: "", city: "", street_address: "", id_number: "x", vat_number: "" },
       ] },
       2,
     ).join("\n");
     for (const v of [...PII, "Vet SAS", "texto raro"]) expect(text).not.toContain(v);
+    expect(text).toMatch(/count\s+number/);
     expect(text).toContain("1 → 1");
     expect(text).toContain("(string) → 1");
     expect(text).toMatch(/organization_name\s+con valor: 1\/2/);
