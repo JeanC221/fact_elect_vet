@@ -30,7 +30,7 @@ import { EmissionSettings } from "@/components/EmissionSettings";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
-import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
+import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -423,8 +423,7 @@ export default function MappingPage() {
             </label>
             <label className="text-xs text-muted">
               Responsabilidad fiscal por defecto
-              <select value={mapping.defaultFiscalResponsibility ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value || null })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
-                <option value="">R-99-PN (predeterminada)</option>
+              <select value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
                 {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
               </select>
             </label>

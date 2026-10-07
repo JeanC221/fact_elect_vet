@@ -3,6 +3,7 @@ import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 import { EmptyConsultationError, MissingEmissionSettingError } from "@/mappers/provetToSiigo";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
+import { MissingCustomerAddressError } from "@/mappers/customerAddress";
 
 /** Action the user can take to resolve the error. */
 export type QuickAction =
@@ -357,6 +358,16 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // Task 9.11 — the message already says what to write; the drawer holds the name fields.
     return {
       code: "incomplete_customer_name",
+      message: error.message,
+      severity: "error",
+      quickAction: "edit_identification",
+      retryable: false,
+    };
+  }
+  if (error instanceof MissingCustomerAddressError) {
+    // Task 9.10 — street or city missing; the message says where to fix it.
+    return {
+      code: error.field === "city" ? "missing_city" : "missing_address",
       message: error.message,
       severity: "error",
       quickAction: "edit_identification",

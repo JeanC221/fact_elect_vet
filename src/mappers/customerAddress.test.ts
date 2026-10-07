@@ -100,6 +100,8 @@ describe("quick-edit form and payload (9.10)", () => {
       return r.success ? [] : r.error.issues.map((i) => String(i.path[0]));
     };
     expect(issues({ address: "" })).toEqual(["address"]);
+    // The pre-9.10 placeholder fails in the form, not later in the mapper (/code-review of 9.10, #7).
+    expect(issues({ address: "—" })).toEqual(["address"]);
     expect(issues({ cityKey: "" })).toEqual(["cityKey"]);
     expect(issues({ cityKey: "cali" })).toEqual(["cityKey"]);
     expect(issues({ fiscalResponsibility: "X" })).toEqual(["fiscalResponsibility"]);

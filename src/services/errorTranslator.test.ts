@@ -1,4 +1,5 @@
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
+import { MissingCustomerAddressError } from "@/mappers/customerAddress";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   translateSiigoError,
@@ -170,6 +171,13 @@ describe("customer identification messages (task 9.11)", () => {
     const err = new IncompleteCustomerNameError();
     const r = translateSiigoError(err);
     expect(r).toMatchObject({ code: "incomplete_customer_name", message: err.message, severity: "error", quickAction: "edit_identification", retryable: false });
+  });
+
+  it("MissingCustomerAddressError keeps its own message, by field (9.10)", () => {
+    for (const [field, code] of [["city", "missing_city"], ["address", "missing_address"]] as const) {
+      const err = new MissingCustomerAddressError(field);
+      expect(translateSiigoError(err)).toMatchObject({ code, message: err.message, severity: "error", quickAction: "edit_identification", retryable: false });
+    }
   });
 });
 

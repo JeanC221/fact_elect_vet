@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Pencil, X } from "lucide-react";
 import {
   formatCOP,
@@ -89,8 +89,27 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
-  // The defaults load with the mapping; a late load re-prefills the form once.
-  useEffect(() => { setValues(initialValues(detail, defaults)); setIsEditingAmount(false); }, [detail?.id, defaultCity, defaultFiscalResponsibility]);
+  // The fiscal responsibility last filled in from the admin default (to tell it apart from a user's choice).
+  const appliedFiscal = useRef(values.fiscalResponsibility);
+  useEffect(() => {
+    const next = initialValues(detail, defaults);
+    appliedFiscal.current = next.fiscalResponsibility;
+    setValues(next);
+    setIsEditingAmount(false);
+  }, [detail?.id]);
+  // The defaults load with the mapping (and reload on a `storage` event): a late
+  // load only fills a city still empty and a responsibility still at the old
+  // default — it never resets the rest of the form (`/code-review` of 9.10, #1).
+  useEffect(() => {
+    const fill = initialAddress(detail, defaults);
+    const previousDefault = appliedFiscal.current;
+    appliedFiscal.current = fill.fiscalResponsibility;
+    setValues((prev) => ({
+      ...prev,
+      cityKey: prev.cityKey || fill.cityKey,
+      fiscalResponsibility: prev.fiscalResponsibility === previousDefault ? fill.fiscalResponsibility : prev.fiscalResponsibility,
+    }));
+  }, [defaultCity, defaultFiscalResponsibility]);
   const update = (patch: Partial<QuickEditFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
   const parsed = quickEditFormSchema.safeParse(values);

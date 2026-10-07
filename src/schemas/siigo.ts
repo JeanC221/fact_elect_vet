@@ -161,7 +161,6 @@ export const siigoCustomerSchema = z
     fiscal_responsibilities: z
       .array(z.object({ code: z.enum(FISCAL_RESPONSIBILITY_CODES) }))
       .min(1)
-      .max(FISCAL_RESPONSIBILITY_CODES.length)
       .refine((rs) => new Set(rs.map((r) => r.code)).size === rs.length, "fiscal_responsibilities has repeated codes"),
   })
   .superRefine((customer, ctx) => {

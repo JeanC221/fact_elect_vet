@@ -1549,10 +1549,11 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   siempre en el bloque `customer` (rama X: solo cuentan al crear el tercero) desde **listas propias cerradas**
   (Barranquilla `08001`, Bogotá, Medellín; 5 responsabilidades, `R-99-PN` por defecto) porque `/v1/cities` y
   `/v1/fiscal-responsibilities` dan 404 en producción; defaults por admin en Ajustes. Consumidor final **no**
-  (respuesta de Jean). **Excepciones:** el código de 9.10 entró en `cd08596` con mensaje de otro commit y **sin
-  `/code-review high`**; `{Co, 08, 08001}` sin observar en Siigo (primera emisión a un tercero nuevo, 👤 Jean);
+  (respuesta de Jean). El código de 9.10 entró en `cd08596` con mensaje de otro commit; su `/code-review high` se
+  hizo tras el cierre (7 de 10 hallazgos aplicados). **Excepciones:** `{Co, 08, 08001}` sin observar en Siigo (primera emisión a un tercero nuevo, 👤 Jean);
   códigos de error de 9.11 sin emisor; teléfono sigue obligatorio (la Res. DIAN 0165/2023 no lo exige); hallazgo D
-  (el servidor confía en el `customer` del navegador) mitigado, no resuelto. 3.332 tests.
+  (el servidor confía en el `customer` del navegador) mitigado, no resuelto; dirección y ciudad se exigen también a
+  terceros que ya existen en Siigo. 3.333 tests.
 
 ### Resolved — Tarea 11, seguimiento del estado DIAN (2026-10-06)
 

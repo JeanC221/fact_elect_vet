@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abiertas 9.10 sin revisión y `{Co, 08, 08001}` sin observar) → **T10 → T8 → T13 → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → **T10 → T8 → T13 → T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -5357,7 +5357,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     archivos de 9.9); sin él nadie fija los defaults → **entra en 9.10** (decidido por Jean). Gates: tsc y 3297 tests verdes.
   - Depende de: 9.2.
 
-- [ ] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
+- [x] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
   - Modelo: **Opus** — datos fiscales del adquirente. Salvaguarda: `/code-review high`.
   - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible),
     `src/app/settings/mapping/page.tsx` (selects de `defaultCity` y `defaultFiscalResponsibility`, solo admin; movido desde 9.9). **Rama
@@ -5376,8 +5376,23 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     («docs: record Provet support's answer…»). Verificado en 9.12: `customerAddress.ts` (+ test, 12 casos), `siigo.ts`
     (address/city/responsabilidades de las listas, obligatorios), `refineCustomerAddress` en el formulario, ciudad y
     responsabilidad visibles con aviso de rama X en el drawer, selects de defaults en Ajustes. Aceptación cubierta
-    por tests (sin ciudad → bloqueo; calle vacía → bloqueo; ciudad fuera de lista → 400). **Sigue sin marcar:** falta
-    `/code-review high` y la primera emisión real (`{Co, 08, 08001}`). Ver §11.6.
+    por tests (sin ciudad → bloqueo; calle vacía → bloqueo; ciudad fuera de lista → 400).
+  - **`/code-review high` (2026-10-07, tras 9.12; commit `fix(customer): address review fixes for task 9.10`):** 10
+    hallazgos. **Aplicados (7):** #1 el efecto que recargaba los defaults reiniciaba **todo** el formulario (nombre,
+    identificación, pago, monto) al llegar el mapeo del servidor o un evento `storage`: ahora solo rellena una ciudad
+    vacía y una responsabilidad que siga en el default anterior; #2 `MissingCustomerAddressError` sin rama en
+    `errorTranslator` (salía el genérico) → `missing_city`/`missing_address` con su mensaje; #5 fallback muerto en
+    `formAddress` eliminado; #6 `EVIDENCIA_APIS.md` con la respuesta de Provet duplicada y una viñeta que la
+    contradecía; #7 el formulario aceptaba la calle `—` que el mapper rechaza (regla única `isMissingStreet`); #8
+    R-99-PN dos veces en el select de Ajustes; #9 `.max()` redundante. **No aplicados:** #3 la dirección y la ciudad
+    se exigen también a terceros que ya existen en Siigo (que las ignoran): es la aceptación de 9.10; distinguirlos
+    costaría un `GET /v1/customers` por emisión (rama Y, descartada en 9.2). Un cliente de una ciudad fuera de la lista
+    sale con la ciudad por defecto visible, configurada por un admin; #4 una pestaña con el bundle anterior a 9.10
+    recibe 400 `invalid_payload` hasta recargar (mismo precedente que 9.5); #10 el commit `cd08596` mal etiquetado: no
+    se reescribe historia publicada, queda documentado aquí. **Sin test de interacción** para #1 (el repo no tiene
+    jsdom/testing-library); +1 test (traducción por campo) y un caso nuevo (calle `—`).
+  - **Sigue abierto (👤 Jean):** primera emisión real a un tercero nuevo para confirmar `{Co, 08, 08001}` en
+    `EVIDENCIA_APIS.md` §1.14. Ver §11.6.
 
 - [x] **9.11 — Traducción de errores del cliente**
   - Modelo: **Sonnet** — textos.
@@ -5467,7 +5482,8 @@ Haiku 0.
 Comprobado contra el código (no contra este informe), HEAD `582bfbe`. `tsc` 0, **3.332 tests (128 archivos)**,
 `next build` exit 0.
 
-**⚠️ Hallazgo del cierre — 9.10 sin registrar.** El código de 9.10 **está** en la rama, pero entró dentro del commit
+**⚠️ Hallazgo del cierre — 9.10 sin registrar** (resuelto el mismo día: `/code-review high` hecha y 7 de 10
+hallazgos aplicados, ver 9.10). El código de 9.10 **está** en la rama, pero entró dentro del commit
 `cd08596` con mensaje equivocado («docs: record Provet support's answer…», 19 archivos, +377 líneas:
 `customerAddress.ts` + test, `siigo.ts`, `consultationQueue.ts`, `QuickEditDrawer.tsx`, `settings/mapping/page.tsx`,
 `page.tsx`, `schemas/provet.ts`, mocks). No hubo commit `feat(customer): send address city…`, ni fila en §R, ni
@@ -5505,14 +5521,13 @@ revisión y la emisión real siguen pendientes (abajo).
 | B8 `id_type` sin lista blanca | ✅ cerrado | `siigo.ts:124-127` |
 
 **T9 cerrada con excepciones.** Lo que **no** está:
-- **9.10 sin `/code-review high` ni registro** (hallazgo de arriba). El código cumple la aceptación con tests; la
-  revisión adversarial que pedía la microtarea no se hizo. **Pendiente** antes de desplegar.
+- ~~**9.10 sin `/code-review high` ni registro**~~ **Hecho tras el cierre** (ver 9.10): 7 hallazgos aplicados.
 - **Primera emisión real a un tercero nuevo (👤 Jean):** confirmar que Siigo acepta `{Co, 08, 08001}` y anotarlo en
   `EVIDENCIA_APIS.md` §1.14. Hasta entonces Barranquilla es inferencia (DIVIPOLA = ejemplos de la doc de Siigo).
 - **Ninguna regla de T9 probada contra Siigo real** salvo la rama X en sandbox (9.2): todo lo demás con dobles.
 - **Códigos de error sin emisor:** el servidor sigue devolviendo `invalid_payload` (Zod) para DV, tipo y ciudad;
-  `bad_dv`/`ambiguous_nit`/`unsupported_id_type`/`missing_city` existen en `errorTranslator.ts` pero nada los produce,
-  y `MissingCustomerAddressError` no tiene rama `instanceof` (sale como aviso genérico con el mensaje en el detalle).
+  `bad_dv`/`ambiguous_nit`/`unsupported_id_type` existen en `errorTranslator.ts` pero nada los produce
+  (`missing_city`/`missing_address` sí, desde `MissingCustomerAddressError`, tras la revisión de 9.10).
   Impacto bajo: el formulario estricto bloquea antes con mensaje por campo.
 - **Teléfono obligatorio** (`consultationQueue.ts:297`, `min(7)`): la Res. DIAN 0165/2023 no lo incluye entre los
   datos que se pueden exigir (9.8). Sin cambio en T9; decisión de Jean.
@@ -5622,6 +5637,7 @@ revisión y la emisión real siguen pendientes (abajo).
 | 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
 | 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
 | 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
+| 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -6319,11 +6335,14 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   nombre de cualquier identificación bien formada. T9 lo mitiga (9.5: tipo, formato y DV en el servidor); reconstruir
   el cliente en el servidor desde `/client/` (y confirmar los cambios del drawer contra Provet) queda fuera de T9;
   decisión de Jean.
-- **(9.12, abierto) Código de 9.10 sin revisión ni registro.** Entró en `cd08596` («docs: record Provet support's
-  answer…») junto a docs ajenos; falta `/code-review high` (salvaguarda de 9.10). Ver §11.6.
-- **(9.12, abierto, bajo) Códigos de error de T9 sin emisor.** `bad_dv`/`ambiguous_nit`/`unsupported_id_type`/
-  `missing_city` en `errorTranslator.ts` sin productor (la ruta devuelve `invalid_payload`); `MissingCustomerAddressError`
-  sin rama `instanceof`. El formulario estricto bloquea antes con mensaje por campo.
+- **(9.12, cerrado el mismo día) Código de 9.10 sin revisión ni registro.** Entró en `cd08596` («docs: record Provet
+  support's answer…»); `/code-review high` hecha después, 7 de 10 hallazgos aplicados (ver 9.10).
+- **(9.12, abierto, bajo) Códigos de error de T9 sin emisor.** `bad_dv`/`ambiguous_nit`/`unsupported_id_type` en
+  `errorTranslator.ts` sin productor (la ruta devuelve `invalid_payload`). El formulario estricto bloquea antes con
+  mensaje por campo.
+- **(9.10 review #3, abierto — decisión de Jean) Dirección y ciudad obligatorias también para terceros existentes.**
+  Siigo las ignora (rama X) pero la app no sabe si el tercero existe sin un `GET` por emisión. Un cliente de una ciudad
+  fuera de la lista de 3 sale con la ciudad por defecto; ampliar la lista es cambio de código con fuente DIVIPOLA.
 - **(9.6, abierto — `/code-review high` #1) Clave de caché de la cola sin subir.** `consultationQueueCache.ts` pide subir
   `v3` al añadir un campo en el que confíe la UI; 9.6 no la sube porque su aceptación exige que las filas en caché sin
   `customer` sigan funcionando, y sin `customer` se emite **como antes de 9.6** (no como «comprobado»). Riesgo acotado

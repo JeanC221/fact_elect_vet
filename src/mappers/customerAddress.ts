@@ -20,10 +20,16 @@ export class MissingCustomerAddressError extends Error {
   }
 }
 
+/** True when `raw` is no street: empty after sanitizing, or the pre-9.10 placeholder "—". Shared by the form and the mapper. */
+export function isMissingStreet(raw: string | null | undefined): boolean {
+  const street = sanitizeText((raw ?? "").trim());
+  return street === "" || street === "—";
+}
+
 /** `address` + `fiscal_responsibilities` from the Client; throws `MissingCustomerAddressError` before any request. */
 export function buildCustomerAddress(client: Pick<Client, "address" | "city_key" | "fiscal_responsibility">): Pick<SiigoCustomer, "address" | "fiscal_responsibilities"> {
+  if (isMissingStreet(client.address)) throw new MissingCustomerAddressError("address");
   const street = sanitizeText((client.address ?? "").trim());
-  if (street === "" || street === "—") throw new MissingCustomerAddressError("address");
   const city = findCityByKey(client.city_key);
   if (!city) throw new MissingCustomerAddressError("city");
   // Absent → the documented default (§11.2-F). A code outside the list is sent
