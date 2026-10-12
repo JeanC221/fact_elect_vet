@@ -40,7 +40,8 @@ import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
-import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
+import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
+import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -52,22 +53,27 @@ export const maxDuration = 300;
  * label the history row's payment method. A query failure throws (→ 503, no
  * claim). No row or an invalid stored value → `[]` (the label falls back to
  * `""` and is logged): it never blocks an emission.
+ *
+ * Task 10.12 — the same query brings `items` for `checkPayloadItems`. Unlike
+ * `payments`, an unreadable value blocks: `null` (no snapshot), never `[]`
+ * passed off as a valid empty mapping. No row → `[]` (every code unmapped).
  */
-async function readPaymentMappings(): Promise<PaymentMapping[]> {
-  const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
-  if (result.rowCount === 0) return [];
-  const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
-  if (!parsed.success) {
+async function readCatalogMapping(): Promise<{ payments: PaymentMapping[]; items: ItemMapping[] | null }> {
+  const result = await getPool().query<{ payments: unknown; items: unknown }>("SELECT payments, items FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return { payments: [], items: [] };
+  const payments = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
+  if (!payments.success) {
     console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
-    return [];
   }
-  return parsed.data;
+  const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
+  if (!items.success) console.error("[invoices] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
+  return { payments: payments.success ? payments.data : [], items: items.success ? items.data : null };
 }
 
-class PaymentMappingUnavailableError extends Error {
+class CatalogMappingUnavailableError extends Error {
   constructor(readonly dbError: unknown) {
     super("catalog_mapping no disponible");
-    this.name = "PaymentMappingUnavailableError";
+    this.name = "CatalogMappingUnavailableError";
   }
 }
 
@@ -512,9 +518,18 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // Task 4.3 — the history row's payment label, resolved before the claim:
     // without the database there would be no claim either, so a failure here
     // is a clean 503 with nothing sent.
-    const paymentMappings = await readPaymentMappings().catch((dbErr: unknown) => {
-      throw new PaymentMappingUnavailableError(dbErr);
+    const { payments: paymentMappings, items: itemMappings } = await readCatalogMapping().catch((dbErr: unknown) => {
+      throw new CatalogMappingUnavailableError(dbErr);
     });
+
+    // Task 10.12 (§12.2-D.2) — every line's code and taxes against the
+    // mapping's snapshot, before the claim and before Siigo: the drawer's
+    // `UnmappedItemError` (10.10) is UX, a direct POST skips it. Applies to
+    // gift lines (`price: 0`) too.
+    const itemCheck = checkPayloadItems(payload.items, itemMappings);
+    if (!itemCheck.ok) {
+      return NextResponse.json({ error: { code: itemCheck.code, message: itemCheck.message } }, { status: 400 });
+    }
     const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
     if (!paymentMethod) {
       console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
@@ -638,8 +653,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // defensive: a held claim must go through the cleanup below, never be
     // reported as "nothing was created".
     if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
-    if (err instanceof PaymentMappingUnavailableError) {
-      console.error("[history] no se pudo leer catalog_mapping antes del claim:", err.dbError);
+    if (err instanceof CatalogMappingUnavailableError) {
+      console.error("[invoices] no se pudo leer catalog_mapping (pagos e ítems) antes del claim:", err.dbError);
       return NextResponse.json(
         {
           error: {

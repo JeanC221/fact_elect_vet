@@ -5929,7 +5929,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     guard de 10.12 garantiza payload ≡ mapeo guardado, no ≡ configuración actual de Siigo; la frescura depende de
     «Sincronizar» antes de «Guardar». Commit `48d2212`.
 
-- [ ] **10.12 — Guard de servidor de código e impuestos por ítem**
+- [x] **10.12 — Guard de servidor de código e impuestos por ítem** — 3.447 tests / 132 archivos
   - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
   - Archivos: `src/mappers/payloadItemGuard.ts` (nuevo, puro) + test, `invoices/route.ts`.
   - Cambio: §12.2-D.2, ruta (una sola consulta a `catalog_mapping` para pagos e ítems). **§1B.**
@@ -5937,6 +5937,40 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `item_taxes_mismatch`; mapeo sin instantánea ⇒ 400 con instrucción; regalo válido pasa.
   - Commit: `fix(invoices): verify item codes and taxes against the saved mapping`
   - Depende de: 10.11.
+  - **Hecho (2026-10-12).** `checkPayloadItems(items, mapping | null)` (puro): índice código Siigo → conjuntos de
+    `siigoTaxIds` de la instantánea, solo de filas con producto mapeado + la entrada `__fallback__` (una fila con
+    `siigoProductId: null` no aporta aunque arrastre instantánea). Cada línea: código ∈ índice, si no ⇒ `unmapped_item`
+    con los nombres; el código debe tener **exactamente un** conjunto de impuestos (ninguno = respaldo guardado sin
+    resolver; dos distintos = mapeo contradictorio) si no ⇒ `unmapped_item` «guarde de nuevo»; `taxes` como conjunto
+    (sin repetidos; omitido = `[]`) = el de la instantánea, si no ⇒ `item_taxes_mismatch` con enviados vs. mapeo. Un
+    respaldo sin impuestos **no** anula una fila ordinaria del mismo código que sí los tiene. Mapeo previo a 10.11 (sin
+    `__fallback__` o fila mapeada sin `siigoProductCode`) ⇒ el mensaje de código ausente pasa a «se guardó sin los
+    códigos e impuestos de Siigo… un administrador debe Sincronizar y Guardar» (Ajustes/PUT son solo admin, `proxy.ts`).
+    Ruta: `readPaymentMappings` → `readCatalogMapping` (`SELECT payments, items`, **una** consulta); `items` ilegible ⇒
+    `null` ⇒ bloquea (al revés que `payments`, que nunca bloquea); sin fila ⇒ `[]` ⇒ todo sin mapear. Corre tras
+    C-12/C-18/C-19 y antes de `getSiigoAccessToken` y del claim ⇒ 400 sin claim ni Siigo. Fallo de BD sigue siendo 503
+    `database_unavailable`; la clase pasa a `CatalogMappingUnavailableError` (log `[invoices]`, ya no `[history]`).
+    `auditEvent.ts`: `unmapped_item` e `item_taxes_mismatch` a 400 ⇒ `blocked` (sin eso el audit los marcaba
+    `uncertain`). Regalos: mismo guard (test puro); en la ruta no llegan a él — ver §H «regalo ⇒ `total_mismatch`».
+    Tests: `payloadItemGuard.test.ts` (16), ruta +6 ×2 (una consulta; código ajeno; impuestos distintos/iguales; mapeo
+    viejo; `items` corrupto/NULL). Fixture de la ruta: `snapshotItems()` en `resetDb`. Mutación: sin el `return` del
+    guard fallan 8 tests de la ruta. 1 fallo intermitente en la suite completa en
+    `queueStateStore.test.ts` (presupuesto de 5 s, archivo no tocado); 3 corridas aisladas + suite completa en verde.
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+    [OBS]); el `code` debe existir en Siigo (400 si no). (2) Nativo: no hay endpoint que diga «estos impuestos son los
+    del producto» sin un `GET /v1/products` por emisión; la instantánea de 10.11 es la fuente (0 peticiones extra).
+    (3) Datos reales: catálogo de producción **no medido**; mapeos de producción guardados antes de 10.11 **no tienen
+    instantánea** ⇒ tras desplegar, **toda** emisión da 400 hasta que un administrador sincronice y guarde el mapeo
+    (comportamiento buscado por §12.2-D.2, es fail-closed). (4) Radio de impacto: falso positivo = factura bloqueada
+    con 400 antes del claim (reintentable tras corregir el mapeo; no deja la consulta en `unknown`). Garantía: payload ≡
+    mapeo guardado, **no** ≡ configuración actual de Siigo (riesgo aceptado en 10.11).
+  - **`/code-review high`:** 9 hallazgos. Arreglados: códigos nuevos sin fila en `INVOICE_EMIT_CODE_OUTCOMES`
+    (audit `uncertain`); respaldo sin resolver que bloqueaba una fila ordinaria del mismo código; fila desmapeada con
+    instantánea residual que seguía autorizando su código; mensaje que pedía a cualquiera ir a Ajustes (es solo admin);
+    nombre/log del error de BD. No arreglados → §H: intercambio de códigos entre productos mapeados (el guard es por
+    conjunto de códigos, como fija §12.2-D.2); despliegue que bloquea hasta re-guardar; 400 antes del 409 de claim en
+    un reintento con mapeo cambiado; guard tras las lecturas de Provet; parseo de `payments` duplicado con
+    `invoiceHistoryRepair.readPaymentMappings` (preexistente, no cambia aquí).
 
 - [ ] **10.13 — `mail.send` ligado a `stamp.send` y al contacto**
   - Modelo: **Opus** — cambia el payload DIAN y un guard de servidor.
@@ -6889,6 +6923,20 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(plan T10, abierto) NC parcial sin guard de ítems.** `buildPartialPayloadFromQueueItem` arma en el navegador los
   ítems de la NC parcial con el mismo mapeo que la factura (`page.tsx:351-358`); el guard de código e impuestos de
   10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
+- **(10.12, abierto, 🟠) Consulta con regalo ⇒ 400 `total_mismatch` en la ruta.** H-18 emite la línea de obsequio con
+  `price: 0` + `tax_base` (sin `taxed_price`, que es `positive()`), y `assertPayloadMatchesProvetTotal`
+  (`invoices/route.ts`) rechaza **cualquier** línea sin `taxed_price` («trae líneas con `price`…»). Leído en el código,
+  no reproducido con un payload real del drawer. Medido en el tenant demo: 10 consultas con fila `sum_total: 0` (H-18).
+  Salida: contar las líneas de regalo como 0 en el cuadre (siguen sin mover el total) en vez de rechazarlas.
+- **(10.12, abierto) El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.** Un POST directo
+  puede facturar la línea de un producto gravado con el código (e impuestos) de otro producto mapeado exento: el total
+  cuadra y el guard pasa. Cerrarlo exige ligar cada línea a su ítem de Provet (filas de `/invoicerow/` que la ruta ya
+  sabe leer, o el id de Provet en el payload) y comparar con `provetCode → producto` del mapeo.
+- **(10.12, abierto, despliegue) Tras desplegar 10.12, toda emisión da 400 hasta que un administrador abra Ajustes →
+  Mapeo, pulse Sincronizar y Guardar** (mapeos previos a 10.11 sin instantánea). Hacerlo en el mismo despliegue.
+- **(10.12, abierto, bajo)** El guard corre tras 2–4 lecturas de Provet (podría ir antes, con una consulta a BD); y un
+  reintento con el payload viejo de una consulta ya reclamada, si el mapeo cambió, recibe el 400 del guard en vez del
+  409 `consultation_already_claimed` (el 400 dice «no se envió nada», cierto; el claim sigue protegiendo).
 - **(plan T10, abierto) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
   10.9 solo lo quita de la emisión de factura; si 10.7 se extiende a `credit-notes/route.ts`, quitarlo también aquí.
 - **(10.7, abierto, 🟠 hasta 10.9) No desplegar 10.7 sin 10.9.** El servidor ya hace hasta 3 POST ante 429 (≤ ~220 s) y

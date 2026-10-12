@@ -194,6 +194,9 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   // Refused before the claim and before Siigo: nothing sent, nothing held.
   invalid_idempotency_key: { status: 400, outcome: "blocked" },
   total_mismatch: { status: 400, outcome: "blocked" },
+  // Task 10.12 — app codes (never Siigo's): the item guard against the saved mapping.
+  unmapped_item: { status: 400, outcome: "blocked" },
+  item_taxes_mismatch: { status: 400, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },

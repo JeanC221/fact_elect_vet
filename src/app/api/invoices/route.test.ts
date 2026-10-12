@@ -67,6 +67,7 @@ const { queryMock, claims, db } = vi.hoisted(() => {
   const db = {
     invoices: new Map<string, unknown[]>(),
     payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }] as unknown,
+    items: null as unknown,
     failOn: [] as string[],
     connectFails: false,
     snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
@@ -95,7 +96,7 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       return { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
-      return { rowCount: 1, rows: [{ payments: db.payments }] };
+      return { rowCount: 1, rows: [{ payments: db.payments, items: db.items }] };
     }
     if (sql.includes("INSERT INTO invoices")) {
       if (db.invoices.has(id)) return { rowCount: 0, rows: [] };
@@ -248,9 +249,24 @@ import {
 } from "@/services/invoiceReconciliation";
 
 
+/**
+ * Task 10.12 — a saved 10.11 mapping whose snapshot covers every code the
+ * payloads of this file send, all without taxes (none of them sends `taxes`).
+ */
+const snapshotItems = (): unknown[] => [
+  ...["SERV-CG-01", "SERV-AMX-01", "A", "B"].map((code, i) => ({
+    provetCode: String(100 + i),
+    siigoProductId: `prod-${code}`,
+    siigoProductCode: code,
+    siigoTaxIds: [],
+  })),
+  { provetCode: "__fallback__", siigoProductId: null },
+];
+
 function resetDb() {
   db.invoices.clear();
   db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
+  db.items = snapshotItems();
   db.failOn = [];
   db.connectFails = false;
   db.snapshot = null;
@@ -2044,6 +2060,73 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(200);
       expect(storedRow("INV-H1")?.paymentMethod).toBe("");
+    });
+  });
+
+  describe("POST /api/invoices — task 10.12: item codes and taxes against the saved mapping", () => {
+    const stamped = { id: "INV-G1", number: 601, cufe: "CUFE-G1", status: "Accepted" as const, observations: undefined };
+    const withItems = (items: unknown[]) => ({ ...validBody, payload: { ...validPayload, items } });
+    const cg = (extra: Record<string, unknown> = {}) => ({ ...validPayload.items[0], ...extra });
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    });
+
+    /** Refused before the claim, Siigo's auth and the POST. */
+    async function expectRefused(body: unknown, code: string) {
+      const res = await POST(makeRequest(body));
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe(code);
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      return json.error.message as string;
+    }
+
+    it("payments and items come from one catalog_mapping query", async () => {
+      const res = await POST(makeRequest(validBody));
+      expect(res.status).toBe(200);
+      expect(db.log.filter((h) => h.startsWith("SELECT payments, items"))).toHaveLength(1);
+      expect(queryMock.mock.calls.filter(([sql]) => String(sql).includes("FROM catalog_mapping"))).toHaveLength(1);
+    });
+
+    it("a code outside the snapshot (a direct POST with Provet's code) → 400 unmapped_item, no claim", async () => {
+      const message = await expectRefused(withItems([cg({ code: "PROVET-5" })]), "unmapped_item");
+      expect(message).toContain("PROVET-5");
+    });
+
+    it("taxes other than the snapshot's → 400 item_taxes_mismatch, no claim", async () => {
+      await expectRefused(withItems([cg({ taxes: [{ id: 13156 }] })]), "item_taxes_mismatch");
+      db.items = snapshotItems().map((m) => ((m as { siigoProductCode?: string }).siigoProductCode === "SERV-CG-01" ? { ...(m as object), siigoTaxIds: [13156] } : m));
+      await expectRefused(validBody, "item_taxes_mismatch");
+    });
+
+    it("the matching taxes pass", async () => {
+      db.items = snapshotItems().map((m) => ((m as { siigoProductCode?: string }).siigoProductCode === "SERV-CG-01" ? { ...(m as object), siigoTaxIds: [13156] } : m));
+      const res = await POST(makeRequest(withItems([cg({ taxes: [{ id: 13156 }] })])));
+      expect(res.status).toBe(200);
+      expect(vi.mocked(submitInvoice).mock.calls[0][0].items[0].taxes).toEqual([{ id: 13156 }]);
+    });
+
+    it("a mapping saved before 10.11 (no snapshot) → 400 with the instruction to save it again", async () => {
+      db.items = [{ provetCode: "100", siigoProductId: "prod-SERV-CG-01" }];
+      expect(await expectRefused(validBody, "unmapped_item")).toContain("Guardar");
+    });
+
+    it("unreadable stored items (corrupt or NULL) → blocks (never read as 'anything goes')", async () => {
+      db.items = "corrupto";
+      expect(await expectRefused(validBody, "unmapped_item")).toContain("Guardar");
+      db.items = null;
+      await expectRefused(validBody, "unmapped_item");
     });
   });
 });
