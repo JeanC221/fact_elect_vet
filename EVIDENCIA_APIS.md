@@ -539,9 +539,30 @@ Lectura:
   58.000,01. `src/mappers/siigoRounding.ts` (10.15, borrado en 10.26) codificaba esa fórmula documentada, no la observada.
 - ⇒ **Rama R1:** lo que la app envía hoy (`taxed_price` + `payments` = total de Provet) cuadra al centavo; enviar
   `price` neto de 6 decimales da lo mismo. B8 cerrado en sandbox.
-- **No probado:** cantidades > 1, descuentos, varias líneas con redondeos acumulados, ni el motor de producción (se
-  asume igual al del sandbox; lo confirma la primera emisión real, P-1). Las 4 facturas quedan en el sandbox
-  compartido sin timbrar (`stamp.send: false`).
+- **No probado aquí:** el motor de producción (se asume igual al del sandbox; lo confirma la primera emisión real, P-1).
+  Las 4 facturas quedan en el sandbox compartido sin timbrar (`stamp.send: false`). Cantidad, descuento y varias líneas:
+  ver «Ejecución 3».
+
+**Ejecución 3 — sonda ampliada `--ampliada` (Jean, 2026-10-12T19:39Z, microtarea 10.27) [OBS]:** `--document-type=26562`, mismos
+ids. 6/7 peticiones, 1 respuesta ≥ 400, sin reintentos; facturas sin timbrar en el sandbox compartido.
+
+| Caso | Enviado | Resultado de Siigo |
+|---|---|---|
+| C1 | `quantity` 3 × `taxed_price` 11.999, IVA 19 %; `payments` 35.997 | 201; `price` 10.083,193277, IVA 5.747,42, `total` **35.997** ✅ |
+| C2 | `taxed_price` 35.000, **`discount` 10**, IVA 19 %; `payments` 31.500 | **400 `invalid_total_payments`: «The total invoice calculated is 34988.1»** |
+| C3 | 2 líneas (35.000 al 19 % + 58.000 al 5 %), 1 pago de 93.000 | 201; líneas 35.000 y 58.000, `total` **93.000** ✅ |
+
+Lectura:
+- **C1 y C3 cuadran al centavo:** la cantidad > 1 y varias líneas no rompen el cuadre (`price` neto de 6 decimales, IVA por línea).
+- **C2 revela cómo trata Siigo `discount`:** 34.988,10 = (35.000 / 1,19 − **10**) × 1,19. Es decir, el descuento es un **valor en
+  pesos restado de la base neta ANTES del IVA** (no un porcentaje: como porcentaje daría 31.500,00). Un `discount` de 10 en
+  `items[]` rebaja solo 11,90 del total, no 10 % del precio.
+- **La app NO usa el campo `discount` de Siigo:** `provetToSiigo.ts` calcula `taxed_price = round2(unit_price × (1 + t) −
+  discount / quantity)` (descuento de Provet restado del precio **con IVA**) y no envía `discount` (`discount: 0` solo en la
+  línea de respaldo, interno). Por eso C2 no es un caso de la app y **B8 queda cerrado** para cantidad, varias líneas y
+  descuento tal como la app lo envía. **Sin probar:** `taxed_price` ya descontado con descuento en la línea de la app (es
+  `taxed_price` normal, cubierto por A1/B1/C1), y que el descuento de Provet esté **con IVA incluido** (supuesto del mapper).
+- **Si algún día se enviara `discount` a Siigo**, es valor sobre base neta, no sobre el precio con IVA.
 
 ## 2. Provet Cloud
 

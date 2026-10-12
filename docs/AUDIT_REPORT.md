@@ -6339,7 +6339,7 @@ de §R (una sola fila «10.22–10.27»).
     (`itemMappings ?? []` muerto) se queda con comentario: el tipo no se estrecha solo. Gates: `tsc` 0, 134 archivos /
     3.572 tests, `next build` exit 0. Commit `bc58785`.
 
-- [~] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
+- [x] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)** — C1 y C3 cuadran; C2 = `discount` es valor sobre base neta (la app no lo envía)
   - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
   - Archivos: `scripts/probar-t10-redondeo.ts`, `EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: añadir casos a `CASES`: **C1** `quantity: 3` al 19 % con `taxed_price` no divisible (p. ej. 11.900 → base de 6
@@ -6358,6 +6358,11 @@ de §R (una sola fila «10.22–10.27»).
     Cupo 7 (1 `/auth` + 3 POST + 3 GET), sin reintentos. Verificado sin red contra `fetch` simulado: 7/7 peticiones, sin token ni
     clave en la salida, veredicto CUADRA/NO cuadra correcto; el modo base (A1–B2) no cambió. Correr:
     `npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --ampliada --document-type=26562 --seller=10929 --payment-type=8147 --product=AUTO10439 --tax19=1270 --tax5=1271 > prueba-t10-ampliada.txt`
+  - **Hecho (2026-10-12): Jean corrió la sonda.** C1 (cantidad 3) y C3 (dos líneas 19 %/5 %) **cuadran al centavo** (35.997 y 93.000).
+    C2 (`discount` 10) → 400 `invalid_total_payments`, «total calculado 34988.1» = (base neta − 10) × 1,19: **`discount` de Siigo es un
+    valor en pesos sobre la base neta antes del IVA**, no un porcentaje. La app **no envía `discount`** (lo resta de `taxed_price`,
+    `provetToSiigo.ts:383`), así que no hay cambio: B8 cerrado también para cantidad > 1, varias líneas y descuento.
+    Detalle en `EVIDENCIA_APIS.md §1.16` (Ejecución 3). Residuo: el descuento de Provet se asume **con IVA incluido** (sin medir).
   - Commit: `docs: record extended Siigo rounding probe (T10)`
   - Depende de: autorización de Jean para la sonda (el tipo de comprobante del sandbox debe tener consecutivo sano: la 1.ª
     corrida de 10.16 falló con `already_exists … [number] -1`).
@@ -6447,7 +6452,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 | B5 | ✅ factura | 10.10 + 10.12. NC parcial sin guard (§H) |
 | B6 | ✅ | 10.11: el respaldo vive en `catalog_mapping` (`__fallback__`), `localStorage` solo migra el valor legado |
 | B7 | ✅ factura · ⚠️ NC | 10.13. NC con contacto heredado; rama X sin cubrir (§12.4, §H) |
-| B8 | ✅ sandbox | 10.16 (R1). No probados `quantity` > 1, descuentos ni varias líneas; confirmar en la primera emisión real (P-1) |
+| B8 | ✅ sandbox | 10.16 (R1) + 10.27: cantidad > 1 y varias líneas cuadran; `discount` de Siigo es valor sobre base neta y la app no lo envía. Confirmar en la primera emisión real (P-1) |
 | B9 | ✅ | 10.19 |
 | B10 | ✅ | 10.18 |
 | B11 | ✅ | 10.18 (`page_size=100`, tope 10 páginas ⇒ `catalog_truncated`) |
