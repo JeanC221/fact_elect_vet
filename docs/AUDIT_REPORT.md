@@ -6059,7 +6059,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - **Hecho:** `siigoLineTotal(q, unitNet, discount, ratePercent)` → `{base, iva, total}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, cada paso a 2 decimales). Sin llamadores. 7 vectores: ejemplo oficial 1130,50; 119 al 19 % = 119; **35.000 al 19 % = 34.999,99** (red y neto a 6 decimales); **58.000 al 5 % = 58.000,01**; regalo = 0; descuento. Confirma la simulación de B8 sobre la fórmula; lo que hace Siigo de verdad lo mide 10.16.
   - Depende de: —.
 
-- [ ] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3**
+- [x] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3** — **R1**
   - Modelo: **Opus** — decide montos del documento DIAN.
   - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
     `EVIDENCIA_APIS.md` (§1.16), este informe.
@@ -6078,8 +6078,15 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     peticiones; contra `fetch` simulado usa 8–9 peticiones y no imprime token ni tercero. **No ejecutado:** la sesión
     no tenía credenciales de Siigo ⇒ **rama R3 provisional**, B8 abierto, 10.17 bloqueada. `EVIDENCIA_APIS.md` §1.16
     con predicciones y lectura. Falta 👤: Jean corre la sonda y pega la salida; con ella se decide R1/R2 y se cierra.
+  - **Hecho (2026-10-12): rama R1.** Jean la corrió dos veces. 1.ª (tipo 27860): 4 × 400 `already_exists: The number
+    already exists: -1` (consecutivo roto del comprobante en el sandbox compartido; nada creado). 2.ª (tipo 26562,
+    autorizada por Jean): 4 × 201, **A1/A2 = 35.000 y B1/B2 = 58.000 exactos**. Siigo guarda `price` = `taxed_price`
+    / (1 + t) a 6 decimales y calcula el IVA sobre la base sin redondear ⇒ **la app no cambia**, B8 cerrado en sandbox.
+    La fórmula documentada (y `siigoRounding.ts`, 10.15) **no** coincide con lo observado → §H. Detalle en
+    `EVIDENCIA_APIS.md` §1.16. Pendiente: confirmarlo en la primera emisión real (P-1); no probados `quantity` > 1,
+    descuentos ni varias líneas. Hallazgo colateral (§1.16): `already_exists` llegó **sin** documento creado.
 
-- [ ] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo**
+- [x] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo** — **cerrada sin código (R1, 10.16)**
   - Modelo: **Opus** — montos. `/code-review high`.
   - Archivos: `provetToSiigo.ts`, `invoices/route.ts` (tolerancia C-12), `consultationQueue.ts`.
   - Cambio: según la decisión de la pregunta 4. Si R1/R3, se cierra sin código.
@@ -6118,7 +6125,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 ### 12.4 Riesgos y abiertos
 
-- **Redondeo (B8) sin medir:** la simulación usa la fórmula documentada y una hipótesis sobre `taxed_price`; si es
+- ~~**Redondeo (B8) sin medir:**~~ **Medido en sandbox (10.16): R1, cuadra al centavo.** Texto original: la simulación usa la fórmula documentada y una hipótesis sobre `taxed_price`; si es
   cierta, ~16 % de las líneas al 19 % fallan con `invalid_total_payments` (sin documento creado, pero sin emisión). Hasta
   10.16 no hay forma de saberlo salvo la primera emisión real (P-1).
 - **Totales inalcanzables (R2):** al 19 % algunos totales de Provet no existen bajo la fórmula de Siigo: el documento
@@ -7054,3 +7061,10 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.14, despliegue) Pestaña con modo viejo ⇒ 400.** Tras desplegar, una pestaña que no confirmó el modo del
   servidor (`cached_production` con la API caída) o que lo cargó antes de que un admin lo cambiara recibe 400 hasta
   recargar. Es el comportamiento buscado.
+- **(10.16, abierto, medio) `already_exists` no siempre prueba que el documento existe.** La sonda recibió 400
+  `already_exists: The number already exists: -1 [number]` sin crear nada (comprobante con consecutivo roto).
+  `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». Revisar en 10.21 si la app debe
+  distinguir `[number]` −1 (error del comprobante) de un duplicado real.
+- **(10.16, abierto, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
+  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores: decidir en 10.21 si se corrige con los vectores
+  observados (35.000 → 35.000; 58.000 → 58.000) o se borra.

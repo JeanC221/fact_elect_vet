@@ -484,7 +484,7 @@ Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es O
 
 Vigencia: clase A (contrato); reverificar si Siigo cambia la doc o aparece un 429 real.
 
-### 1.16 NO VERIFICADO (clase A) — Redondeo de línea de Siigo: sonda lista, sin ejecutar (T10, 2026-10-12)
+### 1.16 OBSERVADO en sandbox (clase A) — Redondeo de línea de Siigo: el total = `taxed_price` (T10, 2026-10-12)
 
 Insumo de la microtarea 10.16 de `docs/AUDIT_REPORT.md` §12.3 (rama R1/R2/R3 de §12.2-F.3). **Nada medido todavía:**
 la sesión que escribió la sonda no tenía credenciales de Siigo (ni `.env.local` ni `SIIGO_*`), así que no hizo
@@ -521,8 +521,27 @@ comprobante, **no** del importe ⇒ A1–B2 INDETERMINADO, rama sigue **R3**.
 **sí** existe. Aquí `already_exists` llegó sin documento creado (el `number` −1 es del comprobante). Si un comprobante
 de producción se desconfigura así, la app tomaría el 400 como «ya creado». Revisar en 10.21 / §H.
 
-**Pendiente:** segunda ejecución con el tipo 26562 (el que eligió por defecto la sonda T9 y dio 201, §1.14), si Jean
-la autoriza (la primera gastó los 4 POST sin crear nada).
+**Ejecución 2 (Jean, 2026-10-12T15:17Z, autorizada tras la 1) — RESULTADO [OBS]:** `--document-type=26562`, resto
+igual. 9/9 peticiones, 0 respuestas ≥ 400, 4 × HTTP 201 y 4 × GET 200 con los mismos importes:
+
+| Caso | Enviado | Siigo guarda `price` | IVA | `total` | `payments`/`balance` |
+|---|---|---|---|---|---|
+| A1 | `taxed_price` 35.000, IVA 19 % (id 1270) | 29.411,764706 | 5.588,24 | **35.000** | 35.000 / 0 |
+| A2 | `price` 29.411,764706, IVA 19 % | 29.411,764706 | 5.588,24 | **35.000** | 35.000 / 0 |
+| B1 | `taxed_price` 58.000, IVA 5 % (id 1271) | 55.238,095238 | 2.761,90 | **58.000** | 58.000 / 0 |
+| B2 | `price` 55.238,095238, IVA 5 % | 55.238,095238 | 2.761,90 | **58.000** | 58.000 / 0 |
+
+Lectura:
+- **Siigo convierte `taxed_price` en `price` neto con 6 decimales** (35.000 / 1,19 = 29.411,764706) y calcula el IVA
+  sobre esa base **sin redondearla** (29.411,764706 × 19 % = 5.588,235 → 5.588,24); total = base redondeada + IVA =
+  35.000,00. En la respuesta `taxed_price` vuelve `null`.
+- **La fórmula documentada de §1.7/§3.1 (cada paso a 2 decimales) NO es la que aplica Siigo:** predecía 34.999,99 y
+  58.000,01. `src/mappers/siigoRounding.ts` (10.15) codifica esa fórmula documentada, no la observada.
+- ⇒ **Rama R1:** lo que la app envía hoy (`taxed_price` + `payments` = total de Provet) cuadra al centavo; enviar
+  `price` neto de 6 decimales da lo mismo. B8 cerrado en sandbox.
+- **No probado:** cantidades > 1, descuentos, varias líneas con redondeos acumulados, ni el motor de producción (se
+  asume igual al del sandbox; lo confirma la primera emisión real, P-1). Las 4 facturas quedan en el sandbox
+  compartido sin timbrar (`stamp.send: false`).
 
 ## 2. Provet Cloud
 
