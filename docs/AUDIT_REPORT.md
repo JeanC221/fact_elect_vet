@@ -108,7 +108,7 @@ de ellos**):
 | F7 | Claims `pending` huérfanos (función muerta) solo se liberan a mano | `invoiceClaims.ts` (`releaseClaimAsAdmin`) | 🟠 | T6 |
 | F8 | Credenciales compartidas: sin auditoría por persona; 5 fallos bloquean a todas las recepcionistas | `loginRateLimit.ts:1-3` | 🟠 | T8 |
 | F9 | Cliente: sin `address.city`/`fiscal_responsibilities`; faltan PPT/PEP/TI y consumidor final; DV de NIT sin calcular | `customerNormalizer.ts`, `schemas/provet.ts:4-20` | 🔴 | T9 |
-| F10 | `POST /auth` de Siigo sin `Partner-Id`; dos env de URL base (`SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`); `mail.send: true` también en sandbox | `siigoAuth.ts`, `provetToSiigo.ts` | 🟠 | T10 |
+| F10 | `POST /auth` de Siigo sin `Partner-Id`; dos env de URL base (`SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`); `mail.send: true` también en sandbox | `siigoAuth.ts`, `provetToSiigo.ts` | 🟠 | T10 ✓ (§12.6) |
 | F11 | El estado DIAN se guarda una vez y nunca se refresca; rechazos invisibles | sin consumidor de `/stamp/errors` | 🟠 | T11 |
 | F12 | Anulación completa: `payload.invoice` no se vincula al `invoice_id` del claim; ítems armados en el cliente; estado `Accepted` fijo | `credit-notes/route.ts`, `invoiceClaims.ts:194-245`, `page.tsx` (`handleAnnulConfirm`) | 🔴 | T12 |
 | F13 | Mocks en el bundle de producción como fallback; historial sin paginar; README con instrucciones obsoletas; PDF/XML de NC por `/v1/invoices/` | `useConsultationQueue.ts`, `invoice-history/route.ts`, `README.md`, `siigoApi.ts:183` | 🟡 | T13 |
@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → **T10 → T8 → T13 → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → **T8 → T13 → T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -6137,11 +6137,13 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `01_PROJECT_REQUIREMENTS.md §1.2.1` (sustituye el «Open, not decided») y en `PROJECT_STATE.md` H-17. Las
     retenciones no estaban confirmadas por la clínica: si aparece un cliente agente retenedor, se abre tarea nueva.
 
-- [ ] **10.21 — Cierre de T10**
+- [x] **10.21 — Cierre de T10**
   - Modelo: **Sonnet** — documentación.
   - Cambio: comprobar B1–B13 y el objetivo de §2 contra el código; §R; `PROJECT_STATE.md` (F10, Partner-Id, H-17);
     abrir en §H lo que quede.
   - Commit: `docs: close task 10 (Siigo contract)`
+  - **Hecho (2026-10-12).** Solo documentación: §12.6, fila en §R, `PROJECT_STATE.md` y §H. T10 cerrada **con excepciones**.
+    Gates: `tsc` 0, 133 archivos / 3.490 tests (`next build` no se corrió: sin cambios de código).
 
 ### 12.4 Riesgos y abiertos
 
@@ -6197,6 +6199,60 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 | 5 | «¿El medio de pago da igual?» | **No da igual:** cada forma de pago de Siigo lleva su cuenta contable (caja vs. bancos/datáfono) y su código de medio DIAN. **Por defecto: sí**, la recepcionista es la fuente. Retenciones: sin respuesta ⇒ **por defecto no** |
 | 6 | «Elige lo mejor» | **Sí:** `stamp.send` lo decide el servidor (10.14) |
 | 7 | «Las mismas del repo»; en Vercel están marcadas **Sensitive** (el valor no se puede leer, por diseño) | Recomendación: en Production dejar **una sola**, `SIIGO_API_BASE_URL = https://api.siigo.com` (no es secreto: puede ir sin Sensitive), y borrar `SIIGO_BASE_URL`. Hoy `siigoApi.ts:19` solo lee `SIIGO_API_BASE_URL` y `siigoAuth.ts:47-48` lee ambas: si difieren, token de un host y facturas a otro. El repo (`.env.example`) declara **ambas vacías**. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
+
+
+### 12.6 Cierre de T10 (2026-10-12, tras 10.20)
+
+Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133 archivos).
+
+**Objetivo de §2** (`Partner-Id` en `/auth`; URL base única; espera ante 429 en el servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; redondeo verificado; decisión escrita sobre pago mixto, retenciones y medio de pago):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| `Partner-Id` validado y enviado en `POST /auth` | ✅ | `siigoAuth.ts:158-172` (`partnerIdHeaderSchema`, 0 peticiones si es inválido) |
+| Una sola URL base | ✅ | `siigoConfig.ts` (`SIIGO_API_BASE_URL`; alias en lectura; conflicto ⇒ `SiigoConfigError`); `grep` en `src`/`scripts`: solo ahí, el traductor y los tests |
+| 429 en el POST de factura, dentro del deadline | ✅ | `invoices/route.ts` `submitWithRateLimitWait` + `siigoRateLimit.ts` |
+| 429 en lecturas bajo deadline | ✅ parcial | una espera, solo donde una persona espera (10.8); T6/cron no esperan |
+| `mail.send` ligado a `stamp.send` y contacto | ✅ factura · ⚠️ NC | `schemas/siigo.ts` (`mailSendFor`, `superRefine`); NC hereda `true` por decisión de Jean (10.13) |
+| Ítem sin mapear bloqueado antes de Siigo | ✅ factura · ❌ NC parcial | `provetToSiigo.ts` (`UnmappedItemError`) + `payloadItemGuard.ts` en `invoices/route.ts:570` |
+| `stamp.send` = modo de BD (pregunta 6) | ✅ | `emissionModeStore.ts` + `invoices/route.ts` (10.14) |
+| Redondeo | ✅ sandbox (R1) | `EVIDENCIA_APIS.md §1.16`: 35.000 y 58.000 exactos; la app no cambia |
+| Pago mixto, retenciones, medio de pago | ✅ decidido | `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` H-17 (10.20) |
+
+**Defectos B1–B13:**
+
+| # | Estado | Cerrado por / residuo |
+|---|---|---|
+| B1 | ✅ | 10.5 |
+| B2 | ✅ | 10.2, 10.3. **Pendiente 👤:** Jean deja una sola variable en Vercel (pregunta 7) |
+| B3 | ✅ | 10.7 + 10.9 (el navegador ya no reintenta `requests_limit` en la factura). La NC total aún reintenta desde el navegador (§H) |
+| B4 | ✅ parcial | 10.8: una espera en reconciliación; la pasada programada corta en el primer 429 (§12.4) |
+| B5 | ✅ factura | 10.10 + 10.12. NC parcial sin guard (§H) |
+| B6 | ✅ | 10.11: el respaldo vive en `catalog_mapping` (`__fallback__`), `localStorage` solo migra el valor legado |
+| B7 | ✅ factura · ⚠️ NC | 10.13. NC con contacto heredado; rama X sin cubrir (§12.4, §H) |
+| B8 | ✅ sandbox | 10.16 (R1). No probados `quantity` > 1, descuentos ni varias líneas; confirmar en la primera emisión real (P-1) |
+| B9 | ✅ | 10.19 |
+| B10 | ✅ | 10.18 |
+| B11 | ✅ | 10.18 (`page_size=100`, tope 10 páginas ⇒ `catalog_truncated`) |
+| B12 | ✅ | 10.19 |
+| B13 | ✅ | 10.4 (rutas borradas) |
+
+**F10** (`/auth` sin `Partner-Id`, dos URL base, `mail.send` en sandbox): cerrado. Registrado en `PROJECT_STATE.md → Resolved — Tarea 10`.
+
+**Decisiones de 10.21 sobre los dos ítems que 10.16 dejó para el cierre** (sin código: este cierre es solo documentación):
+- **`already_exists` con `[number]` −1:** se **deja como está**. Tratarlo como «el documento existe» falla cerrado (el claim queda
+  `unknown` y lo resuelve la reconciliación por marca, T6), y distinguirlo por el texto del mensaje sería parsear un mensaje
+  de Siigo medido **una vez**. Abierto en §H para decidir con más muestras.
+- **`siigoRounding.ts`:** código muerto con una fórmula **refutada** por la sonda. Propuesta: **borrarlo** con su test, no
+  corregirlo (corregirlo con dos vectores sería fijar una hipótesis). Abierto en §H como microtarea propia.
+
+**Abiertos que impiden llamar «completa» a T10** (cada uno en §H con su destino):
+1. 👤 Jean: verificar `SIIGO_PARTNER_ID` = `factElectVet` y una sola URL en Vercel (Production y Preview) **antes** de desplegar.
+2. 👤 Despliegue: 10.12 bloquea toda emisión hasta que un administrador haga Ajustes → Mapeo → Sincronizar → Guardar.
+3. 🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).
+4. 🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.
+5. Primera emisión real (P-1) sin hacer: el redondeo con `quantity` > 1/descuentos, `Retry-After` y el 429 siguen sin observarse.
+6. El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet (hallazgo D de §11.1 sigue siendo la causa raíz).
 
 ---
 
@@ -6297,6 +6353,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 | 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
 | 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
+| 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -7083,8 +7140,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   recargar. Es el comportamiento buscado.
 - **(10.16, abierto, medio) `already_exists` no siempre prueba que el documento existe.** La sonda recibió 400
   `already_exists: The number already exists: -1 [number]` sin crear nada (comprobante con consecutivo roto).
-  `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». Revisar en 10.21 si la app debe
-  distinguir `[number]` −1 (error del comprobante) de un duplicado real.
+  `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». **Decidido en 10.21: se deja** (falla
+  cerrado; el claim queda `unknown` y lo resuelve T6). Reabrir si se mide otra respuesta `already_exists` con `[number]` −1.
 - **(10.16, abierto, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
-  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores: decidir en 10.21 si se corrige con los vectores
-  observados (35.000 → 35.000; 58.000 → 58.000) o se borra.
+  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Decidido en 10.21: borrar** (archivo + test) en
+  microtarea propia; corregirlo con dos vectores fijaría una hipótesis.

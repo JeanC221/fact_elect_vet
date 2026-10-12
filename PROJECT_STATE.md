@@ -1555,6 +1555,29 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   (el servidor confía en el `customer` del navegador) mitigado, no resuelto; dirección y ciudad se exigen también a
   terceros que ya existen en Siigo. 3.333 tests.
 
+### Resolved — Tarea 10, contrato Siigo (2026-10-12)
+
+- **T10 cerrada con excepciones (2026-10-12, `AUDIT_REPORT.md §12.6`) — cada petición a Siigo cumple el contrato y ningún
+  ítem sin justificar llega al documento DIAN (F10):** `Partner-Id` validado y enviado también en `POST /auth`
+  (`invalid_partner_id` sin petición si es inválido); una sola URL base (`SIIGO_API_BASE_URL`, `SIIGO_BASE_URL` como alias,
+  conflicto ⇒ error sin petición); espera acotada ante 429 en el POST de factura (clave nueva, misma marca, dentro del
+  deadline de 280 s) y una espera en las lecturas de reconciliación donde una persona espera; el navegador ya no reintenta
+  `requests_limit` en la emisión; ítem sin mapear bloqueado en el mapper y en el servidor (`payloadItemGuard.ts`, 400 antes
+  del claim, contra una instantánea de código e impuestos guardada en `catalog_mapping`; el código de respaldo vive allí,
+  no en `localStorage`); `mail.send` ligado a `stamp.send` y a un contacto; `stamp.send` fijado por el servidor al modo de BD;
+  catálogos con error tipado y paginados; textos de error corregidos; rutas `/api/products` y `/api/payment-types` borradas.
+  Redondeo **medido en sandbox (R1)**: 35.000 al 19 % y 58.000 al 5 % cuadran exactos; la app no cambia.
+  **Excepciones:** NC parcial sin guard de ítems y NC total/parcial sin espera ante 429 en el servidor; consulta con regalo
+  ⇒ 400 `total_mismatch`; el guard valida por conjunto de códigos, no por línea↔ítem de Provet; redondeo no probado con
+  `quantity` > 1, descuentos ni varias líneas; `Retry-After` y el 429 nunca observados; `siigoRounding.ts` (código muerto,
+  fórmula refutada) por borrar. 3.490 tests.
+- **Partner-Id:** el valor es el **nombre del software** en camelCase, no una credencial de Siigo; Jean fijó `factElectVet`
+  (2026-10-07). Verificar que Vercel (Production y Preview) y `.env.local` lo tengan antes de desplegar. Sustituye la nota
+  del backlog «`Partner-Id` regex… not tightened»: ya se valida (H-3, 10.5).
+- **H-17** (medio de pago, pago mixto, retenciones): decidido en 10.20, ver su fila arriba. Sin tarea nueva.
+- **Despliegue 👤:** tras desplegar 10.12 toda emisión da 400 hasta que un administrador haga Ajustes → Mapeo →
+  Sincronizar → Guardar (mapeos previos a 10.11 sin instantánea).
+
 ### Resolved — Tarea 11, seguimiento del estado DIAN (2026-10-06)
 
 - **T11 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §10.6`) — el estado DIAN deja de escribirse una sola vez:**
@@ -2812,7 +2835,7 @@ below is post-plan work, ordered by what blocks it.
   grounds: being paid to build the site, and the site processing billing. Hobby
   also retains runtime logs for **1 hour**, which is unworkable for a legal
   invoicing system — a 20:00 emission failure is undiagnosable by 08:00.
-- **`Partner-Id` regex.** `siigoApi.ts:26` accepts hyphens
+- **`Partner-Id` regex.** *(Resuelto en T10, 10.5 — ver «Resolved — Tarea 10»; texto histórico.)* `siigoApi.ts:26` accepts hyphens
   (`/^[A-Za-z0-9-]+$/`); Siigo documents it as alphanumeric without special
   characters. **Deliberately not tightened**: doing so blind could invalidate a
   value already configured in production. Verify the real value first.
