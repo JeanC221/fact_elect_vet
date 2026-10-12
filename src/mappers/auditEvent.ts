@@ -76,6 +76,9 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "auth.login_failed": z.object({ count: z.number().int().min(1) }).partial().strict(),
+  // Task 8.4 — `scripts/usuarios.ts`: the new user's role. The other `staff.*` events carry no detail
+  // (the affected user's id goes in `related_id`; never their email or name).
+  "staff.user_created": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "claim.reconcile": z
     .object({ previousStatus: shortText, absentCount: count, trigger: z.enum(RECONCILE_TRIGGERS), persisted: bool })
     .partial()

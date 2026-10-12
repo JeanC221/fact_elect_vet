@@ -6681,8 +6681,9 @@ Historial: columnas «Emitida por» / «Anulada por» con `display_name` (join e
 **H. Interacciones.**
 - **T1:** el login no está bajo el deadline de emisión; scrypt 2^17 se mide (8.2). `verifySession()` con caché no
   añade I/O medible a `POST /api/invoices`.
-- **T3:** RLS obligatoria en `staff_users` (13.1-E); eventos nuevos `staff.user_created`, `staff.user_deactivated`,
-  `staff.password_changed`, `staff.sessions_revoked` en la lista blanca de `auditEvent.ts`; `auth.login_failed`
+- **T3:** RLS obligatoria en `staff_users` (13.1-E); eventos nuevos `staff.user_created` (`detail.role`),
+  `staff.password_reset`, `staff.user_deactivated`, `staff.user_reactivated`, `staff.sessions_revoked` (script, 8.4) y
+  `staff.password_changed` (la propia persona, 8.8) en la lista blanca de `auditEvent.ts`; `auth.login_failed`
   sigue agregado y anónimo (nunca el email).
 - **T4/T12:** el actor se escribe en la **misma** transacción que la fila de historial; no cambia ningún estado.
 - **T5:** `editing_by` sigue siendo el puesto (una persona con dos equipos sigue viendo el aviso, §9.2-C).
@@ -6792,7 +6793,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     sobre `ttlFlight` (desaparecen el mapa de generaciones sin tope y la copia de la lógica; tope de entradas retirado:
     solo llegan ids de tokens firmados); #9 objetos congelados; #10 `refine` muerto de fecha.
 
-- [ ] **8.4 — Script de gestión de usuarios** 👤 (lo corre Jean)
+- [x] **8.4 — Script de gestión de usuarios** 👤 (lo corre Jean)
   - Modelo: **Opus** — crea credenciales y escribe en BD.
   - Archivos: `scripts/usuarios.ts` (nuevo) + test de las funciones puras.
   - Cambio: §13.2-E. Rechaza salida no-TTY; nunca imprime hashes; contraseña temporal solo en pantalla.
@@ -6800,6 +6801,37 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     personales; ningún `console.log` del hash ni de la temporal fuera del único print.
   - Commit: `feat(scripts): manage staff users from the terminal`
   - Depende de: 8.2, 8.3.
+  - **Resultado (2026-10-12):** `scripts/usuarios.ts` + `src/test/usuariosScript.test.ts` (26 tests: parser, contraseña,
+    TLS, filas de auditoría y `runCommand` contra una BD simulada). Comandos `crear --email --nombre --rol
+    admin|recepcion` (`recepcion` = `employee`), `resetear`, `desactivar`, `reactivar`, `cerrar-sesiones`, `listar`
+    (columnas explícitas, sin hash), `--ayuda`. Cada cambio es **una transacción con su fila de auditoría**
+    (`lock_timeout` 5 s, `statement_timeout` 15 s): `staff.user_created` (`detail.role`), `staff.password_reset`,
+    `staff.user_deactivated`, `staff.user_reactivated`, `staff.sessions_revoked`; `actor_role = 'system'`,
+    `actor_user_id` NULL, id del afectado en `related_id`; la fila pasa por `sanitizeAuditEvent` al escribirse (si la
+    rechaza, se revierte todo). Contraseña temporal: 20 símbolos de un alfabeto de 56 sin 0/O/1/l/I (`randomBytes`
+    con descarte de bytes ≥ 224, sin sesgo), en grupos de 4 con guiones (24 caracteres, ~116 bits); se imprime una vez
+    por stdout **solo si stdout es TTY** (si no, se niega antes de generar, derivar o conectar); a la BD va solo el hash
+    (`hashPassword`, 2^17). `resetear` pone `must_change_password = true` y sube `session_epoch`; `desactivar` pone
+    `active = false` y sube `session_epoch` (reactivar no revive tokens viejos) y **se niega a dejar 0 admins activos**
+    (bloquea a todos los admins activos en orden de id antes que al afectado). TLS: verificado con
+    `SUPABASE_DB_CA_CERT`; sin CA solo `localhost`/loopback; se rechaza una URL con `?host=`, `?hostaddr=`, `?ssl*=` o
+    `?uselibpqcompat=` (pg los aplica **encima** de la opción `ssl`: `?sslmode=disable` apagaría el TLS — medido con
+    `pg-connection-string`). Un error se imprime solo por su mensaje (el `detail` de pg puede citar el hash).
+    **Medido** contra Postgres 16.14 local con `SQL_C19` + `SQL_T3_auditoria` + `SQL_T5_cola` + `SQL_T8_identidad`
+    (TTY simulada con `script`): crear ×4, duplicado ⇒ exit 1 sin print; la temporal verifica con `verifyPassword` y
+    `needsRehash` = false (N = 131072); resetear cambia hash, `must_change_password` y epoch; desactivar ×2 (segundo:
+    «ya estaba», sin evento), última admin ⇒ rechazo; reactivar; cerrar-sesiones; inexistente ⇒ exit 1 sin evento;
+    salida a archivo ⇒ exit 1, 0 bytes en stdout. `audit_events`: 1 fila por cambio, `actor_user_id` NULL, **0 filas**
+    que contengan correo, nombre o `scrypt`. Carrera: dos `desactivar` simultáneos sobre los 2 únicos admins, 4 rondas
+    (una con el bloqueo retenido 2 s por otra transacción) ⇒ siempre exactamente 1 admin activo.
+    `/code-review high`: 10 hallazgos, 8 aplicados: #1/#2 `?host=`/`?sslmode=` en la URL pasaban por encima del TLS
+    (rechazados; host vacío también, pg caería a `PGHOST`); #3/#4 correo y nombre rechazan invisibles (`\p{C}`,
+    U+2028/2029: ESC, U+202E, ancho cero), `listar` los enmascara; #6 `resetear` sube el epoch (no depende de que 8.6
+    meta el hash en `sv`); #7 auditoría vía `sanitizeAuditEvent` al escribir (`tsx` resuelve los `@/` internos por
+    `tsconfig`); #9 opción repetida, opciones sin comando y `--ayuda` con comando ⇒ error, no «ayuda, exit 0»; #10
+    `preflight` único (ayuda + TTY) para `main` y `runCommand`. #5 (nombres de evento ≠ §13.2-H) ⇒ se corrige §13.2-H:
+    `staff.password_changed` queda para el cambio por la propia persona (8.8). #8 descartado: el SQL del script va por
+    email, en transacción con su auditoría; el del almacén va por id y sin auditoría (otro llamador, otro contrato).
 
 - [ ] **8.5 — Rate limit por email e IP, atómico, con purga**
   - Modelo: **Opus** — autenticación.
@@ -7099,6 +7131,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
 | 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
 | 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
+| 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
