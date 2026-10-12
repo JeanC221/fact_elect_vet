@@ -5929,7 +5929,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     guard de 10.12 garantiza payload ≡ mapeo guardado, no ≡ configuración actual de Siigo; la frescura depende de
     «Sincronizar» antes de «Guardar». Commit `48d2212`.
 
-- [x] **10.12 — Guard de servidor de código e impuestos por ítem** — 3.447 tests / 132 archivos
+- [x] **10.12 — Guard de servidor de código e impuestos por ítem** — `6220878`, 3.447 tests / 132 archivos
   - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
   - Archivos: `src/mappers/payloadItemGuard.ts` (nuevo, puro) + test, `invoices/route.ts`.
   - Cambio: §12.2-D.2, ruta (una sola consulta a `catalog_mapping` para pagos e ítems). **§1B.**
