@@ -6177,7 +6177,7 @@ de §R (una sola fila «10.22–10.27»).
     `/code-review high`: 7 hallazgos — #1 aplicado; #2–#6 → §H; #7 (unificar `isGiftLine` con los `.refine` de `siigo.ts`)
     descartado: los tres predicados expresan reglas distintas. Gates: `tsc` 0, 133 archivos / 3.500 tests, `next build` exit 0. Commit `695638d`.
 
-- [ ] **10.23 — Guard de código e impuestos en la NC parcial**
+- [x] **10.23 — Guard de código e impuestos en la NC parcial**
   - Modelo: **Opus** — impuestos de un documento DIAN, claim de NC. `/code-review high`.
   - Archivos: `src/app/api/partial-credit-notes/route.ts`, `src/mappers/payloadItemGuard.ts` (aceptar el tipo de ítem de la NC)
     + tests.
@@ -6190,6 +6190,28 @@ de §R (una sola fila «10.22–10.27»).
     del guard fallan los casos 400. Cierra §H «(plan T10) NC parcial sin guard de ítems».
   - Commit: `fix(credit-notes): verify partial credit note items against the saved mapping`
   - Depende de: —.
+  - **Hecho (2026-10-12).** `partial-credit-notes/route.ts` lee `catalog_mapping.items` (una consulta, `readItemMapping`:
+    ilegible ⇒ `null` ⇒ bloquea; sin fila ⇒ `[]`) y llama a `checkPayloadItems` ⇒ 400 `unmapped_item`/`item_taxes_mismatch`;
+    fallo de BD ⇒ 503 `database_unavailable`. `payloadItemGuard.ts` tipado por lo que lee (`code`, `description`, `taxes`).
+    **Desvíos:** (a) el plan decía que los códigos ya estaban en `auditEvent.ts`: solo en las reglas de la **factura**; en
+    `PARTIAL_CREDIT_NOTE_EMIT_RULES` un 400 `unmapped_item` salía `failed` y el 503 `uncertain` ⇒ añadidos como `blocked`
+    (tercer archivo de código). (b) El guard corre **antes de Provet**, no solo antes del claim: un rechazo no gasta lecturas
+    de Provet. (c) Los mensajes del guard decían «recargue la consulta»; ahora «la consulta o la cola de notas crédito»
+    (hallazgo #6). (d) El test de 4.4 que enumera las consultas a BD incluye la lectura del mapeo (antes de `BEGIN`).
+    **§1B:** (1) documentado: Siigo no aplica impuesto sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`, citado en el guard); el
+    guard es el de 10.12 reutilizado, no una defensa nueva. (2) Campo nativo: Siigo no valida un payload contra el mapeo de la
+    app; no hay sustituto nativo. (3) Existe en los datos: el navegador arma los ítems con el mismo mapeo
+    (`toPartialCreditNotePayload`, `partialCreditNote.ts:269-283`) y una línea sin mapear sale con el código de Provet y sin
+    `taxes`: forma real, no artefacto del tenant demo. (4) Si dispara mal: 400 antes de Provet, claim y Siigo (nada creado ni
+    retenido); se recupera mapeando el ítem / Sincronizar + Guardar. Peor caso: una factura emitida con un ítem luego
+    desmapeado o sin mapear no admite NC parcial hasta mapearlo (→ §H); sin emisiones de producción aún (P-1 abierto).
+    Tests: +9 casos ×2 modos del escritor de auditoría (código fuera de la instantánea, línea sin mapear del navegador,
+    impuestos distintos, sin impuestos, mapeo previo a 10.11 ⇒ «Sincronizar… Guardar», `items` ilegible, sin fila ⇒ 400 sin
+    Provet/claim/Siigo; BD caída ⇒ 503; válido ⇒ 200 con una sola lectura) + 3 de auditoría (`blocked`). RED: 21 fallos.
+    Mutación: sin el `return` del guard fallan 16 (los 7 casos 400 ×2 + 2 de auditoría). `/code-review high`: 7 hallazgos —
+    #6 aplicado; #1, #2, #3, #5 → §H; #4 (el navegador toma impuestos del catálogo vivo, el guard de la instantánea)
+    descartado: mismo diseño que la factura en 10.12 («payload ≡ mapeo guardado»); #7 (lectura sin deadline) ya en §H
+    «(10.14) Lecturas de BD previas al claim sin deadline». Gates: `tsc` 0, 133 archivos / 3.524 tests, `next build` exit 0.
 
 - [ ] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
   - Modelo: **Opus** — Idempotency-Key, deadline y claim de NC. `/code-review high`.
@@ -7180,7 +7202,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(9.6, abierto, bajo) `customer_type` 1–4 sugiere NIT con `id_number`** si no hay `vat_number` (#7): misma regla que
   ya tenía la razón social; es una sugerencia que la recepcionista confirma y el DV estricto la frena si no cuadra.
 
-- **(plan T10, abierto) NC parcial sin guard de ítems.** `buildPartialPayloadFromQueueItem` arma en el navegador los
+- ~~**(plan T10, abierto) NC parcial sin guard de ítems.**~~ **Cerrado en 10.23.** `buildPartialPayloadFromQueueItem` arma en el navegador los
   ítems de la NC parcial con el mismo mapeo que la factura (`page.tsx:351-358`); el guard de código e impuestos de
   10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
 - ~~**(10.12, abierto, 🟠) Consulta con regalo ⇒ 400 `total_mismatch` en la ruta.**~~ **Cerrado en 10.22.** H-18 emite la línea de obsequio con
@@ -7264,3 +7286,20 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.22, abierto, 🟡) «El regalo no mueve el total de Siigo» no está medido.** §3.8 es [DOC] y no dice si Siigo suma el
   IVA del obsequio (`tax_base` × tarifa, `taxpayer: "Company"`) al `total`. Si lo sumara, `payments` ≠ `total` ⇒ 400
   `invalid_total_payments` (sin documento creado; falla cerrado). Candidato a un caso más de la sonda 10.27.
+- **(10.23, abierto, 🟠) La NC parcial también valida por conjunto de códigos, no por línea↔ítem de Provet.** Un POST
+  directo puede abonar la línea de un producto gravado con el código (e impuestos, `[]`) de otro producto mapeado exento: los
+  dos pares están en la instantánea y cantidades/importes cuadran con Provet ⇒ NC sin reverso de IVA. La ruta ya tiene
+  `analysis.lines[i].itemCode` tras leer Provet: el cruce es barato. 10.25 lo planea **solo para la factura**: ampliarla a la
+  NC parcial o abrir microtarea hermana.
+- **(10.23, abierto, 🟡) La NC parcial se compara con el mapeo actual, no con lo que llevó la factura original.** (a) Una
+  factura con una línea sin mapear (emitida antes de 10.10) no admite NC parcial: 400 `unmapped_item` hasta mapear el ítem,
+  y entonces la NC abona un producto que la factura no tenía. (b) Si el ítem se remapea de un producto gravado a uno exento
+  tras facturar, la NC sale con el nuevo y pasa el guard. Lo correcto sería copiar código e impuestos de la línea de la
+  factura en Siigo (como la anulación total, `creditNoteFromSiigoInvoice`). Sin emisiones de producción aún (P-1).
+- **(10.23, abierto, bajo) El drawer de NC parcial no bloquea antes de enviar una línea sin mapear.** `toPartialCreditNotePayload`
+  (`partialCreditNote.ts:278-280`) sigue cayendo al código de Provet sin `taxes` y su comentario («this one does not yet») ya
+  es falso: el servidor lo rechaza. Falta el equivalente de `UnmappedItemError` (10.10) en el navegador; hoy el usuario ve el
+  400 tras pulsar Emitir.
+- **(10.23, abierto, bajo) `readItemMapping` (NC parcial) duplica la rama `items` de `readCatalogMapping` (factura).** Mismo
+  SQL, mismo `safeParse`, misma regla «ilegible ⇒ `null`». Un archivo de ruta no puede exportar nombres arbitrarios: moverla
+  a un servicio compartido (tocaría `invoices/route.ts`).

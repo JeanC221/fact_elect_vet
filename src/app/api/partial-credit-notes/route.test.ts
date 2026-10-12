@@ -38,7 +38,8 @@ vi.mock("@/services/creditNoteClaims", async () => {
  */
 const { invoicesTable, dbState, dbQuery } = vi.hoisted(() => {
   const invoicesTable = new Map<string, Record<string, unknown>>();
-  const dbState = { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null };
+  // Task 10.23 — `catalog_mapping.items` as the item guard reads it (`null` = no row).
+  const dbState = { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null, mappingItems: null as unknown };
   const dbQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
     const q = sql.trim();
     if (dbState.failOn.some((f) => q.includes(f))) throw new Error(`simulated DB failure on: ${q.slice(0, 40)}`);
@@ -48,6 +49,9 @@ const { invoicesTable, dbState, dbQuery } = vi.hoisted(() => {
       invoicesTable.clear();
       for (const [k, v] of dbState.snapshot) invoicesTable.set(k, v);
       dbState.snapshot = null;
+    }
+    if (q.includes("FROM catalog_mapping")) {
+      return dbState.mappingItems === null ? { rowCount: 0, rows: [] } : { rowCount: 1, rows: [{ items: dbState.mappingItems }] };
     }
     const id = String(params[0] ?? "");
     if (q.includes("FROM invoices WHERE invoice_id = $1")) {
@@ -150,6 +154,11 @@ const FULL_ROWS = [...PARTIAL_ROWS, r({ url: `${B}/invoicerow/602/`, invoice: `$
 
 const mapping = { items: [{ provetCode: "11", siigoProductId: "P-11" }], payments: [], version: 1, updatedAt: "x", documentTypeId: 1, creditNoteDocumentTypeId: 162, sellerId: 3 } as unknown as CatalogMapping;
 const products = [{ id: "P-11", code: "CONS-01", name: "Consulta", taxes: [{ id: 7 }] }] as unknown as SiigoProduct[];
+/** Task 10.23 — the same mapping as saved since 10.11: code and tax snapshot, plus the fallback entry. */
+const SAVED_ITEMS = [
+  { provetCode: "11", siigoProductId: "P-11", siigoProductCode: "CONS-01", siigoTaxIds: [7] },
+  { provetCode: "__fallback__", siigoProductId: null },
+];
 
 function validPayload(reason = 1) {
   const a = analyzeProvetCreditNote({ creditNote: NC(-100), creditNoteRows: PARTIAL_ROWS, originalInvoice: ORIGINAL, originalRows: ROWS });
@@ -191,6 +200,7 @@ beforeEach(() => {
   });
   dbState.failOn = [];
   dbState.snapshot = null;
+  dbState.mappingItems = SAVED_ITEMS;
 });
 
 /**
@@ -316,6 +326,97 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
   });
 
+  describe("POST /api/partial-credit-notes — task 10.23: items against the saved mapping", () => {
+    const refusedBeforeAnything = () => {
+      expect(fetchCreditNotes).not.toHaveBeenCalled();
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).not.toHaveBeenCalled();
+    };
+    const withItem = (patch: Record<string, unknown>) => {
+      const p = validPayload();
+      return { ...p, items: [{ ...p.items[0], ...patch }] };
+    };
+
+    it("a code outside the snapshot → 400 unmapped_item, no Provet, claim or Siigo", async () => {
+      const res = await POST(post(body(withItem({ code: "OTRO-99" }))));
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("unmapped_item");
+      expect(json.error.message).toMatch(/OTRO-99/);
+      refusedBeforeAnything();
+    });
+
+    it("an unmapped Provet line (Provet code, no taxes — the browser's fallback) → 400 unmapped_item", async () => {
+      const p = validPayload();
+      const { taxes: _taxes, ...line } = p.items[0];
+      const res = await POST(post(body({ ...p, items: [{ ...line, code: "11" }] })));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("unmapped_item");
+      refusedBeforeAnything();
+    });
+
+    it("taxes other than the snapshot's → 400 item_taxes_mismatch", async () => {
+      const res = await POST(post(body(withItem({ taxes: [{ id: 8 }] }))));
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("item_taxes_mismatch");
+      expect(json.error.message).toMatch(/enviados \[8\], mapeo \[7\]/);
+      refusedBeforeAnything();
+    });
+
+    it("no taxes on a line whose snapshot has them → 400 item_taxes_mismatch", async () => {
+      const p = validPayload();
+      const { taxes: _taxes, ...line } = p.items[0];
+      const res = await POST(post(body({ ...p, items: [line] })));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("item_taxes_mismatch");
+      refusedBeforeAnything();
+    });
+
+    it("a mapping saved before 10.11 (no snapshot) → 400 unmapped_item telling to Sincronizar and Guardar", async () => {
+      dbState.mappingItems = [{ provetCode: "11", siigoProductId: "P-11" }];
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("unmapped_item");
+      expect(json.error.message).toMatch(/Sincronizar.*Guardar/);
+      refusedBeforeAnything();
+    });
+
+    it("unreadable stored items → 400 unmapped_item (blocks, never \"anything goes\")", async () => {
+      dbState.mappingItems = "no es un arreglo";
+      const res = await POST(post(body()));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("unmapped_item");
+      refusedBeforeAnything();
+    });
+
+    it("no catalog_mapping row → 400 unmapped_item", async () => {
+      dbState.mappingItems = null;
+      const res = await POST(post(body()));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("unmapped_item");
+      refusedBeforeAnything();
+    });
+
+    it("catalog_mapping cannot be read → 503 database_unavailable, nothing claimed or sent", async () => {
+      dbState.failOn = ["FROM catalog_mapping"];
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(503);
+      expect(json.error.code).toBe("database_unavailable");
+      refusedBeforeAnything();
+    });
+
+    it("valid items → emitted as before, mapping read once", async () => {
+      const res = await POST(post(body()));
+      expect(res.status).toBe(200);
+      expect(submitCreditNote).toHaveBeenCalledTimes(1);
+      expect(dbQuery.mock.calls.filter(([sql]) => String(sql).includes("FROM catalog_mapping"))).toHaveLength(1);
+    });
+  });
+
   describe("POST /api/partial-credit-notes — claim outcomes", () => {
     it("precondition (no invoice yet) → 409 credit_note_precondition with 'Emita primero la factura'", async () => {
       vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditNotePreconditionError("no_invoice", "7"));
@@ -407,9 +508,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const [, , client] = vi.mocked(closeCreditNoteClaim).mock.calls[0];
       expect(client).toBeDefined();
       const sql = dbQuery.mock.calls.map(([q]) => String(q).trim().split(/\s+/).slice(0, 2).join(" "));
-      expect(sql).toEqual(["BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
-      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[0]);
-      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[1]);
+      // Task 10.23 — the item mapping is read first, before the claim and outside the transaction.
+      expect(sql).toEqual(["SELECT items", "BEGIN", "SELECT invoice_id,", "INSERT INTO", "COMMIT"]);
+      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeGreaterThan(dbQuery.mock.invocationCallOrder[1]);
+      expect(vi.mocked(closeCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(dbQuery.mock.invocationCallOrder[2]);
     });
 
     it("consultationId comes from Provet's analysis, never from the original's row; siigoInvoiceId from payload.invoice", async () => {
@@ -809,6 +911,28 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     expect(res.status).toBe(502);
     expect(acquireCreditNoteClaim).not.toHaveBeenCalled();
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 502, code: "request_failed" })]);
+  });
+
+  it("10.23: an item refused by the mapping guard → `blocked` 400, amount not recorded", async () => {
+    const p = validPayload();
+    const res = await POST(post(body({ ...p, items: [{ ...p.items[0], code: "OTRO-99" }] })));
+
+    expect(res.status).toBe(400);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 400, code: "unmapped_item", amount_cents: null })]);
+  });
+
+  it("10.23: taxes refused by the mapping guard → `blocked` 400", async () => {
+    const p = validPayload();
+    await POST(post(body({ ...p, items: [{ ...p.items[0], taxes: [{ id: 8 }] }] })));
+
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 400, code: "item_taxes_mismatch" })]);
+  });
+
+  it("10.23: catalog_mapping unreadable → `blocked` 503 database_unavailable", async () => {
+    dbState.failOn = ["FROM catalog_mapping"];
+    await POST(post(body()));
+
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 503, code: "database_unavailable" })]);
   });
 
   it("no patient, payment method, CUFE or observations reaches the event", async () => {

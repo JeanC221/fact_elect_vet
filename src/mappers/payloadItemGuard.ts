@@ -1,5 +1,4 @@
 import { FALLBACK_PROVET_CODE, type ItemMapping } from "@/mappers/catalogMapping";
-import type { SiigoInvoicePayload } from "@/schemas/siigo";
 
 /**
  * Task 10.12 (§12.2-D.2) — server half of the unmapped-item guard. The
@@ -16,12 +15,15 @@ import type { SiigoInvoicePayload } from "@/schemas/siigo";
  *
  * `mapping` is `null` when the stored items are unreadable: treated like a
  * mapping saved before 10.11 (no snapshot), never as "anything goes".
+ *
+ * Task 10.23 — also the partial credit note's guard: typed by the fields it
+ * reads, so an invoice line and a credit-note line both fit.
  */
 export type PayloadItemCheck =
   | { ok: true }
   | { ok: false; code: "unmapped_item" | "item_taxes_mismatch"; message: string };
 
-type PayloadItem = SiigoInvoicePayload["items"][number];
+type PayloadItem = { code: string; description: string; taxes?: readonly { id: number }[] };
 
 // Ajustes → Mapeo and its PUT are admin-only (`proxy.ts`): say who can fix it.
 const RESAVE =
@@ -65,7 +67,7 @@ function predatesSnapshot(mapping: ItemMapping[]): boolean {
   );
 }
 
-export function checkPayloadItems(items: PayloadItem[], mapping: ItemMapping[] | null): PayloadItemCheck {
+export function checkPayloadItems(items: readonly PayloadItem[], mapping: ItemMapping[] | null): PayloadItemCheck {
   if (mapping === null) {
     return { ok: false, code: "unmapped_item", message: `El mapeo de catálogos guardado no se pudo leer. ${RESAVE}` };
   }
@@ -106,7 +108,7 @@ export function checkPayloadItems(items: PayloadItem[], mapping: ItemMapping[] |
       code: "unmapped_item",
       message:
         `Líneas con un código de Siigo que no está en el mapeo guardado: ${unmapped.map(lineLabel).join(", ")}. ` +
-        `Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta. No se envió nada a Siigo.`,
+        `Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta o la cola de notas crédito. No se envió nada a Siigo.`,
     };
   }
   if (unknownTaxes.length > 0) {
@@ -122,7 +124,7 @@ export function checkPayloadItems(items: PayloadItem[], mapping: ItemMapping[] |
       code: "item_taxes_mismatch",
       message:
         `Los impuestos de estas líneas no coinciden con el mapeo guardado: ${mismatched.join("; ")}. ` +
-        `Recargue la consulta; si el impuesto cambió en Siigo, sincronice y guarde el mapeo en Ajustes. No se envió nada a Siigo.`,
+        `Recargue la consulta o la cola de notas crédito; si el impuesto cambió en Siigo, sincronice y guarde el mapeo en Ajustes. No se envió nada a Siigo.`,
     };
   }
   return { ok: true };

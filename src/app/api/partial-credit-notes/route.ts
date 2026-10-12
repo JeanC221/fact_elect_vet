@@ -22,6 +22,9 @@ import { requireSession } from "@/services/routeGuard";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 import { withAudit } from "@/services/withAudit";
 import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
+import { catalogMappingSchema, type ItemMapping } from "@/mappers/catalogMapping";
+import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { getPool } from "@/services/db";
 import { partialCreditNoteRequestSchema as requestSchema } from "@/schemas/partialCreditNoteRequest";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +37,20 @@ function provablyCreatedNothing(err: unknown): boolean {
 }
 
 const fail = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
+
+/**
+ * Task 10.23 — `catalog_mapping.items` for `checkPayloadItems`, same rule as
+ * the invoice's `readCatalogMapping`: an unreadable value is `null` (blocks),
+ * never `[]` passed off as a valid mapping; no row → `[]` (every code
+ * unmapped). A query failure throws.
+ */
+async function readItemMapping(): Promise<ItemMapping[] | null> {
+  const result = await getPool().query<{ items: unknown }>("SELECT items FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return [];
+  const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
+  if (!items.success) console.error("[partial-credit-notes] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
+  return items.success ? items.data : null;
+}
 
 /**
  * Task 1.6 — shortest POST worth sending (same design value as task 1.5).
@@ -98,6 +115,20 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   if (!PARTIAL_ALLOWED_DIAN_REASONS.includes(payload.reason)) {
     return fail(400, "reason_not_allowed", "El motivo 2 (Anulación) no aplica a una nota crédito parcial. Si Provet revirtió la factura completa, use Anular en el historial.");
   }
+
+  // Task 10.23 (§12.2-D.2) — every line's code and taxes against the
+  // mapping's snapshot, like the invoice (10.12): the browser builds them
+  // (`toPartialCreditNotePayload`) and a direct POST could send any. Before
+  // Provet, the claim and Siigo: nothing is read, held or sent on a refusal.
+  let itemMapping: ItemMapping[] | null;
+  try {
+    itemMapping = await readItemMapping();
+  } catch (err) {
+    console.error("[partial-credit-notes] no se pudo leer catalog_mapping (ítems) antes del claim:", err);
+    return fail(503, "database_unavailable", "No se pudo leer la configuración de la base de datos. No se envió la nota crédito a Siigo y no quedó bloqueada; puede reintentar.");
+  }
+  const itemCheck = checkPayloadItems(payload.items, itemMapping);
+  if (!itemCheck.ok) return fail(400, itemCheck.code, itemCheck.message);
 
   // --- Re-derive the credit note from Provet ---------------------------------
   let analysis;

@@ -391,6 +391,10 @@ export const PARTIAL_CREDIT_NOTE_EMIT_RULES: CreditNoteEmitRules = {
     ...GUARD_REFUSALS,
     invalid_idempotency_key: [400],
     reason_not_allowed: [400],
+    // Task 10.23 — the item guard against the saved mapping, and its read, before Provet.
+    unmapped_item: [400],
+    item_taxes_mismatch: [400],
+    database_unavailable: [503],
     credit_note_not_found: [404],
     credit_note_invalid: [409],
     full_reversal_use_annulment: [409],
