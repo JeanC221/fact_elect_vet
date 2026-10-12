@@ -5972,7 +5972,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     un reintento con mapeo cambiado; guard tras las lecturas de Provet; parseo de `payments` duplicado con
     `invoiceHistoryRepair.readPaymentMappings` (preexistente, no cambia aquí).
 
-- [x] **10.13 — `mail.send` ligado a `stamp.send` y al contacto** — `HASH_PENDIENTE`, 3.457 tests / 132 archivos
+- [x] **10.13 — `mail.send` ligado a `stamp.send` y al contacto** — `4b1b570`, 3.457 tests / 132 archivos
   - Modelo: **Opus** — cambia el payload DIAN y un guard de servidor.
   - Archivos: `provetToSiigo.ts`, `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (+ `schemas/siigo.ts` refine).
   - Cambio: §12.2-E. **§1B.**
