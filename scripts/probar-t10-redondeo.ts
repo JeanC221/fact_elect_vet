@@ -26,7 +26,7 @@
  * Los ids NO se buscan en catálogos (no caben en el cupo): son los de la cuenta del
  * sandbox (tipo FV, vendedor, forma de pago sin vencimiento, un producto y los ids
  * de los impuestos IVA 19 % y IVA 5 %). Para listarlos, antes y aparte (SOLO LECTURA,
- * 1 `/auth` + 5 GET, fuera del cupo de escritura):
+ * 1 `/auth` + hasta 7 GET, fuera del cupo de escritura):
  *   npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --catalogos > catalogos-t10.txt
  *
  * CUPO AUTORIZADO POR JEAN (2026-10-07, pregunta 3 de §12.5): ≤ 1 `/auth` + 4 POST +
@@ -165,7 +165,7 @@ function authFailure(auth: { status: number; json: unknown }, username: string, 
 const list = (j: unknown): Rec[] => (Array.isArray(j) ? j : isRec(j) && Array.isArray(j.results) ? j.results : []).filter(isRec);
 
 /**
- * `--catalogos`: SOLO LECTURA, fuera del cupo de escritura (1 `/auth` + 5 GET). Lista los ids que
+ * `--catalogos`: SOLO LECTURA, fuera del cupo de escritura (1 `/auth` + hasta 7 GET). Lista los ids que
  * piden los argumentos de la sonda. Sin nombres de personas: de los usuarios, solo id y estado.
  */
 async function catalogs(h: Record<string, string>): Promise<void> {
@@ -184,12 +184,23 @@ async function catalogs(h: Record<string, string>): Promise<void> {
   const pts = await call("GET", "/v1/payment-types?document_type=FV", h);
   L(`\n## --payment-type — GET /v1/payment-types?document_type=FV → HTTP ${pts.status} (elija uno con due_date=false)`);
   for (const p of list(pts.json)) L(`  id=${String(p.id)} · ${String(p.name)} · due_date=${String(p.due_date)} · active=${String(p.active)}`);
-  const prods = await call("GET", "/v1/products?page_size=25", h);
-  L(`\n## --product — GET /v1/products?page_size=25 → HTTP ${prods.status}`);
-  for (const p of list(prods.json)) {
-    const tx = Array.isArray(p.taxes) ? p.taxes.filter(isRec).map((t) => `${String(t.id)}:${String(t.percentage)}%`).join(",") : "";
-    L(`  code=${String(p.code)} · ${String(p.name)} · active=${String(p.active)} · taxes=[${tx}]`);
+  // Sin filtro `active` en la API (§5.2): hasta 3 páginas de 100 (el sandbox compartido devuelve primero
+  // muchos productos inactivos) y se listan solo los ACTIVOS. 1 `/auth` + 4 GET + 3 = 8 ≤ MAX_REQUESTS.
+  L(`\n## --product — GET /v1/products?page_size=100 (hasta 3 páginas; solo activos, máx. 25)`);
+  let shown = 0;
+  for (let page = 1; page <= 3 && shown < 25; page++) {
+    const prods = await call("GET", `/v1/products?page_size=100&page=${page}`, h);
+    const rows = list(prods.json);
+    L(`  (página ${page} → HTTP ${prods.status}, ${rows.length} productos)`);
+    for (const p of rows.filter((p) => p.active === true)) {
+      if (shown >= 25) break;
+      const tx = Array.isArray(p.taxes) ? p.taxes.filter(isRec).map((t) => `${String(t.id)}:${String(t.percentage)}%`).join(",") : "";
+      L(`  code=${String(p.code)} · ${String(p.name)} · taxes=[${tx}]`);
+      shown++;
+    }
+    if (rows.length < 100) break;
   }
+  if (shown === 0) L("  (ningún producto activo en estas páginas)");
   L(`\nPeticiones HTTP: ${requests} · respuestas ≥ 400: ${failures}`);
   console.log(out.join("\n"));
 }
