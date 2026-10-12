@@ -6350,7 +6350,8 @@ de §R (una sola fila «10.22–10.27»).
   - Aceptación: salida pegada por Jean en `EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
     también para estos casos), o descuadra ⇒ rama R2 con la decisión (a) de Jean (±1 centavo aceptado) como microtarea nueva.
     Verificar antes sin red contra el `fetch` simulado que el script respeta el cupo.
-  - **Estado (2026-10-12): script listo, sonda SIN ejecutar** (falta autorización de Jean; sigue abierto en §12.6). Modo
+  - **Autorización de Jean (2026-10-12): sí, la corre él** (3 POST + 3 GET en sandbox, `stamp.send: false`, sin reintentos). Salida pendiente.
+  - **Estado (2026-10-12): script listo, sonda SIN ejecutar** (autorizada; sigue abierto en §12.6 hasta pegar la salida). Modo
     `--ampliada` en `scripts/probar-t10-redondeo.ts`: C1 `quantity` 3 × `taxed_price` **11.999** (el 11.900 del texto da base
     10.000 exacta, no prueba nada) ⇒ `payments` 35.997; C2 `discount` 10 ⇒ 31.500 **si es porcentaje** (la referencia dice «valor o
     porcentaje según configuración»: un total distinto es el dato, no hay cupo para repetir); C3 dos líneas 19 %/5 % ⇒ 93.000.
