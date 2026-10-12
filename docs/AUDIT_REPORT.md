@@ -6093,7 +6093,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `fix(invoices): match Siigo's per-line rounding`
   - Depende de: 10.16.
 
-- [ ] **10.18 — Catálogos: cuerpo leído con error tipado + paginación**
+- [x] **10.18 — Catálogos: cuerpo leído con error tipado + paginación** — 3.488 tests
   - Modelo: **Sonnet**.
   - Archivos: `siigoCatalogs.ts` (+ test).
   - Cambio: B10 (timeout de cuerpo ⇒ `request_timeout`; no-JSON/forma ⇒ `invalid_payload`) y B11 (`page_size=100`,
@@ -6101,6 +6101,12 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: tests de cuerpo cortado, no-JSON, 3 páginas, truncado.
   - Commit: `fix(catalogs): type Siigo catalog body errors and page through products`
   - Depende de: 10.6.
+  - **Hecho:** `getFromSiigo` lee el cuerpo con `try/catch` (`TimeoutError`/`AbortError` ⇒ `request_timeout`; no-JSON o forma
+    inválida ⇒ `invalid_payload`, nunca `SyntaxError`/`ZodError` crudo). `getAllPages` (productos y usuarios):
+    `?page=N&page_size=100` hasta `total_results` (sin él, hasta una página corta); tras 10 páginas con registros
+    pendientes ⇒ `SiigoApiError("catalog_truncated")` (código nuevo, sin texto propio en `errorTranslator`: 10.19).
+    «Respeta 10.6»: cada página conserva `status`/`Retry-After` del 429, pero **no duerme** (los catálogos no tienen
+    `Deadline`; el helper exige uno, igual que `withRateLimitWait`); la sincronización falla y se repite.
 
 - [ ] **10.19 — Textos de error**
   - Modelo: **Sonnet** — UI/textos.
