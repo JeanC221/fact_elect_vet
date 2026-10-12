@@ -129,6 +129,14 @@ planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redonde
 Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12**, las otras tres no).
 **Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
 
+**Decisión de hosting aplazada (Jean, 2026-10-12): se revisa al terminar T7, antes de salir a producción.** Opciones a
+evaluar entonces: (1) **Vercel Pro**, $20/mes, sin trabajo; cierra T-3 (Hobby prohíbe el uso comercial). (2) **Cloudflare
+Workers de pago**, $5/mes: el plan gratis no alcanza para Next.js (10 ms de CPU por petición); requiere migrar —no
+reescribir— vía OpenNext (`@vercel/blob`, `@vercel/functions`, `pg` vía Hyperdrive, cron, cabeceras) y una prueba previa
+(tamaño del paquete, `pg` + Supabase por Hyperdrive). **Reescribir desde cero: descartado** (la lógica de Siigo/Provet/DIAN
+y sus tests valen en cualquier hosting). Datos a re-verificar entonces: soporte de Next.js 16 en OpenNext, uso comercial
+en planes de Cloudflare, límites vigentes.
+
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
 | ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
