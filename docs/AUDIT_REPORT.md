@@ -6716,7 +6716,17 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     aplicados (#1 orden de bloqueo claims → `invoices` como la app, evita que Postgres aborte una emisión por
     interbloqueo; #2 trigger `updated_at`; #5 email sin espacios y con dominio; #6 N, r, p ≥ 1 y ≤ 512 caracteres;
     #3/#4/#10 test; #9 comentario), #7/#8 descartados (patrón de los otros 3 tests de esquema; el SQL no tiene `--`
-    en literales). **Pendiente 👤 Jean:** correrlo en Supabase (fase 0) y pegar V1–V7.
+    en literales).
+  - **Fase 0 aplicada (2026-10-12, 15:36 Bogotá, proyecto `fact-elect-vet`)** por Claude vía MCP de Supabase, **con
+    autorización explícita de Jean**. Antes: 0 claims `pending`/`annulling`, 0 NC `pending`, 0 transacciones activas
+    (último claim 2026-09-05). El script entero en una llamada agotó los 60 s del MCP **sin aplicar nada** (verificado:
+    sin tabla, sin columnas, 0 locks en espera); igual que en T3, se aplicó **por pasos**, cada uno idempotente: (1)
+    tabla + RLS + REVOKE juntos, (2) `invoice_claims`/`credit_note_claims`/`invoices`, (3) bloqueo, `audit_events`,
+    `login_rate_limits` + índices, (4) función, (5)–(6) cada trigger por separado (los dos juntos también agotaron el
+    tiempo sin aplicar nada). Verificación consolidada, **10/10 = esperado**: V1 12 columnas; V2 `cccccpu`; V3
+    `true|0|false|false|true` (RLS, 0 políticas, anon/authenticated sin acceso, `backup_reader` con SELECT); V4 6
+    columnas de actor `uuid NULL`; V5 `consultation_edit_locks:n, credit_note_claims:a, invoice_claims:a, invoices:a,
+    invoices:a`; V6 PK `(email_hash)`, `email=2`; V7 0 usuarios, 2 índices, 2 triggers. **8.3 desbloqueada.**
 
 - [ ] **8.2 — Parámetros scrypt OWASP + rehash**
   - Modelo: **Opus** — autenticación.
@@ -7040,7 +7050,8 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 | 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
 | plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
-| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0. Pendiente: Jean lo aplica (fase 0) |
+| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
+| 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
 
 ## H. Hallazgos durante la ejecución
 

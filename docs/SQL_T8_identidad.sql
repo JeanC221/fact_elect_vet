@@ -51,6 +51,10 @@
 -- se corrige: V1–V5 lo muestran y hay que avisar antes de seguir.
 -- No borra filas ni guarda datos personales.
 --
+-- Vía MCP de Supabase: el script entero en una llamada agota los 60 s sin
+-- aplicar nada (2026-10-12, como en T3); aplicarlo por pasos idempotentes y
+-- crear cada trigger en su propia llamada (§13.3, 8.1).
+--
 -- CUÁNDO CORRERLO: fuera del horario de atención (ninguna emisión en curso).
 -- ADD COLUMN pide un bloqueo exclusivo breve sobre invoice_claims,
 -- credit_note_claims, invoices, consultation_edit_locks, audit_events y
