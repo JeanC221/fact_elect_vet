@@ -133,7 +133,10 @@ Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **
 evaluar entonces: (1) **Vercel Pro**, $20/mes, sin trabajo; cierra T-3 (Hobby prohíbe el uso comercial). (2) **Cloudflare
 Workers de pago**, $5/mes: el plan gratis no alcanza para Next.js (10 ms de CPU por petición); requiere migrar —no
 reescribir— vía OpenNext (`@vercel/blob`, `@vercel/functions`, `pg` vía Hyperdrive, cron, cabeceras) y una prueba previa
-(tamaño del paquete, `pg` + Supabase por Hyperdrive). **Reescribir desde cero: descartado** (la lógica de Siigo/Provet/DIAN
+(tamaño del paquete, `pg` + Supabase por Hyperdrive). (3) **Contenedor o servidor siempre encendido** con
+`next start` (sin reescribir): encaja mejor con la carga de la app (pocos usuarios, POST a Siigo de hasta 120 s,
+reconciliación y cron en el mismo proceso, un solo contador del cupo de 100/min de Siigo, pool de Postgres normal, logs
+propios); precio y proveedor sin evaluar. **Reescribir desde cero: descartado** (la lógica de Siigo/Provet/DIAN
 y sus tests valen en cualquier hosting). Datos a re-verificar entonces: soporte de Next.js 16 en OpenNext, uso comercial
 en planes de Cloudflare, límites vigentes.
 
