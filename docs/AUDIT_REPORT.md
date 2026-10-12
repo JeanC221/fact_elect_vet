@@ -6911,6 +6911,16 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 7. **¿Se puede cambiar el rol de alguien con sesión abierta?** Con el diseño, el cambio surte efecto en ≤ 60 s. **Por
    defecto: sí**, sin aviso.
 
+**Respuestas de Jean (2026-10-12):**
+
+| # | Respuesta | Decisión vigente |
+|---|---|---|
+| 1 | 1–2 recepcionistas, Jean (admin, para revisar fallos) y la dueña | **4 usuarios como máximo:** recepcionistas = `recepcion`; **Jean = `admin` con usuario propio en producción** (cambia el valor por defecto); **la dueña = `admin`** (segundo admin, cubre la emergencia de la pregunta 2). **Falta 👤:** nombre visible y correo de cada persona — se piden en 8.18, antes de crear usuarios |
+| 2 | No | **Sin acceso de emergencia por `ADMIN_*`:** el par de env vive solo durante la transición (`LEGACY_SHARED_LOGIN`) y se borra en 8.20. La emergencia se cubre con dos admins en la tabla + el script de 8.4 |
+| 3 | «Como crees que es mejor» | **Decisión de Claude: solo script en T8; 8.22 (panel) aplazado.** Con ≤ 4 usuarios las altas, bajas y reseteos son raros, y un panel que crea credenciales desde la web es superficie de ataque nueva (Opus + revisión). Se reabre si un reseteo de contraseña llega a depender de Jean más de lo tolerable o si la dueña lo pide |
+| 4 | Dale | **Mínimo 15 caracteres** (frase de 3–4 palabras), máximo 128 |
+| 5–7 | Sin respuesta | **Por defecto:** rate limit email 5/15 min e IP 30/15 min; «cerrar sesión» solo en ese equipo; cambio de rol con sesión abierta permitido (efecto ≤ 60 s) |
+
 ---
 
 ## R. Registro de ejecución
