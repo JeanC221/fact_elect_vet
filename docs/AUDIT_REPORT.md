@@ -6175,7 +6175,7 @@ de §R (una sola fila «10.22–10.27»).
     ⇒ rechazado; regalo con `taxpayer: "Customer"` ⇒ rechazado; `price: 0` + `taxed_price` ⇒ `invalid_payload`, como hoy).
     Mutación: sin el filtro fallan pago+regalo y total distinto; sin la condición de `taxpayer` falla el caso `"Customer"`.
     `/code-review high`: 7 hallazgos — #1 aplicado; #2–#6 → §H; #7 (unificar `isGiftLine` con los `.refine` de `siigo.ts`)
-    descartado: los tres predicados expresan reglas distintas. Gates: `tsc` 0, 133 archivos / 3.500 tests, `next build` exit 0.
+    descartado: los tres predicados expresan reglas distintas. Gates: `tsc` 0, 133 archivos / 3.500 tests, `next build` exit 0. Commit `695638d`.
 
 - [ ] **10.23 — Guard de código e impuestos en la NC parcial**
   - Modelo: **Opus** — impuestos de un documento DIAN, claim de NC. `/code-review high`.
