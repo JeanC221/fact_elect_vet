@@ -146,6 +146,22 @@ function amountsOf(inv: unknown): string[] {
   return lines;
 }
 
+/**
+ * Diagnóstico de un `/auth` fallido sin revelar secretos: host, error de Siigo y la FORMA
+ * de las variables (longitudes, espacios/comillas/BOM sobrantes), nunca su valor.
+ */
+function authFailure(auth: { status: number; json: unknown }, username: string, accessKey: string, partnerId: string): string {
+  const shape = (v: string) =>
+    `${v.length} caracteres${v !== v.trim() ? ", CON espacios al borde" : ""}${/^["']|["']$/.test(v) ? ", CON comillas" : ""}${v.includes("\uFEFF") ? ", CON BOM" : ""}`;
+  return [
+    `POST /auth respondió HTTP ${auth.status} en ${new URL(siigoApiBaseUrl()).host}.`,
+    `  Siigo: ${errorsOf(auth.json)}`,
+    `  SIIGO_USERNAME: …@${username.split("@")[1] ?? "?"} (${shape(username)})`,
+    `  SIIGO_ACCESS_KEY: ${shape(accessKey)}`,
+    `  SIIGO_PARTNER_ID: ${shape(partnerId)}`,
+  ].join("\n");
+}
+
 const list = (j: unknown): Rec[] => (Array.isArray(j) ? j : isRec(j) && Array.isArray(j.results) ? j.results : []).filter(isRec);
 
 /**
@@ -189,7 +205,7 @@ async function main(): Promise<void> {
     log("Autenticando...");
     const auth = await call("POST", "/auth", { "Partner-Id": partnerId }, { username, access_key: accessKey });
     const token = isRec(auth.json) ? auth.json.access_token : undefined;
-    if (auth.status !== 200 || typeof token !== "string") throw new Error(`POST /auth respondió HTTP ${auth.status}; revise las credenciales del sandbox.`);
+    if (auth.status !== 200 || typeof token !== "string") throw new Error(authFailure(auth, username, accessKey, partnerId));
     return catalogs({ "Partner-Id": partnerId, Authorization: `Bearer ${token}` });
   }
   const documentType = Number(arg("document-type", /^\d+$/));
@@ -207,7 +223,7 @@ async function main(): Promise<void> {
   log("Autenticando...");
   const auth = await call("POST", "/auth", { "Partner-Id": partnerId }, { username, access_key: accessKey });
   const token = isRec(auth.json) ? auth.json.access_token : undefined;
-  if (auth.status !== 200 || typeof token !== "string") throw new Error(`POST /auth respondió HTTP ${auth.status}; revise las credenciales del sandbox.`);
+  if (auth.status !== 200 || typeof token !== "string") throw new Error(authFailure(auth, username, accessKey, partnerId));
   const h = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
 
   L("=".repeat(78));
