@@ -5972,7 +5972,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     un reintento con mapeo cambiado; guard tras las lecturas de Provet; parseo de `payments` duplicado con
     `invoiceHistoryRepair.readPaymentMappings` (preexistente, no cambia aquí).
 
-- [ ] **10.13 — `mail.send` ligado a `stamp.send` y al contacto**
+- [x] **10.13 — `mail.send` ligado a `stamp.send` y al contacto** — `HASH_PENDIENTE`, 3.457 tests / 132 archivos
   - Modelo: **Opus** — cambia el payload DIAN y un guard de servidor.
   - Archivos: `provetToSiigo.ts`, `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (+ `schemas/siigo.ts` refine).
   - Cambio: §12.2-E. **§1B.**
@@ -5980,6 +5980,40 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `mail.send: true` y `stamp.send: false` ⇒ 400 antes del claim.
   - Commit: `fix(siigo): send the customer email only for stamped documents with a contact`
   - Depende de: —.
+  - **Hecho (2026-10-12).** `schemas/siigo.ts`: `mailSendFor(stampSend, hasContact)` (regla única) +
+    `customerHasContact(customer)` (`contacts.length ≥ 1`, compartido por mapper y servidor). Factura:
+    `mail.send = mailSendFor(stamp.send, customerHasContact(customer))` (antes `true` fijo).
+    `siigoInvoicePayloadSchema.superRefine`: `mail.send ⇒ stamp.send ∧ contacto`, issue en `["mail","send"]`; va dentro de
+    `invoiceRequestSchema` ⇒ 400 `invalid_payload` antes de Provet, del token Siigo y del claim. `mail.send: false`
+    siempre pasa. **NC (decisión de Jean, 2026-10-12, en esta sesión):** el payload de NC no lleva `customer` y ni el
+    `GET /v1/invoices/{id}` (`customer` = id/identificación, §1.13) ni el historial del servidor dan contactos sin una
+    consulta nueva ⇒ el contacto se **hereda** de la factura que emitió la app (el formulario exige correo desde T9):
+    `CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true`, `mail.send = mailSendFor(true, …)` en `creditNoteFromSiigo.ts` y
+    `partialCreditNote.ts` ⇒ comportamiento de NC **sin cambio** (`true`), ahora explícito y con test. **Desvíos:**
+    (1) el refine vive en `siigoInvoicePayloadSchema` (lo usan `invoiceRequestSchema` y `submitInvoice`), no se duplicó
+    en `invoiceRequestSchema`; (2) `src/mocks/siigo.ts` tenía `stamp:false + mail:true` (justo lo prohibido) ⇒ pasa a
+    `mail:false` (3 tests de `auditEvent` lo detectaron); (3) sin refine en el esquema de NC: la ruta parcial ya fuerza
+    `stamp.send: true` (`partial-credit-notes/route.ts:151`), así que `mail ⇒ stamp` se cumple y el contacto no es
+    verificable (→ §H). Tests: `siigo.test.ts` +5 (tabla de `mailSendFor`, acepta/rechaza), `provetToSiigo.test.ts`
+    (sandbox ⇒ `false`; producción sin correo ⇒ `false` y pasa el esquema), ruta +2 ×2 (`stamp:false + mail:true` y
+    sin contacto ⇒ 400 sin claim, sin Provet, sin Siigo), NC ×2 fijan `mail.send: true`. RED confirmado (6 fallos).
+    Mutación: sin el `superRefine` fallan 4 tests de la ruta.
+  - **§1B (por escrito):** (1) Documentado: `mail.send` opcional, por defecto `false` (`API_SIIGO_REFERENCIA_COMPLETA.md`
+    §3.1); `customer_settings` = «el tercero relacionado no tiene contactos creados» (`…REFERENCIA…:1024`,
+    `EVIDENCIA_APIS.md` §1.11). Que Siigo **envíe** un correo de un documento sin timbre: **no medido** (nunca se ha
+    emitido con `mail.send: true`); el guard no depende de ello — un documento sin validez DIAN no se le manda al
+    cliente por regla propia. (2) Nativo: no hay campo que diga «este tercero tiene contactos» sin `GET /v1/customers`
+    (descartado: petición extra bajo deadline). (3) Datos reales: el flujo normal (drawer, correo obligatorio) siempre
+    trae contacto; producción ⇒ `mail:true`, sandbox ⇒ `false`. Solo un POST directo o un **bundle viejo en caché en
+    modo sandbox** (envía `stamp:false + mail:true`) cae en el 400. (4) Radio de impacto: falso positivo = 400 antes del
+    claim, nada creado, reintentable recargando la página; no bloquea producción con el bundle nuevo ni viejo
+    (viejo en producción manda `stamp:true + mail:true + contacts` ⇒ pasa).
+  - **`/code-review high`:** 9 hallazgos. Arreglado: la prueba «tiene contacto» estaba duplicada en mapper y refine ⇒
+    `customerHasContact`. No arreglados: rechazar en vez de calcular `mail.send` en el servidor (la aceptación pide 400);
+    bundle viejo en sandbox ⇒ 400 hasta recargar (riesgo de despliegue aceptado, abajo); mensajes del refine en inglés
+    (como el resto del esquema; textos → 10.19); constante `true` que «oculta» el condicional (se mantiene: nombra el
+    supuesto y es localizable con grep). → §H: NC de una factura sin contacto, rama X, NC parcial sin chequeo de
+    servidor, `toCreditNotePayload` muerto.
 
 - [ ] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD**
   - Modelo: **Opus** — decide si un documento va a la DIAN.
@@ -6950,3 +6984,20 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   con claim `unknown` donde antes el 429 liberaba. Fail-closed correcto; anotado por si se observa en producción.
 - **(10.7, abierto) NC total y parcial sin espera ante 429 en el servidor** (`credit-notes`, `partial-credit-notes`):
   si se extiende, mover `submitWithRateLimitWait` junto a los `submit*` de `siigoApi.ts` con la función como parámetro.
+- **(10.13, abierto, 🟡) NC de una factura emitida sin contacto.** Desde 10.13 una factura sin contactos (solo por POST
+  directo: el formulario exige correo) se timbra con `mail.send: false`; su NC (total o parcial) sigue con
+  `mail.send: true` (`CREDIT_NOTE_CUSTOMER_HAS_CONTACT`) ⇒ si Siigo exige contactos, `customer_settings` (4xx, nada
+  creado) bloquea la anulación hasta crear el contacto en Siigo Nube. Cierre posible: leer `form_snapshot.email` de la
+  fila `invoices` en `credit-notes/route.ts` y del historial en `creditNoteQueueView.ts` (opción descartada en 10.13
+  por alcance).
+- **(10.13, abierto, 🟡) Rama X y `mail.send`.** El contacto que mira el guard es el del payload; un tercero **existente**
+  en Siigo ignora el cuerpo (`EVIDENCIA_APIS.md` §1.14): con contactos en el payload y ninguno en Siigo ⇒
+  `customer_settings` tras el claim (ya traducido, liberado como 4xx); con contactos en Siigo y sin correo en Provet ⇒
+  `mail.send: false` y el cliente no recibe la factura (solo POST directo). Igual que §12.4.
+- **(10.13, abierto, bajo) NC parcial sin chequeo de `mail.send` en el servidor.** `partial-credit-notes/route.ts:151`
+  fuerza `stamp.send: true` pero pasa el `mail.send` del navegador; `siigoCreditNoteSchema` no tiene refine. Con
+  `stamp` forzado `mail ⇒ stamp` se cumple siempre; un `mail.send: false` del navegador solo omite el correo.
+- **(10.13, abierto, bajo) `toCreditNotePayload` (`creditNote.ts:200`) sin llamadores en `src/`** (solo tests) y con
+  `mail: { send: true }` literal fuera de `mailSendFor`. Borrar con sus tests.
+- **(10.13, despliegue) Bundle viejo en sandbox ⇒ 400.** Una pestaña abierta antes del despliegue envía
+  `stamp:false + mail:true` en sandbox ⇒ `invalid_payload` hasta recargar. Producción no se afecta.

@@ -72,7 +72,7 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
     ],
     payments: [{ id: 5636, value: 80000 }],
     stamp: { send: false },
-    mail: { send: true },
+    mail: { send: false },
   },
   {
     document: { id: 2372 },
@@ -105,7 +105,7 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
     ],
     payments: [{ id: 8466, value: 230000 }],
     stamp: { send: false },
-    mail: { send: true },
+    mail: { send: false },
   },
 ];
 

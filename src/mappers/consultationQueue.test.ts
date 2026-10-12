@@ -254,7 +254,8 @@ describe("buildInvoicePayloadFromQuickEdit", () => {
     expect(p?.customer.person_type).toBe("Person");
     expect(p?.payments[0].id).toBe(10948);
     expect(p?.stamp.send).toBe(false);
-    expect(p?.mail.send).toBe(true);
+    // 10.13: no DIAN stamp ⇒ no email to the customer.
+    expect(p?.mail.send).toBe(false);
   });
 
   it("produces a payload passing siigoInvoicePayloadSchema", () => {

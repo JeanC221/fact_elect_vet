@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toCents } from "@/schemas/provet";
+import { CREDIT_NOTE_CUSTOMER_HAS_CONTACT, mailSendFor } from "@/schemas/siigo";
 import { todayInColombia } from "@/mappers/provetToSiigo";
 import {
   ANNULMENT_DIAN_REASON,
@@ -176,7 +177,8 @@ export function creditNoteFromSiigoInvoice(raw: unknown, ctx: CreditNoteFromSiig
     })),
     payments: invoice.payments.map((p) => ({ id: p.id, value: p.value })),
     stamp: { send: true },
-    mail: { send: true },
+    // 10.13: mailed exactly when stamped; the contact is the invoice's (see CREDIT_NOTE_CUSTOMER_HAS_CONTACT).
+    mail: { send: mailSendFor(true, CREDIT_NOTE_CUSTOMER_HAS_CONTACT) },
   });
   // E.g. a price with more than 6 decimals or a description over 200
   // characters: the stamped invoice cannot be re-sent as-is, and nothing is

@@ -444,6 +444,22 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
+    /** Task 10.13 — `mail.send` only for a stamped document with a contact (§12.2-E). */
+    it.each([
+      ["mail.send true with stamp.send false", { ...validPayload, stamp: { send: false }, mail: { send: true } }],
+      ["mail.send true without a customer contact", { ...validPayload, stamp: { send: true }, mail: { send: true }, customer: { ...validPayload.customer, contacts: undefined } }],
+    ])("returns 400 for %s, before the claim and before Provet or Siigo", async (_label, payload) => {
+      const res = await POST(makeRequest({ ...validBody, payload }));
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
     it("emits a NIT with its correct check_digit exactly as before", async () => {
       vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-NIT", number: 9, cufe: "C", status: "Accepted" as const, observations: undefined });
       const customer = { ...company, id_type: "31", identification: "900123456", check_digit: "8" };

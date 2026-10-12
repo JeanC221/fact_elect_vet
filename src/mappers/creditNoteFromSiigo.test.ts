@@ -99,6 +99,8 @@ describe("creditNoteFromSiigoInvoice — mirror of the stamped invoice", () => {
   it("forces stamp.send true, DIAN reason 2 and the server's document type; keeps the staff reason in observations", () => {
     const cn = build()();
     expect(cn.stamp).toEqual({ send: true });
+    // 10.13: mailed exactly when stamped (contact inherited from the invoice this app emitted).
+    expect(cn.mail).toEqual({ send: true });
     expect(cn.reason).toBe(2);
     expect(cn.document).toEqual({ id: 2379 });
     expect(cn.observations).toBe("Motivo: Error de facturación");

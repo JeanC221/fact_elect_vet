@@ -195,6 +195,7 @@ describe("toPartialCreditNotePayload", () => {
     expect(cn.reason).toBe(1);
     expect(cn.document).toEqual({ id: 162 });
     expect(cn.stamp).toEqual({ send: true });
+    expect(cn.mail).toEqual({ send: true });
     expect(cn.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 

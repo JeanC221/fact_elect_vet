@@ -283,6 +283,36 @@ export const siigoPaymentSchema = z.object({
   value: z.number().positive().max(1e12).refine((n) => hasMaxDecimals(n, 2), "Value max 2 decimals"),
 });
 
+/**
+ * Task 10.13 (§12.2-E) — the one rule for `mail.send` on every document this
+ * app sends to Siigo. Siigo emails the customer when `mail.send` is true
+ * (default `false`, `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1):
+ *  - without `stamp.send` the document has no DIAN validity (sandbox), so the
+ *    customer would receive a copy of a non-invoice;
+ *  - without a contact the customer has no address to receive it, and Siigo
+ *    documents `customer_settings` («el tercero debe tener contactos creados»,
+ *    `EVIDENCIA_APIS.md` §1.11).
+ */
+export function mailSendFor(stampSend: boolean, hasContact: boolean): boolean {
+  return stampSend && hasContact;
+}
+
+/** 10.13 — "the customer has a contact", as the invoice payload states it (mapper and server share it). */
+export function customerHasContact(customer: { contacts?: readonly unknown[] }): boolean {
+  return (customer.contacts?.length ?? 0) > 0;
+}
+
+/**
+ * 10.13 — a credit note (total or partial) carries no `customer`: Siigo sends it
+ * to the customer of the invoice it reverses, an invoice this app emitted with
+ * the drawer's mandatory email (T9) as its contact. The contact is therefore
+ * inherited, not re-read (a `GET /v1/customers` per annulment was ruled out,
+ * decision of 2026-10-12). Risk kept open in AUDIT_REPORT §H: an existing
+ * third party with no contacts in Siigo (body ignored, `EVIDENCIA_APIS.md`
+ * §1.14) ⇒ `customer_settings`, a 4xx with nothing created.
+ */
+export const CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true;
+
 /** Official Siigo POST /v1/invoices payload — no `total` key at the root. */
 export const siigoInvoicePayloadSchema = z.object({
   document: siigoDocumentTypeSchema,
@@ -301,6 +331,19 @@ export const siigoInvoicePayloadSchema = z.object({
   observations: z.string().max(4000).optional(),
   stamp: z.object({ send: z.boolean().default(false) }),
   mail: z.object({ send: z.boolean().default(false) }),
+}).superRefine((p, ctx) => {
+  // 10.13 — the server's own check (the payload is built in the browser):
+  // `mailSendFor` is the most `mail.send` may be. Part of `invoiceRequestSchema`,
+  // so a violation is a 400 before the claim.
+  if (p.mail.send && !mailSendFor(p.stamp.send, customerHasContact(p.customer))) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["mail", "send"],
+      message: p.stamp.send
+        ? "mail.send requires at least one customer contact"
+        : "mail.send requires stamp.send: a document without DIAN stamp is never emailed to the customer",
+    });
+  }
 });
 
 /**

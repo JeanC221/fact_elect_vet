@@ -189,13 +189,22 @@ describe("provetToSiigoInvoice", () => {
     expect(() => map(0, opts())).not.toThrow();
   });
 
-  it("gates stamp.send via the environment mode and keeps mail.send true", () => {
+  it("gates stamp.send via the environment mode; mail.send only for a stamped document (10.13)", () => {
     const sandbox = map(0, opts("sandbox"));
     expect(sandbox.stamp.send).toBe(false);
-    expect(sandbox.mail.send).toBe(true);
+    expect(sandbox.mail.send).toBe(false);
     const production = map(0, opts("production"));
     expect(production.stamp.send).toBe(true);
     expect(production.mail.send).toBe(true);
+  });
+
+  it("10.13 — production without a contact (no email) ⇒ mail.send false, and the payload passes its schema", () => {
+    const noEmail = { ...mockClients[0], email: "" };
+    const p = provetToSiigoInvoice(mockConsultations[0], noEmail, mockPatients[0], opts("production"));
+    expect(p.customer.contacts).toBeUndefined();
+    expect(p.stamp.send).toBe(true);
+    expect(p.mail.send).toBe(false);
+    expect(siigoInvoicePayloadSchema.safeParse(p).success).toBe(true);
   });
 });
 

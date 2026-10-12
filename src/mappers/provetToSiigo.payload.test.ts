@@ -97,7 +97,7 @@ describe("Siigo POST /v1/invoices payload invariants", () => {
   });
 
   it("emits contacts with email whenever mail.send is true (F3)", () => {
-    const result = map(0);
+    const result = map(0, opts({ mode: "production" }));
     expect(result.mail.send).toBe(true);
     expect(result.customer.contacts?.[0]?.email).toBe("maria.garcia@email.com");
   });

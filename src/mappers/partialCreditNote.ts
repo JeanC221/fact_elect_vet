@@ -1,5 +1,5 @@
 import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
-import type { SiigoProduct } from "@/schemas/siigo";
+import { CREDIT_NOTE_CUSTOMER_HAS_CONTACT, mailSendFor, type SiigoProduct } from "@/schemas/siigo";
 import { roundTo, sanitizeText, toCents } from "@/schemas/provet";
 import { extractId } from "@/mappers/provetToQueue";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
@@ -303,7 +303,8 @@ export function toPartialCreditNotePayload(
     items,
     payments: [{ id: ctx.paymentTypeId, value: analysis.totalCents / 100 }],
     stamp: { send: true },
-    mail: { send: true },
+    // 10.13: mailed exactly when stamped; the contact is the invoice's (see CREDIT_NOTE_CUSTOMER_HAS_CONTACT).
+    mail: { send: mailSendFor(true, CREDIT_NOTE_CUSTOMER_HAS_CONTACT) },
   });
 }
 

@@ -1,6 +1,6 @@
 import type { Consultation, Client, Patient } from "@/schemas/provet";
 import { formatColombiaDate, roundTo } from "@/schemas/provet";
-import type { SiigoInvoicePayload, SiigoProduct, SiigoPaymentType } from "@/schemas/siigo";
+import { customerHasContact, mailSendFor, type SiigoInvoicePayload, type SiigoProduct, type SiigoPaymentType } from "@/schemas/siigo";
 import { resolvePaymentTypeId, type CatalogMapping } from "@/mappers/catalogMapping";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { buildSiigoCustomer } from "@/mappers/customerNormalizer";
@@ -428,11 +428,12 @@ export function provetToSiigoInvoice(
   if (unmapped.length > 0) throw new UnmappedItemError(unmapped);
   const paymentValue = sumLineTotals(sourceItems);
   const date = todayInColombia();
+  const customer = buildSiigoCustomer(client);
 
   return {
     document: { id: documentTypeId },
     date,
-    customer: buildSiigoCustomer(client),
+    customer,
     seller: sellerId,
     items: lines.map(({ item, product }) => {
       // Siigo applies NO tax on its own: a line without an explicit `taxes`
@@ -481,8 +482,7 @@ export function provetToSiigoInvoice(
     }),
     payments: [{ id: paymentTypeId, value: paymentValue }],
     stamp: { send: stampSend },
-    // mail.send is independent of stamp.send/mode: the customer should get their invoice copy
-    // by email regardless of whether the invoice was stamped with the DIAN yet.
-    mail: { send: true },
+    // 10.13: emailed only when stamped AND the customer carries a contact (see mailSendFor).
+    mail: { send: mailSendFor(stampSend, customerHasContact(customer)) },
   };
 }
