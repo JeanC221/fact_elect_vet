@@ -511,7 +511,18 @@ Lectura (la imprime el script): **R1** = A1 y B1 cuadran ⇒ la app no cambia y 
 cuadra ⇒ 10.17: si A2 y B2 cuadran, enviar `price` neto de 6 decimales; si no, tolerancia de ±1 centavo por línea
 frente a Provet (decisión 4a de Jean). **R3** = sin dato concluyente.
 
-**Pendiente:** que Jean la ejecute y pegue aquí la salida cruda; entonces esta sección pasa a OBSERVADO.
+**Ejecución 1 (Jean, 2026-10-12T15:12Z) — sin dato de redondeo [OBS]:** `--document-type=27860 --seller=10929
+--payment-type=8147 --product=AUTO10439 --tax19=1270 --tax5=1271`. Los 4 POST → **HTTP 400
+`already_exists: The number already exists: -1 [number]`**; 5/9 peticiones, sin `id` en ninguna respuesta (sin GET).
+Lectura: el tipo de documento 27860 del sandbox compartido tiene el consecutivo roto (número −1); el error es del
+comprobante, **no** del importe ⇒ A1–B2 INDETERMINADO, rama sigue **R3**.
+
+**Hallazgo colateral:** `API_SIIGO_REFERENCIA_COMPLETA.md:1171` trata `already_exists` como prueba de que el documento
+**sí** existe. Aquí `already_exists` llegó sin documento creado (el `number` −1 es del comprobante). Si un comprobante
+de producción se desconfigura así, la app tomaría el 400 como «ya creado». Revisar en 10.21 / §H.
+
+**Pendiente:** segunda ejecución con el tipo 26562 (el que eligió por defecto la sonda T9 y dio 201, §1.14), si Jean
+la autoriza (la primera gastó los 4 POST sin crear nada).
 
 ## 2. Provet Cloud
 
