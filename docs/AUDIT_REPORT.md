@@ -6585,6 +6585,7 @@ consultation_edit_locks  + editing_user_id uuid NULL REFERENCES staff_users(id) 
 audit_events             + actor_user_id uuid NULL                              -- sin FK: tabla de solo inserción
 login_rate_limits        + kind text NOT NULL DEFAULT 'email' CHECK (kind IN ('email','ip')), PK (kind, key_hash)
                          + updated_at timestamptz; índice por updated_at para la purga
+                         ⚠ 8.1: PK y nombre se quedan en (email_hash); ver nota abajo
 ```
 
 - **Todas las columnas nuevas son `NULL`**: el código actual (que inserta con lista explícita de columnas) sigue
@@ -6592,7 +6593,11 @@ login_rate_limits        + kind text NOT NULL DEFAULT 'email' CHECK (kind IN ('e
   necesita revertir el SQL. `NULL` = «anterior a T8 o hecho por el sistema».
 - `editing_user_id` es `uuid` con FK, no `text` como anticipó §9.2-C (el id ya existe y la FK impide basura).
 - `login_rate_limits`: la PK cambia de `email_hash` a `(kind, key_hash)` dentro de una transacción con las filas
-  existentes marcadas `kind = 'email'` (hoy 2 filas, §7.1). Sección de **reversión** en el mismo archivo
+  existentes marcadas `kind = 'email'` (hoy 2 filas, §7.1). **Desvío en 8.1:** la PK y el nombre de columna se
+  **conservan** (`email_hash`). El código desplegado hace `ON CONFLICT (email_hash)`; sin índice único sobre esa columna
+  la escritura falla, el almacén la traga (fail-open) y el límite quedaría apagado en silencio entre la fase 0 y 8.5. No
+  hace falta cambiarla: la clave de 8.5 es `HMAC(JWT_SECRET, "rl:<kind>:" + valor)`, el tipo ya va dentro del hash. En
+  8.5, «`key_hash`» = `email_hash`. `updated_at` lo mantiene un trigger `BEFORE UPDATE` (el upsert actual no lo toca). Sección de **reversión** en el mismo archivo
   (`DROP COLUMN`/PK anterior) y consultas de verificación V1–Vn, como `SQL_T5_cola.sql`.
 
 **B. Hash.** `SCRYPT_PARAMS` sube a **N=2^17, r=8, p=1** (fila 1 de OWASP; 128 MiB, bajo el `maxmem` de 256 MiB).
@@ -6691,7 +6696,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 **Todo lo que toca esquema, autenticación, sesión o el actor de documentos fiscales es Opus con `/code-review high`
 antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya creadas.
 
-- [ ] **8.1 — SQL de identidad**
+- [x] **8.1 — SQL de identidad**
   - Modelo: **Opus** — esquema de BD. `/code-review high` sobre el SQL.
   - Archivos: `docs/SQL_T8_identidad.sql` (nuevo).
   - Cambio: §13.2-A completo, idempotente, con reversión y verificación V1–Vn. Sin datos: ningún usuario se crea en SQL.
@@ -6699,6 +6704,19 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     `staff_users`; el código actual pasa sus tests contra el esquema nuevo (columnas `NULL`).
   - Commit: `docs(sql): add staff users and actor columns for T8`
   - Depende de: —. **👤 Jean lo aplica** (fase 0) antes de desplegar 8.6.
+  - **Resultado (2026-10-12):** `docs/SQL_T8_identidad.sql` + `src/test/staffUsersSchema.test.ts` (8 tests de forma).
+    BD local: Postgres **16.14** con el esquema `public` de producción **reconstruido desde el catálogo** (leído por el
+    MCP de Supabase, solo lectura; producción es 17.6 — no se hizo `pg_dump`: no hay `DATABASE_URL` en esta sesión) +
+    `SQL_T3_auditoria.sql` + `SQL_T5_cola.sql`. Medido: **2 corridas sin error, V1–V7 idénticos**; código actual contra
+    el esquema nuevo con los stores reales (`loginRateLimitStore`, `invoiceClaims`, `insertHistoryRow`,
+    `creditNoteClaims`, `editLockStore`, `auditLog`): **24/24** (incluye `ON CONFLICT (email_hash)`, `audit_events`
+    sigue de solo inserción, `hashPassword()` pasa el `CHECK`, FK impide borrar a quien emitió, `SET NULL` en el
+    bloqueo, trigger de `updated_at`); `pg_dump`/`pg_restore` como `backup.yml` → 0 tablas sin RLS; reversión y
+    re-aplicación OK. Desvío: PK de `login_rate_limits` (nota en §13.2-A). `/code-review high`: 10 hallazgos, 8
+    aplicados (#1 orden de bloqueo claims → `invoices` como la app, evita que Postgres aborte una emisión por
+    interbloqueo; #2 trigger `updated_at`; #5 email sin espacios y con dominio; #6 N, r, p ≥ 1 y ≤ 512 caracteres;
+    #3/#4/#10 test; #9 comentario), #7/#8 descartados (patrón de los otros 3 tests de esquema; el SQL no tiene `--`
+    en literales). **Pendiente 👤 Jean:** correrlo en Supabase (fase 0) y pegar V1–V7.
 
 - [ ] **8.2 — Parámetros scrypt OWASP + rehash**
   - Modelo: **Opus** — autenticación.
@@ -7022,6 +7040,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 | 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
 | plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
+| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0. Pendiente: Jean lo aplica (fase 0) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -7872,3 +7891,10 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   código, impuestos ni importe). No es importe ni impuesto; el documento DIAN mostraría otro nombre.
 - **(10.25, abierto, 🟡) Hermana para la NC parcial.** Mismo cruce para `partial-credit-notes/route.ts` (entrada 10.23 «La NC
   parcial también valida por conjunto de códigos»): no se hizo en 10.25 por alcance.
+- **(8.1, abierto, bajo) Índice duplicado en `invoices`.** Producción tiene `idx_invoices_consultation` **e**
+  `invoices_consultation_id_idx`, ambos btree sobre `(consultation_id)` (catálogo leído 2026-10-12): el segundo lo creó
+  `SQL_T5_cola.sql` sin saber del primero (DDL fuera del repo, D10). Coste: escritura y espacio dobles, mínimos. Destino:
+  `DROP INDEX` de uno en una tarea de mantenimiento con Jean.
+- **(8.1, abierto, bajo) Reconstrucción local ≠ `pg_dump`.** El esquema de prueba de 8.1 salió del catálogo (columnas,
+  restricciones, índices), no de un volcado: no incluye privilegios exactos ni versión 17. El volcado real lo tiene el
+  artefacto de `backup.yml` (cifrado con `age`); 8.18 lo puede usar para probar en preview.
