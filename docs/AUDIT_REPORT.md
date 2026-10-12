@@ -6071,6 +6071,13 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     Ruta alternativa si ninguna variante cuadra: línea de ajuste de ±0,01 exenta — **no** sin aval de la contadora.
   - Commit: `docs: record Siigo rounding probe (T10)`
   - Depende de: 10.15.
+  - **Parcial (2026-10-12):** `scripts/probar-t10-redondeo.ts` escrito con la variante autorizada (A1/A2 al 19 %,
+    B1/B2 al 5 %), cupo impuesto en código (lanza antes de la 10.ª petición, sin reintentos: un 5xx puede haber
+    creado la factura, `EVIDENCIA_APIS.md` §1.5) y sin GET de catálogos (ids por argumento). Un tercero inventado por
+    factura para no chocar con el 409 de duplicado. Verificado: guardas sin credenciales/producción salen sin
+    peticiones; contra `fetch` simulado usa 8–9 peticiones y no imprime token ni tercero. **No ejecutado:** la sesión
+    no tenía credenciales de Siigo ⇒ **rama R3 provisional**, B8 abierto, 10.17 bloqueada. `EVIDENCIA_APIS.md` §1.16
+    con predicciones y lectura. Falta 👤: Jean corre la sonda y pega la salida; con ella se decide R1/R2 y se cierra.
 
 - [ ] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo**
   - Modelo: **Opus** — montos. `/code-review high`.

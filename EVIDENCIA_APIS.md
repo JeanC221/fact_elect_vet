@@ -484,6 +484,35 @@ Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es O
 
 Vigencia: clase A (contrato); reverificar si Siigo cambia la doc o aparece un 429 real.
 
+### 1.16 NO VERIFICADO (clase A) — Redondeo de línea de Siigo: sonda lista, sin ejecutar (T10, 2026-10-12)
+
+Insumo de la microtarea 10.16 de `docs/AUDIT_REPORT.md` §12.3 (rama R1/R2/R3 de §12.2-F.3). **Nada medido todavía:**
+la sesión que escribió la sonda no tenía credenciales de Siigo (ni `.env.local` ni `SIIGO_*`), así que no hizo
+ninguna petición. Mientras no corra, la rama es **R3** y B8 sigue abierto.
+
+**Sonda:** `scripts/probar-t10-redondeo.ts`, solo sandbox (guarda `SIIGO_SANDBOX_MODE=true` + usuario
+`@siigoapi.com`), `stamp.send: false`, `mail.send: false`, cupo autorizado por Jean el 2026-10-07 impuesto en código
+(≤ 1 `/auth` + 4 POST + 4 GET, sin reintentos ni GET de catálogos; los ids van por argumentos). Probada contra un
+`fetch` simulado: respeta el cupo y no imprime token ni datos del tercero.
+
+```
+npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --document-type=<id> --seller=<id> \
+  --payment-type=<id> --product=<código> --tax19=<id IVA 19 %> --tax5=<id IVA 5 %> > prueba-t10.txt
+```
+
+| Caso | Línea enviada (`quantity: 1`) | `payments` | Fórmula §1.7 predice |
+|---|---|---|---|
+| A1 | `taxed_price` 35.000, IVA 19 % (lo que hace la app) | 35.000 | 34.999,99 ⇒ `invalid_total_payments` |
+| A2 | `price` 29.411,764706, IVA 19 % | 35.000 | 34.999,99 (si Siigo calcula el IVA sobre la base sin redondear: 35.000,00) |
+| B1 | `taxed_price` 58.000, IVA 5 % | 58.000 | 58.000,01 ⇒ `invalid_total_payments` |
+| B2 | `price` 55.238,095238, IVA 5 % | 58.000 | 58.000,01 (sin redondear la base: 58.000,00) |
+
+Lectura (la imprime el script): **R1** = A1 y B1 cuadran ⇒ la app no cambia y B8 se cierra. **R2** = A1 o B1 no
+cuadra ⇒ 10.17: si A2 y B2 cuadran, enviar `price` neto de 6 decimales; si no, tolerancia de ±1 centavo por línea
+frente a Provet (decisión 4a de Jean). **R3** = sin dato concluyente.
+
+**Pendiente:** que Jean la ejecute y pegue aquí la salida cruda; entonces esta sección pasa a OBSERVADO.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal
