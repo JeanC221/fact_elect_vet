@@ -126,7 +126,7 @@ T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) �
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
 planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redondeo, T9 y T10 pueden invertirse.
-Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12**, las otras tres no).
+Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12, T8 en §13**; T13 y T7 no).
 **Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
 
 **Decisión de hosting aplazada (Jean, 2026-10-12): se revisa al terminar T7, antes de salir a producción.** Opciones a
@@ -145,7 +145,7 @@ en planes de Cloudflare, límites vigentes.
 | ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
 | 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9). **Desglose en §11** |
 | 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12. **Desglose en §12** |
-| 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal) |
+| 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal). **Desglose en §13** |
 | 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce |
 | 5 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
 
@@ -165,7 +165,7 @@ en planes de Cloudflare, límites vigentes.
 | 5 | Cola autoritativa + bloqueo blando (**desglose en §9**) | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
 | 6 | Reconciliación automática de claims huérfanos (**desglose en §8**) | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
-| 8 | Identidad individual | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
+| 8 | Identidad individual (**desglose en §13**) | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
 
 ### Bloque C — Mapeo de APIs y DIAN
 
@@ -6479,6 +6479,440 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 
 ---
 
+## 13. Tarea 8 — Identidad individual (desglose)
+
+Tercera del orden vigente tras T9 y T10 (§2). **Alcance:** que cada persona del personal entre con su propio usuario
+(tabla `staff_users` + scrypt, rol `admin`/`employee`), que la BD diga **quién** emitió, anuló o acreditó cada documento
+(`emitted_by`/`annulled_by`) y quién tiene una consulta en edición (`editing_user_id`, §9.2-C), que `audit_events`
+nombre a la persona y no solo el rol (actor `system`/`admin` de T3/T6), y que el límite de intentos de login funcione
+**por email y por IP** sin bloquear a toda la recepción. Incluye F8 y los ítems de §H con destino T8: `login_rate_limits`
+sin tope (purga de filas con `locked_until` vencido), D4 de §5.4/§H 12.6 (la anulación no deja rastro de quién la pidió)
+y la nota de §6.4 (quién envió el snapshot). **Fuera:** MFA, recuperación de contraseña por correo (no hay SMTP),
+Supabase Auth (el stack es `pg` directo, §1.1; adoptarlo es otra dependencia, otro proveedor de JWT y otro modo de
+fallo), el bypass de `Authorization: Bearer` en `proxy.ts` (§H T6, «menor»), el tope global del botón DIAN (§H 11.12).
+
+### 13.1 Diagnóstico (medido en el código, 2026-10-12, `7ecb88b`)
+
+Línea base: `tsc` 0 · **3.572 tests / 134 archivos** en verde (`next build` no se corrió: sesión solo de docs).
+
+**A. Login, sesión y rate limit hoy.**
+
+| Pieza | Qué hace hoy | Evidencia |
+|---|---|---|
+| Credenciales | **2 juegos en env**: `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` y `EMPLOYEE_EMAIL`/`EMPLOYEE_PASSWORD_HASH`. «There is no user table by design» | `auth.ts:68-75`, `:177-185`; `.env.example:50-53` |
+| Hash | scrypt `N=16384, r=8, p=1, keylen 32`, sal 16 B, formato `scrypt.N.r.p.salt.dk` (parámetros viajan en el hash), `maxmem` 256 MiB, `timingSafeEqual`; formato legado rechazado | `passwordHash.ts:67`, `:83`, `:190-219` |
+| Script de hash | **Copia** los parámetros (`PARAMS`) en vez de importar `SCRYPT_PARAMS`: subir N en un lado no sube el otro | `scripts/gen-password-hash.ts:48` vs `passwordHash.ts:67` |
+| Anti-enumeración | Siempre **una** derivación scrypt, el email exista o no (`decoy` = hash de admin o empleado) | `auth.ts:218-233` |
+| Login | Server action dentro de `login/page.tsx`: Zod → leer rate limit → `authenticate` → escribir rate limit → cookies → `redirect("/")`. Auditoría con `after()` | `login/page.tsx:23-65` |
+| Token | JWT HS256 propio (Web Crypto), payload `{ email, admin, cv, iat, exp }`, TTL **8 h** | `jwt.ts:17-30`, `:90-106`; `sessionCookies.ts:31` |
+| Revocación (A-3) | `cv = HMAC(JWT_SECRET, "<rol>:" + PASSWORD_HASH)`: rotar el hash de un rol mata **todas** las sesiones de ese rol en el siguiente despliegue. Sin I/O | `auth.ts:110-132`, `:152-162`; `docs/DISENO_A3_REVOCACION.md §3` |
+| Cookies | `vet_session`: `httpOnly`, `SameSite=Strict`, `Secure` en prod, `path=/`, `maxAge` 8 h. `vet_role` (`admin`/`user`) legible por JS, solo UI | `sessionCookies.ts:34-44`, `:60-70` |
+| Logout | Solo borra las dos cookies; el JWT sigue válido hasta `exp` si alguien lo copió | `actions.ts:11-15` |
+| Frontera | `proxy.ts` (Node, Next 16.3.4) verifica firma + `exp` + `cv` en cada petición salvo `login` y estáticos; `ADMIN_ONLY_RULES` por prefijo/método. **Las 22 rutas `/api` llaman además a `requireSession`/`requireAdmin`** (o `verifyCronSecret`) — verificado con grep | `proxy.ts:76-98`, `:128-147`; `routeGuard.ts:43-66` |
+| Verificación de sesión | 7 consumidores de `verifySessionToken`: `proxy.ts`, `routeGuard.ts`, `withAudit.ts`, `login/page.tsx`, `settings/page.tsx`, `settings/profile/page.tsx` (+ `auth.ts`) | grep |
+| Rate limit | **Solo por email**: 5 fallos en 15 min ⇒ bloqueo 15 min; fila por `sha256(email normalizado)`; fail-open si la BD falla | `loginRateLimit.ts:1-3`, `:26-31`; `loginRateLimitStore.ts:19-23`, `:44-58` |
+
+**B. Defectos medidos.**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **F8 confirmado.** Todas las recepcionistas usan el mismo `EMPLOYEE_EMAIL`: 5 fallos de una (o de un tercero que conozca el correo) bloquean a **toda la recepción** 15 min. Ninguna fila dice qué persona hizo qué | `loginRateLimit.ts:1-3`, `auth.ts:177-185` | 🟠 |
+| B2 | **Rate limit no atómico.** Lectura (`page.tsx:35`) → scrypt → escritura (`page.tsx:51`, `INSERT … ON CONFLICT DO UPDATE SET attempts = EXCLUDED.attempts`, `loginRateLimitStore.ts:49-52`). N intentos en paralelo leen el mismo estado y se pisan: **el tope de 5 no acota ráfagas concurrentes** | líneas citadas | 🟠 |
+| B3 | **`login_rate_limits` sin tope (§H T3 plan → T8).** Cada email que falla crea una fila; nada las borra; un anónimo con correos distintos la hace crecer sin límite | `loginRateLimitStore.ts:44-58` | 🟡 (500 MB Free) |
+| B4 | **Sin límite por IP.** Un atacante puede probar 4 contraseñas por correo con infinitos correos (o una contraseña contra N correos) sin tocar ningún bloqueo | `login/page.tsx:35` (solo email) | 🟠 |
+| B5 | **Sin actor en las tablas fiscales.** `invoice_claims` (`invoiceClaims.ts:148`), `invoices` (`invoiceHistoryStore.ts:134`), `credit_note_claims` (`creditNoteClaims.ts:210`) no tienen columna de persona. La anulación (D4) y la NC parcial no dejan rastro de quién las pidió | líneas citadas | 🟠 |
+| B6 | **`audit_events` guarda rol, no persona.** `actor_role ∈ {admin, employee, anonymous, system}` (`SQL_T3_auditoria.sql:19-20`); `withAudit` lo saca del JWT (`withAudit.ts:80-83`); el reconciliador, el throttle y la pasada DIAN escriben `admin`/`system` según el disparo (`claimReconciler.ts:475,611,697`, `reconcileThrottle.ts:55`, `dianRefresher.ts:148`) | líneas citadas | 🟡 |
+| B7 | **Bloqueo de edición sin persona.** `consultation_edit_locks` tiene `editing_by` (puesto, 32 hex) y `editing_role`; la UI solo puede decir «otro puesto (recepción)» | `SQL_T5_cola.sql:46-47`, `editLockStore.ts:56` | 🟡 |
+| B8 | **A-3 se queda corto con N personas.** El diseño A-3 rechazó el epoch persistido porque «este sistema tiene dos identidades, no N usuarios» (§6, razón 4) y dejó escrita la condición que lo reabre. Con usuarios por persona, desactivar a **una** recepcionista no puede exigir rotar la credencial de todas: la razón 4 deja de valer | `DISENO_A3_REVOCACION.md §6` | 🟠 (al implementar T8) |
+| B9 | **Perfil muestra el correo compartido** como identidad del turno | `settings/profile/page.tsx:66` | ⚪ |
+
+**C. Qué tablas guardan hoy el actor.**
+
+| Tabla | Columna de actor | Granularidad |
+|---|---|---|
+| `audit_events` | `actor_role` | rol (+ `anonymous`, `system`) |
+| `consultation_edit_locks` | `editing_by`, `editing_role` | puesto + rol |
+| `invoice_claims`, `credit_note_claims`, `invoices`, `catalog_mapping`, `credentials_config` | — | ninguna |
+| `login_rate_limits` | `email_hash` | correo (hoy = rol) |
+
+**D. Fuentes externas consultadas hoy (2026-10-12).** `nextjs.org`, `cheatsheetseries.owasp.org`, `supabase.com` y
+`vercel.com` no resuelven desde el proxy de esta sesión (`ENOTFOUND`); se leyeron por su repo fuente, el MCP de
+documentación del proveedor o el buscador.
+
+| Hecho | Fuente | Consecuencia |
+|---|---|---|
+| scrypt (si no hay Argon2id): **N=2^17 (128 MiB), r=8, p=1**; equivalentes 2^16/p=2, 2^15/p=3, **2^14/p=5**, 2^13/p=10 | OWASP Password Storage Cheat Sheet, fuente en `github.com/OWASP/CheatSheetSeries/…/Password_Storage_Cheat_Sheet.md` | Los parámetros actuales (2^14, **p=1**) están **por debajo** de la tabla OWASP. Argon2id es la preferencia de OWASP; si `node:crypto` de Node 24 lo ofrece estable: **no lo sé** (no verificado hoy) ⇒ se queda scrypt, que ya está en el código |
+| Node `crypto.scrypt`: N potencia de 2; falla si `128·N·r > maxmem`; por defecto `maxmem` 32 MiB; corre en el threadpool de libuv | `nodejs.org/api/crypto.html` (lectura parcial; el fragmento de scrypt quedó fuera del tramo leído) | `maxmem` ya es 256 MiB (`passwordHash.ts:83`): 2^17 cabe. **Sin verificar en la fuente primaria hoy** |
+| Contraseña de un solo factor: **mínimo 15**, aceptar ≥ 64; 8 solo si se usa con MFA | NIST SP 800-63B-4 §3.1.1.2, **vía resúmenes secundarios** (no se leyó el PDF de NIST) | El mínimo de 8 de `loginFormSchema` (`mappers/auth.ts:17`) no cumple la versión final. Decisión de Jean (pregunta 4) |
+| Cookie de sesión: `httpOnly`, `secure`, `sameSite`, expiración, `path`. Sesiones sin estado vs. en BD | Next.js, `docs/01-app/02-guides/authentication.mdx` (rama `canary`) | La cookie actual ya cumple |
+| **Proxy: solo comprobaciones optimistas** desde la cookie; «evitar comprobaciones en BD» por rendimiento; no debe ser la única defensa; verificación central en un `verifySession()` (DAL) | ídem | El chequeo contra `staff_users` va en `routeGuard`/páginas, **no** en `proxy.ts` (coincide con A-3 §6, razón 3) |
+| Vercel **sobrescribe `x-forwarded-for` por defecto para evitar suplantación de IP**; `x-real-ip` = `x-forwarded-for`; `ipAddress(request)` de `@vercel/functions` la extrae | Vercel docs, *Request headers* y *@vercel/functions* (MCP de documentación de Vercel) | La IP es fiable **en Vercel**; un resumen del buscador dijo lo contrario sin citar a Vercel ⇒ se sigue la doc. Fuera de Vercel (local, T7/hosting) no hay garantía ⇒ sin IP, sin límite por IP |
+| Supabase Free: pausa tras **7 días** de baja actividad; **sin backups** descargables; 500 MB de BD | Supabase docs, *Production Checklist* y *Project Pausing* (MCP); 500 MB en la página de precios vía buscador | Tablas nuevas diminutas; `login_rate_limits` necesita purga (B3); `staff_users` entra en el respaldo de T3 |
+
+**E. Interacción con el respaldo de T3 (medido).** `backup.yml:86-93` respalda **todas** las tablas de `public` y
+`:130` **falla** si una tabla restaurada no tiene RLS. Los privilegios por defecto dan `SELECT` a `backup_reader` sobre
+tablas nuevas de `postgres` (`SQL_T3_rol_respaldo.sql:38-41`). ⇒ `staff_users` **debe** nacer con RLS o el respaldo
+nocturno se pone rojo; y el respaldo pasará a contener hashes scrypt (ya va cifrado con `age`, §7).
+
+**Regla de diseño que se deriva:**
+- Nadie se queda fuera: las credenciales de env siguen entrando hasta que Jean apague el modo compartido (fase 2).
+- Un fallo de la BD de usuarios **nunca** se lee como «sesión válida» ni como «sesión inválida»: es 503 (no desloguea).
+- Ningún secreto en el repo ni en el chat: contraseñas iniciales generadas y mostradas **una vez** en la terminal de Jean.
+- El actor de un documento lo pone el **servidor** desde la sesión verificada, nunca el cuerpo de la petición.
+
+### 13.2 Diseño
+
+**A. Esquema (`docs/SQL_T8_identidad.sql`, idempotente, aditivo, 👤 Jean lo aplica).**
+
+```text
+staff_users
+  id                    uuid PK DEFAULT gen_random_uuid()
+  email                 text NOT NULL, CHECK (email = lower(btrim(email)) AND length ≤ 254), UNIQUE
+  display_name          text NOT NULL, CHECK (length 1–80)
+  role                  text NOT NULL CHECK (role IN ('admin','employee'))
+  password_hash         text NOT NULL CHECK (password_hash LIKE 'scrypt.%')
+  active                boolean NOT NULL DEFAULT true
+  must_change_password  boolean NOT NULL DEFAULT true
+  session_epoch         integer NOT NULL DEFAULT 0
+  created_at / updated_at / password_changed_at / last_login_at   timestamptz
+  RLS activado sin políticas; REVOKE ALL a anon/authenticated (patrón SQL_T3_auditoria.sql:44-46)
+  Sin DELETE: un usuario se desactiva, nunca se borra (las FK de abajo lo exigen)
+
+invoices                 + emitted_by uuid NULL REFERENCES staff_users(id), + annulled_by uuid NULL REFERENCES staff_users(id)
+invoice_claims           + attempt_by uuid NULL REFERENCES staff_users(id)     -- quién inició el intento vigente
+credit_note_claims       + attempt_by uuid NULL REFERENCES staff_users(id)
+consultation_edit_locks  + editing_user_id uuid NULL REFERENCES staff_users(id) ON DELETE SET NULL
+audit_events             + actor_user_id uuid NULL                              -- sin FK: tabla de solo inserción
+login_rate_limits        + kind text NOT NULL DEFAULT 'email' CHECK (kind IN ('email','ip')), PK (kind, key_hash)
+                         + updated_at timestamptz; índice por updated_at para la purga
+```
+
+- **Todas las columnas nuevas son `NULL`**: el código actual (que inserta con lista explícita de columnas) sigue
+  funcionando con el esquema nuevo ⇒ el SQL se puede aplicar **antes** del despliegue y la reversión del código no
+  necesita revertir el SQL. `NULL` = «anterior a T8 o hecho por el sistema».
+- `editing_user_id` es `uuid` con FK, no `text` como anticipó §9.2-C (el id ya existe y la FK impide basura).
+- `login_rate_limits`: la PK cambia de `email_hash` a `(kind, key_hash)` dentro de una transacción con las filas
+  existentes marcadas `kind = 'email'` (hoy 2 filas, §7.1). Sección de **reversión** en el mismo archivo
+  (`DROP COLUMN`/PK anterior) y consultas de verificación V1–Vn, como `SQL_T5_cola.sql`.
+
+**B. Hash.** `SCRYPT_PARAMS` sube a **N=2^17, r=8, p=1** (fila 1 de OWASP; 128 MiB, bajo el `maxmem` de 256 MiB).
+`needsRehash(stored)` compara los parámetros del hash con los vigentes; tras un login correcto con un hash más débil
+se re-deriva y se guarda (sin pedir nada a la persona). El script importa `SCRYPT_PARAMS` (se acaba la copia de
+`gen-password-hash.ts:48`). **Sin medir:** latencia y memoria de 2^17 en la función de Vercel → 8.2 lo mide; si pasa de
+~1 s o la memoria no alcanza, se baja a 2^16/p=2 (OWASP) y se anota.
+
+**C. Sesión: sin estado en la frontera, con estado en la puerta de los datos.**
+- JWT v2: `{ sub, role, sv, mcp, email, iat, exp }`. `sub` = `staff_users.id` (o `"legacy:admin"`/`"legacy:employee"`
+  en modo compartido); `sv = HMAC(JWT_SECRET, "user:" + id + ":" + password_hash + ":" + session_epoch)`; `mcp` =
+  debe cambiar la contraseña. TTL 8 h sin cambios.
+- `proxy.ts` (optimista, sin I/O): firma + `exp` + rol del token para `ADMIN_ONLY_RULES` + si `mcp`, redirige a
+  `/settings/password` (páginas) o 403 `password_change_required` (API). Es lo que recomienda la doc de Next.js (D).
+- `verifySession()` (DAL, en `routeGuard.ts` y en las páginas de servidor): firma + `exp` + fila de `staff_users` por
+  `sub` ⇒ `active`, `role` = rol del token, `sv` recalculado = `sv` del token, `mcp` = columna. Fila leída con **caché
+  por instancia de 60 s** (variante que A-3 §6 dejó escrita para cuando se reabriera). Desactivar o cambiar contraseña
+  surte efecto en ≤ 60 s; rotar `JWT_SECRET` sigue siendo el corte global inmediato.
+- BD caída al verificar ⇒ **503 `session_store_unavailable`**, ni 401 (desloguearía a la clínica) ni éxito.
+- Coste: la cola sondea cada 20 s por dispositivo; con la caché, ~1 lectura de `staff_users` por persona e instancia
+  y minuto. `GET /api/consultations` ya consulta la BD en cada carga (T5), así que no se añade un modo de fallo nuevo.
+- `logout` **no** sube `session_epoch` por defecto (cerraría las sesiones de la misma persona en otros equipos);
+  «cerrar sesiones de X» = `session_epoch + 1` desde el script o el panel (pregunta 6).
+
+**D. Login.**
+1. Zod (email + contraseña; longitudes de la pregunta 4).
+2. IP: `ipAddress()` / `x-real-ip` (D). Sin IP ⇒ no hay límite por IP (local), sí por email.
+3. **Reserva atómica** del intento antes de derivar (corrige B2): una transacción bloquea `FOR UPDATE` las filas
+   `('ip', hmac(ip))` y `('email', hmac(email))` en ese orden fijo (sin interbloqueos), aplica el mapper puro, añade el
+   intento y responde «bloqueado» o «adelante». Las claves son `HMAC(JWT_SECRET, "rl:<kind>:" + valor)`: un SHA-256
+   de una IPv4 se invierte por fuerza bruta; T3 prohíbe guardar la IP.
+4. `authenticate`: `SELECT … FROM staff_users WHERE email = $1`; inexistente o `active = false` ⇒ derivación contra
+   un **señuelo** con los parámetros vigentes (memoizado por instancia) ⇒ `invalid_credentials` (mismo tiempo, mismo
+   mensaje: no revela si la cuenta existe ni si está desactivada). Modo compartido (`LEGACY_SHARED_LOGIN=on`): si el
+   email no está en la tabla, se prueba el par de env como hoy.
+5. Éxito ⇒ se borra el intento de la fila de email y el último de la de IP; `last_login_at`, rehash si toca; cookie.
+6. Umbrales (valores de diseño, no medidos): **email 5 fallos / 15 min ⇒ 15 min** (como hoy, pero ahora afecta solo a
+   esa persona); **IP 30 fallos / 15 min ⇒ 15 min**. La IP es alto a propósito: la clínica sale a internet por una sola
+   IP (NAT), y un tope de 5 por IP reintroduciría F8.
+7. **Purga (B3):** la misma transacción borra hasta 100 filas con `updated_at < now() − 1 h` y sin bloqueo vigente
+   (`FOR UPDATE SKIP LOCKED`, patrón de `editLockStore.ts:48-54`). Con el límite por IP, el ritmo de filas nuevas por
+   atacante queda acotado.
+8. Fail-open del almacén se mantiene (decisión documentada, `loginRateLimitStore.ts:5-11`); con usuarios en BD, la
+   misma caída ya impide el login, así que el fail-open solo aplica a fallos parciales.
+
+**E. Contraseña inicial y cambio obligatorio.**
+- `scripts/usuarios.ts` (👤 Jean, con `DATABASE_URL` en su máquina): `crear --email --nombre --rol`, `resetear`,
+  `desactivar`, `reactivar`, `cerrar-sesiones`, `listar` (sin hashes). Genera una contraseña temporal aleatoria
+  (`randomBytes`, ≥ 20 caracteres), la imprime **una sola vez** en la TTY (se niega si la salida no es TTY, como el
+  script de hash), guarda solo el hash con `must_change_password = true` y escribe `staff.user_*` en `audit_events`
+  (`actor_role = 'system'`). Nada a disco ni a logs.
+- `/settings/password` (server action): contraseña actual + nueva (mínimo de la pregunta 4, ≠ email), mismo
+  limitador de intentos, `password_changed_at`, `must_change_password = false`, cookie reemitida con el `sv` nuevo.
+- Recuperación: «olvidé la contraseña» = pedírsela a un administrador (`resetear`). Sin correo.
+
+**F. Actor en BD (el servidor lo pone desde `verifySession()`).**
+
+| Acción | Columna | Dónde |
+|---|---|---|
+| Emitir factura | `invoice_claims.attempt_by` al reclamar; `invoices.emitted_by` en la misma transacción de `markClaimEmitted` | `invoices/route.ts` → `acquireInvoiceClaim`, `recordInvoiceEmission` |
+| Anular (NC total) | `invoice_claims.attempt_by` al reclamar la anulación; fila de la NC `emitted_by`; factura original `annulled_by` | `credit-notes/route.ts` → `acquireAnnulmentClaim`, `recordAnnulment`/`markOriginalAnnulled` |
+| NC parcial | `credit_note_claims.attempt_by`; fila de la NC `emitted_by` | `partial-credit-notes/route.ts` → `acquireCreditNoteClaim`, `recordPartialCreditNote` |
+| Reconciliación (T6) / reparación (4.7) | copia `attempt_by` del claim a `emitted_by`/`annulled_by` (el documento lo pidió esa persona, el sistema solo lo confirmó) | `claimReconciliationStore.ts`, `invoiceHistoryRepair.ts` |
+| Bloqueo de edición | `editing_user_id`; la cola devuelve `editing.name` (`display_name`) en vez de solo el rol | `editLockStore.ts`, `queueStateStore.ts`, `consultations/[id]/editing/route.ts` |
+| Auditoría | `actor_user_id` en todo evento con sesión; `system` sigue `NULL` (cron, workflow); botón admin de T6/T11 ⇒ id del admin | `auditEvent.ts`, `auditLog.ts`, `withAudit.ts`, `claimReconciler.ts`, `reconcileThrottle.ts`, `dianRefresher.ts` |
+
+Liberación admin de claims (`releaseClaimAsAdmin`) ya se audita (`claim.admin_release`); gana `actor_user_id`.
+Historial: columnas «Emitida por» / «Anulada por» con `display_name` (join en el `GET`), «—» para filas previas.
+
+**G. Migración sin dejar a nadie fuera (fases).**
+
+| Fase | Quién | Qué | Reversión |
+|---|---|---|---|
+| 0 | 👤 Jean | Aplica `SQL_T8_identidad.sql` (aditivo) y corre V1–Vn | Sección de reversión del SQL; el código viejo no lo necesita |
+| 1 | código | Despliegue con `LEGACY_SHARED_LOGIN=on` (por defecto): entran usuarios de la tabla **y** los dos pares de env. Formato de token v2 ⇒ **un relogin forzado** al desplegar (como A-3) | Revertir el despliegue: las env nunca se tocaron |
+| 2 | 👤 Jean | `usuarios.ts crear` para cada persona (incluido al menos **un** admin), entrega cada contraseña temporal en persona, cada una entra y la cambia | `desactivar` |
+| 3 | 👤 Jean | Verifica (consulta de 8.18): cada persona tiene `last_login_at` y `must_change_password = false`; `audit_events` muestra `auth.login` con `actor_user_id` de cada una | — |
+| 4 | 👤 Jean | `LEGACY_SHARED_LOGIN=off` en Vercel + redespliegue: las sesiones compartidas mueren (su `sub` es `legacy:*`) y el par `EMPLOYEE_*` deja de entrar. `ADMIN_*` según la pregunta 2 | Volver a `on` + redespliegue (las env siguen ahí) |
+| 5 | código + 👤 | ≥ 14 días después sin incidentes: se borra el modo compartido del código y Jean borra `EMPLOYEE_*` (y `ADMIN_*` si la pregunta 2 dice «no») | `git revert` + volver a poner las env (Jean las tiene) |
+
+**H. Interacciones.**
+- **T1:** el login no está bajo el deadline de emisión; scrypt 2^17 se mide (8.2). `verifySession()` con caché no
+  añade I/O medible a `POST /api/invoices`.
+- **T3:** RLS obligatoria en `staff_users` (13.1-E); eventos nuevos `staff.user_created`, `staff.user_deactivated`,
+  `staff.password_changed`, `staff.sessions_revoked` en la lista blanca de `auditEvent.ts`; `auth.login_failed`
+  sigue agregado y anónimo (nunca el email).
+- **T4/T12:** el actor se escribe en la **misma** transacción que la fila de historial; no cambia ningún estado.
+- **T5:** `editing_by` sigue siendo el puesto (una persona con dos equipos sigue viendo el aviso, §9.2-C).
+- **T6/T11:** el cron sigue `system`; el botón admin pasa el id.
+- **T7/hosting:** la IP fiable depende de Vercel; si se migra de hosting (§2), revisar de dónde sale la IP.
+
+### 13.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 8.1 y 8.2 son independientes;
+8.3 → 8.5 → 8.6 → 8.7 → 8.8; 8.9 → 8.10 → 8.11; 8.12, 8.13 y 8.14 tras 8.6; 8.17 → 8.18 → 8.19 → 8.20.
+**Todo lo que toca esquema, autenticación, sesión o el actor de documentos fiscales es Opus con `/code-review high`
+antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya creadas.
+
+- [ ] **8.1 — SQL de identidad**
+  - Modelo: **Opus** — esquema de BD. `/code-review high` sobre el SQL.
+  - Archivos: `docs/SQL_T8_identidad.sql` (nuevo).
+  - Cambio: §13.2-A completo, idempotente, con reversión y verificación V1–Vn. Sin datos: ningún usuario se crea en SQL.
+  - Aceptación: corre dos veces sin error en una BD local con el DDL de producción (`pg_dump --schema-only`); RLS en
+    `staff_users`; el código actual pasa sus tests contra el esquema nuevo (columnas `NULL`).
+  - Commit: `docs(sql): add staff users and actor columns for T8`
+  - Depende de: —. **👤 Jean lo aplica** (fase 0) antes de desplegar 8.6.
+
+- [ ] **8.2 — Parámetros scrypt OWASP + rehash**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `passwordHash.ts` (+ test), `scripts/gen-password-hash.ts`.
+  - Cambio: §13.2-B. `needsRehash`. El script importa `SCRYPT_PARAMS`.
+  - Aceptación: hashes viejos (2^14) siguen verificando; `needsRehash` true para ellos; medición de tiempo de una
+    derivación 2^17 local anotada aquí (preview: en 8.18).
+  - Commit: `feat(auth): raise scrypt cost to OWASP parameters with rehash on login`
+  - Depende de: —.
+
+- [ ] **8.3 — Almacén de usuarios**
+  - Modelo: **Opus** — autenticación + BD.
+  - Archivos: `src/services/staffUserStore.ts` (nuevo) + test, `src/schemas/staffUser.ts` (nuevo).
+  - Cambio: `findByEmail`, `findById` (caché por instancia 60 s, invalidable en el mismo proceso), `recordLogin`,
+    `updatePasswordHash`, `bumpSessionEpoch`. Zod sobre cada fila (una fila corrupta = usuario inexistente + log).
+  - Aceptación: caché expira a los 60 s (reloj falso); error de BD ⇒ excepción tipada, nunca `null`.
+  - Commit: `feat(auth): add staff user store`
+  - Depende de: 8.1.
+
+- [ ] **8.4 — Script de gestión de usuarios** 👤 (lo corre Jean)
+  - Modelo: **Opus** — crea credenciales y escribe en BD.
+  - Archivos: `scripts/usuarios.ts` (nuevo) + test de las funciones puras.
+  - Cambio: §13.2-E. Rechaza salida no-TTY; nunca imprime hashes; contraseña temporal solo en pantalla.
+  - Aceptación: crear/resetear/desactivar/cerrar-sesiones contra BD local; `audit_events` con el evento y sin datos
+    personales; ningún `console.log` del hash ni de la temporal fuera del único print.
+  - Commit: `feat(scripts): manage staff users from the terminal`
+  - Depende de: 8.2, 8.3.
+
+- [ ] **8.5 — Rate limit por email e IP, atómico, con purga**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/mappers/loginRateLimit.ts`, `src/services/loginRateLimitStore.ts` (+ tests), `src/services/clientIp.ts`
+    (nuevo, ≤ 30 líneas).
+  - Cambio: §13.2-D pasos 2, 3, 5, 6, 7. Cierra B2, B3, B4 y el ítem de §H «`login_rate_limits` crece sin tope».
+  - Aceptación: 10 intentos concurrentes al mismo email ⇒ exactamente 5 llegan a scrypt (test con BD o con el
+    contrato SQL simulado); IP en 30; un email bloqueado no bloquea otro email de la misma IP; la purga borra filas
+    viejas y no las bloqueadas; sin IP ⇒ solo email.
+  - Commit: `fix(auth): make login throttling atomic per email and per IP`
+  - Depende de: 8.1.
+
+- [ ] **8.6 — Token v2 y `verifySession()`**
+  - Modelo: **Opus** — sesión y autorización.
+  - Archivos: `src/services/jwt.ts`, `src/services/auth.ts`, `src/services/routeGuard.ts` (+ tests; `proxy.ts` solo
+    cambia el import si hace falta).
+  - Cambio: §13.2-C. `verifySessionOptimistic` (proxy) y `verifySession` (DAL). Modo compartido con `sub` `legacy:*` y
+    el `cv` de A-3 intacto mientras `LEGACY_SHARED_LOGIN=on`. 503 si la BD falla.
+  - Aceptación: usuario desactivado ⇒ 401 en ≤ 60 s; contraseña cambiada ⇒ token viejo 401; rol cambiado en BD ⇒ el
+    token viejo no obtiene admin; BD caída ⇒ 503 en `routeGuard`, proxy sigue dejando pasar; `legacy:*` rechazado con
+    el modo apagado.
+  - Commit: `feat(auth): bind sessions to individual staff users`
+  - Depende de: 8.3.
+
+- [ ] **8.7 — Login por persona**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/app/login/page.tsx`, `src/services/auth.ts` (`authenticate`), `src/mappers/auth.ts` (+ tests).
+  - Cambio: §13.2-D pasos 1, 4, 5; señuelo memoizado; mensajes sin enumeración (inexistente = desactivado = clave
+    errónea).
+  - Aceptación: una sola derivación por intento en todas las ramas (espía sobre `verifyPassword`); `auth.login` con
+    `actor_user_id`; env siguen entrando con el modo encendido.
+  - Commit: `feat(auth): authenticate staff against the users table`
+  - Depende de: 8.2, 8.5, 8.6.
+
+- [ ] **8.8 — Cambio de contraseña obligatorio**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/app/settings/password/page.tsx` (nuevo), `src/proxy.ts` (redirección `mcp`), `src/components/
+    PasswordChangeForm.tsx` (nuevo) (+ tests).
+  - Cambio: §13.2-E, segunda viñeta.
+  - Aceptación: con `mcp` toda página redirige y toda API responde 403 `password_change_required` salvo la de cambio
+    y el logout; tras cambiar, la sesión sigue viva con el `sv` nuevo y las demás sesiones de esa persona mueren.
+  - Commit: `feat(auth): force a password change on first login`
+  - Depende de: 8.7.
+
+- [ ] **8.9 — Actor en los almacenes de claims e historial**
+  - Modelo: **Opus** — `invoice_claims`/`credit_note_claims` y filas fiscales.
+  - Archivos: `invoiceClaims.ts`, `creditNoteClaims.ts`, `invoiceHistoryStore.ts` (+ tests).
+  - Cambio: parámetro `actorUserId: string | null` (obligatorio en la firma, `null` explícito para el sistema) en
+    `acquireInvoiceClaim`, `acquireAnnulmentClaim`, `acquireCreditNoteClaim`, `recordInvoiceEmission`,
+    `recordAnnulment`, `markOriginalAnnulled`, `recordPartialCreditNote`. Ningún `WHERE` ni estado cambia.
+  - Aceptación: tests de SQL: las columnas se escriben en la misma sentencia/transacción; re-claim tras anulación
+    sobrescribe `attempt_by`; snapshot de tests de estados sin cambios.
+  - Commit: `feat(claims): record which staff member started each attempt`
+  - Depende de: 8.1.
+
+- [ ] **8.10 — Rutas fiscales pasan el actor**
+  - Modelo: **Opus** — rutas de emisión y anulación.
+  - Archivos: `invoices/route.ts`, `credit-notes/route.ts`, `partial-credit-notes/route.ts` (+ tests).
+  - Cambio: el id sale de `guard.payload` (8.6), nunca del cuerpo; `legacy:*` ⇒ `null`.
+  - Aceptación: un cuerpo con `emittedBy` falso se ignora (test); la fila de historial lleva el id de la sesión.
+  - Commit: `feat(invoices): stamp the emitting staff member on fiscal rows`
+  - Depende de: 8.6, 8.9.
+
+- [ ] **8.11 — Reconciliación y reparación copian `attempt_by`**
+  - Modelo: **Opus** — reconciliación.
+  - Archivos: `claimReconciliationStore.ts`, `invoiceHistoryRepair.ts` (+ tests).
+  - Cambio: §13.2-F, fila de T6. Sin cambio de decisión ni de tope de peticiones.
+  - Aceptación: claim `pending` con `attempt_by` reconciliado ⇒ fila con `emitted_by` = ese id; sin `attempt_by` ⇒ `NULL`.
+  - Commit: `feat(reconcile): carry the attempt owner onto reconciled rows`
+  - Depende de: 8.9.
+
+- [ ] **8.12 — `actor_user_id` en la auditoría**
+  - Modelo: **Sonnet** — columna ya creada; fontanería con tests, sin estado fiscal.
+  - Archivos: `mappers/auditEvent.ts`, `services/auditLog.ts`, `services/withAudit.ts` (+ tests; los llamadores
+    `claimReconciler.ts`, `reconcileThrottle.ts`, `dianRefresher.ts` solo añaden el campo).
+  - Cambio: §13.2-F, fila de auditoría; eventos `staff.*` en la lista blanca; `GET /api/audit-events` devuelve el
+    nombre (join) a admin.
+  - Aceptación: evento con sesión ⇒ id; cron ⇒ `NULL`; `auth.login_failed` sigue sin id.
+  - Commit: `feat(audit): record the acting staff member`
+  - Depende de: 8.6.
+
+- [ ] **8.13 — `editing_user_id` en el bloqueo blando**
+  - Modelo: **Sonnet** — el bloqueo es aviso, no control fiscal (§9.2-C).
+  - Archivos: `editLockStore.ts`, `queueStateStore.ts`, `consultations/[id]/editing/route.ts` (+ tests).
+  - Cambio: escribir `editing_user_id`; la cola expone `editing.name` del otro puesto (nunca su id ni su correo).
+  - Aceptación: dos usuarios ⇒ cada uno ve el nombre del otro; modo compartido ⇒ como hoy (rol).
+  - Commit: `feat(queue): show who is editing a consultation`
+  - Depende de: 8.6, 8.1.
+
+- [ ] **8.14 — UI: perfil, historial y aviso de edición**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `settings/profile/page.tsx`, componente del historial, componente del aviso «en edición».
+  - Cambio: nombre de la persona en el perfil (B9); columnas «Emitida por»/«Anulada por»; «En edición por <nombre>».
+  - Aceptación: filas previas muestran «—»; textos en español.
+  - Commit: `feat(ui): show staff names on profile, history and edit locks`
+  - Depende de: 8.10, 8.13.
+
+- [ ] **8.15 — Docs de entorno y requisitos**
+  - Modelo: **Sonnet** — solo docs.
+  - Archivos: `.env.example`, `README.md`, `01_PROJECT_REQUIREMENTS.md §2`, `docs/DISENO_A3_REVOCACION.md` (adenda:
+    la condición de §6 se cumple; epoch cacheado 60 s implementado), `PROJECT_STATE.md`.
+  - Commit: `docs(auth): document per-person login and the shared-login switch`
+  - Depende de: 8.8.
+
+- [ ] **8.16 — Cierre de código (antes de desplegar)**
+  - Modelo: **Opus** — revisión de seguridad de todo T8.
+  - Cambio: `/code-review high` sobre el diff acumulado 8.2–8.14 + `/security-review`; arreglar lo bloqueante.
+  - Commit: `fix(auth): address T8 security review` (si hay cambios).
+  - Depende de: 8.2–8.15.
+
+- [ ] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
+  - Modelo: **Sonnet** — guía la sesión y registra; Jean ejecuta.
+  - Jean: aplica `SQL_T8_identidad.sql`, corre V1–Vn, confirma `LEGACY_SHARED_LOGIN` ausente u `on`, despliega.
+    El respaldo nocturno de esa noche debe salir verde (RLS, 13.1-E).
+  - Commit: `docs: record T8 schema rollout`
+  - Depende de: 8.1, 8.16.
+
+- [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
+  - Modelo: **Sonnet**.
+  - Jean: `usuarios.ts crear` por persona; entrega las temporales en persona; cada una entra y cambia; Jean corre la
+    consulta de verificación (sin correos en la salida: id, nombre, rol, `last_login_at`, `must_change_password`).
+    Medición en preview: tiempo de login con 2^17.
+  - Commit: `docs: record T8 user provisioning`
+  - Depende de: 8.17.
+
+- [ ] **8.19 — 👤 Fase 4: apagar el login compartido**
+  - Modelo: **Sonnet**.
+  - Jean: `LEGACY_SHARED_LOGIN=off` (Production y Preview) + redespliegue; prueba que el par `EMPLOYEE_*` ya no entra.
+  - Commit: `docs: record shared-login shutdown`
+  - Depende de: 8.18.
+
+- [ ] **8.20 — Fase 5: borrar el modo compartido**
+  - Modelo: **Opus** — autenticación. `/code-review high`.
+  - Archivos: `auth.ts`, `jwt.ts`, `routeGuard.ts` (+ tests). **👤** Jean borra `EMPLOYEE_*` (y `ADMIN_*` según
+    la pregunta 2) en Vercel.
+  - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` vacío; `credentialFingerprint` por rol eliminado.
+  - Commit: `refactor(auth): remove the shared credential login`
+  - Depende de: 8.19 + ≥ 14 días sin incidentes.
+
+- [ ] **8.21 — Cierre de T8 (§13.6)**
+  - Modelo: **Sonnet** — solo docs, contra el código.
+  - Commit: `docs: close T8`
+  - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
+
+**Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
+vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
+
+### 13.4 Riesgos y abiertos
+
+- **Coste de scrypt 2^17 sin medir** en la función de Vercel (memoria y latencia); 128 MiB por login concurrente.
+  Plan B documentado (2^16/p=2). La memoria configurada de la función **no se consultó** hoy.
+- **Revocación con retraso de hasta 60 s** (caché por instancia): una persona desactivada puede seguir hasta un minuto
+  en una instancia caliente. Rotar `JWT_SECRET` sigue siendo el corte inmediato (desloguea a todos).
+- **IP compartida de la clínica:** el límite por IP (30) es deliberadamente alto; un atacante con muchas IPs solo choca
+  con el límite por email. Sin CAPTCHA (fuera de alcance).
+- **IP fiable solo en Vercel:** si cambia el hosting (decisión aplazada de §2), revisar la cabecera.
+- **El respaldo contendrá hashes scrypt** (cifrado con `age`). Un respaldo filtrado + la clave de `age` = ataque
+  offline a contraseñas elegidas por personas; mitigado por 2^17 y el mínimo de la pregunta 4.
+- **Contraseñas temporales** circulan de Jean a cada persona: en persona, nunca por chat/WhatsApp/correo.
+- **Un solo admin en la tabla** ⇒ si olvida su contraseña, solo Jean (script) o el break-glass de la pregunta 2 la
+  recuperan.
+- **Sesiones vivas durante el despliegue de 8.6:** formato v2 ⇒ un relogin forzado (como A-3); avisar a recepción.
+- **Filas anteriores a T8** quedan con actor `NULL` para siempre: la auditoría por persona empieza en la fase 2.
+- **Tamaño de archivo:** `invoices/route.ts` (818), `credit-notes/route.ts` (438) ya superan 150; T8 solo añade el
+  paso del id. `auth.ts` (244) crecerá: el almacén va en `staffUserStore.ts`.
+
+### 13.5 Preguntas para Jean
+
+1. **¿Quiénes son los usuarios iniciales?** Nombre visible y correo de cada persona y su rol. ¿La dueña es `admin`?
+   ¿Jean tendrá usuario propio en producción? **Por defecto:** una fila por persona que hoy usa la app; Jean sin
+   usuario en producción (opera por script).
+2. **¿Se conserva `ADMIN_*` de env como acceso de emergencia** (break-glass, auditado como `legacy:admin`) tras la
+   fase 4? **Recomendación: no** — reintroduce una credencial compartida sin persona; la emergencia se cubre con dos
+   admins en la tabla + el script. **Por defecto:** se conserva **hasta 8.20** y se borra con ella.
+3. **¿Panel de usuarios en la app (8.22) o solo script?** El script exige a Jean con `DATABASE_URL` cada vez que
+   alguien entra, sale u olvida la contraseña. **Por defecto:** solo script en T8; panel tras T7 si la dueña lo pide
+   (es la misma condición de gobernanza de A-3 §6).
+4. **Longitud mínima de contraseña.** NIST 800-63B-4 pide **15** para contraseña sin MFA (fuente secundaria, 13.1-D);
+   hoy son 8. **Recomendación: 15** (frase de 3–4 palabras), máximo 128. **Por defecto: 15.**
+5. **Umbrales del rate limit:** email 5/15 min y IP 30/15 min (diseño, no medido). **Por defecto:** esos.
+6. **¿«Cerrar sesión» debe cerrar las sesiones de esa persona en todos sus equipos?** **Por defecto: no**; existe
+   `cerrar-sesiones` en el script.
+7. **¿Se puede cambiar el rol de alguien con sesión abierta?** Con el diseño, el cambio surte efecto en ≤ 60 s. **Por
+   defecto: sí**, sin aviso.
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -6577,6 +7011,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 | 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 | 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
+| plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
 
 ## H. Hallazgos durante la ejecución
 
@@ -6867,7 +7302,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   CONFLICT` por hash de **cualquier** email que falle el login: un anónimo con correos distintos crea filas sin límite
   y nada las borra (`recordSuccess` solo reescribe la del email correcto). Preexistente, fuera de T3 (T3 acota solo su
   propia tabla, §7.2-A5). **ABIERTO** → T8 (rate limit por email **e** IP) o purga de filas con `locked_until`
-  vencido. Opus (autenticación).
+  vencido. Opus (autenticación). **Planificado en 8.5** (§13).
 - **(T3 plan) El DDL de 5 de las 6 tablas no está en el repo** (`invoices`, `invoice_claims`, `catalog_mapping`,
   `credentials_config`, `login_rate_limits`; solo `credit_note_claims` tiene SQL). El respaldo de 3.13 lo captura;
   versionarlo en `docs/` sigue **ABIERTO** (Sonnet, solo docs, a partir de `pg_dump --schema-only`).
