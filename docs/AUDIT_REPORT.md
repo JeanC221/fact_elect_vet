@@ -5927,7 +5927,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     en la app (fuera de alcance). **Riesgo aceptado (→ 10.12/§H):** la instantánea es tan fresca como el catálogo en
     caché del dispositivo que guarda; un dispositivo con caché vieja que guarda puede devolver impuestos anteriores. El
     guard de 10.12 garantiza payload ≡ mapeo guardado, no ≡ configuración actual de Siigo; la frescura depende de
-    «Sincronizar» antes de «Guardar».
+    «Sincronizar» antes de «Guardar». Commit `48d2212`.
 
 - [ ] **10.12 — Guard de servidor de código e impuestos por ítem**
   - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
