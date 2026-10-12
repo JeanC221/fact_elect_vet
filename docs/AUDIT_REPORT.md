@@ -6015,7 +6015,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     supuesto y es localizable con grep). → §H: NC de una factura sin contacto, rama X, NC parcial sin chequeo de
     servidor, `toCreditNotePayload` muerto.
 
-- [x] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD** — `HASH_PENDIENTE`, 3.475 tests / 132 archivos
+- [x] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD** — `fdfe8cf`, 3.475 tests / 132 archivos
   - Modelo: **Opus** — decide si un documento va a la DIAN.
   - Archivos: `invoices/route.ts`, lector del modo (`credentials_config`).
   - Cambio: §12.1-D: el servidor lee el modo y rechaza un `stamp.send` distinto (400 antes del claim). Si Jean dice no,
