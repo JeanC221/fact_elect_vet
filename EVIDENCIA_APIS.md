@@ -536,7 +536,7 @@ Lectura:
   sobre esa base **sin redondearla** (29.411,764706 × 19 % = 5.588,235 → 5.588,24); total = base redondeada + IVA =
   35.000,00. En la respuesta `taxed_price` vuelve `null`.
 - **La fórmula documentada de §1.7/§3.1 (cada paso a 2 decimales) NO es la que aplica Siigo:** predecía 34.999,99 y
-  58.000,01. `src/mappers/siigoRounding.ts` (10.15) codifica esa fórmula documentada, no la observada.
+  58.000,01. `src/mappers/siigoRounding.ts` (10.15, borrado en 10.26) codificaba esa fórmula documentada, no la observada.
 - ⇒ **Rama R1:** lo que la app envía hoy (`taxed_price` + `payments` = total de Provet) cuadra al centavo; enviar
   `price` neto de 6 decimales da lo mismo. B8 cerrado en sandbox.
 - **No probado:** cantidades > 1, descuentos, varias líneas con redondeos acumulados, ni el motor de producción (se

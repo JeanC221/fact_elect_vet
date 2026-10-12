@@ -6256,7 +6256,7 @@ de §R (una sola fila «10.22–10.27»).
     133 archivos / 3.553 tests (1 fallo intermitente ajeno en `queueStateStore.test.ts`, → §H), `next build` exit 0. Código en `b161756` + commit
     `33ab2d5`.
 
-- [ ] **10.26 — Borrar `siigoRounding.ts`**
+- [x] **10.26 — Borrar `siigoRounding.ts`**
   - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
   - Archivos: `src/mappers/siigoRounding.ts`, `src/mappers/siigoRounding.test.ts`.
   - Cambio: re-verificar 0 llamadores (`grep -rn siigoRounding src scripts`) y borrar ambos; `EVIDENCIA_APIS.md §1.16` y este
@@ -7296,8 +7296,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `already_exists: The number already exists: -1 [number]` sin crear nada (comprobante con consecutivo roto).
   `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». **Decidido en 10.21: se deja** (falla
   cerrado; el claim queda `unknown` y lo resuelve T6). Reabrir si se mide otra respuesta `already_exists` con `[number]` −1.
-- **(10.16, abierto, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
-  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Decidido en 10.21: borrar** (archivo + test) en
+- **(10.16, CERRADO en 10.26, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
+  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Borrado en 10.26** (archivo + test) en
   microtarea propia; corregirlo con dos vectores fijaría una hipótesis.
 - **(10.22, abierto, 🟠) Una factura con regalo no se puede anular ni abonar.** `siigoInvoiceSourceSchema`
   (`creditNoteFromSiigo.ts`) y el ítem de NC (`creditNote.ts`) exigen `price` positivo: el `GET` de una factura con obsequio

@@ -97,7 +97,7 @@ function errorsOf(json: unknown): string {
   return parts.length ? parts.join(" | ").slice(0, 800) : "(sin detalle)";
 }
 
-// Fórmula documentada, la misma de src/mappers/siigoRounding.ts (copiada: los scripts no usan `@/`).
+// Fórmula documentada; el módulo src/mappers/siigoRounding.ts se borró en 10.26.
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const documented = (unitNet: number, rate: number) => {
   const base = round2(unitNet);

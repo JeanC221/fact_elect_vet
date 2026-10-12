@@ -1569,8 +1569,8 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   Redondeo **medido en sandbox (R1)**: 35.000 al 19 % y 58.000 al 5 % cuadran exactos; la app no cambia.
   **Excepciones:** NC parcial sin guard de ítems y NC total/parcial sin espera ante 429 en el servidor; consulta con regalo
   ⇒ 400 `total_mismatch`; el guard valida por conjunto de códigos, no por línea↔ítem de Provet; redondeo no probado con
-  `quantity` > 1, descuentos ni varias líneas; `Retry-After` y el 429 nunca observados; `siigoRounding.ts` (código muerto,
-  fórmula refutada) por borrar. 3.490 tests.
+  `quantity` > 1, descuentos ni varias líneas; `Retry-After` y el 429 nunca observados; `siigoRounding.ts` (borrado en 10.26;
+  fórmula refutada). 3.490 tests.
 - **Partner-Id:** el valor es el **nombre del software** en camelCase, no una credencial de Siigo; Jean fijó `factElectVet`
   (2026-10-07). Verificar que Vercel (Production y Preview) y `.env.local` lo tengan antes de desplegar. Sustituye la nota
   del backlog «`Partner-Id` regex… not tightened»: ya se valida (H-3, 10.5).
