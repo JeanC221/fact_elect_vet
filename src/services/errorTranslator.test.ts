@@ -9,6 +9,7 @@ import {
 } from "./errorTranslator";
 import { EmptyConsultationError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { SiigoApiError } from "./siigoApi";
+import { SiigoConfigError } from "./siigoConfig";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 
 describe("translateSiigoError", () => {
@@ -22,7 +23,8 @@ describe("translateSiigoError", () => {
   it("task 1.5 — emission_time_budget_exhausted says the consultation is blocked, never 'intente nuevamente'", () => {
     const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "x"));
     expect(r).toMatchObject({ severity: "error", retryable: false });
-    expect(r.message).toContain("no se reintentó por tiempo");
+    expect(r.message).toContain("No quedó tiempo para confirmar");
+    expect(r.message).toContain("no la reemita");
     expect(r.message).not.toContain("intente nuevamente");
   });
 
@@ -83,7 +85,9 @@ describe("translateSiigoError", () => {
 
   it("maps invalid_total_payments to error/edit_payments/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
-    expect(r).toMatchObject({ severity: "error", quickAction: "edit_payments", retryable: false });
+    expect(r).toMatchObject({ severity: "error", quickAction: "none", retryable: false });
+    expect(r.message).toContain("redondeo");
+    expect(r.message).toContain("administrador");
   });
 
   it("maps parameter_required to error/edit_email/non-retryable", () => {
@@ -97,9 +101,24 @@ describe("translateSiigoError", () => {
     expect(r.message).toContain("Siigo Nube");
   });
 
-  it("maps requests_limit to warning/auto_retry/retryable", () => {
+  it("10.19 — requests_limit no promete reintento automático", () => {
     const r = translateSiigoError(new SiigoApiError("requests_limit", "x"));
-    expect(r).toMatchObject({ severity: "warning", quickAction: "auto_retry", retryable: true });
+    expect(r).toMatchObject({ severity: "warning", quickAction: "none", retryable: true });
+    expect(r.message).not.toMatch(/autom[aá]tico/i);
+  });
+
+  it("10.19 — Siigo contract codes have their own non-retryable text and no quick action", () => {
+    for (const code of ["unmapped_item", "item_taxes_mismatch", "invalid_partner_id", "header_required", "siigo_base_url_conflict", "catalog_truncated"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "raw"));
+      expect(r).toMatchObject({ code, severity: "error", quickAction: "none", retryable: false, detail: "raw" });
+      expect(r.message).not.toContain("Verifique los datos e intente");
+    }
+  });
+
+  it("10.19 — SiigoConfigError (conflicting base URLs) is translated, not defaulted", () => {
+    const r = translateSiigoError(new SiigoConfigError("siigo_base_url_conflict", "raw"));
+    expect(r).toMatchObject({ code: "siigo_base_url_conflict", retryable: false });
+    expect(r.message).toContain("SIIGO_API_BASE_URL");
   });
 
   it("maps service_unavailable to warning/save_draft/retryable", () => {

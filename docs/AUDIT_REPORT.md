@@ -6108,12 +6108,20 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     «Respeta 10.6»: cada página conserva `status`/`Retry-After` del 429, pero **no duerme** (los catálogos no tienen
     `Deadline`; el helper exige uno, igual que `withRateLimitWait`); la sincronización falla y se repite.
 
-- [ ] **10.19 — Textos de error**
+- [x] **10.19 — Textos de error** — 3.490 tests / 133 archivos
   - Modelo: **Sonnet** — UI/textos.
   - Archivos: `errorTranslator.ts` (+ test).
   - Cambio: §12.2-H. Cierra §H (1.10) «texto de `emission_time_budget_exhausted`».
   - Commit: `fix(errors): accurate texts for time budget, rounding and Siigo contract codes`
   - Depende de: 10.2, 10.5, 10.7, 10.12 (10.2 produce `siigo_base_url_conflict`; 10.10 `unmapped_item`, vía 10.12).
+  - **Hecho (2026-10-12).** `errorTranslator.ts`: `emission_time_budget_exhausted` con el texto de §12.2-H (válido para
+    los 3 casos; el detalle dice si la factura existe); `invalid_total_payments` ⇒ «diferencia de redondeo… avise al
+    administrador», `quickAction: "none"` (sin `edit_payments`); `requests_limit` sin «reintento automático»
+    (`quickAction: "none"`, `retryable` sigue `true` para `isRetryable`; `page.tsx` ya lo excluye con `nonRetryableCodes`).
+    Entradas nuevas: `unmapped_item`, `item_taxes_mismatch`, `invalid_partner_id`, `header_required`,
+    `siigo_base_url_conflict` y `catalog_truncated` (código de 10.18). `SiigoConfigError` (no hereda de `SiigoApiError`)
+    ahora se traduce en vez de caer en el texto por defecto. Tests: +3 y 3 ajustados. `header_required` no lo produce
+    ningún código del repo: es el código que devolvería Siigo; texto supuesto, sin respuesta real medida.
 
 - [ ] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
   - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
@@ -6299,7 +6307,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
 | (1.10, nuevo) `ReconciliationBudgetExhaustedError` + helpers duplicados en `invoiceReconciliation.ts` y `creditNoteReconciliation.ts` | **ABIERTO** | mismo refactor |
 | (1.10, nuevo) Timeout del POST #1 calculado antes del claim | **ABIERTO** (ya listado en (1.6) «Presupuesto…»); con 1.10 una espera de claim > 60 s ya no rebasa el deadline en la reconciliación, pero sí adelanta el 504 | mismo refactor |
-| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI (**10.19**, §12) |
+| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **CERRADO** (10.19) | — |
 | (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |

@@ -1,4 +1,5 @@
 import { SiigoApiError } from "./siigoApi";
+import { SiigoConfigError } from "./siigoConfig";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 import { EmptyConsultationError, MissingEmissionSettingError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
@@ -73,9 +74,9 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   },
   invalid_total_payments: {
     message:
-      "El total pagado no coincide con el subtotal de los ítems facturados. Verifique los montos.",
+      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise al administrador; no hay nada que corregir en los pagos.",
     severity: "error",
-    quickAction: "edit_payments",
+    quickAction: "none",
     retryable: false,
   },
   parameter_required: {
@@ -185,10 +186,12 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     retryable: false,
   },
   emission_time_budget_exhausted: {
-    // Task 1.5. The claim is parked in `unknown`: a blind retry is exactly
+    // Task 1.5 / 10.19. The claim is parked in `unknown`: a blind retry is exactly
     // what must not happen, so retryable: false like reconciliation_truncated.
+    // One text for the three causes (no time to retry, to reconcile, or to read
+    // the detail); the error detail says whether the invoice already exists.
     message:
-      "Siigo falló y no se reintentó por tiempo. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+      "No quedó tiempo para confirmar el resultado en Siigo; la consulta quedó bloqueada. El detalle dice si la factura ya existe: no la reemita, revísela en Siigo Nube.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -293,10 +296,59 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  unmapped_item: {
+    // 10.10/10.12. Server-side twin of UnmappedItemError; the detail names the lines.
+    message:
+      "Hay líneas cuyo código de Siigo no está en el mapeo guardado. Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  item_taxes_mismatch: {
+    // 10.12. Taxes sent differ from the saved mapping; nothing reached Siigo.
+    message:
+      "Los impuestos de alguna línea no coinciden con el mapeo guardado. Recargue la consulta; si el impuesto cambió en Siigo, sincronice y guarde el mapeo en Ajustes. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  invalid_partner_id: {
+    // 10.5. SIIGO_PARTNER_ID is not a valid Partner-Id header (3–100 alphanumerics).
+    message:
+      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise al administrador para corregir SIIGO_PARTNER_ID. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  header_required: {
+    // Siigo rejected the request for a missing required header (e.g. Partner-Id).
+    message:
+      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise al administrador; reintentar no lo soluciona.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  siigo_base_url_conflict: {
+    // 10.2. SIIGO_API_BASE_URL and SIIGO_BASE_URL differ: refused before any request.
+    message:
+      "La configuración de la URL de Siigo es contradictoria (SIIGO_API_BASE_URL y SIIGO_BASE_URL difieren). Avise al administrador. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  catalog_truncated: {
+    // 10.18. Catalog paging hit the page cap; the sync is incomplete and is not saved.
+    message:
+      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise al administrador.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
-    message: "Servidor de facturación ocupado. Reintento automático en curso...",
+    // 10.7/10.19: the server already waited what the deadline allowed; nothing retries on its own.
+    message: "Siigo está recibiendo demasiadas peticiones y no pudo atender esta. Espere un minuto y vuelva a intentarlo.",
     severity: "warning",
-    quickAction: "auto_retry",
+    quickAction: "none",
     retryable: true,
   },
   service_unavailable: {
@@ -392,6 +444,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
       quickAction: "none",
       retryable: false,
     };
+  }
+  if (error instanceof SiigoConfigError) {
+    const entry = ERROR_TRANSLATIONS[error.code] ?? DEFAULT_TRANSLATION;
+    return { code: error.code, detail: error.message, ...entry };
   }
   if (error instanceof SiigoApiError) {
     // The server already produced a precise, staff-facing Spanish message for
