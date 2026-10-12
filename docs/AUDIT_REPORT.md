@@ -6051,11 +6051,12 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     (#2, `page.tsx` fuera de alcance); lector triplicado (#5); query sin deadline (#6); una ida extra a BD por emisión
     (#8).
 
-- [ ] **10.15 — Fórmula de Siigo como función pura + vectores**
+- [x] **10.15 — Fórmula de Siigo como función pura + vectores**
   - Modelo: **Sonnet** — código nuevo aislado, sin efecto en la emisión.
   - Archivos: `src/mappers/siigoRounding.ts` (nuevo) + test.
   - Cambio: §12.2-F.1, con los vectores de B8.
   - Commit: `test(siigo): pin Siigo's documented line-total rounding`
+  - **Hecho:** `siigoLineTotal(q, unitNet, discount, ratePercent)` → `{base, iva, total}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, cada paso a 2 decimales). Sin llamadores. 7 vectores: ejemplo oficial 1130,50; 119 al 19 % = 119; **35.000 al 19 % = 34.999,99** (red y neto a 6 decimales); **58.000 al 5 % = 58.000,01**; regalo = 0; descuento. Confirma la simulación de B8 sobre la fórmula; lo que hace Siigo de verdad lo mide 10.16.
   - Depende de: —.
 
 - [ ] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3**
