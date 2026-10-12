@@ -6123,13 +6123,19 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     ahora se traduce en vez de caer en el texto por defecto. Tests: +3 y 3 ajustados. `header_required` no lo produce
     ningún código del repo: es el código que devolvería Siigo; texto supuesto, sin respuesta real medida.
 
-- [ ] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
+- [x] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
   - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
   - Archivos: `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` (H-17), este informe.
   - Cambio: registrar las respuestas 2 y 5 de §12.5 con fecha; si alguna es «sí», abrir tarea nueva (no se implementa
     en T10).
   - Commit: `docs: record payment, retention and payment-source decisions (T10)`
   - Depende de: respuestas de Jean.
+  - **Hecho (2026-10-12).** Solo documentación; sin código ni tests. Respuestas de Jean del 2026-10-07 (§12.5), todas
+    en el sentido del valor por defecto ⇒ **ninguna tarea nueva**: (2) pago mixto **no** en T10, se factura en Siigo
+    Nube; (5) retenciones **no** se envían (sin respuesta de Jean ⇒ por defecto) y el medio de pago sigue saliendo de la
+    recepcionista (la divergencia con el `payment_type` de Provet queda aceptada). Registrado en
+    `01_PROJECT_REQUIREMENTS.md §1.2.1` (sustituye el «Open, not decided») y en `PROJECT_STATE.md` H-17. Las
+    retenciones no estaban confirmadas por la clínica: si aparece un cliente agente retenedor, se abre tarea nueva.
 
 - [ ] **10.21 — Cierre de T10**
   - Modelo: **Sonnet** — documentación.

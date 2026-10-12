@@ -46,11 +46,17 @@ The value travels into the DIAN document, so changing this list is a fiscal
 change and needs the owner's word. It lives in `src/mappers/paymentMethods.ts`;
 update this table and `src/mappers/paymentMethods.test.ts` in the same commit.
 
-**Open, not decided:** Provet already records its own `payment_type` for each
-payment, and the app ignores it and asks the receptionist instead. If she picks
-something other than what Provet recorded, the DIAN document and the clinical
-record diverge silently. That may well be deliberate — Provet cannot tell Nequi
-from a Bancolombia transfer either — but nobody has decided it on the record.
+**Decided 2026-10-12 (T10, task 10.20; Jean's answers of 2026-10-07, `docs/AUDIT_REPORT.md` §12.5):**
+
+| Topic | Decision |
+|---|---|
+| Payment source | The **receptionist** stays the source of the payment method on the DIAN document, even if Provet recorded another `payment_type`. Reason: each Siigo payment type carries its own ledger account (cash vs. bank/card terminal) and DIAN payment-means code, so the choice is not cosmetic. Provet's own `payment_type` is not read. Divergence with the clinical record is **accepted** |
+| Mixed payment | **Not supported in T10.** One payment per invoice (`payments: [{ id, value }]`). Jean: almost always a single payment; a mixed one "may happen" → invoiced by hand in Siigo Nube |
+| Withholdings (ReteIVA/ReteICA) | **Not sent.** No `retentions` in the payload. No answer on whether any client is a withholding agent ⇒ default "no" |
+
+Reopen any of these only if the clinic reports a real case (a withholding-agent
+client, or mixed payments at a frequency that makes manual invoicing costly):
+that is a new task, not part of T10.
 
 ### 1.3 Non-Essential Requirements (Wishlist / Future Phases)
 - Bulk report export in Excel/CSV formats.
