@@ -6423,9 +6423,9 @@ de §R (una sola fila «10.22–10.27»).
 | 7 | «Las mismas del repo»; en Vercel están marcadas **Sensitive** (el valor no se puede leer, por diseño) | Recomendación: en Production dejar **una sola**, `SIIGO_API_BASE_URL = https://api.siigo.com` (no es secreto: puede ir sin Sensitive), y borrar `SIIGO_BASE_URL`. Hoy `siigoApi.ts:19` solo lee `SIIGO_API_BASE_URL` y `siigoAuth.ts:47-48` lee ambas: si difieren, token de un host y facturas a otro. El repo (`.env.example`) declara **ambas vacías**. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
 
 
-### 12.6 Cierre de T10 (2026-10-12, tras 10.20)
+### 12.6 Cierre de T10 (2026-10-12, tras 10.20; actualizado tras 10.22–10.27)
 
-Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133 archivos).
+Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133 archivos) en 10.20; **3.572 tests (134 archivos) tras 10.27**.
 
 **Objetivo de §2** (`Partner-Id` en `/auth`; URL base única; espera ante 429 en el servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; redondeo verificado; decisión escrita sobre pago mixto, retenciones y medio de pago):
 
@@ -6468,12 +6468,12 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 - **`siigoRounding.ts`:** código muerto con una fórmula **refutada** por la sonda. Propuesta: **borrarlo** con su test, no
   corregirlo (corregirlo con dos vectores sería fijar una hipótesis). Abierto en §H como microtarea propia.
 
-**Abiertos que impiden llamar «completa» a T10** (cada uno en §H con su destino):
+**T10 completa en código y sandbox (10.1–10.27 hechas). Abiertos que son tuyos o de despliegue, no de código** (cada uno en §H con su destino):
 1. 👤 Jean: verificar `SIIGO_PARTNER_ID` = `factElectVet` y una sola URL en Vercel (Production y Preview) **antes** de desplegar.
 2. 👤 Despliegue: 10.12 bloquea toda emisión hasta que un administrador haga Ajustes → Mapeo → Sincronizar → Guardar.
 3. ~~🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).~~ Cerrado en 10.22.
-4. 🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.
-5. Primera emisión real (P-1) sin hacer: el redondeo con `quantity` > 1/descuentos, `Retry-After` y el 429 siguen sin observarse.
+4. ~~🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.~~ Cerrado en 10.23 (guard) y 10.24 (espera).
+5. Primera emisión real (P-1) sin hacer: el motor de producción, `Retry-After` y el 429 siguen sin observarse. Redondeo con `quantity` > 1, varias líneas y descuento: medido en sandbox (10.27), cuadra.
 6. ~~El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.~~ Cerrado en 10.25 para la factura; la
    NC parcial sigue igual (§H 10.23).
 
