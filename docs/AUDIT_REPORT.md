@@ -5899,7 +5899,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     sensible a mayúsculas y sin pasar por el mapeo (es código Siigo por diseño; el error lo nombra); join
     mapeo↔catálogo repetido en `catalogMapping.ts`/`partialCreditNote.ts` (se unifica con 10.11/10.12).
 
-- [ ] **10.11 — Instantánea de código e impuestos en el mapeo + respaldo en BD**
+- [x] **10.11 — Instantánea de código e impuestos en el mapeo + respaldo en BD**
   - Modelo: **Opus** — fuente del guard fiscal del servidor.
   - Archivos: `catalogMapping.ts`, `settings/mapping/page.tsx`, `useEmissionOptions.ts`.
   - Cambio: §12.2-D.2 (campos opcionales `siigoProductCode`, `siigoTaxIds`; entrada `__fallback__`; migración de
@@ -5908,6 +5908,26 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     parseando.
   - Commit: `feat(mapping): snapshot Siigo product code and taxes per mapped item`
   - Depende de: 10.10.
+  - **Hecho (2026-10-12).** `itemMappingSchema` gana `siigoProductCode`/`siigoTaxIds` opcionales (`[]` = producto sin
+    impuestos; ausente = sin instantánea). **Sin DDL:** `items` es JSON — la ruta lo escribe con `JSON.stringify` y el GET
+    lo valida como array sin parsear (`catalog-mapping/route.ts:115-127`, `:37`); con una columna de texto el GET daría
+    503 siempre. `snapshotMapping` (puro) la escribe al **Guardar**; `reconcileMapping` la **refresca** desde el catálogo
+    al sincronizar. Respaldo: entrada `provetCode: "__fallback__"` con `siigoProductCode`; `siigoProductId`/`siigoTaxIds`
+    solo si el código resuelve a **un** producto. Respaldo vacío ⇒ entrada sin código («ninguno»), para que la clave
+    `localStorage` legacy de otro dispositivo no lo resucite; `fallbackCodeOf` → código | `null` | `undefined` (mapeo
+    previo a 10.11, único caso en que se lee la clave legacy). Migración: Ajustes muestra el código legacy, marca
+    «Pendiente de guardar» y al guardar lo escribe en el mapeo y borra la clave. `useEmissionOptions` prefiere el mapeo.
+    Ajustes ya **no** siembra `mockSiigoProducts` (la instantánea saldría de fixtures); sin catálogo en caché no se
+    reconcilia al cargar (con `[]` anulaba todos los ids y el siguiente Guardar lo persistía). Tests:
+    `catalogMappingSnapshot.test.ts` (filas viejas, escritura, refresco, respaldo, migración/borrado).
+  - **`/code-review high`:** 10 hallazgos. Arreglados: respaldo borrado resucitado por la clave legacy; 409 que dejaba
+    el respaldo local obsoleto y lo reescribía; reconcile al cargar con catálogo vacío; `maxLength` 50 en el campo;
+    `setItemMapping` arrastraba la instantánea del producto anterior; `readProducts` reutilizado; `prodIds` duplicado.
+    No arreglados: entrada reservada vs. campo propio (lo fija §12.2-D.2, sin DDL); `defaultItemMapping` sin llamador
+    en la app (fuera de alcance). **Riesgo aceptado (→ 10.12/§H):** la instantánea es tan fresca como el catálogo en
+    caché del dispositivo que guarda; un dispositivo con caché vieja que guarda puede devolver impuestos anteriores. El
+    guard de 10.12 garantiza payload ≡ mapeo guardado, no ≡ configuración actual de Siigo; la frescura depende de
+    «Sincronizar» antes de «Guardar».
 
 - [ ] **10.12 — Guard de servidor de código e impuestos por ítem**
   - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
