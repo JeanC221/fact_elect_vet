@@ -209,6 +209,8 @@ export interface RateLimitWaitOptions {
   afterPostReserveMs: () => number;
   /** Log prefix, e.g. `[invoices] FEV:… `. */
   logLabel: string;
+  /** The route's own release rule: only a 429 it also reads as "nothing created" is retried. */
+  provablyCreatedNothing: (err: unknown) => boolean;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -219,11 +221,12 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * short POST plus the caller's after-POST reserve still fit afterwards.
  *
  * Inherited assumption, not measured (§1B): a 429 creates nothing — the same
- * rule every route's `provablyCreatedNothing` already applies (a 4xx other
- * than `duplicated_document`/`already_exists`), which is also why the final
- * 429 releases the claim. Whether Siigo records the Idempotency-Key on a 429
- * is unknown, so each retry gets a NEW key; what the caller reconciles by (the
- * invoice's marker, the credit note's invoice) does not change.
+ * rule the caller's `provablyCreatedNothing` applies (passed in, so retry and
+ * release cannot drift), which is also why the final 429 releases the claim.
+ * Whether Siigo records the Idempotency-Key on a 429 is unknown, so each retry
+ * gets a NEW key. If the assumption fails, the invoice (marker) and the full
+ * annulment (one credit note per invoice) reconcile the duplicate; the partial
+ * credit note does not reconcile, so a duplicate there goes undetected.
  */
 export async function submitWithRateLimitWait<R>(
   submit: (idempotencyKey: string, timeoutMs: number) => Promise<R>,
@@ -237,10 +240,7 @@ export async function submitWithRateLimitWait<R>(
       return await submit(key, timeout);
     } catch (err) {
       // Only a 429 the release rule also reads as "nothing created" is retried.
-      if (
-        !(err instanceof SiigoApiError) || err.status !== 429 ||
-        err.code === "duplicated_document" || err.code === "already_exists"
-      ) throw err;
+      if (!(err instanceof SiigoApiError) || err.status !== 429 || !opts.provablyCreatedNothing(err)) throw err;
       const waitMs = rateLimitWaitMs({
         attempt: waits.count,
         retryAfter: err.retryAfter,

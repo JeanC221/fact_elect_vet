@@ -376,6 +376,7 @@ const submitInvoiceWithRateLimitWait = (
     minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
     afterPostReserveMs: reconcileReserveMs,
     logLabel: `[invoices] ${payload.observations ?? ""} `,
+    provablyCreatedNothing,
   });
 
 /**

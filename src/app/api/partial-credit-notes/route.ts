@@ -222,6 +222,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
         minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
         afterPostReserveMs: () => 0,
         logLabel: `[partial-credit-notes] ${provetCreditNoteId} `,
+        provablyCreatedNothing,
       },
     );
     // Task 4.4 (§6.2-A, D3) — claim closed + the credit note's history row

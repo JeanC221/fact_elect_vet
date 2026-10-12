@@ -505,11 +505,12 @@ export interface RetryOptions {
 }
 
 /**
- * Tasks 10.9 / 10.24 — codes the emission routes already waited out on the
- * server (bounded 429 wait inside the request budget, 10.7 / 10.24). The
+ * Tasks 10.9 / 10.24 — codes the emission routes wait out on the server
+ * when the request budget allows it (bounded 429 wait, 10.7 / 10.24). The
  * browser passes them as `nonRetryableCodes` for the invoice and the full
  * annulment: a client retry would only stack more POSTs on a quota Siigo
- * already refused.
+ * already refused. Trade-off: a 429 the server had no time to wait out is
+ * also shown without a retry.
  */
 export const SERVER_RETRIED_CODES: readonly string[] = ["requests_limit"];
 

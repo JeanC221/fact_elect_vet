@@ -6213,7 +6213,7 @@ de §R (una sola fila «10.22–10.27»).
     descartado: mismo diseño que la factura en 10.12 («payload ≡ mapeo guardado»); #7 (lectura sin deadline) ya en §H
     «(10.14) Lecturas de BD previas al claim sin deadline». Gates: `tsc` 0, 133 archivos / 3.524 tests, `next build` exit 0. Commit `172db1a`.
 
-- [ ] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
+- [x] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
   - Modelo: **Opus** — Idempotency-Key, deadline y claim de NC. `/code-review high`.
   - Archivos: `src/services/siigoApi.ts` (mover/generalizar `submitWithRateLimitWait`), `credit-notes/route.ts`,
     `partial-credit-notes/route.ts`, `src/app/page.tsx` (`nonRetryableCodes` en la anulación) + tests.
@@ -6229,6 +6229,32 @@ de §R (una sola fila «10.22–10.27»).
     `requests_limit`».
   - Commit: `fix(credit-notes): back off on Siigo 429 inside the request budget`
   - Depende de: —.
+  - **Hecho (2026-10-12).** `submitWithRateLimitWait` pasa de `invoices/route.ts` a `siigoApi.ts` con `submit(key, timeout)`
+    como parámetro y opciones con nombre (`minPostTimeoutMs`, `afterPostReserveMs`, `waits`, `logLabel`,
+    `provablyCreatedNothing`). La factura lo envuelve en `submitInvoiceWithRateLimitWait` (mismas reservas y clamp; sus tests de
+    10.7 siguen verdes sin tocarse). NC total: reserva = POST corto + reconciliación (`reconcileReserveMs`); NC parcial: reserva
+    = POST corto (no reconcilia, `afterPostReserveMs: () => 0`); clave nueva por reintento en ambas. Navegador: la anulación
+    pasa `nonRetryableCodes: SERVER_RETRIED_CODES` (`["requests_limit"]`, constante nueva en `errorTranslator.ts`, también
+    usada por la factura de 10.9). **Desvíos:** (a) el helper recibe la regla de liberación de la ruta
+    (`provablyCreatedNothing`) en vez de copiarla en línea (hallazgo #3 del `/code-review high`): reintento y liberación no
+    pueden divergir. (b) La NC parcial expone el timeout del reintento a la rama 504 escribiendo `postTimeoutMs` desde el
+    `submit` (cubierto por el test «retry clamped … 504»). **§1B:** mismo supuesto heredado que 10.7, **no medido**: un 429 no
+    crea nada (`provablyCreatedNothing`, 4xx ≠ `duplicated_document`/`already_exists`), por eso el último 429 libera el claim.
+    Si falla: factura ⇒ marcador en `observations`; NC total ⇒ `creditNoteReconciliation.ts` (una NC por factura); **NC parcial
+    ⇒ no se detecta** (no reconcilia; → §H). Ningún 429 de Siigo observado en el tenant. Tests: +7 NC total, +7 NC parcial
+    (429 → espera → 200 con clave nueva; 429 ×3 ⇒ 3 POST con claves distintas, claim liberado + 429; sin tiempo ⇒ 1 POST como
+    hoy; peor caso dentro del deadline con reloj falso; 500 tras 429 ⇒ reconciliación / `unknown`; reintento recortado que
+    vence ⇒ 504; otro 4xx sin espera) + 1 de `retryWithBackoff` con `SERVER_RETRIED_CODES`. Mutación: helper sin espera ⇒ 38
+    fallos en `src/app/api`; quitar el predicado de liberación del helper no rompe ningún test (un 429 siempre es
+    `requests_limit`: rama inalcanzable hoy, igual que en 10.7). `/code-review high` (8 hallazgos, sin verificador): #3
+    aplicado; #1 (NC parcial con clave nueva sin reconciliación) aceptado por diseño del plan — comentario del helper
+    corregido, riesgo → §H; #4 (el navegador tampoco reintenta un 429 que el servidor no pudo esperar) es el trade-off de
+    10.9 extendido — comentario de `SERVER_RETRIED_CODES` corregido, → §H; #2 (timeout del primer POST sin re-chequear
+    `MIN_POST_TIMEOUT_MS` tras el claim) preexistente → §H; #6/#8 (copias de `provablyCreatedNothing`/`MIN_POST_TIMEOUT_MS`/
+    `sleep` y bucle 429 duplicado con `RateLimitWait`) → §H; #5 (efecto lateral en `postTimeoutMs`) y #7 (envoltorio
+    posicional de la factura) descartados: cubierto por test / el plan exige no tocar los tests de 10.7. Gates: `tsc` 0,
+    133 archivos / 3.553 tests (1 fallo intermitente ajeno en `queueStateStore.test.ts`, → §H), `next build` exit 0. Código en `b161756` + commit
+    `PENDIENTE`.
 
 - [ ] **10.26 — Borrar `siigoRounding.ts`**
   - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
@@ -6353,7 +6379,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 |---|---|---|
 | B1 | ✅ | 10.5 |
 | B2 | ✅ | 10.2, 10.3. **Pendiente 👤:** Jean deja una sola variable en Vercel (pregunta 7) |
-| B3 | ✅ | 10.7 + 10.9 (el navegador ya no reintenta `requests_limit` en la factura). La NC total aún reintenta desde el navegador (§H) |
+| B3 | ✅ | 10.7 + 10.9 (el navegador ya no reintenta `requests_limit` en la factura). 10.24: NC total y parcial esperan el 429 en el servidor; la anulación ya no reintenta en el navegador |
 | B4 | ✅ parcial | 10.8: una espera en reconciliación; la pasada programada corta en el primer 429 (§12.4) |
 | B5 | ✅ factura | 10.10 + 10.12. NC parcial sin guard (§H) |
 | B6 | ✅ | 10.11: el respaldo vive en `catalog_mapping` (`__fallback__`), `localStorage` solo migra el valor legado |
@@ -7219,7 +7245,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.12, abierto, bajo)** El guard corre tras 2–4 lecturas de Provet (podría ir antes, con una consulta a BD); y un
   reintento con el payload viejo de una consulta ya reclamada, si el mapeo cambió, recibe el 400 del guard en vez del
   409 `consultation_already_claimed` (el 400 dice «no se envió nada», cierto; el claim sigue protegiendo).
-- **(plan T10, abierto) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
+- **(plan T10, **cerrado en 10.24**) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
   10.9 solo lo quita de la emisión de factura; si 10.7 se extiende a `credit-notes/route.ts`, quitarlo también aquí.
 - **(10.7, abierto, 🟠 hasta 10.9) No desplegar 10.7 sin 10.9.** El servidor ya hace hasta 3 POST ante 429 (≤ ~220 s) y
   el navegador sigue reintentando `requests_limit` 5× (`page.tsx:402`): un clic puede llegar a ~18 POST contra un cupo
@@ -7230,7 +7256,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.7, abierto, bajo) Una espera reduce el margen del reintento por 500.** Un 500 tras un 429 esperado se reconcilia
   igual, pero el segundo POST (exige 120 s + reserva) cabe menos: más casos acaban en `emission_time_budget_exhausted`
   con claim `unknown` donde antes el 429 liberaba. Fail-closed correcto; anotado por si se observa en producción.
-- **(10.7, abierto) NC total y parcial sin espera ante 429 en el servidor** (`credit-notes`, `partial-credit-notes`):
+- **(10.7, **cerrado en 10.24**) NC total y parcial sin espera ante 429 en el servidor** (`credit-notes`, `partial-credit-notes`):
   si se extiende, mover `submitWithRateLimitWait` junto a los `submit*` de `siigoApi.ts` con la función como parámetro.
 - **(10.13, abierto, 🟡) NC de una factura emitida sin contacto.** Desde 10.13 una factura sin contactos (solo por POST
   directo: el formulario exige correo) se timbra con `mail.send: false`; su NC (total o parcial) sigue con
@@ -7303,3 +7329,17 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.23, abierto, bajo) `readItemMapping` (NC parcial) duplica la rama `items` de `readCatalogMapping` (factura).** Mismo
   SQL, mismo `safeParse`, misma regla «ilegible ⇒ `null`». Un archivo de ruta no puede exportar nombres arbitrarios: moverla
   a un servicio compartido (tocaría `invoices/route.ts`).
+- **(10.24, abierto, 🟡) La NC parcial reintenta un 429 con clave nueva y sin reconciliación.** Si el supuesto «429 = nada
+  creado» falla (p. ej. un gateway responde 429 tras registrar la NC), el reintento crea una segunda NC parcial y nadie lo
+  detecta (la ruta no reconcilia: cruzar por factura sería adivinar). Factura y NC total sí lo detectarían. Medir un 429 real
+  de Siigo antes de producción o reconciliar por número/valor.
+- **(10.24, abierto, bajo) La anulación ya no reintenta en el navegador un 429 que el servidor no pudo esperar** (presupuesto
+  agotado por las lecturas previas ⇒ 0 esperas). Mismo trade-off que la factura desde 10.9; el usuario reintenta a mano.
+- **(10.24, abierto, bajo, preexistente) El primer POST de NC total y parcial no re-chequea `MIN_POST_TIMEOUT_MS` tras el
+  claim** (`credit-notes/route.ts:280`, `partial-credit-notes/route.ts:207`): un bloqueo largo de la fila puede dejar un
+  timeout mínimo o negativo ⇒ claim `unknown`/`annulling` por un POST que Siigo apenas vio.
+- **(10.24, abierto, bajo) Reglas compartidas duplicadas.** `provablyCreatedNothing` y `MIN_POST_TIMEOUT_MS` siguen en las
+  tres rutas; `sleep` tiene ~5 copias; el bucle 429 de POST (`siigoApi.ts`) y el de lecturas (`RateLimitWait`,
+  `invoiceReconciliation.ts`) repiten el patrón `rateLimitWaitMs` + sleep + log.
+- **(10.24, abierto, bajo) Test intermitente ajeno:** `queueStateStore.test.ts` «bounded on the server by what is left of
+  the 5 s» falla ~1 de 4 ejecuciones (espera `statement_timeout = 1200` con un deadline de reloj real).

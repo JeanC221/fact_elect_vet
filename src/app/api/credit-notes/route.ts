@@ -293,6 +293,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
           minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
           afterPostReserveMs: reconcileReserveMs,
           logLabel: `[credit-notes] ${consultationId} `,
+          provablyCreatedNothing,
         },
       );
     } catch (first) {
