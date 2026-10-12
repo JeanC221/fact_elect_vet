@@ -6150,7 +6150,7 @@ los abiertos de §12.6 que se pueden resolver con código o con una medición. C
 10.22 → 10.23 → 10.24 → 10.26 → 10.25; 10.27 es independiente (requiere a Jean). Al terminarlas se actualiza §12.6 y la fila
 de §R (una sola fila «10.22–10.27»).
 
-- [ ] **10.22 — El regalo cuenta como 0 en el cuadre de la factura**
+- [x] **10.22 — El regalo cuenta como 0 en el cuadre de la factura**
   - Modelo: **Opus** — montos del documento DIAN. `/code-review high`.
   - Archivos: `src/app/api/invoices/route.ts` (`assertPayloadMatchesProvetTotal`) + su test.
   - Cambio: hoy toda línea sin `taxed_price` se rechaza (`total_mismatch`), incluida la de obsequio de H-18 (`price: 0` +
@@ -6162,6 +6162,20 @@ de §R (una sola fila «10.22–10.27»).
     Mutación: sin el filtro del regalo falla el primer caso. Cierra §H «(10.12) Consulta con regalo ⇒ `total_mismatch`».
   - Commit: `fix(invoices): count gift lines as zero in the Provet total check`
   - Depende de: —.
+  - **Hecho (2026-10-12).** `assertPayloadMatchesProvetTotal` excluye del rechazo la línea sin `taxed_price` con
+    `price === 0` **y** `taxpayer === "Company"` (suma 0); cualquier otra línea sin `taxed_price` sigue ⇒ `total_mismatch`.
+    **Desvío:** se exige además `taxpayer: "Company"` (hallazgo #1 del `/code-review high`): con `"Customer"` el IVA del regalo
+    lo paga el cliente y la línea sí movería lo cobrado; el mapper solo emite `"Company"` (`provetToSiigo.ts`), así que no
+    bloquea nada legítimo. **§1B:** (1) documentado: `API_SIIGO_REFERENCIA_COMPLETA.md §3.8` (obsequio = `price: 0` +
+    `tax_base` + `taxpayer`); (2) campo nativo: es el mecanismo documentado, no un sustituto; (3) existe en los datos: 10
+    consultas del tenant con fila `sum_total: 0` (H-18, `PROJECT_STATE.md`), no es artefacto de §3 de `PROTOCOLO_HALLAZGOS.md`;
+    (4) si dispara mal: la rama **relaja** el guard solo para `price` exactamente 0 a cargo de la empresa, que no puede ocultar
+    un importe cobrado; el peor caso es declarar un obsequio no facturado en Provet (abierto en §H). Tests: +5 casos ×2 modos
+    del escritor de auditoría (pago + regalo ⇒ 200; total de Provet distinto ⇒ `total_mismatch`; `price > 0` sin `taxed_price`
+    ⇒ rechazado; regalo con `taxpayer: "Customer"` ⇒ rechazado; `price: 0` + `taxed_price` ⇒ `invalid_payload`, como hoy).
+    Mutación: sin el filtro fallan pago+regalo y total distinto; sin la condición de `taxpayer` falla el caso `"Customer"`.
+    `/code-review high`: 7 hallazgos — #1 aplicado; #2–#6 → §H; #7 (unificar `isGiftLine` con los `.refine` de `siigo.ts`)
+    descartado: los tres predicados expresan reglas distintas. Gates: `tsc` 0, 133 archivos / 3.500 tests, `next build` exit 0.
 
 - [ ] **10.23 — Guard de código e impuestos en la NC parcial**
   - Modelo: **Opus** — impuestos de un documento DIAN, claim de NC. `/code-review high`.
@@ -6341,7 +6355,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 **Abiertos que impiden llamar «completa» a T10** (cada uno en §H con su destino):
 1. 👤 Jean: verificar `SIIGO_PARTNER_ID` = `factElectVet` y una sola URL en Vercel (Production y Preview) **antes** de desplegar.
 2. 👤 Despliegue: 10.12 bloquea toda emisión hasta que un administrador haga Ajustes → Mapeo → Sincronizar → Guardar.
-3. 🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).
+3. ~~🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).~~ Cerrado en 10.22.
 4. 🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.
 5. Primera emisión real (P-1) sin hacer: el redondeo con `quantity` > 1/descuentos, `Retry-After` y el 429 siguen sin observarse.
 6. El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet (hallazgo D de §11.1 sigue siendo la causa raíz).
@@ -7169,7 +7183,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(plan T10, abierto) NC parcial sin guard de ítems.** `buildPartialPayloadFromQueueItem` arma en el navegador los
   ítems de la NC parcial con el mismo mapeo que la factura (`page.tsx:351-358`); el guard de código e impuestos de
   10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
-- **(10.12, abierto, 🟠) Consulta con regalo ⇒ 400 `total_mismatch` en la ruta.** H-18 emite la línea de obsequio con
+- ~~**(10.12, abierto, 🟠) Consulta con regalo ⇒ 400 `total_mismatch` en la ruta.**~~ **Cerrado en 10.22.** H-18 emite la línea de obsequio con
   `price: 0` + `tax_base` (sin `taxed_price`, que es `positive()`), y `assertPayloadMatchesProvetTotal`
   (`invoices/route.ts`) rechaza **cualquier** línea sin `taxed_price` («trae líneas con `price`…»). Leído en el código,
   no reproducido con un payload real del drawer. Medido en el tenant demo: 10 consultas con fila `sum_total: 0` (H-18).
@@ -7237,3 +7251,16 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(10.16, abierto, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
   el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Decidido en 10.21: borrar** (archivo + test) en
   microtarea propia; corregirlo con dos vectores fijaría una hipótesis.
+- **(10.22, abierto, 🟠) Una factura con regalo no se puede anular ni abonar.** `siigoInvoiceSourceSchema`
+  (`creditNoteFromSiigo.ts`) y el ítem de NC (`creditNote.ts`) exigen `price` positivo: el `GET` de una factura con obsequio
+  (`price: 0`) da `CreditNoteSourceUnverifiedError`, y aun pasando el parseo `assertLineArithmetic` fallaría (base del
+  impuesto = `tax_base` ≠ qty × 0). En la NC parcial, una fila de Provet de 0 da `taxed_price: 0` (`partialCreditNote.ts`), que
+  el esquema rechaza. Desde 10.22 esas facturas sí se emiten: decidir cómo se representa el obsequio en la NC antes de la
+  primera anulación real (forma de la respuesta de Siigo para un ítem de obsequio **no observada**).
+- **(10.22, abierto, 🟡) El servidor no liga la línea de regalo a una fila de Provet ni verifica su `tax_base`.** Un POST
+  directo puede añadir obsequios inexistentes en Provet (código mapeado, `price: 0`, `taxpayer: "Company"`) o un `tax_base`
+  arbitrario (el mapper lo toma del precio de lista del producto, `resolveGiftTaxBase`); el cuadre y `checkPayloadItems` pasan.
+  Misma causa raíz que «(10.12) El guard de ítems valida por conjunto de códigos»: se cierra con la misma ligadura línea↔fila.
+- **(10.22, abierto, 🟡) «El regalo no mueve el total de Siigo» no está medido.** §3.8 es [DOC] y no dice si Siigo suma el
+  IVA del obsequio (`tax_base` × tarifa, `taxpayer: "Company"`) al `total`. Si lo sumara, `payments` ≠ `total` ⇒ 400
+  `invalid_total_payments` (sin documento creado; falla cerrado). Candidato a un caso más de la sonda 10.27.

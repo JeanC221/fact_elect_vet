@@ -259,15 +259,23 @@ async function reconcileWithinBudget(
  * alternative), and a payload built with `price` is not comparable against a
  * VAT-inclusive Provet header at all — so that case is refused rather than
  * compared wrongly.
+ *
+ * Task 10.22 — the one exception is a gift line (H-18): `price: 0` +
+ * `tax_base` + `taxpayer: "Company"`, no `taxed_price`
+ * (`API_SIIGO_REFERENCIA_COMPLETA.md §3.8`). It adds 0: Provet's row is
+ * `sum_total: 0`, `price` is exactly 0 and the clinic absorbs the IVA, so it
+ * cannot hide an amount charged to the customer. `taxpayer: "Customer"` (never
+ * sent by the mapper) would put the gift's IVA on the customer: refused, like
+ * any other line without `taxed_price`.
  */
 function assertPayloadMatchesProvetTotal(
   payload: z.infer<typeof siigoInvoicePayloadSchema>,
   expectedTotal: number,
 ): void {
-  const untaxed = payload.items.filter((i) => i.taxed_price === undefined);
+  const untaxed = payload.items.filter((i) => i.taxed_price === undefined && !(i.price === 0 && i.taxpayer === "Company"));
   if (untaxed.length > 0) {
     throw new EmissionTotalMismatchError(
-      "El payload trae líneas con `price` en vez de `taxed_price`, que no son comparables con el total de Provet. No se emite.",
+      "El payload trae líneas con `price` en vez de `taxed_price` (fuera de un obsequio a cargo de la empresa), que no son comparables con el total de Provet. No se emite.",
     );
   }
   const itemsTotal = payload.items.reduce((sum, i) => sum + i.quantity * (i.taxed_price ?? 0), 0);

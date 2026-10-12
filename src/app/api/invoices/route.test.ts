@@ -557,6 +557,65 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
+    describe("task 10.22 — a gift line (H-18) counts as 0 in the Provet total check", () => {
+      const paid = { code: "SERV-CG-01", description: "Consulta General Veterinaria", quantity: 1, taxed_price: 80000 };
+      const gift = { code: "B", description: "Obsequio", quantity: 1, price: 0, tax_base: 50000, taxpayer: "Company" };
+      const withItems = (items: unknown[]) => ({ ...validBody, payload: { ...validPayload, items } });
+
+      it("a paid line plus a gift line passes the check and reaches Siigo", async () => {
+        vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-GIFT", number: 2, cufe: "CUFE-GIFT", status: "Accepted" as const, observations: undefined });
+        const res = await POST(makeRequest(withItems([paid, gift])));
+
+        expect(res.status).toBe(200);
+        expect(vi.mocked(submitInvoice).mock.calls[0][0].items).toEqual([paid, gift]);
+      });
+
+      it("a gift line does not excuse a header mismatch: Provet's total ≠ the paid lines ⇒ still refused", async () => {
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, 130000)]);
+        const res = await POST(makeRequest({ ...withItems([paid, gift]), expectedTotal: 130000 }));
+        const json = await res.json();
+
+        expect(res.status).toBe(400);
+        expect(json.error.code).toBe("total_mismatch");
+        expect(json.error.message).toContain("130000.00");
+        expect(json.error.message).toContain("80000.00");
+        expect(claims.size).toBe(0);
+        expect(submitInvoice).not.toHaveBeenCalled();
+      });
+
+      it("a line with price > 0 and no taxed_price is still refused, gift or not beside it", async () => {
+        const exclusive = { code: "A", description: "A", quantity: 1, price: 80000 };
+        const res = await POST(makeRequest(withItems([exclusive, gift])));
+        const json = await res.json();
+
+        expect(res.status).toBe(400);
+        expect(json.error.code).toBe("total_mismatch");
+        expect(json.error.message).toContain("taxed_price");
+        expect(claims.size).toBe(0);
+        expect(submitInvoice).not.toHaveBeenCalled();
+      });
+
+      it("a gift whose IVA falls on the customer (taxpayer: Customer) is not counted as 0: refused", async () => {
+        const res = await POST(makeRequest(withItems([paid, { ...gift, taxpayer: "Customer" }])));
+        const json = await res.json();
+
+        expect(res.status).toBe(400);
+        expect(json.error.code).toBe("total_mismatch");
+        expect(json.error.message).toContain("taxed_price");
+        expect(claims.size).toBe(0);
+        expect(submitInvoice).not.toHaveBeenCalled();
+      });
+
+      it("price: 0 together with taxed_price is refused as today (schema: exactly one of the two)", async () => {
+        const res = await POST(makeRequest(withItems([{ ...paid, price: 0, tax_base: 50000, taxpayer: "Company" }])));
+
+        expect(res.status).toBe(400);
+        expect((await res.json()).error.code).toBe("invalid_payload");
+        expect(claims.size).toBe(0);
+        expect(submitInvoice).not.toHaveBeenCalled();
+      });
+    });
+
     it("returns 400 when expectedTotal is missing: the check cannot be skipped by omission", async () => {
       const res = await POST(makeRequest({ consultationId: CONSULTATION_ID, payload: validPayload }));
       const json = await res.json();
