@@ -6211,7 +6211,7 @@ de §R (una sola fila «10.22–10.27»).
     Mutación: sin el `return` del guard fallan 16 (los 7 casos 400 ×2 + 2 de auditoría). `/code-review high`: 7 hallazgos —
     #6 aplicado; #1, #2, #3, #5 → §H; #4 (el navegador toma impuestos del catálogo vivo, el guard de la instantánea)
     descartado: mismo diseño que la factura en 10.12 («payload ≡ mapeo guardado»); #7 (lectura sin deadline) ya en §H
-    «(10.14) Lecturas de BD previas al claim sin deadline». Gates: `tsc` 0, 133 archivos / 3.524 tests, `next build` exit 0.
+    «(10.14) Lecturas de BD previas al claim sin deadline». Gates: `tsc` 0, 133 archivos / 3.524 tests, `next build` exit 0. Commit `172db1a`.
 
 - [ ] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
   - Modelo: **Opus** — Idempotency-Key, deadline y claim de NC. `/code-review high`.
