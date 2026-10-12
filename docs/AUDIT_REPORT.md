@@ -6145,6 +6145,98 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - **Hecho (2026-10-12).** Solo documentación: §12.6, fila en §R, `PROJECT_STATE.md` y §H. T10 cerrada **con excepciones**.
     Gates: `tsc` 0, 133 archivos / 3.490 tests (`next build` no se corrió: sin cambios de código).
 
+**Microtareas de seguimiento de T10 (añadidas el 2026-10-12, tras 10.21; Jean pidió hacerlas antes de pasar a T8).** Cierran
+los abiertos de §12.6 que se pueden resolver con código o con una medición. Cada commit deja los 3 gates en verde. Orden:
+10.22 → 10.23 → 10.24 → 10.26 → 10.25; 10.27 es independiente (requiere a Jean). Al terminarlas se actualiza §12.6 y la fila
+de §R (una sola fila «10.22–10.27»).
+
+- [ ] **10.22 — El regalo cuenta como 0 en el cuadre de la factura**
+  - Modelo: **Opus** — montos del documento DIAN. `/code-review high`.
+  - Archivos: `src/app/api/invoices/route.ts` (`assertPayloadMatchesProvetTotal`) + su test.
+  - Cambio: hoy toda línea sin `taxed_price` se rechaza (`total_mismatch`), incluida la de obsequio de H-18 (`price: 0` +
+    `tax_base`, sin `taxed_price`). Una línea con `price === 0` y sin `taxed_price` suma 0 al cuadre; cualquier otra línea sin
+    `taxed_price` se sigue rechazando. **§1B:** rama nueva sobre un guard fiscal — escribir la entrada (el regalo no mueve el
+    total, `EVIDENCIA_APIS.md` H-18; riesgo: una línea de `price: 0` que oculte un importe no puede existir, su suma es 0).
+  - Aceptación: consulta con una línea de pago y una de regalo ⇒ pasa el cuadre; `price: 0` con `taxed_price` ⇒ como hoy;
+    línea con `price > 0` y sin `taxed_price` ⇒ sigue rechazada; el total de Provet distinto de la suma ⇒ sigue rechazado.
+    Mutación: sin el filtro del regalo falla el primer caso. Cierra §H «(10.12) Consulta con regalo ⇒ `total_mismatch`».
+  - Commit: `fix(invoices): count gift lines as zero in the Provet total check`
+  - Depende de: —.
+
+- [ ] **10.23 — Guard de código e impuestos en la NC parcial**
+  - Modelo: **Opus** — impuestos de un documento DIAN, claim de NC. `/code-review high`.
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`, `src/mappers/payloadItemGuard.ts` (aceptar el tipo de ítem de la NC)
+    + tests.
+  - Cambio: la ruta lee `catalog_mapping` (una sola consulta, como `readCatalogMapping` de la factura) y llama a
+    `checkPayloadItems` **antes del claim** y de Siigo ⇒ 400 `unmapped_item` / `item_taxes_mismatch`. Tipar el guard por lo que
+    usa (`code`, `taxes`, `description`) y no por `SiigoInvoicePayload`. `items` ilegible ⇒ bloquea (como en la factura); fallo de
+    BD ⇒ 503 `database_unavailable`. Códigos nuevos ya están en `auditEvent.ts` (400 ⇒ `blocked`). **§1B.**
+  - Aceptación: NC parcial con código fuera de la instantánea ⇒ 400 sin claim ni Siigo; impuestos distintos ⇒ 400; mapeo
+    previo a 10.11 ⇒ 400 con la instrucción de Sincronizar y Guardar; ítems válidos ⇒ emite como hoy. Mutación: sin el `return`
+    del guard fallan los casos 400. Cierra §H «(plan T10) NC parcial sin guard de ítems».
+  - Commit: `fix(credit-notes): verify partial credit note items against the saved mapping`
+  - Depende de: —.
+
+- [ ] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
+  - Modelo: **Opus** — Idempotency-Key, deadline y claim de NC. `/code-review high`.
+  - Archivos: `src/services/siigoApi.ts` (mover/generalizar `submitWithRateLimitWait`), `credit-notes/route.ts`,
+    `partial-credit-notes/route.ts`, `src/app/page.tsx` (`nonRetryableCodes` en la anulación) + tests.
+  - Cambio: el helper de la ruta de factura pasa a `siigoApi.ts` con la función `submit*` como parámetro; la factura lo importa
+    (comportamiento idéntico, sus 8 tests de 10.7 siguen verdes sin tocarse). La NC total y la parcial lo usan con su propia
+    reserva (la parcial no reconcilia: reserva = `MIN_POST_TIMEOUT_MS`) y **clave nueva** por reintento. Navegador: la
+    anulación (`page.tsx:313`) pasa `nonRetryableCodes: ["requests_limit"]`. **§1B:** mismo supuesto heredado que 10.7
+    («429 = nada creado», `provablyCreatedNothing`) — citarlo; para la NC el riesgo de duplicar es una NC repetida, que la
+    reconciliación de NC detecta (`creditNoteReconciliation.ts`).
+  - Aceptación: por ruta, 429 → espera → 201 con clave nueva; 429 ×3 ⇒ claim liberado + 429; 429 sin tiempo ⇒ como hoy; peor
+    caso ≤ 280 s con reloj falso; un 500 tras un 429 sigue la reconciliación. Test de `page.tsx`/traductor: un 429 de la
+    anulación se muestra sin reintento. Cierra §H «(10.7) NC total y parcial sin espera» y «(plan T10) La NC total reintenta
+    `requests_limit`».
+  - Commit: `fix(credit-notes): back off on Siigo 429 inside the request budget`
+  - Depende de: —.
+
+- [ ] **10.26 — Borrar `siigoRounding.ts`**
+  - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
+  - Archivos: `src/mappers/siigoRounding.ts`, `src/mappers/siigoRounding.test.ts`.
+  - Cambio: re-verificar 0 llamadores (`grep -rn siigoRounding src scripts`) y borrar ambos; `EVIDENCIA_APIS.md §1.16` y este
+    informe conservan la fórmula documentada y los vectores observados (no se pierde el dato).
+  - Aceptación: `tsc` y build sin esos archivos; ningún test los importa. Cierra §H «(10.16) `siigoRounding.ts` codifica la
+    fórmula refutada».
+  - Commit: `chore(siigo): remove the unused documented-rounding formula`
+  - Depende de: —.
+
+- [ ] **10.25 — Guard de ítems por línea ↔ ítem de Provet**
+  - Modelo: **Opus** — cierra la causa raíz del hallazgo D de §11.1 para ítems. `/code-review high`.
+  - Archivos: `src/mappers/payloadItemGuard.ts`, `src/app/api/invoices/route.ts`, `src/mappers/provetToSiigo.ts` (solo si hace
+    falta llevar el id de Provet en el payload) + tests.
+  - Cambio: hoy el guard comprueba que cada `(code, taxes)` exista en el mapeo, pero no que esa línea corresponda a ese ítem de
+    Provet: un POST directo puede facturar un producto gravado con el código (e impuestos) de otro mapeado exento y el total
+    cuadra. Cierre: la ruta ya sabe leer las filas de `/invoicerow/` de la consulta; cruzar cada línea con su fila (por
+    posición/importe o por un id de Provet que el mapper añada) y exigir `provetCode → producto` del mapeo (`siigoProductCode` y
+    `siigoTaxIds`). **Primer paso de la sesión (sin código):** leer cómo se arman las líneas y las filas y **escribir en este
+    informe el diseño elegido**; si exige cambiar el contrato del payload con el navegador, parar y preguntar a Jean.
+    **§1B.** Los regalos (`price: 0`) y las líneas de cola (`ROW-`) se tratan explícitamente.
+  - Aceptación: POST directo con código/impuestos de otro producto mapeado ⇒ 400 `item_taxes_mismatch` o `unmapped_item` sin
+    claim; payload del drawer ⇒ pasa; consulta con varias líneas del mismo producto ⇒ pasa; coste: 0 peticiones nuevas a Siigo y
+    ninguna a Provet que la ruta no haga ya. Mutación: sin el cruce, el caso del intercambio pasa y el test falla. Cierra §H
+    «(10.12) El guard valida por conjunto de códigos».
+  - Commit: `fix(invoices): tie each payload line to its Provet item before emitting`
+  - Depende de: 10.22 (la línea de regalo ya cuenta en el cuadre), 10.23 (guard tipado por ítem).
+
+- [ ] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
+  - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
+  - Archivos: `scripts/probar-t10-redondeo.ts`, `EVIDENCIA_APIS.md` (§1.16), este informe.
+  - Cambio: añadir casos a `CASES`: **C1** `quantity: 3` al 19 % con `taxed_price` no divisible (p. ej. 11.900 → base de 6
+    decimales); **C2** descuento (`discount` por línea) al 19 %; **C3** factura con dos líneas (19 % y 5 %) y un solo pago que
+    suma ambas. Mismo límite de cupo del script (lanza antes de la 10.ª petición, sin reintentos, `stamp.send: false`, un tercero
+    inventado por factura); ≤ 1 `/auth` + 3 POST + 3 GET. Registrar `total`, `price` e impuestos devueltos y comparar con los
+    `payments` enviados. **Escritura en sandbox: solo con autorización explícita de Jean**; sin ella, queda abierto en §12.6.
+  - Aceptación: salida pegada por Jean en `EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
+    también para estos casos), o descuadra ⇒ rama R2 con la decisión (a) de Jean (±1 centavo aceptado) como microtarea nueva.
+    Verificar antes sin red contra el `fetch` simulado que el script respeta el cupo.
+  - Commit: `docs: record extended Siigo rounding probe (T10)`
+  - Depende de: autorización de Jean para la sonda (el tipo de comprobante del sandbox debe tener consecutivo sano: la 1.ª
+    corrida de 10.16 falló con `already_exists … [number] -1`).
+
 ### 12.4 Riesgos y abiertos
 
 - ~~**Redondeo (B8) sin medir:**~~ **Medido en sandbox (10.16): R1, cuadra al centavo.** Texto original: la simulación usa la fórmula documentada y una hipótesis sobre `taxed_price`; si es
