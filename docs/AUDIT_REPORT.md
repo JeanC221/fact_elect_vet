@@ -6254,7 +6254,7 @@ de §R (una sola fila «10.22–10.27»).
     `sleep` y bucle 429 duplicado con `RateLimitWait`) → §H; #5 (efecto lateral en `postTimeoutMs`) y #7 (envoltorio
     posicional de la factura) descartados: cubierto por test / el plan exige no tocar los tests de 10.7. Gates: `tsc` 0,
     133 archivos / 3.553 tests (1 fallo intermitente ajeno en `queueStateStore.test.ts`, → §H), `next build` exit 0. Código en `b161756` + commit
-    `PENDIENTE`.
+    `33ab2d5`.
 
 - [ ] **10.26 — Borrar `siigoRounding.ts`**
   - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
