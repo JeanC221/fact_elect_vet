@@ -6015,13 +6015,41 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     supuesto y es localizable con grep). → §H: NC de una factura sin contacto, rama X, NC parcial sin chequeo de
     servidor, `toCreditNotePayload` muerto.
 
-- [ ] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD**
+- [x] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD** — `HASH_PENDIENTE`, 3.475 tests / 132 archivos
   - Modelo: **Opus** — decide si un documento va a la DIAN.
   - Archivos: `invoices/route.ts`, lector del modo (`credentials_config`).
   - Cambio: §12.1-D: el servidor lee el modo y rechaza un `stamp.send` distinto (400 antes del claim). Si Jean dice no,
     se cierra sin código y queda en §H.
   - Commit: `fix(invoices): enforce the stored emission mode on stamp.send`
   - Depende de: 10.13.
+  - **Hecho (2026-10-12).** Pregunta 6 = **sí** (§12.5). `src/services/emissionModeStore.ts` (nuevo):
+    `readCredentialsConfig()` ⇒ `absent | ok | corrupt` (mismo esquema `credentialsConfigSchema` y mismas reglas que
+    `GET /api/emission-mode`: sin fila = sandbox, fila inválida = desconocido, fallo de query = throw) +
+    `storedEmissionMode()`. Ruta: **primer** chequeo tras `invoiceRequestSchema.parse` (una query local, antes de Provet,
+    del token Siigo y del claim): `payload.stamp.send !== stampSendFor(modo)` ⇒ 400 `emission_mode_mismatch` con el modo
+    configurado e instrucción «Recargue la página»; fila corrupta ⇒ 503 `config_corrupt`; query caída ⇒ 503
+    `database_unavailable`. **Rechaza, no reescribe**: el drawer, el historial (`stamp_requested`) y el documento nunca
+    divergen del modo que la recepcionista vio. `auditEvent.ts`: `emission_mode_mismatch` (400) y `config_corrupt` (503)
+    ⇒ `blocked`. `errorTranslator.ts`: ambos códigos pasan el mensaje del servidor (sin eso el banner decía «Verifique
+    los datos» y la instrucción de recargar quedaba en el `detail`). Tests: ruta +7 ×2 (producción + `stamp:false`;
+    sandbox + `stamp:true` con y sin correo; sin fila = sandbox; producción + `stamp:true` emite y la fila `invoices`
+    guarda `stamp_requested = true`; una sola lectura, antes de Provet; BD caída; fila corrupta ×2), traductor +2.
+    Fixture de la ruta: `db.config` (sandbox, como los payloads del mock). Mutación: sin el `if` del guard fallan 6
+    tests; sin el bloqueo de fila corrupta, 2. **Desvío:** 4 archivos de código (+`errorTranslator.ts`, una línea por
+    código; el límite §0 es 1–3) — sin él el guard funciona pero el usuario no ve la acción correcta.
+  - **§1B (por escrito):** (1) Documentado: `stamp.send` decide si Siigo envía el documento a la DIAN
+    (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1); el modo de la cuenta es dato propio (`credentials_config`), no de Siigo.
+    (2) Nativo: Siigo no expone «esta cuenta timbra» por API; la fuente es la BD que ya consulta `GET /api/emission-mode`.
+    (3) Datos reales: el drawer confirmado en la sesión envía `stampSendFor(modo del servidor)` ⇒ coincide siempre;
+    solo diverge una pestaña con el modo en caché (`cached_production` con servidor caído, o un admin que cambió el
+    modo con la pestaña abierta) o un POST directo. (4) Radio de impacto: falso positivo = 400 antes del claim y de
+    Provet, nada creado, se resuelve recargando; BD caída o fila corrupta ⇒ 503 (antes: con la BD caída el drawer ya se
+    bloqueaba salvo `cached_production`, que ahora tampoco emite — fail-closed buscado).
+  - **`/code-review high`:** 8 hallazgos. Arreglados: traducción genérica que ocultaba «Recargue» (#1); log de fila
+    corrupta sin detalle (#3); `dbError === null` como señal de «corrupta» ⇒ `kind: "database" | "corrupt"` (#4); el
+    test de producción no miraba `stamp_requested` (#7). No arreglados → §H: `refreshMode()` del navegador ante el 400
+    (#2, `page.tsx` fuera de alcance); lector triplicado (#5); query sin deadline (#6); una ida extra a BD por emisión
+    (#8).
 
 - [ ] **10.15 — Fórmula de Siigo como función pura + vectores**
   - Modelo: **Sonnet** — código nuevo aislado, sin efecto en la emisión.
@@ -7001,3 +7029,20 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `mail: { send: true }` literal fuera de `mailSendFor`. Borrar con sus tests.
 - **(10.13, despliegue) Bundle viejo en sandbox ⇒ 400.** Una pestaña abierta antes del despliegue envía
   `stamp:false + mail:true` en sandbox ⇒ `invalid_payload` hasta recargar. Producción no se afecta.
+- **(10.14, abierto, 🟡) El navegador no se corrige solo ante `emission_mode_mismatch`.** `useEmissionOptions` expone
+  `refreshMode()` (`useEmissionOptions.ts:68`), pero `page.tsx` no lo llama al recibir el 400: cada reintento sin
+  recargar vuelve a fallar. Cierre: en `handleSubmit`, ante ese código, `await options.refreshMode()` y reconstruir el
+  payload (o pedir confirmación del modo nuevo antes de reemitir).
+- **(10.14, abierto, bajo) Lector de `credentials_config` triplicado.** `emissionModeStore.readCredentialsConfig`
+  (guard), `GET /api/emission-mode` (`emission-mode/route.ts:27`, `row.updated_at.toISOString()` sin guardia ⇒ 500 si
+  el driver devolviera texto, donde el guard lo acepta) y `claimReconciler.readSiigoRequestCap` (`:115`, solo `mode`,
+  ilegible ⇒ sandbox, a propósito: es un tope, no una emisión). Unificar GET con el store; el reconciliador puede usar
+  `storedEmissionMode`.
+- **(10.14, abierto, bajo) Lecturas de BD previas al claim sin deadline.** La de `credentials_config` (nueva) y la de
+  `catalog_mapping` (10.12) no consumen `deadline`: una conexión colgada agota la función sin 503. Igual que el resto de
+  queries del pool.
+- **(10.14, abierto, bajo) Dos idas a BD antes del claim** (`credentials_config` antes de Provet, `catalog_mapping`
+  después). Unirlas obliga a mover la de `catalog_mapping` antes de Provet; no se hizo para no tocar 10.12.
+- **(10.14, despliegue) Pestaña con modo viejo ⇒ 400.** Tras desplegar, una pestaña que no confirmó el modo del
+  servidor (`cached_production` con la API caída) o que lo cargó antes de que un admin lo cambiara recibe 400 hasta
+  recargar. Es el comportamiento buscado.

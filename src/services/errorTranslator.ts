@@ -404,7 +404,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
       error.code === "annulment_not_allowed" ||
       error.code === "annulment_blocked_by_credit_note" ||
       // Task 11.10 — the route says why (Draft, Rejected or unreadable) and what to do.
-      error.code === "source_not_accepted"
+      error.code === "source_not_accepted" ||
+      // Task 10.14 — the stored emission mode: "reload the page" / "check Ajustes", never "verify the data".
+      error.code === "emission_mode_mismatch" ||
+      error.code === "config_corrupt"
     ) {
       return {
         code: error.code,

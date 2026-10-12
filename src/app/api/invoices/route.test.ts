@@ -68,6 +68,8 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     invoices: new Map<string, unknown[]>(),
     payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }] as unknown,
     items: null as unknown,
+    /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
+    config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
     failOn: [] as string[],
     connectFails: false,
     snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
@@ -94,6 +96,9 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       }
       db.snapshot = null;
       return { rowCount: 0, rows: [] };
+    }
+    if (sql.includes("FROM credentials_config")) {
+      return db.config ? { rowCount: 1, rows: [db.config] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
       return { rowCount: 1, rows: [{ payments: db.payments, items: db.items }] };
@@ -267,6 +272,7 @@ function resetDb() {
   db.invoices.clear();
   db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
   db.items = snapshotItems();
+  db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
   db.failOn = [];
   db.connectFails = false;
   db.snapshot = null;
@@ -2143,6 +2149,89 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(await expectRefused(validBody, "unmapped_item")).toContain("Guardar");
       db.items = null;
       await expectRefused(validBody, "unmapped_item");
+    });
+  });
+
+  describe("POST /api/invoices — task 10.14: stamp.send must equal the stored emission mode", () => {
+    const stamped = { id: "INV-M1", number: 701, cufe: "CUFE-M1", status: "Accepted" as const, observations: undefined };
+    const withStamp = (send: boolean, mail = false) => ({ ...validBody, payload: { ...validPayload, stamp: { send }, mail: { send: mail } } });
+    const storeMode = (mode: string) => {
+      db.config = { mode, configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    });
+
+    /** Refused before Provet, the claim, Siigo's auth and the POST. */
+    async function expectRefused(body: unknown, status: number, code: string) {
+      const res = await POST(makeRequest(body));
+      const json = await res.json();
+      expect(res.status).toBe(status);
+      expect(json.error.code).toBe(code);
+      expect(claims.size).toBe(0);
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(db.invoices.size).toBe(0);
+      return json.error.message as string;
+    }
+
+    it("production stored, stamp.send false (a tab still on sandbox) → 400 emission_mode_mismatch", async () => {
+      storeMode("production");
+      const message = await expectRefused(withStamp(false), 400, "emission_mode_mismatch");
+      expect(message).toContain("Producción");
+      expect(message).toContain("Recargue");
+    });
+
+    it("sandbox stored, stamp.send true (with or without mail) → 400 emission_mode_mismatch", async () => {
+      expect(await expectRefused(withStamp(true), 400, "emission_mode_mismatch")).toContain("Sandbox");
+      await expectRefused(withStamp(true, true), 400, "emission_mode_mismatch");
+    });
+
+    it("no credentials_config row = sandbox: stamp.send true is refused, false is emitted", async () => {
+      db.config = null;
+      await expectRefused(withStamp(true), 400, "emission_mode_mismatch");
+      const res = await POST(makeRequest(withStamp(false)));
+      expect(res.status).toBe(200);
+      expect(vi.mocked(submitInvoice).mock.calls[0][0].stamp).toEqual({ send: false });
+    });
+
+    it("production stored, stamp.send true → emitted as sent, and the history records the stamp request", async () => {
+      storeMode("production");
+      const res = await POST(makeRequest(withStamp(true, true)));
+      expect(res.status).toBe(200);
+      expect(vi.mocked(submitInvoice).mock.calls[0][0].stamp).toEqual({ send: true });
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+      // `INSERT INTO invoices` parameter $11 = stamp_requested.
+      expect(db.invoices.get("INV-M1")?.[10]).toBe(true);
+    });
+
+    it("the mode is read once, before Provet", async () => {
+      await POST(makeRequest(withStamp(false)));
+      const modeReads = queryMock.mock.invocationCallOrder.filter((_, i) => String(queryMock.mock.calls[i][0]).includes("FROM credentials_config"));
+      expect(modeReads).toHaveLength(1);
+      expect(modeReads[0]).toBeLessThan(vi.mocked(getProvetAccessToken).mock.invocationCallOrder[0]);
+    });
+
+    it("credentials_config unreadable → 503 database_unavailable, never read as sandbox", async () => {
+      db.failOn = ["FROM credentials_config"];
+      await expectRefused(withStamp(false), 503, "database_unavailable");
+    });
+
+    it("a corrupt stored row → 503 config_corrupt, never read as sandbox", async () => {
+      storeMode("prod");
+      await expectRefused(withStamp(false), 503, "config_corrupt");
+      db.config = { mode: "sandbox", configured: "x", updated_at: new Date("2026-01-01T00:00:00.000Z") };
+      await expectRefused(withStamp(false), 503, "config_corrupt");
     });
   });
 });

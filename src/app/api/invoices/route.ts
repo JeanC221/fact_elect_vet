@@ -42,6 +42,8 @@ import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
+import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -75,6 +77,30 @@ class CatalogMappingUnavailableError extends Error {
     super("catalog_mapping no disponible");
     this.name = "CatalogMappingUnavailableError";
   }
+}
+
+/**
+ * Task 10.14 — `credentials_config` could not be read (`database`) or its row
+ * is corrupt (`corrupt`). Never read as sandbox: same rule as
+ * `GET /api/emission-mode`. Thrown before the claim.
+ */
+class EmissionModeUnavailableError extends Error {
+  constructor(
+    readonly kind: "database" | "corrupt",
+    readonly reason: unknown,
+  ) {
+    super("credentials_config no disponible");
+    this.name = "EmissionModeUnavailableError";
+  }
+}
+
+function emissionModeMismatchMessage(mode: EnvironmentMode): string {
+  const configured = mode === "production" ? "Producción (timbra ante la DIAN)" : "Sandbox (no timbra ante la DIAN)";
+  return (
+    `El modo de emisión configurado es ${configured} y esta factura se preparó con el otro modo, ` +
+    "probablemente porque la página tiene un modo desactualizado. Recargue la página y vuelva a emitir. " +
+    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+  );
 }
 
 /** Thrown before the claim is taken — see the call site for why the order matters. */
@@ -407,6 +433,21 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
+    // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
+    // `credentials_config`, not by the browser: a tab with a stale cached mode,
+    // or a direct POST, must not choose whether the document goes to the DIAN.
+    // The server refuses a mismatch instead of rewriting it, so the drawer and
+    // the document never disagree. First of the pre-claim checks: one local
+    // query, before any Provet or Siigo call.
+    const storedConfig = await readCredentialsConfig().catch((dbErr: unknown) => {
+      throw new EmissionModeUnavailableError("database", dbErr);
+    });
+    const mode = storedEmissionMode(storedConfig);
+    if (mode === null) throw new EmissionModeUnavailableError("corrupt", storedConfig.kind === "corrupt" ? storedConfig.detail : null);
+    if (payload.stamp.send !== stampSendFor(mode)) {
+      return NextResponse.json({ error: { code: "emission_mode_mismatch", message: emissionModeMismatchMessage(mode) } }, { status: 400 });
+    }
+
     // C-12 (session 4). Independently re-derive Provet's header total for
     // this consultation BEFORE the claim is acquired and before Siigo is
     // touched — same ordering rule as the check below, and for the same
@@ -653,6 +694,29 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // defensive: a held claim must go through the cleanup below, never be
     // reported as "nothing was created".
     if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
+    if (err instanceof EmissionModeUnavailableError) {
+      const database = err.kind === "database";
+      console.error(
+        database
+          ? "[invoices] no se pudo leer credentials_config antes del claim:"
+          : "[invoices] credentials_config no es válido; se bloquea la emisión:",
+        err.reason,
+      );
+      return NextResponse.json(
+        {
+          error: database
+            ? {
+                code: "database_unavailable",
+                message: "No se pudo leer el modo de emisión configurado. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
+              }
+            : {
+                code: "config_corrupt",
+                message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar. No se envió la factura a Siigo.",
+              },
+        },
+        { status: 503 },
+      );
+    }
     if (err instanceof CatalogMappingUnavailableError) {
       console.error("[invoices] no se pudo leer catalog_mapping (pagos e ítems) antes del claim:", err.dbError);
       return NextResponse.json(

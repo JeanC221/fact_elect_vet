@@ -64,6 +64,12 @@ describe("translateSiigoError", () => {
     expect(r).toMatchObject({ code: "source_not_accepted", message, retryable: false });
   });
 
+  it.each(["emission_mode_mismatch", "config_corrupt"])("task 10.14 — %s keeps the route's own advice (reload / Ajustes)", (code) => {
+    const message = "El modo de emisión configurado es Producción (timbra ante la DIAN)… Recargue la página y vuelva a emitir.";
+    const r = translateSiigoError(new SiigoApiError(code, message));
+    expect(r).toMatchObject({ code, message, retryable: false });
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");
