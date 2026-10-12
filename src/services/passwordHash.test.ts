@@ -3,6 +3,7 @@ import {
   SCRYPT_PARAMS,
   describeStoredHash,
   hashPassword,
+  needsRehash,
   verifyPassword,
 } from "@/services/passwordHash";
 
@@ -29,7 +30,9 @@ import {
  * `describeStoredHash` has to keep recognising them so a credential that was
  * never regenerated gets diagnosed instead of reported as a wrong password.
  */
-describe("passwordHash (D1)", () => {
+// Every derivation now runs at 2^17 (~0.4 s, 128 MiB); the salting test alone
+// does four. The default 5 s is too tight for a slow shared runner.
+describe("passwordHash (D1)", { timeout: 20_000 }, () => {
   it("emits the self-describing scrypt format", async () => {
     const stored = await hashPassword("Adm1n#2026");
     const parts = stored.split(".");
@@ -85,6 +88,42 @@ describe("passwordHash (D1)", () => {
     const weaker = "scrypt.1024.8.1.JJnVGBwyLpC6rEMyfD7qzA.zhBTXrda5NVsfbmKuCghwgk4EMmt3XmrajQaYy_nphs";
     expect(weaker.split(".")[1]).not.toBe(String(SCRYPT_PARAMS.N));
     expect(await verifyPassword("Adm1n#2026", weaker)).toBe(true);
+  });
+
+  it("issues new hashes at the OWASP cost (T8 8.2): N=2^17, r=8, p=1", () => {
+    // Pinned on purpose: lowering this is a security decision that has to show
+    // up as a failing test, not slide through as an edited constant.
+    expect(SCRYPT_PARAMS).toEqual({ N: 131072, r: 8, p: 1, keylen: 32 });
+  });
+
+  describe("needsRehash (T8 8.2)", () => {
+    const pinned2to14 = "scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk";
+
+    it("is true for the 2^14 hashes already deployed, which still verify", async () => {
+      expect(await verifyPassword("Adm1n#2026", pinned2to14)).toBe(true);
+      expect(needsRehash(pinned2to14)).toBe(true);
+    });
+
+    it("is false for a hash this module just issued", async () => {
+      expect(needsRehash(await hashPassword("Adm1n#2026"))).toBe(false);
+    });
+
+    it("is true when N, r, p or the key length differs, or the salt is short, in either direction", () => {
+      const salt = "2CLDICXih17SFiibj6a0zg";
+      const dk32 = "65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk";
+      expect(needsRehash(`scrypt.131072.8.1.${salt}.${dk32}`)).toBe(false);
+      expect(needsRehash(`scrypt.262144.8.1.${salt}.${dk32}`)).toBe(true);
+      expect(needsRehash(`scrypt.131072.16.1.${salt}.${dk32}`)).toBe(true);
+      expect(needsRehash(`scrypt.131072.8.2.${salt}.${dk32}`)).toBe(true);
+      expect(needsRehash(`scrypt.131072.8.1.${salt}.${dk32.slice(0, 22)}`)).toBe(true);
+      expect(needsRehash(`scrypt.131072.8.1.${salt.slice(0, 6)}.${dk32}`)).toBe(true);
+    });
+
+    it("is true for values it cannot parse", () => {
+      for (const bad of ["", "scrypt.", "iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc", "scrypt$131072$8$1$a$b"]) {
+        expect(needsRehash(bad)).toBe(true);
+      }
+    });
   });
 
   it("REFUSES a legacy unsalted SHA-256 hash instead of silently accepting it", async () => {

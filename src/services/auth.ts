@@ -1,5 +1,5 @@
 import { authErrorToSpanish } from "@/mappers/auth";
-import { describeStoredHash, verifyPassword } from "@/services/passwordHash";
+import { describeStoredHash, needsRehash, verifyPassword } from "@/services/passwordHash";
 import {
   hmacBase64Url,
   signSessionToken,
@@ -215,9 +215,27 @@ export async function authenticate(email: string, password: string): Promise<Aut
     }
   }
 
+  // T8 (8.2): an env credential cannot be re-derived at runtime, so a hash
+  // below SCRYPT_PARAMS stays below it until the operator regenerates it. Say
+  // so on every login instead of letting the upgrade silently never happen.
+  // Both together, because the decoy below derives at the ADMIN hash's cost:
+  // with one variable at 2^14 and the other at 2^17, response time tells an
+  // unknown email from the account whose cost differs.
+  const belowPolicy = ([
+    ["ADMIN_PASSWORD_HASH", adminHash],
+    ["EMPLOYEE_PASSWORD_HASH", employeeHash],
+  ] as const).filter(([, stored]) => !!stored && needsRehash(stored));
+  if (belowPolicy.length > 0) {
+    console.warn(
+      `${belowPolicy.map(([name]) => name).join(" y ")} con parámetros scrypt anteriores a los vigentes. ` +
+        `Siguen verificando, pero regenere LAS DOS credenciales a la vez con scripts/gen-password-hash.ts ` +
+        `y redespliegue: con costes distintos, el tiempo de respuesta revela qué correo existe.`,
+    );
+  }
+
   // Exactly ONE scrypt derivation runs, whether or not the email matched.
   // Deriving only on a match would make an unknown address answer in ~0ms and a
-  // known one in ~100ms — an account-enumeration oracle that the pre-D1 code,
+  // known one in ~40ms (2^14) or ~440ms (2^17) — an account-enumeration oracle that the pre-D1 code,
   // which always hashed once, did not have. `decoy` exists solely to keep the
   // work constant; its result is discarded.
   const matched = hasAdmin && emailMatches(adminEmail, email)

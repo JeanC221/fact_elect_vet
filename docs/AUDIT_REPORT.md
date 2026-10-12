@@ -6728,7 +6728,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     columnas de actor `uuid NULL`; V5 `consultation_edit_locks:n, credit_note_claims:a, invoice_claims:a, invoices:a,
     invoices:a`; V6 PK `(email_hash)`, `email=2`; V7 0 usuarios, 2 índices, 2 triggers. **8.3 desbloqueada.**
 
-- [ ] **8.2 — Parámetros scrypt OWASP + rehash**
+- [x] **8.2 — Parámetros scrypt OWASP + rehash**
   - Modelo: **Opus** — autenticación.
   - Archivos: `passwordHash.ts` (+ test), `scripts/gen-password-hash.ts`.
   - Cambio: §13.2-B. `needsRehash`. El script importa `SCRYPT_PARAMS`.
@@ -6736,6 +6736,25 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     derivación 2^17 local anotada aquí (preview: en 8.18).
   - Commit: `feat(auth): raise scrypt cost to OWASP parameters with rehash on login`
   - Depende de: —.
+  - **Resultado (2026-10-12):** `SCRYPT_PARAMS` = **N=2^17, r=8, p=1** (test que lo fija); `needsRehash` (true si N, r,
+    p, longitud de clave difieren en cualquier dirección o la sal es < 16 bytes; true si no se puede parsear);
+    parser único `parseStored` para `verifyPassword`/`needsRehash`. El script importa `hashPassword` por ruta relativa
+    (se acaba la copia de parámetros) + `src/test/genPasswordHashScript.test.ts` lo ejecuta con `tsx` y verifica la
+    salida. Hashes 2^14 (vector fijado, `auth.test.ts`) siguen verificando y `needsRehash` = true. **Medido local**
+    (Node 22.22, Xeon 2.1 GHz, 4 vCPU, 11 corridas, `scryptSync`): 2^14 mediana **38 ms**; 2^17 mediana **436 ms**
+    (404–521), RSS pico 205 MiB (+128 MiB) ⇒ bajo ~1 s, se queda 2^17. Vercel sin medir ⇒ 8.18.
+    **Desvío:** el «se re-deriva y se guarda tras el login» no se cablea aquí: las credenciales viven en env y no se
+    pueden reescribir en ejecución; el guardado llega con `staff_users` (8.6, `updatePasswordHash` de 8.3). En su
+    lugar `authenticate` avisa (`console.warn`) en cada login si un `*_PASSWORD_HASH` está por debajo de la política.
+    `/code-review high`: 9 hallazgos. Aplicados: #1 (parcial) el señuelo deriva al coste del hash de admin ⇒ con una
+    env a 2^14 y otra a 2^17 el tiempo revela qué correo existe; no se puede igualar con una sola derivación, así que
+    el aviso y el script piden **regenerar las dos a la vez** (hoy ambas están a 2^14: sin fuga); el señuelo con
+    parámetros vigentes de §13.2-D.4 lo resuelve en 8.6. #3 aviso; #4 test con `process.execPath` + stderr; #5
+    timeout 20 s; #6/#7 parser único (el `try/catch` de `Buffer.from` era código muerto); #8 sal corta; #9 comentario
+    de latencia en `auth.ts`. Pendiente: #2 amplificación de memoria (128 MiB por intento, el límite actual es solo
+    por email) ⇒ lo cierra el límite por IP de **8.5**.
+    **👤 Jean (opcional, sin prisa):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` juntos con el
+    script y redesplegar sube ambas a 2^17; si no, quedan a 2^14 hasta que la fase 5 retire el modo compartido.
 
 - [ ] **8.3 — Almacén de usuarios**
   - Modelo: **Opus** — autenticación + BD.

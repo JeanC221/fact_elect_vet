@@ -32,21 +32,12 @@
  * público: va directo a la variable de entorno en Vercel. No lo pegue en un
  * chat, un issue ni un archivo del repositorio.
  *
- * Standalone, sin alias `@/` — misma convención que `medir-h1.ts` y
- * `smoke-h11.ts`, para que corra con `tsx` sin resolver paths de Next.
+ * Sin alias `@/`: importa `hashPassword` por ruta relativa. `passwordHash.ts`
+ * solo depende de `node:crypto`, así que `tsx` lo resuelve sin el grafo de Next.
+ * Hasta 8.2 este script llevaba su propia copia de los parámetros (N=2^14);
+ * subir `SCRYPT_PARAMS` la habría dejado generando hashes débiles en silencio.
  */
-import { randomBytes, scrypt } from "node:crypto";
-
-/**
- * DUPLICACIÓN DELIBERADA de `src/services/passwordHash.ts`, y de las pocas que
- * el proyecto acepta a conciencia: este script tiene que correr con `tsx` sin
- * arrastrar el alias `@/` ni el grafo de módulos de Next, igual que
- * `medir-h1.ts`. A cambio, el test `verifies a pinned vector` de
- * `passwordHash.test.ts` congela el formato, así que una deriva entre los dos
- * lados produce un hash que la app rechaza y que ese test detecta.
- */
-const PARAMS = { N: 16384, r: 8, p: 1, keylen: 32 };
-const SALT_BYTES = 16;
+import { hashPassword } from "../src/services/passwordHash";
 
 /** Lee stdin completo. La contraseña nunca se escribe a disco ni se imprime. */
 function readStdin(): Promise<string> {
@@ -58,15 +49,6 @@ function readStdin(): Promise<string> {
     });
     process.stdin.on("end", () => resolve(data));
     process.stdin.on("error", reject);
-  });
-}
-
-function hash(password: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, PARAMS.keylen, { ...PARAMS, maxmem: 256 * 1024 * 1024 }, (err, derived) => {
-      if (err) reject(err);
-      else resolve(derived);
-    });
   });
 }
 
@@ -107,20 +89,13 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const salt = randomBytes(SALT_BYTES);
-  const derived = await hash(password, salt);
-  const stored = [
-    "scrypt",
-    PARAMS.N,
-    PARAMS.r,
-    PARAMS.p,
-    salt.toString("base64url"),
-    derived.toString("base64url"),
-  ].join(".");
-
+  const stored = await hashPassword(password);
   console.log(stored);
   console.error(
     "\nPéguelo tal cual en la variable de entorno en Vercel.\n\n" +
+      "Regenere ADMIN_PASSWORD_HASH y EMPLOYEE_PASSWORD_HASH en el MISMO\n" +
+      "despliegue: si una queda con el coste anterior, el tiempo de respuesta\n" +
+      "del login revela qué correo existe.\n\n" +
       "Un cambio de variable NO afecta a los despliegues ya existentes: hay que\n" +
       "REDESPLEGAR para que tome efecto. En ese redespliegue, todas las sesiones\n" +
       "vivas de ese rol quedan revocadas (A-3) y su personal tendrá que entrar de\n" +
