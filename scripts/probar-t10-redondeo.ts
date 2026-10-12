@@ -155,7 +155,7 @@ function authFailure(auth: { status: number; json: unknown }, username: string, 
     `${v.length} caracteres${v !== v.trim() ? ", CON espacios al borde" : ""}${/^["']|["']$/.test(v) ? ", CON comillas" : ""}${v.includes("\uFEFF") ? ", CON BOM" : ""}`;
   return [
     `POST /auth respondió HTTP ${auth.status} en ${new URL(siigoApiBaseUrl()).host}.`,
-    `  Siigo: ${errorsOf(auth.json)}`,
+    `  Siigo: ${errorsOf(auth.json)} · cuerpo crudo: ${JSON.stringify(auth.json)?.slice(0, 300) ?? "(vacío o no JSON)"}`,
     `  SIIGO_USERNAME: …@${username.split("@")[1] ?? "?"} (${shape(username)})`,
     `  SIIGO_ACCESS_KEY: ${shape(accessKey)}`,
     `  SIIGO_PARTNER_ID: ${shape(partnerId)}`,
