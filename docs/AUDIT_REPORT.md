@@ -6339,7 +6339,7 @@ de §R (una sola fila «10.22–10.27»).
     (`itemMappings ?? []` muerto) se queda con comentario: el tipo no se estrecha solo. Gates: `tsc` 0, 134 archivos /
     3.572 tests, `next build` exit 0. Commit `bc58785`.
 
-- [ ] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
+- [~] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
   - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
   - Archivos: `scripts/probar-t10-redondeo.ts`, `EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: añadir casos a `CASES`: **C1** `quantity: 3` al 19 % con `taxed_price` no divisible (p. ej. 11.900 → base de 6
@@ -6350,6 +6350,13 @@ de §R (una sola fila «10.22–10.27»).
   - Aceptación: salida pegada por Jean en `EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
     también para estos casos), o descuadra ⇒ rama R2 con la decisión (a) de Jean (±1 centavo aceptado) como microtarea nueva.
     Verificar antes sin red contra el `fetch` simulado que el script respeta el cupo.
+  - **Estado (2026-10-12): script listo, sonda SIN ejecutar** (falta autorización de Jean; sigue abierto en §12.6). Modo
+    `--ampliada` en `scripts/probar-t10-redondeo.ts`: C1 `quantity` 3 × `taxed_price` **11.999** (el 11.900 del texto da base
+    10.000 exacta, no prueba nada) ⇒ `payments` 35.997; C2 `discount` 10 ⇒ 31.500 **si es porcentaje** (la referencia dice «valor o
+    porcentaje según configuración»: un total distinto es el dato, no hay cupo para repetir); C3 dos líneas 19 %/5 % ⇒ 93.000.
+    Cupo 7 (1 `/auth` + 3 POST + 3 GET), sin reintentos. Verificado sin red contra `fetch` simulado: 7/7 peticiones, sin token ni
+    clave en la salida, veredicto CUADRA/NO cuadra correcto; el modo base (A1–B2) no cambió. Correr:
+    `npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --ampliada --document-type=26562 --seller=10929 --payment-type=8147 --product=AUTO10439 --tax19=1270 --tax5=1271 > prueba-t10-ampliada.txt`
   - Commit: `docs: record extended Siigo rounding probe (T10)`
   - Depende de: autorización de Jean para la sonda (el tipo de comprobante del sandbox debe tener consecutivo sano: la 1.ª
     corrida de 10.16 falló con `already_exists … [number] -1`).

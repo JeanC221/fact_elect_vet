@@ -34,6 +34,12 @@
  * ni un 5xx: un 500 puede haber creado la factura (§1.5) y repetir el POST gastaría
  * el cupo. Pausa de 6,5 s entre peticiones (sandbox: 10/min).
  *
+ * MODO `--ampliada` (microtarea 10.27, registro en §1.16): casos C1 (cantidad 3 al 19 % con `taxed_price`
+ * no divisible), C2 (descuento de línea al 19 %) y C3 (dos líneas, 19 % y 5 %, un solo pago). Mismos argumentos,
+ * mismo límite de cupo, SIN reintentos: ≤ 1 `/auth` + 3 POST + 3 GET = 7. Requiere autorización explícita de Jean.
+ * Un `discount` de Siigo es «valor o porcentaje según configuración» (referencia, `items.discount`) y no está medido:
+ * C2 envía 10 esperando porcentaje (`payments` 31.500); un total distinto es el dato (no hay cupo para repetirlo).
+ *
  * Imprime solo importes de prueba, ids de factura y nombres de claves: ni el token
  * ni las credenciales ni datos del tercero. Sin alias `@/`. Progreso por stderr,
  * informe por stdout.
@@ -42,7 +48,8 @@
 import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 const TIMEOUT_MS = 30_000;
 const PAUSE_MS = 6_500;
-const MAX_REQUESTS = 9; // 1 auth + 4 POST + 4 GET
+const EXTENDED = process.argv.includes("--ampliada");
+const MAX_REQUESTS = EXTENDED ? 7 : 9; // 1 auth + 3 POST + 3 GET | 1 auth + 4 POST + 4 GET
 const SANDBOX_USER = /@siigoapi\.com$/i;
 
 type Rec = Record<string, unknown>;
@@ -117,6 +124,35 @@ const CASES: Case[] = [
   { key: "A2", gross: 35_000, rate: 19, field: "price" },
   { key: "B1", gross: 58_000, rate: 5, field: "taxed_price" },
   { key: "B2", gross: 58_000, rate: 5, field: "price" },
+];
+
+/** Casos de `--ampliada` (10.27): varias líneas posibles; `payments` = suma esperada por Jean, no la fórmula de Siigo. */
+interface ExtLine {
+  quantity: number;
+  taxedPrice: number; // por unidad
+  rate: 19 | 5;
+  discount?: number;
+}
+interface ExtCase {
+  key: "C1" | "C2" | "C3";
+  what: string;
+  lines: ExtLine[];
+  payments: number;
+}
+const EXT_CASES: ExtCase[] = [
+  // 11.999 / 1,19 = 10.083,193277… (el 11.900 del informe da 10.000 exacto: no sirve). 3 × 11.999 = 35.997.
+  { key: "C1", what: "quantity 3 · taxed_price 11.999 · IVA 19 %", lines: [{ quantity: 3, taxedPrice: 11_999, rate: 19 }], payments: 35_997 },
+  // Si `discount` es porcentaje: 35.000 × 0,9 = 31.500. Si fuera valor: 34.990 y el 400/total lo dirá.
+  { key: "C2", what: "taxed_price 35.000 · discount 10 · IVA 19 %", lines: [{ quantity: 1, taxedPrice: 35_000, rate: 19, discount: 10 }], payments: 31_500 },
+  {
+    key: "C3",
+    what: "2 líneas: 35.000 al 19 % + 58.000 al 5 % · 1 pago",
+    lines: [
+      { quantity: 1, taxedPrice: 35_000, rate: 19 },
+      { quantity: 1, taxedPrice: 58_000, rate: 5 },
+    ],
+    payments: 93_000,
+  },
 ];
 
 interface Outcome {
@@ -246,12 +282,49 @@ async function main(): Promise<void> {
 
   const stamp = Date.now().toString().slice(-8);
   const today = new Date(Date.now() - 5 * 3600_000).toISOString().slice(0, 10);
-  const results = new Map<Case["key"], Outcome>();
+  interface Run {
+    key: string;
+    label: string;
+    items: Rec[];
+    gross: number;
+    predicted: string;
+    field: string;
+    rate: string;
+  }
+  const runs: Run[] = EXTENDED
+    ? EXT_CASES.map((c) => ({
+        key: c.key,
+        label: `${c.key} — ${c.what} · payments=${c.payments}`,
+        items: c.lines.map((l, i) => ({
+          code: product,
+          description: `Prueba T10 ${c.key}.${i + 1}`,
+          quantity: l.quantity,
+          taxed_price: l.taxedPrice,
+          ...(l.discount === undefined ? {} : { discount: l.discount }),
+          taxes: [{ id: taxIds[l.rate] }],
+        })),
+        gross: c.payments,
+        predicted: "sin fórmula documentada para cantidad/descuento: se compara con `payments`",
+        field: "taxed_price",
+        rate: c.lines.map((l) => l.rate).join("+"),
+      }))
+    : CASES.map((c) => {
+        const unit = c.field === "price" ? net6(c.gross, c.rate) : c.gross;
+        const p = documented(c.field === "price" ? unit : c.gross / (1 + c.rate / 100), c.rate);
+        return {
+          key: c.key,
+          label: `${c.key} — ${c.field}=${unit} · IVA ${c.rate} % · payments=${c.gross}`,
+          items: [{ code: product, description: `Prueba T10 ${c.key}`, quantity: 1, [c.field]: unit, taxes: [{ id: taxIds[c.rate] }] }],
+          gross: c.gross,
+          predicted: `fórmula documentada predice: base=${p.base} · iva=${p.iva} · total=${p.total}`,
+          field: c.field,
+          rate: String(c.rate),
+        };
+      });
+  const results = new Map<string, Outcome>();
 
-  for (const [n, c] of CASES.entries()) {
-    const unit = c.field === "price" ? net6(c.gross, c.rate) : c.gross;
-    const predicted = documented(c.field === "price" ? unit : c.gross / (1 + c.rate / 100), c.rate);
-    const label = `${c.key} — ${c.field}=${unit} · IVA ${c.rate} % · payments=${c.gross}`;
+  for (const [n, c] of runs.entries()) {
+    const label = c.label;
     log(`${label}...`);
     const payload = {
       document: { id: documentType },
@@ -267,7 +340,7 @@ async function main(): Promise<void> {
         contacts: [{ first_name: "Prueba", last_name: "Diez", email: "t10-prueba@example.com" }],
       },
       seller,
-      items: [{ code: product, description: `Prueba T10 ${c.key}`, quantity: 1, [c.field]: unit, taxes: [{ id: taxIds[c.rate] }] }],
+      items: c.items,
       payments: [{ id: paymentType, value: c.gross }],
       stamp: { send: false },
       mail: { send: false },
@@ -275,7 +348,7 @@ async function main(): Promise<void> {
     };
     const r = await call("POST", "/v1/invoices", h, payload);
     L(`### ${label}`);
-    L(`  fórmula documentada predice: base=${predicted.base} · iva=${predicted.iva} · total=${predicted.total}`);
+    L(`  ${c.predicted}`);
     L(`  POST /v1/invoices → HTTP ${r.status}`);
     const id = isRec(r.json) && typeof r.json.id === "string" ? r.json.id : undefined;
     if (r.status === 200 || r.status === 201) {
@@ -296,7 +369,7 @@ async function main(): Promise<void> {
   }
 
   L("## Lectura");
-  for (const c of CASES) {
+  for (const c of runs) {
     const o = results.get(c.key);
     const verdict = !o
       ? "sin dato"
@@ -307,11 +380,17 @@ async function main(): Promise<void> {
           : o.error?.includes("invalid_total_payments")
             ? "NO cuadra (invalid_total_payments)"
             : `INDETERMINADO (HTTP ${o.status})`;
-    L(`  ${c.key} ${c.field.padEnd(11)} IVA ${String(c.rate).padStart(2)} %: ${verdict}`);
+    L(`  ${c.key} ${c.field.padEnd(11)} IVA ${c.rate.padStart(2)} %: ${verdict}`);
   }
-  L("  Ramas (AUDIT_REPORT §12.2-F.3): R1 = A1 y B1 cuadran (la app no cambia) · R2 = A1 o B1 NO cuadra ⇒ 10.17:");
-  L("  si A2 y B2 cuadran, enviar `price` neto de 6 decimales; si no, tolerancia de ±1 centavo por línea (decisión 4a)");
-  L("  · R3 = A1 o B1 INDETERMINADO y ninguno NO cuadra.");
+  if (EXTENDED) {
+    L("  Ramas (AUDIT_REPORT 10.27): todos CUADRA ⇒ B8 cerrado también para cantidad > 1, descuento y varias líneas ·");
+    L("  algún NO cuadra ⇒ R2 para ese caso: decisión (a) de Jean (±1 centavo) como microtarea nueva · C2 con total");
+    L("  distinto de 31.500 puede ser solo que `discount` es valor, no porcentaje: léase el total devuelto.");
+  } else {
+    L("  Ramas (AUDIT_REPORT §12.2-F.3): R1 = A1 y B1 cuadran (la app no cambia) · R2 = A1 o B1 NO cuadra ⇒ 10.17:");
+    L("  si A2 y B2 cuadran, enviar `price` neto de 6 decimales; si no, tolerancia de ±1 centavo por línea (decisión 4a)");
+    L("  · R3 = A1 o B1 INDETERMINADO y ninguno NO cuadra.");
+  }
   L();
   L("## Consumo");
   L(`Peticiones HTTP: ${requests}/${MAX_REQUESTS} · respuestas ≥ 400: ${failures}`);
