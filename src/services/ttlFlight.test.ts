@@ -89,4 +89,36 @@ describe("ttlFlight", () => {
     await expect(tf.run("k", fn)).resolves.toBe(2);
     expect(fn).toHaveBeenCalledTimes(1);
   });
+
+  it("invalidate(key): drops that value and detaches its flight; the stale run stores nothing", async () => {
+    const tf = ttlFlight<string, number>(30_000, clock().now);
+    let resolveStale!: (v: number) => void;
+    const fn = vi
+      .fn<() => Promise<number>>()
+      .mockImplementationOnce(() => new Promise((r) => { resolveStale = r; }))
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(3);
+    const stale = tf.run("k", fn);
+    tf.invalidate("k");
+    const fresh = tf.run("k", fn); // a new flight, not the stale one
+    resolveStale(1);
+    await expect(stale).resolves.toBe(1);
+    await expect(fresh).resolves.toBe(2);
+    await expect(tf.run("k", fn)).resolves.toBe(2); // the fresh run's value is cached
+    tf.invalidate("k");
+    await expect(tf.run("k", fn)).resolves.toBe(3);
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it("invalidate(key) leaves other keys' cached values", async () => {
+    const tf = ttlFlight<string, number>(30_000, clock().now);
+    const fn = vi.fn(async () => 1);
+    await tf.run("a", fn);
+    await tf.run("b", fn);
+    tf.invalidate("a");
+    await tf.run("b", fn);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await tf.run("a", fn);
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
 });

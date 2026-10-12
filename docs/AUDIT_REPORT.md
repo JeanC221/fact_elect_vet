@@ -6756,7 +6756,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     **👤 Jean (opcional, sin prisa):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` juntos con el
     script y redesplegar sube ambas a 2^17; si no, quedan a 2^14 hasta que la fase 5 retire el modo compartido.
 
-- [ ] **8.3 — Almacén de usuarios**
+- [x] **8.3 — Almacén de usuarios**
   - Modelo: **Opus** — autenticación + BD.
   - Archivos: `src/services/staffUserStore.ts` (nuevo) + test, `src/schemas/staffUser.ts` (nuevo).
   - Cambio: `findByEmail`, `findById` (caché por instancia 60 s, invalidable en el mismo proceso), `recordLogin`,
@@ -6764,6 +6764,33 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Aceptación: caché expira a los 60 s (reloj falso); error de BD ⇒ excepción tipada, nunca `null`.
   - Commit: `feat(auth): add staff user store`
   - Depende de: 8.1.
+  - **Resultado (2026-10-12):** `src/schemas/staffUser.ts` (Zod de la fila ⇒ `StaffUser` en camelCase, congelado) +
+    `src/services/staffUserStore.ts` (+ 52 tests): `findStaffUserByEmail` (normaliza trim + minúsculas; sin caché),
+    `findStaffUserById` (caché por instancia **60 s contados desde que empezó la lectura**, también para «no existe»;
+    lecturas concurrentes comparten una consulta; no-uuid ⇒ `null` sin consultar), `recordStaffLogin`,
+    `updateStaffPasswordHash` (`rehash`: condicionado al hash que verificó el login, no toca banderas; `change`:
+    `password_changed_at = now()`, `must_change_password = false`), `bumpStaffSessionEpoch` (devuelve el epoch nuevo),
+    `invalidateStaffUser`. Toda escritura invalida su id **aunque falle**. Error de BD ⇒ `StaffUserStoreError`
+    (`timeout` | `query_failed`), nunca `null` ni en caché; fila corrupta ⇒ `null` + un log con id y nombres de campo
+    (sin email ni hash). Cada consulta acotada a 5 s (`query_timeout` de pg, que `@types/pg` no declara). La caché
+    reutiliza `ttlFlight` (+ `invalidate(key)`) y `singleFlight` (+ `forget(key)`) con tests propios.
+    **Medido** contra Postgres 16 local con la tabla, función y trigger de `SQL_T8_identidad.sql` y un hash real de
+    `hashPassword()`: **19/19** (tipos de `pg` pasan el Zod; `updated_at` lo mueve el trigger; rehash con hash viejo ⇒
+    `false`; epoch 1, 2; cambio externo oculto por la caché y visible tras invalidar; escritura bloqueada por un
+    `FOR UPDATE` ⇒ `timeout` en 5,0 s; BD inalcanzable ⇒ `StaffUserStoreError`). La tabla acepta nombres con NBSP o
+    tabulador final y con emoji (45 puntos de código = 85 unidades UTF-16): el Zod también.
+    **Para 8.6:** (a) el `sv` incluye el hash ⇒ un rehash o cambio cierra las otras sesiones de esa persona; reemitir la
+    cookie actual. (b) Una escritura con `timeout` puede haberse aplicado igual (medido: el `bump` abandonado se
+    confirmó al soltar el bloqueo, epoch 3); una lectura de otra petición entre el timeout y ese commit puede cachear
+    el valor previo ≤ 60 s. (c) `findStaffUserByEmail` devuelve también usuarios inactivos: decide el llamador.
+    `/code-review high`: 10 hallazgos, **10 aplicados**: #1/#8 `findByEmail` ya no escribe en la caché (una lectura de
+    login que terminaba tras una escritura volvía a meter la fila vieja); #2 TTL desde el inicio y no se guarda una
+    lectura más lenta que el TTL (vía `ttlFlight`); #3 `btrim()` solo quita espacios ASCII ⇒ el Zod solo rechaza
+    espacio inicial/final (antes: una fila válida con NBSP = usuario inexistente); #4 longitudes en puntos de código
+    (`char_length`), también en el corte previo de `findByEmail`; #5 timeout por mensajes exactos de pg/pg-pool (+ el
+    tercero, `Connection terminated due to connection timeout`) y SQLSTATE 57014, no por `/timeout/i`; #6/#7 caché
+    sobre `ttlFlight` (desaparecen el mapa de generaciones sin tope y la copia de la lógica; tope de entradas retirado:
+    solo llegan ids de tokens firmados); #9 objetos congelados; #10 `refine` muerto de fecha.
 
 - [ ] **8.4 — Script de gestión de usuarios** 👤 (lo corre Jean)
   - Modelo: **Opus** — crea credenciales y escribe en BD.
@@ -7071,6 +7098,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
 | 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
 | 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
+| 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
 
 ## H. Hallazgos durante la ejecución
 
