@@ -6337,7 +6337,7 @@ de §R (una sola fila «10.22–10.27»).
     `drawerRows` por defecto en `route.test.ts`. Mutación: sin el cruce fallan 8 (los 4 casos 400 ×2). `/code-review high`:
     10 hallazgos — #1, #5 (y con él #6), #7, #8, #9 aplicados; #2 → comentario + §H 10.22 (ya abierto); #3 y #4 → §H; #10
     (`itemMappings ?? []` muerto) se queda con comentario: el tipo no se estrecha solo. Gates: `tsc` 0, 134 archivos /
-    3.572 tests, `next build` exit 0.
+    3.572 tests, `next build` exit 0. Commit `bc58785`.
 
 - [ ] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
   - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
