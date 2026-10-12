@@ -25,7 +25,9 @@
  *     --tax19=<id> --tax5=<id>  > prueba-t10.txt
  * Los ids NO se buscan en catálogos (no caben en el cupo): son los de la cuenta del
  * sandbox (tipo FV, vendedor, forma de pago sin vencimiento, un producto y los ids
- * de los impuestos IVA 19 % y IVA 5 %), p. ej. desde Ajustes → Mapeo de Catálogo.
+ * de los impuestos IVA 19 % y IVA 5 %). Para listarlos, antes y aparte (SOLO LECTURA,
+ * 1 `/auth` + 5 GET, fuera del cupo de escritura):
+ *   npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --catalogos > catalogos-t10.txt
  *
  * CUPO AUTORIZADO POR JEAN (2026-10-07, pregunta 3 de §12.5): ≤ 1 `/auth` + 4 POST +
  * 4 GET. El script lo impone: lanza antes de una 10.ª petición. NO reintenta nada —
@@ -144,7 +146,52 @@ function amountsOf(inv: unknown): string[] {
   return lines;
 }
 
+const list = (j: unknown): Rec[] => (Array.isArray(j) ? j : isRec(j) && Array.isArray(j.results) ? j.results : []).filter(isRec);
+
+/**
+ * `--catalogos`: SOLO LECTURA, fuera del cupo de escritura (1 `/auth` + 5 GET). Lista los ids que
+ * piden los argumentos de la sonda. Sin nombres de personas: de los usuarios, solo id y estado.
+ */
+async function catalogs(h: Record<string, string>): Promise<void> {
+  L("=".repeat(78));
+  L(`T10 — catálogos del sandbox (solo lectura) · ${new Date().toISOString()}`);
+  L("=".repeat(78));
+  const taxes = await call("GET", "/v1/taxes", h);
+  L(`\n## --tax19 / --tax5 — GET /v1/taxes → HTTP ${taxes.status}`);
+  for (const t of list(taxes.json)) L(`  id=${String(t.id)} · ${String(t.type)} · ${String(t.percentage)} % · ${String(t.name)} · active=${String(t.active)}`);
+  const dts = await call("GET", "/v1/document-types?type=FV", h);
+  L(`\n## --document-type — GET /v1/document-types?type=FV → HTTP ${dts.status} (sandbox compartido: use el de la prueba T9 si lo tiene)`);
+  for (const d of list(dts.json).filter((d) => d.active === true)) L(`  id=${String(d.id)} · code=${String(d.code)} · ${String(d.electronic_type)} · ${String(d.name)}`);
+  const users = await call("GET", "/v1/users", h);
+  L(`\n## --seller — GET /v1/users → HTTP ${users.status}`);
+  for (const u of list(users.json)) L(`  id=${String(u.id)} · active=${String(u.active)}`);
+  const pts = await call("GET", "/v1/payment-types?document_type=FV", h);
+  L(`\n## --payment-type — GET /v1/payment-types?document_type=FV → HTTP ${pts.status} (elija uno con due_date=false)`);
+  for (const p of list(pts.json)) L(`  id=${String(p.id)} · ${String(p.name)} · due_date=${String(p.due_date)} · active=${String(p.active)}`);
+  const prods = await call("GET", "/v1/products?page_size=25", h);
+  L(`\n## --product — GET /v1/products?page_size=25 → HTTP ${prods.status}`);
+  for (const p of list(prods.json)) {
+    const tx = Array.isArray(p.taxes) ? p.taxes.filter(isRec).map((t) => `${String(t.id)}:${String(t.percentage)}%`).join(",") : "";
+    L(`  code=${String(p.code)} · ${String(p.name)} · active=${String(p.active)} · taxes=[${tx}]`);
+  }
+  L(`\nPeticiones HTTP: ${requests} · respuestas ≥ 400: ${failures}`);
+  console.log(out.join("\n"));
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes("--catalogos")) {
+    const username = env("SIIGO_USERNAME");
+    const accessKey = env("SIIGO_ACCESS_KEY");
+    const partnerId = env("SIIGO_PARTNER_ID");
+    if (process.env.SIIGO_SANDBOX_MODE !== "true" || !SANDBOX_USER.test(username)) {
+      throw new Error("Negado: este script SOLO corre contra el sandbox (SIIGO_SANDBOX_MODE=true y usuario @siigoapi.com). No se hizo ninguna petición.");
+    }
+    log("Autenticando...");
+    const auth = await call("POST", "/auth", { "Partner-Id": partnerId }, { username, access_key: accessKey });
+    const token = isRec(auth.json) ? auth.json.access_token : undefined;
+    if (auth.status !== 200 || typeof token !== "string") throw new Error(`POST /auth respondió HTTP ${auth.status}; revise las credenciales del sandbox.`);
+    return catalogs({ "Partner-Id": partnerId, Authorization: `Bearer ${token}` });
+  }
   const documentType = Number(arg("document-type", /^\d+$/));
   const seller = Number(arg("seller", /^\d+$/));
   const paymentType = Number(arg("payment-type", /^\d+$/));
