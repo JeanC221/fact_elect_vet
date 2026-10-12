@@ -5,8 +5,9 @@ import {
   siigoCreditNoteResponseSchema, siigoCreditNoteSchema, siigoMirroredCreditNoteSchema,
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
-import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
+import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoApiBaseUrl } from "@/services/siigoConfig";
+import { rateLimitWaitMs } from "@/services/siigoRateLimit";
 
 /** Custom error class wrapping Siigo/DIAN error responses. */
 export class SiigoApiError extends Error {
@@ -192,6 +193,70 @@ export function submitMirroredCreditNote(
   idempotencyKey: string = generateIdempotencyKey(), timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<SiigoCreditNoteResponse> {
   return postToSiigo("/v1/credit-notes", payload, siigoMirroredCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
+}
+
+export interface RateLimitWaitOptions {
+  /** Key of the first POST; every retry after a wait gets a new one. */
+  idempotencyKey: string;
+  /** Timeout of the first POST (already clamped by the caller). */
+  timeoutMs: number;
+  deadline: Deadline;
+  /** Shared by every POST of the request: at most `RATE_LIMIT_MAX_ATTEMPTS` waits in total. */
+  waits: { count: number };
+  /** Shortest POST worth sending after a wait; below it the 429 stands. */
+  minPostTimeoutMs: number;
+  /** Time that must stay free after each POST (sleep + reconciliation); 0 for a route that does not reconcile. */
+  afterPostReserveMs: () => number;
+  /** Log prefix, e.g. `[invoices] FEV:… `. */
+  logLabel: string;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Task 10.7 (§12.2-C), generalized in 10.24 — a Siigo POST (`submit`) with a
+ * bounded wait on Siigo's 429 (`requests_limit`). Each wait happens only if a
+ * short POST plus the caller's after-POST reserve still fit afterwards.
+ *
+ * Inherited assumption, not measured (§1B): a 429 creates nothing — the same
+ * rule every route's `provablyCreatedNothing` already applies (a 4xx other
+ * than `duplicated_document`/`already_exists`), which is also why the final
+ * 429 releases the claim. Whether Siigo records the Idempotency-Key on a 429
+ * is unknown, so each retry gets a NEW key; what the caller reconciles by (the
+ * invoice's marker, the credit note's invoice) does not change.
+ */
+export async function submitWithRateLimitWait<R>(
+  submit: (idempotencyKey: string, timeoutMs: number) => Promise<R>,
+  opts: RateLimitWaitOptions,
+): Promise<R> {
+  const { deadline, waits, minPostTimeoutMs, afterPostReserveMs } = opts;
+  let key = opts.idempotencyKey;
+  let timeout = opts.timeoutMs;
+  for (;;) {
+    try {
+      return await submit(key, timeout);
+    } catch (err) {
+      // Only a 429 the release rule also reads as "nothing created" is retried.
+      if (
+        !(err instanceof SiigoApiError) || err.status !== 429 ||
+        err.code === "duplicated_document" || err.code === "already_exists"
+      ) throw err;
+      const waitMs = rateLimitWaitMs({
+        attempt: waits.count,
+        retryAfter: err.retryAfter,
+        remainingMs: deadline.remainingMs(),
+        reserveMs: minPostTimeoutMs + afterPostReserveMs(),
+      });
+      if (waitMs === null) throw err;
+      waits.count += 1;
+      console.warn(`${opts.logLabel}Siigo 429; espera ${waitMs} ms y reintento ${waits.count} con clave nueva.`);
+      await sleep(waitMs);
+      // A late timer can eat into the reserve: below the minimum POST, the 429 stands.
+      timeout = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - afterPostReserveMs());
+      if (timeout < minPostTimeoutMs) throw err;
+      key = generateIdempotencyKey();
+    }
+  }
 }
 
 /** Siigo file-download shape: base64-encoded document. */

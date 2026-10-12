@@ -6,6 +6,7 @@ import {
   isRetryable,
   calculateBackoff,
   retryWithBackoff,
+  SERVER_RETRIED_CODES,
 } from "./errorTranslator";
 import { EmptyConsultationError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { SiigoApiError } from "./siigoApi";
@@ -276,6 +277,21 @@ describe("retryWithBackoff", () => {
 
     const down = vi.fn().mockRejectedValueOnce(new SiigoApiError("service_unavailable", "down")).mockResolvedValue("ok");
     const promise = retryWithBackoff(down, { maxRetries: 3, nonRetryableCodes: ["requests_limit"] });
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(promise).resolves.toBe("ok");
+    expect(down).toHaveBeenCalledTimes(2);
+  });
+
+  it("task 10.24 — SERVER_RETRIED_CODES (invoice and annulment in page.tsx): a requests_limit fails at once, service_unavailable still retries", async () => {
+    expect(SERVER_RETRIED_CODES).toEqual(["requests_limit"]);
+    const limited = vi.fn().mockRejectedValue(new SiigoApiError("requests_limit", "rate"));
+    const onRetry = vi.fn();
+    await expect(retryWithBackoff(limited, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry })).rejects.toMatchObject({ code: "requests_limit" });
+    expect(limited).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+
+    const down = vi.fn().mockRejectedValueOnce(new SiigoApiError("service_unavailable", "down")).mockResolvedValue("ok");
+    const promise = retryWithBackoff(down, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
     await vi.advanceTimersByTimeAsync(5000);
     await expect(promise).resolves.toBe("ok");
     expect(down).toHaveBeenCalledTimes(2);

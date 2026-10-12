@@ -9,7 +9,9 @@ import {
 } from "@/mappers/creditNoteFromSiigo";
 import { getPool } from "@/services/db";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import { RATE_LIMIT_READ_RESERVE_MS } from "@/services/siigoRateLimit";
@@ -279,7 +281,20 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
 
     let response;
     try {
-      response = await submitMirroredCreditNote(payload, accessToken, partnerId, idempotencyKey, postTimeoutMs);
+      // Task 10.24 — a 429 is waited out (new key per retry) only if a short
+      // POST and its reconciliation still fit; the final 429 releases below.
+      response = await submitWithRateLimitWait(
+        (key, timeout) => submitMirroredCreditNote(payload, accessToken, partnerId, key, timeout),
+        {
+          idempotencyKey,
+          timeoutMs: postTimeoutMs,
+          deadline,
+          waits: { count: 0 },
+          minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+          afterPostReserveMs: reconcileReserveMs,
+          logLabel: `[credit-notes] ${consultationId} `,
+        },
+      );
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 

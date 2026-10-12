@@ -772,6 +772,162 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
   });
 
+  /**
+   * Task 10.24 — a Siigo 429 on the annulment POST is waited out inside the
+   * request budget (same helper as the invoice, 10.7). Timers run at once and
+   * move the fake clock by their delay.
+   */
+  describe("POST /api/credit-notes — task 10.24: bounded wait on a Siigo 429", () => {
+    let clock = 0;
+    let start = 0;
+    const advance = (ms: number) => { clock += ms; };
+    const siigo429 = (retryAfter?: string) => new SiigoApiError("requests_limit", "Límite excedido.", 429, retryAfter);
+    const siigo500 = () => new SiigoApiError("unhandled_error", "Unhandled error", 500);
+    const ok = (id: string) => ({ id, cufe: "C", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } });
+    const released = () => queryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'emitted'"));
+    const keys = () => vi.mocked(submitMirroredCreditNote).mock.calls.map((c) => c[3]);
+    let timers: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      queryMock.mockReset();
+      txQueryMock.mockReset();
+      txDefault();
+      queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+      catalogQueryMock.mockReset();
+      catalogConfigured();
+      vi.mocked(fetchInvoiceSource).mockReset();
+      vi.mocked(fetchInvoiceSource).mockResolvedValue(sourceInvoice());
+      vi.mocked(reconcileCreditNote).mockResolvedValue(null);
+      clock = Date.now();
+      start = clock;
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      timers = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+        advance(ms ?? 0);
+        fn();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as unknown as typeof setTimeout);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    });
+    afterEach(() => {
+      // A persistent 429 must not leak into suites that never set the POST.
+      vi.mocked(submitMirroredCreditNote).mockReset();
+      timers.mockRestore();
+      vi.mocked(Date.now).mockRestore();
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it("429 → waits Retry-After → 200 with a new Idempotency-Key, no reconciliation, claim annulled", async () => {
+      vi.mocked(submitMirroredCreditNote)
+        .mockRejectedValueOnce(siigo429("2"))
+        .mockResolvedValueOnce(ok("NC-AFTER-429"));
+
+      const res = await POST(postCreditNote(annulRequest, "IDEMNCFIRST"));
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).id).toBe("NC-AFTER-429");
+      expect(keys()).toHaveLength(2);
+      expect(keys()[0]).toBe("IDEMNCFIRST");
+      expect(keys()[1]).not.toBe("IDEMNCFIRST");
+      expect(clock - start).toBe(2_000);
+      expect(reconcileCreditNote).not.toHaveBeenCalled();
+      expect(annulCalls().length).toBeGreaterThan(0);
+      expect(released()).toBe(false);
+    });
+
+    it("429 ×3 → two waits, three POSTs with distinct keys, then the claim is released and the 429 returned", async () => {
+      vi.mocked(submitMirroredCreditNote).mockRejectedValue(siigo429());
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(429);
+      expect((await res.json()).error.code).toBe("requests_limit");
+      expect(new Set(keys()).size).toBe(3);
+      expect(reconcileCreditNote).not.toHaveBeenCalled();
+      expect(released()).toBe(true);
+      expect(annulCalls()).toHaveLength(0);
+    });
+
+    it("429 with no time left for a wait + short POST + reconciliation → as before: one POST, claim released, 429", async () => {
+      // 200 s gone → 80 s left < 1 s wait + 30 s POST + 60 s reconciliation.
+      vi.mocked(submitMirroredCreditNote).mockImplementationOnce(async () => { advance(200_000); throw siigo429(); });
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(429);
+      expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(200_000);
+      expect(released()).toBe(true);
+    });
+
+    it("worst case stays inside the deadline: each retry's timeout leaves the reconciliation reserve", async () => {
+      // Every POST burns its whole timeout before the 429; Retry-After at the 10 s cap.
+      const remainingAtCall: number[] = [];
+      vi.mocked(submitMirroredCreditNote).mockImplementation(async (_p, _t, _pid, _k, timeoutMs) => {
+        remainingAtCall.push(280_000 - (clock - start));
+        advance(timeoutMs ?? 0);
+        throw siigo429("10");
+      });
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(429);
+      // 120 s POST → 160 s left → 10 s wait → min(120, 150 − 60) = 90 s POST → 60 s left: no third.
+      expect(vi.mocked(submitMirroredCreditNote).mock.calls.map((c) => c[4])).toEqual([120_000, 90_000]);
+      vi.mocked(submitMirroredCreditNote).mock.calls.forEach((c, i) => expect(c[4]).toBeLessThanOrEqual(remainingAtCall[i] - 60_000));
+      expect(clock - start).toBeLessThanOrEqual(280_000);
+      expect(released()).toBe(true);
+    });
+
+    it("a 500 after a 429 follows the usual reconciliation by invoice: found → 200, never released", async () => {
+      vi.mocked(submitMirroredCreditNote)
+        .mockRejectedValueOnce(siigo429())
+        .mockRejectedValueOnce(siigo500());
+      vi.mocked(reconcileCreditNote).mockResolvedValueOnce(ok("NC-FOUND"));
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).id).toBe("NC-FOUND");
+      expect(submitMirroredCreditNote).toHaveBeenCalledTimes(2);
+      expect(reconcileCreditNote).toHaveBeenCalledTimes(1);
+      expect(released()).toBe(false);
+    });
+
+    it("a 500 after a 429 at the edge of the budget: the reconciliation still gets its reserve, claim stays `annulling`", async () => {
+      vi.mocked(submitMirroredCreditNote)
+        .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo429("10"); })
+        .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo500(); });
+      vi.mocked(reconcileCreditNote).mockImplementationOnce(async (_i, _t, _p, deadline) => {
+        expect(deadline?.remainingMs()).toBe(60_000);
+        advance(deadline?.remainingMs() ?? 0);
+        throw new ReconciliationBudgetExhaustedError("verificar el estado de la nota crédito");
+      });
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(504);
+      expect((await res.json()).error.code).toBe("annulment_time_budget_exhausted");
+      expect(clock - start).toBe(280_000);
+      expect(released()).toBe(false);
+      expect(annulCalls()).toHaveLength(0);
+      errSpy.mockRestore();
+    });
+
+    it("a 4xx other than 429 is not waited on", async () => {
+      vi.mocked(submitMirroredCreditNote).mockRejectedValueOnce(new SiigoApiError("invalid_reference", "Factura inexistente.", 400));
+
+      const res = await POST(postCreditNote(annulRequest));
+
+      expect(res.status).toBe(400);
+      expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(0);
+      expect(released()).toBe(true);
+    });
+  });
+
   /** Task 2.5 — the pre-claim Siigo auth consumes the request deadline. */
   describe("POST /api/credit-notes — task 2.5: Siigo auth under the request deadline", () => {
     const claimed = () => txQueryMock.mock.calls.some(([sql]) => String(sql).includes("UPDATE invoice_claims"));

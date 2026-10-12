@@ -7,9 +7,8 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice, submitWithRateLimitWait } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
-import { rateLimitWaitMs } from "@/services/siigoRateLimit";
 import {
   buildEmissionMarker,
   buildObservations,
@@ -355,18 +354,12 @@ const MIN_POST_TIMEOUT_MS = 30_000;
 const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
 
 /**
- * Task 10.7 (§12.2-C) — `submitInvoice` with a bounded wait on Siigo's 429
- * (`requests_limit`). `waits` is shared by every POST of the request: at most
- * `RATE_LIMIT_MAX_ATTEMPTS` waits in total, and each one only if a short POST
- * plus its reconciliation still fit afterwards.
- *
- * Inherited assumption, not measured (§1B): a 429 creates nothing — the same
- * rule `provablyCreatedNothing` already applies, which is also why the final
- * 429 releases the claim. Whether Siigo records the Idempotency-Key on a 429
- * is unknown, so each retry gets a NEW key; the marker in `observations`
- * (same payload) is what reconciliation matches, and it does not change.
+ * Task 10.7 (§12.2-C) — `submitInvoice` with the bounded 429 wait of
+ * `submitWithRateLimitWait` (moved to `siigoApi.ts` in 10.24). `waits` is
+ * shared by every POST of the request; the reserve after each POST is a short
+ * POST's worth of time plus its reconciliation.
  */
-async function submitWithRateLimitWait(
+const submitInvoiceWithRateLimitWait = (
   payload: Parameters<typeof submitInvoice>[0],
   accessToken: string,
   partnerId: string,
@@ -374,32 +367,16 @@ async function submitWithRateLimitWait(
   timeoutMs: number,
   deadline: Deadline,
   waits: { count: number },
-): Promise<SiigoInvoiceResponse> {
-  let key = idempotencyKey;
-  let timeout = timeoutMs;
-  for (;;) {
-    try {
-      return await submitInvoice(payload, accessToken, partnerId, key, timeout);
-    } catch (err) {
-      // Only a 429 the release rule also reads as "nothing created" is retried.
-      if (!(err instanceof SiigoApiError) || err.status !== 429 || !provablyCreatedNothing(err)) throw err;
-      const waitMs = rateLimitWaitMs({
-        attempt: waits.count,
-        retryAfter: err.retryAfter,
-        remainingMs: deadline.remainingMs(),
-        reserveMs: MIN_POST_TIMEOUT_MS + reconcileReserveMs(),
-      });
-      if (waitMs === null) throw err;
-      waits.count += 1;
-      console.warn(`[invoices] Siigo 429 (${payload.observations}); espera ${waitMs} ms y reintento ${waits.count} con clave nueva.`);
-      await sleep(waitMs);
-      // A late timer can eat into the reserve: below the minimum POST, the 429 stands.
-      timeout = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
-      if (timeout < MIN_POST_TIMEOUT_MS) throw err;
-      key = generateIdempotencyKey();
-    }
-  }
-}
+): Promise<SiigoInvoiceResponse> =>
+  submitWithRateLimitWait((key, timeout) => submitInvoice(payload, accessToken, partnerId, key, timeout), {
+    idempotencyKey,
+    timeoutMs,
+    deadline,
+    waits,
+    minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+    afterPostReserveMs: reconcileReserveMs,
+    logLabel: `[invoices] ${payload.observations ?? ""} `,
+  });
 
 /**
  * Task 2.5 — a pre-claim Provet read or the Siigo auth ran out of request
@@ -629,7 +606,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const rateLimitWaits = { count: 0 };
     let response: SiigoInvoiceResponse;
     try {
-      response = await submitWithRateLimitWait(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs, deadline, rateLimitWaits);
+      response = await submitInvoiceWithRateLimitWait(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs, deadline, rateLimitWaits);
     } catch (first) {
       if (provablyCreatedNothing(first)) {
         postRefused = true;
@@ -658,7 +635,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         throw new EmissionTimeBudgetExhaustedError();
       }
       try {
-        response = await submitWithRateLimitWait(
+        response = await submitInvoiceWithRateLimitWait(
           markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS, deadline, rateLimitWaits,
         );
       } catch (second) {

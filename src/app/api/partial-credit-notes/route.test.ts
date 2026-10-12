@@ -648,6 +648,146 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
   });
 
   /**
+   * Task 10.24 — a Siigo 429 on the partial credit note POST is waited out
+   * inside the request budget (same helper as the invoice, 10.7). No
+   * reconciliation follows here, so the reserve after a wait is a short POST.
+   * Timers run at once and move the fake clock by their delay.
+   */
+  describe("POST /api/partial-credit-notes — task 10.24: bounded wait on a Siigo 429", () => {
+    let clock = 0;
+    let start = 0;
+    const advance = (ms: number) => { clock += ms; };
+    const siigo429 = (retryAfter?: string) => new SiigoApiError("requests_limit", "Límite excedido.", 429, retryAfter);
+    const keys = () => vi.mocked(submitCreditNote).mock.calls.map((c) => c[3]);
+    let timers: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      clock = Date.now();
+      start = clock;
+      vi.spyOn(Date, "now").mockImplementation(() => clock);
+      timers = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+        advance(ms ?? 0);
+        fn();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as unknown as typeof setTimeout);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      // Unconsumed `Once` rejections must not leak into the next case (the top-level beforeEach re-arms the POST).
+      vi.mocked(submitCreditNote).mockReset();
+      timers.mockRestore();
+      vi.mocked(Date.now).mockRestore();
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it("429 → waits Retry-After → 200 with a new Idempotency-Key, claim closed, never released", async () => {
+      vi.mocked(submitCreditNote)
+        .mockRejectedValueOnce(siigo429("2"))
+        .mockResolvedValueOnce({ id: "NC-AFTER-429", cufe: "", status: "Draft", observations: undefined });
+
+      const res = await POST(post(body(), "IDEMNCFIRST"));
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).id).toBe("NC-AFTER-429");
+      expect(keys()).toHaveLength(2);
+      expect(keys()[0]).toBe("IDEMNCFIRST");
+      expect(keys()[1]).not.toBe("IDEMNCFIRST");
+      expect(vi.mocked(submitCreditNote).mock.calls[1][0]).toEqual(vi.mocked(submitCreditNote).mock.calls[0][0]);
+      expect(clock - start).toBe(2_000);
+      expect(closeCreditNoteClaim).toHaveBeenCalledWith("60", expect.objectContaining({ siigoCreditNoteId: "NC-AFTER-429" }), expect.anything());
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+
+    it("429 ×3 → two waits, three POSTs with distinct keys, then the claim is released and the 429 returned", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValue(siigo429());
+
+      const res = await POST(post(body()));
+
+      expect(res.status).toBe(429);
+      expect((await res.json()).error.code).toBe("requests_limit");
+      expect(new Set(keys()).size).toBe(3);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(markCreditNoteUnknown).not.toHaveBeenCalled();
+    });
+
+    it("429 with no time left for a wait + short POST → as before: one POST, claim released, 429", async () => {
+      // 250 s gone → 30 s left < 1 s wait + 30 s POST.
+      vi.mocked(submitCreditNote).mockImplementationOnce(async () => { advance(250_000); throw siigo429(); });
+
+      const res = await POST(post(body()));
+
+      expect(res.status).toBe(429);
+      expect(submitCreditNote).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(250_000);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    });
+
+    it("worst case stays inside the deadline: every retry's timeout fits in the time left", async () => {
+      // Every POST burns its whole timeout before the 429; Retry-After at the 10 s cap.
+      const remainingAtCall: number[] = [];
+      vi.mocked(submitCreditNote).mockImplementation(async (_p, _t, _pid, _k, timeoutMs) => {
+        remainingAtCall.push(280_000 - (clock - start));
+        advance(timeoutMs ?? 0);
+        throw siigo429("10");
+      });
+
+      const res = await POST(post(body()));
+
+      expect(res.status).toBe(429);
+      // 120 s POST → 160 s left → 10 s wait → min(120, 150) = 120 s POST → 30 s left < 10 s + 30 s: no third.
+      expect(vi.mocked(submitCreditNote).mock.calls.map((c) => c[4])).toEqual([120_000, 120_000]);
+      vi.mocked(submitCreditNote).mock.calls.forEach((c, i) => expect(c[4]).toBeLessThanOrEqual(remainingAtCall[i]));
+      expect(clock - start).toBeLessThanOrEqual(280_000);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    });
+
+    it("a 500 after a 429 is ambiguous as always: claim `unknown`, never released", async () => {
+      vi.mocked(submitCreditNote)
+        .mockRejectedValueOnce(siigo429())
+        .mockRejectedValueOnce(new SiigoApiError("server_error", "boom", 500));
+
+      const res = await POST(post(body()));
+
+      expect(res.status).toBe(502);
+      expect((await res.json()).error.code).toBe("credit_note_unknown");
+      expect(submitCreditNote).toHaveBeenCalledTimes(2);
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("a retry clamped by the deadline that times out keeps the budget 504 (claim `unknown`)", async () => {
+      // 200 s gone before the POST → 80 s POST → 429 → 1 s wait → 79 s retry that times out.
+      vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(200_000); return [NC(-100)]; });
+      vi.mocked(submitCreditNote)
+        .mockImplementationOnce(async () => { throw siigo429("1"); })
+        .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => {
+          advance(timeoutMs ?? 0);
+          throw new SiigoApiError("request_timeout", "Siigo no respondió.");
+        });
+
+      const res = await POST(post(body()));
+
+      expect(vi.mocked(submitCreditNote).mock.calls.map((c) => c[4])).toEqual([80_000, 79_000]);
+      expect(res.status).toBe(504);
+      expect((await res.json()).error.code).toBe("credit_note_time_budget_exhausted");
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+    });
+
+    it("a 4xx other than 429 is not waited on", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValueOnce(new SiigoApiError("invalid_amount", "monto inválido", 400));
+
+      const res = await POST(post(body()));
+
+      expect(res.status).toBe(400);
+      expect(submitCreditNote).toHaveBeenCalledTimes(1);
+      expect(clock - start).toBe(0);
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    });
+  });
+
+  /**
    * Task 2.5 — the Provet re-derivation and the Siigo auth consume the request
    * deadline; running out there is a 503 with no claim and no Siigo POST.
    */

@@ -8,7 +8,9 @@ import { toCents } from "@/schemas/provet";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   acquireCreditNoteClaim,
@@ -204,7 +206,24 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
     postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
-    const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey, postTimeoutMs);
+    // Task 10.24 — a 429 is waited out (new key per retry) only if a short
+    // POST still fits after the wait: no reconciliation follows here, so the
+    // reserve is the short POST alone. The final 429 releases the claim below.
+    const response = await submitWithRateLimitWait(
+      (key, timeout) => {
+        postTimeoutMs = timeout;
+        return submitCreditNote(outbound, accessToken, partnerId, key, timeout);
+      },
+      {
+        idempotencyKey,
+        timeoutMs: postTimeoutMs,
+        deadline,
+        waits: { count: 0 },
+        minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+        afterPostReserveMs: () => 0,
+        logLabel: `[partial-credit-notes] ${provetCreditNoteId} `,
+      },
+    );
     // Task 4.4 (§6.2-A, D3) — claim closed + the credit note's history row
     // (display fields copied from the original's row in the database) in one
     // transaction. Never throws: the document IS in Siigo, so a database

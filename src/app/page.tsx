@@ -40,7 +40,7 @@ import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import { findUnmappedItems } from "@/mappers/provetToSiigo";
-import { translateSiigoError, retryWithBackoff, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
+import { translateSiigoError, retryWithBackoff, SERVER_RETRIED_CODES, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -333,7 +333,7 @@ export default function HomePage() {
         // as if the annulment succeeded.
         if (data === null) throw new Error("Respuesta 2xx de /api/credit-notes sin cuerpo JSON válido.");
         return data;
-      }, { maxRetries: 5 });
+      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
       // The server's rows win; without them (older server) the row is built
       // here, as before 4.4.
       const server = parseHistoryResult(response);
@@ -429,7 +429,7 @@ export default function HomePage() {
         // unparseable 2xx body — same fail-loud outcome as the original
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
         return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
-      }, { maxRetries: 5, nonRetryableCodes: ["requests_limit"], onRetry: (n) => setRetryAttempt(n) });
+      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setRetryAttempt(n) });
       const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
       updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
