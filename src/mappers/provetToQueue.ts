@@ -21,6 +21,17 @@ export function extractId(rel: string | null | undefined): string | null {
   return trimmed;
 }
 
+/**
+ * The mapping key of an invoice row: the Provet item id, not the row id — row
+ * ids are regenerated per invoice and would never match a saved mapping twice.
+ * A row with no item link gets a synthetic `ROW-` key; `index` (its position
+ * among the consultation's rows) stands in only when the row has no URL.
+ * Task 10.25 — shared with the emission route, which must derive the same key.
+ */
+export function invoiceRowItemCode(r: Pick<ProvetInvoiceRowRaw, "item" | "url">, index: number): string {
+  return extractId(r.item) || `ROW-${extractId(r.url) ?? index}`;
+}
+
 const clientName = (c: ProvetClientRaw | undefined): string => {
   if (!c) return "Cliente desconocido";
   const org = c.organization_name.trim();
@@ -212,10 +223,7 @@ export function buildQueueFromProvet(
     //    Only `Infinity` reaches this point; `NaN` is already rejected by
     //    `provetInvoiceRowRawSchema`, which fails the whole page fetch.
     const list = itemsByConsultation.get(cid) ?? [];
-    // The stable catalog key is the Provet item id, not the row id: row ids
-    // are regenerated per invoice and would never match a saved mapping twice.
-    const itemCode = extractId(r.item) || `ROW-${extractId(r.url) ?? list.length}`;
-    list.push({ code: itemCode, name: r.name, quantity: r.quantity, lineTotal });
+    list.push({ code: invoiceRowItemCode(r, list.length), name: r.name, quantity: r.quantity, lineTotal });
     itemsByConsultation.set(cid, list);
   }
 

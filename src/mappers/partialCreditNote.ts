@@ -135,7 +135,7 @@ export interface CreditNoteAnalysisInput {
   originalRows: readonly ProvetInvoiceRowRaw[];
 }
 
-const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
+export const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
 const fmt = (cents: number) => (cents / 100).toFixed(2);
 
 export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): PartialCreditNoteAnalysis {

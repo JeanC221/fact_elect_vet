@@ -5,7 +5,7 @@ import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
-import { findFullReversal } from "@/mappers/partialCreditNote";
+import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
 import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice, submitWithRateLimitWait } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
@@ -28,7 +28,7 @@ import {
   releaseInvoiceClaim,
 } from "@/services/invoiceClaims";
 import {
-  resolveConsultationInvoiceTotal,
+  resolveConsultationInvoice,
   hasRealCreditNote,
   NoInvoiceForConsultationError,
   AmbiguousConsultationInvoiceError,
@@ -41,6 +41,7 @@ import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { toCents } from "@/schemas/provet";
@@ -445,7 +446,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // so this phase can no longer outlive the function (§H 1.9).
     const provetToken = await getProvetAccessToken(deadline);
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
-    const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
+    const ordinaryInvoice = resolveConsultationInvoice(consultationId, consultationInvoices);
+    const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
+    const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
     // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
     // request now — not only when `netConfirmed` is true. Before
@@ -471,10 +474,18 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // deduped by id: if Provet ignored `consultation__is`, the first set
     // already holds these credit notes, and a duplicate would be counted
     // twice by `findFullReversal`'s partial sum.
-    const allProvetInvoices = unionById(
-      consultationInvoices,
-      await fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
-    );
+    //
+    // Task 10.25 — the ordinary invoice's rows (`checkPayloadLinesAgainstRows`
+    // below) are read alongside, on every request: one filtered `/invoicerow/`
+    // call, kept to that invoice's rows as `provetToQueue.ts` builds `items`
+    // (C-18) — a Provet that ignores `invoice__in` returns more.
+    const [creditNotes, ordinaryRows] = await Promise.all([
+      fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
+      fetchInvoiceRowsForInvoices([ordinaryInvoiceId], provetToken, deadline).then((rows) =>
+        rows.filter((r) => extractId(r.invoice) === ordinaryInvoiceId),
+      ),
+    ]);
+    const allProvetInvoices = unionById(consultationInvoices, creditNotes);
     const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
     // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
@@ -482,13 +493,17 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // invoice exists, means there was no sale. Emitting the gross invoice (the
     // checkbox path) and then its full credit note would document before the
     // DIAN an operation that never happened. C-16 cannot see this case after
-    // C-18(a) — see `findFullReversal`. Only paid for when a credit note
-    // exists: one extra, filtered `/invoicerow/` call.
+    // C-18(a) — see `findFullReversal`. The credit notes' rows are only paid
+    // for when one exists: one extra, filtered `/invoicerow/` call (the
+    // ordinary invoice's rows were read above, 10.25).
     if (consultationHasCreditNote) {
-      const relatedIds = allProvetInvoices
-        .filter((i) => extractId(i.consultation) === consultationId || (i.credit_note && extractId(i.original_consultation) === consultationId))
-        .map((i) => extractId(i.url) ?? i.id);
-      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken, deadline));
+      const creditNoteIds = new Set(
+        allProvetInvoices.filter((i) => i.credit_note && extractId(i.original_consultation) === consultationId).map(invoiceIdOf),
+      );
+      const creditNoteRows = (await fetchInvoiceRowsForInvoices([...creditNoteIds], provetToken, deadline)).filter((r) =>
+        creditNoteIds.has(extractId(r.invoice) ?? ""),
+      );
+      const reversal = findFullReversal(consultationId, allProvetInvoices, [...ordinaryRows, ...creditNoteRows]);
       if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
     }
 
@@ -556,6 +571,13 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const itemCheck = checkPayloadItems(payload.items, itemMappings);
     if (!itemCheck.ok) {
       return NextResponse.json({ error: { code: itemCheck.code, message: itemCheck.message } }, { status: 400 });
+    }
+    // Task 10.25 — and each line against the Provet row it bills: the check
+    // above proves the pair is in the mapping, not that it is this row's item.
+    // `itemMappings` is not null here: `checkPayloadItems` refuses that.
+    const lineCheck = checkPayloadLinesAgainstRows(payload.items, ordinaryRows, provetTotal, itemMappings ?? []);
+    if (!lineCheck.ok) {
+      return NextResponse.json({ error: { code: lineCheck.code, message: lineCheck.message } }, { status: 400 });
     }
     const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
     if (!paymentMethod) {

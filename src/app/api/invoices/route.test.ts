@@ -279,7 +279,34 @@ function resetDb() {
   db.log = [];
 }
 
+/** Task 10.25 — the id of `provetInvoice`'s ordinary invoice. */
+const ORDINARY_INVOICE_ID = "PROVET-INV-1";
+/** Task 10.25 — the payload of the last `makeRequest`, for `drawerRows`. */
+let sentItems: { code: string; taxed_price?: number }[] = [];
+
+/**
+ * Task 10.25 — the `/invoicerow/` rows the drawer would have built the last
+ * request's payload from: one row per line, its item the Provet code mapped
+ * to the line's Siigo code in `db.items`, its `sum_total` the line's amount
+ * (0 for a gift). The rows belong to `provetInvoice`'s ordinary invoice and
+ * are served only when it is asked for (never for a credit note's read). A
+ * suite that cares about the rows (C-19, 10.25) serves its own.
+ */
+async function drawerRows(ids: ReadonlyArray<string | null | undefined>) {
+  if (!ids.includes(ORDINARY_INVOICE_ID)) return [];
+  const mapping = (Array.isArray(db.items) ? db.items : []) as { provetCode: string; siigoProductId: string | null; siigoProductCode?: string }[];
+  return sentItems.map((line, i) => ({
+    url: `https://provet.test/invoicerow/${900 + i}/`,
+    invoice: ORDINARY_INVOICE_ID,
+    item: mapping.find((m) => m.siigoProductId !== null && m.siigoProductCode === line.code)?.provetCode ?? `unmapped-${line.code}`,
+    name: `fila ${i}`,
+    quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0,
+    sum_total: line.taxed_price ?? 0, sum: 0, sum_vat: 0, credited_invoicerow: null,
+  }));
+}
+
 function makeRequest(body: unknown, idempotencyKey?: string): NextRequest {
+  sentItems = (body as { payload?: { items?: typeof sentItems } } | null)?.payload?.items ?? [];
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
   return authed("http://localhost/api/invoices", { method: "POST", headers, body: JSON.stringify(body) });
@@ -298,7 +325,7 @@ const validBody = { consultationId: CONSULTATION_ID, expectedTotal: EXPECTED_TOT
  */
 function provetInvoice(consultationId: string, totalWithVat: number) {
   return {
-    id: "PROVET-INV-1", url: null, status: "3", total: totalWithVat, total_vat: 0,
+    id: ORDINARY_INVOICE_ID, url: null, status: "3", total: totalWithVat, total_vat: 0,
     total_with_vat: totalWithVat, consultation: consultationId, credit_note: false,
     original_consultation: null, client: null, invoice_number: null,
   };
@@ -352,7 +379,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       // so tests unrelated to C-18/C-15 don't need to know about it. Tests that
       // DO care override this explicitly.
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -1052,7 +1079,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -1243,7 +1270,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -1388,7 +1415,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       // C-18. See the identical comment in the top-level `beforeEach` above.
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -1483,7 +1510,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       // C-18. See the identical comment in the top-level `beforeEach` above.
       // Individual tests below override this to supply a real/fake credit note.
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -1582,8 +1609,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const ordinary = { id: "18", url: `${B}/invoice/18/`, status: "3", total: 80000, total_vat: 0, total_with_vat: EXPECTED_TOTAL, consultation: CONSULTATION_ID, credit_note: false, original_consultation: null, client: null, invoice_number: null };
       const nc = (total: number) => ({ id: "19", url: `${B}/invoice/19/`, status: "3", total, total_vat: 0, total_with_vat: total, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID, client: null, invoice_number: null });
       const rows = (ncSum: number) => [
-        { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/5/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
-        { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/5/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
+        { url: `${B}/invoicerow/48/`, invoice: `${B}/invoice/18/`, item: `${B}/item/100/`, name: "Consulta", quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null },
+        { url: `${B}/invoicerow/49/`, invoice: `${B}/invoice/19/`, item: `${B}/item/100/`, name: "Consulta", quantity: -1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: ncSum, sum: 0, sum_vat: 0, credited_invoicerow: `${B}/invoicerow/48/` },
       ];
 
       it("returns 409 consultation_fully_reversed even with netConfirmed: true — Siigo is never called, no claim is taken", async () => {
@@ -1606,14 +1633,20 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-P", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
         const res = await POST(makeRequest({ ...validBody, netConfirmed: true }));
         expect(res.status).toBe(200);
-        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(expect.arrayContaining(["18", "19"]), "provet-tok-live", anyDeadline);
+        // Task 10.25 — the ordinary invoice's rows on every request; the credit note's only now.
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["18"], "provet-tok-live", anyDeadline);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["19"], "provet-tok-live", anyDeadline);
       });
 
-      it("no credit note → no extra row fetch", async () => {
+      // Task 10.25 — was "no extra row fetch": the line binding needs the
+      // ordinary invoice's rows on every request, and only those.
+      it("no credit note → one row fetch, of the ordinary invoice alone", async () => {
         vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
         vi.mocked(submitInvoice).mockResolvedValue({ id: "INV-O", number: 1, cufe: "C", status: "Accepted" as const, observations: undefined });
-        await POST(makeRequest(validBody));
-        expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+        const res = await POST(makeRequest(validBody));
+        expect(res.status).toBe(200);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
+        expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["PROVET-INV-1"], "provet-tok-live", anyDeadline);
       });
     });
 
@@ -1656,7 +1689,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
     const savedBaseUrl = process.env.PROVET_BASE_URL;
@@ -1814,7 +1847,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       consultation: null, credit_note: false, original_consultation: null, client: null, invoice_number: null, ...over,
     });
     const row = (id: string, invoiceId: string, sum: number, credited: string | null) => ({
-      url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/5/`,
+      url: `${PROVET_BASE}/invoicerow/${id}/`, invoice: `${PROVET_BASE}/invoice/${invoiceId}/`, item: `${PROVET_BASE}/item/100/`,
       name: "Consulta", quantity: credited ? -1 : 1, price: 0, price_with_vat: 0, vat_percentage: 0,
       sum_total: sum, sum: 0, sum_vat: 0, credited_invoicerow: credited ? `${PROVET_BASE}/invoicerow/${credited}/` : null,
     });
@@ -1985,7 +2018,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(reconcileInvoice).mockResolvedValue(null);
       process.env.SIIGO_RECONCILE_DELAY_MS = "0";
     });
@@ -2157,7 +2190,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(submitInvoice).mockResolvedValue(stamped);
     });
 
@@ -2211,6 +2244,87 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
   });
 
+  describe("POST /api/invoices — task 10.25: each line tied to its Provet invoice row", () => {
+    const stamped = { id: "INV-L1", number: 801, cufe: "CUFE-L1", status: "Accepted" as const, observations: undefined };
+    const TAXED = 13156;
+    const withItems = (items: unknown[]) => ({ ...validBody, payload: { ...validPayload, items } });
+    /** Provet item 100 → SERV-CG-01 (IVA 19 %), 101 → SERV-AMX-01 (exento): both pairs are in the snapshot. */
+    const taxedSnapshot = () =>
+      snapshotItems().map((m) => ((m as { provetCode: string }).provetCode === "100" ? { ...(m as object), siigoTaxIds: [TAXED] } : m));
+    const provetRow = (id: number, item: string, sum: number) => ({
+      url: `https://p.test/invoicerow/${id}/`, invoice: "PROVET-INV-1", item: `https://p.test/item/${item}/`, name: `Fila ${id}`,
+      quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: sum, sum: 0, sum_vat: 0, credited_invoicerow: null,
+    });
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      db.items = taxedSnapshot();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    });
+
+    async function expectRefused(body: unknown, code: string) {
+      const res = await POST(makeRequest(body));
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.error.code).toBe(code);
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      return json.error.message as string;
+    }
+
+    it("a taxed product billed under the code and taxes of a mapped exempt one → 400 item_taxes_mismatch, no claim", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([provetRow(1, "100", EXPECTED_TOTAL)]);
+      const swapped = withItems([{ code: "SERV-AMX-01", description: "Consulta", quantity: 1, taxed_price: EXPECTED_TOTAL }]);
+      const message = await expectRefused(swapped, "item_taxes_mismatch");
+      expect(message).toContain("SERV-AMX-01");
+      expect(message).toContain("SERV-CG-01");
+    });
+
+    it("the drawer's payload for the same row → emits", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([provetRow(1, "100", EXPECTED_TOTAL)]);
+      const res = await POST(makeRequest(withItems([{ code: "SERV-CG-01", description: "Consulta", quantity: 1, taxes: [{ id: TAXED }], taxed_price: EXPECTED_TOTAL }])));
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("value moved from the taxed line to the exempt one, codes intact → 400, though the total agrees", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([provetRow(1, "100", 50000), provetRow(2, "101", 30000)]);
+      await expectRefused(withItems([
+        { code: "SERV-CG-01", description: "A", quantity: 1, taxes: [{ id: TAXED }], taxed_price: 30000 },
+        { code: "SERV-AMX-01", description: "B", quantity: 1, taxed_price: 50000 },
+      ]), "item_taxes_mismatch");
+    });
+
+    it("several lines of the same product, in another order than Provet's rows → emits", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([provetRow(1, "100", 30000), provetRow(2, "101", 20000), provetRow(3, "100", 30000)]);
+      const res = await POST(makeRequest(withItems([
+        { code: "SERV-AMX-01", description: "B", quantity: 1, taxed_price: 20000 },
+        { code: "SERV-CG-01", description: "A", quantity: 1, taxes: [{ id: TAXED }], taxed_price: 30000 },
+        { code: "SERV-CG-01", description: "A", quantity: 1, taxes: [{ id: TAXED }], taxed_price: 30000 },
+      ])));
+      expect(res.status).toBe(200);
+    });
+
+    it("a row whose Provet item is not mapped → 400 unmapped_item, no claim", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([provetRow(1, "999", EXPECTED_TOTAL)]);
+      const message = await expectRefused(withItems([{ code: "SERV-AMX-01", description: "X", quantity: 1, taxed_price: EXPECTED_TOTAL }]), "unmapped_item");
+      expect(message).toContain("999");
+    });
+
+    it("rows of a credit note never count as the ordinary invoice's lines", async () => {
+      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([{ ...provetRow(1, "100", EXPECTED_TOTAL), invoice: "OTRA-FACTURA" }]);
+      // No ordinary row left ⇒ the server expects the fallback line, unmapped here.
+      await expectRefused(withItems([{ code: "SERV-CG-01", description: "A", quantity: 1, taxes: [{ id: TAXED }], taxed_price: EXPECTED_TOTAL }]), "unmapped_item");
+    });
+  });
+
   describe("POST /api/invoices — task 10.14: stamp.send must equal the stored emission mode", () => {
     const stamped = { id: "INV-M1", number: 701, cufe: "CUFE-M1", status: "Accepted" as const, observations: undefined };
     const withStamp = (send: boolean, mail = false) => ({ ...validBody, payload: { ...validPayload, stamp: { send }, mail: { send: mail } } });
@@ -2226,7 +2340,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
       vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-      vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
       vi.mocked(submitInvoice).mockResolvedValue(stamped);
     });
 
@@ -2317,7 +2431,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
     vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
     vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
-    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
     vi.mocked(reconcileInvoice).mockResolvedValue(null);
     process.env.SIIGO_RECONCILE_DELAY_MS = "0";
   });

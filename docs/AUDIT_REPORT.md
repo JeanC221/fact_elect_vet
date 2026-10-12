@@ -6266,7 +6266,7 @@ de §R (una sola fila «10.22–10.27»).
   - Commit: `chore(siigo): remove the unused documented-rounding formula`
   - Depende de: —.
 
-- [ ] **10.25 — Guard de ítems por línea ↔ ítem de Provet**
+- [x] **10.25 — Guard de ítems por línea ↔ ítem de Provet**
   - Modelo: **Opus** — cierra la causa raíz del hallazgo D de §11.1 para ítems. `/code-review high`.
   - Archivos: `src/mappers/payloadItemGuard.ts`, `src/app/api/invoices/route.ts`, `src/mappers/provetToSiigo.ts` (solo si hace
     falta llevar el id de Provet en el payload) + tests.
@@ -6283,6 +6283,61 @@ de §R (una sola fila «10.22–10.27»).
     «(10.12) El guard valida por conjunto de códigos».
   - Commit: `fix(invoices): tie each payload line to its Provet item before emitting`
   - Depende de: 10.22 (la línea de regalo ya cuenta en el cuadre), 10.23 (guard tipado por ítem).
+  - **Diseño (2026-10-12, escrito antes del código).** Lectura del código:
+    - **Cómo se arma cada línea (navegador).** `provetToQueue.ts` hace una `QuickEditItem` por fila de `/invoicerow/` de la
+      factura ordinaria (las de NC quedan fuera, C-18): `code` = id del ítem de Provet (`extractId(r.item)`) o
+      `ROW-<id de fila>` si la fila no enlaza ítem; `lineTotal = sum_total`. `toSiigoLine` la pasa al mapper con
+      `quantity: 1` y `unit_price = lineTotal`; `provetToSiigoInvoice` emite `code` = código del producto mapeado,
+      `taxes` = sus impuestos, `quantity: 1` y `taxed_price = round2(sum_total)`, o el regalo (`price: 0` + `tax_base` +
+      `taxpayer: "Company"`) si `round2(sum_total) === 0`. Sin filas: una sola línea con el código de respaldo
+      (`__fallback__`) por el total de Provet. Los ítems **no son editables** en el drawer: el payload es función de las
+      filas y del mapeo.
+    - **Elegido: comparación por multiconjunto de firmas, sin cambiar el contrato del payload.** El servidor lee las filas
+      de la factura ordinaria de la consulta (ya conoce su id por `resolveConsultationInvoiceTotal`: exactamente una) y
+      deriva, con el mapeo guardado, la línea que el mapper habría emitido por fila: firma = `código Siigo | impuestos
+      (conjunto) | cantidad | centavos de taxed_price` o `regalo`. El payload debe tener **exactamente** el mismo
+      multiconjunto de firmas. Orden-independiente (el orden de `/invoicerow/` no está documentado como estable) y admite
+      varias líneas del mismo producto. Se compara también el importe por línea: un POST que mueva valor de una línea
+      gravada a una exenta conservando códigos cuadra el total y pasaría un cruce solo de códigos.
+    - **Descartado:** por posición (depende del orden de `/invoicerow/`; un orden distinto rechazaría facturas legítimas) y
+      por un id de Provet en el payload (cambia el contrato con el navegador y el servidor seguiría necesitando las filas
+      para verificarlo).
+    - **Casos explícitos.** Regalo: firma `regalo` (su `tax_base` sigue sin verificarse → §H 10.22). `ROW-`: mismo código
+      que el navegador (función compartida, exportada de `provetToQueue.ts`); si la fila no trae `url`, el índice de
+      respaldo depende del orden ⇒ puede rechazar (falla cerrado). Fila cuyo ítem no está mapeado en la instantánea, o
+      mapeado sin código/impuestos ⇒ `unmapped_item`. Firmas distintas ⇒ `item_taxes_mismatch`. La descripción **no** se
+      compara (la arma el navegador con el nombre y la cantidad; no es importe ni impuesto).
+    - **Coste — desvío del plan.** «Ninguna petición a Provet que la ruta no haga ya» no se puede cumplir: hoy la ruta solo
+      lee `/invoicerow/` cuando hay NC (C-19). Sin NC se añade **1 GET filtrado** (`invoice__in=<id ordinaria>`, antes del
+      claim, con el deadline de la petición); con NC se reutiliza la lectura de C-19 (que ya incluye la ordinaria), sin
+      petición nueva. 0 peticiones nuevas a Siigo. Cualquier diseño necesita las filas: no hay variante sin esta lectura.
+    - **Alcance.** Solo la factura. La NC parcial (§H «(10.23) La NC parcial también valida por conjunto de códigos») queda
+      para una microtarea hermana: su ruta tiene otro modelo de líneas (`analysis.lines`).
+  - **Hecho (2026-10-12).** `src/mappers/payloadLineBinding.ts` (nuevo, `checkPayloadLinesAgainstRows`): por cada fila de la
+    factura ordinaria deriva con el mapeo guardado la línea que emitiría el mapper y exige el mismo multiconjunto de firmas
+    (`código | impuestos | cantidad | centavos` o `regalo`); fila sin producto con instantánea ⇒ 400 `unmapped_item`; firmas
+    distintas ⇒ 400 `item_taxes_mismatch`; antes del claim y de Siigo, tras `checkPayloadItems`. `provetToQueue.ts` exporta
+    `invoiceRowItemCode` (misma clave `ROW-` en navegador y servidor); `consultationInvoiceTotal.ts` exporta
+    `resolveConsultationInvoice` (total y filas de la **misma** factura); `partialCreditNote.ts` exporta `invoiceIdOf`.
+    **Desvíos:** (a) coste: +1 GET `/invoicerow/` por emisión sin NC (ver Diseño), **en paralelo** con la lectura de NC
+    (hallazgo #5 del `/code-review high`), así que no alarga la fase previa al claim más que la más lenta de las dos; con NC,
+    las filas de la NC se leen aparte (2 GET en vez de 1). (b) Un `taxed_price` con decimales por debajo del centavo nunca
+    iguala al del mapper (hallazgo #1: el esquema admite 6 decimales y un `toCents` habría aceptado la deriva). (c) Test de
+    contrato (`payloadLineBinding.contract.test.ts`): filas crudas → `buildQueueFromProvet` → `buildInvoicePayloadFromQuickEdit`
+    → cruce; mutar `toSiigoLine` lo rompe (hallazgo #4, mitigado, no resuelto → §H). **§1B:** (1) documentado: el guard nace
+    del hallazgo D de §11.1 y de §H «(10.12) El guard valida por conjunto de códigos»; Siigo no aplica impuesto sin
+    `items.taxes` (`EVIDENCIA_APIS.md §1.7`). (2) Campo nativo: Siigo no conoce las filas de Provet ni el mapeo; no hay
+    sustituto. (3) Existe en los datos: la forma comparada es la que el navegador construye de verdad (test de contrato sobre
+    el mapper real); filas con `item`/`url` y `sum_total` presentes en 223/223 del tenant (`provetApi.ts`). (4) Si dispara mal:
+    400 antes de claim y Siigo (nada creado ni retenido); se recupera recargando la consulta o mapeando el ítem. Peor caso: una
+    fila `ROW-` sin `url` en otro orden rechaza una emisión legítima (→ §H). Tests: +12 unitarios, +2 de contrato, +6 de ruta
+    ×2 modos (intercambio gravado↔exento ⇒ 400 sin claim; payload del drawer ⇒ 200; valor movido entre líneas con códigos
+    correctos ⇒ 400; varias líneas del mismo producto en otro orden ⇒ 200; ítem sin mapear ⇒ `unmapped_item`; filas de otra
+    factura no cuentan); 4 tests existentes ajustados (lectura de filas en todo POST; ítems de fixtures mapeados) y un espejo
+    `drawerRows` por defecto en `route.test.ts`. Mutación: sin el cruce fallan 8 (los 4 casos 400 ×2). `/code-review high`:
+    10 hallazgos — #1, #5 (y con él #6), #7, #8, #9 aplicados; #2 → comentario + §H 10.22 (ya abierto); #3 y #4 → §H; #10
+    (`itemMappings ?? []` muerto) se queda con comentario: el tipo no se estrecha solo. Gates: `tsc` 0, 134 archivos /
+    3.572 tests, `next build` exit 0.
 
 - [ ] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)**
   - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
@@ -6406,7 +6461,8 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 3. ~~🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).~~ Cerrado en 10.22.
 4. 🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.
 5. Primera emisión real (P-1) sin hacer: el redondeo con `quantity` > 1/descuentos, `Retry-After` y el 429 siguen sin observarse.
-6. El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet (hallazgo D de §11.1 sigue siendo la causa raíz).
+6. ~~El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.~~ Cerrado en 10.25 para la factura; la
+   NC parcial sigue igual (§H 10.23).
 
 ---
 
@@ -7236,7 +7292,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   (`invoices/route.ts`) rechaza **cualquier** línea sin `taxed_price` («trae líneas con `price`…»). Leído en el código,
   no reproducido con un payload real del drawer. Medido en el tenant demo: 10 consultas con fila `sum_total: 0` (H-18).
   Salida: contar las líneas de regalo como 0 en el cuadre (siguen sin mover el total) en vez de rechazarlas.
-- **(10.12, abierto) El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.** Un POST directo
+- ~~**(10.12, abierto) El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.**~~ **Cerrado en 10.25**
+  para la factura (la NC parcial sigue abierta, ver la entrada 10.23). Texto original: Un POST directo
   puede facturar la línea de un producto gravado con el código (e impuestos) de otro producto mapeado exento: el total
   cuadra y el guard pasa. Cerrarlo exige ligar cada línea a su ítem de Provet (filas de `/invoicerow/` que la ruta ya
   sabe leer, o el id de Provet en el payload) y comparar con `provetCode → producto` del mapeo.
@@ -7305,7 +7362,9 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   impuesto = `tax_base` ≠ qty × 0). En la NC parcial, una fila de Provet de 0 da `taxed_price: 0` (`partialCreditNote.ts`), que
   el esquema rechaza. Desde 10.22 esas facturas sí se emiten: decidir cómo se representa el obsequio en la NC antes de la
   primera anulación real (forma de la respuesta de Siigo para un ítem de obsequio **no observada**).
-- **(10.22, abierto, 🟡) El servidor no liga la línea de regalo a una fila de Provet ni verifica su `tax_base`.** Un POST
+- **(10.22, abierto, 🟡) El servidor no liga la línea de regalo a una fila de Provet ni verifica su `tax_base`.** **10.25 cierra
+  la mitad «obsequios inexistentes»** (cada regalo exige una fila de Provet con `sum_total` 0); el `tax_base` sigue sin
+  verificarse (el servidor no tiene el precio de lista del catálogo de Siigo). Texto original: Un POST
   directo puede añadir obsequios inexistentes en Provet (código mapeado, `price: 0`, `taxpayer: "Company"`) o un `tax_base`
   arbitrario (el mapper lo toma del precio de lista del producto, `resolveGiftTaxBase`); el cuadre y `checkPayloadItems` pasan.
   Misma causa raíz que «(10.12) El guard de ítems valida por conjunto de códigos»: se cierra con la misma ligadura línea↔fila.
@@ -7343,3 +7402,15 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `invoiceReconciliation.ts`) repiten el patrón `rateLimitWaitMs` + sleep + log.
 - **(10.24, abierto, bajo) Test intermitente ajeno:** `queueStateStore.test.ts` «bounded on the server by what is left of
   the 5 s» falla ~1 de 4 ejecuciones (espera `statement_timeout = 1200` con un deadline de reloj real).
+- **(10.25, abierto, bajo) Clave `ROW-<índice>` de una fila sin ítem ni `url`.** El navegador usa la posición de la fila en su
+  lectura de la cola y el servidor en la suya; si Provet devolviera esas filas en otro orden, una emisión legítima recibe 400
+  `item_taxes_mismatch` (falla cerrado). Requiere una fila sin `item` **y** con `url` ilegible: no observada (223/223 filas del
+  tenant traen `url`).
+- **(10.25, abierto, bajo) El cruce replica a mano la forma de línea del mapper** (`quantity: 1`, `round2(sum_total)`, regalo
+  en 0, línea de respaldo). Lo vigila un test de contrato (`payloadLineBinding.contract.test.ts`: filas → cola → payload del
+  navegador → cruce); la salida limpia es una función compartida «filas + mapeo ⇒ líneas» que usen navegador y servidor.
+  Relevante para 10.27 (cantidad > 1, descuento).
+- **(10.25, abierto, bajo) La descripción de la línea no se cruza.** Un POST directo puede cambiar el texto de una línea (no su
+  código, impuestos ni importe). No es importe ni impuesto; el documento DIAN mostraría otro nombre.
+- **(10.25, abierto, 🟡) Hermana para la NC parcial.** Mismo cruce para `partial-credit-notes/route.ts` (entrada 10.23 «La NC
+  parcial también valida por conjunto de códigos»): no se hizo en 10.25 por alcance.
