@@ -54,7 +54,7 @@ const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consu
 const HISTORY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, clearFetchError, handleRefresh } = useConsultationQueue();
   const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -226,11 +226,13 @@ export default function HomePage() {
   }, [options]);
   const displayError = translatedError ?? queueFetchError;
   const handleDismissError = useCallback(() => { setTranslatedError(null); clearFetchError(); }, [clearFetchError]);
+  // Task 13.12 — fallback filter: the last verified FACTURADO set ∪ the loaded
+  // history, so it no longer needs the whole history (13.13 loads one page).
   const invoicedConsultationIds = useMemo(
-    () => new Set(history.map((e) => e.consultationId)),
-    [history],
+    () => new Set([...verifiedInvoicedIds, ...history.map((e) => e.consultationId)]),
+    [verifiedInvoicedIds, history],
   );
-  // Task 5.7 — the server's per-row state decides what is listed; the history
+  // Task 5.7 — the server's per-row state decides what is listed; the fallback
   // filter only applies when that state could not be verified (B10).
   const queueView = useMemo(
     () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),

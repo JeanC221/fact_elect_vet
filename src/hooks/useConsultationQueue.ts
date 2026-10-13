@@ -5,17 +5,20 @@ import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { getDeviceId } from "./deviceIdStorage";
-import type { QueueStateStatus } from "@/mappers/queueStateWire";
+import { nextVerifiedInvoicedIds, type QueueStateStatus } from "@/mappers/queueStateWire";
 import {
   buildInitialRows,
   decideAfterFetch,
   diagnoseEmptyQueue,
   type QueueMeta,
+  VERIFIED_INVOICED_KEY,
   markPolled,
   readLastPollAt,
   readQueueCache,
+  readVerifiedInvoicedIds,
   shouldPollNow,
   writeQueueCache,
+  writeVerifiedInvoicedIds,
 } from "./consultationQueueCache";
 
 const FETCH_ERROR: TranslatedError = {
@@ -78,6 +81,8 @@ export interface UseConsultationQueueResult {
   syncWindowDays: number | null;
   /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cached rows are not verified). */
   queueStateStatus: QueueStateStatus | null;
+  /** 13.12: consultations the server called FACTURADO in the last verified poll (any tab of this device). */
+  verifiedInvoicedIds: ReadonlySet<string>;
   handleRefresh: () => Promise<RefreshResult>;
   clearFetchError: () => void;
 }
@@ -89,6 +94,15 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [fetchError, setFetchError] = useState<TranslatedError | null>(null);
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
+  const [verifiedInvoicedIds, setVerifiedInvoicedIds] = useState<ReadonlySet<string>>(() => new Set());
+  // The tab's own copy: the only one when localStorage is blocked or full.
+  const verifiedRef = useRef<ReadonlySet<string>>(new Set());
+  /** Adopt the freshest set: storage (any tab) when it has one, else this tab's memory. */
+  const syncVerifiedInvoicedIds = useCallback((computed?: ReadonlySet<string>) => {
+    const next = computed ?? readVerifiedInvoicedIds() ?? verifiedRef.current;
+    verifiedRef.current = next;
+    setVerifiedInvoicedIds(next);
+  }, []);
   const fetchedOnce = useRef(false);
   const inFlight = useRef(false);
   const rowsRef = useRef<ConsultationQueueRow[]>([]);
@@ -134,7 +148,13 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       if (!isNetworkError) {
         writeQueueCache(next);
         if (meta) setSyncWindowDays(meta.syncWindowDays);
-        setQueueStateStatus(meta?.queueState === "ok" ? "ok" : "unavailable");
+        const status: QueueStateStatus = meta?.queueState === "ok" ? "ok" : "unavailable";
+        setQueueStateStatus(status);
+        // Storage first: another tab may hold a fresher verified set.
+        const prev = readVerifiedInvoicedIds() ?? verifiedRef.current;
+        const invoiced = nextVerifiedInvoicedIds(next, status, prev);
+        if (invoiced !== prev) writeVerifiedInvoicedIds(invoiced);
+        syncVerifiedInvoicedIds(invoiced);
         // An empty list is ambiguous on screen; say which kind of empty it is.
         const notice = diagnoseEmptyQueue(next.length, meta);
         if (notice) {
@@ -149,6 +169,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       } else {
         // Cached rows: their queueState is not the server's current word.
         setQueueStateStatus("unavailable");
+        syncVerifiedInvoicedIds();
         setFetchError({ ...FETCH_ERROR, message: serverMessage ?? FETCH_ERROR.message });
       }
       if (initial) setIsInitialLoading(false);
@@ -160,7 +181,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       // of the session.
       inFlight.current = false;
     }
-  }, []);
+  }, [syncVerifiedInvoicedIds]);
 
   /**
    * Automatic (non-user-initiated) refresh. Claims the shared cross-tab slot
@@ -178,6 +199,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   useEffect(() => {
     if (fetchedOnce.current) return; // guard React 18 StrictMode double-invoke
     fetchedOnce.current = true;
+    syncVerifiedInvoicedIds();
     const initial = buildInitialRows(readQueueCache());
     if (initial.length > 0) {
       rowsRef.current = initial;
@@ -187,7 +209,17 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     } else {
       void revalidate(true); // no cache → initial live load, never throttled
     }
-  }, [revalidate, maybeRevalidate]);
+  }, [revalidate, maybeRevalidate, syncVerifiedInvoicedIds]);
+
+  // A tab held back by the shared poll throttle never fetches while a sibling
+  // polls: take the sibling's verified set as soon as it is written.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === VERIFIED_INVOICED_KEY) syncVerifiedInvoicedIds();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [syncVerifiedInvoicedIds]);
 
   // The explicit "Refrescar" button bypasses the throttle: it is a deliberate
   // user action, and silently ignoring it would look like a broken button.
@@ -224,6 +256,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     fetchError,
     syncWindowDays,
     queueStateStatus,
+    verifiedInvoicedIds,
     handleRefresh,
     clearFetchError,
   };

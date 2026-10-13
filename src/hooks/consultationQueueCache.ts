@@ -166,6 +166,53 @@ export function shouldPollNow(
   return now - lastPollAt >= minIntervalMs;
 }
 
+/**
+ * Task 13.12 — the consultations the server called FACTURADO in the last
+ * verified poll (see `nextVerifiedInvoicedIds`). localStorage, not the
+ * per-tab sessionStorage of the queue cache: the set must survive a new tab
+ * and be shared by every tab of the device, since it is what hides invoiced
+ * consultations when the server state is unavailable. Versioned like the
+ * queue cache; bump it if the stored shape changes.
+ */
+export const VERIFIED_INVOICED_KEY = "fact_vet.verifiedInvoicedConsultations.v1";
+
+/**
+ * Read the last verified FACTURADO set. Never throws.
+ * - `null` = storage has nothing to say (no storage, it throws, key absent):
+ *   the caller keeps its in-memory set, which is the only copy when writes fail.
+ * - empty set = the key is corrupt or has the wrong shape (the next verified
+ *   poll overwrites it).
+ */
+export function readVerifiedInvoicedIds(storage?: Storage | null): ReadonlySet<string> | null {
+  const store = storage ?? getSharedStorage();
+  if (!store) return null;
+  let raw: string | null;
+  try {
+    raw = store.getItem(VERIFIED_INVOICED_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string" && id.length > 0)) return new Set();
+    return new Set(parsed as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Persist the verified FACTURADO set; silently no-op if storage is missing or full. */
+export function writeVerifiedInvoicedIds(ids: ReadonlySet<string>, storage?: Storage | null): void {
+  const store = storage ?? getSharedStorage();
+  if (!store) return;
+  try {
+    store.setItem(VERIFIED_INVOICED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Quota / disabled storage → the set only lives in memory for this tab.
+  }
+}
+
 /** What `/api/consultations` reports about the fetch behind the rows. */
 export interface QueueMeta {
   provetConsultations: number;

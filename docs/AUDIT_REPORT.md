@@ -7836,7 +7836,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (6 filas hoy; 13.15 la retira).
   - Depende de: 13.10.
 
-- [ ] **13.12 — Filtro de respaldo de la cola sin historial**
+- [x] **13.12 — Filtro de respaldo de la cola sin historial**
   - Modelo: **Opus** — decide qué consultas se ofrecen para facturar cuando el estado del servidor no está. `/code-review
     high`.
   - Archivos: `src/mappers/queueStateWire.ts`, `src/hooks/useConsultationQueue.ts` (o `consultationQueueCache.ts`),
@@ -7847,6 +7847,19 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (incluidas filas `legacy_history`); `unavailable` sin conjunto ⇒ igual que hoy sin historial (lista + aviso
     «sin verificar»); clave corrupta ⇒ conjunto vacío, nunca excepción.
   - Commit: `fix(queue): fallback filter from the last verified server state`
+  - Hecho: `nextVerifiedInvoicedIds` (`queueStateWire.ts`): tras un sondeo `ok` el conjunto = sus filas `FACTURADO`
+    (incluidas `legacy_history`); una fila sin estado conserva lo que decía el conjunto anterior; las que salen de la
+    ventana se caen (acotado); cualquier otro estado ⇒ el conjunto anterior intacto; mismo contenido ⇒ mismo objeto
+    (sin escritura ni re-render). Clave `fact_vet.verifiedInvoicedConsultations.v1` en `localStorage` (compartida por
+    las pestañas; las que el throttle deja sin sondear la toman por el evento `storage`). Corrupta ⇒ conjunto vacío;
+    almacenamiento bloqueado o lleno ⇒ la pestaña usa su copia en memoria (no la vacía). `page.tsx`: filtro =
+    conjunto ∪ `consultationId` del historial cargado. Tabla de casos en `ConsultationQueue.test.ts`, almacenamiento en
+    `consultationQueueCache.test.ts`. `/code-review high`: aplicados los dos de almacenamiento bloqueado, la escritura
+    redundante y la sincronización entre pestañas. **Aceptados:** (a) una consulta anulada y refacturable (`rebill`)
+    sigue oculta en modo de respaldo si su factura está en el historial cargado (igual que antes de 13.12; el
+    diseño pide la unión); (b) el conjunto no caduca: su frescura es la del último sondeo verificado (14.5); (c) si un
+    sondeo `ok` devolviera una lista truncada, las ausentes salen del conjunto (no observado: las filas `ok` y
+    `unavailable` vienen del mismo sondeo de Provet); (d) el guard de servidor para B9 sigue fuera de alcance (14.7).
   - Depende de: 13.11 (deja de depender del historial completo).
 
 - [ ] **13.13 — Historial paginado en la UI**
