@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { hasMaxDecimals, sanitizedText } from "./provet";
+import { identificationTypeBySiigoCode, SIIGO_ID_TYPE_CODES } from "@/mappers/identificationTypes";
+import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
+import { FISCAL_RESPONSIBILITY_CODES, isListedCity } from "@/mappers/customerFiscalCatalog";
 
 /** Siigo document type discriminator (Factura de Venta, Nota Crédito, ...). */
 export const siigoDocumentTypeSchema = z.object({ id: z.number().int().positive() });
@@ -105,11 +108,23 @@ export const siigoContactSchema = z.object({
   phone: siigoPhoneSchema.optional(),
 });
 
-/** Official Siigo customer (Invoice + Customer - Create): flat identification + branch_office 0. */
+/**
+ * Official Siigo customer (Invoice + Customer - Create): flat identification + branch_office 0.
+ *
+ * Task 9.5 (§11.2-C) — the server's own check of the buyer's identification,
+ * since the block is built in the browser (hallazgo D): `id_type` from the
+ * catalog only, `identification` in that type's format, and for a NIT
+ * (`31`) a `check_digit` that is mandatory and equal to the DIAN DV of the
+ * number. A legitimate NIT cannot fail this: the DV is a function of the
+ * number. Runs inside `invoiceRequestSchema`, i.e. a 400 before the claim.
+ */
 export const siigoCustomerSchema = z
   .object({
     person_type: z.enum(["Person", "Company"]),
-    id_type: z.string().trim().min(1).max(5),
+    id_type: z
+      .string()
+      .trim()
+      .refine((code) => SIIGO_ID_TYPE_CODES.includes(code), "id_type is not in the identification catalog"),
     identification: z
       .string()
       .trim()
@@ -127,6 +142,26 @@ export const siigoCustomerSchema = z
       .min(1)
       .max(2),
     contacts: z.array(siigoContactSchema).min(1).optional(),
+    /**
+     * Task 9.10 (rama X, 9.2) — always sent: Siigo only reads them when it
+     * creates the customer (an existing one ignores the body, `EVIDENCIA_APIS.md`
+     * §1.14). Required and from the closed lists of 9.9 only, so a browser
+     * cannot create a customer with an invented city (hallazgo D).
+     */
+    address: z.object({
+      address: sanitizedText({ max: 256 }),
+      city: z
+        .object({
+          country_code: z.string().trim(),
+          state_code: z.string().trim(),
+          city_code: z.string().trim(),
+        })
+        .refine(isListedCity, "address.city is not in the city list"),
+    }),
+    fiscal_responsibilities: z
+      .array(z.object({ code: z.enum(FISCAL_RESPONSIBILITY_CODES) }))
+      .min(1)
+      .refine((rs) => new Set(rs.map((r) => r.code)).size === rs.length, "fiscal_responsibilities has repeated codes"),
   })
   .superRefine((customer, ctx) => {
     if (customer.person_type === "Company" && customer.name.length !== 1) {
@@ -135,6 +170,36 @@ export const siigoCustomerSchema = z
         path: ["name"],
         message: "Company customers must emit a single business-name element",
       });
+    }
+    if (customer.person_type === "Person" && customer.name.length !== 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["name"],
+        message: "Person customers must emit [first names, last names]",
+      });
+    }
+    const type = identificationTypeBySiigoCode(customer.id_type);
+    if (!type) return; // already reported on id_type
+    if (type.key !== "NIT") {
+      // The DIAN check digit only exists for a NIT; Siigo must not receive one on a cédula.
+      if (customer.check_digit !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: `check_digit only applies to a NIT (id_type ${customer.id_type})` });
+      }
+    }
+    // A number the base regex already refused is reported once, not twice.
+    if (/^[A-Za-z0-9]+$/.test(customer.identification) && !type.pattern.test(customer.identification)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["identification"],
+        message: `identification does not match the format of id_type ${customer.id_type}`,
+      });
+      return;
+    }
+    if (type.key !== "NIT" || !type.pattern.test(customer.identification)) return;
+    if (customer.check_digit === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit is required for a NIT" });
+    } else if (/^\d$/.test(customer.check_digit) && customer.check_digit !== computeNitCheckDigit(customer.identification)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["check_digit"], message: "check_digit does not match the NIT" });
     }
   });
 
@@ -218,6 +283,36 @@ export const siigoPaymentSchema = z.object({
   value: z.number().positive().max(1e12).refine((n) => hasMaxDecimals(n, 2), "Value max 2 decimals"),
 });
 
+/**
+ * Task 10.13 (§12.2-E) — the one rule for `mail.send` on every document this
+ * app sends to Siigo. Siigo emails the customer when `mail.send` is true
+ * (default `false`, `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1):
+ *  - without `stamp.send` the document has no DIAN validity (sandbox), so the
+ *    customer would receive a copy of a non-invoice;
+ *  - without a contact the customer has no address to receive it, and Siigo
+ *    documents `customer_settings` («el tercero debe tener contactos creados»,
+ *    `EVIDENCIA_APIS.md` §1.11).
+ */
+export function mailSendFor(stampSend: boolean, hasContact: boolean): boolean {
+  return stampSend && hasContact;
+}
+
+/** 10.13 — "the customer has a contact", as the invoice payload states it (mapper and server share it). */
+export function customerHasContact(customer: { contacts?: readonly unknown[] }): boolean {
+  return (customer.contacts?.length ?? 0) > 0;
+}
+
+/**
+ * 10.13 — a credit note (total or partial) carries no `customer`: Siigo sends it
+ * to the customer of the invoice it reverses, an invoice this app emitted with
+ * the drawer's mandatory email (T9) as its contact. The contact is therefore
+ * inherited, not re-read (a `GET /v1/customers` per annulment was ruled out,
+ * decision of 2026-10-12). Risk kept open in AUDIT_REPORT §H: an existing
+ * third party with no contacts in Siigo (body ignored, `EVIDENCIA_APIS.md`
+ * §1.14) ⇒ `customer_settings`, a 4xx with nothing created.
+ */
+export const CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true;
+
 /** Official Siigo POST /v1/invoices payload — no `total` key at the root. */
 export const siigoInvoicePayloadSchema = z.object({
   document: siigoDocumentTypeSchema,
@@ -236,6 +331,19 @@ export const siigoInvoicePayloadSchema = z.object({
   observations: z.string().max(4000).optional(),
   stamp: z.object({ send: z.boolean().default(false) }),
   mail: z.object({ send: z.boolean().default(false) }),
+}).superRefine((p, ctx) => {
+  // 10.13 — the server's own check (the payload is built in the browser):
+  // `mailSendFor` is the most `mail.send` may be. Part of `invoiceRequestSchema`,
+  // so a violation is a 400 before the claim.
+  if (p.mail.send && !mailSendFor(p.stamp.send, customerHasContact(p.customer))) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["mail", "send"],
+      message: p.stamp.send
+        ? "mail.send requires at least one customer contact"
+        : "mail.send requires stamp.send: a document without DIAN stamp is never emailed to the customer",
+    });
+  }
 });
 
 /**

@@ -108,7 +108,7 @@ de ellos**):
 | F7 | Claims `pending` huérfanos (función muerta) solo se liberan a mano | `invoiceClaims.ts` (`releaseClaimAsAdmin`) | 🟠 | T6 |
 | F8 | Credenciales compartidas: sin auditoría por persona; 5 fallos bloquean a todas las recepcionistas | `loginRateLimit.ts:1-3` | 🟠 | T8 |
 | F9 | Cliente: sin `address.city`/`fiscal_responsibilities`; faltan PPT/PEP/TI y consumidor final; DV de NIT sin calcular | `customerNormalizer.ts`, `schemas/provet.ts:4-20` | 🔴 | T9 |
-| F10 | `POST /auth` de Siigo sin `Partner-Id`; dos env de URL base (`SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`); `mail.send: true` también en sandbox | `siigoAuth.ts`, `provetToSiigo.ts` | 🟠 | T10 |
+| F10 | `POST /auth` de Siigo sin `Partner-Id`; dos env de URL base (`SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`); `mail.send: true` también en sandbox | `siigoAuth.ts`, `provetToSiigo.ts` | 🟠 | T10 ✓ (§12.6) |
 | F11 | El estado DIAN se guarda una vez y nunca se refresca; rechazos invisibles | sin consumidor de `/stamp/errors` | 🟠 | T11 |
 | F12 | Anulación completa: `payload.invoice` no se vincula al `invoice_id` del claim; ítems armados en el cliente; estado `Accepted` fijo | `credit-notes/route.ts`, `invoiceClaims.ts:194-245`, `page.tsx` (`handleAnnulConfirm`) | 🔴 | T12 |
 | F13 | Mocks en el bundle de producción como fallback; historial sin paginar; README con instrucciones obsoletas; PDF/XML de NC por `/v1/invoices/` | `useConsultationQueue.ts`, `invoice-history/route.ts`, `README.md`, `siigoApi.ts:183` | 🟡 | T13 |
@@ -121,20 +121,33 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → **T6 → T5 → T11 → T8 → T10 → T9 → T7 → T13**
-(orden fijado el 2026-10-05; sustituye a «T5 → …». Ninguna de las ocho está desglosada: cada una pasa primero por
-una sesión de planificación con Opus, como T4/T3).
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → **T8 → T13 → T7**
+(orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
+consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
+o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
+planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redondeo, T9 y T10 pueden invertirse.
+Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12, T8 en §13**; T13 y T7 no).
+**Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
+
+**Decisión de hosting aplazada (Jean, 2026-10-12): se revisa al terminar T7, antes de salir a producción.** Opciones a
+evaluar entonces: (1) **Vercel Pro**, $20/mes, sin trabajo; cierra T-3 (Hobby prohíbe el uso comercial). (2) **Cloudflare
+Workers de pago**, $5/mes: el plan gratis no alcanza para Next.js (10 ms de CPU por petición); requiere migrar —no
+reescribir— vía OpenNext (`@vercel/blob`, `@vercel/functions`, `pg` vía Hyperdrive, cron, cabeceras) y una prueba previa
+(tamaño del paquete, `pg` + Supabase por Hyperdrive). (3) **Contenedor o servidor siempre encendido** con
+`next start` (sin reescribir): encaja mejor con la carga de la app (pocos usuarios, POST a Siigo de hasta 120 s,
+reconciliación y cron en el mismo proceso, un solo contador del cupo de 100/min de Siigo, pool de Postgres normal, logs
+propios); precio y proveedor sin evaluar. **Reescribir desde cero: descartado** (la lógica de Siigo/Provet/DIAN
+y sus tests valen en cualquier hosting). Datos a re-verificar entonces: soporte de Next.js 16 en OpenNext, uso comercial
+en planes de Cloudflare, límites vigentes.
 
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
-| 1 | **6** | Cierra el hueco de claims `pending` huérfanos (riesgo de doble facturación o factura sin historial) |
-| 2 | **5** | Cola autoritativa con el estado del claim; se apoya en la reconciliación de T6 |
-| 3 | **11** | Estado DIAN real (`RECHAZADO_DIAN`) antes de operar con documentos reales |
-| 4 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona |
-| 5 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12 |
-| 6 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades) |
-| 7 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
-| 8 | **13** | Descargas, historial paginado, limpieza y CSP enforce |
+| ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
+| 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9). **Desglose en §11** |
+| 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12. **Desglose en §12** |
+| 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal). **Desglose en §13** |
+| 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce |
+| 5 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
 
 ### Bloque A — Arquitectura y límites Free
 
@@ -152,15 +165,15 @@ una sesión de planificación con Opus, como T4/T3).
 | 5 | Cola autoritativa + bloqueo blando (**desglose en §9**) | `/api/consultations` cruza con `invoice_claims` y devuelve estado por fila (`PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`); `editing_by`/`editing_until` con expiración; el claim sigue siendo el único lock real | — |
 | 6 | Reconciliación automática de claims huérfanos (**desglose en §8**) | Endpoint idempotente que reconcilia `pending` > N min por marca de emisión (→ `emitted` o liberación probada); disparo por GitHub Actions + al cargar la cola | — |
 | 7 | Notificación sonora fiable | `AudioContext` desbloqueado por gesto; sondeo reducido en segundo plano; diff de IDs; `BroadcastChannel` para que suene una sola pestaña; fallback `Notification` | — |
-| 8 | Identidad individual | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
+| 8 | Identidad individual (**desglose en §13**) | Usuarios por persona (tabla + scrypt), rol, `emitted_by`/`annulled_by` en BD; rate limit por email **e** IP | A-3 (extensión) |
 
 ### Bloque C — Mapeo de APIs y DIAN
 
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
-| 9 | Cliente DIAN completo | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
-| 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
-| 11 | Seguimiento del estado DIAN | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
+| 9 | Cliente DIAN completo (**desglose en §11**) | Tipos PPT(48)/PEP(47)/TI(12)/NIT extranjero; consumidor final; DV de NIT calculado y validado (mód. 11); `address.city` + `fiscal_responsibilities` desde `GET /v1/cities` y `/v1/fiscal-responsibilities`; nombres con dos apellidos. **Requiere §1B por cada guard** | — |
+| 10 | Contrato Siigo: endpoints, IVA, pagos, retenciones, errores (**desglose en §12**) | `Partner-Id` en `/auth`; URL base única; backoff de 429 en servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; verificación de redondeo; decisión documentada sobre pago mixto, retenciones y medio de pago de Provet | H-17, Partner-Id |
+| 11 | Seguimiento del estado DIAN (**desglose en §10**) | Refresco de `stamp` (`GET /v1/invoices/{id}`), lectura de `/stamp/errors`, estado `RECHAZADO_DIAN` en historial y UI | P-1 |
 
 ### Bloque D — Módulos extra y reprocesos
 
@@ -3778,7 +3791,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `lock_timeout`, índice sin `IF NOT EXISTS`) rompen 1 cada una; `Record<CredentialRole, true>` hace fallar `tsc`
     si el tipo cambia.
 
-- [ ] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
+- [x] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
   - Modelo: **Haiku** — solo registro.
   - Archivos: este informe.
   - Cambio: Jean corre `docs/SQL_T5_cola.sql` y pega V1–V4. **V3 decide la fila 4 de 9.2-B:** si hay
@@ -3786,8 +3799,19 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: tabla con 5 columnas y 3 `CHECK`; índice presente; V3 y V4 registrados.
   - Commit: `docs: record T5 SQL verification`
   - Depende de: 5.1.
+  - **Resultado (2026-10-05, aplicado y verificado por Claude a petición de Jean, vía el conector de Supabase; el
+    script no se corrió desde el SQL Editor):** antes: tabla inexistente, `invoices` con 6 filas, 1 consulta activa
+    (la propia). Se ejecutó la parte transaccional (`lock_timeout 5 s`) sin error; después, V1–V4:
+    V1 = 5 columnas (`editing_since` `timestamptz` `NOT NULL` `now()`; el resto `NOT NULL`); V1b = PK + 3 `CHECK`
+    (`editing_by` 32 hex, `editing_role` `admin`/`employee`, `editing_until > editing_since`); V1c = RLS `true`, **0
+    políticas, `anon` sin privilegios (`false`), `backup_reader` con `SELECT` (`true`)**; V2 = `invoices_pkey` +
+    `invoices_consultation_id_idx` **+ `idx_invoices_consultation`**; V4 = `invoice_claims`: 4 `emitted`;
+    `consultation_edit_locks`: 0. **V3 (B9):** 2 consultas con historial y sin claim, `19` (`Draft`, 2026-09-05) y `38`
+    (`Draft`, 2026-09-04): las 2 filas `Draft` de antes del corte (SQL_T4 consulta 4), **ninguna dentro de la ventana de 5
+    días**; la fila 4 de §9.2-B no cambia (B9 = FACTURADA solo cuenta lo de la ventana). Vercel: deploy de `c922395`
+    en `READY`; los runs programados de «Reconcile claims» del 21:31 y 22:30 UTC en verde.
 
-- [ ] **5.3 — Regla pura del estado de la cola**
+- [x] **5.3 — Regla pura del estado de la cola**
   - Modelo: **Opus** — mapea estados de `invoice_claims`. Salvaguarda: `/code-review high`.
   - Archivos: `src/mappers/queueState.ts` (nuevo) + test.
   - Cambio: §9.2-B (14 filas) con tipo `QueueState` exportado (lo reusan ruta y UI); `minAgeMinutes` con el suelo
@@ -3797,8 +3821,24 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     historial → PENDIENTE» rompen ≥ 1 test cada una; gates.
   - Commit: `feat(queue): pure per-row billing state from claims, history and soft lock`
   - Depende de: —.
+  - **Hecho (2026-10-05):** `queueRowState(input)` → `{ state, reason, message, invoiceId?, creditNoteId?, since?,
+    editing? }`; `QueueState` = `PENDIENTE | EN_EDICION | EN_PROCESO | FACTURADO | ERROR` (ASCII); `canBill(state)`
+    (solo PENDIENTE y EN_EDICION). El suelo y el redondeo vienen de `claimReconciliation.ts` (`MIN_AGE_FLOOR_MINUTES`,
+    `clampMinutes` y el nuevo `attemptOlderThan`, que `decideClaim` también usa ahora): **la constante vive en
+    `src/mappers/claimReconciliation.ts`, no en `claimReconciler.ts`** como decía el plan. Desvíos de §9.2-B:
+    (a) `message` no lleva horas («desde HH:MM» lo compone la UI con `since`; el reloj es el de Postgres);
+    (b) **fila 13: `markClaimAnnulled` sobrescribe `invoice_id` con el id de la NC** → sale como `creditNoteId`, no
+    `invoiceId`, y el texto es «Factura anulada (nota crédito X)»: el id de la factura anulada no está en el claim;
+    (c) EN_EDICION siempre lleva `reason: editing_elsewhere` (también en 13 con bloqueo ajeno; `creditNoteId` se
+    conserva); (d) `hasLiveInvoice` no se recibe: ninguna de las 14 filas lo usa (fila 4 = cualquier fila, respuesta 5
+    de Jean); (e) `editing` solo aparece donde el bloqueo cuenta (1–3, 13); (f) fila 8 sin la fila de **su**
+    `invoice_id` → `history_missing` aunque haya filas de facturas anteriores; (g) `annulling` viejo **sin**
+    `invoice_id` → ERROR con «requiere revisión manual» (el reconciliador lo salta, `notOurs`). Tests: 39 (una por
+    fila + bloqueo vs. 5–12/14 por igualdad estricta con/sin bloqueo propio/ajeno + suelo + entradas inválidas →
+    `RangeError`). Mutaciones: `annulled` → FACTURADO rompe 2, sin claim + historial → PENDIENTE rompe 1, bloqueo en
+    todos los estados rompe 10, estado desconocido → PENDIENTE rompe 4, sin suelo rompe 3.
 
-- [ ] **5.4 — Lectura cruzada en una consulta**
+- [x] **5.4 — Lectura cruzada en una consulta**
   - Modelo: **Opus** — lee `invoice_claims` y decide qué ve la recepción. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/queueStateStore.ts` (nuevo) + test.
   - Cambio: §9.2-D (`readQueueState(ids, deviceId, deadline)`): una sentencia, `now()` de Postgres, timeout
@@ -3808,8 +3848,31 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     vencido/ajeno/propio); gates.
   - Commit: `feat(queue): single-query claims/history/lock cross for the queue`
   - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+  - **Hecho (2026-10-05):** `readQueueState(ids, deviceId | null, deadline)` → `{ serverNow, rows: Map<id,
+    { claim, history, lock }> }`: las entradas de `queueRowState` (5.3) salvo `now`/`minAgeMinutes`, sin decidir nada.
+    Desvíos de §9.2-D: (a) **sin `stale` ni `has_live` en el SQL**: 5.3 calcula la antigüedad con `serverNow` (= `now()`
+    de Postgres de la transacción, el mismo con el que se filtra el bloqueo) y no usa `has_live`; parámetros = `$1
+    text[]` de ids y `$2` = puesto (`NULL` sin `X-Device-Id` → `mine` falso por `COALESCE`); se añade
+    `editing_since` (5.3 lo necesita). (b) **Tope en los dos lados** (`/code-review high` #1/#2): el `Promise.race` de
+    `min(5 s, restante)` cubre también la espera de conexión del pool (hasta 10 s), y la conexión que llega tarde se
+    devuelve sin usar; en el servidor, `BEGIN READ ONLY; SET LOCAL statement_timeout = <restante>` (patrón de
+    `listAuditEvents`) → un SELECT abandonado no ocupa una de las 5 conexiones de las rutas fiscales. Por eso son 3
+    sentencias de cliente (`BEGIN+SET`, **1 SELECT**, `COMMIT`), no 1: el criterio «1 consulta para N ids» se cumple
+    como 1 SELECT del cruce, nunca uno por id. (c) Ids repetidos se consultan una vez; ids vacíos → `serverNow: null`
+    sin BD (5.5 decide qué poner en `meta.serverNow`). Errores: `QueueStateReadError` con `code` `budget_exhausted`
+    (sin BD), `timeout` (carrera o `57014`), `query_failed` (con `cause`), `invalid_row` (fila sin estado, `attempt_
+    started_at` nulo/ilegible, rol de bloqueo fuera del `CHECK`, id faltante o repetido: nunca un PENDIENTE
+    silencioso); `RangeError` solo por fallo del llamador (puesto mal formado, id no string o vacío). Tests: 24 con
+    pool simulado; mutaciones (sin abandono, tope fijo, sin dedupe, sin `COALESCE`, bloqueo vencido incluido, sin
+    deadline) rompen 1, 1, 1, 1, 1 y 3. **Probado en Postgres 16 local** con el DDL de 5.1 y un `invoice_claims` con
+    el `CHECK` de 6.1: 14 consultas (+1 repetida) → 3 sentencias y 1 SELECT; B3 → `history_missing`, B7 → `rebill`
+    con `creditNoteId`, B9 → `legacy_history`, bloqueo vencido → sin bloqueo, ajeno → EN_EDICION, propio → `mine`,
+    ajeno sobre `emitted` → ignorado, `pending` 2/30 min → EN_PROCESO/ERROR, `Rejected` → `dian_rejected`, `annulling`
+    con motivo → `annulment_unconfirmed`; sin puesto → `mine: false`; tabla bloqueada con tope de 1,5 s → `timeout` a
+    los 1.502 ms y **0 sentencias del cruce vivas en el servidor**; tabla inexistente → `query_failed`. `/code-review
+    high`: 6 hallazgos, 2 aplicados (#1, #2), 4 descartados/derivados → §H.
 
-- [ ] **5.5 — `GET /api/consultations` devuelve el estado por fila**
+- [x] **5.5 — `GET /api/consultations` devuelve el estado por fila**
   - Modelo: **Opus** — frontera caché/claims y ruta de la que depende el disparo de 6.10. Salvaguarda:
     `/code-review high`.
   - Archivos: `src/app/api/consultations/route.ts` + `route.test.ts` (+ mock en `route.tenant.test.ts`).
@@ -3821,8 +3884,32 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     sin cambios; gates.
   - Commit: `feat(queue): authoritative per-row state in the consultations response`
   - Depende de: 5.3, 5.4.
+  - **Hecho (2026-10-05):** tras `queueReadCache.run`, `crossQueueState` = `readQueueState` (5.4) + `queueRowState`
+    (5.3) con `now` = `serverNow` de Postgres y `minAgeMinutes` = `RECONCILE_MIN_AGE_MINUTES` (suelo 10 en 5.3).
+    Respuesta aditiva: `rows[i].queueState` (`QueueRowState` o `null`, filas **nuevas**: el payload cacheado sigue
+    congelado y sin `queueState`), `meta.queueState: "ok" | "unavailable"`, `meta.serverNow` (ISO). **Decisión de
+    `meta.serverNow`:** `null` si el cruce falló **o** no hubo filas (sin ids no hay consulta ni reloj; nada que
+    envejecer). `X-Device-Id` se valida con `DEVICE_ID_PATTERN`; ausente o mal formado → `null` (cierra «5.4, para 5.5»
+    de §H: nunca 400/500 del sondeo). **Cualquier** fallo (`QueueStateReadError`, `RangeError` de una fila imposible o
+    un bug) → 200 con `queueState: null` en cada fila y `unavailable`; se registra solo el `code` (un error que no es
+    `QueueStateReadError` se registra entero: es un bug). 502/503 de Provet y 401 no tocan la BD. El disparo de 6.10
+    sigue después del 200 (también con el cruce fallido). Lectura de `RECONCILE_MIN_AGE_MINUTES` movida a
+    `minAgeMinutesSetting()` de `src/mappers/claimReconciliation.ts` (junto con `DEFAULT_MIN_AGE_MINUTES`), que ahora
+    usa también `reconcileSettings`: la cola marca ERROR justo cuando el reconciliador puede empezar a decidir, sin
+    importar `claimReconciler` (que el test de la ruta simula). **Desvío de la aceptación:** «tests de 6.10 sin cambios»
+    no se cumple al pie de la letra: «la respuesta es idéntica con y sin la pasada» comparaba el cuerpo exacto, que
+    ahora lleva `queueState`/`meta.queueState`/`meta.serverNow`; se actualizó solo el valor esperado (la propiedad
+    probada —idéntica con y sin pasada— se mantiene). Igual con `meta` en 2.15 y la comparación de filas de
+    `route.tenant.test.ts` (que simula el cruce: sin claim → PENDIENTE). `settings/mapping` sin cambios. Tests nuevos:
+    14 (estado por fila; antigüedad con el reloj de Postgres y el ajuste de edad mínima con su suelo; hit de caché → 1
+    cruce y 0 Provet; payload cacheado congelado e intacto; 4 fallos → `unavailable`; fila imposible → `unavailable`;
+    cruce fallido sigue disparando 6.10; 502/503/401 sin BD; `X-Device-Id` válido/ausente/mayúsculas/31/33 hex;
+    bloqueo propio/ajeno sin filtrar el id de puesto). Mutaciones: reloj de la lambda rompe 2, edad mínima fija 1, sin
+    validar el puesto 1, propagar el error 6, mutar el payload cacheado 24. Gates: `tsc` y 2636 tests en verde.
+    `/code-review high`: 9 hallazgos, 3 aplicados (un solo control de `serverNow`, docstring de registro, simulacro con
+    ids vacíos), 6 descartados/derivados → §H.
 
-- [ ] **5.6 — Endpoint de bloqueo blando**
+- [x] **5.6 — Endpoint de bloqueo blando**
   - Modelo: **Opus** — esquema/escrituras de BD y autorización de una ruta nueva. Salvaguarda: `/code-review high`.
   - Archivos: `src/app/api/consultations/[id]/editing/route.ts` (nuevo), `src/services/editLockStore.ts` (nuevo),
     `src/mappers/auditEvent.ts` (`queue.edit_takeover`) + tests.
@@ -3833,8 +3920,44 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     del JWT aunque el cuerpo diga otra cosa; gates.
   - Commit: `feat(queue): soft edit lock endpoint (advisory only, never gates emission)`
   - Depende de: 5.1 (DDL local); despliegue tras 5.2.
+  - **Hecho (2026-10-06):** `src/services/editLockStore.ts` (`acquireEditLock`, `releaseEditLock`, `EditLockError`,
+    `EDIT_LOCK_TTL_SECONDS = 90`, `EDIT_LOCK_HEARTBEAT_SECONDS = 30`, `EDIT_LOCK_TIMEOUT_MS = 5 s`) y
+    `POST|DELETE /api/consultations/[id]/editing`. Respuestas: `200 { held: true, consultationId, since, until,
+    tookOver, ttlSeconds, heartbeatSeconds }` · `200 { held: false, consultationId, holder: { role, since, until } }`
+    (nunca el `editing_by` ajeno) · release `200 { released, consultationId }` · 400 `invalid_consultation_id`
+    (`consultationIdSchema`, la forma de la emisión), `invalid_device_id`, `invalid_payload` (cuerpo `{ takeover?:
+    boolean }` estricto; vacío = latido) · 401 del guard · 503 `edit_lock_unavailable` («no se pudo comprobar»). Rol
+    del JWT (`admin` → `admin`, si no `employee`); un `role` en el cuerpo es 400. Desvíos de §9.2-E: (a) **la
+    adquisición son 2 sentencias en una transacción**: `SELECT … FOR UPDATE` de la fila actual + el upsert de §9.2-E
+    (sigue siendo **una** la sentencia que decide); la primera fija el titular previo, así `tookOver` (auditoría) es
+    exacto y, si el upsert rechaza, el titular sale de esa fila sin otra lectura (solo si no existía —primer insert
+    concurrente— se lee aparte, con la fila bloqueada por el upsert rechazado). (b) La poda de bloqueos muertos hace
+    1 h va en el mismo upsert con **`FOR UPDATE SKIP LOCKED`** y excluye `$1`. (c) `sendBeacon` no puede enviar
+    cabeceras: **en una liberación** (`DELETE` o `POST ?release=1`) el puesto se acepta también en `?deviceId=`
+    (la cabecera manda si está); al adquirir solo la cabecera. (d) Tope en los dos lados: carrera de 5 s que cubre la
+    espera de conexión y `SET LOCAL statement_timeout` **re-armado antes de cada sentencia con lo que queda** (nunca
+    0, que lo desactivaría). (e) Auditoría `queue.edit_takeover` solo si el takeover **desplazó** a otro puesto
+    (`code: taken_over`, `outcome: ok`, `consultation_id` del 200); un takeover respondido con 503 o que lanzó →
+    `uncertain` (la transacción abandonada puede confirmar); latidos, rechazos, liberaciones y takeover sin titular
+    no se registran. Test de grafo: **solo** la ruta de edición alcanza `editLockStore` (todas las demás rutas,
+    incl. `invoices`/`credit-notes`/`partial-credit-notes`); el recorredor de 2.15 pasa a `src/test/importGraph.ts`
+    (compartido con `queueReadCache.test.ts`). Tests: 49 del store (pool simulado + grafo, un caso por ruta), 26 de la ruta (modelo en memoria
+    de la sentencia: dos puestos, takeover → el 1.º pierde en su latido, vencido → lo toma otro, `DELETE` ajeno no
+    borra, 401, `X-Device-Id` ausente/mayúsculas/31/33 hex/UUID con guiones → 400, rol del JWT, beacon, auditoría), 11
+    del describer. Mutaciones: poda sin excluir `$1` rompe 2, `DELETE` sin `editing_by` 1, takeover siempre 1, rol fijo
+    `admin` 5, puesto por query al adquirir 2, auditar todo takeover 3, `invoices/route.ts` importando el store 2.
+    **Probado en Postgres 16 local** con el DDL de 5.1: A toma; A renueva (`since` igual, `until` avanza); B →
+    `held:false` con titular `employee`; B takeover → `tookOver: true`; latido de A → `held:false` (titular `admin`);
+    takeover de B sobre lo propio → `tookOver: false`; `DELETE` de A → `released:false` y la fila sigue; vencido →
+    C lo toma sin takeover; propio vencido → `since` nuevo; fila muerta de otra consulta podada y la de `$1`
+    sobrescrita; carrera de 10 puestos → 1 ganador; fila bloqueada por otra transacción → `timeout` a los 5.000 ms;
+    tabla inexistente → `query_failed`. **Estrés de la poda** (30 rondas × 8 adquisiciones concurrentes sobre filas
+    muertas): sin `SKIP LOCKED` **239/240 fallan** (esperas cruzadas hasta el tope); con `SKIP LOCKED` 0/240.
+    `/code-review high`: 7 hallazgos, 4 aplicados (#1 poda con `SKIP LOCKED`, #2 503 de takeover → `uncertain`, #3/#7
+    `tookOver` exacto con `FOR UPDATE` en vez de la instantánea del `WITH prev`, #4 tope re-armado por sentencia), 2 →
+    §H (#5, #6).
 
-- [ ] **5.7 — UI: la cola muestra el estado del servidor**
+- [x] **5.7 — UI: la cola muestra el estado del servidor**
   - Modelo: **Sonnet** — UI; la regla está en 5.3.
   - Archivos: `src/app/page.tsx`, `src/components/ConsultationQueue.tsx`, `src/components/QueueStateBadge.tsx`
     (nuevo).
@@ -3847,7 +3970,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Commit: `feat(queue): render server billing state per row`
   - Depende de: 5.5.
 
-- [ ] **5.8 — UI: el drawer toma, renueva y suelta el bloqueo**
+- [x] **5.8 — UI: el drawer toma, renueva y suelta el bloqueo**
   - Modelo: **Sonnet** — UI y temporizadores; el endpoint ya decide.
   - Archivos: `src/hooks/useEditLock.ts` (nuevo, incl. id de puesto en `localStorage`), `src/app/page.tsx`,
     `src/components/QuickEditDrawer.tsx`.
@@ -3858,8 +3981,18 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     `localStorage` no disponible → id en memoria por pestaña; gates.
   - Commit: `feat(queue): acquire, renew and release the soft lock from the edit drawer`
   - Depende de: 5.6, 5.7.
+  - **Hecho (2026-10-06):** lógica sin React en `src/hooks/editLockController.ts` (`EditLockController`: `open` → `POST`,
+    latido con el `heartbeatSeconds` de la respuesta (30 s por defecto) solo con la pestaña visible, `visibilitychange`
+    → latido inmediato, `close` → `DELETE`, `pageHide` → `sendBeacon(?release=1&deviceId=)`, `takeover`); estados
+    `idle|held|other|lost|unknown`. Una respuesta que llega tras cerrar se descarta y, si adquirió, se libera; un
+    chequeo fallido no borra un aviso «otro puesto». `useEditLock` (envoltorio React), `deviceIdStorage.ts`
+    (`getDeviceId`: `localStorage` `fact_vet.deviceId`, valor inválido se reemplaza, `localStorage` bloqueado → id en
+    memoria por pestaña), `EditLockNotice.tsx` (aviso «Cerrar» / «Continuar de todos modos» = takeover; «Entendido»
+    para perdido/sin comprobar). `useConsultationQueue` envía `X-Device-Id` en el GET. **`canSubmit` del drawer no lee
+    el bloqueo** (el aviso es un componente aparte). Tests: 14 del controlador/aviso con reloj falso + 3 del id;
+    mutaciones (latido sin mirar visibilidad, `inFlight` sin reiniciar) rompen 1 cada una.
 
-- [ ] **5.9 — Limpieza del estado falso del cliente**
+- [x] **5.9 — Limpieza del estado falso del cliente**
   - Modelo: **Sonnet** — refactor cubierto por tests.
   - Archivos: `src/hooks/useConsultationQueue.ts`, `src/mappers/provetToQueue.ts`,
     `src/hooks/consultationQueueCache.ts`.
@@ -3869,8 +4002,14 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: ningún consumidor de `invoiceStatus` en la cola (grep); la pantalla de mapeo intacta; gates.
   - Commit: `refactor(queue): drop client-invented invoice status from the queue`
   - Depende de: 5.7.
+  - **Hecho (2026-10-06):** `invoiceStatus` eliminado de `ConsultationQueueRow` y de los dos constructores
+    (`provetToQueue.ts`, `consultationQueue.ts`); `mergeQueueRows` y `setRowStatus` retirados (`decideAfterFetch`
+    devuelve las filas vivas tal cual; `page.tsx` ya no escribe estado local tras emitir). La insignia «Borrador»
+    ya no existía en la cola desde 5.7 (`StatusBadge` solo sirve al historial). La caché pasa a `v3` y
+    `readQueueCache` descarta `queueState` al leer (el primer sondeo trae el estado real). Grep: ningún consumidor de
+    `invoiceStatus` fuera de tests que afirman su ausencia. `settings/mapping` intacta. `tsc` limpio, 2752 tests.
 
-- [ ] **5.10 — 👤 Cierre de T5**
+- [x] **5.10 — 👤 Cierre de T5** _(cierre documental 2026-10-06; **prueba manual con 2 navegadores pendiente de Jean**, §9.6)_
   - Modelo: **Sonnet** — documentación.
   - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`).
   - Cambio: tabla de cierre contra el código (objetivo de §2 + B1–B10); prueba manual de Jean con 2 navegadores
@@ -3924,6 +4063,3254 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 3. **TTL 90 s, latido 30 s**; «Continuar de todos modos» disponible **también para empleados** (es solo un aviso).
 4. **FACTURADAS ocultas** con contador «N facturadas ocultas»; EN_PROCESO, EN_EDICIÓN y ERROR siempre visibles.
 5. Fila en `invoices` sin claim (B9) = **FACTURADA**.
+
+### 9.6 Cierre de T5 (2026-10-06, tras 5.9)
+
+Comprobado contra el código (no contra este informe). `tsc` limpio, 2.752 tests.
+
+**Objetivo de §2** (`/api/consultations` cruza con `invoice_claims` y devuelve estado por fila; bloqueo con expiración; el claim sigue siendo el único lock real):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Estado por fila `PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR` desde el servidor | ✅ | `queueRowState` (`src/mappers/queueState.ts`), tabla 9.2-B filas 1–14 |
+| Una consulta de BD por carga, fuera de la caché, reloj de Postgres | ✅ | `readQueueState` (`src/services/queueStateStore.ts`), `crossQueueState` en `consultations/route.ts` |
+| Fallo de BD no rompe el 200 ni el disparo de T6 | ✅ | `meta.queueState = "unavailable"` y filas sin estado (5.5) |
+| Bloqueo con expiración (TTL 90 s, latido 30 s, takeover) | ✅ | `editLockStore.ts`, `POST|DELETE /api/consultations/[id]/editing` |
+| El bloqueo solo avisa | ✅ | ninguna ruta de emisión/anulación/NC importa `editLockStore` ni lee `consultation_edit_locks` (grep sobre `src/app/api/invoices`, `credit-notes`, `credit-note-queue`: 0); `canSubmit` del drawer no lee el bloqueo |
+| La UI deja de inventar estado | ✅ | 5.7 (`partitionQueueRows`, `QueueStateBadge`) y 5.9 (`invoiceStatus`, `mergeQueueRows`, `setRowStatus` y «Borrador» retirados) |
+
+**Casos B1–B10 de §9.1-B:**
+
+| # | Estado | Cómo se resuelve |
+|---|---|---|
+| B1 otro dispositivo emitiendo | ✅ | fila 5 → EN_PROCESO, sin botón |
+| B2 `unknown` | ✅ | fila 7 → ERROR con `last_error` |
+| B3 `emitted` sin fila de historial | ✅ | fila 8 → FACTURADO (`history_missing`) |
+| B4 `pending` huérfano | ✅ | fila 6 → ERROR `orphan_pending`, distinguible de B1 |
+| B5 anulación en curso | ✅ | fila 10 → EN_PROCESO |
+| B6 NC total no aceptada | ✅ | fila 12 → FACTURADO `annulment_unconfirmed` |
+| B7 anulada y re-facturable | ✅ | fila 13 → PENDIENTE `rebill` (respuesta 2 de Jean) |
+| B8 rechazada por la DIAN | ✅ | fila 9 → ERROR `dian_rejected` (la reconsulta es T11) |
+| B9 historial sin claim | ✅ en la cola; ⚠️ **no en el servidor** | fila 4 → FACTURADO `legacy_history`; `POST /api/invoices` sigue sin mirar `invoices` (§H «(T5 plan)») |
+| B10 historial caído y `localStorage` vacío | ✅ | con estado verificado la cola ya no depende del historial; sin él (`unavailable`) vuelve al filtro por historial y avisa (`unverified`) |
+
+**T5 cerrada con excepciones.** Lo que **no** está:
+- **Prueba manual con 2 navegadores: pendiente de Jean.** Guion: (1) abrir la misma consulta en A y B → B ve el aviso «Abierta en otro puesto»; (2) «Continuar de todos modos» en B → el siguiente latido de A avisa «Otro puesto tomó esta consulta» y su «Facturar» sigue activo; (3) cerrar la pestaña de A → el bloqueo desaparece en ≤ 90 s; (4) emitir en uno → FACTURADO en el otro en ≤ 20 s (un sondeo).
+- **Protección en el servidor para B9** (guard en la ruta o claims `emitted` para esas filas): decisión de Jean, abierta (§H).
+- **`invoices_consultation_id_idx` duplica `idx_invoices_consultation`** (§H 5.2): decisión de Jean.
+- **Sin test de grafo de importaciones** que impida que una ruta fiscal importe `editLockStore`: la garantía hoy es el grep de arriba. Candidato a añadirse (patrón de 2.15).
+- **Runbook `RESTAURACION_T3.md` corregido aquí:** ya no fija «6 tablas» con RLS (son 7 con `consultation_edit_locks`).
+
+---
+
+## 10. Tarea 11 — Seguimiento del estado DIAN (desglose)
+
+Tercera del orden vigente (§2), tras T6 y T5. **Alcance:** volver a preguntar a Siigo, fuera de la petición de
+emisión, el estado DIAN de los documentos que la app creó con `stamp.send: true` y que no están en un estado final;
+leer el motivo de un rechazo (`GET /v1/invoices/{id}/stamp/errors`); reflejar `Rejected` («RECHAZADO_DIAN») en el
+historial, la cola y Ajustes; y cerrar las NC que la DIAN acepta **después** del POST (salidas pendientes de §H
+4.9/4.10). **Fuera:** timbrar desde la app (`POST /v1/invoices/{id}/stamp`), corregir/reenviar un documento rechazado
+(se hace en Siigo Nube), anular en Siigo (`POST …/annul`), webhooks de Siigo, identidad por persona (T8: el actor es
+`system`/sesión compartida), contrato de `mail.send` (T10).
+
+### 10.1 Diagnóstico (medido en el código y en la BD, 2026-10-06, `e35228b`)
+
+**A. Dónde vive hoy el estado DIAN y quién lo escribe.**
+
+| Pieza | Dónde (línea) | Qué hace |
+|---|---|---|
+| Columna | `invoices.status text NOT NULL`, `CHECK (status IN ('Accepted','Draft','Rejected','Annulled'))` (**medido** vía MCP) | Único sitio del estado. **No hay** columna de «última consulta», de errores DIAN, de entorno ni de tipo de documento: 11 columnas (`invoice_id` PK, `invoice_number`, `cufe NOT NULL`, `status`, `consultation_id`, `payment_method`, `observations`, `emitted_at`, `form_snapshot`, `created_at`, `patient_name`) |
+| Aplanado de la respuesta | `siigoInvoiceResponseSchema` (`src/schemas/siigo.ts:312-317`), `siigoCreditNoteResponseSchema` (`src/mappers/creditNote.ts:191-196`) | `stamp` ausente → `cufe: ""`, `status: "Draft"` |
+| Estrechado | `mapSiigoInvoiceStatus` (`src/mappers/invoiceHistory.ts:87-91`) | cualquier texto fuera de los 4 valores → `"Draft"` |
+| Escritura 1 (INSERT) | `insertHistoryRow` (`src/services/invoiceHistoryStore.ts:107-125`, `ON CONFLICT (invoice_id) DO NOTHING`) | Único INSERT. Lo llaman la emisión (`recordInvoiceEmission`, `:209`), la NC total y la parcial (`:273`, `:315`), la reparación 4.7 y el reconciliador T6. El estado es **el de la respuesta del POST** (o del GET de la reparación) **y nunca cambia después** |
+| Escritura 2 (UPDATE) | `invoiceHistoryStore.ts:248` y `invoiceHistoryRepair.ts:384` | solo `→ 'Annulled'` (original tras una NC total no `Rejected`) |
+| `PUT` del navegador | eliminado en 4.6 (`invoice-history/route.ts` solo tiene `GET`, `:13-30`) | — |
+| Lectores del estado | `GET /api/invoice-history` (`:20-26`, todo-o-nada); cola: `claim_row_status` (`queueStateStore.ts:36`) → `dian_rejected` (`queueState.ts:143-146`); UI: `StatusBadge`, XML y «Anular» solo si `Accepted` (`InvoiceHistory.tsx:157-161`), `handleAnnul` (`page.tsx:273`); detector de anulaciones (`annulment-detector/route.ts:48`) | |
+
+⇒ **F11 confirmado:** el estado se escribe una vez y nada lo refresca. Ningún módulo llama a `/stamp/errors`
+(grep: 0 usos en `src/`).
+
+**B. 🔴 «Draft» hoy significa cuatro cosas distintas, indistinguibles en la BD.**
+1. Documento creado con `stamp.send: false` (modo sandbox, `stampSendFor`, `provetToSiigo.ts:320`): nunca se envió a la DIAN; `Draft` es su estado **final**.
+2. `stamp` ausente en una respuesta con `stamp.send: true` (forma no medida, §1.3 de `EVIDENCIA_APIS.md`).
+3. Un `stamp.status` que no es uno de los 4 valores (p. ej. un estado intermedio que la doc no lista) → `mapSiigoInvoiceStatus` lo colapsa en `Draft`.
+4. Un `Draft` real devuelto por Siigo tras pedir el envío (la DIAN aún no contestó).
+
+Solo 2–4 deben refrescarse; 1 no (gastaría cupo para siempre). Hoy no hay forma de separarlos: falta **qué se pidió**
+(`stamp.send`) y **qué devolvió Siigo en crudo**. Nota: el aplanado de `siigo.ts:312-317` contradice la letra de
+`.clinerules §3` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
+comentario `siigo.ts:284-292`). T11 **no** la cambia en el POST; el refresco usa un lector crudo propio que sí
+distingue ausente / conocido / desconocido y **nunca** escribe un estado que no vio.
+
+**Medido en producción (MCP, solo metadatos, hoy):** `credentials_config.mode = 'sandbox'`; `invoices` = **6 filas,
+todas `Draft`, `cufe = ''`, de 2026-09**: 4 con claim `emitted` que apunta a ellas y **2 sin claim** (las B9 de §9);
+`invoice_claims` = 4 `emitted`; `credit_note_claims` = 0. Las 6 son del caso 1 (sandbox, `stamp.send: false`): **ninguna
+es candidata** a refresco y ninguna está rechazada. Un `Rejected` hoy solo podría venir en la respuesta del POST
+(`page.tsx:414` lo trata); un rechazo **posterior** al POST sería invisible.
+
+**C. Qué dice Siigo — documentado vs. medido.**
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `GET /v1/invoices/{id}` existe | `API_SIIGO_REFERENCIA_COMPLETA.md:209` [SDK]; ya en uso (`getInvoiceBody`, `invoiceReconciliation.ts:433-458`) | **OBS** (ruta y cuerpo; T12) |
+| Su `stamp`: `{status, cufe, cude, observations, errors}` con `errors` **texto** | `…REFERENCIA…:473-474` [DOC] | **sin medir** con CUFE (§1.3) |
+| Estados `Draft` (no enviada, sin CUFE) / `Accepted` / `Rejected` («debe corregirse y **reenviarse desde Siigo Nube**») | `…REFERENCIA…:486-491` [DOC], clase A′ → **gana la doc** | documentado |
+| `stamp` ausente si no se pidió el envío | `EVIDENCIA_APIS.md` §1.1 [OBS] | medido |
+| `GET /v1/invoices/{id}` de 3 facturas del sandbox: `stamp` ausente en 2, `{status: "Draft"}` en 1 | §H «Medición T12» (`scripts/medir-t12.ts:243-246`) | medido (no son de la app) |
+| Listado sin `stamp` | §1.4 [OBS] | medido → el refresco exige **1 GET por documento** |
+| `GET /v1/invoices/{id}/stamp/errors` | `…REFERENCIA…:213` [SDK]: **solo ruta y verbo**; ninguna forma de respuesta en el repo; «de una factura rechazada» (`:1214`) | **sin documentar ni medir** |
+| `/stamp/errors` de una NC | no aparece en el catálogo (`…REFERENCIA…:218-225`) | **no existe documentado** → para NC solo `stamp.errors` del GET |
+| `GET /v1/credit-notes/{id}` | `…REFERENCIA…:224` [SDK]; ya en uso (`fetchCreditNoteDetail`, `creditNoteReconciliation.ts:172-200`) | ruta en uso; `stamp` sin medir |
+| ¿El rechazo llega en la respuesta del POST o después? ¿Un `Rejected` corregido en Siigo Nube conserva el mismo `id`? ¿Qué texto trae un estado intermedio? | — | **NO SE SABE** (P-1) |
+
+`scripts/medir-t12.ts` no responde esto: mide estructura de ítems y solo **presencia** de `stamp`; nunca llama a
+`/stamp/errors`, y requiere credenciales (sandbox para T12; para un `stamp` con CUFE hacen falta las de producción, P-1).
+
+**Regla de diseño que se deriva (fail-closed, conforme a la forma documentada):**
+- Solo `stamp.status === "Accepted"` **con** `cufe` (factura) / `cude` o `cufe` (NC) no vacío cambia a `Accepted`.
+  `Accepted` sin CUFE = anomalía (auditoría, sin escritura).
+- Solo `stamp.status === "Rejected"` cambia a `Rejected`.
+- `stamp` ausente, `Draft`, texto desconocido, 404, timeout, no-2xx, cuerpo ilegible → **sin cambio**; se guarda el
+  estado crudo (≤ 50 caracteres) y la hora del chequeo. Nunca se infiere nada de un error.
+- `/stamp/errors` **nunca decide** un estado: es texto para la persona. Parser permisivo (texto, arreglo de textos, o
+  arreglo de objetos con `message`/`description`/`code`), truncado a 2.000 caracteres; cualquier otra forma →
+  «Siigo no devolvió un detalle legible» + las claves que vinieron. Se lee una vez por paso a `Rejected`.
+- Transiciones permitidas (monótonas): `Draft → Accepted`, `Draft → Rejected`, `Rejected → Accepted` (corregida y
+  reenviada en Siigo Nube, [DOC]). **Nunca** desde `Accepted` ni desde `Annulled`; un `Rejected` o `Draft` leído sobre
+  una fila `Accepted` = anomalía auditada, sin escritura.
+
+**D. Claims: ¿qué hace un rechazo DIAN con el claim? — la regla y su evidencia.**
+
+| Documento rechazado | Estado del claim hoy | Regla T11 | Evidencia |
+|---|---|---|---|
+| Factura `Rejected` | `emitted` (`markClaimEmitted` sin mirar el estado, `invoiceHistoryStore.ts:218`) | **sigue `emitted`** (bloquea). No se libera ni se crea estado nuevo de claim | [DOC] el documento rechazado **se corrige y reenvía en Siigo Nube** (`…REFERENCIA…:491`): sigue existiendo con su consecutivo; liberar el claim deja emitir una 2.ª factura mientras la 1.ª puede acabar `Accepted` → doble declaración. Mismo criterio que T6 (§8.2-D: «`Rejected`/`Draft` sigue siendo `emitted`») y que el contrato de `emitted` (`invoiceClaims.ts:495-500`, no liberable) |
+| NC total no aceptada | `annulling` + `last_error` (4.9, `markAnnulmentUnconfirmed`, `invoiceClaims.ts:422-437`) | `Accepted` posterior → `annulled` + original `Annulled` (mismo cierre que `closeAnnulmentClaim`); `Rejected` → sigue `annulling` con el detalle | 4.9: solo `Accepted` anula (`creditNoteVoidsInvoice`, `:390-391`) |
+| NC parcial `rejected`/`unknown` con documento | `credit_note_claims` (4.10, `closeCreditNoteClaim`, `creditNoteClaims.ts:283-305`) | `Accepted` posterior → `resolved` **solo si** Σ(NC activas) + esta ≤ total de la factura; si no, anomalía y sin cambio | §H (4.10) «`rejected` fuera del tope»: es la opción (c) |
+
+⇒ **RECHAZADO_DIAN es un estado del documento (fila de `invoices` = `'Rejected'`), no del claim.** Sin DDL en
+`invoice_claims` salvo para encontrar la NC pendiente (abajo). La cola ya lo muestra (fila 9 de §9.2-B,
+`queueState.ts:143-146`) en cuanto la fila cambie: T11 alimenta lo que T5 ya pinta.
+
+**Hueco que obliga a DDL para las NC:** el id de una NC total no aceptada **solo está en el texto** de `last_error`
+(§H 4.9 «la NC solo está en `last_error`»); el claim conserva el id de la factura. La fila de la NC sí está en
+`invoices` (si `persisted`), pero nada la distingue de una factura salvo el prefijo de `observations`
+(`invoiceHistory.ts:186`, `:221`). Se necesita `document_kind` y `target_invoice_id` en `invoices`.
+
+**🟠 Hallazgo nuevo — la anulación no comprueba el estado DIAN del original en el servidor.** `credit-notes/route.ts:172-191`
+lee la factura (`fetchInvoiceSource`) y `creditNoteFromSiigoInvoice` la espeja sin mirar `stamp.status`
+(`creditNoteFromSiigo.ts`: 0 menciones de `Accepted`). La única barrera es el navegador (`page.tsx:273`, fila del
+historial `Accepted`). Una NC contra un original `Draft`/`Rejected` no anula nada en la DIAN. → microtarea 11.10
+(guard, §1B por escrito).
+
+**🟠 Hallazgo nuevo — el mensaje de rechazo en la emisión induce a reintentar.** `page.tsx:414`: «La DIAN rechazó la
+factura. Corrija los datos y **reintente**». El reintento da 409 (claim `emitted`), y la doc dice que el rechazo se
+corrige **en Siigo Nube**. → 11.11.
+
+**E. Presupuesto y disparo.**
+
+| Límite | Valor | Fuente |
+|---|---|---|
+| Siigo | **100 / 10 req/min** por empresa; > 80 % de errores en 7 días bloquea | `…REFERENCIA…:96-115` [DOC] |
+| Pasada T6 | tope **12 prod / 4 sandbox** por pasada (`SIIGO_REQUEST_CAP`, `claimReconciler.ts:83`); claims → reparaciones (`:659-661`); corte en el primer no-2xx | §8.2-C.7 |
+| Disparos T6 | cron horario `'23 * * * *'` (`reconcile-claims.yml`), botón admin, `after()` de la cola (1 claim) | §8.6 |
+| Coste por documento | 1 GET (`/v1/invoices/{id}` o `/v1/credit-notes/{id}`) + 1 GET `/stamp/errors` solo al pasar a `Rejected` | C |
+| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `.clinerules` → **no** se le añade una fase; módulo propio |
+
+Volumen esperado (2–3 recepcionistas, decenas de facturas/día): si la DIAN contesta en minutos, casi todo pasa a
+`Accepted` en la 1.ª consulta. Con el cupo que deje la pasada (≤ 12 − lo usado) cabe con holgura cada hora.
+
+**Decisión de disparo:** (1) **pasada horaria existente** (mismo endpoint y secreto, sin minutos extra de Actions),
+**después** de claims y reparaciones, con el cupo **restante**; (2) **botón por fila** «Consultar DIAN» en el
+historial (1 documento, throttle 60 s por documento en BD, cualquier sesión: es lectura de Siigo + transición
+monótona); (3) **no** al abrir el historial ni en el sondeo de la cola (cada pestaña gastaría cupo; el historial no
+tiene caché ni dueño). El botón admin «Reconciliar ahora» de T6 ya cubre el disparo manual de la pasada.
+
+**Calendario por documento (backoff desde `emitted_at`):** 1.ª consulta ≥ 5 min; luego ≥ 15 min, 1 h, 6 h, 24 h; a
+las **72 h sin estado final** deja de ser candidato y sale como «Sin respuesta DIAN» en Ajustes (botón por fila sigue
+disponible). `Rejected` se re-consulta cada 24 h durante 30 días (por si se corrigió en Siigo Nube) y luego solo a mano.
+
+**F. UI y qué hace la recepcionista.**
+- Hoy: `StatusBadge` ya tiene «Rechazada» (`StatusBadge.tsx:22-27`) y el filtro de historial ya tiene la pestaña
+  (`HISTORY_STATUS_FILTERS`, `invoiceHistory.ts:76-82`); nada lo alimenta.
+- T11: etiqueta «Rechazada por la DIAN» + detalle del rechazo desplegable; «Última consulta DIAN: hace N min»;
+  «Consultar DIAN» por fila (`Draft` con envío pedido y `Rejected`); banner en la pantalla principal «N facturas
+  rechazadas por la DIAN» (del historial ya cargado, 0 peticiones); panel admin «Estado DIAN» en Ajustes (rechazadas
+  con detalle, `Draft` > 1 h con envío pedido, «Sin respuesta DIAN» > 72 h, latido de la última pasada).
+- **Guion ante RECHAZADO_DIAN:** (1) leer el detalle; (2) **no** volver a facturar desde la app (el claim lo
+  impide; el mensaje lo dice); (3) quien tenga acceso a Siigo Nube corrige el documento y lo reenvía allí; si el dato
+  malo venía de Provet (cliente, NIT), corregirlo también en Provet; (4) «Consultar DIAN» → `Accepted`. Si la clínica
+  decide **abandonar** el documento en vez de corregirlo, es una anulación en Siigo, fuera de la app (pregunta 7).
+
+### 10.2 Diseño
+
+**A. DDL (`docs/SQL_T11_estado_dian.sql`, idempotente, lo corre Jean).** Solo `invoices`; `invoice_claims` y el
+`CHECK` de `invoices.status` **no cambian** (`'Rejected'` ya es válido).
+- `stamp_requested boolean` (NULL = desconocido; filas viejas quedan NULL → **no candidatas**: las 6 de sandbox).
+- `document_kind text CHECK (document_kind IN ('invoice','credit_note','partial_credit_note'))` (NULL = legado).
+- `target_invoice_id text` (NC: la factura que acredita/anula).
+- `dian_status_raw text` (≤ 50, último `stamp.status` crudo o `absent`), `dian_checked_at timestamptz`,
+  `dian_check_count smallint NOT NULL DEFAULT 0`, `dian_status_changed_at timestamptz`, `dian_errors text` (≤ 2.000).
+- Backfill **solo** de `document_kind`/`target_invoice_id` donde se puede probar: id = `invoice_claims.invoice_id`
+  con claim `emitted` → `invoice`; id = `credit_note_claims.siigo_credit_note_id` → `partial_credit_note` +
+  `siigo_invoice_id`; prefijo `Nota crédito que anula <id>` → `credit_note` + `<id>`. `stamp_requested` **sin
+  backfill** (no hay evidencia de qué se pidió).
+- Índice parcial `(dian_checked_at NULLS FIRST) WHERE stamp_requested AND status IN ('Draft','Rejected')`.
+- V1–V4: columnas, `CHECK`, índice, recuento por (`document_kind`, `status`, `stamp_requested`). Sin datos personales.
+- Test de forma (patrón de `invoiceClaimsSchema.test.ts`): el SQL contiene cada `document_kind` del tipo TS.
+
+**B. Escritura en origen.** `insertHistoryRow` recibe `stampRequested` y `documentKind`/`targetInvoiceId`:
+emisión = `payload.stamp.send`, `invoice`; NC total = `true`, `credit_note`, factura; NC parcial = `true`,
+`partial_credit_note`, factura; reparación y reconciliador = `NULL` en `stamp_requested` (no lo saben; el admin puede
+forzar con el botón). `DO NOTHING` intacto: un INSERT repetido no pisa nada.
+
+**C. Lector crudo (`src/services/siigoDianStatus.ts`).** `readInvoiceStamp(id)` / `readCreditNoteStamp(id)` →
+`{ kind: "found", stamp: { statusRaw, cufe, cude, errorsText } | "absent" } | { kind: "not_found" }` (404 = «Siigo no
+lo encuentra», **no** «borrado») y lanza en todo lo demás; `readStampErrors(id)` → texto saneado. Transporte idéntico a
+`getInvoiceBody` (`fetchWithTimeout`, mín(30 s, restante), sin filtrar el status de Siigo a la respuesta). Reutiliza
+`getInvoiceBody`/`readJson` exportándolos, no los copia.
+
+**D. Decisión pura (`src/mappers/dianStatus.ts`).** `decideDianTransition({ current, kind, stamp }) → { write:
+"accepted" | "rejected" | null, code, anomaly? }` con la tabla de 10.1-C; `nextCheckAt(emittedAt, checkCount,
+status)` con el calendario de 10.1-E; `formatStampErrors(unknown) → string`. Sin E/S.
+
+**E. Almacén (`src/services/dianStatusStore.ts`).**
+- **Lease atómico:** `UPDATE invoices SET dian_checked_at = now(), dian_check_count = dian_check_count + 1 WHERE
+  invoice_id IN (SELECT … WHERE stamp_requested AND status IN ('Draft','Rejected') AND <calendario vencido> ORDER BY
+  dian_checked_at NULLS FIRST LIMIT $n FOR UPDATE SKIP LOCKED) RETURNING …` → dos pasadas nunca consultan el mismo
+  documento a la vez.
+- **Transición guardada:** `UPDATE invoices SET status = $new, cufe = $cufe, dian_status_changed_at = now(), … WHERE
+  invoice_id = $1 AND status = $prev` (0 filas = alguien lo cambió → `row_changed`, sin error).
+- **NC total `Accepted`:** en **una** transacción: fila de la NC → `Accepted`; claim `annulling` cuya factura =
+  `target_invoice_id` → `annulled` (`closeAnnulmentClaim` con `client`, guard `status = 'annulling'`); original →
+  `Annulled` (`writeAnnulmentRows`). Claim en otro estado → solo la fila + anomalía.
+- **NC parcial `Accepted`:** misma transacción con `credit_note_claims` (`FOR UPDATE` de todas las NC de la factura,
+  como `acquireCreditNoteClaim`) → `resolved` solo si cabe en el tope; si no, `cap_exceeded` (anomalía, sin cambio).
+
+**F. Pasada (`src/services/dianRefresher.ts`).** `runDianRefresh({ trigger, deadline, maxSiigoRequests, maxDocs })`:
+lease → por documento 1 GET → decisión → escritura → si `Rejected` y `dian_errors` vacío, 1 GET de `/stamp/errors`
+(si queda cupo; si no, en la próxima) → auditoría. Mismas reglas que T6: no empieza un documento con < 20 s; corta en
+el primer no-2xx de Siigo (≠ 404) para no alimentar el 80 %; token compartido. `POST /api/claims/reconcile` la llama
+**después** de `runClaimReconciliation` con `maxSiigoRequests = cap − summary.siigoRequests` (0 → no corre); la
+respuesta añade `dian: { checked, accepted, rejected, unresolved, siigoRequests, stop }`.
+
+**G. Botón por fila.** `POST /api/invoices/[id]/dian-status` (sesión admin o empleado): solo filas con
+`stamp_requested` o `document_kind` conocido, `status ∈ {Draft, Rejected}`; throttle: si `dian_checked_at` < 60 s →
+200 `throttled` sin Siigo; usa el mismo almacén y decisión (1–2 GET). Devuelve la fila actualizada. `maxDuration = 60`.
+
+**H. Auditoría.** `auditEvent.ts` (lista blanca `.strict()`): `dian.refresh` (`document_id`, `outcome`: `ok` en
+`accepted`/`rejected`, `uncertain` en el resto; `code`; `detail`: `previousStatus`, `statusRaw` ≤ 50, `trigger`,
+`kind`). **Nunca** el texto de `/stamp/errors` en `audit_events` (puede llevar datos del cliente; vive solo en
+`invoices`, que ya los tiene). `ops.reconcile_run` gana `dianChecked`/`dianSiigoRequests`.
+
+**I. Interacciones.**
+- **T4:** transiciones solo con guard `status = $prev`; `Annulled` nunca se toca; `DO NOTHING` del INSERT intacto.
+- **T5:** la cola ya mapea `claim_row_status = 'Rejected'` → ERROR `dian_rejected`; T11 añade el `reason`
+  `dian_pending` (FACTURADO, «pendiente de la DIAN») para `Draft` con envío pedido (cierra §H 5.3 en lo visible).
+  `canBill` no cambia.
+- **T6:** comparte endpoint, secreto, tope y latido; la fase DIAN va **después** (los claims tienen prioridad fiscal).
+  Cierra §H (6.7) «`annulling` ambiguo» solo en lo que toca a NC no aceptadas (por id, no por marca).
+- **T12:** guard de servidor «solo se anula un original `Accepted`» (11.10) usando el `stamp` que la ruta ya lee.
+- **P-1:** el diseño funciona sin medición (fail-closed); la medición 11.14 lo confirma o abre un ajuste.
+
+### 10.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. **Ningún código que lea las columnas
+nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `page.tsx:414`) no dependen del DDL.
+
+- [x] **11.1 — SQL de T11 (columnas de estado DIAN en `invoices`) y test de forma** — (este commit), 2.763 tests
+  - Modelo: **Opus** — esquema de BD e historial. Salvaguarda: `/code-review high`.
+  - Archivos: `docs/SQL_T11_estado_dian.sql` (nuevo), `src/test/invoicesDianSchema.test.ts` (nuevo).
+  - Cambio: §10.2-A; backfill solo con evidencia; `lock_timeout = 5s`; V1–V4.
+  - Aceptación: dos ejecuciones = mismo resultado; probado en Postgres 16 local con las 6 filas sintéticas del caso
+    medido (4 con claim, 2 sin claim) → 4 `invoice`, 2 NULL, 0 `stamp_requested`; mutaciones (quitar un
+    `document_kind`, quitar el guard `IS NULL` del backfill) rompen el test; gates.
+  - Commit: `feat(db): T11 SQL — DIAN status tracking columns on invoices`
+  - Depende de: —.
+  - **Hecho (desvío del plan, del `/code-review high`):** 4 backfills en vez de 3, y en este orden: (1) NC parcial por
+    `credit_note_claims`; (2) factura por claim `emitted` **o `annulling`** (la anulación en curso/no aceptada conserva
+    el id de la factura, `invoiceClaims.ts:36-45`); (3) NC total por el prefijo exacto de `buildAnnulmentHistory`;
+    (4) **factura ya anulada** (su claim `annulled` apunta a la NC) solo con enlace en los dos sentidos (NC «que anula
+    X» + X «Anulada vía nota crédito NC»). Claims antes que texto: `observations` de una factura es texto libre.
+    4 `CHECK` con nombre (`document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count ≥ 0`).
+    Respuestas 2 y 6 de §10.5 **asumidas por defecto** (no estaban registradas): el SQL no se ejecuta hasta 11.2.
+
+- [x] **11.2 — SQL aplicado en producción y V1–V4 registradas** _(cerrada 2026-10-06; ver «Aplicado y verificado»)_
+  - Modelo: **Haiku** — solo registro.
+  - Archivos: este informe.
+  - Aceptación: 8 columnas nuevas, `CHECK` de `document_kind`, índice parcial, recuento por tipo/estado.
+  - Commit: `docs: record T11 SQL verification`
+  - Depende de: 11.1.
+  - **CORRECCIÓN (2026-10-06, verificado por Claude, solo lectura sobre `fact-elect-vet`):** `invoices` tiene **11 columnas**, **0 de las 8 de T11** y el índice `invoices_dian_refresh_idx` **no existe**. El «Resultado» de abajo (19 columnas, 5 CHECK, índice, V4) **no se corresponde con la base de producción**: o el SQL se corrió en otra base, o el registro se escribió sin ejecutarlo. **No se debe dar por aplicado.** Hasta que Jean lo corra en el SQL Editor y pegue V1–V4 reales, 11.6 y siguientes no pueden desplegarse (ningún código de `main` lee esas columnas hoy: grep sin resultados fuera de `queueState`/`creditNoteClaims`, que solo usan la razón `dian_rejected`).
+  - **Aplicado y verificado (2026-10-06, por Claude a petición de Jean, proyecto `fact-elect-vet` `ulnjhviyjcexuvddfepq`):** antes: 11 columnas, 0 nuevas, sin índice (confirma la corrección). Aplicado con `apply_migration` (`t11_invoices_dian_status_columns`) = el contenido de `docs/SQL_T11_estado_dian.sql` sin `BEGIN/COMMIT` ni V-consultas. V1 = **19 columnas** (las 8 nuevas con tipos y nullability esperados; `dian_check_count` smallint NOT NULL DEFAULT 0) ✅; V2 = **5 CHECK** (`invoices_status_check` intacto con 4 valores + `document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count` ≥ 0) ✅; V3 = `invoices_dian_refresh_idx` parcial (`dian_checked_at NULLS FIRST WHERE stamp_requested AND status IN ('Draft','Rejected')`) ✅; V4 = `invoice/Draft/NULL` = 4, `NULL/Draft/NULL` = 2, 0 con destino, 0 con chequeo ✅. 11.6 y siguientes ya pueden desplegarse.
+  - **Resultado (2026-10-06, proyecto `fact-elect-vet`) — NO VERIFICADO, ver corrección:** SQL aplicado vía SQL Editor de Supabase (idempotente; segunda ejecución no pisa nada). V1 = **19 columnas** (11 originales + 8 nuevas: `stamp_requested`, `document_kind`, `target_invoice_id`, `dian_status_raw`, `dian_checked_at`, `dian_check_count`, `dian_status_changed_at`, `dian_errors`), con tipos correctos (boolean, text, smallint, timestamptz) y nullability ✅; V2 = **5 CHECK constraints** nombrados (status con 4 valores + `invoices_document_kind_check` con 3 valores + `invoices_dian_status_raw_check` ≤ 50 + `invoices_dian_errors_check` ≤ 2.000 + `invoices_dian_check_count_check` ≥ 0) ✅; V3 = **índice parcial** `invoices_dian_refresh_idx` (dian_checked_at NULLS FIRST, WHERE stamp_requested AND status IN ('Draft', 'Rejected')) ✅; V4 = recuento por tipo/estado/envío: 4 filas con `document_kind='invoice'`/`status='Draft'`/`stamp_requested=NULL`, 2 con `document_kind=NULL`/`status='Draft'`/`stamp_requested=NULL`, 0 con `target_invoice_id` (todavía), 0 con `dian_checked_at` ✅. Ningún código que lea las columnas nuevas se deploya antes de este punto.
+
+- [x] **11.3 — Script de medición de `stamp` y `/stamp/errors` (P-1)**
+  - Modelo: **Sonnet** — script aislado, solo GET.
+  - Archivos: `scripts/medir-t11.ts` (nuevo).
+  - Cambio: con ids pasados por argumento, `GET /v1/invoices/{id}`, `GET /v1/invoices/{id}/stamp/errors` y
+    `GET /v1/credit-notes/{id}`; imprime **estructura** (claves, tipos, `stamp.status`, presencia de CUFE/CUDE, forma
+    de `/stamp/errors`), nunca valores personales; presupuesto ≤ 1 + 3·N peticiones, N ≤ 3; 429 → un reintento si
+    `Retry-After` ≤ 30 s (patrón de `medir-t12.ts`).
+  - Aceptación: corre en seco sin credenciales con mensaje claro; gates.
+  - Commit: `chore(scripts): add read-only DIAN stamp measurement (T11)`
+  - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción, tras la primera emisión real (P-1) y, si
+    existe, sobre un documento rechazado; se registra en `EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
+    la documentada, se abre un ajuste de 11.4/11.5 **antes** de 11.8.
+  - **Ampliación (2026-10-06):** opción `--name=<prefijo-número>` (p. ej. `FV-003-457`, el nombre que muestra Siigo Nube) que resuelve el id con `GET /v1/invoices?name=` (1 petición más; exige 1 coincidencia exacta). Permite medir cualquier factura aceptada de producción sin esperar a la primera emisión de la app. Presupuesto ≤ 1 + 3·N + nº de `--name`.
+
+- [x] **11.4 — Decisión pura del estado DIAN** — (este commit), 2.827 tests
+  - Modelo: **Opus** — decide el estado DIAN del historial.
+  - Archivos: `src/mappers/dianStatus.ts` (nuevo) + test.
+  - Cambio: §10.2-D (`decideDianTransition`, `nextCheckAt`, `formatStampErrors`).
+  - Aceptación: tabla completa 10.1-C en tests (incl. `Accepted` sin CUFE → anomalía; `Rejected` sobre `Accepted` →
+    anomalía; desconocido/ausente/`Draft` → sin escritura; `Annulled` nunca); calendario en sus bordes; parser de
+    errores con 5 formas + forma desconocida; §1B por escrito en el informe de sesión; gates.
+  - Commit: `feat(dian): pure DIAN status transition rules`
+  - Depende de: —.
+  - **Hecho.** `decideDianTransition({ current, kind, stamp })` → `{ write: "accepted", cufe } | { write: "rejected" } |
+    { write: null, code, anomaly? }`. Orden: `Annulled` → nunca; `stamp` ausente → sin escritura; estado crudo fuera
+    de `Accepted`/`Rejected`/`Draft` (comparación **exacta**, sin `trim` ni mayúsculas) → `unknown_status`; fila
+    `Accepted` + `Rejected`/`Draft` → `regression_on_accepted` (anomalía); `Accepted` sin identificador →
+    `accepted_without_cufe` (anomalía; factura = solo `cufe`, NC = `cude` o `cufe`; el identificador se escribe con
+    `trim`); `Rejected → Draft` = sin escritura (puede estar corregida en Siigo Nube y aún sin reenviar). Estado actual
+    fuera de los 4 → lanza. `DianStampRead` (`"absent" | { statusRaw, cufe, cude }`) es el contrato que debe devolver
+    el lector de 11.5. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts` (una sola lista de los 4 estados).
+  - **Desvíos (del `/code-review high`):** (1) **firma de `nextCheckAt`** = `{ emittedAt, lastCheckedAt,
+    statusChangedAt, status, now }`, **sin `checkCount`**: el calendario por contador re-consultaba en cadena tras una
+    pasada caída y no veía el botón manual; ahora `Draft` vence en el primer punto `emittedAt + {5 min, 15 min, 1 h,
+    6 h, 24 h, 48 h}` posterior a la última consulta, y deja de ser candidato cuando `now − emittedAt ≥ 72 h`
+    (aunque nunca se haya consultado). `Rejected` vence 24 h tras la última consulta y la ventana de 30 días corre
+    desde `dian_status_changed_at` (o `emitted_at` si el rechazo vino en el POST), no desde la emisión. Bordes
+    exactos (72 h, 30 d) = fuera. **Para 11.7:** el lease debe filtrar con `DRAFT_CHECK_POINTS_MS` ligado como
+    `interval[]` (`EXISTS (… unnest($pts) p WHERE emitted_at + p <= now() AND (dian_checked_at IS NULL OR emitted_at +
+    p > dian_checked_at))`) y las constantes `*_GIVE_UP_MS`, no con una copia del calendario; `dian_check_count` queda
+    solo como métrica. (2) `formatStampErrors` lee también el sobre de error documentado de Siigo `{Status, Errors:
+    [{Code, Message}]}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §1.8) y las claves en PascalCase; 6 formas + objeto
+    suelto. Forma desconocida → «Siigo no devolvió un detalle legible (claves: …)» con **solo** claves con forma de
+    nombre de campo (`/^[A-Za-z_][A-Za-z0-9_]{0,39}$/`, máx. 10); las demás (un NIT, un nombre) se cuentan
+    («+N sin listar»), nunca se muestran. Quita caracteres de control (NUL lo rechaza Postgres) y trunca a 2.000
+    puntos de código sin partir pares sustitutos.
+  - **Compuerta §1B (por escrito):**
+    1. *¿Documentado?* Sí: estados `Draft` (sin CUFE) / `Accepted` / `Rejected` («se corrige y reenvía desde Siigo
+       Nube») en `…REFERENCIA…:486-491` [DOC, clase A′ → gana la doc]; `stamp` ausente sin envío [OBS, §1.1]; `stamp`
+       con `status: "Accepted"` + `cufe` medido en producción en 3 facturas (`EVIDENCIA_APIS.md` §1.13). Sobre de
+       error [DOC] §1.8. **No documentado:** la forma de `/stamp/errors` y el campo de la NC (`cude` vs `cufe`) → el
+       parser solo produce texto y la NC acepta cualquiera de los dos, ninguno decide un estado por sí solo.
+    2. *¿Campo/endpoint nativo?* Sí y es el que se usa: `stamp.status` del `GET /v1/invoices/{id}` /
+       `/v1/credit-notes/{id}` y `GET …/stamp/errors`. No hay webhook en alcance (§10 «Fuera»).
+    3. *¿Puede existir en los datos de la clínica?* Sí: los 3 estados son el ciclo de vida documentado de toda
+       factura electrónica, y `Accepted` + CUFE ya se vio en la cuenta real. Las ramas defensivas (desconocido,
+       ausente, `Accepted` sin CUFE, regresión sobre `Accepted`) no bloquean nada: solo **no escriben**.
+    4. *Radio si dispara mal:* ninguna rama toca la emisión ni un claim. El peor caso de un falso «sin escritura»
+       es una fila que sigue `Draft`/`Rejected` y sale «Sin respuesta DIAN» a las 72 h (visible, botón por fila);
+       el de una anomalía, un evento de auditoría. Un falso `write` es lo único caro y solo ocurre con el texto
+       exacto documentado (y CUFE no vacío para `Accepted`).
+
+- [x] **11.5 — Lector crudo del `stamp` y de `/stamp/errors`** — (este commit), 2.863 tests
+  - Modelo: **Sonnet** — E/S aislada, sin decisión (la decide 11.4).
+  - Archivos: `src/services/siigoDianStatus.ts` (nuevo) + test, `src/services/invoiceReconciliation.ts` (exportar
+    `getInvoiceBody`/`readJson`, sin cambiar su comportamiento).
+  - Cambio: §10.2-C.
+  - Aceptación: 404 → `not_found`; 429/401/500/timeout/cuerpo ilegible → lanza (nunca «ausente»); `stamp` ausente →
+    `absent`; deadline agotado → error de presupuesto; tests de `invoiceReconciliation` intactos; gates.
+  - Commit: `feat(siigo): raw stamp and stamp-errors readers`
+  - Depende de: —.
+  - **Hecho.** `readInvoiceStamp` / `readCreditNoteStamp` → `{ kind: "found", stamp: DianStampRead } | { kind: "not_found" }`
+    (`DianStampRead` de 11.4: `"absent"` o `{ statusRaw, cufe, cude }`, valores crudos sin `trim`); `readStampErrors` →
+    `formatStampErrors(body)`. Solo el 404 es respuesta; 429/401/5xx, red, timeout (también a mitad de cuerpo), deadline
+    agotado (`ReconciliationBudgetExhaustedError`, sin petición) y cuerpo/`stamp` que no es objeto lanzan. En
+    `invoiceReconciliation.ts` solo se **exportan** `getInvoiceBody`, `readJson`, `lookupTimeoutMs` y `lookupTimeoutError`
+    (sin cambio de comportamiento; sus tests intactos). La NC y `/stamp/errors` usan un `getJson` local con el mismo
+    transporte. `/stamp/errors` con 404 lanza (no se asume «sin errores»); el llamador de 11.8 decide.
+
+- [x] **11.6 — Escribir `stamp_requested`/`document_kind` al insertar el historial** — (este commit), 2.885 tests
+  - Modelo: **Opus** — historial escrito en el servidor (T4).
+  - Archivos: `src/services/invoiceHistoryStore.ts`, `src/mappers/invoiceHistory.ts`, `src/app/api/invoices/route.ts`
+    (pasar `payload.stamp.send`).
+  - Cambio: §10.2-B; `rowToEntry`/`INVOICE_COLUMNS` leen los campos nuevos como opcionales.
+  - Aceptación: emisión en sandbox → `stamp_requested = false`; NC → `true` + `target_invoice_id`; reparación → NULL;
+    el `GET /api/invoice-history` sigue validando filas viejas (NULL); gates.
+  - Commit: `feat(history): record requested stamp and document kind on insert`
+  - Depende de: 11.2.
+  - **Hecho.** `DocumentKind`/`DOCUMENT_KINDS` en `invoiceHistory.ts`; `InvoiceHistoryEntry` y su schema ganan
+    `stampRequested`, `documentKind`, `targetInvoiceId` (escritos en el INSERT) y `dianStatusRaw`, `dianCheckedAt`,
+    `dianErrors` (solo lectura: los escribe el refresco desde 11.7; los necesitan 11.11/11.13, cuyos archivos no tocan el
+    store). Todos opcionales: fila vieja (NULL) → campo ausente, el `GET` la sigue validando. Emisión =
+    `payload.stamp.send` + `invoice`; NC total = `credit_note` + factura anulada; NC parcial = `partial_credit_note` +
+    factura (`siigoInvoiceId` null → sin destino, nunca el texto `"null"`). El tipo lo fijan los builders puros, así que
+    la reparación y el reconciliador también lo escriben (hay evidencia: el claim). `DO NOTHING` intacto; los `dian_*`
+    nunca en el INSERT. El test de forma usa `Record<DocumentKind, true>` (cierra la nota «11.1, para 11.6»).
+  - **Desvío de §10.2-B (del `/code-review high`):** NC escritas por el reconciliador o la reparación →
+    `stamp_requested = true`, no NULL. Toda NC de un claim la creó esta app con `stamp.send: true`
+    (`creditNoteFromSiigoInvoice`, `partial-credit-notes/route.ts`): con NULL una NC `Draft` reconciliada no sería nunca
+    candidata al refresco. Constante `CREDIT_NOTE_STAMP_REQUESTED` en el mapper. Facturas de reparación/reconciliador
+    siguen NULL (el modo pudo cambiar).
+  - **Corregido del `/code-review high`:** límites de `dianStatusRaw` (50) y `dianErrors` (2.000) medidos en code points
+    como `char_length` (con `.max()` de zod, un texto con emojis que la BD acepta tumbaba el historial entero con 503);
+    `target_invoice_id` en blanco → ausente al leer.
+  - **Aceptado / fuera de alcance:** (a) una factura con `persisted: false` reparada después queda `stamp_requested`
+    NULL aunque la ruta lo sabía (el claim no guarda `stamp.send`; el admin puede forzar con el botón, §10.2-B);
+    (b) el `GET` sigue todo-o-nada por fila (diseño de 4.6; pasar por `sanitizeEntryForStore` cambia su contrato);
+    (c) leer las columnas T11 exige el DDL (11.2 aplicado en producción; no hay otra base); (d) la lista de opcionales
+    de `sanitizeEntryForStore` sigue explícita (derivarla con `isOptional()` incluiría `paymentMethod`, que tiene
+    `.default`); (e) `dian_errors` viaja en el `GET` (lo pide 11.11; filas rechazadas = pocas).
+
+- [x] **11.7 — Almacén del refresco: lease y transición de facturas** — (este commit), 2.915 tests
+  - Modelo: **Opus** — estados del historial bajo concurrencia.
+  - Archivos: `src/services/dianStatusStore.ts` (nuevo) + test.
+  - Cambio: §10.2-E (lease + transición guardada + `dian_errors`) solo para `document_kind = 'invoice'`.
+  - Aceptación: dos lease concurrentes no comparten fila; `row_changed` sin escritura; `Annulled`/`Accepted` nunca
+    candidatos; probado en Postgres 16 local además de los mocks; gates.
+  - Commit: `feat(dian): lease and guarded status transition for invoices`
+  - Depende de: 11.2, 11.4.
+  - **Hecho.** `src/services/dianStatusStore.ts` (150 líneas):
+    - `leaseDianCandidates(limit)` (tope `MAX_DIAN_LEASE = 12`, el cupo entero de una pasada): un solo `UPDATE … FROM
+      (SELECT … FOR UPDATE SKIP LOCKED)` con la condición repetida fuera (patrón de `leaseCandidates` de T6). Filtra
+      `stamp_requested AND status IN ('Draft','Rejected') AND document_kind = 'invoice'` (predicado del índice parcial)
+      y el calendario de `nextCheckAt` **ligado como parámetros** (`DRAFT_CHECK_POINTS_MS` como `bigint[]` en ms,
+      `*_GIVE_UP_MS`, `REJECTED_RECHECK_MS`), nunca copiado en SQL. El lease **es** el sello `dian_checked_at = now()`:
+      tras él la fila deja de vencer. `dian_check_count = LEAST(+1, 32767)` (nota de 11.1), solo métrica. Devuelve
+      `{ invoiceId, status, emittedAt, statusChangedAt, hasErrors, token: { checkedUs, previousUs } }`.
+    - `applyInvoiceStampRead({ invoiceId, previous }, stamp)` → `{ decision, outcome }`: decide con
+      `decideDianTransition` (11.4) y escribe en **un** `UPDATE … WHERE invoice_id = $1 AND status = $2 AND
+      document_kind = 'invoice'`. `accepted` → `status`, `cufe` (con `trim`), `dian_status_changed_at = now()`,
+      `dian_errors = NULL`; `rejected` → igual sin `cufe` (los errores los trae 11.8); el resto → solo
+      `dian_status_raw`. 0 filas → `row_changed`. `previous` fuera de `Draft`/`Rejected` → `RangeError` sin consulta.
+    - `dian_status_raw` = `stamp.status` crudo o `absent` (`statusRawForStore`: control → espacio, ≤ 50 code points).
+    - `recordInvoiceStampErrors(id, text)`: solo sobre una factura aún `Rejected`; NUL → espacio, ≤ 2.000 code points.
+  - **Desvío (del `/code-review high`, #1):** `releaseDianLease(lease)` — §10.2-E no lo tenía. El lease sella antes de
+    leer Siigo; si 11.8 se corta (sin tiempo, sin cupo, primer no-2xx) una `Draft` sellada en su último punto (48 h)
+    no vuelve a vencer y llega a las 72 h sin leerse. La liberación restaura el sello anterior **en µs** (el `token` lo
+    lee Postgres; un `Date` pierde los µs, nota de T6) y resta el contador, solo si el sello sigue siendo el de este
+    lease. **Para 11.8:** liberar cada fila arrendada que no se llegó a consultar.
+  - **Descartado (#2):** que `applyInvoiceStampRead` selle `dian_checked_at`. El sello es el lease; sellar también al
+    escribir contaría dos veces. **Para 11.12:** el botón debe tomar un lease de **una** fila con el throttle de 60 s
+    (`dian_checked_at < now() − 60 s`) y luego llamar a `applyInvoiceStampRead`, no escribir sin lease.
+  - **Postgres 16 local** (DDL de producción de `invoices` + `SQL_T11_estado_dian.sql`): (1) calendario — 6.000 filas
+    aleatorias con bordes ±1 ms (5 min, 48 h, 72 h, 30 d), `now()` congelado en una transacción, lote de 12 → el lease
+    toma **exactamente** las filas que `nextCheckAt` da por vencidas (370/370) y ninguna otra (incl.
+    `stamp_requested` false/NULL, NC, `Accepted`, `Annulled`), y un segundo lease en el mismo instante no toma nada;
+    (2) concurrencia — 20 rondas × 6 leases simultáneos sobre 30 filas → 30 tomadas, 0 repetidas, contador = 1;
+    (3) transiciones, `row_changed`, NC intacta, `dian_status_raw` de 80 emojis → 50, contador tope 32.767;
+    (4) liberación µs-exacta, doble liberación y sello movido → `row_changed`. **Mutaciones del SQL** (`<`→`<=` en
+    72 h y 30 d, `>`→`>=` en el punto, `<=`→`<` en el vencimiento, `GREATEST`→`COALESCE`, quitar `document_kind`) →
+    todas detectadas. Quitar la condición exterior no lo detecta ninguna prueba (solo cubre la carrera, igual que T6).
+    La cota «vencimiento − base < 30 d» de `nextCheckAt` se omitió en SQL: la implican «vencimiento ≤ now» y
+    «now − base < 30 d» (la mutación era equivalente).
+
+- [x] **11.8 — Pasada de refresco en el endpoint de T6** — (este commit), 2.954 tests
+  - Modelo: **Opus** — reconciliación y cupo de Siigo.
+  - Archivos: `src/services/dianRefresher.ts` (nuevo) + test, `src/app/api/claims/reconcile/route.ts`,
+    `src/mappers/auditEvent.ts`.
+  - Cambio: §10.2-F y H (eventos `dian.refresh` + campos de `ops.reconcile_run`).
+  - Aceptación: cupo restante 0 → 0 peticiones; corte en el primer no-2xx ≠ 404; `/stamp/errors` solo al pasar a
+    `Rejected`; auditoría sin el texto del rechazo; un fallo de la fase DIAN no cambia el resultado de la de claims;
+    gates.
+  - Commit: `feat(dian): refresh DIAN status after the reconciliation pass`
+  - Depende de: 11.5, 11.6, 11.7.
+  - **Hecho.** `src/services/dianRefresher.ts` — `runDianRefresh({ trigger, maxSiigoRequests, maxDocs? }, { getSiigo,
+    deadline })` → `{ checked, accepted, rejected, unresolved, siigoRequests, stop }`. Cupo 0 → ni lease ni token ni GET;
+    < 20 s (`MIN_DOC_BUDGET_MS`) → sin lease (sellar sin leer solo haría perder el punto). Lease de `min(maxDocs, 12,
+    cupo)` → por documento: token (uno por pasada), re-chequeo del tiempo **después** del token, 1 GET del `stamp`,
+    `applyInvoiceStampRead`, y `/stamp/errors` solo si la fila **queda** `Rejected` sin detalle (transición `rejected`, o
+    `already_rejected` con `hasErrors` falso: es «la próxima» del diseño) y queda cupo y tiempo. Lecturas Siigo con
+    deadline − 5 s (`DIAN_WRITE_RESERVE_MS`). 404 del `stamp` → `not_found`, sin escritura, sigue; 404 de `/stamp/errors`
+    → nada guardado, sigue; cualquier otro fallo de Siigo → corta (`siigo_error`, o `deadline` si fue el presupuesto); la
+    transición ya escrita se queda. Fallo de BD → `database_unavailable`. Todo lease no respondido (no alcanzado, el
+    GET que falló, el `UPDATE` que falló) se **libera** (`releaseDianLease`, contrato de 11.7). Nunca lanza por Siigo/BD
+    (`maxDocs` inválido = `RangeError`, error de programación).
+  - **Auditoría.** `dian.refresh` por documento leído (o cuyo GET falló): `ok` en `accepted`/`rejected`, `uncertain` en el
+    resto; `code` en lista cerrada `DIAN_REFRESH_CODES` (= los 10 de 11.4, verificado por tipo, + `not_found`,
+    `row_changed`, `siigo_error`, `deadline`, `database_unavailable`); `detail` = `previousStatus`, `statusRaw` (≤ 50
+    **code points**, como `char_length`), `trigger`, `kind`. El texto de `/stamp/errors` solo va a `invoices`; test con
+    un NIT y un nombre en el rechazo que no llegan a `audit_events`. `ops.reconcile_run` gana `dianChecked`,
+    `dianSiigoRequests` y `dianStop` (solo si la fase corrió); su `code`/`outcome` siguen siendo los de los claims.
+  - **Desvío de §10.2-F (forma, no efecto):** la fase no la llama la ruta **después** de `runClaimReconciliation`, sino
+    un callback `dianRefresh` que la ruta le pasa y que `runClaimReconciliation` ejecuta al final, antes de escribir
+    `ops.reconcile_run`. Motivo: ese evento (el latido) se escribe dentro de la pasada; llamarla después dejaba sus
+    campos DIAN imposibles. Efecto idéntico: corre tras claims y reparaciones, con `cap − usado`, con el **mismo token**
+    (`sharedToken`), y **no** corre si la pasada se cortó, si una reparación falló en Siigo (`repairSiigoFailed`: la
+    reparación no marca `stop`) o si no queda cupo. Un `throw` de la fase se registra y el resumen de claims no cambia
+    (test: resultado idéntico con y sin fallo). `ReconcileRunSummary.dian` (null = no corrió); la respuesta del
+    endpoint añade `dian` con esos 6 contadores. El disparo de la cola (`after()`, 1 claim) **no** la pasa (§10.1-E 3).
+  - **Del `/code-review high`:** (1) liberar también el lease cuyo GET falló (antes quedaba sellado: una `Draft` en su
+    punto de 48 h llegaba a 72 h sin leer por un solo 429); el coste aceptado es que un documento con fallo persistente
+    en Siigo encabece las pasadas siguientes y las corte (visible en `dian.refresh`/`dianStop`, se limita solo: 72 h
+    `Draft`, 30 d `Rejected`); (2) re-chequeo del tiempo tras el token (un token lento ya no deja una lectura «fantasma»
+    contada); (3) `dianStop` en `ops.reconcile_run`; (4) `statusRaw` en code points; (6) `maxDocs` inválido no se
+    reporta como BD caída; (8) el resumen DIAN viaja en el resumen de la pasada, no en una variable capturada;
+    (9) `sharedToken` en lugar de 3 copias del memo del token. **Descartados:** (5) sobreconteo de `/stamp/errors` en
+    una ventana de < 1 ms tras `expired()`; (7) liberaciones en una sola sentencia (≤ 11 `UPDATE` con ≥ 15 s libres).
+  - **Mutaciones** (todas detectadas): quitar `!lease.hasErrors`, tratar el 404 de `/stamp/errors` como fallo, quitar el
+    corte por cupo 0, quitar el tope de cupo antes de `/stamp/errors`, no liberar, `/stamp/errors` solo en
+    `already_rejected`, quitar el corte `siigo_cap` a mitad de pasada.
+  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `.clinerules`); `claimReconciler.ts` 688 → 721 (ya violado;
+    solo el callback, el memo y el flag). Aceptado por Jean (2026-10-06): el límite de 150 es flexible en archivos
+    importantes si el exceso es pequeño. **Para 11.9:** la lógica de NC va en su propio módulo, no dentro de
+    `dianRefresher.ts` (crecería a ~250+).
+
+- [x] **11.9 — NC no aceptadas: cierre de claims cuando la DIAN acepta** — (este commit), 2.988 tests
+  - Modelo: **Opus** — estados de `invoice_claims`/`credit_note_claims` y tope de crédito.
+  - Archivos: `src/services/dianStatusStore.ts`, `src/services/dianRefresher.ts`, `src/services/creditNoteClaims.ts`
+    (exponer el cálculo del tope con `client`).
+  - Cambio: §10.2-E (NC total y parcial) en una transacción cada una.
+  - Aceptación: `annulling`+motivo → `annulled` + original `Annulled` con NC `Accepted`; parcial `rejected`/`unknown` →
+    `resolved` solo si cabe; `cap_exceeded` sin cambio; claim que avanzó entretanto → solo fila + anomalía; gates.
+  - Commit: `feat(dian): close unconfirmed credit-note claims once the DIAN accepts`
+  - Depende de: 11.8. Cierra §H (4.9) «sin camino de salida», (4.10) «sin salida de `unknown`/`rejected`» y la
+    opción (c) de (4.10).
+  - **Hecho.** Módulo propio `src/services/dianCreditNoteStore.ts` (100 líneas; nota de 11.8) —
+    `applyCreditNoteStampRead(lease, stamp)` → `{ code, write, anomaly }`, **una** transacción por NC, orden de locks
+    claims → `invoices`; los claims solo se bloquean si la lectura transiciona la fila (decisión de 11.4).
+    - **Lease (11.7):** `DUE` acepta `document_kind IN ('invoice','credit_note','partial_credit_note')` (NULL legado
+      sigue fuera); `DianLease` gana `kind` y `targetInvoiceId`. La escritura de 11.7 pasa a `writeStampRead(client,
+      { documentId, kind, previous }, stamp)` con guard `document_kind = $4`; `applyInvoiceStampRead` la envuelve
+      (factura, sin cambio de efecto). `recordInvoiceStampErrors` sigue solo para facturas.
+    - **Pasada (11.8):** NC → `GET /v1/credit-notes/{id}` (`readCreditNoteStamp`, 11.5) y el módulo nuevo; nunca
+      `/stamp/errors` (no documentado para NC, §10.1-C). `dian.refresh` lleva el `kind` real; `anomaly` → `uncertain`.
+    - **NC total `Accepted`:** claim `annulling` cuyo `last_error` **nombra esta NC** (§H 4.9) → `annulled`
+      (`markClaimAnnulled`, guard `annulling`) + original → `Annulled` (`markOriginalAnnulled`, ahora compartido con
+      `writeAnnulmentRows`) + fila NC `Accepted` con su CUDE. **`Rejected`:** claim sigue `annulling`; su motivo pasa a
+      «La DIAN rechazó…» (`markAnnulmentUnconfirmed`).
+    - **NC parcial `Accepted`:** `resolveLateAcceptedCreditNoteClaim` (`creditNoteClaims.ts`): lock `invoice_claims` →
+      todos los `credit_note_claims` de la factura → `resolved` solo si cabe. **`Rejected`:** claim `unknown` →
+      `rejected` con el motivo de 4.10 (`markLateRejectedCreditNoteClaim`).
+    - **Tope sin el total de la factura** (no se guarda: lo da Provet en la ruta): `unknown` ya cuenta en Σ activas y
+      C-10 no anula con él activo → resolverlo no añade crédito; `rejected` cabe si **no hay otro crédito activo** (su
+      adquisición probó `ya acreditado + monto ≤ total` con `ya acreditado ≥ 0`). Con otro crédito activo →
+      `cap_unproven`; factura en anulación, anulada o re-facturada → `cap_exceeded`. Ambos: **ROLLBACK, nada escrito**
+      (ni el estado crudo), anomalía auditada en cada lectura. Cálculo del tope expuesto con `client`:
+      `activeCreditCents` (también lo usa `acquireCreditNoteClaim`).
+    - Códigos nuevos en `DIAN_REFRESH_CODES`: `claim_unchanged`, `cap_exceeded`, `cap_unproven`
+      (`CreditNoteReadCode`, en el mapper).
+  - **Desvíos de §10.2-E (del `/code-review high`):** (#2) NC total `Accepted` con el claim en otro estado (liberado
+    por un admin —el paso que pide el propio `last_error`—, anulado, de vuelta a `emitted`): el original pasa a
+    `Annulled` **igualmente** (es el hecho DIAN; dejarlo `Accepted` permite pulsar «Anular» de nuevo) y el claim no se
+    toca + `claim_unchanged`. §10.2-E decía «solo la fila». (#1) NC parcial `unknown` que la DIAN rechaza → `rejected`:
+    sin esto el claim contaba y bloqueaba C-10 para siempre (un `unknown` con documento no es liberable). (#6) el
+    claim `annulling` debe nombrar la NC en `last_error` (acoplamiento de texto: todo `markAnnulmentUnconfirmed`
+    escribe el id; un motivo sin id → `claim_unchanged`, fail-closed).
+  - **Postgres 16 local** (DDL de `invoices` + `SQL_T11`, `SQL_C19`, `SQL_T6`): cierre total, total sin claim, total
+    `Rejected`, parcial sola/`cap_unproven`/`cap_exceeded`/`unknown` con otro crédito/`unknown`+`Rejected`; **carreras**
+    40× cierre tardío vs `acquireCreditNoteClaim` (30.000 + 30.000 sobre 50.000) → 0 sobre-créditos, 0 deadlocks,
+    ambos órdenes (23/17); 40× vs `acquireAnnulmentClaim` → nunca `annulling` + `resolved`, 0 deadlocks (22/18);
+    lease con los 3 tipos y sin NULL. **Mutaciones** (14, todas detectadas): quitar la suma, el chequeo del claim de
+    la factura o su `invoice_id`, sumar también para `unknown`, aceptar cualquier estado del claim, aceptar
+    `annulling` sin motivo o de otra NC, COMMIT tras el tope, decidir por `statusRaw` (sin CUDE), no anular el
+    original, no mover `unknown`→`rejected`, no actualizar el motivo, bloquear el claim siempre.
+  - **Tamaño:** `dianStatusStore.ts` 150 → 175, `dianRefresher.ts` 185 → 194 (límite flexible, nota de 11.8);
+    `creditNoteClaims.ts` 385 → 469 (ya violado; el cierre tardío vive con el tope que protege).
+
+- [x] **11.9a — Historial: solo una NC `Accepted` anula el original** — (este commit), 3.005 tests
+  - **Decidido (Jean, 2026-10-06):** cierra la decisión pendiente de §H (4.9) «Historial y claim discrepan» y el abierto
+    (11.9) #3. Hoy `buildAnnulmentHistory` anula el original salvo NC `Rejected`; una NC `Draft` que la DIAN rechaza
+    después deja original `Annulled` + NC `Rejected` + claim `annulling` («la factura sigue vigente»).
+  - Modelo: **Opus** — documento DIAN e historial (T4). Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/invoiceHistory.ts` (`buildAnnulmentHistory`: `annulledOriginal` solo si
+    `creditNoteStatus === "Accepted"`), `src/app/page.tsx` (toast del caso no `Accepted`: «… la factura X sigue vigente
+    hasta que la DIAN acepte la nota crédito»), tests de los cuatro llamadores que heredan la regla sin tocar su código:
+    `recordAnnulment`, reconciliador T6 (`writeAnnulmentRows`, 6.7), reparación 4.7 (`invoiceHistoryRepair.ts`) y el
+    respaldo local de `page.tsx`.
+  - Aceptación: NC `Accepted` → original `Annulled` (igual que hoy); `Draft`/sin estado/desconocido/`Rejected` → original
+    intacto y `annulledOriginal: null`; 11.9 lo anula cuando la DIAN acepta (test existente de `dianCreditNoteStore`);
+    toast correcto por estado; gates.
+  - Sin migración: `credit_note_claims` = 0 y ninguna fila `credit_note` en producción (§10.1-B).
+  - **Efectos conocidos (aceptados):** mientras la NC está `Draft`, (a) el historial muestra la factura `Accepted` con
+    «Anular» visible, pero el servidor responde 409 (claim `annulling`, `acquireAnnulmentClaim` solo mueve `emitted`);
+    (b) el detector de anulaciones (`annulmentDetector.ts:97`) la lista como candidata si Provet ya tiene la NC. Ambos
+    desaparecen cuando 11.9 lee `Accepted`.
+  - Commit: `fix(history): only a DIAN-accepted credit note annuls the original`
+  - Depende de: 11.9.
+  - **Hecho.** `buildAnnulmentHistory`: `annulledOriginal` solo si `creditNoteStatus === "Accepted"` (antes `!== "Rejected"`).
+    Los cuatro llamadores heredan la regla sin cambiar su lógica: `recordAnnulment` (route), `writeAnnulmentRows`
+    (reconciliador T6), reparación 4.7 y el respaldo local de `page.tsx`. **`page.tsx`:** toast y fusión del historial
+    extraídos a `annulmentToastMessage` y `applyAnnulmentToHistory` (en `invoiceHistory.ts`, testeables); el toast no
+    `Accepted`/`Rejected` dice «… la factura X sigue vigente hasta que la DIAN acepte la nota crédito». **Del
+    `/code-review high` (#4):** la respuesta del servidor sin `annulledOriginal` (NC no aceptada, rollback,
+    `persisted: false`) ya no cae al respaldo local (`??` → `server ? … : local`): antes la UI podía mostrar `Annulled`
+    un original que la BD no anuló. Tests: mapper (`Draft`/sin estado/`Sent`/`Annulled`/`Rejected` → `null`; solo
+    `Accepted` anula; toast por estado; fusión con y sin servidor), `recordAnnulment` (`Draft`/sin estado → original
+    `Accepted`, sin `UPDATE invoices`), `writeAnnulmentRows` (`Accepted`/`Draft`/`Rejected`), reparación (`Draft`),
+    route (`Draft` → `annulledOriginal: null`). El cierre tardío ya lo cubría 11.9 (`dianCreditNoteStore.test.ts`).
+    **Mutaciones:** volver a `!== "Rejected"` → 11 tests fallan; volver a `??` en la fusión → 1. Comentarios de la regla
+    vieja actualizados (`route.ts`, `invoiceHistoryStore.ts` ×3, `claimReconciler.ts`).
+  - **Tamaño:** `invoiceHistory.ts` 419 → 449, `page.tsx` 465 → 459.
+
+- [x] **11.9b — Claims con NC devuelta y no aceptada: no liberables por el admin** — (este commit), 3.013 tests
+  - **Decidido (Jean, 2026-10-06):** revierte la decisión de 4.10 («`rejected` liberable con aviso») y cierra el
+    abierto (11.9) #5 y el riesgo (a) de §H (4.10). Con 11.9 el cierre es automático; liberar solo sirve para re-emitir
+    desde la app un documento que sigue vivo en Siigo → doble crédito / doble declaración.
+  - Modelo: **Opus** — liberación de claims (T3/T4). Salvaguarda: `/code-review high`.
+  - Archivos: `src/services/creditNoteClaims.ts` (`releaseCreditNoteClaimAsAdmin`: el `DELETE` excluye también
+    `rejected` con `siigo_credit_note_id`), `src/services/invoiceClaims.ts` (`releaseClaimAsAdmin`: excluye `annulling`
+    con `last_error` no vacío —solo lo escribe `markAnnulmentUnconfirmed`, verificado por grep—; nuevo resultado
+    `refused_unconfirmed` → 409; `annulmentUnconfirmedMessage`: «se cierra sola cuando la DIAN la acepte; no la
+    libere»), `src/mappers/invoiceClaimsAdmin.ts` (pistas y `releasable: false` para ambos casos, como el `unknown` con
+    documento de 4.10), `src/mappers/auditEvent.ts` (código del 409 en la tabla de `claim.admin_release`), rutas
+    `invoice-claims`/`credit-note-claims` + tests.
+  - Aceptación: `annulling` **sin** motivo (intento muerto) sigue liberable; `annulling` con motivo → 409 sin borrar;
+    `rejected` con documento → 409 sin borrar; `unknown` con documento sigue 409; `pending`/`unknown` sin documento
+    siguen liberables; panel sin botón en los dos casos nuevos; auditoría del rechazo; gates.
+  - **Consecuencia aceptada:** una NC que la clínica **abandona** (no la corrige en Siigo Nube) deja el claim bloqueado
+    para siempre: NC total → `annulling` (la factura sigue vigente y facturada: correcto, pero no se puede intentar
+    otra anulación desde la app); NC parcial → `rejected` (no cuenta en el tope; esa NC de Provet no se puede re-emitir
+    desde la app). Salida: anular en Siigo Nube (respuesta 7 de §10.5) y, si hace falta reabrir, una acción admin
+    nueva «devolver a emitida» (no destructiva) → abierto, fuera de 11.9b.
+  - Commit: `fix(claims): refuse to release a claim whose credit note Siigo returned unaccepted`
+  - Depende de: 11.9.
+  - **Hecho.** **Factura:** `releaseClaimAsAdmin` — el `DELETE` añade `AND NOT (status = 'annulling' AND last_error IS
+    NOT NULL)`; si no borra y el claim es `annulling` con motivo → `refused_unconfirmed` (si no, `refused_emitted`
+    como antes). Ruta: 409 `claim_annulment_unconfirmed` («… se cierra solo cuando la DIAN la acepte; desbloquearla
+    permitiría facturar de nuevo una consulta ya facturada»); auditoría `claim.admin_release` → `blocked` /
+    `refused_unconfirmed` (`CLAIM_RELEASE_REFUSALS`). `annulmentUnconfirmedMessage` (el `last_error` de 4.9): «El
+    bloqueo se cierra solo cuando la DIAN la acepte; no lo libere» (antes: «un administrador libera este bloqueo»).
+    Único escritor de `last_error` sobre `annulling` verificado por grep: `markAnnulmentUnconfirmed`
+    (`markAmbiguous` lo evita a propósito, `claimReconciliationStore.ts:388`). **NC parcial:**
+    `releaseCreditNoteClaimAsAdmin` — `NOT (status IN ('unknown', 'rejected') AND siigo_credit_note_id IS NOT NULL)`;
+    el 409 sigue siendo `claim_resolved`/`refused_resolved` (cubre los tres rechazos; mensaje generalizado: «ya existe
+    en Siigo (aceptada, sin aceptación o rechazada por la DIAN)»). **Panel:** `claimStatusPresentation(status,
+    lastError)` → `annulling` con motivo: «NC sin aceptación de la DIAN», `releasable: false`;
+    `creditNoteClaimPresentation("rejected", id)` → `releasable: false` («el bloqueo se cierra solo cuando la DIAN la
+    acepte»); `rejected` sin documento (ningún flujo lo produce: ambos escritores fijan el id) sigue liberable, igual
+    que el servidor. `InvoiceClaimsPanel.tsx` pasa `c.lastError`.
+  - **Del `/code-review high` (8 hallazgos):** aplicados (#4) mensaje del 409 de NC («ya se emitió» era falso para una
+    rechazada) y (#6) «con motivo» = `last_error IS NOT NULL` en SQL, clasificación y panel (el plan decía «no
+    vacío»; `''` quedaba liberable aquí y excluido del reconciliador, `claimReconciliationStore.ts:59`: un estado
+    clasificado de dos formas; ahora fail-closed y un solo predicado). #1/#2 (claim bloqueado para siempre si la NC se
+    abandona o el tope falla) = consecuencia aceptada del plan → §H. Descartados: #3 `last_error` viejos con «un
+    administrador libera» (sin filas: ninguna NC en producción, §10.1-B); #5 carrera `DELETE`→`SELECT` que solo cambia
+    el texto del 409 (patrón de 3.5, nada se borra); #7 helper `isAnnulmentUnconfirmed` (toca 4 módulos fuera de
+    11.9b); #8 entrada genérica `rejected` liberable sin documento (refleja al servidor).
+  - **Postgres 16 local:** ambos `DELETE` sobre `annulling` NULL/`''`/con motivo, `pending`/`unknown` con motivo,
+    `emitted` y NC `rejected`/`unknown` con y sin documento, `pending`, `resolved`: solo se borran los liberables.
+  - **Mutaciones** (todas detectadas): quitar la exclusión del `DELETE` de factura (3 tests), no clasificar
+    `refused_unconfirmed` (1), volver a excluir solo `unknown` en NC (2), quitar las dos ramas del panel (2).
+  - **Tamaño:** `invoiceClaims.ts` 514 → 524, `creditNoteClaims.ts` 472 → 474, `invoiceClaimsAdmin.ts` 431 → 454
+    (ya violados; cambios mínimos).
+
+- [x] **11.10 — Guard: solo se anula un original `Accepted` (servidor)** — (este commit), 3.035 tests
+  - Modelo: **Opus** — documento DIAN y anulación.
+  - Archivos: `src/app/api/credit-notes/route.ts` + test, `src/services/errorTranslator.ts`.
+  - Cambio: tras `fetchInvoiceSource`, si `stamp.status` crudo ≠ `Accepted` → 409 `source_not_accepted` **antes** del
+    claim y sin POST. §1B por escrito: documentado (`Draft`/`Rejected` no recibidos por la DIAN, `…REFERENCIA…:486-491`);
+    no es artefacto de demo; radio = el mismo que ya impone la UI (`page.tsx:273`), así que no bloquea nada que hoy pase.
+  - Aceptación: original `Draft`/`Rejected`/sin `stamp` → 409 sin claim ni POST; `Accepted` → flujo actual; gates.
+  - Commit: `fix(credit-notes): refuse to annul an invoice the DIAN has not accepted`
+  - Depende de: — (puede ir antes del DDL). Requiere la respuesta 5.
+  - **Hecho.** Respuesta 5 de §10.5 **asumida por defecto** (no estaba registrada; mismo criterio que 11.1 con 2 y 6).
+    `notAcceptedAdvice` en `route.ts`, tras `fetchInvoiceSource` y **antes** del espejo y del claim: lee el `stamp`
+    con `toStampRead` (11.5, ahora exportado) y compara el `status` crudo y exacto, como `decideDianTransition` (11.4).
+    `Accepted` → flujo actual; `Draft` o sin `stamp` (nunca enviada: el historial ya la lee como `Draft`,
+    `schemas/siigo.ts`) → «espere a que la DIAN la acepte»; `Rejected` → «corríjala y reenvíela desde Siigo Nube»;
+    `stamp` ilegible / estado desconocido / no exacto (`" accepted "`) → «verifique en Siigo Nube» (fail-closed). Todos
+    → 409 `source_not_accepted`, sin claim ni POST, «No se envió nada y la factura no quedó bloqueada». Si Siigo
+    devolvió **otra** factura el guard no opina y el espejo responde `credit_note_source_unverified`.
+    **Desvíos de archivos:** `auditEvent.ts` (`source_not_accepted: [409]` → `blocked`; sin él la auditoría lo
+    contaba `failed`), `siigoDianStatus.ts` (`export`), y en `errorTranslator.ts` el código va a la lista de
+    pass-through (como `annulment_not_allowed`), no a la tabla: el consejo por estado lo da la ruta.
+    **Del `/code-review high` (8 hallazgos):** aplicados #1 pass-through (la UI mostraba el texto genérico), #3 sin
+    `stamp` = `Draft`, #5 reutilizar `toStampRead` en vez de un segundo parser, #6 id antes que estado. Descartados por
+    spec: #4 comparar sin `trim` (spec: «crudo»; regla de 11.4) y #7 prefijo `credit_note_source_` (nombre fijado por
+    la spec); #8 test del camino `Accepted` redundante (es el criterio de aceptación). #2 → §H (NC parcial).
+    **Mutaciones:** guard `!== "Rejected"` → 14 tests fallan; sacar el código del pass-through → 1.
+
+- [x] **11.11 — UI del historial y aviso en la pantalla principal** — (este commit), 3.043 tests
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/components/InvoiceHistory.tsx`, `src/app/page.tsx`, `src/components/StatusBadge.tsx`.
+  - Cambio: §10.1-F: etiqueta «Rechazada por la DIAN», detalle desplegable, «Última consulta DIAN», «Consultar DIAN»
+    (llama a 11.12), banner «N rechazadas»; mensaje de `page.tsx:414` → «La DIAN rechazó la factura N. No la vuelva a
+    emitir aquí: corríjala y reenvíela desde Siigo Nube».
+  - Aceptación: estados por fila en test de componente; el banner no hace peticiones; gates.
+  - Commit: `feat(history): show DIAN rejection details and manual status check`
+  - Depende de: 11.6 (campos); el botón, de 11.12. El mensaje de `:414` puede ir solo y antes.
+  - **Hecho.** `StatusBadge`: «Rechazada por la DIAN». `InvoiceHistoryRow` lleva `stampRequested`, `documentKind`,
+    `dianCheckedAt`, `dianErrors`; helpers puros `canCheckDian` (mismo predicado que 11.7: `stampRequested` + `invoice` +
+    `Draft`/`Rejected`), `countDianRejected`, `formatDianCheckedAgo(checkedAt, now)`. `InvoiceHistory`: `<details>` con
+    el rechazo (solo `Rejected` con `dian_errors`) + instrucción de Siigo Nube, «Última consulta DIAN: hace N min», y
+    botón «Consultar DIAN» **solo si llega `onCheckDian`**. `page.tsx`: banner «N facturas rechazadas por la DIAN»
+    (derivado de `history`, 0 peticiones) y mensaje de `:414` con el número de factura.
+  - **Hecho en 11.12:** `page.tsx` pasa `onCheckDian` y `busyDianCheck` (`handleCheckDian`). Test: `InvoiceHistory.test.ts` (`renderToStaticMarkup`, como `ConsultationQueue.test.ts`).
+
+- [x] **11.12 — Consulta manual por fila** — (este commit), 3.121 tests
+  - Modelo: **Opus** — escribe el estado DIAN del historial.
+  - Archivos: `src/app/api/invoices/[id]/dian-status/route.ts` (nuevo) + test, `src/mappers/auditEvent.ts`.
+  - Cambio: §10.2-G.
+  - Aceptación: throttle 60 s sin Siigo; fila `Accepted`/`Annulled` → 409 sin Siigo; empleado y admin; auditoría
+    `trigger: "manual"`; `maxDuration` en `maxDuration.test.ts`; gates.
+  - Commit: `feat(dian): on-demand DIAN status check for one document`
+  - Depende de: 11.7 (11.9 para NC).
+  - **Hecho.** `POST /api/invoices/[id]/dian-status` (`requireSession`, empleado y admin; id con el schema de la
+    descarga, movido a `schemas/siigoDocumentId.ts`; `maxDuration = 60`, presupuesto `DIAN_CHECK_BUDGET_MS = 50 s`,
+    fijado en `maxDuration.test.ts`). Lógica en `services/dianManualCheck.ts` — `checkDianDocument` corre **la misma
+    pasada de 11.8** (`runDianRefresh`, `maxSiigoRequests = 2`, `maxDocs = 1`) con el lease inyectado
+    (`deps.lease`, nuevo): mismo lector, decisión, escrituras (factura y, 11.9, NC con su claim), `/stamp/errors`,
+    liberación del lease no leído y `dian.refresh`. Así se cumple la nota de 11.7 (#2): lease de **una** fila y luego
+    `applyInvoiceStampRead`, nunca escribir sin lease.
+    - **Lease manual** (`leaseDianDocument`): el mismo sello que `leaseDianCandidates` (`dian_checked_at = now()`,
+      contador con tope), puerta `status ∈ {Draft, Rejected}`, `document_kind` conocido, `stamp_requested IS TRUE`
+      salvo admin (`$2`), y `dian_checked_at` ≤ now − 60 s (`DIAN_MANUAL_THROTTLE_MS`) en lugar del calendario.
+      Condición repetida dentro (`FOR UPDATE`, sin `SKIP LOCKED`: espera y re-evalúa) y fuera. Tras un clic el punto
+      del calendario queda consumido (la pasada no relee el mismo punto).
+    - **Sin lease → por qué** (una lectura de la fila): no existe → 404 `invoice_not_found`; `Accepted`/`Annulled` →
+      409 `dian_check_not_applicable` (`settled`); `document_kind` NULL → 409 (`unknown_kind`, también admin);
+      `stamp_requested` no `true` y empleado → 409 (`stamp_not_requested`); leída en 60 s → 200 `throttled` con la
+      fila; pasa todas las puertas sin lease (se movió bajo el clic) → 409 `dian_check_busy`. Ninguno llama a Siigo.
+    - **Con lease:** 200 `{ result: "checked", outcome: accepted | rejected | unchanged, entry }` (la fila releída;
+      `null` si la relectura falla). Siigo no respondió / sin tiempo → 502 `siigo_unavailable` (lease devuelto: el
+      reintento no queda limitado). Escritura fallida → 503.
+    - **Auditoría:** `DIAN_REFRESH_TRIGGERS` = `RECONCILE_TRIGGERS` + `manual`, solo en `dian.refresh` (los demás
+      eventos no lo aceptan); `actor_role` = rol de la sesión (`DianRefreshOptions` es una unión: `manual` exige
+      `actor`).
+    - **UI:** `page.tsx` cablea `onCheckDian`/`busyDianCheck` (11.11); `mappers/dianCheck.ts` parsea la respuesta,
+      reemplaza la fila por id y arma el toast desde el estado **actual** de la fila (nunca promete otra consulta
+      automática). El botón sigue con `canCheckDian` (factura con envío pedido): el forzado de admin existe en el
+      servidor, sin botón propio.
+  - **Decisión (§H «11.1, para 11.12»):** empleado = solo `stamp_requested IS TRUE`; admin fuerza filas `NULL`/`false`
+    (cada clic = 1 GET sobre un `Draft` que puede ser final). Filas legadas sin `document_kind`: nadie (la decisión
+    de 11.4 necesita el tipo).
+  - **Desvíos de archivos:** además de los 2 previstos, `dianManualCheck.ts` (nuevo, para no inflar
+    `dianStatusStore.ts`: este solo exporta `US`, `LeaseRow`, `LEASE_RETURNING`, `toLease`), `dianRefresher.ts`
+    (`deps.lease`, trigger `manual`), `httpTimeout.ts` (`DIAN_CHECK_BUDGET_MS`), `schemas/siigoDocumentId.ts`
+    (schema compartido, sin duplicarlo), `mappers/dianCheck.ts` y `page.tsx` (botón de 11.11).
+  - **Postgres 16 local** (`invoices` mínima + `SQL_T11_estado_dian.sql`): matriz de 12 filas × empleado/admin
+    (estados, `stamp_requested` NULL/false, `document_kind` NULL/NC/parcial, 59 s/61 s/futuro), liberación
+    µs-exacta y contador restaurado; 20 × 8 clics simultáneos → exactamente 1 lease por ronda, contador = 1;
+    20 × clic vs `leaseDianCandidates` → exactamente 1 lector; extremo a extremo con Siigo falso (`Accepted` →
+    fila `Accepted` + CUFE, 1 GET; segundo clic → `settled` sin GET; 5 s → `throttled`; 500 → lease devuelto
+    µs-exacto; sin tiempo → fila intacta). 39/39. **Mutaciones** (todas detectadas): sin puerta `stamp_requested`
+    (2), throttle invertido (4), `Accepted` candidata (1), sin `FOR UPDATE` **y** sin condición exterior (2);
+    `throttled` sin `recent`, forzar siempre, clasificar sin puerta de empleado (tests unitarios). Quitar solo una de
+    las dos guardas de concurrencia no lo detecta nada: cada una basta sola (el `UPDATE` re-evalúa tras esperar).
+  - **Del `/code-review high` (9 hallazgos):** aplicados #1 (503 tras un fallo al guardar el detalle con el lease
+    retenido: mensaje «reintente en 1 minuto», válido en ambos casos), #3 (toast «se volverá a consultar
+    automáticamente» falso tras 72 h, fila forzada, 404 o `row_changed`: ahora dice el estado actual), #4
+    (`busyDianCheck` de un solo id: el `finally` de A soltaba el de B), #5 (`recent` sin usar: ahora distingue
+    `throttled` de `busy`), #6 (doble lectura de la fila), #7 (lease dentro de `deps.lease`: sin bandera ni
+    liberación propia) y #8 (`as DianRefreshOptions` del test anulaba la unión). #2 y #9 → §H.
+  - **Tamaño:** `dianRefresher.ts` 194 → 199, `dianStatusStore.ts` 175 → 181 (límite flexible, nota de 11.8);
+    `page.tsx` 468 → 488 (ya violado).
+
+- [x] **11.13 — Panel «Estado DIAN» en Ajustes y `reason` de la cola** — (este commit), 3.067 tests
+  - Modelo: **Opus** — toca el mapper de estado de la cola (`queueState.ts`); el panel solo es UI.
+  - Archivos: `src/components/DianStatusPanel.tsx` (nuevo), `src/app/settings/page.tsx`, `src/mappers/queueState.ts`.
+  - Cambio: panel admin (rechazadas, `Draft` > 1 h con envío pedido, > 72 h «Sin respuesta DIAN», latido) con datos del
+    `GET /api/invoice-history`; `reason: "dian_pending"` en FACTURADO. `canBill` sin cambio.
+    **+ (de 11.9):** anomalías de NC (`dian.refresh` con `cap_exceeded`/`cap_unproven`/`claim_unchanged`).
+  - Aceptación: test de `queueState` (fila 9 intacta, `dian_pending` nuevo); gates.
+  - Commit: `feat(settings): DIAN status panel and pending-DIAN queue reason`
+  - Depende de: 11.6, 11.8.
+  - **Hecho.** Cola: `QueueHistoryInput.claimRowStampRequested` (`bool_and(i.stamp_requested)` de la fila del claim,
+    mismo SELECT de `QUEUE_STATE_SQL`); `emitted` + fila `Draft` + `true` literal → FACTURADO `dian_pending` («Facturada
+    (id); pendiente de la DIAN»). Fila 9 (`Rejected` → ERROR) intacta con cualquier valor del flag; `canBill` sin
+    cambio. Panel (solo admin, al montar + «Actualizar», 0 Siigo): `DianStatusPanel.tsx` + `DianDocList.tsx`; lecturas
+    en `services/dianPanelLoad.ts`; secciones en `mappers/dianStatusPanel.ts` (rechazadas con detalle, `Draft` con
+    envío pedido 1–72 h, «Sin respuesta DIAN» ≥ 72 h, bloqueos por NC sin aceptar: `annulling` con motivo + NC
+    parcial `rejected`/`unknown` con documento, marcados «la consulta automática ya no la revisa» con el mismo
+    predicado que `DUE`) y `mappers/dianAnomalies.ts` (`cap_exceeded`/`cap_unproven`/`claim_unchanged` agrupadas por
+    documento, 30 días, ≤ 5 páginas de 200 con aviso de cobertura). Latido: `heartbeatNotice` de 6.11. Una fuente
+    ilegible → aviso y sin «Sin documentos pendientes»; historial ilegible → nada.
+  - **Desvíos del plan (archivos):** además de los 3 previstos, `queueStateStore.ts` (el flag no estaba en el cruce) y
+    `invoiceHistoryStore.ts`/`invoiceHistory.ts` (`dianStatusChangedAt` en el historial: sin él, el panel no puede
+    saber si un `Rejected` salió del lease de 30 d). Los 2 módulos nuevos (`dianAnomalies.ts`, `dianPanelLoad.ts`) y
+    `DianDocList.tsx` existen para respetar las 150 líneas.
+
+- [x] **11.14 — Cierre de T11** — (este commit), 3.121 tests (cierre en §10.6)
+  - Modelo: **Sonnet** — documentación.
+  - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `EVIDENCIA_APIS.md` si 11.3 corrió.
+  - Cambio: tabla de cierre contra el código (objetivo de §2 + reglas de 10.1-C/D).
+  - Commit: `docs: close task 11 (DIAN status tracking)`
+  - Depende de: 11.1–11.13 (incl. 11.9a y 11.9b).
+
+**Resumen de modelos:** Opus (+ `/code-review high`): 11.1, 11.4, 11.6, 11.7, 11.8, 11.9, 11.10, 11.12, 11.13 ·
+Sonnet: 11.3, 11.5, 11.11, 11.14 · Haiku: 11.2 (y el registro de la medición de 11.3). **Requieren a Jean:** 11.2
+(SQL), ejecución de 11.3 (credenciales de producción, P-1) y las respuestas de §10.5 antes de 11.1 (2, 6), 11.7 (3, 4),
+11.9 (5→6), 11.10 (5) y 11.11 (7).
+
+### 10.4 Riesgos y abiertos
+
+- **Forma del `stamp` sin medir (P-1):** si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada**
+  (fail-closed) y todo queda «Sin respuesta DIAN» a las 72 h: visible, no silencioso. 11.3 lo confirma.
+- **`/stamp/errors` sin forma documentada:** el parser es permisivo y solo muestra texto; nunca decide. Puede traer
+  datos del cliente → no va a `audit_events` ni a logs.
+- **¿Rechazo síncrono o asíncrono?** Desconocido. El diseño cubre ambos (el POST ya guarda `Rejected`; el refresco ve
+  el asíncrono).
+- **`Rejected` corregido en Siigo Nube con otro `id`:** si Siigo creara un documento nuevo al reenviar, el refresco
+  nunca vería el `Accepted` y la fila quedaría `Rejected` (seguro: el claim sigue bloqueando; visible en el panel).
+  Solo la medición lo resuelve.
+- **Cambio sandbox → producción:** los ids de sandbox no existen en producción (404). Las filas viejas tienen
+  `stamp_requested` NULL → no candidatas; si un admin las consulta a mano, 404 = `not_found` sin escritura.
+- **Cupo compartido con emisiones en vivo:** la fase DIAN solo usa lo que dejan los claims y corta en el primer
+  no-2xx; los 404 cuentan para el 80 % de errores de Siigo → por eso `stamp_requested` NULL no es candidato.
+- **El aplanado `Draft` del POST** (`siigo.ts:312-317`) sigue existiendo; el historial puede mostrar `Draft` para un
+  estado desconocido hasta la siguiente consulta. Cambiarlo es T10/P-1.
+- **Tamaño de archivo:** módulos nuevos ≤ 150 líneas; `claimReconciler.ts` no crece.
+- **Cron sin verificar (§8.6):** si el `schedule` no corre, solo queda el botón por fila; el latido del panel lo avisa.
+
+### 10.5 Preguntas para Jean
+
+1. **¿Una factura RECHAZADA por la DIAN mantiene el claim `emitted` (no se puede volver a facturar desde la app) y se
+   corrige/reenvía en Siigo Nube?** **Por defecto: sí** (regla de 10.1-D).
+2. **DDL de 11.1** (8 columnas en `invoices` + índice; sin tocar `invoice_claims` ni el `CHECK` de estado). **Por
+   defecto: sí.**
+3. **Disparo:** pasada horaria existente + botón por fila para **cualquier** sesión; **no** al abrir el historial ni
+   en la cola. **Por defecto: sí.**
+4. **Calendario:** 5 min → 15 min → 1 h → 6 h → 24 h; a las 72 h «Sin respuesta DIAN»; `Rejected` cada 24 h durante 30
+   días. **Por defecto: sí.**
+5. **Guard de 11.10** (el servidor rechaza anular un original no `Accepted`, como ya hace la UI). **Por defecto: sí.**
+6. **¿El refresco cierra solo los claims de NC que la DIAN acepta tarde** (`annulling` → `annulled`; NC parcial
+   `rejected`/`unknown` → `resolved` si cabe en el tope)? Es la opción (c) de §H (4.10). **Por defecto: sí.**
+7. **¿Quién corrige un rechazo en Siigo Nube** (recepción, admin o contadora) y **qué pasa si se decide abandonar el
+   documento** en vez de corregirlo? **Por defecto:** el aviso lo ve todo el mundo; corrige quien tenga acceso a Siigo
+   Nube; abandonar = anulación en Siigo fuera de la app, y la fila queda `Rejected` con el claim bloqueando hasta que un
+   admin decida (se registra como abierto).
+8. **Filas viejas (las 6 `Draft` de septiembre, sandbox):** `stamp_requested` NULL → nunca se consultan solas. **Por
+   defecto: sí.**
+9. **Nombre:** «RECHAZADO_DIAN» es la etiqueta de UI/cola; en BD se mantiene el valor `'Rejected'` (ya admitido por el
+   `CHECK`), sin estado nuevo. **Por defecto: sí.**
+
+### 10.6 Cierre de T11 (2026-10-06, tras 11.13)
+
+Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests (120 archivos).
+
+**Objetivo de §2** (reconsultar a Siigo el estado DIAN fuera de la emisión; leer el motivo del rechazo; reflejar `Rejected` en historial, cola y Ajustes; cerrar las NC que la DIAN acepta tarde):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Columnas de estado DIAN en `invoices` (8) + índice parcial, aplicadas y verificadas en producción | ✅ | `docs/SQL_T11_estado_dian.sql`; V1–V4 en 11.2 |
+| Escritura en origen de `stamp_requested`/`document_kind`/`target_invoice_id` | ✅ | 11.6 (`invoiceHistory.ts`, `invoiceHistoryStore.ts`) |
+| Lector crudo de `stamp` y de `/stamp/errors` (parser permisivo, ≤ 2.000 car.) | ✅ | `src/services/siigoDianStatus.ts` |
+| Decisión pura fail-closed (`Accepted` solo con CUFE/CUDE; `Rejected` solo si el texto es `Rejected`; monótona) | ✅ | `src/mappers/dianStatus.ts` |
+| Lease con calendario (5 min → 15 min → 1 h → 6 h → 24 h; 72 h; `Rejected` 24 h × 30 d) y transición con guard `status = $prev` | ✅ | `src/services/dianStatusStore.ts` |
+| Pasada dentro del endpoint de T6, tras claims y reparaciones, con el cupo restante | ✅ | `src/services/dianRefresher.ts`, `src/app/api/claims/reconcile/route.ts` |
+| Auditoría `dian.refresh` sin texto de `/stamp/errors` | ✅ | `auditEvent` (lista blanca `.strict()`), `dianRefresher.ts` |
+| Botón por fila (cualquier sesión, 60 s por fila) | ✅ | `POST /api/invoices/[id]/dian-status`, `dianManualCheck.ts` |
+| `Rejected` visible: historial («Rechazada por la DIAN» + detalle), aviso en la pantalla principal, cola, panel admin en Ajustes | ✅ | `StatusBadge`, `InvoiceHistory`, `page.tsx:434,463`, `queueState.ts` (`dian_pending`), `DianStatusPanel.tsx`, `dianPanelLoad.ts` |
+| NC aceptadas tarde cierran el claim (`annulling` → `annulled` + original `Annulled`; NC parcial → `resolved` si cabe) | ✅ | `src/services/dianCreditNoteStore.ts` (11.9) |
+| Solo una NC `Accepted` anula el original (historial) y un claim con NC devuelta no se libera | ✅ | 11.9a (`buildAnnulmentHistory`), 11.9b (`releaseClaimAsAdmin`) |
+| Guard de servidor: no se anula un original que no esté `Accepted` | ✅ | `credit-notes/route.ts` (`notAcceptedAdvice`, 409 `source_not_accepted`) (11.10) |
+
+**Reglas de 10.1-C (fail-closed) y 10.1-D (claims):**
+
+| Regla | Estado | Evidencia |
+|---|---|---|
+| Solo `Accepted` + CUFE/CUDE no vacío → `Accepted`; `Accepted` sin CUFE = anomalía sin escritura | ✅ | `decideDianTransition` (`accepted_without_cufe`) |
+| Solo `Rejected` → `Rejected`; `stamp` ausente/`Draft`/desconocido/404/timeout/no-2xx → sin cambio | ✅ | `dianStatus.ts` y su test |
+| Nunca se baja desde `Accepted`/`Annulled`; `Rejected → Accepted` permitido | ✅ | `regression_on_accepted`; guard `status = $prev` en el almacén |
+| `/stamp/errors` nunca decide ni va a `audit_events` ni a logs | ✅ | solo se persiste en `invoices.dian_errors` |
+| Factura `Rejected`: el claim **sigue `emitted`** (no se libera, sin estado nuevo de claim) | ✅ | el refresco solo escribe `invoices`; `queueState` fila 9 → ERROR `dian_rejected` |
+| NC total no aceptada: `Accepted` posterior cierra; `Rejected` sigue `annulling` | ✅ | `dianCreditNoteStore.ts`, 11.9 |
+| NC parcial: `resolved` solo si Σ(NC activas) + esta ≤ total | ✅ | `dianCreditNoteStore.ts`, 11.9 |
+| Mensaje de rechazo en la emisión ya no induce a reintentar | ✅ | `page.tsx:434`: «No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube» (11.11) |
+
+**T11 cerrada con excepciones.** Lo que **no** está:
+- **P-1 sigue abierto: nadie ha medido un `stamp` real con CUFE ni la forma de `/stamp/errors`.** `scripts/medir-t11.ts` existe (11.3) pero **no se ha ejecutado** (credenciales de producción, 👤 Jean) y `EVIDENCIA_APIS.md` §1.3 **no se ha tocado**. Consecuencia ya diseñada: si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada** y todo queda «Sin respuesta DIAN» a las 72 h (visible, no silencioso). Si la forma difiere, se abre un ajuste de 11.4/11.5.
+- **Sin prueba contra Siigo real** de ninguna transición (`Draft → Accepted/Rejected`, `Rejected → Accepted`, NC aceptada tarde): todo está probado con dobles.
+- **Preguntas 7 y 8 de §10.5: respondidas por Jean (2026-10-06).** 7: corrige en Siigo Nube el admin/contadora; abandonar un documento rechazado = anulación en Siigo, fuera de la app (la fila queda `Rejected` y el claim bloquea hasta que un admin decida). 8: las filas anteriores a T11 (`stamp_requested` NULL) nunca se consultan solas. Sin cambio de código.
+- Fuera de alcance, sin cambio: timbrar/reenviar desde la app, anular en Siigo, webhooks.
+
+---
+
+## 11. Tarea 9 — Cliente DIAN completo (desglose)
+
+Primera del orden vigente tras T11 (§2). **Alcance:** que el bloque `customer` que la app manda a Siigo identifique
+al adquirente como la DIAN lo exige: tipo de documento correcto (añadir TI, PPT, PEP, NIT extranjero, consumidor
+final), NIT con dígito de verificación **calculado y validado**, persona natural vs. empresa según Provet, nombres
+con dos apellidos sin partir mal, y `address.city` + `fiscal_responsibilities` cuando Siigo los necesite. **Fuera:**
+crear/editar terceros en Siigo desde un panel propio, sincronizar Provet ← Siigo, reconstruir en el servidor todo el
+payload desde Provet (ver hallazgo D), contrato `Partner-Id`/`mail.send`/redondeo (T10), identidad por persona (T8).
+
+### 11.1 Diagnóstico (medido en el código, 2026-10-06, `37c8151`)
+
+**A. Ruta real del dato del cliente (Provet → navegador → servidor → Siigo).**
+
+| Paso | Dónde (línea) | Qué hace hoy |
+|---|---|---|
+| Lectura de Provet | `provetClientRawSchema` (`src/schemas/provetApi.ts:32-50`) | Trae `firstname`, `lastname`, `organization_name`, `customer_type` (texto), `id_number`, `vat_number`, `email`, `street_address`, `city` (texto libre), `country`. **No hay campo de tipo de documento** en Provet |
+| Fila de cola | `inferIdentification` (`src/mappers/provetToQueue.ts:49-58`) | `organization_name` no vacío → `NIT`; si no → `CC`. **Nunca** CE/PA/TI/PPT/PEP. `clientName` (`:24-29`) concatena `firstname + lastname` en **un** texto; `customer_type`, `street_address` y `city` **se descartan** |
+| Formulario | `quickEditFormSchema` (`src/mappers/consultationQueue.ts:261-283`), `QuickEditDrawer.tsx:133-137` | Select fijo `CC/CE/NIT/PA`; `email` **obligatorio** (`.email()`), `phone` ≥ 7; reutiliza `identificationSchema` |
+| Construcción del payload (navegador) | `buildEmissionPayload` (`consultationQueue.ts:418-434`) | Ruta Provet real = `syntheticClient` con **`client_type: "natural"` fijo** y `address: "—"` |
+| Bloque `customer` | `buildSiigoCustomer` (`src/mappers/customerNormalizer.ts:100-127`) | `person_type` desde `client_type` (→ siempre `Person`); `name` = `splitName` del texto completo; `check_digit` solo si el NIT trae guion; **sin** `address`, `phones`, `fiscal_responsibilities` |
+| Validación en el servidor | `invoiceRequestSchema.payload` → `siigoCustomerSchema` (`src/schemas/siigo.ts:109-140`) | `id_type` = cualquier texto de 1–5; `identification` alfanumérico ≤ 30; `check_digit` = un dígito **sin comprobar**; Company ⇒ 1 nombre. **Nada** liga `id_type` con el formato del número ni el DV con el NIT |
+| Envío | `provetToSiigo.ts:343` | `customer: buildSiigoCustomer(client)` tal cual |
+
+**B. Defectos medidos (F9 confirmado y ampliado).**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **Empresa emitida como persona natural.** La ruta Provet fija `client_type: "natural"` ⇒ `person_type: "Person"` y la razón social se parte en dos: «Veterinaria Los Andes SAS» → `["Veterinaria Los Andes", "SAS"]`. `siigoCustomerSchema` no lo detecta (solo valida Company ⇒ 1 elemento) | `consultationQueue.ts:432`, `customerNormalizer.ts:33-37,83-92` | 🔴 |
+| B2 | **DV del NIT nunca calculado ni validado.** `900123456-1` con DV erróneo pasa; `900123456` (sin guion) se envía sin `check_digit`; `9001234561` (10 dígitos, DV pegado) pasa la regex `\d{8,11}` y se envía como NIT **9001234561**: identificación equivocada en un documento legal | `schemas/provet.ts:15`, `customerNormalizer.ts:71-80` | 🔴 |
+| B3 | **Faltan tipos de documento.** Solo `CC(13)/CE(22)/NIT(31)/PA(41)`. Sin TI(12), PEP(47), PPT(48), NIT de otro país(50), documento extranjero(42), registro civil(11), NUIP(91). Un venezolano con PPT hoy se emite como CE o PA: tipo falso ante la DIAN | `customerNormalizer.ts:10-15`, `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC] | 🔴 |
+| B4 | **Sin consumidor final.** La regex de CC (6–10 dígitos) rechaza `222222222222` (12); `email` obligatorio en el formulario impide emitir a quien no da correo | `schemas/provet.ts:14`, `consultationQueue.ts:266` | 🟠 |
+| B5 | **Dos apellidos mal partidos.** Provet separa nombre y apellidos, la cola los junta y `splitName` los vuelve a partir por el **último** espacio: «María José Pérez Gómez» → `["María José Pérez", "Gómez"]`. Una sola palabra → nombre = apellido | `provetToQueue.ts:28`, `customerNormalizer.ts:40-47` | 🟠 |
+| B6 | **Regex más estricta que Siigo.** CC 6–10 vs. Siigo 3–13 dígitos (cédulas antiguas de 3–5 dígitos se rechazan); NIT 8–11 vs. 3–13 | `API_SIIGO_REFERENCIA_COMPLETA.md:1231-1232` | 🟡 |
+| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza**. **9.2 (sandbox):** con dirección crea el tercero; un tercero existente **no** se actualiza ⇒ rama X; sin dirección, sin reportar | [DOC] §3.2, §5.1; [OBS] sandbox `EVIDENCIA_APIS.md` §1.14 | 🟠 (🔴 si un tercero nuevo falla) |
+| B8 | **`id_type` sin lista blanca en el servidor** (`max(5)` de texto libre) | `siigo.ts:112` | 🟡 |
+
+**C. 🟠 Trampa de compatibilidad (la descubre este diagnóstico).** `invoiceHistoryEntrySchema.formSnapshot` y
+`historySnapshotSchema` reutilizan `quickEditFormSchema` (`src/mappers/invoiceHistory.ts:93,208`), que a su vez aplica
+`identificationSchema`. **Endurecer la validación del formulario (p. ej. exigir DV correcto) haría que filas ya
+guardadas dejen de parsear** y `GET /api/invoice-history` es todo-o-nada (§10.1-A). ⇒ T9 separa un esquema
+**estricto de entrada** (formulario y servidor en la emisión) de uno **tolerante de lectura** (historial). Ampliar el
+`enum` de tipos es superconjunto: no rompe filas viejas.
+
+**D. 🟠 Hallazgo — el servidor confía en el `customer` que arma el navegador.** C-12 rehace el **total** desde
+Provet (`invoices/route.ts:365`), pero el bloque `customer` llega del navegador y solo pasa `siigoCustomerSchema`.
+Reconstruirlo en el servidor desde Provet es más que T9 (otro viaje a `/client/`, contrato con el borrador del
+formulario). T9 lo mitiga poniendo **todas** las reglas de identificación en `siigoCustomerSchema` (servidor, no
+evadible). La reconstrucción completa → §H como abierto, no se arregla aquí.
+
+**E. Qué dice cada fuente.**
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| Códigos `id_type` (13, 31, 22, 42, 50, 91, 41, 47, 11, 43, 21, 12, 89, 48) y formato por tipo | `…REFERENCIA…:796-812` [DOC] | documentado |
+| `check_digit` «se calcula automáticamente si se omite» | `…REFERENCIA…:773` [DOC], **solo** para `POST /v1/customers` | sin medir en la factura |
+| Crear el cliente desde la factura exige `address` + `city{country_code,state_code,city_code}` | `…REFERENCIA…:495-525` [DOC] | sin medir |
+| `fiscal_responsibilities[].code` obligatorio al crear tercero; común `R-99-PN` | `…REFERENCIA…:779,816-822` [DOC] | sin medir en la factura |
+| `GET /v1/cities`, `/v1/id-types`, `/v1/fiscal-responsibilities` | `…REFERENCIA…:325-327` **[TER]** (MCP de terceros) | **404 en producción** (9.1, medido 2026-10-07): el [TER] era falso |
+| `customer_settings`: el tercero debe tener contactos | `EVIDENCIA_APIS.md` §1.11 [DOC] | documentado |
+| Provet `customer_type`: 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia | `API_PROVET_CLOUD_GUIAS.md:320` [DOC] | **valor real del tenant sin medir** (el esquema lo lee como texto) |
+| DV del NIT: módulo 11 con pesos 3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71 (de derecha a izquierda); resto 0/1 → DV = resto, si no 11 − resto | algoritmo público de la DIAN (Orden Administrativa 4/1989) | se fija con vectores conocidos en el test |
+| Consumidor final: identificación `222222222222` | práctica del Anexo Técnico de FE | **No hay información confiable en el repo** sobre tipo exigido (13 vs. 31), nombre, ni límites; la búsqueda (Res. DIAN 165/2023) no lo aclara → **pregunta a Jean/contadora** |
+
+**F. Medido en producción: nada.** Ni un tercero de Siigo ni un cliente de Provet de este tenant se ha leído campo a
+campo para T9. No sé: cuántos clientes son empresa, cuántos tienen `city`, si el texto de `city` es utilizable, ni si
+los terceros ya existen en Siigo (lo más probable para clientes recurrentes, lo opuesto para uno nuevo). Por eso la
+primera microtarea es medir y las de dirección/responsabilidades son **condicionales**.
+
+**Regla de diseño que se deriva (fail-closed, §1B por cada guard):**
+- La app **nunca inventa** un tipo, un DV, una ciudad ni una responsabilidad fiscal: o se deriva con una regla
+  probada (DV, Persona/Empresa desde Provet), o la elige una persona (select en el formulario, valor por defecto que
+  configura un admin), o la emisión se bloquea con un mensaje que dice qué falta.
+- NIT: la recepcionista escribe el número **base**; el DV se calcula y se muestra (`900123456-1`). Si escribe
+  guion, el DV escrito debe coincidir o se bloquea. Un NIT de 10 dígitos sin guion cuyo último dígito **es** el DV de
+  los 9 primeros = ambiguo ⇒ se pide confirmar con guion (no se adivina).
+- Todo se valida **en el servidor** (`siigoCustomerSchema`): lista blanca de `id_type`, formato por tipo, DV.
+
+### 11.2 Diseño
+
+**A. Catálogo único de tipos (`src/mappers/identificationTypes.ts`, nuevo, puro).** Tabla
+`{ key, siigoCode, label, pattern, personTypes }` para `CC 13`, `NIT 31`, `CE 22`, `PA 41`, `TI 12`, `PEP 47`,
+`PPT 48`, `NIT_EXT 50`, `DIE 42` (los demás solo si la medición o Jean los piden). Formatos = los de Siigo [DOC]
+(CC/NIT/RC numérico 3–13; resto alfanumérico 1–20; TI ≤ 20). Consumidor final **no** es un tipo: es un preset (D).
+`identificationTypes` de `schemas/provet.ts` pasa a derivarse de esta tabla (una sola lista; el select del drawer y
+`IDENTIFICATION_TYPE_MAP` también).
+
+**B. DV (`src/mappers/nitCheckDigit.ts`, nuevo, puro).** `computeNitCheckDigit(base)`, `parseNitInput(raw) → { ok,
+base, dv } | { ok: false, code: "bad_dv" | "ambiguous" | "format" }`. Sin E/S.
+
+**C. Esquemas.** `identificationEntrySchema` (estricto: formato por tipo + DV) para formulario y emisión;
+`identificationStoredSchema` (tolerante: solo `type ∈ catálogo ∪ viejos` + texto) para `formSnapshot` del historial.
+`siigoCustomerSchema`: `id_type ∈` códigos del catálogo; `identification` según el formato del tipo; si `id_type =
+31`, `check_digit` **obligatorio** e igual a `computeNitCheckDigit`; `name.length` = 1 ⇔ `Company`.
+
+**D. Persona/Empresa y nombres.** La fila de cola lleva `firstName`, `lastName`, `organizationName`,
+`customerType` (crudo de Provet) y `street`/`city` (texto) **separados**. Regla: `customer_type ∈ {1,2,3,4}` **o**
+`organization_name` no vacío ⇒ `Company` (razón social en 1 elemento); si no ⇒ `Person` con `[firstname,
+lastname]` tal cual de Provet (sin `splitName`; `splitName` solo queda para lo que escribe la recepcionista). El
+formulario muestra Persona/Empresa editable y los campos que correspondan. Si la medición (9.1) muestra que
+`customer_type` no se usa en el tenant, se cae a `organization_name` (la regla de hoy) y queda documentado.
+
+**E. Consumidor final (condicional a la respuesta 1 de §11.5).** Botón «Consumidor final» en el drawer que fija los
+valores que diga la contadora (por defecto: `id_type 13`, `222222222222`, `Person`, `["Consumidor", "Final"]`, sin
+correo → `mail.send` no puede ser `true` sin contacto: el contrato de `mail.send` es T10; aquí solo se permite emitir
+**sin** `contacts`). El servidor acepta ese par exacto como excepción del formato de CC (lista cerrada, no regex
+laxa).
+
+**F. Ciudad y responsabilidades (condicional a 9.1/9.2).**
+- Catálogos en `siigoCatalogs.ts`: `fetchCities`, `fetchFiscalResponsibilities`, `fetchIdTypes` (mismo transporte con
+  timeout; caché en el `catalog_mapping` o en memoria según tamaño medido).
+- `catalog_mapping` gana `defaultCity {countryCode, stateCode, cityCode}` y `defaultFiscalResponsibility`
+  (por defecto `R-99-PN`), elegidos por un admin en Ajustes. Campos con `.default(null)` en el JSON ⇒ **sin DDL** si
+  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo). **Verificado en 9.9: falso** — `catalog_mapping` usa columnas propias (`document_type_id`, `seller_id`…), así que hubo DDL: `docs/SQL_T9_ciudad_responsabilidad.sql`.
+- Ciudad por cliente: el texto `city` de Provet se busca **exacto normalizado** (sin tildes, minúsculas) en el
+  catálogo; 1 coincidencia ⇒ preseleccionada; 0 o >1 ⇒ `defaultCity` preseleccionada y **visible** en el drawer para
+  que la recepcionista la confirme o cambie. Nunca se elige por similitud.
+- **Rama X (Siigo usa el tercero existente e ignora el cuerpo):** se envían `address`/`city`/`fiscal_responsibilities`
+  siempre (solo sirven al crear). **Rama Y (el cuerpo actualiza el tercero):** se envían **solo** si el tercero no
+  existe ⇒ 1 `GET /v1/customers?identification=&branch_office=0` previo en el servidor (cupo: +1 por emisión).
+  **Rama Z (no medible):** se queda en X y se documenta el riesgo. Se decide en 9.2 con la evidencia.
+- **Decidido en 9.2 (2026-10-07): rama X** (sandbox: un tercero existente no cambia con otro nombre, dirección y
+  ciudad; `EVIDENCIA_APIS.md` §1.14). Consecuencias: (1) `address`/`city`/`fiscal_responsibilities` van **siempre**
+  en el bloque `customer`, sin `GET` previo (0 peticiones extra por emisión); (2) para un tercero que ya existe,
+  **todo** el bloque salvo `identification`/`branch_office` se ignora: nombre, Persona/Empresa, ciudad y
+  responsabilidad que la recepcionista corrija en el drawer **no** llegan a la factura; los datos del adquirente son
+  los guardados en Siigo, y corregirlos es tarea en Siigo Nube (fuera de T9).
+- **Catálogos: los 3 endpoints dan 404 en producción** (9.1). `fetchCities`/`fetchFiscalResponsibilities`/
+  `fetchIdTypes` **no se implementan**; las listas son propias y cerradas (9.9).
+
+**G. Errores.** `errorTranslator`: mensajes por código nuevo (`bad_dv`, `ambiguous_nit`, `unsupported_id_type`,
+`missing_city`) y `customer_settings` (el tercero no tiene contactos en Siigo) con acción concreta.
+
+**H. Interacciones.**
+- **T4/T11:** el historial lee `formSnapshot` con el esquema tolerante; ninguna fila vieja deja de cargar (test con
+  las formas de las 6 filas medidas).
+- **T5:** la cola no cambia de estado por T9; solo lleva más campos del cliente (mismo `/client/` ya descargado por
+  ids, 0 peticiones a Provet extra).
+- **T12/NC:** la NC copia el `customer` de la factura de Siigo (`creditNoteFromSiigo.ts`); T9 no la toca. Test de
+  que una NC de una factura con NIT + DV conserva `check_digit`.
+- **T10:** `mail.send` sin contacto (consumidor final) y `Partner-Id` son de T10; T9 deja anotado el cruce.
+
+### 11.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 9.1–9.2 no bloquean 9.3–9.8
+(DV, tipos, Persona/Empresa no dependen de la medición); **sí** bloquean 9.9–9.10 (ciudad/responsabilidades).
+
+- [x] **9.1 — Script de medición del cliente (Siigo + Provet), solo lectura**
+  - Modelo: **Sonnet** — script aislado, solo GET.
+  - Archivos: `scripts/medir-t9.ts` (nuevo).
+  - Cambio: Siigo: `GET /v1/id-types`, `/v1/fiscal-responsibilities`, `/v1/cities` (claves, tipos, nº de elementos,
+    paginación, ¿filtra por departamento?); `GET /v1/customers?identification=<id>&branch_office=0` para ids pasados
+    por argumento (N ≤ 5) incl. `222222222222`: **presencia** de `id_type`, `check_digit`, `person_type`,
+    `address.city.*`, `fiscal_responsibilities`, nº de `contacts`. Provet: `GET /client/?id__in=` (ids por argumento):
+    distribución de `customer_type`, nº con `organization_name`, `city`, `street_address`, `id_number`, `vat_number`.
+    **Nunca** imprime valores personales (solo claves, tipos, recuentos y longitudes). Presupuesto ≤ 1 + 3 + N
+    peticiones a Siigo; 429 → un reintento si `Retry-After` ≤ 30 s (patrón de `medir-t11.ts`).
+  - Aceptación: corre en seco sin credenciales con mensaje claro; test de que no imprime un valor de muestra; gates.
+  - Commit: `chore(scripts): add read-only customer measurement (T9)`
+  - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción.
+  - **Hecho (2026-10-07, 3.129 tests):** `scripts/medir-t9.ts` + `src/test/medirT9.test.ts` (8 casos). Bloques
+    opcionales: `--customer=<id>` (≤ 5; activa los 3 catálogos de Siigo) o `--catalogs` solo; `--provet-client=<id>`
+    (≤ 25, **una** petición `id__in`). Presupuesto Siigo ≤ 1 + 3 + N. Credenciales verificadas **antes** de la primera
+    petición (sin medición a medias). Las funciones de resumen son puras y exportadas; `main` no corre bajo Vitest.
+    **Desvío menor:** imprime los `code` de `/v1/id-types` y `/v1/fiscal-responsibilities` (catálogo de referencia, tope
+    40) y los valores de `customer_type` de Provet (solo si son un dígito 0–9); el resto, solo claves, tipos, recuentos y
+    longitudes. Los ids pasados por argumento no se imprimen (solo su longitud). «¿Filtra por departamento?» solo se puede
+    inferir de si el elemento de `/v1/cities` trae `state_code`/`state`/`department`; probar un filtro costaría otra
+    petición y no está documentado. **Falta la ejecución real (👤 Jean)** → insumo de 9.2.
+
+- [x] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
+  - Modelo: **Opus** — decide qué datos fiscales se envían.
+  - Archivos: `EVIDENCIA_APIS.md` (sección nueva), este informe.
+  - Cambio: pegar la salida de 9.1; si Jean autoriza la prueba de sandbox (pregunta 6), registrar qué devuelve
+    `POST /v1/invoices` (`stamp.send: false`, **solo sandbox**) para un tercero inexistente sin dirección y con
+    dirección, y si un cuerpo completo cambia un tercero existente. Fijar rama X/Y/Z y ajustar 9.9–9.10 **antes**
+    de ejecutarlas.
+  - Commit: `docs: record T9 customer measurement`
+  - Depende de: 9.1.
+  - **Avance (2026-10-07), sin cerrar:** medición de 9.1 ejecutada por Jean. **Siigo (producción):** `/v1/id-types`,
+    `/v1/fiscal-responsibilities` y `/v1/cities` → **404** (el origen [TER] era falso; 9.9 hay que replantearla con listas
+    propias); los «terceros 2 y 3» (3 caracteres) **no son identificaciones reales**: Jean escribió los marcadores `CC1` y `CC2` del ejemplo, así que «no existen» no dice nada; el consumidor final `222222222222` **existe** (con `check_digit`,
+    `address.city` como objeto sin claves, 1 responsabilidad fiscal, 1 contacto). **Provet (sandbox 9174, 5 clientes):**
+    `customer_type` = 0 en los 5, 0 con `organization_name`, 0 con `id_number`/`vat_number`, 5/5 con `city` y
+    `street_address` (**nada sobre empresas ni sobre producción**). B7 sigue abierto: `scripts/probar-t9-sandbox.ts`
+    (solo sandbox, `stamp.send:false`) lo cierra; el contenedor de Claude no alcanza `api.siigo.com`, lo corre Jean.
+  - **Hecho (2026-10-07): rama X.** Jean corrió `scripts/probar-t9-sandbox.ts` (sandbox, `stamp.send:false`,
+    `mail.send:false`). Lo que reportó: **C → HTTP 201** y el tercero creado en B **no cambia** aunque el cuerpo de C
+    trae otro nombre (`["Prueba","Gamma"]`), otra dirección y otra ciudad (Medellín `05001` en vez de Bogotá `11001`).
+    Deducido del script, no reportado: B respondió 200/201 y creó el tercero (C solo corre en ese caso), y lo hizo
+    con `country_code: "Co"`. **No reportado:** el resultado de A (tercero nuevo **sin** `address` ni
+    `fiscal_responsibilities`) ni qué guardó B en `address.city`/`fiscal_responsibilities`; la salida cruda no está
+    pegada (`EVIDENCIA_APIS.md` §1.14 la deja pendiente). Para la rama da igual: X envía siempre esos campos.
+    **Segunda ejecución de `medir-t9.ts`** (01:02:54Z, salida pegada en §1.14): dos identificaciones de 9 y 10
+    caracteres **no existen** en Siigo (0 coincidencias); `222222222222` igual que antes, y el `GET` devuelve `id_type`
+    como objeto `{code, name}` y una clave `vat_responsible`; Provet devolvió 0 de 2 clientes (nada medido).
+    Registro en `EVIDENCIA_APIS.md` §1.14. **Ajustes:** §11.2-F (decisión), 9.9 (listas propias: los 3 catálogos
+    dan 404), 9.10 (sin GET previo ni cambios en `invoices/route.ts`), §11.4 y respuesta 4 de §11.5.
+    **Barranquilla verificada:** DIVIPOLA del DANE `08001` (departamento Atlántico `08`, municipio capital `001`). Que
+    Siigo acepte `{Co, 08, 08001}` **no está observado**: los ejemplos de la doc de Siigo (`11/11001`, `05/05001`)
+    coinciden con DIVIPOLA, de ahí la inferencia; la primera emisión a un tercero nuevo lo confirma o lo tumba (9.10).
+
+- [x] **9.3 — DV del NIT (puro)**
+  - Modelo: **Opus** — identificación del adquirente en el documento DIAN.
+  - Archivos: `src/mappers/nitCheckDigit.ts` (nuevo) + test.
+  - Cambio: §11.2-B.
+  - Aceptación: vectores conocidos (≥ 10, incl. resto 0 y 1, NIT de persona natural de 10 dígitos); entrada con
+    puntos/espacios/guion; DV erróneo → `bad_dv`; 10 dígitos cuyo último = DV de los 9 primeros → `ambiguous`;
+    mutaciones (cambiar un peso, invertir el sentido) rompen el test; §1B por escrito; gates.
+  - Commit: `feat(customer): NIT check digit computation and validation`
+  - Depende de: —.
+  - **Hecho (2026-10-07, 3.163 tests):** `src/mappers/nitCheckDigit.ts` (`computeNitCheckDigit`, `parseNitInput`)
+    + `nitCheckDigit.test.ts` (30 casos). Sin E/S; aún **no se usa** en ningún sitio (lo cablean 9.4–9.5).
+    - **Vectores (14):** DIAN `800197268-4`, Davivienda `860034313-7` y SENA `899999034-1` contrastados con
+      documentos públicos (normograma DIAN, SECOP II); Ecopetrol `-1`, Bancolombia `-8`, Éxito `-9`, EPM `-1`,
+      `901351524-1` (SECOP II); sintéticos calculados a mano: resto 0 (`860000000-0`), resto 1 (SENA/Ecopetrol/EPM),
+      persona natural de 10 dígitos (`1012345678-9`), dos de 13 dígitos (los 13 pesos que admite Siigo) y el mínimo
+      de 3. **Confirmado: el DV de `900123456` es 8** (la pista `900123456-1` de mocks/drawer → `bad_dv`; lo rompe 9.5).
+    - **Mutaciones:** el test comprueba que el juego de vectores distingue la implementación de 40 mutantes (cada peso
+      1–13 ±1, 12 pares de pesos adyacentes intercambiados, lectura de izquierda a derecha, sin la rama resto 0/1). Encontró un
+      hueco real (peso 12 +1 sobrevivía: restos 10 y 1 dan el mismo DV 1) → segundo vector de 13 dígitos. Además,
+      6 mutaciones aplicadas a mano sobre `nitCheckDigit.ts` (peso 13, peso 3, sentido, sin rama 0/1, umbral de
+      ambigüedad, comparación del DV escrito): las 6 rompen el test.
+    - **Formato:** se ignoran puntos y espacios (también alrededor del guion); base de 3–13 dígitos (Siigo, id_type 31
+      [DOC]); como mucho un guion y DV de un dígito; letras, comas, raya larga, guion sin DV → `format`.
+    - **Desvío menor:** la regla «ambiguo» se aplica a **≥ 10** dígitos sin guion, no solo a 10 (`10123456789` =
+      cédula de 10 + DV pegado sería un NIT de 11 dígitos equivocado). 9 dígitos nunca es ambiguo (longitud del NIT de
+      empresa; marcarlo bloquearía ~1 de cada 11 NIT legítimos). Coste: ~1 de cada 11 NIT de persona de ≥ 10 dígitos
+      escritos sin guion pide confirmar con guion.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* Siigo: `check_digit` 0–9, «se calcula si se omite» **solo** en `POST /v1/customers`
+         (`API_SIIGO_REFERENCIA_COMPLETA.md:773` [DOC]); nada para la factura. El algoritmo es el público de la DIAN
+         (pesos y mod 11), fijado con NIT reales publicados. Formato 3–13 dígitos: `…REFERENCIA…:1232` [DOC].
+      2. *¿Nativo?* No hay endpoint de validación de NIT en Siigo (los catálogos auxiliares dan 404, 9.1). Ni Provet
+         ni Siigo exponen el DV para un NIT arbitrario.
+      3. *¿Forma posible en la clínica?* Sí: NIT con DV erróneo, sin guion o con el DV pegado son entradas de teclado
+         reales (B2), no artefactos del tenant demo. Sin datos medidos de cuántos NIT hay (Provet sandbox: 0 con
+         `id_number`/`vat_number`).
+      4. *Radio si falla:* hoy ninguno (función pura sin consumidores). Cuando 9.4/9.5 la usen: un falso `bad_dv`
+         bloquea la emisión a ese cliente con mensaje (corregible tecleando el DV del RUT); un falso `ambiguous` pide
+         escribir el guion. Un falso positivo aceptado emitiría un NIT equivocado: los vectores públicos lo acotan.
+
+- [x] **9.4 — Catálogo único de tipos de identificación + esquemas estricto/tolerante**
+  - Modelo: **Opus** — esquema del documento DIAN y lectura del historial (T4).
+  - Archivos: `src/mappers/identificationTypes.ts` (nuevo) + test, `src/schemas/provet.ts`,
+    `src/mappers/invoiceHistory.ts` (usar el tolerante en `formSnapshot`).
+  - Cambio: §11.2-A y C (sin tocar aún `siigo.ts` ni la UI).
+  - Aceptación: los 4 tipos viejos mapean igual (13/22/31/41); TI/PEP/PPT/NIT_EXT/DIE con su código y formato
+    [DOC]; CC 3–13; **las formas de las 6 filas medidas del historial** y un `formSnapshot` con NIT sin DV siguen
+    parseando; un tipo desconocido en el formulario se rechaza; gates.
+  - Commit: `feat(customer): single identification-type catalog with strict entry and tolerant stored schemas`
+  - Depende de: 9.3.
+  - **Hecho (2026-10-07, 3.201 tests):** `src/mappers/identificationTypes.ts` (tabla `{key, siigoCode, label,
+    pattern, personTypes}` para CC 13, CE 22, NIT 31, PA 41, TI 12, PEP 47, PPT 48, NIT_EXT 50, DIE 42; formatos
+    `…REFERENCIA…:796-812` [DOC]: CC/NIT numérico 3–13, resto alfanumérico 1–20) + `identificationTypes.test.ts`
+    (19 casos). `identificationTypes` de `schemas/provet.ts` y `mapIdentificationType` se derivan de la tabla.
+    - **Estricto** (`identificationSchema`, `quickEditFormSchema`): formato por tipo; NIT vía `parseNitInput`
+      (`bad_dv` / `ambiguous` / `format` con mensaje propio en `identificationNumber`). CC pasa de 6–10 a 3–13 (B6).
+    - **Tolerante** (`identificationStoredSchema`, `quickEditFormStoredSchema`): tipo del catálogo + texto 1–30.
+      Lo usan `invoiceHistoryEntrySchema.formSnapshot` **y** `historySnapshotSchema` (campo `history` de la
+      emisión: es solo visualización, §6.4; con el estricto, un NIT con DV erróneo en el snapshot daría 400 antes del
+      claim por un dato que no alimenta nada fiscal). El guard fiscal del servidor es 9.5.
+    - **«Las 6 filas medidas»:** el informe solo midió metadatos (6 `Draft`, `cufe = ''`, sandbox), **no** la forma de
+      su `form_snapshot`, y no la leí en producción. El test cubre todas las formas que el código anterior podía
+      escribir: NIT sin DV (lo que el servidor guarda), `900123456-1` (DV erróneo), `9001234561`, CC/CE/PA viejos, fila
+      sin `formSnapshot`, snapshot sin `netConfirmed`.
+    - **Mutaciones:** volver al esquema estricto en `formSnapshot` o en `quickEditFormStoredSchema` rompe el test.
+    - **Desvíos menores:** (1) toca `consultationQueue.ts` (el esquema tolerante del formulario vive junto al
+      estricto; +13 líneas en un archivo que ya excedía 150) y `customerNormalizer.ts` (`IDENTIFICATION_TYPE_MAP`
+      era `Record<tipo, …>` y no compila con 9 tipos; ahora lee el catálogo); `check_digit` sigue igual hasta 9.5.
+      (2) El DV erróneo del mock (`src/mocks/provet.ts`, `900123456-1`) se corrige a `-8` aquí y no en 9.5: el
+      formulario estricto ya lo rechaza; 4 tests ajustados al dato (no a la regla). (3) La pista del drawer
+      (`QuickEditDrawer.tsx:137`) solo cambia texto (CC 3–13, ejemplo `900123456-8`); el select sigue con 4 tipos
+      hasta 9.7.
+
+- [x] **9.5 — Guard de servidor en `siigoCustomerSchema`**
+  - Modelo: **Opus** — validación no evadible del documento DIAN. Salvaguarda: `/code-review high`.
+  - Archivos: `src/schemas/siigo.ts` + test, `src/mappers/customerNormalizer.ts` (enviar siempre `check_digit`
+    calculado para 31; tipo desde el catálogo).
+  - Cambio: §11.2-C; cierra B2 y B8 en el servidor (y lo que deja abierto el hallazgo D).
+  - Aceptación: `POST /api/invoices` con `id_type` fuera del catálogo / NIT con DV erróneo / NIT sin `check_digit` /
+    CC con letras → 400 **antes del claim**; payload correcto pasa igual que hoy; la NC (que copia el cliente de
+    Siigo) no se ve afectada (test); §1B por escrito (¿puede un NIT legítimo fallar el DV? no: el DV es función del
+    número); gates.
+  - Commit: `fix(customer): validate id type, format and NIT check digit on the server`
+  - Depende de: 9.4.
+  - **Hecho (2026-10-07, 3.236 tests):** `siigoCustomerSchema` (`src/schemas/siigo.ts`) valida con el catálogo de
+    9.4: `id_type ∈ SIIGO_ID_TYPE_CODES`; `identification` con el `pattern` del tipo (CC/NIT 3–13 dígitos, resto
+    alfanumérico 1–20); NIT ⇒ `check_digit` **obligatorio** e igual a `computeNitCheckDigit`; `check_digit` en un tipo
+    ≠ NIT ⇒ rechazado; `name` = 1 ⇔ `Company` (Person exige 2). Corre dentro de `invoiceRequestSchema.parse`, la
+    primera línea de la ruta ⇒ 400 `invalid_payload` **antes** de Provet, de la auth de Siigo y del claim (test de
+    ruta: 4 casos de la aceptación + NIT correcto emite igual que antes). `src/schemas/siigoCustomer.test.ts` (nuevo).
+    - **Normalizador:** `splitNitCheckDigit` usa `parseNitInput`: NIT válido ⇒ base + DV **calculado** (también sin
+      guion); NIT rechazado ⇒ nunca se «arregla»: con guion conserva el DV tecleado (el guard dice «no coincide»), sin
+      guion va sin DV (el guard dice «obligatorio»). Mock `src/mocks/siigo.ts` `900123456-1` → `-8` (dato, no regla).
+    - **NC:** `siigoCreditNoteSchema` **no lleva `customer`** (`creditNote.ts`: el vínculo es `invoice` por GUID) y
+      `creditNoteFromSiigoInvoice` no lee el cliente de la factura. §11.2-H («la NC copia el `customer`») es inexacto
+      en eso. Test: una factura cuyo cliente el guard rechazaría (tipo `99`, DV erróneo) sigue generando su NC válida.
+    - **Mutaciones (a mano, 5):** sin lista blanca (7 tests rompen), sin formato (6), sin comparar DV (3), sin
+      exigir DV (1, tras fijar el mensaje en el test), sin regla de nombre de Person (1).
+    - **`/code-review high`:** 8 hallazgos. Aplicados: DV tecleado erróneo se reenvía en vez de pegarse al número
+      (mensaje engañoso), `check_digit` en tipo ≠ NIT, issue duplicado (regex base + formato del tipo / DV de 2
+      dígitos), `"31"` hardcodeado → `type.key === "NIT"`. **No aplicados:** (a) `Company` + tipo solo de persona (CC,
+      CE…) — rechazarlo cambiaría payloads que hoy pasan (cliente Provet `juridical` con CC); queda para **9.6**, que
+      decide Persona/Empresa; (b) códigos de error por motivo (`bad_dv`, `unsupported_id_type`) en vez de
+      `invalid_payload` — es **9.11**; (c) doble búsqueda del código y tests dentro de `describe.each` — coste nulo /
+      patrón del archivo.
+    - **§1B (por escrito):**
+      1. *¿Documentado?* Códigos y formatos: `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC]; `check_digit` 0–9 y
+         «se calcula si se omite» solo en `POST /v1/customers` (`:773` [DOC]), nada para la factura ⇒ se envía
+         siempre. Algoritmo DV: DIAN, vectores públicos (9.3).
+      2. *¿Nativo?* Siigo no valida el DV de forma documentada en `POST /v1/invoices` ni expone un endpoint de
+         validación (9.1: catálogos 404). El guard es propio.
+      3. *¿Puede un NIT legítimo fallar?* No por el DV: es función del número. Sí por formato si un NIT real tuviera
+         < 3 o > 13 dígitos de base (fuera de lo que admite Siigo [DOC]). Un tipo legítimo fuera del catálogo (RC, NUIP…)
+         sí se bloquea: es la decisión de 9.4 (solo los 9 tipos), ampliable en la tabla.
+      4. *Radio si falla:* un falso rechazo = 400 antes del claim (nada enviado, nada bloqueado; se corrige y se
+         reintenta). Un falso aceptado = el mismo riesgo de antes de 9.5. Clientes en caché del navegador con el
+         payload viejo: el builder viejo solo enviaba DV con guion ⇒ un NIT sin guion da 400 hasta recargar.
+    - **Abierto:** el guard no detecta un NIT con el DV pegado cuyo número completo tenga DV coherente
+      (`9001234568` + `8` pasa: el servidor no puede distinguirlo; lo cubre `ambiguous` en el cliente, 9.3/9.4).
+
+- [x] **9.6 — Persona/Empresa y nombres desde Provet**
+  - Modelo: **Opus** — nombre y tipo de persona del adquirente.
+  - Archivos: `src/mappers/provetToQueue.ts`, `src/mappers/consultationQueue.ts`, `src/mappers/customerNormalizer.ts`
+    (+ tests).
+  - Cambio: §11.2-D; quitar `client_type: "natural"` fijo del `syntheticClient`; la fila de cola lleva
+    nombre/apellidos/razón social/`customer_type`/calle/ciudad separados; `inferIdentification` deja de ser la única
+    fuente del tipo (la sugiere; la decide el formulario).
+  - Aceptación: empresa con razón social de 4 palabras → `Company` + 1 elemento; «María José» / «Pérez Gómez» →
+    `["María José", "Pérez Gómez"]`; nombre de una palabra sin apellido → bloquea con mensaje (no duplica); filas de
+    cola en caché del navegador sin los campos nuevos siguen funcionando (opcionales); gates.
+  - Commit: `fix(customer): person type and names from Provet's own fields`
+  - Depende de: 9.4.
+  - **Hecho (2026-10-07, 3.255 tests):** la fila de cola lleva `customer?: QueueCustomer` (`firstName`, `lastName`,
+    `organizationName`, `customerType` crudo, `street`, `city`; calle/ciudad sin consumidor hasta 9.10) y
+    `QuickEditDetail` la arrastra (`page.tsx`, 1 línea). `isQueueCustomerCompany`: `customer_type ∈ {1,2,3,4}` **o**
+    `organization_name` no vacío (respuesta 5 de §11.5). El `syntheticClient` deja el `client_type: "natural"` fijo:
+    `customerIdentity` da `juridical` a una empresa (razón social en 1 elemento) y, a una persona, `person_names =
+    [firstname, lastname]` de Provet **tal cual** mientras el nombre del drawer sea el que dio Provet (espacios aparte).
+    `buildCustomerName(fullName, personType, personNames?)`: con las mitades de Provet no hay `splitName`; sin ellas
+    (texto escrito por la recepcionista) se parte como antes; persona sin nombre o sin apellido ⇒
+    `IncompleteCustomerNameError` (mensaje en español), nunca `[x, x]` ni «Cliente sin nombre». El contacto de una
+    persona lleva los mismos nombres. `inferIdentification` usa la misma regla de empresa y solo **sugiere** el tipo.
+    - **Aceptación:** «Veterinaria Los Andes SAS» (`customer_type 1`) → `Company` + `["Veterinaria Los Andes SAS"]` y
+      pasa `siigoInvoicePayloadSchema`; «María José»/«Pérez Gómez» → `["María José", "Pérez Gómez"]`; «Juan» sin
+      apellido → bloquea con mensaje (escribir «Juan Pérez» en el drawer desbloquea); fila sin `customer` (caché de
+      sesión previa a 9.6) → emite como antes (`Person`, nombre partido del texto); test de punta a punta desde
+      `provetClientRawSchema` (`customer_type: 0` numérico → `"0"`).
+    - **Mutaciones (a mano, 6):** `natural` fijo (3 tests rompen), regla de empresa sin `customer_type` (2), sin
+      `person_names` (3), duplicar la palabra única (1), ignorar si el nombre se editó (2), `inferIdentification` vieja (1).
+    - **Desvíos menores:** (1) toca `src/schemas/provet.ts` (`Client.person_names` opcional: el `Client` es el único
+      canal hasta `buildSiigoCustomer` sin tocar `provetToSiigo.ts`) y `src/app/page.tsx` (`customer: row.customer` en
+      el detalle de respaldo); 5 archivos de código en vez de 3. (2) Fixtures con nombre de una palabra («Cliente»,
+      «O’Connor») cambiados al dato, no a la regla: ahora bloquean, que es la aceptación. (3) Si Provet guarda el nombre
+      completo en `firstname` con `lastname` vacío, se parte el nombre mostrado como texto escrito (comportamiento previo)
+      en vez de bloquear: bloquear dejaba el drawer sin salida (reescribir el mismo nombre no lo cambiaba).
+    - **`/code-review high`:** 9 hallazgos. Aplicados: #2 callejón sin salida con `lastname` vacío (desvío 3), #6
+      `Person` con nombre vacío → «Cliente sin nombre» inventado (ahora bloquea), #8 comentario «C-11 escape hatch»
+      desplazado por el código nuevo. **No aplicados** (→ §H): #1 clave de caché `v3` sin subir, #3 una edición del
+      nombre pierde la partición de Provet, #4 sin rama en `errorTranslator`, #5 Persona/Empresa sin control en el
+      drawer ni cruce con el tipo, #7 `customer_type` 1–4 sugiere NIT con `id_number`; #9 (normalización de espacios
+      repetida en 3 sitios) coste nulo.
+    - **§1B (por escrito)** — el único guard nuevo es el bloqueo de nombre incompleto:
+      1. *¿Documentado?* Siigo: `name` de Person = **2** elementos (`API_SIIGO_REFERENCIA_COMPLETA.md:774` [DOC]);
+         Provet: `customer_type` 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia (`API_PROVET_CLOUD_GUIAS.md` §4
+         [DOC]). Ninguno dice qué hacer con una persona sin apellido: duplicar el nombre era invención propia.
+      2. *¿Nativo?* Provet separa `firstname`/`lastname`: se usan en vez de reconstruirlos con `splitName`.
+      3. *¿Forma posible en la clínica?* Sí: un cliente de una sola palabra o con el nombre entero en un campo es una
+         entrada de teclado real, no un artefacto del tenant demo. **Sin medir** en producción: el sandbox (11 clientes)
+         tiene `customer_type 0` y 0 con `organization_name` (9.2); ni una empresa medida.
+      4. *Radio si falla:* un falso bloqueo = mensaje en el drawer antes de cualquier petición (nada enviado ni
+         bloqueado; se corrige escribiendo nombre y apellido). Un `customer_type` mal leído (texto ≠ dígito) cae en
+         `Person` = el comportamiento anterior a 9.6.
+    - **Rama X (9.2):** para un tercero que **ya existe** en Siigo, el nombre y `person_type` enviados se ignoran;
+      9.6 solo corrige terceros nuevos (§11.4).
+
+- [x] **9.7 — Formulario: tipos nuevos, DV visible, Persona/Empresa**
+  - Modelo: **Sonnet** — UI con la lógica ya probada en 9.3–9.6.
+  - Archivos: `src/components/QuickEditDrawer.tsx` (+ test de componente), `src/mappers/consultationQueue.ts`
+    (`quickEditFormSchema` con los campos nuevos).
+  - Cambio: select con etiquetas del catálogo; NIT muestra «900123456-**1**» calculado en vivo; aviso de NIT ambiguo;
+    toggle Persona/Empresa con nombre+apellidos o razón social; pistas de formato por tipo.
+  - Aceptación: test de componente por tipo; `formSnapshot` nuevo parsea con el esquema tolerante; gates.
+  - Commit: `feat(quick-edit): new id types, live NIT check digit and person/company fields`
+  - Depende de: 9.6.
+  - **Hecho (2026-10-07, 3.274 tests):** `QuickEditDrawer.tsx`: select con las 9 etiquetas del catálogo; pista por tipo
+    (`identificationHint`, derivada del patrón); NIT muestra «900123456-**8**» en vivo (`parseNitInput`) o el aviso de
+    NIT ambiguo; radio Persona/Empresa con Nombres + Apellidos o Razón social, inicializado desde `customer` (9.6) o,
+    sin él, partiendo el nombre mostrado. `quickEditFormObject` gana `personType`/`firstName`/`lastName` **opcionales**
+    (un `formSnapshot` previo a 9.7 sigue parseando con el esquema tolerante); el estricto exige ambos nombres a una
+    Persona. `customerIdentity`/`overriddenClient` toman la elección del formulario antes que la lectura de Provet:
+    cierra §H «edición del nombre pierde la partición» y «Persona/Empresa sin control» (9.6 #3 y #5).
+    - **Sin bloquear** `Company` + CC/CE/TI…: la doc de Siigo no liga `person_type` con `id_type` (§1B, pregunta 1).
+    - **Tests:** `QuickEditDrawer.test.ts` (render estático por tipo, DV, ambiguo, persona/empresa/sin `customer`;
+      esquema; payload con mitades tipeadas y toggle que sobrescribe a Provet). Sin pruebas de interacción (el repo no
+      tiene jsdom/testing-library).
+
+- [x] **9.8 — Consumidor final (condicional a la respuesta 1 de §11.5)**
+  - Modelo: **Opus** — excepción de formato en el guard del servidor.
+  - Archivos: `src/mappers/identificationTypes.ts` (preset), `src/schemas/siigo.ts`, `QuickEditDrawer.tsx`.
+  - Cambio: §11.2-E. Si la respuesta es «no», la microtarea se cierra sin código y se registra.
+  - Aceptación: el preset exacto pasa el servidor; `222222222222` con otro nombre/tipo no; emitir sin correo solo con
+    el preset; test de que no reabre la CC laxa; gates.
+  - Commit: `feat(customer): final-consumer preset`
+  - Depende de: 9.5, 9.7, respuesta de Jean (y de 9.2 si el tercero `222222222222` no existe en Siigo).
+  - **Cerrada sin código (2026-10-07):** respuesta 1 de §11.5 = **no** se factura a consumidor final por ahora. Sin
+    preset, sin excepción en el servidor, sin emitir sin correo (§11.2-E queda como diseño en espera; reabrirla es una
+    tarea nueva con los valores exactos de la contadora).
+    - **Origen del «no»:** Jean respondió «por defecto en todas» y el defecto de la pregunta 1 era «no se implementa
+      hasta tener respuesta»; no fue un «no» explícito. Revisado con Jean el mismo día: **se deja cerrada** porque la
+      clínica pide siempre los datos del cliente y la factura se le envía por correo.
+    - **Norma (Res. DIAN 000165 de 2023 y doctrina, búsqueda 2026-10-07):** para facturar a nombre del adquirente solo
+      se pueden pedir **nombre, identificación y correo** (pedir dirección u otros datos personales está prohibido; el
+      teléfono no es dato mínimo). El adquirente **no está obligado** a darlos: si no pide la factura a su nombre o no
+      se identifica, la factura se emite igual a «consumidor final» `222222222222`, sin obligación de pedirle datos.
+      Fuentes: [Res. 0165/2023](https://normograma.mintic.gov.co/docs/pdf/resolucion_dian_0165_2023.pdf),
+      [Gerencie](https://www.gerencie.com/facturacion-electronica-cuando-el-cliente-no-se-identifica.html),
+      [El Tiempo](https://www.eltiempo.com/economia/finanzas-personales/resolucion-de-la-dian-introduce-cambios-en-la-factura-electronica-hay-datos-que-no-se-deben-pedir-evite-sanciones-3456589).
+    - **Encaje con la app:** el formulario exige identificación, nombre y correo = los datos mínimos; no pide
+      dirección. **Pero exige teléfono** (`quickEditFormSchema`, `consultationQueue.ts:296`: `min(7)`), que la norma
+      no incluye entre los datos que se pueden pedir: si un cliente no lo da, la app no emite. Viene prellenado de
+      Provet; **no se cambia en 9.8** (abierto para 9.12: volverlo opcional). **Hueco:** un cliente que **se niega** a dar datos debe facturarse igual y la
+      app no emite sin correo. Hoy se resuelve a mano: CC `222222222222` + el correo de la clínica.
+    - **Cuándo reabrir:** si en la clínica hay clientes que se niegan a identificarse. Antes, confirmar con la contadora
+      cómo está creado el consumidor final en Siigo Nube (tipo, nombre, correo) y aplicar §11.2-E.
+    - **Medido en el código tras 9.4 (no lo cubría B4):** `222222222222` ya **pasa** como CC (`NUMERIC_3_13`,
+      `identificationTypes.ts:23,36`: 12 dígitos ⊂ 3–13) con cualquier nombre y con correo obligatorio. La mitad
+      «regex rechaza» de B4 ya no es cierta; la de «correo obligatorio» sigue. No se bloquea: no hay requisito que lo
+      pida y bloquearlo sería un guard nuevo sin §1B.
+    - **Radio:** el tercero `222222222222` **existe** en Siigo (9.1) y, por la rama X (9.2), el nombre/tipo enviados se
+      ignoran ⇒ la factura sale a ese tercero existente; el correo tecleado va en `contacts` (no medido qué hace Siigo
+      con él en un tercero existente). Abierto para 9.12.
+
+- [x] **9.9 — Catálogos de ciudades y responsabilidades fiscales + valores por defecto en Ajustes**
+  - Modelo: **Sonnet** — E/S de catálogo y configuración.
+  - Archivos: `src/mappers/customerFiscalCatalog.ts` (nuevo, puro, + test), `src/mappers/catalogMapping.ts`,
+    `src/app/api/catalog-mapping/route.ts`. **No** se toca `src/services/siigoCatalogs.ts` (sin E/S nueva).
+  - Cambio (**replanteada en 9.2**: `/v1/cities`, `/v1/fiscal-responsibilities` y `/v1/id-types` → 404 en producción):
+    listas **propias y cerradas**. Ciudades: `{ key, label, countryCode: "Co", stateCode, cityCode }` con
+    Barranquilla `08/08001` (DIVIPOLA verificada en 9.2) y las dos documentadas por Siigo, Bogotá `11/11001` y Medellín
+    `05/05001`; ampliar la lista es un cambio de código con su fuente DIVIPOLA, nunca texto libre. Responsabilidades:
+    las 5 de `API_SIIGO_REFERENCIA_COMPLETA.md` §5.1 (`R-99-PN`, `O-13`, `O-15`, `O-23`, `O-47`). `catalog_mapping`
+    gana `defaultCity` (una `key` de la lista) y `defaultFiscalResponsibility` (por defecto `R-99-PN`), elegidos por
+    admin en Ajustes (select, no texto); verificar primero cómo se persiste `catalog_mapping` (si exige DDL, se para y
+    se planifica un SQL aparte, Opus). `country_code` = `"Co"`: es lo que aceptó el sandbox en 9.2 (la doc escribe
+    `"CO"`; no se probó cuál rechaza).
+  - Aceptación: códigos de la lista con formato `^\d{2}$`/`^\d{5}$` y `cityCode` empieza por `stateCode` (test);
+    `defaultCity` fuera de la lista → rechazado por el esquema (400 en la ruta); mapeos viejos sin los campos siguen
+    cargando (`.default(null)`); búsqueda de la ciudad de Provet exacta normalizada (sin tildes, minúsculas) sobre la
+    lista; gates.
+  - Commit: `feat(catalogs): closed city and fiscal responsibility lists with admin defaults`
+  - **Hecho (2026-10-07):** `customerFiscalCatalog.ts` (+ test), `defaultCity`/`defaultFiscalResponsibility` en el esquema
+    (`.nullable().optional()` en vez de `.default(null)`: los literales de ~40 tests y los mapeos viejos siguen
+    válidos; la ruta guarda `NULL`), ruta con 2 columnas nuevas y tests. SQL aplicado por Jean (verificado: ambas
+    columnas `text`, `YES` nulable). **Abierto:** no hay select en Ajustes (`settings/mapping/page.tsx` no estaba en los
+    archivos de 9.9); sin él nadie fija los defaults → **entra en 9.10** (decidido por Jean). Gates: tsc y 3297 tests verdes.
+  - Depende de: 9.2.
+
+- [x] **9.10 — `address.city` y `fiscal_responsibilities` en el bloque `customer` (rama de 9.2)**
+  - Modelo: **Opus** — datos fiscales del adquirente. Salvaguarda: `/code-review high`.
+  - Archivos: `src/mappers/customerNormalizer.ts`, `src/schemas/siigo.ts`, `QuickEditDrawer.tsx` (ciudad visible),
+    `src/app/settings/mapping/page.tsx` (selects de `defaultCity` y `defaultFiscalResponsibility`, solo admin; movido desde 9.9). **Rama
+    X (9.2):** sin `GET` de tercero y sin cambios en `src/app/api/invoices/route.ts`.
+  - Cambio: §11.2-F rama X: `address` (calle de Provet o la escrita), `address.city` y `fiscal_responsibilities`
+    siempre en el bloque `customer`; ciudad de Provet por coincidencia exacta en la lista de 9.9 o la por defecto,
+    siempre visible. El drawer dice que ciudad y responsabilidad **solo se usan si el cliente aún no existe en
+    Siigo** (rama X: un tercero existente ignora el cuerpo).
+  - Aceptación: sin `defaultCity` configurada y sin coincidencia → bloqueo con mensaje (nunca ciudad inventada);
+    `siigoCustomerSchema` acepta solo `city`/`fiscal_responsibilities` de las listas de 9.9 (el servidor no confía
+    en el navegador, hallazgo D); calle vacía → bloqueo con mensaje; gates. **Primera emisión real a un tercero
+    nuevo:** confirmar que Siigo acepta `{Co, 08, 08001}` (no observado en 9.2) y anotarlo en `EVIDENCIA_APIS.md` §1.14.
+  - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
+  - Depende de: 9.2, 9.7, 9.9.
+  - **Código presente sin registrar (detectado en 9.12, 2026-10-07):** entró en `cd08596` con mensaje de otro commit
+    («docs: record Provet support's answer…»). Verificado en 9.12: `customerAddress.ts` (+ test, 12 casos), `siigo.ts`
+    (address/city/responsabilidades de las listas, obligatorios), `refineCustomerAddress` en el formulario, ciudad y
+    responsabilidad visibles con aviso de rama X en el drawer, selects de defaults en Ajustes. Aceptación cubierta
+    por tests (sin ciudad → bloqueo; calle vacía → bloqueo; ciudad fuera de lista → 400).
+  - **`/code-review high` (2026-10-07, tras 9.12; commit `fix(customer): address review fixes for task 9.10`):** 10
+    hallazgos. **Aplicados (7):** #1 el efecto que recargaba los defaults reiniciaba **todo** el formulario (nombre,
+    identificación, pago, monto) al llegar el mapeo del servidor o un evento `storage`: ahora solo rellena una ciudad
+    vacía y una responsabilidad que siga en el default anterior; #2 `MissingCustomerAddressError` sin rama en
+    `errorTranslator` (salía el genérico) → `missing_city`/`missing_address` con su mensaje; #5 fallback muerto en
+    `formAddress` eliminado; #6 `EVIDENCIA_APIS.md` con la respuesta de Provet duplicada y una viñeta que la
+    contradecía; #7 el formulario aceptaba la calle `—` que el mapper rechaza (regla única `isMissingStreet`); #8
+    R-99-PN dos veces en el select de Ajustes; #9 `.max()` redundante. **No aplicados:** #3 la dirección y la ciudad
+    se exigen también a terceros que ya existen en Siigo (que las ignoran): es la aceptación de 9.10; distinguirlos
+    costaría un `GET /v1/customers` por emisión (rama Y, descartada en 9.2). Un cliente de una ciudad fuera de la lista
+    sale con la ciudad por defecto visible, configurada por un admin; #4 una pestaña con el bundle anterior a 9.10
+    recibe 400 `invalid_payload` hasta recargar (mismo precedente que 9.5); #10 el commit `cd08596` mal etiquetado: no
+    se reescribe historia publicada, queda documentado aquí. **Sin test de interacción** para #1 (el repo no tiene
+    jsdom/testing-library); +1 test (traducción por campo) y un caso nuevo (calle `—`).
+  - **Sigue abierto (👤 Jean):** primera emisión real a un tercero nuevo para confirmar `{Co, 08, 08001}` en
+    `EVIDENCIA_APIS.md` §1.14. Ver §11.6.
+
+- [x] **9.11 — Traducción de errores del cliente**
+  - Modelo: **Sonnet** — textos.
+  - Archivos: `src/services/errorTranslator.ts` + test.
+  - Cambio: §11.2-G.
+  - Aceptación: cada código nuevo con mensaje y acción; `invalid_identification` ya no dice «cédula o NIT» si el
+    tipo es otro; gates.
+  - Commit: `feat(errors): customer identification messages`
+  - **Hecho (2026-10-07):** `errorTranslator.ts`: `invalid_identification` sin «cédula o NIT» (habla de tipo y número);
+    entradas `bad_dv`, `ambiguous_nit`, `unsupported_id_type` (acción `edit_identification`) y `missing_city` (sin
+    acción, apunta a Ajustes); rama para `IncompleteCustomerNameError` (`incomplete_customer_name`, conserva su mensaje,
+    `edit_identification`); `customer_settings` ya existía. **Abierto:** ningún código emite aún `bad_dv`/`ambiguous_nit`/
+    `unsupported_id_type`/`missing_city` (la ruta sigue devolviendo `invalid_payload` por Zod, y `missing_city` lo
+    emitirá 9.10); las entradas quedan listas, el cableado de la ruta no estaba en los archivos de 9.11.
+  - Depende de: 9.5.
+
+- [x] **9.12 — Cierre de T9**
+  - Modelo: **Opus** — comprobar contra el código, no contra este informe.
+  - Archivos: este informe (§11.6), `PROJECT_STATE.md` (`### Resolved`).
+  - Aceptación: tabla objetivo de §2 + B1–B8 con evidencia por línea; abiertos explícitos (hallazgo D, medición).
+  - Commit: `docs: close task 9 (complete DIAN customer)`
+  - Depende de: todas.
+  - **Hecho (2026-10-07, 3.332 tests):** §11.6. **T9 cerrada con excepciones:** 9.10 con código pero sin
+    `/code-review high` ni registro (entró en `cd08596`); `{Co, 08, 08001}` sin observar en Siigo; códigos de error de
+    9.11 sin emisor; teléfono obligatorio; hallazgo D.
+
+Reparto: **Opus 8** (9.2, 9.3, 9.4, 9.5, 9.6, 9.8, 9.10, 9.12), **Sonnet 4** (9.1, 9.7, 9.9, 9.11),
+Haiku 0.
+
+### 11.4 Riesgos y abiertos
+
+- **Comportamiento de Siigo con un tercero inexistente: medido a medias (9.2).** Con `address` + `city` +
+  responsabilidad crea el tercero (B); un tercero existente ignora el cuerpo (C) ⇒ rama X. **Sin reportar:** qué pasa
+  **sin** dirección (A). Hoy (antes de 9.10) la app no envía dirección, así que cada factura a un cliente nuevo puede
+  estar fallando o creando un tercero incompleto hasta que 9.10 esté desplegada.
+- **Rama X: los datos del adquirente los decide Siigo, no el drawer.** Un tercero existente con nombre, tipo o
+  ciudad equivocados sale así en la factura DIAN aunque la recepcionista lo corrija en la app. Mitigación: aviso en
+  el drawer (9.10); la corrección es manual en Siigo Nube. Actualizar el tercero (`PUT /v1/customers`) queda fuera de T9.
+- **`/v1/cities` y `/v1/fiscal-responsibilities` → 404 en producción (9.1):** 9.9 usa listas propias cerradas.
+  Riesgo: una ciudad fuera de la lista cae en la por defecto (visible, la recepcionista la ve); `{Co, 08, 08001}`
+  sin observar en Siigo hasta la primera emisión a un tercero nuevo.
+- **DV calculado vs. dato de Provet:** si Provet guarda el NIT con el DV pegado sin guion, la regla «ambiguo ⇒
+  confirmar» añade un paso a la recepcionista. Preferible a emitir un NIT equivocado.
+- **Responsabilidades fiscales de empresas** (O-13, O-15…): `R-99-PN` por defecto puede ser falso para un gran
+  contribuyente. Si el tercero ya existe en Siigo con sus responsabilidades, la rama X/Y decide si se pisan. No se
+  infiere nada desde Provet (no tiene el dato).
+- **Hallazgo D (servidor confía en el `customer` del navegador):** mitigado por el guard de 9.5, no resuelto. → §H.
+- **Tamaño de archivo:** `consultationQueue.ts` (434 líneas) y `invoices/route.ts` (678) ya superan 150; las piezas
+  nuevas van en módulos propios (`nitCheckDigit.ts`, `identificationTypes.ts`).
+- **Mocks y fixtures con DV falso:** `src/mocks/provet.ts:19` y la pista del drawer usan `900123456-1`; el DV de
+  `900123456` por módulo 11 es **8** (cálculo a mano en esta planificación; 9.3 lo fija en test). 9.5 rompe esos
+  tests: se corrige el dato de prueba, no la regla.
+
+### 11.5 Preguntas para Jean
+
+1. **¿Se factura a «consumidor final»?** Si sí: ¿con qué identificación, tipo y nombre exactos (lo que use la
+   contadora en Siigo Nube), y existe ya ese tercero en Siigo? **No lo sé y la búsqueda no lo aclara**; por defecto
+   **no** se implementa hasta tener la respuesta (9.8 condicional).
+2. **¿Qué tipos de documento ve la clínica en la práctica?** Por defecto: CC, NIT, CE, PA, TI, PEP, PPT, NIT
+   extranjero y documento extranjero.
+3. **NIT escrito sin guion = número base sin DV**, y el DV lo calcula la app (10 dígitos ambiguos ⇒ pedir guion).
+   **Por defecto: sí.**
+4. **Ciudad por defecto** (la de la clínica) y **responsabilidad fiscal por defecto `R-99-PN`**, configurables por
+   admin. **Por defecto: sí**; ¿cuál es la ciudad?
+5. **Empresa = `customer_type` 1–4 de Provet o razón social no vacía.** **Por defecto: sí.**
+6. **¿Autoriza una prueba en sandbox** (`POST /v1/invoices` con `stamp.send: false`) con un tercero inexistente para
+   ver qué hace Siigo? **Por defecto: no** (solo lectura; si 9.1 no basta, se queda en rama Z).
+7. **¿Ejecuta `scripts/medir-t9.ts` con credenciales de producción** cuando exista (9.1)? Sin eso, 9.9–9.10 no
+   avanzan.
+8. **Correo opcional:** ¿se puede emitir sin correo del cliente (hoy es obligatorio en el formulario)? **Por
+   defecto: solo** con el preset de consumidor final; el resto sigue exigiéndolo (T10 decide `mail.send`).
+
+**Respuestas de Jean (2026-10-07): por defecto en todas, y la ciudad es Barranquilla.**
+1. **No** se factura a consumidor final por ahora: la 9.8 se cierra sin código (ver 9.8).
+2. Tipos: CC, NIT, CE, PA, TI, PEP, PPT, NIT extranjero y documento extranjero.
+3. NIT sin guion = número base; la app calcula el DV (10 dígitos ambiguos ⇒ pedir guion).
+4. **Ciudad por defecto: Barranquilla** (Atlántico); responsabilidad fiscal por defecto `R-99-PN`; ambas configurables
+   por admin. ~~El código DANE de la ciudad se toma de `GET /v1/cities` en 9.9~~ (**corregido en 9.2:** el endpoint da
+   404; se usa DIVIPOLA `08001`, departamento `08`, verificado contra el DANE, en la lista cerrada de 9.9).
+5. Empresa = `customer_type` 1–4 de Provet o razón social no vacía.
+6. **Sin** prueba en sandbox: solo lectura.
+7. Jean corre `scripts/medir-t9.ts` con credenciales de producción cuando exista (como la medición de T12).
+8. Correo obligatorio salvo con el preset de consumidor final (que hoy no existe).
+
+### 11.6 Cierre de T9 (2026-10-07, tras 9.11)
+
+Comprobado contra el código (no contra este informe), HEAD `582bfbe`. `tsc` 0, **3.332 tests (128 archivos)**,
+`next build` exit 0.
+
+**⚠️ Hallazgo del cierre — 9.10 sin registrar** (resuelto el mismo día: `/code-review high` hecha y 7 de 10
+hallazgos aplicados, ver 9.10). El código de 9.10 **está** en la rama, pero entró dentro del commit
+`cd08596` con mensaje equivocado («docs: record Provet support's answer…», 19 archivos, +377 líneas:
+`customerAddress.ts` + test, `siigo.ts`, `consultationQueue.ts`, `QuickEditDrawer.tsx`, `settings/mapping/page.tsx`,
+`page.tsx`, `schemas/provet.ts`, mocks). No hubo commit `feat(customer): send address city…`, ni fila en §R, ni
+`/code-review high` (salvaguarda de 9.10). 9.12 verificó su aceptación contra el código y los tests (tabla B7); la
+revisión y la emisión real siguen pendientes (abajo).
+
+**Objetivo de §2** (tipos PPT/PEP/TI/NIT extranjero; consumidor final; DV calculado y validado; `address.city` +
+`fiscal_responsibilities`; dos apellidos; §1B por guard):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Catálogo único de 9 tipos (CC 13, CE 22, NIT 31, PA 41, TI 12, PEP 47, PPT 48, NIT_EXT 50, DIE 42) | ✅ | `src/mappers/identificationTypes.ts:36-44`; select del drawer y `IDENTIFICATION_TYPE_MAP` derivados (9.4, 9.7) |
+| DV del NIT calculado (mód. 11) y validado; `ambiguous` para ≥ 10 dígitos sin guion | ✅ | `src/mappers/nitCheckDigit.ts:28,51`; vista en vivo `QuickEditDrawer.tsx:81,197` (9.3, 9.7) |
+| Guard de servidor: lista blanca de `id_type`, formato por tipo, `check_digit` obligatorio = DV calculado | ✅ | `src/schemas/siigo.ts:124-127,182-203`, dentro de `invoiceRequestSchema` ⇒ 400 antes del claim (9.5) |
+| Esquema estricto (formulario/emisión) vs. tolerante (historial) | ✅ | `quickEditFormSchema` / `quickEditFormStoredSchema` (`consultationQueue.ts`), `invoiceHistory.ts` (9.4) |
+| Persona/Empresa desde Provet + control en el drawer | ✅ | `isQueueCustomerCompany` (`consultationQueue.ts:72`), `customerIdentity`/`formIdentity` (`:439,456`); `siigo.ts:168-180` (9.6, 9.7) |
+| Nombres con dos apellidos sin `splitName` | ✅ | `buildCustomerName` (`customerNormalizer.ts:105`) con `person_names` de Provet o del drawer (9.6, 9.7) |
+| `address.city` + `fiscal_responsibilities` | ✅ con desvío | Listas **propias cerradas** (`customerFiscalCatalog.ts`), no `GET /v1/cities`/`/v1/fiscal-responsibilities` (404 en producción, 9.1); `customerAddress.ts:24-35`; `siigo.ts:151-165` (9.9, 9.10) |
+| Defaults de ciudad/responsabilidad por admin | ✅ | `settings/mapping/page.tsx` (selects), columnas de `docs/SQL_T9_ciudad_responsabilidad.sql` aplicadas (9.9, 9.10) |
+| Consumidor final | ❌ por decisión | Respuesta 1 de §11.5 = no (9.8). `222222222222` pasa como CC con correo |
+| Mensajes de error por código | ⚠️ parcial | Entradas en `errorTranslator.ts` (9.11); **ningún código las emite** (ver abiertos) |
+| §1B por guard | ✅ | Escrito en 9.3, 9.5, 9.6; 9.7 lo cita para no bloquear `Company` + CC |
+
+**B1–B8 (§11.1-B) contra el código:**
+
+| # | Estado | Evidencia |
+|---|---|---|
+| B1 Empresa emitida como persona | ✅ cerrado | `client_type: "natural"` fijo eliminado: `consultationQueue.ts:439-461`; `Company` ⇔ 1 elemento en el servidor `siigo.ts:168-173`. Test «Veterinaria Los Andes SAS» → `Company` (9.6) |
+| B2 DV nunca calculado ni validado | ✅ cerrado | `splitNitCheckDigit` (`customerNormalizer.ts:71`) envía el DV calculado; `siigo.ts:200-203` rechaza DV ausente o erróneo. **Residual:** NIT con DV pegado cuyo número completo sea coherente (`9001234568`) solo lo frena `ambiguous` en el navegador |
+| B3 Faltan tipos | ✅ cerrado | `identificationTypes.ts:36-44` (los 9 de la respuesta 2). RC/NUIP/otros: fuera, ampliable en la tabla |
+| B4 Sin consumidor final | ⚪ no se implementa | 9.8 cerrada sin código. Mitad «regex rechaza» ya falsa (CC 3–13); «correo obligatorio» sigue (`consultationQueue.ts:296`) |
+| B5 Dos apellidos mal partidos | ✅ cerrado | `[firstname, lastname]` de Provet o campos Nombres/Apellidos del drawer; persona sin apellido ⇒ `IncompleteCustomerNameError` |
+| B6 Regex más estricta que Siigo | ✅ cerrado | `NUMERIC_3_13` (`identificationTypes.ts:23`) para CC y NIT |
+| B7 Sin `address.city`/`fiscal_responsibilities` | ✅ en código, ⚠️ sin observar en Siigo | Siempre en el bloque (rama X): `customerNormalizer.ts:140` → `customerAddress.ts`; calle vacía o `—` / sin ciudad ⇒ `MissingCustomerAddressError`; formulario `refineCustomerAddress` (`consultationQueue.ts:345`); servidor acepta solo triples y códigos de las listas (`siigo.ts:151-165`). Tests: `customerAddress.test.ts` (12), `route.test.ts:402-404`. **Sin observar:** que Siigo acepte `{Co, 08, 08001}` y qué hace sin dirección (caso A de 9.2) |
+| B8 `id_type` sin lista blanca | ✅ cerrado | `siigo.ts:124-127` |
+
+**T9 cerrada con excepciones.** Lo que **no** está:
+- ~~**9.10 sin `/code-review high` ni registro**~~ **Hecho tras el cierre** (ver 9.10): 7 hallazgos aplicados.
+- **Primera emisión real a un tercero nuevo (👤 Jean):** confirmar que Siigo acepta `{Co, 08, 08001}` y anotarlo en
+  `EVIDENCIA_APIS.md` §1.14. Hasta entonces Barranquilla es inferencia (DIVIPOLA = ejemplos de la doc de Siigo).
+- **Ninguna regla de T9 probada contra Siigo real** salvo la rama X en sandbox (9.2): todo lo demás con dobles.
+- **Códigos de error sin emisor:** el servidor sigue devolviendo `invalid_payload` (Zod) para DV, tipo y ciudad;
+  `bad_dv`/`ambiguous_nit`/`unsupported_id_type` existen en `errorTranslator.ts` pero nada los produce
+  (`missing_city`/`missing_address` sí, desde `MissingCustomerAddressError`, tras la revisión de 9.10).
+  Impacto bajo: el formulario estricto bloquea antes con mensaje por campo.
+- ~~**Teléfono obligatorio**~~ **Hecho tras el cierre (decisión de Jean, 2026-10-07):** teléfono opcional en
+  `quickEditFormSchema` (vacío o 7–20) y `clientSchema`; el contacto de Siigo ya lo omitía si venía vacío
+  (`customerNormalizer.ts`). Etiqueta «Teléfono (opcional)» en el drawer.
+- **Rama X:** para un tercero que ya existe en Siigo, nombre, tipo, dirección, ciudad y responsabilidad del drawer se
+  ignoran (aviso visible, `QuickEditDrawer.tsx:224`). Corregir terceros (`PUT /v1/customers`) queda fuera.
+- **Hallazgo D** (el servidor confía en el `customer` del navegador): mitigado por 9.5 y 9.10 (listas cerradas en el
+  servidor), no resuelto → §H.
+- **Clave de caché de la cola `v3` sin subir** (§H, 9.6 #1): tras 9.10, una fila en caché sin `customer` ya no emite
+  en silencio como `Person` sin dirección: el formulario exige calle y ciudad. Riesgo B1 residual igual.
+- **Medición de producción:** ninguna empresa de Provet medida (sandbox: `customer_type 0` en los 5); la regla
+  `customer_type 1–4 ∨ razón social` está sin contrastar con datos reales.
+
+---
+
+## 12. Tarea 10 — Contrato Siigo (desglose)
+
+Segunda del orden vigente tras T9 (§2). **Alcance:** que cada petición a Siigo cumpla el contrato documentado y que
+ningún documento llegue a Siigo con un dato que la app no puede justificar: `Partner-Id` también en `POST /auth`; una
+sola URL base; espera ante 429 en el servidor (no solo en el navegador); `mail.send` ligado a `stamp.send` y a la
+existencia de un contacto; ítem sin mapear bloqueado **antes** de Siigo; redondeo comprobado contra la fórmula
+documentada y la forma real de §1.13; decisión escrita sobre pago mixto, retenciones y medio de pago de Provet (H-17).
+Incluye F10 y los ítems de §H con destino T10: `res.json()` crudo en `siigoCatalogs.ts` y el texto de
+`emission_time_budget_exhausted`. **Fuera:** reconstruir el payload entero en el servidor desde Provet (hallazgo D de
+§11.1), actualizar terceros (`PUT /v1/customers`), descargas PDF/XML (T13), identidad por persona (T8), refactor de
+presupuesto de §H (1.6).
+
+### 12.1 Diagnóstico (medido en el código, 2026-10-07, `dfe1ca2`)
+
+Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no se corrió: sesión solo de docs).
+
+**A. Fuentes externas consultadas hoy (2026-10-07).** `developers.siigo.com` bloquea el proxy de esta sesión
+(`EGRESS_BLOCKED`); se leyó por un lector web externo. Lo que dice la doc **vigente**:
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `Partner-Id` va en **todas** las peticiones, 3–100 alfanuméricos sin espacios ni especiales; Siigo bloquea usuarios API que no envíen «información real» | `developers.siigo.com/docs/siigoapi/partner-id/` [DOC] | igual que `API_SIIGO_REFERENCIA_COMPLETA.md §1.2` |
+| La página de **Autenticación** declara `Authorization` y `Partner-Id` como cabeceras de `POST /auth` (el `curl` de ejemplo no lo lleva: la doc se contradice; se sigue la regla general) | `…/siigoapi/autenticacion/autenticacion` [DOC] | **nuevo**: el repo no lo tenía |
+| El **valor** de `Partner-Id` es el **nombre del software integrado**, en camelCase (`shopifyEcommerce`), igual para todas las empresas; **no** lo emite Siigo | Portal de clientes, «Campo obligatorio para Siigo API Partner-id» [DOC, manual] | **contradice** `…REFERENCIA…:52` («Mi credencial API entrega Partner-ID») |
+| Límite: **100 req/min por empresa** en producción, **10 req/min** en la empresa de pruebas; error `requests_limit` (HTTP 429); «recomendamos una retirada exponencial» | `…/manejo-de-errores/`, `…/codigos-de-estado-http/` [DOC] | igual que `…REFERENCIA…§1.4` |
+| Bloqueo temporal si en 7 días los errores superan el **80 %** de las peticiones | `…/bloqueo-de-usuarios/` [DOC] | igual |
+| `Retry-After` en el 429 | — | **No hay información confiable**: la doc no lo menciona y nunca se ha capturado un 429 (T2, T12: 0) |
+| `mail.send` / `stamp.send`: opcionales, por defecto `false` | `…/invoice/1-create-invoice` [DOC] | igual |
+| `payments[]`: varios medios permitidos; **solo uno** con `due_date`; Σ `payments` = total de la factura | ídem [DOC] | ⇒ pago mixto **soportado** por Siigo |
+| `retentions[]`: ids de ReteICA, ReteIVA o Autorretención (`/taxes`), según la configuración del comprobante; `invalid_retentions` si no aplica | ídem + `manejo-de-errores` [DOC] | igual |
+| Total por ítem: `ValorBase = Redondear(Cant × ValorUnitario − Desc, 2)`, `IVA = Redondear(Base × % / 100, 2)`, `Total = Redondear(Base + IVA, 2)` | `manejo-de-errores` (`invalid_total_payments`) [DOC] | igual que `EVIDENCIA_APIS.md §1.7` |
+| Cómo deriva Siigo `price` (neto) a partir de `taxed_price` | — | **No documentado. No lo sé.** |
+
+**B. Defectos medidos (F10 confirmado y ampliado).**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **`POST /auth` sin `Partner-Id`.** Cabeceras = solo `Content-Type`. Si Siigo empieza a exigirlo (la doc ya lo declara) **toda** la app queda sin token. `partnerId` se resuelve y se devuelve, pero no se envía ni se valida antes del POST | `siigoAuth.ts:167-175` (headers en `:171`) | 🟠 |
+| B2 | **Dos URL base que pueden divergir.** `siigoAuth.ts:45-51` lee `SIIGO_API_BASE_URL ?? SIIGO_BASE_URL`; `siigoApi.ts:19` (constante de módulo), `siigoCatalogs.ts:22-24`, `products/route.ts:27`, `payment-types/route.ts:28` leen **solo** `SIIGO_API_BASE_URL`. Con solo `SIIGO_BASE_URL` definida —lo que pide el `README.md:62,138,171`— el token sale de esa URL y el POST de la factura, la reconciliación y la DIAN van a `https://api.siigo.com` por defecto. `.env.example:77-80` documenta ambas («Base usada por el chequeo de salud/autenticación»). Scripts: `?? SIIGO_BASE_URL` en `medir-t9/t11/t12.ts`, `smoke-h11.ts`; no en `probar-t9-sandbox.ts:51` | líneas citadas | 🟠 (🔴 si Vercel solo tiene `SIIGO_BASE_URL` apuntando a sandbox: token sandbox contra producción) |
+| B3 | **Sin espera ante 429 en el servidor.** `toSiigoError` mapea 429 → `requests_limit` (`siigoApi.ts:43-46`); la ruta lo ve como 4xx «nada creado» (`invoices/route.ts:267-271`), **libera el claim** y devuelve 429. Quien reintenta es el **navegador**: `retryWithBackoff` hasta **5 veces** (1–16 s) con la **misma** `X-Idempotency-Key` (`page.tsx:401-418`, `errorTranslator.ts:415-462`). Cada reintento repite `getProvetAccessToken` + 2–3 lecturas de Provet + (si el token caducó) `/auth` + POST. Si Siigo registra la clave aunque responda 429 (como con el 500, `EVIDENCIA_APIS.md §1.5`), el 2.º intento sale `400 documents_service` → liberado → error opaco. **No sé** si un 429 consume la clave | líneas citadas | 🟠 |
+| B4 | **429 en lecturas tras un POST ambiguo** = `EmissionUnverifiedError` → claim `unknown` (`invoices/route.ts:188-217`); igual en la NC. Correcto (fail-closed) pero sin una sola espera: un pico de cupo convierte un 500 recuperable en un bloqueo manual | `invoiceReconciliation.ts:355,447`, `creditNoteReconciliation.ts:135,184` | 🟡 |
+| B5 | **Ítem sin mapear llega a Siigo con el código de Provet y sin IVA.** `code: product?.code ?? item.code` y `taxes` solo si hay producto mapeado (`provetToSiigo.ts:346-357,371,381`). Si el código de Provet **coincide** con un producto de Siigo, la factura se acepta **sin `taxes`** ⇒ IVA 0 en un documento DIAN (Siigo no aplica impuestos por su cuenta, `EVIDENCIA_APIS.md §1.7` [OBS]). Si no coincide, 400 y el claim se libera (menor). El servidor **no** comprueba códigos ni impuestos: el payload lo arma el navegador (`consultationQueue.ts:546,559`) | líneas citadas | 🔴 |
+| B6 | **El código de respaldo vive en `localStorage`** de cada navegador (`emissionOptionsStorage.ts:29`, `useEmissionOptions.ts:55`), texto libre, y se envía tal cual sin `taxes` (`provetToSiigo.ts:328-335` + B5) | líneas citadas | 🟠 |
+| B7 | **`mail.send: true` fijo** en la factura (`provetToSiigo.ts:395-397`), también con `stamp.send: false` (sandbox): Siigo enviaría al cliente un documento **sin validez DIAN**. Sin contacto (sin correo) el bloque `contacts` se omite (`customerNormalizer.ts:144`) y `mail.send` sigue `true`; Siigo documenta que el tercero debe tener contactos (`customer_settings`, `EVIDENCIA_APIS.md §1.11`). Hoy el formulario exige correo (T9), así que el caso sin contacto solo llega por POST directo o por un tercero **existente** sin contactos en Siigo (rama X de T9: el cuerpo se ignora). NC: `mail.send: true` con `stamp.send: true` fijos (`creditNoteFromSiigo.ts:178-179`, `partialCreditNote.ts:304-305`) — ligados ya, pero sin mirar contactos. El servidor no valida la relación (`siigo.ts:302-303`) | líneas citadas | 🟠 |
+| B8 | **Redondeo: el cuadre depende de cómo Siigo trate `taxed_price`, que nadie ha medido.** La app envía `taxed_price = round2(unit × (1+t) − desc/q)` y `payments.value = round2(Σ taxed_price × q)` (`provetToSiigo.ts:290-295,337`); el servidor compara `Σ q × taxed_price` con el total de Provet al centavo (`invoices/route.ts:228-246`). **Simulación de esta planificación** (`scratchpad`, no código del repo) aplicando la fórmula documentada sobre `price = taxed_price / (1 + t)`: con precios enteros en pesos, **15,9 %** de los casos al 19 % y **4,1 %** al 5 % salen a ±1 centavo del pago (p. ej. **35.000 al 19 % → base 29.411,76 + IVA 5.588,23 = 34.999,99**; 58.000 al 5 % → 58.000,01). Si Siigo calcula así, esas facturas vuelven con `invalid_total_payments` (400 ⇒ claim liberado, nada creado). Hay totales **inalcanzables** al 19 %: ninguna base da 35.000,00 exacto (cada centavo de base mueve el total 1,19 centavos). **Contraevidencia:** `EVIDENCIA_APIS.md §1.7` [OBS] (`taxed_price 119` + 19 % → 100 + 19 = 119, caso limpio) y §1.13 [OBS] (Σ ítems − total = 0 en 3 facturas de producción **no** emitidas por la app, ítems con `price` neto). **Ninguna emisión con un precio «sucio» observada** | simulación + líneas citadas | 🔴 si la hipótesis se confirma (bloquea ~1 de cada 6 líneas al 19 %); ⚪ si Siigo fuerza total = `taxed_price` |
+| B9 | **`invalid_total_payments` mal traducido**: «Verifique los montos», acción `edit_payments` (`errorTranslator.ts:74-79`). Si B8 ocurre, manda a la recepcionista a corregir datos que están bien (ya anotado en `EVIDENCIA_APIS.md §1.7`) | línea citada | 🟡 |
+| B10 | **`res.json()` crudo en catálogos (§H 1.5 → T10).** `getFromSiigo` hace `schema.parse(await res.json())` (`siigoCatalogs.ts:53`): un timeout mientras llega el cuerpo sale como `DOMException` y un cuerpo no-JSON como `SyntaxError`, no como `SiigoApiError`; un cuerpo con otra forma, como `ZodError` crudo | `siigoCatalogs.ts:52-53` | 🟡 |
+| B11 | **Catálogos sin paginar.** `fetchProducts` y `fetchSellers` leen **solo la página 1** de `/v1/products` y `/v1/users` (`siigoCatalogs.ts:76-82,102-107`); el `page_size` por defecto del ejemplo de la doc es 25 (`…REFERENCIA…:175`). Con más productos que una página, los restantes **no se pueden mapear** ⇒ alimentan B5. **No sé** cuántos productos tiene la cuenta de producción | líneas citadas | 🟠 |
+| B12 | **Texto de `emission_time_budget_exhausted` (§H 1.10 → T10).** El traductor dice «Siigo falló y no se reintentó por tiempo» (`errorTranslator.ts:187-195`), pero desde 1.10 el mismo código cubre también «la reconciliación se quedó sin tiempo» y «la factura **SÍ existe**, NO la reemita» (`invoices/route.ts:204-215`). El banner muestra `detail` debajo (`ErrorBanner.tsx:78-79`), pero el texto principal es falso en 2 de los 3 casos | líneas citadas | 🟡 |
+| B13 | **Rutas sin uso que leen su propia URL y hacen `fetch` sin timeout**: `GET /api/products`, `GET /api/payment-types` (0 llamadores en `src/`, verificado con grep) | `products/route.ts:27-34`, `payment-types/route.ts:28-31` | 🟡 |
+
+**C. Pago, retenciones y medio de pago (lo que hay, sin juicio).**
+- **Un solo pago** por factura: `payments: [{ id: paymentTypeId, value: paymentValue }]` (`provetToSiigo.ts:393`); el medio
+  sale de lo que elige la recepcionista en el drawer (`resolvePaymentTypeId`, `catalogMapping.ts:302-306`), mapeado a un
+  `payment-type` de Siigo; un medio con `due_date` se bloquea (H-6, `provetToSiigo.ts:313-318`).
+- **Sin retenciones:** el payload no tiene `retentions` (`siigo.ts:291-304`). Siigo las admite según la configuración del
+  comprobante.
+- **Medio de pago de Provet ignorado (H-17, abierto «sin decidir»):** Provet registra su `payment_type`; la app no lo lee
+  (`/paymentmethod/` → 403) y pregunta a la recepcionista. Si eligen distinto, el documento DIAN y el registro clínico
+  divergen en silencio (`PROJECT_STATE.md` H-17). El enum de Provet está incompleto (`EVIDENCIA_APIS.md §2.11-quinquies`).
+
+**D. 🟠 Hallazgo — el servidor confía en `stamp.send` del navegador.** El modo de emisión vive en `credentials_config`
+(`GET /api/emission-mode`), pero `POST /api/invoices` usa `payload.stamp.send` tal cual (`invoices/route.ts:496`); un
+navegador con el modo viejo en caché, o un POST directo, decide si la factura va a la DIAN. Ligar `mail.send` a
+`stamp.send` sin cerrar esto deja la regla del lado del cliente. **Propuesta:** guard de servidor «`stamp.send` = modo
+de BD» (10.14, condicional a la pregunta 6 de §12.5).
+
+**E. Medido en producción: nada de T10.** 0 respuestas 429 capturadas (T2, T12); ninguna factura emitida por la app;
+ningún `Retry-After` visto; valores de `SIIGO_PARTNER_ID`, `SIIGO_API_BASE_URL` y `SIIGO_BASE_URL` en Vercel
+**desconocidos** (la lectura de nombres de variables por el conector de Vercel dio 403 en esta sesión).
+
+**Regla de diseño que se deriva (fail-closed, §1B por guard):**
+- Ningún dato fiscal sale de un valor por defecto que nadie eligió: un ítem sin producto Siigo mapeado, o con impuestos
+  distintos a los del producto mapeado, **no se emite**.
+- Una espera ante 429 solo se hace si **cabe** en el deadline de la petición (T1) y nunca convierte un error ambiguo en
+  «nada creado».
+- Cada guard nuevo vive **en el servidor** (`invoiceRequestSchema` o la ruta, antes del claim); el del navegador es UX.
+
+### 12.2 Diseño
+
+**A. URL base única (`src/services/siigoConfig.ts`, nuevo, puro salvo `process.env`).** `siigoApiBaseUrl()`:
+`SIIGO_API_BASE_URL` es la variable canónica; `SIIGO_BASE_URL` queda como **alias en lectura** solo si la canónica no
+existe; si **ambas** existen y difieren (sin `/` final) ⇒ `SiigoConfigError("siigo_base_url_conflict")`, sin petición.
+Se evalúa **en cada llamada** (fuera la constante de módulo `SIIGO_API_BASE_URL` de `siigoApi.ts:19`). Todos los
+lectores (auth, POST, reconciliación ×2, DIAN, catálogos, descargas, scripts) usan esta función. `.env.example` y
+`README.md` pasan a una sola variable. Las rutas muertas `/api/products` y `/api/payment-types` se **borran** (la
+sincronización de Ajustes usa `/api/catalogs/sync`).
+
+**B. `Partner-Id` en `/auth`.** `partnerIdHeaderSchema` se exporta desde `siigoApi.ts` (hoy privado, `:27`) y se aplica
+en `requestSiigoToken` **antes** del `fetch`: inválido ⇒ `SiigoAuthError("invalid_partner_id")`, 0 peticiones (no suma al
+80 % de errores). La cabecera también entra en `getFromSiigo` validada (hoy pasa sin validar, `siigoCatalogs.ts:37`). El
+**valor** lo decide Jean (pregunta 1): la doc dice «nombre del software en camelCase», no un id de Siigo.
+
+**C. 429 en el servidor.**
+- Helper puro `src/services/siigoRateLimit.ts`: `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs })` →
+  `number | null`. Espera = `Retry-After` en segundos si viene y ≤ 10 s; si no, `1 s × 2^attempt` + 0–250 ms de jitter,
+  tope 4 s. `null` si `espera + reserveMs > remainingMs` o `attempt ≥ 2`. Valores de diseño, no medidos (el 429 nunca se
+  ha visto). `toSiigoError` conserva el `Retry-After` crudo en el `SiigoApiError` (campo nuevo opcional).
+- **POST de factura (ruta):** un 429 en el POST #1 (o #2) ⇒ si el helper da espera ⇒ `sleep` y **nuevo** POST con
+  **nueva** `Idempotency-Key` (no se sabe si el 429 consume la clave; una clave nueva es segura porque el claim y la marca
+  `observations` siguen siendo los mismos) y `reserveMs = MIN_POST_TIMEOUT_MS + reconcileReserveMs()`. Sin espera posible
+  ⇒ comportamiento de hoy (liberar + 429). **Supuesto que se mantiene, no se introduce:** 429 = nada creado (ya es la
+  regla de `provablyCreatedNothing`; §1B lo anota explícito). Máximo 2 esperas por petición ⇒ ≤ 3 POST a Siigo.
+- **Lecturas bajo deadline** (reconciliación factura/NC, lectura DIAN): un 429 ⇒ como mucho **una** espera si cabe;
+  después, el error de hoy (fail-closed).
+- **Navegador:** `retryWithBackoff` deja de reintentar `requests_limit` en `/api/invoices` (el servidor ya esperó;
+  reintentar multiplica peticiones y errores). Se mantiene para la NC total (su ruta no cambia aquí) — anotado en §H si
+  la NC necesita lo mismo.
+- **Sin** contador global de cupo entre instancias (necesitaría estado compartido en BD; el riesgo sigue en §H 11.12).
+
+**D. Ítem sin mapear (dos capas).**
+1. **Mapper (UX, navegador):** `provetToSiigoInvoice` lanza `UnmappedItemError(items[])` si un ítem no tiene producto
+   Siigo mapeado, o si el producto mapeado no está en el catálogo cargado (hoy `?? item.code`). El drawer lo muestra
+   antes de enviar. Mismo trato al código de respaldo: debe resolver a un producto del catálogo.
+2. **Servidor (no evadible):** el mapeo guarda, por cada `siigoProductId`, una **instantánea** `siigoProductCode` y
+   `siigoTaxIds` tomada del catálogo al guardar en Ajustes (campos opcionales en el JSON de `catalog_mapping.items` ⇒
+   **sin DDL**). El código de respaldo pasa a una entrada reservada del mismo JSON (`provetCode: "__fallback__"`), no a
+   `localStorage`. La ruta, en la **misma** consulta que ya hace a `catalog_mapping` (`readPaymentMappings`,
+   `invoices/route.ts:54`), exige: cada `items[].code` ∈ códigos de la instantánea **y** `taxes` (como conjunto) = los
+   `siigoTaxIds` de ese código; si no ⇒ 400 `unmapped_item` / `item_taxes_mismatch` **antes del claim**. Una fila de
+   mapeo sin instantánea (mapeos guardados antes de T10) ⇒ el guard bloquea con «guarde de nuevo el mapeo en Ajustes».
+   Coste: 0 peticiones extra a Siigo.
+   - Regalos (`price: 0`, H-18) pasan por el mismo guard de código e impuestos.
+   - **No** cubre la NC parcial (`partial-credit-notes`), cuyo payload también lo arma el navegador → §H.
+
+**E. `mail.send`.** Regla única `mailSendFor(stampSend, customer) = stampSend && (customer.contacts?.length ?? 0) > 0`
+en el mapper de factura y en los dos de NC. Servidor: `superRefine` en `siigoInvoicePayloadSchema`/`invoiceRequestSchema`:
+`mail.send ⇒ stamp.send ∧ contacts ≥ 1`, si no ⇒ 400 antes del claim. **Tercero existente sin contactos en Siigo** (rama
+X): no detectable sin un `GET /v1/customers`; queda como riesgo (12.4) con su error ya traducido (`customer_settings`).
+
+**F. Redondeo.** Primero medir, luego decidir (no se cambia la fórmula a ciegas):
+1. Función pura `siigoLineTotal(q, unitNet, discount, rate)` con la fórmula documentada + vectores (35.000 al 19 %,
+   58.000 al 5 %, 119 al 19 %, regalo) — solo referencia y tests, sin efecto en la emisión.
+2. 👤 **Sonda en sandbox** (si Jean la autoriza, como en 9.2): `POST /v1/invoices` con `stamp.send: false` y
+   `taxed_price` 35.000 (IVA 19 %) y 58.000 (IVA 5 %) + sus `payments` = `taxed_price`; registrar si Siigo acepta y qué
+   `total`, `price` e impuestos devuelve. ≤ 1 `/auth` + 2 POST + 2 GET (cupo sandbox 10/min).
+3. **Rama R1** (Siigo acepta y `total = taxed_price`): nada que cambiar; se documenta en `EVIDENCIA_APIS.md` y B8 se
+   cierra. **Rama R2** (`invalid_total_payments` o total ≠): el cuadre de la app debe usar la fórmula de Siigo para
+   `payments` y el guard C-12 necesita una tolerancia explícita frente a Provet (Σ ±1 centavo por línea) — **decisión de
+   Jean/contadora** (pregunta 4), en 10.17. **Rama R3** (no medible): se queda como hoy y B8 queda abierto con el
+   traductor corregido (B9).
+
+**G. Pago mixto, retenciones, medio de pago de Provet — propuesta (decide Jean):**
+
+| Tema | Propuesta por defecto | Por qué |
+|---|---|---|
+| Pago mixto | **No** en T10: un solo medio por factura; un cobro mixto se factura en Siigo Nube | Siigo lo soporta, pero exige drawer con N líneas y Σ = total al centavo (choca con B8), historial y NC parcial con un solo `paymentMethod`; frecuencia en la clínica **desconocida** |
+| Retenciones | **No** se envían | La retención la practica el comprador agente retenedor; el emisor solo la informa si su comprobante la tiene configurada. Clientes mayoritariamente personas naturales. **Confirmar con la contadora** |
+| Medio de pago de Provet | **La recepcionista decide** (como hoy) y queda documentado como fuente de verdad del documento DIAN; aviso de divergencia **no** en T10 | Leer `invoicepayment` de Provet es otra petición y otro permiso sin medir; el enum de Provet está incompleto (§2.11-quinquies) |
+
+**H. Errores (`errorTranslator.ts`).** `emission_time_budget_exhausted`: texto válido para los 3 casos («No quedó tiempo
+para confirmar el resultado en Siigo; la consulta quedó bloqueada. El detalle dice si la factura ya existe: no la
+reemita, revísela en Siigo Nube»). `invalid_total_payments`: «diferencia de redondeo entre la app y Siigo; avise al
+administrador», sin `edit_payments`. Nuevos: `unmapped_item`, `item_taxes_mismatch`, `invalid_partner_id`,
+`header_required`, `siigo_base_url_conflict`, `requests_limit` (ya sin «reintento automático»).
+
+**I. Interacciones.**
+- **T1:** toda espera nueva descuenta del deadline y respeta `MIN_POST_TIMEOUT_MS` + `reconcileReserveMs()`; el peor
+  caso sigue ≤ 280 s (test con reloj falso).
+- **T6/T11:** la reconciliación y la pasada DIAN no cambian de contrato; solo ganan una espera opcional ante 429.
+- **T9:** `mail.send` sin contacto era el cruce pendiente (§11.2-H); el correo sigue obligatorio en el formulario.
+- **T12:** la NC total copia ítems de Siigo (código e impuestos ya válidos): el guard D no se le aplica.
+- **T13:** las descargas usan `siigoApiBaseUrl()` (10.2) pero su `fetch` sin `fetchWithTimeout` sigue siendo T13.
+
+### 12.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 10.1–10.4 son independientes;
+10.6 → 10.7/10.8; 10.10 → 10.11 → 10.12; 10.15 → 10.16 → 10.17; 10.19 espera las respuestas de §12.5.
+
+- [x] **10.1 — Docs: contrato vigente de Siigo**
+  - Modelo: **Sonnet** — solo docs, con juicio sobre fuentes.
+  - Archivos: `API_SIIGO_REFERENCIA_COMPLETA.md` (§1.1, §1.2, §1.4), `EVIDENCIA_APIS.md` (§1.15 nueva, [DOC] fechado
+    2026-10-07).
+  - Cambio: `Partner-Id` también en `/auth` (página de Autenticación); el valor es el nombre del software en camelCase,
+    no una credencial (corrige `:52`); sandbox 10/min; `Retry-After` **no documentado**; pago mixto permitido (un solo
+    medio con `due_date`).
+  - Aceptación: cada frase con su URL y fecha; nada marcado OBSERVADO.
+  - Commit: `docs(siigo): record current Partner-Id, rate-limit and payments contract`
+  - Depende de: —.
+
+- [x] **10.2 — URL base única: módulo y núcleo**
+  - Modelo: **Sonnet** — configuración.
+  - Archivos: `src/services/siigoConfig.ts` (nuevo) + test, `siigoApi.ts`, `siigoAuth.ts`, `siigoCatalogs.ts`.
+  - Cambio: §12.2-A. `siigoApi.ts` deja de exportar la constante y exporta `siigoApiBaseUrl` (re-export) para no romper
+    los importadores hasta 10.3.
+  - Aceptación: tests de las 4 combinaciones (ninguna, solo canónica, solo alias, ambas iguales/distintas ⇒ conflicto
+    sin `fetch`); auth y POST usan la misma URL en el mismo test.
+  - Commit: `fix(siigo): resolve one Siigo base URL for every request`
+  - Depende de: —.
+
+- [x] **10.3 — URL base única: lectores, scripts y docs de entorno**
+  - Modelo: **Sonnet**.
+  - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts` (+ scripts
+    `medir-t9/t11/t12.ts`, `smoke-h11.ts`, `probar-t9-sandbox.ts`, `.env.example`, `README.md` — no cuentan como código
+    de la app, pero se listan).
+  - Cambio: todos a `siigoApiBaseUrl()`; `.env.example` y `README.md` con una sola variable y nota del alias.
+  - Aceptación: `grep -rn "SIIGO_BASE_URL\|SIIGO_API_BASE_URL" src scripts` solo en `siigoConfig.ts` y tests; gates.
+  - Commit: `refactor(siigo): route every Siigo reader through the single base URL`
+  - Depende de: 10.2.
+
+- [x] **10.4 — Borrar `/api/products` y `/api/payment-types`**
+  - Modelo: **Sonnet** — borrado con verificación.
+  - Archivos: `src/app/api/products/route.ts`, `src/app/api/payment-types/route.ts` (+ sus tests si existen,
+    `proxy.ts` si las lista).
+  - Cambio: re-verificar 0 llamadores (grep en `src/`, `scripts/`, `proxy.ts`) y borrar.
+  - Aceptación: build sin esas rutas; ningún test las importa.
+  - Commit: `chore(api): remove unused Siigo catalog routes`
+  - Depende de: —.
+
+- [x] **10.5 — `Partner-Id` en `POST /auth`** — `4fbe415`, 3.335 tests
+  - Modelo: **Sonnet** — cabecera + validación con tests.
+  - Archivos: `siigoAuth.ts`, `siigoApi.ts` (exportar `partnerIdHeaderSchema`), `siigoCatalogs.ts`.
+  - Cambio: §12.2-B. **§1B:** guard nuevo (Partner-Id inválido ⇒ sin petición) — escribir la entrada.
+  - Aceptación: test de que `/auth` lleva `Partner-Id`; inválido ⇒ `invalid_partner_id` y 0 `fetch`; catálogos validan.
+  - Commit: `fix(siigo): send Partner-Id on the token request`
+  - Depende de: —.
+  - **Hecho:** `partnerIdHeaderSchema` exportado; `requestSiigoToken` lo valida antes del `fetch` y envía la cabecera
+    saneada (`invalid_partner_id`, 0 peticiones); `getFromSiigo` valida igual. Los tests con `VET-PARTNER-01`,
+    `PARTNER-A/B`, `P1`, `P2` usaban guiones o <3 caracteres (inválidos para Siigo): renombrados.
+  - **§1B (por escrito):** (1) documentado: `Partner-Id` 3–100 alfanuméricos y cabecera de `/auth`
+    (`API_SIIGO_REFERENCIA_COMPLETA.md §1.2`, 10.1); se reutiliza el esquema que ya validaba el POST, no se inventa
+    otro. (2) No hay campo nativo alternativo. (3) La forma no depende de datos de clínica: es configuración de
+    entorno/credenciales. (4) Radio de impacto: si `SIIGO_PARTNER_ID` en Vercel tiene guion o espacio, **toda** la app
+    queda sin token (antes ya fallaba en el POST de factura y no en catálogos); verificar el valor real (pregunta 1,
+    §12.5) antes de desplegar.
+
+- [x] **10.6 — Helper puro de espera ante 429** — 3.343 tests
+  - Modelo: **Sonnet** — código nuevo aislado.
+  - Archivos: `src/services/siigoRateLimit.ts` (nuevo) + test, `siigoApi.ts` (`toSiigoError` guarda `retryAfter`).
+  - Cambio: §12.2-C, primer punto.
+  - Aceptación: vectores: sin `Retry-After`, con `Retry-After` 3/30/no numérico, deadline justo, `attempt` 2 ⇒ `null`.
+  - Commit: `feat(siigo): add a bounded rate-limit wait helper`
+  - Depende de: —.
+  - **Hecho:** `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs, random? })` → `number | null`.
+    `Retry-After` numérico ≤ 10 s se respeta; > 10 s, no numérico (incluida fecha HTTP) o ausente ⇒ `1 s × 2^attempt` +
+    0–250 ms de jitter, tope 4 s. `null` si `attempt ≥ 2` o `espera + reserveMs > remainingMs` (igual a `remainingMs`
+    ⇒ cabe). `SiigoApiError.retryAfter?` (4.º parámetro) guarda el valor crudo en los 4 caminos de `toSiigoError`.
+    Sin llamadores aún (10.7/10.8). Un test ajeno (`queueStateStore`, `statement_timeout 1199 ≠ 1200`) falló una vez por
+    reloj y pasó en la repetición: intermitente, no tocado.
+
+- [x] **10.7 — Espera ante 429 en el POST de factura** — `7d0b8d0`, 3.359 tests / 129 archivos
+  - Modelo: **Opus** — claim, Idempotency-Key, deadline. `/code-review high` antes del push.
+  - Archivos: `src/app/api/invoices/route.ts` (+ test).
+  - Cambio: §12.2-C, POST. **§1B:** rama defensiva nueva — entrada que cite «429 = nada creado» como supuesto heredado.
+  - Aceptación: 429 → espera → 200 con clave nueva y misma marca; 429 ×3 → claim liberado + 429; 429 sin tiempo ⇒ igual
+    que hoy; el peor caso respeta el deadline (reloj falso); un 500 tras un 429 sigue la reconciliación de siempre.
+  - Commit: `fix(invoices): back off on Siigo 429 inside the request budget`
+  - Depende de: 10.6.
+  - **Hecho:** `submitWithRateLimitWait` (local a la ruta) envuelve **los dos** POST (#1 y el reintento tras 500
+    ambiguo). Ante `SiigoApiError` con `status 429` que `provablyCreatedNothing` también da por «nada creado»:
+    `rateLimitWaitMs({ attempt, retryAfter, remainingMs, reserveMs: MIN_POST_TIMEOUT_MS + reconcileReserveMs() })`;
+    `null` ⇒ se relanza el 429 (claim liberado, como antes). Si hay espera: `sleep`, timeout del nuevo POST =
+    `min(120 s, restante − reserva de reconciliación)` (si un timer tardío lo deja < 30 s, el 429 se mantiene) y
+    **clave nueva**; la marca (`observations`) no cambia. Contador de esperas **compartido** por la petición (máx. 2):
+    ≤ 3 POST en la cadena de 429; combinado con el reintento por 500, ≤ 4 POST, todos dentro del deadline. Log
+    `console.warn` con `observations` (consulta + marca). 8 tests nuevos ×2 modos de auditoría (reloj falso +
+    `setTimeout` instantáneo): aceptación completa, 4xx ≠ 429 sin espera, 429 en el POST #2. Peor caso medido en test:
+    120 s POST → 10 s espera → 90 s POST → 500 → reconciliación con sus 60 s ⇒ 280 s exactos, claim `unknown`.
+  - **§1B (por escrito):** (1) ¿Documentado? Siigo documenta el 429 `requests_limit` y recomienda «retirada
+    exponencial» (§12.1-A); **no** documenta `Retry-After` ni si un 429 crea documento o consume la clave. (2) ¿Nativo?
+    No hay endpoint de cupo; la clave de idempotencia es el mecanismo nativo y se respeta (clave nueva por reintento,
+    misma marca). (3) ¿Existe en datos reales? Sí: el cupo es 100/min (10/min sandbox) y es compartido entre
+    instancias; 0 capturados en producción (§12.1-E). (4) Radio de impacto: **supuesto heredado, no introducido —
+    «429 = nada creado»** (ya era la regla de `provablyCreatedNothing` para liberar el claim). Si fuera falso, hoy
+    el navegador reintenta con la misma clave (→ `400 documents_service`, opaco); con 10.7 el servidor reintenta con
+    clave nueva y misma marca, y un duplicado sale en la reconciliación como `AmbiguousReconciliationError` (409),
+    no en silencio. Sin espera posible el comportamiento es el de antes.
+  - **`/code-review high`:** 10 hallazgos. Arreglados: log sin consulta/marca; spies del test viejo sin `finally`.
+    No arreglados (→ §H o decisión de diseño): reintentos navegador × servidor (lo cierra **10.9**), `Retry-After` > 10 s
+    y `Retry-After: 0` en el helper de 10.6, espera que deja el 500 posterior sin segundo reintento (fail-closed
+    correcto), clave nueva sin reconciliar antes (diseño §12.2-C), helper no compartido con NC/Provet.
+
+- [x] **10.8 — Una espera ante 429 en las lecturas bajo deadline** — `db2ebbf`, 3.387 tests / 129 archivos
+  - Modelo: **Opus** — reconciliación.
+  - Archivos: `invoiceReconciliation.ts`, `creditNoteReconciliation.ts`, `siigoDianStatus.ts`.
+  - Cambio: §12.2-C, lecturas. Sin espera posible ⇒ error de hoy.
+  - Aceptación: 429 + 200 ⇒ resultado; 429 + 429 ⇒ error de hoy; ninguna espera fuera del deadline.
+  - Commit: `fix(siigo): retry one rate-limited read when the budget allows`
+  - Depende de: 10.6.
+  - **Hecho:** `RateLimitWait` + `withRateLimitWait` (`invoiceReconciliation.ts`): ante `SiigoApiError` 429,
+    `rateLimitWaitMs({ attempt: 0, … reserveMs })` (reserva por defecto `RATE_LIMIT_READ_RESERVE_MS` = 10 s, valor de
+    diseño: un GET); `null`, sin `deadline` o ya esperado ⇒ se relanza el 429. **Una** espera por objeto, compartida por
+    todas las GET de la operación (páginas + detalle de una reconciliación). Las lecturas guardan `Retry-After` crudo
+    en el error (`retryAfterOf`). `getJson` de `siigoDianStatus.ts` se fusionó en `getSiigoJson` (era copia de
+    `getInvoiceBody`). `onRequest` de `findCreditNoteByInvoice` cuenta también la GET reintentada.
+  - **Opt-in, no por defecto (desviación de §12.2-I):** la espera solo existe donde **una persona espera** la
+    respuesta: reconciliación de `POST /api/invoices` y `POST /api/credit-notes`, lectura de la factura fuente de la NC
+    total (reserva = lectura + POST mínimo + reconciliación, antes del claim) y «Consultar DIAN» (`rateLimitWait: true`
+    en `runDianRefresh`; la GET extra **cuenta** contra su tope de 2 y en el tope no hay reintento). Las pasadas
+    programadas (T6 `claimReconciler`, reparación de historial, pasada DIAN del cron) **no** esperan: §8.2-C.7 exige
+    que toda GET cuente contra `maxSiigoRequests` y que el primer fallo corte la pasada; un reintento invisible al
+    contador rompía ese tope. Una lectura sin `RateLimitWait` se comporta exactamente como antes.
+  - **§1B (por escrito):** (1) Siigo documenta el 429 y recomienda retirada exponencial; `Retry-After` no documentado
+    (§12.1-A). (2) No hay endpoint de cupo. (3) 0 respuestas 429 capturadas (§12.1-E). (4) Radio de impacto: una GET
+    es de solo lectura — reintentarla no crea nada; lo peor es una lectura más contra un cupo ya agotado, acotada a 1
+    por operación y siempre dentro del deadline (el error final sigue siendo el de hoy: «no se pudo verificar», nunca
+    «ausente»).
+
+- [x] **10.9 — El navegador deja de reintentar `requests_limit` en la emisión**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/app/page.tsx`, `errorTranslator.ts` (opción para excluir códigos).
+  - Cambio: §12.2-C, navegador.
+  - Aceptación: test de que un 429 de `/api/invoices` se muestra sin reintento; la NC total no cambia.
+  - Commit: `fix(ui): stop client retries of rate-limited emissions`
+  - Depende de: 10.7.
+  - **Hecho:** `RetryOptions.nonRetryableCodes` en `retryWithBackoff`; `page.tsx` (emisión de factura) pasa
+    `["requests_limit"]` ⇒ un 429 se muestra sin reintento del navegador (el servidor ya reintentó, 10.7). Otros
+    códigos reintentables (`service_unavailable`) siguen igual. La NC total (`page.tsx:313`) no cambia. Test nuevo en
+    `errorTranslator.test.ts`.
+
+- [x] **10.10 — Ítem sin mapear bloqueado en el mapper** — `a94012b`, 3.404 tests / 130 archivos
+  - Modelo: **Opus** — impuestos del documento DIAN. `/code-review high`.
+  - Archivos: `provetToSiigo.ts`, `consultationQueue.ts` (propagar el error), `QuickEditDrawer.tsx` (mensaje).
+  - Cambio: §12.2-D.1. **§1B:** guard nuevo.
+  - Aceptación: ítem sin mapeo, mapeo a producto ausente del catálogo y respaldo no resoluble ⇒ `UnmappedItemError` con
+    los nombres; ítem mapeado sin impuestos (exento) pasa con `taxes` omitido como hoy.
+  - Commit: `fix(invoices): block unmapped items before Siigo`
+  - Depende de: —.
+  - **Hecho:** `UnmappedItemError(items: { name, code, reason }[])`, `reason` ∈ `no_mapping` (sin entrada o mapeado a
+    `null`), `product_not_in_catalog`, `fallback_not_in_catalog` (el código de respaldo es código **Siigo** y debe
+    coincidir con **exactamente un** producto del catálogo; duplicado = desconocido). Fuera `?? item.code`: cada línea
+    sale con `product.code` y, si el producto tiene `taxes`, con sus ids; sin `taxes` (exento) se omite como antes. Se
+    lanza tras `EmptyConsultationError` y con **todas** las líneas a la vez. `MissingGiftTaxBaseError` pierde
+    `no_mapped_product` (inalcanzable). `findUnmappedItems` (pura, misma función que usa el mapper) alimenta el drawer:
+    aviso con nombres y botón deshabilitado **antes** de enviar (`page.tsx` la calcula; una consulta sin líneas y $0 no
+    la usa, es `EmptyConsultationError`). `consultationQueue.ts` sin cambios: `buildInvoicePayloadFromQuickEdit` ya
+    propaga sin `catch`. Traductor: `unmapped_item` con el mensaje tal cual. **Fuera del plan, por `/code-review`:**
+    `readProducts` (`emissionOptionsStorage.ts`) caía a `mockSiigoProducts` en un dispositivo sin sincronizar, lo que
+    dejaba pasar el guard contra fixtures (respaldo = código de un mock ⇒ línea sin IVA); ahora `[]`. Fixtures de tests
+    que emitían ítems sin mapear: `identityItemCatalog` (`mocks/siigo.ts`); dos tests que fijaban el comportamiento
+    viejo («conserva el código de Provet», «omite taxes sin producto») pasan a esperar `UnmappedItemError`.
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+    [OBS]); un código desconocido ⇒ 400. (2) Nativo: el `code` y los `taxes` del producto del catálogo de Siigo son la
+    fuente; no se inventa nada. (3) Datos reales: catálogo de producción **no medido** (B11, página 1); una cuenta con
+    ítems sin mapear verá el bloqueo en cada consulta afectada hasta mapearlos — es el comportamiento buscado. (4) Radio de
+    impacto: un dispositivo que nunca sincronizó el catálogo de Siigo ya **no** puede emitir (antes emitía con códigos de
+    Provet y sin IVA); el mensaje indica Ajustes → Mapeo. Capa de navegador (UX): un POST directo o una pestaña con el
+    bundle viejo siguen pasando — lo cierra **10.12**.
+  - **`/code-review high`:** 8 hallazgos. Arreglados: semilla de mocks en `readProducts`; acople por índice
+    líneas↔productos (ahora pares); aviso del drawer en una consulta $0 sin líneas; comentario falso en
+    `partialCreditNote.ts`. No arreglados: NC parcial con `?? line.itemCode` (fuera de alcance por §12.2-D, → §H);
+    producto gravado sin `taxes` en la caché y POST directo (→ 10.11/10.12, instantánea + guard de servidor); respaldo
+    sensible a mayúsculas y sin pasar por el mapeo (es código Siigo por diseño; el error lo nombra); join
+    mapeo↔catálogo repetido en `catalogMapping.ts`/`partialCreditNote.ts` (se unifica con 10.11/10.12).
+
+- [x] **10.11 — Instantánea de código e impuestos en el mapeo + respaldo en BD**
+  - Modelo: **Opus** — fuente del guard fiscal del servidor.
+  - Archivos: `catalogMapping.ts`, `settings/mapping/page.tsx`, `useEmissionOptions.ts`.
+  - Cambio: §12.2-D.2 (campos opcionales `siigoProductCode`, `siigoTaxIds`; entrada `__fallback__`; migración de
+    `localStorage` → mapeo al guardar). Sin DDL (verificar antes que `items` es JSON: `catalog-mapping/route.ts:117`).
+  - Aceptación: guardar escribe la instantánea; `reconcileMapping` la refresca al sincronizar; filas viejas siguen
+    parseando.
+  - Commit: `feat(mapping): snapshot Siigo product code and taxes per mapped item`
+  - Depende de: 10.10.
+  - **Hecho (2026-10-12).** `itemMappingSchema` gana `siigoProductCode`/`siigoTaxIds` opcionales (`[]` = producto sin
+    impuestos; ausente = sin instantánea). **Sin DDL:** `items` es JSON — la ruta lo escribe con `JSON.stringify` y el GET
+    lo valida como array sin parsear (`catalog-mapping/route.ts:115-127`, `:37`); con una columna de texto el GET daría
+    503 siempre. `snapshotMapping` (puro) la escribe al **Guardar**; `reconcileMapping` la **refresca** desde el catálogo
+    al sincronizar. Respaldo: entrada `provetCode: "__fallback__"` con `siigoProductCode`; `siigoProductId`/`siigoTaxIds`
+    solo si el código resuelve a **un** producto. Respaldo vacío ⇒ entrada sin código («ninguno»), para que la clave
+    `localStorage` legacy de otro dispositivo no lo resucite; `fallbackCodeOf` → código | `null` | `undefined` (mapeo
+    previo a 10.11, único caso en que se lee la clave legacy). Migración: Ajustes muestra el código legacy, marca
+    «Pendiente de guardar» y al guardar lo escribe en el mapeo y borra la clave. `useEmissionOptions` prefiere el mapeo.
+    Ajustes ya **no** siembra `mockSiigoProducts` (la instantánea saldría de fixtures); sin catálogo en caché no se
+    reconcilia al cargar (con `[]` anulaba todos los ids y el siguiente Guardar lo persistía). Tests:
+    `catalogMappingSnapshot.test.ts` (filas viejas, escritura, refresco, respaldo, migración/borrado).
+  - **`/code-review high`:** 10 hallazgos. Arreglados: respaldo borrado resucitado por la clave legacy; 409 que dejaba
+    el respaldo local obsoleto y lo reescribía; reconcile al cargar con catálogo vacío; `maxLength` 50 en el campo;
+    `setItemMapping` arrastraba la instantánea del producto anterior; `readProducts` reutilizado; `prodIds` duplicado.
+    No arreglados: entrada reservada vs. campo propio (lo fija §12.2-D.2, sin DDL); `defaultItemMapping` sin llamador
+    en la app (fuera de alcance). **Riesgo aceptado (→ 10.12/§H):** la instantánea es tan fresca como el catálogo en
+    caché del dispositivo que guarda; un dispositivo con caché vieja que guarda puede devolver impuestos anteriores. El
+    guard de 10.12 garantiza payload ≡ mapeo guardado, no ≡ configuración actual de Siigo; la frescura depende de
+    «Sincronizar» antes de «Guardar». Commit `48d2212`.
+
+- [x] **10.12 — Guard de servidor de código e impuestos por ítem** — `6220878`, 3.447 tests / 132 archivos
+  - Modelo: **Opus** — guard fiscal no evadible. `/code-review high`.
+  - Archivos: `src/mappers/payloadItemGuard.ts` (nuevo, puro) + test, `invoices/route.ts`.
+  - Cambio: §12.2-D.2, ruta (una sola consulta a `catalog_mapping` para pagos e ítems). **§1B.**
+  - Aceptación: código fuera de la instantánea ⇒ 400 `unmapped_item` sin claim; impuestos distintos ⇒ 400
+    `item_taxes_mismatch`; mapeo sin instantánea ⇒ 400 con instrucción; regalo válido pasa.
+  - Commit: `fix(invoices): verify item codes and taxes against the saved mapping`
+  - Depende de: 10.11.
+  - **Hecho (2026-10-12).** `checkPayloadItems(items, mapping | null)` (puro): índice código Siigo → conjuntos de
+    `siigoTaxIds` de la instantánea, solo de filas con producto mapeado + la entrada `__fallback__` (una fila con
+    `siigoProductId: null` no aporta aunque arrastre instantánea). Cada línea: código ∈ índice, si no ⇒ `unmapped_item`
+    con los nombres; el código debe tener **exactamente un** conjunto de impuestos (ninguno = respaldo guardado sin
+    resolver; dos distintos = mapeo contradictorio) si no ⇒ `unmapped_item` «guarde de nuevo»; `taxes` como conjunto
+    (sin repetidos; omitido = `[]`) = el de la instantánea, si no ⇒ `item_taxes_mismatch` con enviados vs. mapeo. Un
+    respaldo sin impuestos **no** anula una fila ordinaria del mismo código que sí los tiene. Mapeo previo a 10.11 (sin
+    `__fallback__` o fila mapeada sin `siigoProductCode`) ⇒ el mensaje de código ausente pasa a «se guardó sin los
+    códigos e impuestos de Siigo… un administrador debe Sincronizar y Guardar» (Ajustes/PUT son solo admin, `proxy.ts`).
+    Ruta: `readPaymentMappings` → `readCatalogMapping` (`SELECT payments, items`, **una** consulta); `items` ilegible ⇒
+    `null` ⇒ bloquea (al revés que `payments`, que nunca bloquea); sin fila ⇒ `[]` ⇒ todo sin mapear. Corre tras
+    C-12/C-18/C-19 y antes de `getSiigoAccessToken` y del claim ⇒ 400 sin claim ni Siigo. Fallo de BD sigue siendo 503
+    `database_unavailable`; la clase pasa a `CatalogMappingUnavailableError` (log `[invoices]`, ya no `[history]`).
+    `auditEvent.ts`: `unmapped_item` e `item_taxes_mismatch` a 400 ⇒ `blocked` (sin eso el audit los marcaba
+    `uncertain`). Regalos: mismo guard (test puro); en la ruta no llegan a él — ver §H «regalo ⇒ `total_mismatch`».
+    Tests: `payloadItemGuard.test.ts` (16), ruta +6 ×2 (una consulta; código ajeno; impuestos distintos/iguales; mapeo
+    viejo; `items` corrupto/NULL). Fixture de la ruta: `snapshotItems()` en `resetDb`. Mutación: sin el `return` del
+    guard fallan 8 tests de la ruta. 1 fallo intermitente en la suite completa en
+    `queueStateStore.test.ts` (presupuesto de 5 s, archivo no tocado); 3 corridas aisladas + suite completa en verde.
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+    [OBS]); el `code` debe existir en Siigo (400 si no). (2) Nativo: no hay endpoint que diga «estos impuestos son los
+    del producto» sin un `GET /v1/products` por emisión; la instantánea de 10.11 es la fuente (0 peticiones extra).
+    (3) Datos reales: catálogo de producción **no medido**; mapeos de producción guardados antes de 10.11 **no tienen
+    instantánea** ⇒ tras desplegar, **toda** emisión da 400 hasta que un administrador sincronice y guarde el mapeo
+    (comportamiento buscado por §12.2-D.2, es fail-closed). (4) Radio de impacto: falso positivo = factura bloqueada
+    con 400 antes del claim (reintentable tras corregir el mapeo; no deja la consulta en `unknown`). Garantía: payload ≡
+    mapeo guardado, **no** ≡ configuración actual de Siigo (riesgo aceptado en 10.11).
+  - **`/code-review high`:** 9 hallazgos. Arreglados: códigos nuevos sin fila en `INVOICE_EMIT_CODE_OUTCOMES`
+    (audit `uncertain`); respaldo sin resolver que bloqueaba una fila ordinaria del mismo código; fila desmapeada con
+    instantánea residual que seguía autorizando su código; mensaje que pedía a cualquiera ir a Ajustes (es solo admin);
+    nombre/log del error de BD. No arreglados → §H: intercambio de códigos entre productos mapeados (el guard es por
+    conjunto de códigos, como fija §12.2-D.2); despliegue que bloquea hasta re-guardar; 400 antes del 409 de claim en
+    un reintento con mapeo cambiado; guard tras las lecturas de Provet; parseo de `payments` duplicado con
+    `invoiceHistoryRepair.readPaymentMappings` (preexistente, no cambia aquí).
+
+- [x] **10.13 — `mail.send` ligado a `stamp.send` y al contacto** — `4b1b570`, 3.457 tests / 132 archivos
+  - Modelo: **Opus** — cambia el payload DIAN y un guard de servidor.
+  - Archivos: `provetToSiigo.ts`, `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (+ `schemas/siigo.ts` refine).
+  - Cambio: §12.2-E. **§1B.**
+  - Aceptación: sandbox ⇒ `mail.send: false`; producción con correo ⇒ `true`; sin contacto ⇒ `false`; POST con
+    `mail.send: true` y `stamp.send: false` ⇒ 400 antes del claim.
+  - Commit: `fix(siigo): send the customer email only for stamped documents with a contact`
+  - Depende de: —.
+  - **Hecho (2026-10-12).** `schemas/siigo.ts`: `mailSendFor(stampSend, hasContact)` (regla única) +
+    `customerHasContact(customer)` (`contacts.length ≥ 1`, compartido por mapper y servidor). Factura:
+    `mail.send = mailSendFor(stamp.send, customerHasContact(customer))` (antes `true` fijo).
+    `siigoInvoicePayloadSchema.superRefine`: `mail.send ⇒ stamp.send ∧ contacto`, issue en `["mail","send"]`; va dentro de
+    `invoiceRequestSchema` ⇒ 400 `invalid_payload` antes de Provet, del token Siigo y del claim. `mail.send: false`
+    siempre pasa. **NC (decisión de Jean, 2026-10-12, en esta sesión):** el payload de NC no lleva `customer` y ni el
+    `GET /v1/invoices/{id}` (`customer` = id/identificación, §1.13) ni el historial del servidor dan contactos sin una
+    consulta nueva ⇒ el contacto se **hereda** de la factura que emitió la app (el formulario exige correo desde T9):
+    `CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true`, `mail.send = mailSendFor(true, …)` en `creditNoteFromSiigo.ts` y
+    `partialCreditNote.ts` ⇒ comportamiento de NC **sin cambio** (`true`), ahora explícito y con test. **Desvíos:**
+    (1) el refine vive en `siigoInvoicePayloadSchema` (lo usan `invoiceRequestSchema` y `submitInvoice`), no se duplicó
+    en `invoiceRequestSchema`; (2) `src/mocks/siigo.ts` tenía `stamp:false + mail:true` (justo lo prohibido) ⇒ pasa a
+    `mail:false` (3 tests de `auditEvent` lo detectaron); (3) sin refine en el esquema de NC: la ruta parcial ya fuerza
+    `stamp.send: true` (`partial-credit-notes/route.ts:151`), así que `mail ⇒ stamp` se cumple y el contacto no es
+    verificable (→ §H). Tests: `siigo.test.ts` +5 (tabla de `mailSendFor`, acepta/rechaza), `provetToSiigo.test.ts`
+    (sandbox ⇒ `false`; producción sin correo ⇒ `false` y pasa el esquema), ruta +2 ×2 (`stamp:false + mail:true` y
+    sin contacto ⇒ 400 sin claim, sin Provet, sin Siigo), NC ×2 fijan `mail.send: true`. RED confirmado (6 fallos).
+    Mutación: sin el `superRefine` fallan 4 tests de la ruta.
+  - **§1B (por escrito):** (1) Documentado: `mail.send` opcional, por defecto `false` (`API_SIIGO_REFERENCIA_COMPLETA.md`
+    §3.1); `customer_settings` = «el tercero relacionado no tiene contactos creados» (`…REFERENCIA…:1024`,
+    `EVIDENCIA_APIS.md` §1.11). Que Siigo **envíe** un correo de un documento sin timbre: **no medido** (nunca se ha
+    emitido con `mail.send: true`); el guard no depende de ello — un documento sin validez DIAN no se le manda al
+    cliente por regla propia. (2) Nativo: no hay campo que diga «este tercero tiene contactos» sin `GET /v1/customers`
+    (descartado: petición extra bajo deadline). (3) Datos reales: el flujo normal (drawer, correo obligatorio) siempre
+    trae contacto; producción ⇒ `mail:true`, sandbox ⇒ `false`. Solo un POST directo o un **bundle viejo en caché en
+    modo sandbox** (envía `stamp:false + mail:true`) cae en el 400. (4) Radio de impacto: falso positivo = 400 antes del
+    claim, nada creado, reintentable recargando la página; no bloquea producción con el bundle nuevo ni viejo
+    (viejo en producción manda `stamp:true + mail:true + contacts` ⇒ pasa).
+  - **`/code-review high`:** 9 hallazgos. Arreglado: la prueba «tiene contacto» estaba duplicada en mapper y refine ⇒
+    `customerHasContact`. No arreglados: rechazar en vez de calcular `mail.send` en el servidor (la aceptación pide 400);
+    bundle viejo en sandbox ⇒ 400 hasta recargar (riesgo de despliegue aceptado, abajo); mensajes del refine en inglés
+    (como el resto del esquema; textos → 10.19); constante `true` que «oculta» el condicional (se mantiene: nombra el
+    supuesto y es localizable con grep). → §H: NC de una factura sin contacto, rama X, NC parcial sin chequeo de
+    servidor, `toCreditNotePayload` muerto.
+
+- [x] **10.14 — (condicional, pregunta 6) `stamp.send` igual al modo de BD** — `fdfe8cf`, 3.475 tests / 132 archivos
+  - Modelo: **Opus** — decide si un documento va a la DIAN.
+  - Archivos: `invoices/route.ts`, lector del modo (`credentials_config`).
+  - Cambio: §12.1-D: el servidor lee el modo y rechaza un `stamp.send` distinto (400 antes del claim). Si Jean dice no,
+    se cierra sin código y queda en §H.
+  - Commit: `fix(invoices): enforce the stored emission mode on stamp.send`
+  - Depende de: 10.13.
+  - **Hecho (2026-10-12).** Pregunta 6 = **sí** (§12.5). `src/services/emissionModeStore.ts` (nuevo):
+    `readCredentialsConfig()` ⇒ `absent | ok | corrupt` (mismo esquema `credentialsConfigSchema` y mismas reglas que
+    `GET /api/emission-mode`: sin fila = sandbox, fila inválida = desconocido, fallo de query = throw) +
+    `storedEmissionMode()`. Ruta: **primer** chequeo tras `invoiceRequestSchema.parse` (una query local, antes de Provet,
+    del token Siigo y del claim): `payload.stamp.send !== stampSendFor(modo)` ⇒ 400 `emission_mode_mismatch` con el modo
+    configurado e instrucción «Recargue la página»; fila corrupta ⇒ 503 `config_corrupt`; query caída ⇒ 503
+    `database_unavailable`. **Rechaza, no reescribe**: el drawer, el historial (`stamp_requested`) y el documento nunca
+    divergen del modo que la recepcionista vio. `auditEvent.ts`: `emission_mode_mismatch` (400) y `config_corrupt` (503)
+    ⇒ `blocked`. `errorTranslator.ts`: ambos códigos pasan el mensaje del servidor (sin eso el banner decía «Verifique
+    los datos» y la instrucción de recargar quedaba en el `detail`). Tests: ruta +7 ×2 (producción + `stamp:false`;
+    sandbox + `stamp:true` con y sin correo; sin fila = sandbox; producción + `stamp:true` emite y la fila `invoices`
+    guarda `stamp_requested = true`; una sola lectura, antes de Provet; BD caída; fila corrupta ×2), traductor +2.
+    Fixture de la ruta: `db.config` (sandbox, como los payloads del mock). Mutación: sin el `if` del guard fallan 6
+    tests; sin el bloqueo de fila corrupta, 2. **Desvío:** 4 archivos de código (+`errorTranslator.ts`, una línea por
+    código; el límite §0 es 1–3) — sin él el guard funciona pero el usuario no ve la acción correcta.
+  - **§1B (por escrito):** (1) Documentado: `stamp.send` decide si Siigo envía el documento a la DIAN
+    (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1); el modo de la cuenta es dato propio (`credentials_config`), no de Siigo.
+    (2) Nativo: Siigo no expone «esta cuenta timbra» por API; la fuente es la BD que ya consulta `GET /api/emission-mode`.
+    (3) Datos reales: el drawer confirmado en la sesión envía `stampSendFor(modo del servidor)` ⇒ coincide siempre;
+    solo diverge una pestaña con el modo en caché (`cached_production` con servidor caído, o un admin que cambió el
+    modo con la pestaña abierta) o un POST directo. (4) Radio de impacto: falso positivo = 400 antes del claim y de
+    Provet, nada creado, se resuelve recargando; BD caída o fila corrupta ⇒ 503 (antes: con la BD caída el drawer ya se
+    bloqueaba salvo `cached_production`, que ahora tampoco emite — fail-closed buscado).
+  - **`/code-review high`:** 8 hallazgos. Arreglados: traducción genérica que ocultaba «Recargue» (#1); log de fila
+    corrupta sin detalle (#3); `dbError === null` como señal de «corrupta» ⇒ `kind: "database" | "corrupt"` (#4); el
+    test de producción no miraba `stamp_requested` (#7). No arreglados → §H: `refreshMode()` del navegador ante el 400
+    (#2, `page.tsx` fuera de alcance); lector triplicado (#5); query sin deadline (#6); una ida extra a BD por emisión
+    (#8).
+
+- [x] **10.15 — Fórmula de Siigo como función pura + vectores**
+  - Modelo: **Sonnet** — código nuevo aislado, sin efecto en la emisión.
+  - Archivos: `src/mappers/siigoRounding.ts` (nuevo) + test.
+  - Cambio: §12.2-F.1, con los vectores de B8.
+  - Commit: `test(siigo): pin Siigo's documented line-total rounding`
+  - **Hecho:** `siigoLineTotal(q, unitNet, discount, ratePercent)` → `{base, iva, total}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, cada paso a 2 decimales). Sin llamadores. 7 vectores: ejemplo oficial 1130,50; 119 al 19 % = 119; **35.000 al 19 % = 34.999,99** (red y neto a 6 decimales); **58.000 al 5 % = 58.000,01**; regalo = 0; descuento. Confirma la simulación de B8 sobre la fórmula; lo que hace Siigo de verdad lo mide 10.16.
+  - Depende de: —.
+
+- [x] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3** — **R1**
+  - Modelo: **Opus** — decide montos del documento DIAN.
+  - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
+    `EVIDENCIA_APIS.md` (§1.16), este informe.
+  - Cambio: §12.2-F.2–3. **Escritura en sandbox: solo con autorización explícita de Jean** (pregunta 3); sin ella, R3.
+    **Variante autorizada por Jean (2026-10-07): 4 facturas en sandbox en total** (2 con `taxed_price` + 2 así; cupo: ≤ 1 `/auth` + 4 POST + 4 GET): los mismos 2 importes enviados como
+    `price` **neto con 6 decimales** (`items.price` admite 6, `API_SIIGO_REFERENCIA_COMPLETA.md:378`; la app hoy
+    redondea a 2 y envía `taxed_price`, `provetToSiigo.ts:291`): 35.000 / 1,19 = 29.411,764706. Si Siigo calcula el
+    IVA sobre la base sin redondear (5.588,235 → 5.588,24) el total da 35.000,00 exacto y R2 no requiere tolerancia.
+    Ruta alternativa si ninguna variante cuadra: línea de ajuste de ±0,01 exenta — **no** sin aval de la contadora.
+  - Commit: `docs: record Siigo rounding probe (T10)`
+  - Depende de: 10.15.
+  - **Parcial (2026-10-12):** `scripts/probar-t10-redondeo.ts` escrito con la variante autorizada (A1/A2 al 19 %,
+    B1/B2 al 5 %), cupo impuesto en código (lanza antes de la 10.ª petición, sin reintentos: un 5xx puede haber
+    creado la factura, `EVIDENCIA_APIS.md` §1.5) y sin GET de catálogos (ids por argumento). Un tercero inventado por
+    factura para no chocar con el 409 de duplicado. Verificado: guardas sin credenciales/producción salen sin
+    peticiones; contra `fetch` simulado usa 8–9 peticiones y no imprime token ni tercero. **No ejecutado:** la sesión
+    no tenía credenciales de Siigo ⇒ **rama R3 provisional**, B8 abierto, 10.17 bloqueada. `EVIDENCIA_APIS.md` §1.16
+    con predicciones y lectura. Falta 👤: Jean corre la sonda y pega la salida; con ella se decide R1/R2 y se cierra.
+  - **Hecho (2026-10-12): rama R1.** Jean la corrió dos veces. 1.ª (tipo 27860): 4 × 400 `already_exists: The number
+    already exists: -1` (consecutivo roto del comprobante en el sandbox compartido; nada creado). 2.ª (tipo 26562,
+    autorizada por Jean): 4 × 201, **A1/A2 = 35.000 y B1/B2 = 58.000 exactos**. Siigo guarda `price` = `taxed_price`
+    / (1 + t) a 6 decimales y calcula el IVA sobre la base sin redondear ⇒ **la app no cambia**, B8 cerrado en sandbox.
+    La fórmula documentada (y `siigoRounding.ts`, 10.15) **no** coincide con lo observado → §H. Detalle en
+    `EVIDENCIA_APIS.md` §1.16. Pendiente: confirmarlo en la primera emisión real (P-1); no probados `quantity` > 1,
+    descuentos ni varias líneas. Hallazgo colateral (§1.16): `already_exists` llegó **sin** documento creado.
+
+- [x] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo** — **cerrada sin código (R1, 10.16)**
+  - Modelo: **Opus** — montos. `/code-review high`.
+  - Archivos: `provetToSiigo.ts`, `invoices/route.ts` (tolerancia C-12), `consultationQueue.ts`.
+  - Cambio: según la decisión de la pregunta 4. Si R1/R3, se cierra sin código.
+  - Commit: `fix(invoices): match Siigo's per-line rounding`
+  - Depende de: 10.16.
+
+- [x] **10.18 — Catálogos: cuerpo leído con error tipado + paginación** — 3.488 tests
+  - Modelo: **Sonnet**.
+  - Archivos: `siigoCatalogs.ts` (+ test).
+  - Cambio: B10 (timeout de cuerpo ⇒ `request_timeout`; no-JSON/forma ⇒ `invalid_payload`) y B11 (`page_size=100`,
+    páginas hasta `total_results`, tope 10 páginas ⇒ error explícito si se trunca; cada página respeta 10.6).
+  - Aceptación: tests de cuerpo cortado, no-JSON, 3 páginas, truncado.
+  - Commit: `fix(catalogs): type Siigo catalog body errors and page through products`
+  - Depende de: 10.6.
+  - **Hecho:** `getFromSiigo` lee el cuerpo con `try/catch` (`TimeoutError`/`AbortError` ⇒ `request_timeout`; no-JSON o forma
+    inválida ⇒ `invalid_payload`, nunca `SyntaxError`/`ZodError` crudo). `getAllPages` (productos y usuarios):
+    `?page=N&page_size=100` hasta `total_results` (sin él, hasta una página corta); tras 10 páginas con registros
+    pendientes ⇒ `SiigoApiError("catalog_truncated")` (código nuevo, sin texto propio en `errorTranslator`: 10.19).
+    «Respeta 10.6»: cada página conserva `status`/`Retry-After` del 429, pero **no duerme** (los catálogos no tienen
+    `Deadline`; el helper exige uno, igual que `withRateLimitWait`); la sincronización falla y se repite.
+
+- [x] **10.19 — Textos de error** — 3.490 tests / 133 archivos
+  - Modelo: **Sonnet** — UI/textos.
+  - Archivos: `errorTranslator.ts` (+ test).
+  - Cambio: §12.2-H. Cierra §H (1.10) «texto de `emission_time_budget_exhausted`».
+  - Commit: `fix(errors): accurate texts for time budget, rounding and Siigo contract codes`
+  - Depende de: 10.2, 10.5, 10.7, 10.12 (10.2 produce `siigo_base_url_conflict`; 10.10 `unmapped_item`, vía 10.12).
+  - **Hecho (2026-10-12).** `errorTranslator.ts`: `emission_time_budget_exhausted` con el texto de §12.2-H (válido para
+    los 3 casos; el detalle dice si la factura existe); `invalid_total_payments` ⇒ «diferencia de redondeo… avise al
+    administrador», `quickAction: "none"` (sin `edit_payments`); `requests_limit` sin «reintento automático»
+    (`quickAction: "none"`, `retryable` sigue `true` para `isRetryable`; `page.tsx` ya lo excluye con `nonRetryableCodes`).
+    Entradas nuevas: `unmapped_item`, `item_taxes_mismatch`, `invalid_partner_id`, `header_required`,
+    `siigo_base_url_conflict` y `catalog_truncated` (código de 10.18). `SiigoConfigError` (no hereda de `SiigoApiError`)
+    ahora se traduce en vez de caer en el texto por defecto. Tests: +3 y 3 ajustados. `header_required` no lo produce
+    ningún código del repo: es el código que devolvería Siigo; texto supuesto, sin respuesta real medida.
+
+- [x] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
+  - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
+  - Archivos: `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` (H-17), este informe.
+  - Cambio: registrar las respuestas 2 y 5 de §12.5 con fecha; si alguna es «sí», abrir tarea nueva (no se implementa
+    en T10).
+  - Commit: `docs: record payment, retention and payment-source decisions (T10)`
+  - Depende de: respuestas de Jean.
+  - **Hecho (2026-10-12).** Solo documentación; sin código ni tests. Respuestas de Jean del 2026-10-07 (§12.5), todas
+    en el sentido del valor por defecto ⇒ **ninguna tarea nueva**: (2) pago mixto **no** en T10, se factura en Siigo
+    Nube; (5) retenciones **no** se envían (sin respuesta de Jean ⇒ por defecto) y el medio de pago sigue saliendo de la
+    recepcionista (la divergencia con el `payment_type` de Provet queda aceptada). Registrado en
+    `01_PROJECT_REQUIREMENTS.md §1.2.1` (sustituye el «Open, not decided») y en `PROJECT_STATE.md` H-17. Las
+    retenciones no estaban confirmadas por la clínica: si aparece un cliente agente retenedor, se abre tarea nueva.
+
+- [x] **10.21 — Cierre de T10**
+  - Modelo: **Sonnet** — documentación.
+  - Cambio: comprobar B1–B13 y el objetivo de §2 contra el código; §R; `PROJECT_STATE.md` (F10, Partner-Id, H-17);
+    abrir en §H lo que quede.
+  - Commit: `docs: close task 10 (Siigo contract)`
+  - **Hecho (2026-10-12).** Solo documentación: §12.6, fila en §R, `PROJECT_STATE.md` y §H. T10 cerrada **con excepciones**.
+    Gates: `tsc` 0, 133 archivos / 3.490 tests (`next build` no se corrió: sin cambios de código).
+
+**Microtareas de seguimiento de T10 (añadidas el 2026-10-12, tras 10.21; Jean pidió hacerlas antes de pasar a T8).** Cierran
+los abiertos de §12.6 que se pueden resolver con código o con una medición. Cada commit deja los 3 gates en verde. Orden:
+10.22 → 10.23 → 10.24 → 10.26 → 10.25; 10.27 es independiente (requiere a Jean). Al terminarlas se actualiza §12.6 y la fila
+de §R (una sola fila «10.22–10.27»).
+
+- [x] **10.22 — El regalo cuenta como 0 en el cuadre de la factura**
+  - Modelo: **Opus** — montos del documento DIAN. `/code-review high`.
+  - Archivos: `src/app/api/invoices/route.ts` (`assertPayloadMatchesProvetTotal`) + su test.
+  - Cambio: hoy toda línea sin `taxed_price` se rechaza (`total_mismatch`), incluida la de obsequio de H-18 (`price: 0` +
+    `tax_base`, sin `taxed_price`). Una línea con `price === 0` y sin `taxed_price` suma 0 al cuadre; cualquier otra línea sin
+    `taxed_price` se sigue rechazando. **§1B:** rama nueva sobre un guard fiscal — escribir la entrada (el regalo no mueve el
+    total, `EVIDENCIA_APIS.md` H-18; riesgo: una línea de `price: 0` que oculte un importe no puede existir, su suma es 0).
+  - Aceptación: consulta con una línea de pago y una de regalo ⇒ pasa el cuadre; `price: 0` con `taxed_price` ⇒ como hoy;
+    línea con `price > 0` y sin `taxed_price` ⇒ sigue rechazada; el total de Provet distinto de la suma ⇒ sigue rechazado.
+    Mutación: sin el filtro del regalo falla el primer caso. Cierra §H «(10.12) Consulta con regalo ⇒ `total_mismatch`».
+  - Commit: `fix(invoices): count gift lines as zero in the Provet total check`
+  - Depende de: —.
+  - **Hecho (2026-10-12).** `assertPayloadMatchesProvetTotal` excluye del rechazo la línea sin `taxed_price` con
+    `price === 0` **y** `taxpayer === "Company"` (suma 0); cualquier otra línea sin `taxed_price` sigue ⇒ `total_mismatch`.
+    **Desvío:** se exige además `taxpayer: "Company"` (hallazgo #1 del `/code-review high`): con `"Customer"` el IVA del regalo
+    lo paga el cliente y la línea sí movería lo cobrado; el mapper solo emite `"Company"` (`provetToSiigo.ts`), así que no
+    bloquea nada legítimo. **§1B:** (1) documentado: `API_SIIGO_REFERENCIA_COMPLETA.md §3.8` (obsequio = `price: 0` +
+    `tax_base` + `taxpayer`); (2) campo nativo: es el mecanismo documentado, no un sustituto; (3) existe en los datos: 10
+    consultas del tenant con fila `sum_total: 0` (H-18, `PROJECT_STATE.md`), no es artefacto de §3 de `PROTOCOLO_HALLAZGOS.md`;
+    (4) si dispara mal: la rama **relaja** el guard solo para `price` exactamente 0 a cargo de la empresa, que no puede ocultar
+    un importe cobrado; el peor caso es declarar un obsequio no facturado en Provet (abierto en §H). Tests: +5 casos ×2 modos
+    del escritor de auditoría (pago + regalo ⇒ 200; total de Provet distinto ⇒ `total_mismatch`; `price > 0` sin `taxed_price`
+    ⇒ rechazado; regalo con `taxpayer: "Customer"` ⇒ rechazado; `price: 0` + `taxed_price` ⇒ `invalid_payload`, como hoy).
+    Mutación: sin el filtro fallan pago+regalo y total distinto; sin la condición de `taxpayer` falla el caso `"Customer"`.
+    `/code-review high`: 7 hallazgos — #1 aplicado; #2–#6 → §H; #7 (unificar `isGiftLine` con los `.refine` de `siigo.ts`)
+    descartado: los tres predicados expresan reglas distintas. Gates: `tsc` 0, 133 archivos / 3.500 tests, `next build` exit 0. Commit `695638d`.
+
+- [x] **10.23 — Guard de código e impuestos en la NC parcial**
+  - Modelo: **Opus** — impuestos de un documento DIAN, claim de NC. `/code-review high`.
+  - Archivos: `src/app/api/partial-credit-notes/route.ts`, `src/mappers/payloadItemGuard.ts` (aceptar el tipo de ítem de la NC)
+    + tests.
+  - Cambio: la ruta lee `catalog_mapping` (una sola consulta, como `readCatalogMapping` de la factura) y llama a
+    `checkPayloadItems` **antes del claim** y de Siigo ⇒ 400 `unmapped_item` / `item_taxes_mismatch`. Tipar el guard por lo que
+    usa (`code`, `taxes`, `description`) y no por `SiigoInvoicePayload`. `items` ilegible ⇒ bloquea (como en la factura); fallo de
+    BD ⇒ 503 `database_unavailable`. Códigos nuevos ya están en `auditEvent.ts` (400 ⇒ `blocked`). **§1B.**
+  - Aceptación: NC parcial con código fuera de la instantánea ⇒ 400 sin claim ni Siigo; impuestos distintos ⇒ 400; mapeo
+    previo a 10.11 ⇒ 400 con la instrucción de Sincronizar y Guardar; ítems válidos ⇒ emite como hoy. Mutación: sin el `return`
+    del guard fallan los casos 400. Cierra §H «(plan T10) NC parcial sin guard de ítems».
+  - Commit: `fix(credit-notes): verify partial credit note items against the saved mapping`
+  - Depende de: —.
+  - **Hecho (2026-10-12).** `partial-credit-notes/route.ts` lee `catalog_mapping.items` (una consulta, `readItemMapping`:
+    ilegible ⇒ `null` ⇒ bloquea; sin fila ⇒ `[]`) y llama a `checkPayloadItems` ⇒ 400 `unmapped_item`/`item_taxes_mismatch`;
+    fallo de BD ⇒ 503 `database_unavailable`. `payloadItemGuard.ts` tipado por lo que lee (`code`, `description`, `taxes`).
+    **Desvíos:** (a) el plan decía que los códigos ya estaban en `auditEvent.ts`: solo en las reglas de la **factura**; en
+    `PARTIAL_CREDIT_NOTE_EMIT_RULES` un 400 `unmapped_item` salía `failed` y el 503 `uncertain` ⇒ añadidos como `blocked`
+    (tercer archivo de código). (b) El guard corre **antes de Provet**, no solo antes del claim: un rechazo no gasta lecturas
+    de Provet. (c) Los mensajes del guard decían «recargue la consulta»; ahora «la consulta o la cola de notas crédito»
+    (hallazgo #6). (d) El test de 4.4 que enumera las consultas a BD incluye la lectura del mapeo (antes de `BEGIN`).
+    **§1B:** (1) documentado: Siigo no aplica impuesto sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`, citado en el guard); el
+    guard es el de 10.12 reutilizado, no una defensa nueva. (2) Campo nativo: Siigo no valida un payload contra el mapeo de la
+    app; no hay sustituto nativo. (3) Existe en los datos: el navegador arma los ítems con el mismo mapeo
+    (`toPartialCreditNotePayload`, `partialCreditNote.ts:269-283`) y una línea sin mapear sale con el código de Provet y sin
+    `taxes`: forma real, no artefacto del tenant demo. (4) Si dispara mal: 400 antes de Provet, claim y Siigo (nada creado ni
+    retenido); se recupera mapeando el ítem / Sincronizar + Guardar. Peor caso: una factura emitida con un ítem luego
+    desmapeado o sin mapear no admite NC parcial hasta mapearlo (→ §H); sin emisiones de producción aún (P-1 abierto).
+    Tests: +9 casos ×2 modos del escritor de auditoría (código fuera de la instantánea, línea sin mapear del navegador,
+    impuestos distintos, sin impuestos, mapeo previo a 10.11 ⇒ «Sincronizar… Guardar», `items` ilegible, sin fila ⇒ 400 sin
+    Provet/claim/Siigo; BD caída ⇒ 503; válido ⇒ 200 con una sola lectura) + 3 de auditoría (`blocked`). RED: 21 fallos.
+    Mutación: sin el `return` del guard fallan 16 (los 7 casos 400 ×2 + 2 de auditoría). `/code-review high`: 7 hallazgos —
+    #6 aplicado; #1, #2, #3, #5 → §H; #4 (el navegador toma impuestos del catálogo vivo, el guard de la instantánea)
+    descartado: mismo diseño que la factura en 10.12 («payload ≡ mapeo guardado»); #7 (lectura sin deadline) ya en §H
+    «(10.14) Lecturas de BD previas al claim sin deadline». Gates: `tsc` 0, 133 archivos / 3.524 tests, `next build` exit 0. Commit `172db1a`.
+
+- [x] **10.24 — Espera ante 429 en NC total y parcial; el navegador deja de reintentar**
+  - Modelo: **Opus** — Idempotency-Key, deadline y claim de NC. `/code-review high`.
+  - Archivos: `src/services/siigoApi.ts` (mover/generalizar `submitWithRateLimitWait`), `credit-notes/route.ts`,
+    `partial-credit-notes/route.ts`, `src/app/page.tsx` (`nonRetryableCodes` en la anulación) + tests.
+  - Cambio: el helper de la ruta de factura pasa a `siigoApi.ts` con la función `submit*` como parámetro; la factura lo importa
+    (comportamiento idéntico, sus 8 tests de 10.7 siguen verdes sin tocarse). La NC total y la parcial lo usan con su propia
+    reserva (la parcial no reconcilia: reserva = `MIN_POST_TIMEOUT_MS`) y **clave nueva** por reintento. Navegador: la
+    anulación (`page.tsx:313`) pasa `nonRetryableCodes: ["requests_limit"]`. **§1B:** mismo supuesto heredado que 10.7
+    («429 = nada creado», `provablyCreatedNothing`) — citarlo; para la NC el riesgo de duplicar es una NC repetida, que la
+    reconciliación de NC detecta (`creditNoteReconciliation.ts`).
+  - Aceptación: por ruta, 429 → espera → 201 con clave nueva; 429 ×3 ⇒ claim liberado + 429; 429 sin tiempo ⇒ como hoy; peor
+    caso ≤ 280 s con reloj falso; un 500 tras un 429 sigue la reconciliación. Test de `page.tsx`/traductor: un 429 de la
+    anulación se muestra sin reintento. Cierra §H «(10.7) NC total y parcial sin espera» y «(plan T10) La NC total reintenta
+    `requests_limit`».
+  - Commit: `fix(credit-notes): back off on Siigo 429 inside the request budget`
+  - Depende de: —.
+  - **Hecho (2026-10-12).** `submitWithRateLimitWait` pasa de `invoices/route.ts` a `siigoApi.ts` con `submit(key, timeout)`
+    como parámetro y opciones con nombre (`minPostTimeoutMs`, `afterPostReserveMs`, `waits`, `logLabel`,
+    `provablyCreatedNothing`). La factura lo envuelve en `submitInvoiceWithRateLimitWait` (mismas reservas y clamp; sus tests de
+    10.7 siguen verdes sin tocarse). NC total: reserva = POST corto + reconciliación (`reconcileReserveMs`); NC parcial: reserva
+    = POST corto (no reconcilia, `afterPostReserveMs: () => 0`); clave nueva por reintento en ambas. Navegador: la anulación
+    pasa `nonRetryableCodes: SERVER_RETRIED_CODES` (`["requests_limit"]`, constante nueva en `errorTranslator.ts`, también
+    usada por la factura de 10.9). **Desvíos:** (a) el helper recibe la regla de liberación de la ruta
+    (`provablyCreatedNothing`) en vez de copiarla en línea (hallazgo #3 del `/code-review high`): reintento y liberación no
+    pueden divergir. (b) La NC parcial expone el timeout del reintento a la rama 504 escribiendo `postTimeoutMs` desde el
+    `submit` (cubierto por el test «retry clamped … 504»). **§1B:** mismo supuesto heredado que 10.7, **no medido**: un 429 no
+    crea nada (`provablyCreatedNothing`, 4xx ≠ `duplicated_document`/`already_exists`), por eso el último 429 libera el claim.
+    Si falla: factura ⇒ marcador en `observations`; NC total ⇒ `creditNoteReconciliation.ts` (una NC por factura); **NC parcial
+    ⇒ no se detecta** (no reconcilia; → §H). Ningún 429 de Siigo observado en el tenant. Tests: +7 NC total, +7 NC parcial
+    (429 → espera → 200 con clave nueva; 429 ×3 ⇒ 3 POST con claves distintas, claim liberado + 429; sin tiempo ⇒ 1 POST como
+    hoy; peor caso dentro del deadline con reloj falso; 500 tras 429 ⇒ reconciliación / `unknown`; reintento recortado que
+    vence ⇒ 504; otro 4xx sin espera) + 1 de `retryWithBackoff` con `SERVER_RETRIED_CODES`. Mutación: helper sin espera ⇒ 38
+    fallos en `src/app/api`; quitar el predicado de liberación del helper no rompe ningún test (un 429 siempre es
+    `requests_limit`: rama inalcanzable hoy, igual que en 10.7). `/code-review high` (8 hallazgos, sin verificador): #3
+    aplicado; #1 (NC parcial con clave nueva sin reconciliación) aceptado por diseño del plan — comentario del helper
+    corregido, riesgo → §H; #4 (el navegador tampoco reintenta un 429 que el servidor no pudo esperar) es el trade-off de
+    10.9 extendido — comentario de `SERVER_RETRIED_CODES` corregido, → §H; #2 (timeout del primer POST sin re-chequear
+    `MIN_POST_TIMEOUT_MS` tras el claim) preexistente → §H; #6/#8 (copias de `provablyCreatedNothing`/`MIN_POST_TIMEOUT_MS`/
+    `sleep` y bucle 429 duplicado con `RateLimitWait`) → §H; #5 (efecto lateral en `postTimeoutMs`) y #7 (envoltorio
+    posicional de la factura) descartados: cubierto por test / el plan exige no tocar los tests de 10.7. Gates: `tsc` 0,
+    133 archivos / 3.553 tests (1 fallo intermitente ajeno en `queueStateStore.test.ts`, → §H), `next build` exit 0. Código en `b161756` + commit
+    `33ab2d5`.
+
+- [x] **10.26 — Borrar `siigoRounding.ts`**
+  - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
+  - Archivos: `src/mappers/siigoRounding.ts`, `src/mappers/siigoRounding.test.ts`.
+  - Cambio: re-verificar 0 llamadores (`grep -rn siigoRounding src scripts`) y borrar ambos; `EVIDENCIA_APIS.md §1.16` y este
+    informe conservan la fórmula documentada y los vectores observados (no se pierde el dato).
+  - Aceptación: `tsc` y build sin esos archivos; ningún test los importa. Cierra §H «(10.16) `siigoRounding.ts` codifica la
+    fórmula refutada».
+  - Commit: `chore(siigo): remove the unused documented-rounding formula`
+  - Depende de: —.
+
+- [x] **10.25 — Guard de ítems por línea ↔ ítem de Provet**
+  - Modelo: **Opus** — cierra la causa raíz del hallazgo D de §11.1 para ítems. `/code-review high`.
+  - Archivos: `src/mappers/payloadItemGuard.ts`, `src/app/api/invoices/route.ts`, `src/mappers/provetToSiigo.ts` (solo si hace
+    falta llevar el id de Provet en el payload) + tests.
+  - Cambio: hoy el guard comprueba que cada `(code, taxes)` exista en el mapeo, pero no que esa línea corresponda a ese ítem de
+    Provet: un POST directo puede facturar un producto gravado con el código (e impuestos) de otro mapeado exento y el total
+    cuadra. Cierre: la ruta ya sabe leer las filas de `/invoicerow/` de la consulta; cruzar cada línea con su fila (por
+    posición/importe o por un id de Provet que el mapper añada) y exigir `provetCode → producto` del mapeo (`siigoProductCode` y
+    `siigoTaxIds`). **Primer paso de la sesión (sin código):** leer cómo se arman las líneas y las filas y **escribir en este
+    informe el diseño elegido**; si exige cambiar el contrato del payload con el navegador, parar y preguntar a Jean.
+    **§1B.** Los regalos (`price: 0`) y las líneas de cola (`ROW-`) se tratan explícitamente.
+  - Aceptación: POST directo con código/impuestos de otro producto mapeado ⇒ 400 `item_taxes_mismatch` o `unmapped_item` sin
+    claim; payload del drawer ⇒ pasa; consulta con varias líneas del mismo producto ⇒ pasa; coste: 0 peticiones nuevas a Siigo y
+    ninguna a Provet que la ruta no haga ya. Mutación: sin el cruce, el caso del intercambio pasa y el test falla. Cierra §H
+    «(10.12) El guard valida por conjunto de códigos».
+  - Commit: `fix(invoices): tie each payload line to its Provet item before emitting`
+  - Depende de: 10.22 (la línea de regalo ya cuenta en el cuadre), 10.23 (guard tipado por ítem).
+  - **Diseño (2026-10-12, escrito antes del código).** Lectura del código:
+    - **Cómo se arma cada línea (navegador).** `provetToQueue.ts` hace una `QuickEditItem` por fila de `/invoicerow/` de la
+      factura ordinaria (las de NC quedan fuera, C-18): `code` = id del ítem de Provet (`extractId(r.item)`) o
+      `ROW-<id de fila>` si la fila no enlaza ítem; `lineTotal = sum_total`. `toSiigoLine` la pasa al mapper con
+      `quantity: 1` y `unit_price = lineTotal`; `provetToSiigoInvoice` emite `code` = código del producto mapeado,
+      `taxes` = sus impuestos, `quantity: 1` y `taxed_price = round2(sum_total)`, o el regalo (`price: 0` + `tax_base` +
+      `taxpayer: "Company"`) si `round2(sum_total) === 0`. Sin filas: una sola línea con el código de respaldo
+      (`__fallback__`) por el total de Provet. Los ítems **no son editables** en el drawer: el payload es función de las
+      filas y del mapeo.
+    - **Elegido: comparación por multiconjunto de firmas, sin cambiar el contrato del payload.** El servidor lee las filas
+      de la factura ordinaria de la consulta (ya conoce su id por `resolveConsultationInvoiceTotal`: exactamente una) y
+      deriva, con el mapeo guardado, la línea que el mapper habría emitido por fila: firma = `código Siigo | impuestos
+      (conjunto) | cantidad | centavos de taxed_price` o `regalo`. El payload debe tener **exactamente** el mismo
+      multiconjunto de firmas. Orden-independiente (el orden de `/invoicerow/` no está documentado como estable) y admite
+      varias líneas del mismo producto. Se compara también el importe por línea: un POST que mueva valor de una línea
+      gravada a una exenta conservando códigos cuadra el total y pasaría un cruce solo de códigos.
+    - **Descartado:** por posición (depende del orden de `/invoicerow/`; un orden distinto rechazaría facturas legítimas) y
+      por un id de Provet en el payload (cambia el contrato con el navegador y el servidor seguiría necesitando las filas
+      para verificarlo).
+    - **Casos explícitos.** Regalo: firma `regalo` (su `tax_base` sigue sin verificarse → §H 10.22). `ROW-`: mismo código
+      que el navegador (función compartida, exportada de `provetToQueue.ts`); si la fila no trae `url`, el índice de
+      respaldo depende del orden ⇒ puede rechazar (falla cerrado). Fila cuyo ítem no está mapeado en la instantánea, o
+      mapeado sin código/impuestos ⇒ `unmapped_item`. Firmas distintas ⇒ `item_taxes_mismatch`. La descripción **no** se
+      compara (la arma el navegador con el nombre y la cantidad; no es importe ni impuesto).
+    - **Coste — desvío del plan.** «Ninguna petición a Provet que la ruta no haga ya» no se puede cumplir: hoy la ruta solo
+      lee `/invoicerow/` cuando hay NC (C-19). Sin NC se añade **1 GET filtrado** (`invoice__in=<id ordinaria>`, antes del
+      claim, con el deadline de la petición); con NC se reutiliza la lectura de C-19 (que ya incluye la ordinaria), sin
+      petición nueva. 0 peticiones nuevas a Siigo. Cualquier diseño necesita las filas: no hay variante sin esta lectura.
+    - **Alcance.** Solo la factura. La NC parcial (§H «(10.23) La NC parcial también valida por conjunto de códigos») queda
+      para una microtarea hermana: su ruta tiene otro modelo de líneas (`analysis.lines`).
+  - **Hecho (2026-10-12).** `src/mappers/payloadLineBinding.ts` (nuevo, `checkPayloadLinesAgainstRows`): por cada fila de la
+    factura ordinaria deriva con el mapeo guardado la línea que emitiría el mapper y exige el mismo multiconjunto de firmas
+    (`código | impuestos | cantidad | centavos` o `regalo`); fila sin producto con instantánea ⇒ 400 `unmapped_item`; firmas
+    distintas ⇒ 400 `item_taxes_mismatch`; antes del claim y de Siigo, tras `checkPayloadItems`. `provetToQueue.ts` exporta
+    `invoiceRowItemCode` (misma clave `ROW-` en navegador y servidor); `consultationInvoiceTotal.ts` exporta
+    `resolveConsultationInvoice` (total y filas de la **misma** factura); `partialCreditNote.ts` exporta `invoiceIdOf`.
+    **Desvíos:** (a) coste: +1 GET `/invoicerow/` por emisión sin NC (ver Diseño), **en paralelo** con la lectura de NC
+    (hallazgo #5 del `/code-review high`), así que no alarga la fase previa al claim más que la más lenta de las dos; con NC,
+    las filas de la NC se leen aparte (2 GET en vez de 1). (b) Un `taxed_price` con decimales por debajo del centavo nunca
+    iguala al del mapper (hallazgo #1: el esquema admite 6 decimales y un `toCents` habría aceptado la deriva). (c) Test de
+    contrato (`payloadLineBinding.contract.test.ts`): filas crudas → `buildQueueFromProvet` → `buildInvoicePayloadFromQuickEdit`
+    → cruce; mutar `toSiigoLine` lo rompe (hallazgo #4, mitigado, no resuelto → §H). **§1B:** (1) documentado: el guard nace
+    del hallazgo D de §11.1 y de §H «(10.12) El guard valida por conjunto de códigos»; Siigo no aplica impuesto sin
+    `items.taxes` (`EVIDENCIA_APIS.md §1.7`). (2) Campo nativo: Siigo no conoce las filas de Provet ni el mapeo; no hay
+    sustituto. (3) Existe en los datos: la forma comparada es la que el navegador construye de verdad (test de contrato sobre
+    el mapper real); filas con `item`/`url` y `sum_total` presentes en 223/223 del tenant (`provetApi.ts`). (4) Si dispara mal:
+    400 antes de claim y Siigo (nada creado ni retenido); se recupera recargando la consulta o mapeando el ítem. Peor caso: una
+    fila `ROW-` sin `url` en otro orden rechaza una emisión legítima (→ §H). Tests: +12 unitarios, +2 de contrato, +6 de ruta
+    ×2 modos (intercambio gravado↔exento ⇒ 400 sin claim; payload del drawer ⇒ 200; valor movido entre líneas con códigos
+    correctos ⇒ 400; varias líneas del mismo producto en otro orden ⇒ 200; ítem sin mapear ⇒ `unmapped_item`; filas de otra
+    factura no cuentan); 4 tests existentes ajustados (lectura de filas en todo POST; ítems de fixtures mapeados) y un espejo
+    `drawerRows` por defecto en `route.test.ts`. Mutación: sin el cruce fallan 8 (los 4 casos 400 ×2). `/code-review high`:
+    10 hallazgos — #1, #5 (y con él #6), #7, #8, #9 aplicados; #2 → comentario + §H 10.22 (ya abierto); #3 y #4 → §H; #10
+    (`itemMappings ?? []` muerto) se queda con comentario: el tipo no se estrecha solo. Gates: `tsc` 0, 134 archivos /
+    3.572 tests, `next build` exit 0. Commit `bc58785`.
+
+- [x] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)** — C1 y C3 cuadran; C2 = `discount` es valor sobre base neta (la app no lo envía)
+  - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
+  - Archivos: `scripts/probar-t10-redondeo.ts`, `EVIDENCIA_APIS.md` (§1.16), este informe.
+  - Cambio: añadir casos a `CASES`: **C1** `quantity: 3` al 19 % con `taxed_price` no divisible (p. ej. 11.900 → base de 6
+    decimales); **C2** descuento (`discount` por línea) al 19 %; **C3** factura con dos líneas (19 % y 5 %) y un solo pago que
+    suma ambas. Mismo límite de cupo del script (lanza antes de la 10.ª petición, sin reintentos, `stamp.send: false`, un tercero
+    inventado por factura); ≤ 1 `/auth` + 3 POST + 3 GET. Registrar `total`, `price` e impuestos devueltos y comparar con los
+    `payments` enviados. **Escritura en sandbox: solo con autorización explícita de Jean**; sin ella, queda abierto en §12.6.
+  - Aceptación: salida pegada por Jean en `EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
+    también para estos casos), o descuadra ⇒ rama R2 con la decisión (a) de Jean (±1 centavo aceptado) como microtarea nueva.
+    Verificar antes sin red contra el `fetch` simulado que el script respeta el cupo.
+  - **Autorización de Jean (2026-10-12): sí, la corre él** (3 POST + 3 GET en sandbox, `stamp.send: false`, sin reintentos). Salida pendiente.
+  - **Estado (2026-10-12): script listo, sonda SIN ejecutar** (autorizada; sigue abierto en §12.6 hasta pegar la salida). Modo
+    `--ampliada` en `scripts/probar-t10-redondeo.ts`: C1 `quantity` 3 × `taxed_price` **11.999** (el 11.900 del texto da base
+    10.000 exacta, no prueba nada) ⇒ `payments` 35.997; C2 `discount` 10 ⇒ 31.500 **si es porcentaje** (la referencia dice «valor o
+    porcentaje según configuración»: un total distinto es el dato, no hay cupo para repetir); C3 dos líneas 19 %/5 % ⇒ 93.000.
+    Cupo 7 (1 `/auth` + 3 POST + 3 GET), sin reintentos. Verificado sin red contra `fetch` simulado: 7/7 peticiones, sin token ni
+    clave en la salida, veredicto CUADRA/NO cuadra correcto; el modo base (A1–B2) no cambió. Correr:
+    `npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --ampliada --document-type=26562 --seller=10929 --payment-type=8147 --product=AUTO10439 --tax19=1270 --tax5=1271 > prueba-t10-ampliada.txt`
+  - **Hecho (2026-10-12): Jean corrió la sonda.** C1 (cantidad 3) y C3 (dos líneas 19 %/5 %) **cuadran al centavo** (35.997 y 93.000).
+    C2 (`discount` 10) → 400 `invalid_total_payments`, «total calculado 34988.1» = (base neta − 10) × 1,19: **`discount` de Siigo es un
+    valor en pesos sobre la base neta antes del IVA**, no un porcentaje. La app **no envía `discount`** (lo resta de `taxed_price`,
+    `provetToSiigo.ts:383`), así que no hay cambio: B8 cerrado también para cantidad > 1, varias líneas y descuento.
+    Detalle en `EVIDENCIA_APIS.md §1.16` (Ejecución 3). Residuo: el descuento de Provet se asume **con IVA incluido** (sin medir).
+  - Commit: `docs: record extended Siigo rounding probe (T10)`
+  - Depende de: autorización de Jean para la sonda (el tipo de comprobante del sandbox debe tener consecutivo sano: la 1.ª
+    corrida de 10.16 falló con `already_exists … [number] -1`).
+
+### 12.4 Riesgos y abiertos
+
+- ~~**Redondeo (B8) sin medir:**~~ **Medido en sandbox (10.16): R1, cuadra al centavo.** Texto original: la simulación usa la fórmula documentada y una hipótesis sobre `taxed_price`; si es
+  cierta, ~16 % de las líneas al 19 % fallan con `invalid_total_payments` (sin documento creado, pero sin emisión). Hasta
+  10.16 no hay forma de saberlo salvo la primera emisión real (P-1).
+- **Totales inalcanzables (R2):** al 19 % algunos totales de Provet no existen bajo la fórmula de Siigo: el documento
+  DIAN diferiría de Provet en 1 centavo por línea. Es decisión fiscal, no técnica.
+- **«429 = nada creado»** es supuesto heredado (`provablyCreatedNothing`), no medido. 10.7 no lo empeora (reintenta con
+  la misma marca y nueva clave, y la reconciliación sigue cubriendo 5xx).
+- **Cupo compartido sin coordinación:** las instancias serverless no comparten contador; 3 recepcionistas + cron T6 +
+  pasada DIAN pueden rozar 100/min en un pico. Los 429 cuentan probablemente para el 80 % de errores (no documentado).
+- **Partner-Id real desconocido:** si `SIIGO_PARTNER_ID` en Vercel es un valor aleatorio o un id, Siigo puede bloquear
+  el usuario API (doc). Lo corrige Jean en Vercel, no el código.
+- **URL base en Vercel desconocida:** si hoy solo existe `SIIGO_BASE_URL`, 10.2 cambia a qué host va el POST (lo
+  corrige: auth y POST al mismo). Verificar antes de desplegar (pregunta 7).
+- **Tercero existente sin contactos** (rama X): `mail.send: true` puede fallar con `customer_settings`; no detectable sin
+  un `GET` extra.
+- **NC parcial** sin el guard de ítems (D) → §H.
+- **Pasadas programadas sin espera ante 429 (10.8):** T6 y la pasada DIAN del cron cortan en el primer 429 (§8.2-C.7);
+  el siguiente cron vuelve a leer. Si el cupo compartido hace que el cron corte de forma recurrente, la espera puede
+  extenderse contando la GET extra en `pass.used`/`scan.requests` (hoy `scanInvoiceMarkers` no la acepta).
+- **Tamaño de archivo:** `invoices/route.ts` (678) y `provetToSiigo.ts` (398) ya superan 150: las piezas nuevas van en
+  `siigoRateLimit.ts`, `payloadItemGuard.ts`, `siigoRounding.ts`, `siigoConfig.ts`.
+
+### 12.5 Preguntas para Jean
+
+1. **Valor de `SIIGO_PARTNER_ID`:** la doc pide el nombre del software en camelCase (p. ej. `vetFacturacionProvet`), no
+   un id. ¿Qué valor está hoy en Vercel? **Por defecto:** se mantiene la variable; si no es un nombre de software, Jean
+   lo cambia.
+2. **Pago mixto:** ¿cuántas veces al mes se cobra una consulta con dos medios? **Por defecto: no** en T10 (se factura en
+   Siigo Nube).
+3. **¿Autoriza la sonda de redondeo en sandbox** (2 facturas con `stamp.send: false`, como en 9.2)? **Por defecto: no**
+   ⇒ rama R3 y B8 queda abierto hasta P-1.
+4. **Si R2:** ¿qué prefiere la contadora — (a) documento DIAN con la fórmula de Siigo y diferencia de ±1 centavo por
+   línea frente a Provet, aceptada por la app, o (b) bloquear esas líneas y facturarlas a mano? **Por defecto: (b)**
+   hasta que la contadora responda.
+5. **Retenciones:** ¿algún cliente de la clínica es agente retenedor y exige ReteIVA/ReteICA en la factura? **Por
+   defecto: no** se envían. **Medio de pago:** ¿la recepcionista sigue siendo la fuente del medio de pago del documento
+   DIAN aunque Provet registre otro? **Por defecto: sí.**
+6. **`stamp.send` decidido por el servidor** desde el modo guardado en BD (10.14). **Por defecto: sí.**
+7. **Variables de URL en Vercel:** ¿existe `SIIGO_BASE_URL`, `SIIGO_API_BASE_URL` o ambas, y con qué host? (el conector
+   de Vercel dio 403). **Por defecto:** 10.2 acepta el alias y falla si ambas difieren.
+
+**Respuestas de Jean (2026-10-07):**
+
+| # | Respuesta | Decisión vigente |
+|---|---|---|
+| 1 | `.env.local` tenía `SandboxPartner123`; **Jean ya lo cambió** (2026-10-07) | Era un **marcador**, no el nombre del software. Jean **sobrescribe** `SIIGO_PARTNER_ID` en Vercel (Production y Preview) y en `.env.local` con `factElectVet` (alfanumérico, camelCase, 3–100). No hace falta ver el valor viejo para reemplazarlo |
+| 2 | Casi siempre un solo pago; el mixto puede pasar | **Por defecto: no** en T10; el cobro mixto se factura en Siigo Nube |
+| 3 | **Sí**, ampliada a **4 facturas** (2026-10-07) | **Sonda autorizada** en sandbox (10.16): 4 facturas con `stamp.send: false` (35.000 al 19 % y 58.000 al 5 %, cada una como `taxed_price` y como `price` neto de 6 decimales), ≤ 1 `/auth` + 4 POST + 4 GET. Producción: no |
+| 4 | «¿Por qué se descuadraría?» | Explicado: Siigo no recibe el total, lo **recalcula** (base neta redondeada + IVA redondeado). Hipótesis sin medir (B8). **Decisión de Jean: (a)**, se acepta ±1 centavo por línea frente a Provet si sale R2 (10.17). No consta que lo haya confirmado la contadora |
+| 5 | «¿El medio de pago da igual?» | **No da igual:** cada forma de pago de Siigo lleva su cuenta contable (caja vs. bancos/datáfono) y su código de medio DIAN. **Por defecto: sí**, la recepcionista es la fuente. Retenciones: sin respuesta ⇒ **por defecto no** |
+| 6 | «Elige lo mejor» | **Sí:** `stamp.send` lo decide el servidor (10.14) |
+| 7 | «Las mismas del repo»; en Vercel están marcadas **Sensitive** (el valor no se puede leer, por diseño) | Recomendación: en Production dejar **una sola**, `SIIGO_API_BASE_URL = https://api.siigo.com` (no es secreto: puede ir sin Sensitive), y borrar `SIIGO_BASE_URL`. Hoy `siigoApi.ts:19` solo lee `SIIGO_API_BASE_URL` y `siigoAuth.ts:47-48` lee ambas: si difieren, token de un host y facturas a otro. El repo (`.env.example`) declara **ambas vacías**. **Por defecto** (10.2: alias, falla si difieren). Jean cambiará la access key si caducó (no afecta a las URL) |
+
+
+### 12.6 Cierre de T10 (2026-10-12, tras 10.20; actualizado tras 10.22–10.27)
+
+Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133 archivos) en 10.20; **3.572 tests (134 archivos) tras 10.27**.
+
+**Objetivo de §2** (`Partner-Id` en `/auth`; URL base única; espera ante 429 en el servidor; `mail.send` ligado a `stamp.send`; ítem sin mapear bloqueado antes de Siigo; redondeo verificado; decisión escrita sobre pago mixto, retenciones y medio de pago):
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| `Partner-Id` validado y enviado en `POST /auth` | ✅ | `siigoAuth.ts:158-172` (`partnerIdHeaderSchema`, 0 peticiones si es inválido) |
+| Una sola URL base | ✅ | `siigoConfig.ts` (`SIIGO_API_BASE_URL`; alias en lectura; conflicto ⇒ `SiigoConfigError`); `grep` en `src`/`scripts`: solo ahí, el traductor y los tests |
+| 429 en el POST de factura, dentro del deadline | ✅ | `invoices/route.ts` `submitWithRateLimitWait` + `siigoRateLimit.ts` |
+| 429 en lecturas bajo deadline | ✅ parcial | una espera, solo donde una persona espera (10.8); T6/cron no esperan |
+| `mail.send` ligado a `stamp.send` y contacto | ✅ factura · ⚠️ NC | `schemas/siigo.ts` (`mailSendFor`, `superRefine`); NC hereda `true` por decisión de Jean (10.13) |
+| Ítem sin mapear bloqueado antes de Siigo | ✅ factura · ❌ NC parcial | `provetToSiigo.ts` (`UnmappedItemError`) + `payloadItemGuard.ts` en `invoices/route.ts:570` |
+| `stamp.send` = modo de BD (pregunta 6) | ✅ | `emissionModeStore.ts` + `invoices/route.ts` (10.14) |
+| Redondeo | ✅ sandbox (R1) | `EVIDENCIA_APIS.md §1.16`: 35.000 y 58.000 exactos; la app no cambia |
+| Pago mixto, retenciones, medio de pago | ✅ decidido | `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` H-17 (10.20) |
+
+**Defectos B1–B13:**
+
+| # | Estado | Cerrado por / residuo |
+|---|---|---|
+| B1 | ✅ | 10.5 |
+| B2 | ✅ | 10.2, 10.3. **Pendiente 👤:** Jean deja una sola variable en Vercel (pregunta 7) |
+| B3 | ✅ | 10.7 + 10.9 (el navegador ya no reintenta `requests_limit` en la factura). 10.24: NC total y parcial esperan el 429 en el servidor; la anulación ya no reintenta en el navegador |
+| B4 | ✅ parcial | 10.8: una espera en reconciliación; la pasada programada corta en el primer 429 (§12.4) |
+| B5 | ✅ factura | 10.10 + 10.12. NC parcial sin guard (§H) |
+| B6 | ✅ | 10.11: el respaldo vive en `catalog_mapping` (`__fallback__`), `localStorage` solo migra el valor legado |
+| B7 | ✅ factura · ⚠️ NC | 10.13. NC con contacto heredado; rama X sin cubrir (§12.4, §H) |
+| B8 | ✅ sandbox | 10.16 (R1) + 10.27: cantidad > 1 y varias líneas cuadran; `discount` de Siigo es valor sobre base neta y la app no lo envía. Confirmar en la primera emisión real (P-1) |
+| B9 | ✅ | 10.19 |
+| B10 | ✅ | 10.18 |
+| B11 | ✅ | 10.18 (`page_size=100`, tope 10 páginas ⇒ `catalog_truncated`) |
+| B12 | ✅ | 10.19 |
+| B13 | ✅ | 10.4 (rutas borradas) |
+
+**F10** (`/auth` sin `Partner-Id`, dos URL base, `mail.send` en sandbox): cerrado. Registrado en `PROJECT_STATE.md → Resolved — Tarea 10`.
+
+**Decisiones de 10.21 sobre los dos ítems que 10.16 dejó para el cierre** (sin código: este cierre es solo documentación):
+- **`already_exists` con `[number]` −1:** se **deja como está**. Tratarlo como «el documento existe» falla cerrado (el claim queda
+  `unknown` y lo resuelve la reconciliación por marca, T6), y distinguirlo por el texto del mensaje sería parsear un mensaje
+  de Siigo medido **una vez**. Abierto en §H para decidir con más muestras.
+- **`siigoRounding.ts`:** código muerto con una fórmula **refutada** por la sonda. Propuesta: **borrarlo** con su test, no
+  corregirlo (corregirlo con dos vectores sería fijar una hipótesis). Abierto en §H como microtarea propia.
+
+**T10 completa en código y sandbox (10.1–10.27 hechas). Abiertos que son tuyos o de despliegue, no de código** (cada uno en §H con su destino):
+1. 👤 Jean: verificar `SIIGO_PARTNER_ID` = `factElectVet` y una sola URL en Vercel (Production y Preview) **antes** de desplegar.
+2. 👤 Despliegue: 10.12 bloquea toda emisión hasta que un administrador haga Ajustes → Mapeo → Sincronizar → Guardar.
+3. ~~🟠 Consulta con regalo ⇒ 400 `total_mismatch` en la ruta (10.12).~~ Cerrado en 10.22.
+4. ~~🟠 NC parcial sin guard de ítems; NC total y parcial sin espera ante 429 en el servidor.~~ Cerrado en 10.23 (guard) y 10.24 (espera).
+5. Primera emisión real (P-1) sin hacer: el motor de producción, `Retry-After` y el 429 siguen sin observarse. Redondeo con `quantity` > 1, varias líneas y descuento: medido en sandbox (10.27), cuadra.
+6. ~~El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.~~ Cerrado en 10.25 para la factura; la
+   NC parcial sigue igual (§H 10.23).
+
+---
+
+## 13. Tarea 8 — Identidad individual (desglose)
+
+Tercera del orden vigente tras T9 y T10 (§2). **Alcance:** que cada persona del personal entre con su propio usuario
+(tabla `staff_users` + scrypt, rol `admin`/`employee`), que la BD diga **quién** emitió, anuló o acreditó cada documento
+(`emitted_by`/`annulled_by`) y quién tiene una consulta en edición (`editing_user_id`, §9.2-C), que `audit_events`
+nombre a la persona y no solo el rol (actor `system`/`admin` de T3/T6), y que el límite de intentos de login funcione
+**por email y por IP** sin bloquear a toda la recepción. Incluye F8 y los ítems de §H con destino T8: `login_rate_limits`
+sin tope (purga de filas con `locked_until` vencido), D4 de §5.4/§H 12.6 (la anulación no deja rastro de quién la pidió)
+y la nota de §6.4 (quién envió el snapshot). **Fuera:** MFA, recuperación de contraseña por correo (no hay SMTP),
+Supabase Auth (el stack es `pg` directo, §1.1; adoptarlo es otra dependencia, otro proveedor de JWT y otro modo de
+fallo), el bypass de `Authorization: Bearer` en `proxy.ts` (§H T6, «menor»), el tope global del botón DIAN (§H 11.12).
+
+### 13.1 Diagnóstico (medido en el código, 2026-10-12, `7ecb88b`)
+
+Línea base: `tsc` 0 · **3.572 tests / 134 archivos** en verde (`next build` no se corrió: sesión solo de docs).
+
+**A. Login, sesión y rate limit hoy.**
+
+| Pieza | Qué hace hoy | Evidencia |
+|---|---|---|
+| Credenciales | **2 juegos en env**: `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` y `EMPLOYEE_EMAIL`/`EMPLOYEE_PASSWORD_HASH`. «There is no user table by design» | `auth.ts:68-75`, `:177-185`; `.env.example:50-53` |
+| Hash | scrypt `N=16384, r=8, p=1, keylen 32`, sal 16 B, formato `scrypt.N.r.p.salt.dk` (parámetros viajan en el hash), `maxmem` 256 MiB, `timingSafeEqual`; formato legado rechazado | `passwordHash.ts:67`, `:83`, `:190-219` |
+| Script de hash | **Copia** los parámetros (`PARAMS`) en vez de importar `SCRYPT_PARAMS`: subir N en un lado no sube el otro | `scripts/gen-password-hash.ts:48` vs `passwordHash.ts:67` |
+| Anti-enumeración | Siempre **una** derivación scrypt, el email exista o no (`decoy` = hash de admin o empleado) | `auth.ts:218-233` |
+| Login | Server action dentro de `login/page.tsx`: Zod → leer rate limit → `authenticate` → escribir rate limit → cookies → `redirect("/")`. Auditoría con `after()` | `login/page.tsx:23-65` |
+| Token | JWT HS256 propio (Web Crypto), payload `{ email, admin, cv, iat, exp }`, TTL **8 h** | `jwt.ts:17-30`, `:90-106`; `sessionCookies.ts:31` |
+| Revocación (A-3) | `cv = HMAC(JWT_SECRET, "<rol>:" + PASSWORD_HASH)`: rotar el hash de un rol mata **todas** las sesiones de ese rol en el siguiente despliegue. Sin I/O | `auth.ts:110-132`, `:152-162`; `docs/DISENO_A3_REVOCACION.md §3` |
+| Cookies | `vet_session`: `httpOnly`, `SameSite=Strict`, `Secure` en prod, `path=/`, `maxAge` 8 h. `vet_role` (`admin`/`user`) legible por JS, solo UI | `sessionCookies.ts:34-44`, `:60-70` |
+| Logout | Solo borra las dos cookies; el JWT sigue válido hasta `exp` si alguien lo copió | `actions.ts:11-15` |
+| Frontera | `proxy.ts` (Node, Next 16.3.4) verifica firma + `exp` + `cv` en cada petición salvo `login` y estáticos; `ADMIN_ONLY_RULES` por prefijo/método. **Las 22 rutas `/api` llaman además a `requireSession`/`requireAdmin`** (o `verifyCronSecret`) — verificado con grep | `proxy.ts:76-98`, `:128-147`; `routeGuard.ts:43-66` |
+| Verificación de sesión | 7 consumidores de `verifySessionToken`: `proxy.ts`, `routeGuard.ts`, `withAudit.ts`, `login/page.tsx`, `settings/page.tsx`, `settings/profile/page.tsx` (+ `auth.ts`) | grep |
+| Rate limit | **Solo por email**: 5 fallos en 15 min ⇒ bloqueo 15 min; fila por `sha256(email normalizado)`; fail-open si la BD falla | `loginRateLimit.ts:1-3`, `:26-31`; `loginRateLimitStore.ts:19-23`, `:44-58` |
+
+**B. Defectos medidos.**
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **F8 confirmado.** Todas las recepcionistas usan el mismo `EMPLOYEE_EMAIL`: 5 fallos de una (o de un tercero que conozca el correo) bloquean a **toda la recepción** 15 min. Ninguna fila dice qué persona hizo qué | `loginRateLimit.ts:1-3`, `auth.ts:177-185` | 🟠 |
+| B2 | **Rate limit no atómico.** Lectura (`page.tsx:35`) → scrypt → escritura (`page.tsx:51`, `INSERT … ON CONFLICT DO UPDATE SET attempts = EXCLUDED.attempts`, `loginRateLimitStore.ts:49-52`). N intentos en paralelo leen el mismo estado y se pisan: **el tope de 5 no acota ráfagas concurrentes** | líneas citadas | 🟠 |
+| B3 | **`login_rate_limits` sin tope (§H T3 plan → T8).** Cada email que falla crea una fila; nada las borra; un anónimo con correos distintos la hace crecer sin límite | `loginRateLimitStore.ts:44-58` | 🟡 (500 MB Free) |
+| B4 | **Sin límite por IP.** Un atacante puede probar 4 contraseñas por correo con infinitos correos (o una contraseña contra N correos) sin tocar ningún bloqueo | `login/page.tsx:35` (solo email) | 🟠 |
+| B5 | **Sin actor en las tablas fiscales.** `invoice_claims` (`invoiceClaims.ts:148`), `invoices` (`invoiceHistoryStore.ts:134`), `credit_note_claims` (`creditNoteClaims.ts:210`) no tienen columna de persona. La anulación (D4) y la NC parcial no dejan rastro de quién las pidió | líneas citadas | 🟠 |
+| B6 | **`audit_events` guarda rol, no persona.** `actor_role ∈ {admin, employee, anonymous, system}` (`SQL_T3_auditoria.sql:19-20`); `withAudit` lo saca del JWT (`withAudit.ts:80-83`); el reconciliador, el throttle y la pasada DIAN escriben `admin`/`system` según el disparo (`claimReconciler.ts:475,611,697`, `reconcileThrottle.ts:55`, `dianRefresher.ts:148`) | líneas citadas | 🟡 |
+| B7 | **Bloqueo de edición sin persona.** `consultation_edit_locks` tiene `editing_by` (puesto, 32 hex) y `editing_role`; la UI solo puede decir «otro puesto (recepción)» | `SQL_T5_cola.sql:46-47`, `editLockStore.ts:56` | 🟡 |
+| B8 | **A-3 se queda corto con N personas.** El diseño A-3 rechazó el epoch persistido porque «este sistema tiene dos identidades, no N usuarios» (§6, razón 4) y dejó escrita la condición que lo reabre. Con usuarios por persona, desactivar a **una** recepcionista no puede exigir rotar la credencial de todas: la razón 4 deja de valer | `DISENO_A3_REVOCACION.md §6` | 🟠 (al implementar T8) |
+| B9 | **Perfil muestra el correo compartido** como identidad del turno | `settings/profile/page.tsx:66` | ⚪ |
+
+**C. Qué tablas guardan hoy el actor.**
+
+| Tabla | Columna de actor | Granularidad |
+|---|---|---|
+| `audit_events` | `actor_role` | rol (+ `anonymous`, `system`) |
+| `consultation_edit_locks` | `editing_by`, `editing_role` | puesto + rol |
+| `invoice_claims`, `credit_note_claims`, `invoices`, `catalog_mapping`, `credentials_config` | — | ninguna |
+| `login_rate_limits` | `email_hash` | correo (hoy = rol) |
+
+**D. Fuentes externas consultadas hoy (2026-10-12).** `nextjs.org`, `cheatsheetseries.owasp.org`, `supabase.com` y
+`vercel.com` no resuelven desde el proxy de esta sesión (`ENOTFOUND`); se leyeron por su repo fuente, el MCP de
+documentación del proveedor o el buscador.
+
+| Hecho | Fuente | Consecuencia |
+|---|---|---|
+| scrypt (si no hay Argon2id): **N=2^17 (128 MiB), r=8, p=1**; equivalentes 2^16/p=2, 2^15/p=3, **2^14/p=5**, 2^13/p=10 | OWASP Password Storage Cheat Sheet, fuente en `github.com/OWASP/CheatSheetSeries/…/Password_Storage_Cheat_Sheet.md` | Los parámetros actuales (2^14, **p=1**) están **por debajo** de la tabla OWASP. Argon2id es la preferencia de OWASP; si `node:crypto` de Node 24 lo ofrece estable: **no lo sé** (no verificado hoy) ⇒ se queda scrypt, que ya está en el código |
+| Node `crypto.scrypt`: N potencia de 2; falla si `128·N·r > maxmem`; por defecto `maxmem` 32 MiB; corre en el threadpool de libuv | `nodejs.org/api/crypto.html` (lectura parcial; el fragmento de scrypt quedó fuera del tramo leído) | `maxmem` ya es 256 MiB (`passwordHash.ts:83`): 2^17 cabe. **Sin verificar en la fuente primaria hoy** |
+| Contraseña de un solo factor: **mínimo 15**, aceptar ≥ 64; 8 solo si se usa con MFA | NIST SP 800-63B-4 §3.1.1.2, **vía resúmenes secundarios** (no se leyó el PDF de NIST) | El mínimo de 8 de `loginFormSchema` (`mappers/auth.ts:17`) no cumple la versión final. Decisión de Jean (pregunta 4) |
+| Cookie de sesión: `httpOnly`, `secure`, `sameSite`, expiración, `path`. Sesiones sin estado vs. en BD | Next.js, `docs/01-app/02-guides/authentication.mdx` (rama `canary`) | La cookie actual ya cumple |
+| **Proxy: solo comprobaciones optimistas** desde la cookie; «evitar comprobaciones en BD» por rendimiento; no debe ser la única defensa; verificación central en un `verifySession()` (DAL) | ídem | El chequeo contra `staff_users` va en `routeGuard`/páginas, **no** en `proxy.ts` (coincide con A-3 §6, razón 3) |
+| Vercel **sobrescribe `x-forwarded-for` por defecto para evitar suplantación de IP**; `x-real-ip` = `x-forwarded-for`; `ipAddress(request)` de `@vercel/functions` la extrae | Vercel docs, *Request headers* y *@vercel/functions* (MCP de documentación de Vercel) | La IP es fiable **en Vercel**; un resumen del buscador dijo lo contrario sin citar a Vercel ⇒ se sigue la doc. Fuera de Vercel (local, T7/hosting) no hay garantía ⇒ sin IP, sin límite por IP |
+| Supabase Free: pausa tras **7 días** de baja actividad; **sin backups** descargables; 500 MB de BD | Supabase docs, *Production Checklist* y *Project Pausing* (MCP); 500 MB en la página de precios vía buscador | Tablas nuevas diminutas; `login_rate_limits` necesita purga (B3); `staff_users` entra en el respaldo de T3 |
+
+**E. Interacción con el respaldo de T3 (medido).** `backup.yml:86-93` respalda **todas** las tablas de `public` y
+`:130` **falla** si una tabla restaurada no tiene RLS. Los privilegios por defecto dan `SELECT` a `backup_reader` sobre
+tablas nuevas de `postgres` (`SQL_T3_rol_respaldo.sql:38-41`). ⇒ `staff_users` **debe** nacer con RLS o el respaldo
+nocturno se pone rojo; y el respaldo pasará a contener hashes scrypt (ya va cifrado con `age`, §7).
+
+**Regla de diseño que se deriva:**
+- Nadie se queda fuera: las credenciales de env siguen entrando hasta que Jean apague el modo compartido (fase 2).
+- Un fallo de la BD de usuarios **nunca** se lee como «sesión válida» ni como «sesión inválida»: es 503 (no desloguea).
+- Ningún secreto en el repo ni en el chat: contraseñas iniciales generadas y mostradas **una vez** en la terminal de Jean.
+- El actor de un documento lo pone el **servidor** desde la sesión verificada, nunca el cuerpo de la petición.
+
+### 13.2 Diseño
+
+**A. Esquema (`docs/SQL_T8_identidad.sql`, idempotente, aditivo, 👤 Jean lo aplica).**
+
+```text
+staff_users
+  id                    uuid PK DEFAULT gen_random_uuid()
+  email                 text NOT NULL, CHECK (email = lower(btrim(email)) AND length ≤ 254), UNIQUE
+  display_name          text NOT NULL, CHECK (length 1–80)
+  role                  text NOT NULL CHECK (role IN ('admin','employee'))
+  password_hash         text NOT NULL CHECK (password_hash LIKE 'scrypt.%')
+  active                boolean NOT NULL DEFAULT true
+  must_change_password  boolean NOT NULL DEFAULT true
+  session_epoch         integer NOT NULL DEFAULT 0
+  created_at / updated_at / password_changed_at / last_login_at   timestamptz
+  RLS activado sin políticas; REVOKE ALL a anon/authenticated (patrón SQL_T3_auditoria.sql:44-46)
+  Sin DELETE: un usuario se desactiva, nunca se borra (las FK de abajo lo exigen)
+
+invoices                 + emitted_by uuid NULL REFERENCES staff_users(id), + annulled_by uuid NULL REFERENCES staff_users(id)
+invoice_claims           + attempt_by uuid NULL REFERENCES staff_users(id)     -- quién inició el intento vigente
+credit_note_claims       + attempt_by uuid NULL REFERENCES staff_users(id)
+consultation_edit_locks  + editing_user_id uuid NULL REFERENCES staff_users(id) ON DELETE SET NULL
+audit_events             + actor_user_id uuid NULL                              -- sin FK: tabla de solo inserción
+login_rate_limits        + kind text NOT NULL DEFAULT 'email' CHECK (kind IN ('email','ip')), PK (kind, key_hash)
+                         + updated_at timestamptz; índice por updated_at para la purga
+                         ⚠ 8.1: PK y nombre se quedan en (email_hash); ver nota abajo
+```
+
+- **Todas las columnas nuevas son `NULL`**: el código actual (que inserta con lista explícita de columnas) sigue
+  funcionando con el esquema nuevo ⇒ el SQL se puede aplicar **antes** del despliegue y la reversión del código no
+  necesita revertir el SQL. `NULL` = «anterior a T8 o hecho por el sistema».
+- `editing_user_id` es `uuid` con FK, no `text` como anticipó §9.2-C (el id ya existe y la FK impide basura).
+- `login_rate_limits`: la PK cambia de `email_hash` a `(kind, key_hash)` dentro de una transacción con las filas
+  existentes marcadas `kind = 'email'` (hoy 2 filas, §7.1). **Desvío en 8.1:** la PK y el nombre de columna se
+  **conservan** (`email_hash`). El código desplegado hace `ON CONFLICT (email_hash)`; sin índice único sobre esa columna
+  la escritura falla, el almacén la traga (fail-open) y el límite quedaría apagado en silencio entre la fase 0 y 8.5. No
+  hace falta cambiarla: la clave de 8.5 es `HMAC(JWT_SECRET, "rl:<kind>:" + valor)`, el tipo ya va dentro del hash. En
+  8.5, «`key_hash`» = `email_hash`. `updated_at` lo mantiene un trigger `BEFORE UPDATE` (el upsert actual no lo toca). Sección de **reversión** en el mismo archivo
+  (`DROP COLUMN`/PK anterior) y consultas de verificación V1–Vn, como `SQL_T5_cola.sql`.
+
+**B. Hash.** `SCRYPT_PARAMS` sube a **N=2^17, r=8, p=1** (fila 1 de OWASP; 128 MiB, bajo el `maxmem` de 256 MiB).
+`needsRehash(stored)` compara los parámetros del hash con los vigentes; tras un login correcto con un hash más débil
+se re-deriva y se guarda (sin pedir nada a la persona). El script importa `SCRYPT_PARAMS` (se acaba la copia de
+`gen-password-hash.ts:48`). **Sin medir:** latencia y memoria de 2^17 en la función de Vercel → 8.2 lo mide; si pasa de
+~1 s o la memoria no alcanza, se baja a 2^16/p=2 (OWASP) y se anota.
+
+**C. Sesión: sin estado en la frontera, con estado en la puerta de los datos.**
+- JWT v2: `{ sub, role, sv, mcp, email, iat, exp }`. `sub` = `staff_users.id` (o `"legacy:admin"`/`"legacy:employee"`
+  en modo compartido); `sv = HMAC(JWT_SECRET, "user:" + id + ":" + password_hash + ":" + session_epoch)`; `mcp` =
+  debe cambiar la contraseña. TTL 8 h sin cambios.
+- `proxy.ts` (optimista, sin I/O): firma + `exp` + rol del token para `ADMIN_ONLY_RULES` + si `mcp`, redirige a
+  `/settings/password` (páginas) o 403 `password_change_required` (API). Es lo que recomienda la doc de Next.js (D).
+- `verifySession()` (DAL, en `routeGuard.ts` y en las páginas de servidor): firma + `exp` + fila de `staff_users` por
+  `sub` ⇒ `active`, `role` = rol del token, `sv` recalculado = `sv` del token, `mcp` = columna. Fila leída con **caché
+  por instancia de 60 s** (variante que A-3 §6 dejó escrita para cuando se reabriera). Desactivar o cambiar contraseña
+  surte efecto en ≤ 60 s; rotar `JWT_SECRET` sigue siendo el corte global inmediato.
+- BD caída al verificar ⇒ **503 `session_store_unavailable`**, ni 401 (desloguearía a la clínica) ni éxito.
+- Coste: la cola sondea cada 20 s por dispositivo; con la caché, ~1 lectura de `staff_users` por persona e instancia
+  y minuto. `GET /api/consultations` ya consulta la BD en cada carga (T5), así que no se añade un modo de fallo nuevo.
+- `logout` **no** sube `session_epoch` por defecto (cerraría las sesiones de la misma persona en otros equipos);
+  «cerrar sesiones de X» = `session_epoch + 1` desde el script o el panel (pregunta 6).
+
+**D. Login.**
+1. Zod (email + contraseña; longitudes de la pregunta 4).
+2. IP: `ipAddress()` / `x-real-ip` (D). Sin IP ⇒ no hay límite por IP (local), sí por email.
+3. **Reserva atómica** del intento antes de derivar (corrige B2): una transacción bloquea `FOR UPDATE` las filas
+   `('ip', hmac(ip))` y `('email', hmac(email))` en ese orden fijo (sin interbloqueos), aplica el mapper puro, añade el
+   intento y responde «bloqueado» o «adelante». Las claves son `HMAC(JWT_SECRET, "rl:<kind>:" + valor)`: un SHA-256
+   de una IPv4 se invierte por fuerza bruta; T3 prohíbe guardar la IP.
+4. `authenticate`: `SELECT … FROM staff_users WHERE email = $1`; inexistente o `active = false` ⇒ derivación contra
+   un **señuelo** con los parámetros vigentes (memoizado por instancia) ⇒ `invalid_credentials` (mismo tiempo, mismo
+   mensaje: no revela si la cuenta existe ni si está desactivada). Modo compartido (`LEGACY_SHARED_LOGIN=on`): si el
+   email no está en la tabla, se prueba el par de env como hoy.
+5. Éxito ⇒ se borra el intento de la fila de email y el último de la de IP; `last_login_at`, rehash si toca; cookie.
+6. Umbrales (valores de diseño, no medidos): **email 5 fallos / 15 min ⇒ 15 min** (como hoy, pero ahora afecta solo a
+   esa persona); **IP 30 fallos / 15 min ⇒ 15 min**. La IP es alto a propósito: la clínica sale a internet por una sola
+   IP (NAT), y un tope de 5 por IP reintroduciría F8.
+7. **Purga (B3):** la misma transacción borra hasta 100 filas con `updated_at < now() − 1 h` y sin bloqueo vigente
+   (`FOR UPDATE SKIP LOCKED`, patrón de `editLockStore.ts:48-54`). Con el límite por IP, el ritmo de filas nuevas por
+   atacante queda acotado.
+8. Fail-open del almacén se mantiene (decisión documentada, `loginRateLimitStore.ts:5-11`); con usuarios en BD, la
+   misma caída ya impide el login, así que el fail-open solo aplica a fallos parciales.
+
+**E. Contraseña inicial y cambio obligatorio.**
+- `scripts/usuarios.ts` (👤 Jean, con `DATABASE_URL` en su máquina): `crear --email --nombre --rol`, `resetear`,
+  `desactivar`, `reactivar`, `cerrar-sesiones`, `listar` (sin hashes). Genera una contraseña temporal aleatoria
+  (`randomBytes`, ≥ 20 caracteres), la imprime **una sola vez** en la TTY (se niega si la salida no es TTY, como el
+  script de hash), guarda solo el hash con `must_change_password = true` y escribe `staff.user_*` en `audit_events`
+  (`actor_role = 'system'`). Nada a disco ni a logs.
+- `/settings/password` (server action): contraseña actual + nueva (mínimo de la pregunta 4, ≠ email), mismo
+  limitador de intentos, `password_changed_at`, `must_change_password = false`, cookie reemitida con el `sv` nuevo.
+- Recuperación: «olvidé la contraseña» = pedírsela a un administrador (`resetear`). Sin correo.
+
+**F. Actor en BD (el servidor lo pone desde `verifySession()`).**
+
+| Acción | Columna | Dónde |
+|---|---|---|
+| Emitir factura | `invoice_claims.attempt_by` al reclamar; `invoices.emitted_by` en la misma transacción de `markClaimEmitted` | `invoices/route.ts` → `acquireInvoiceClaim`, `recordInvoiceEmission` |
+| Anular (NC total) | `invoice_claims.attempt_by` al reclamar la anulación; fila de la NC `emitted_by`; factura original `annulled_by` | `credit-notes/route.ts` → `acquireAnnulmentClaim`, `recordAnnulment`/`markOriginalAnnulled` |
+| NC parcial | `credit_note_claims.attempt_by`; fila de la NC `emitted_by` | `partial-credit-notes/route.ts` → `acquireCreditNoteClaim`, `recordPartialCreditNote` |
+| Reconciliación (T6) / reparación (4.7) | copia `attempt_by` del claim a `emitted_by`/`annulled_by` (el documento lo pidió esa persona, el sistema solo lo confirmó) | `claimReconciliationStore.ts`, `invoiceHistoryRepair.ts` |
+| Bloqueo de edición | `editing_user_id`; la cola devuelve `editing.name` (`display_name`) en vez de solo el rol | `editLockStore.ts`, `queueStateStore.ts`, `consultations/[id]/editing/route.ts` |
+| Auditoría | `actor_user_id` en todo evento con sesión; `system` sigue `NULL` (cron, workflow); botón admin de T6/T11 ⇒ id del admin | `auditEvent.ts`, `auditLog.ts`, `withAudit.ts`, `claimReconciler.ts`, `reconcileThrottle.ts`, `dianRefresher.ts` |
+
+Liberación admin de claims (`releaseClaimAsAdmin`) ya se audita (`claim.admin_release`); gana `actor_user_id`.
+Historial: columnas «Emitida por» / «Anulada por» con `display_name` (join en el `GET`), «—» para filas previas.
+
+**G. Migración sin dejar a nadie fuera (fases).**
+
+| Fase | Quién | Qué | Reversión |
+|---|---|---|---|
+| 0 | 👤 Jean | Aplica `SQL_T8_identidad.sql` (aditivo) y corre V1–Vn | Sección de reversión del SQL; el código viejo no lo necesita |
+| 1 | código | Despliegue con `LEGACY_SHARED_LOGIN=on` (por defecto): entran usuarios de la tabla **y** los dos pares de env. Formato de token v2 ⇒ **un relogin forzado** al desplegar (como A-3) | Revertir el despliegue: las env nunca se tocaron |
+| 2 | 👤 Jean | `usuarios.ts crear` para cada persona (incluido al menos **un** admin), entrega cada contraseña temporal en persona, cada una entra y la cambia | `desactivar` |
+| 3 | 👤 Jean | Verifica (consulta de 8.18): cada persona tiene `last_login_at` y `must_change_password = false`; `audit_events` muestra `auth.login` con `actor_user_id` de cada una | — |
+| 4 | 👤 Jean | `LEGACY_SHARED_LOGIN=off` en Vercel + redespliegue: las sesiones compartidas mueren (su `sub` es `legacy:*`) y el par `EMPLOYEE_*` deja de entrar. `ADMIN_*` según la pregunta 2 | Volver a `on` + redespliegue (las env siguen ahí) |
+| 5 | código + 👤 | ≥ 14 días después sin incidentes: se borra el modo compartido del código y Jean borra `EMPLOYEE_*` (y `ADMIN_*` si la pregunta 2 dice «no») | `git revert` + volver a poner las env (Jean las tiene) |
+
+**H. Interacciones.**
+- **T1:** el login no está bajo el deadline de emisión; scrypt 2^17 se mide (8.2). `verifySession()` con caché no
+  añade I/O medible a `POST /api/invoices`.
+- **T3:** RLS obligatoria en `staff_users` (13.1-E); eventos nuevos `staff.user_created` (`detail.role`),
+  `staff.password_reset`, `staff.user_deactivated`, `staff.user_reactivated`, `staff.sessions_revoked` (script, 8.4) y
+  `staff.password_changed` (la propia persona, 8.8) en la lista blanca de `auditEvent.ts`; `auth.login_failed`
+  sigue agregado y anónimo (nunca el email).
+- **T4/T12:** el actor se escribe en la **misma** transacción que la fila de historial; no cambia ningún estado.
+- **T5:** `editing_by` sigue siendo el puesto (una persona con dos equipos sigue viendo el aviso, §9.2-C).
+- **T6/T11:** el cron sigue `system`; el botón admin pasa el id.
+- **T7/hosting:** la IP fiable depende de Vercel; si se migra de hosting (§2), revisar de dónde sale la IP.
+
+### 13.3 Microtareas
+
+Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. 8.1 y 8.2 son independientes;
+8.3 → 8.5 → 8.6 → 8.7 → 8.8; 8.9 → 8.10 → 8.11; 8.12, 8.13 y 8.14 tras 8.6; 8.17 → 8.18 → 8.19 → 8.20.
+**Todo lo que toca esquema, autenticación, sesión o el actor de documentos fiscales es Opus con `/code-review high`
+antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya creadas.
+
+- [x] **8.1 — SQL de identidad**
+  - Modelo: **Opus** — esquema de BD. `/code-review high` sobre el SQL.
+  - Archivos: `docs/SQL_T8_identidad.sql` (nuevo).
+  - Cambio: §13.2-A completo, idempotente, con reversión y verificación V1–Vn. Sin datos: ningún usuario se crea en SQL.
+  - Aceptación: corre dos veces sin error en una BD local con el DDL de producción (`pg_dump --schema-only`); RLS en
+    `staff_users`; el código actual pasa sus tests contra el esquema nuevo (columnas `NULL`).
+  - Commit: `docs(sql): add staff users and actor columns for T8`
+  - Depende de: —. **👤 Jean lo aplica** (fase 0) antes de desplegar 8.6.
+  - **Resultado (2026-10-12):** `docs/SQL_T8_identidad.sql` + `src/test/staffUsersSchema.test.ts` (8 tests de forma).
+    BD local: Postgres **16.14** con el esquema `public` de producción **reconstruido desde el catálogo** (leído por el
+    MCP de Supabase, solo lectura; producción es 17.6 — no se hizo `pg_dump`: no hay `DATABASE_URL` en esta sesión) +
+    `SQL_T3_auditoria.sql` + `SQL_T5_cola.sql`. Medido: **2 corridas sin error, V1–V7 idénticos**; código actual contra
+    el esquema nuevo con los stores reales (`loginRateLimitStore`, `invoiceClaims`, `insertHistoryRow`,
+    `creditNoteClaims`, `editLockStore`, `auditLog`): **24/24** (incluye `ON CONFLICT (email_hash)`, `audit_events`
+    sigue de solo inserción, `hashPassword()` pasa el `CHECK`, FK impide borrar a quien emitió, `SET NULL` en el
+    bloqueo, trigger de `updated_at`); `pg_dump`/`pg_restore` como `backup.yml` → 0 tablas sin RLS; reversión y
+    re-aplicación OK. Desvío: PK de `login_rate_limits` (nota en §13.2-A). `/code-review high`: 10 hallazgos, 8
+    aplicados (#1 orden de bloqueo claims → `invoices` como la app, evita que Postgres aborte una emisión por
+    interbloqueo; #2 trigger `updated_at`; #5 email sin espacios y con dominio; #6 N, r, p ≥ 1 y ≤ 512 caracteres;
+    #3/#4/#10 test; #9 comentario), #7/#8 descartados (patrón de los otros 3 tests de esquema; el SQL no tiene `--`
+    en literales).
+  - **Fase 0 aplicada (2026-10-12, 15:36 Bogotá, proyecto `fact-elect-vet`)** por Claude vía MCP de Supabase, **con
+    autorización explícita de Jean**. Antes: 0 claims `pending`/`annulling`, 0 NC `pending`, 0 transacciones activas
+    (último claim 2026-09-05). El script entero en una llamada agotó los 60 s del MCP **sin aplicar nada** (verificado:
+    sin tabla, sin columnas, 0 locks en espera); igual que en T3, se aplicó **por pasos**, cada uno idempotente: (1)
+    tabla + RLS + REVOKE juntos, (2) `invoice_claims`/`credit_note_claims`/`invoices`, (3) bloqueo, `audit_events`,
+    `login_rate_limits` + índices, (4) función, (5)–(6) cada trigger por separado (los dos juntos también agotaron el
+    tiempo sin aplicar nada). Verificación consolidada, **10/10 = esperado**: V1 12 columnas; V2 `cccccpu`; V3
+    `true|0|false|false|true` (RLS, 0 políticas, anon/authenticated sin acceso, `backup_reader` con SELECT); V4 6
+    columnas de actor `uuid NULL`; V5 `consultation_edit_locks:n, credit_note_claims:a, invoice_claims:a, invoices:a,
+    invoices:a`; V6 PK `(email_hash)`, `email=2`; V7 0 usuarios, 2 índices, 2 triggers. **8.3 desbloqueada.**
+
+- [x] **8.2 — Parámetros scrypt OWASP + rehash**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `passwordHash.ts` (+ test), `scripts/gen-password-hash.ts`.
+  - Cambio: §13.2-B. `needsRehash`. El script importa `SCRYPT_PARAMS`.
+  - Aceptación: hashes viejos (2^14) siguen verificando; `needsRehash` true para ellos; medición de tiempo de una
+    derivación 2^17 local anotada aquí (preview: en 8.18).
+  - Commit: `feat(auth): raise scrypt cost to OWASP parameters with rehash on login`
+  - Depende de: —.
+  - **Resultado (2026-10-12):** `SCRYPT_PARAMS` = **N=2^17, r=8, p=1** (test que lo fija); `needsRehash` (true si N, r,
+    p, longitud de clave difieren en cualquier dirección o la sal es < 16 bytes; true si no se puede parsear);
+    parser único `parseStored` para `verifyPassword`/`needsRehash`. El script importa `hashPassword` por ruta relativa
+    (se acaba la copia de parámetros) + `src/test/genPasswordHashScript.test.ts` lo ejecuta con `tsx` y verifica la
+    salida. Hashes 2^14 (vector fijado, `auth.test.ts`) siguen verificando y `needsRehash` = true. **Medido local**
+    (Node 22.22, Xeon 2.1 GHz, 4 vCPU, 11 corridas, `scryptSync`): 2^14 mediana **38 ms**; 2^17 mediana **436 ms**
+    (404–521), RSS pico 205 MiB (+128 MiB) ⇒ bajo ~1 s, se queda 2^17. Vercel sin medir ⇒ 8.18.
+    **Desvío:** el «se re-deriva y se guarda tras el login» no se cablea aquí: las credenciales viven en env y no se
+    pueden reescribir en ejecución; el guardado llega con `staff_users` (8.6, `updatePasswordHash` de 8.3). En su
+    lugar `authenticate` avisa (`console.warn`) en cada login si un `*_PASSWORD_HASH` está por debajo de la política.
+    `/code-review high`: 9 hallazgos. Aplicados: #1 (parcial) el señuelo deriva al coste del hash de admin ⇒ con una
+    env a 2^14 y otra a 2^17 el tiempo revela qué correo existe; no se puede igualar con una sola derivación, así que
+    el aviso y el script piden **regenerar las dos a la vez** (hoy ambas están a 2^14: sin fuga); el señuelo con
+    parámetros vigentes de §13.2-D.4 lo resuelve en 8.6. #3 aviso; #4 test con `process.execPath` + stderr; #5
+    timeout 20 s; #6/#7 parser único (el `try/catch` de `Buffer.from` era código muerto); #8 sal corta; #9 comentario
+    de latencia en `auth.ts`. Pendiente: #2 amplificación de memoria (128 MiB por intento, el límite actual es solo
+    por email) ⇒ lo cierra el límite por IP de **8.5**.
+    **👤 Jean (opcional, sin prisa):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` juntos con el
+    script y redesplegar sube ambas a 2^17; si no, quedan a 2^14 hasta que la fase 5 retire el modo compartido.
+
+- [x] **8.3 — Almacén de usuarios**
+  - Modelo: **Opus** — autenticación + BD.
+  - Archivos: `src/services/staffUserStore.ts` (nuevo) + test, `src/schemas/staffUser.ts` (nuevo).
+  - Cambio: `findByEmail`, `findById` (caché por instancia 60 s, invalidable en el mismo proceso), `recordLogin`,
+    `updatePasswordHash`, `bumpSessionEpoch`. Zod sobre cada fila (una fila corrupta = usuario inexistente + log).
+  - Aceptación: caché expira a los 60 s (reloj falso); error de BD ⇒ excepción tipada, nunca `null`.
+  - Commit: `feat(auth): add staff user store`
+  - Depende de: 8.1.
+  - **Resultado (2026-10-12):** `src/schemas/staffUser.ts` (Zod de la fila ⇒ `StaffUser` en camelCase, congelado) +
+    `src/services/staffUserStore.ts` (+ 52 tests): `findStaffUserByEmail` (normaliza trim + minúsculas; sin caché),
+    `findStaffUserById` (caché por instancia **60 s contados desde que empezó la lectura**, también para «no existe»;
+    lecturas concurrentes comparten una consulta; no-uuid ⇒ `null` sin consultar), `recordStaffLogin`,
+    `updateStaffPasswordHash` (`rehash`: condicionado al hash que verificó el login, no toca banderas; `change`:
+    `password_changed_at = now()`, `must_change_password = false`), `bumpStaffSessionEpoch` (devuelve el epoch nuevo),
+    `invalidateStaffUser`. Toda escritura invalida su id **aunque falle**. Error de BD ⇒ `StaffUserStoreError`
+    (`timeout` | `query_failed`), nunca `null` ni en caché; fila corrupta ⇒ `null` + un log con id y nombres de campo
+    (sin email ni hash). Cada consulta acotada a 5 s (`query_timeout` de pg, que `@types/pg` no declara). La caché
+    reutiliza `ttlFlight` (+ `invalidate(key)`) y `singleFlight` (+ `forget(key)`) con tests propios.
+    **Medido** contra Postgres 16 local con la tabla, función y trigger de `SQL_T8_identidad.sql` y un hash real de
+    `hashPassword()`: **19/19** (tipos de `pg` pasan el Zod; `updated_at` lo mueve el trigger; rehash con hash viejo ⇒
+    `false`; epoch 1, 2; cambio externo oculto por la caché y visible tras invalidar; escritura bloqueada por un
+    `FOR UPDATE` ⇒ `timeout` en 5,0 s; BD inalcanzable ⇒ `StaffUserStoreError`). La tabla acepta nombres con NBSP o
+    tabulador final y con emoji (45 puntos de código = 85 unidades UTF-16): el Zod también.
+    **Para 8.6:** (a) el `sv` incluye el hash ⇒ un rehash o cambio cierra las otras sesiones de esa persona; reemitir la
+    cookie actual. (b) Una escritura con `timeout` puede haberse aplicado igual (medido: el `bump` abandonado se
+    confirmó al soltar el bloqueo, epoch 3); una lectura de otra petición entre el timeout y ese commit puede cachear
+    el valor previo ≤ 60 s. (c) `findStaffUserByEmail` devuelve también usuarios inactivos: decide el llamador.
+    `/code-review high`: 10 hallazgos, **10 aplicados**: #1/#8 `findByEmail` ya no escribe en la caché (una lectura de
+    login que terminaba tras una escritura volvía a meter la fila vieja); #2 TTL desde el inicio y no se guarda una
+    lectura más lenta que el TTL (vía `ttlFlight`); #3 `btrim()` solo quita espacios ASCII ⇒ el Zod solo rechaza
+    espacio inicial/final (antes: una fila válida con NBSP = usuario inexistente); #4 longitudes en puntos de código
+    (`char_length`), también en el corte previo de `findByEmail`; #5 timeout por mensajes exactos de pg/pg-pool (+ el
+    tercero, `Connection terminated due to connection timeout`) y SQLSTATE 57014, no por `/timeout/i`; #6/#7 caché
+    sobre `ttlFlight` (desaparecen el mapa de generaciones sin tope y la copia de la lógica; tope de entradas retirado:
+    solo llegan ids de tokens firmados); #9 objetos congelados; #10 `refine` muerto de fecha.
+
+- [x] **8.4 — Script de gestión de usuarios** 👤 (lo corre Jean)
+  - Modelo: **Opus** — crea credenciales y escribe en BD.
+  - Archivos: `scripts/usuarios.ts` (nuevo) + test de las funciones puras.
+  - Cambio: §13.2-E. Rechaza salida no-TTY; nunca imprime hashes; contraseña temporal solo en pantalla.
+  - Aceptación: crear/resetear/desactivar/cerrar-sesiones contra BD local; `audit_events` con el evento y sin datos
+    personales; ningún `console.log` del hash ni de la temporal fuera del único print.
+  - Commit: `feat(scripts): manage staff users from the terminal`
+  - Depende de: 8.2, 8.3.
+  - **Resultado (2026-10-12):** `scripts/usuarios.ts` + `src/test/usuariosScript.test.ts` (26 tests: parser, contraseña,
+    TLS, filas de auditoría y `runCommand` contra una BD simulada). Comandos `crear --email --nombre --rol
+    admin|recepcion` (`recepcion` = `employee`), `resetear`, `desactivar`, `reactivar`, `cerrar-sesiones`, `listar`
+    (columnas explícitas, sin hash), `--ayuda`. Cada cambio es **una transacción con su fila de auditoría**
+    (`lock_timeout` 5 s, `statement_timeout` 15 s): `staff.user_created` (`detail.role`), `staff.password_reset`,
+    `staff.user_deactivated`, `staff.user_reactivated`, `staff.sessions_revoked`; `actor_role = 'system'`,
+    `actor_user_id` NULL, id del afectado en `related_id`; la fila pasa por `sanitizeAuditEvent` al escribirse (si la
+    rechaza, se revierte todo). Contraseña temporal: 20 símbolos de un alfabeto de 56 sin 0/O/1/l/I (`randomBytes`
+    con descarte de bytes ≥ 224, sin sesgo), en grupos de 4 con guiones (24 caracteres, ~116 bits); se imprime una vez
+    por stdout **solo si stdout es TTY** (si no, se niega antes de generar, derivar o conectar); a la BD va solo el hash
+    (`hashPassword`, 2^17). `resetear` pone `must_change_password = true` y sube `session_epoch`; `desactivar` pone
+    `active = false` y sube `session_epoch` (reactivar no revive tokens viejos) y **se niega a dejar 0 admins activos**
+    (bloquea a todos los admins activos en orden de id antes que al afectado). TLS: verificado con
+    `SUPABASE_DB_CA_CERT`; sin CA solo `localhost`/loopback; se rechaza una URL con `?host=`, `?hostaddr=`, `?ssl*=` o
+    `?uselibpqcompat=` (pg los aplica **encima** de la opción `ssl`: `?sslmode=disable` apagaría el TLS — medido con
+    `pg-connection-string`). Un error se imprime solo por su mensaje (el `detail` de pg puede citar el hash).
+    **Medido** contra Postgres 16.14 local con `SQL_C19` + `SQL_T3_auditoria` + `SQL_T5_cola` + `SQL_T8_identidad`
+    (TTY simulada con `script`): crear ×4, duplicado ⇒ exit 1 sin print; la temporal verifica con `verifyPassword` y
+    `needsRehash` = false (N = 131072); resetear cambia hash, `must_change_password` y epoch; desactivar ×2 (segundo:
+    «ya estaba», sin evento), última admin ⇒ rechazo; reactivar; cerrar-sesiones; inexistente ⇒ exit 1 sin evento;
+    salida a archivo ⇒ exit 1, 0 bytes en stdout. `audit_events`: 1 fila por cambio, `actor_user_id` NULL, **0 filas**
+    que contengan correo, nombre o `scrypt`. Carrera: dos `desactivar` simultáneos sobre los 2 únicos admins, 4 rondas
+    (una con el bloqueo retenido 2 s por otra transacción) ⇒ siempre exactamente 1 admin activo.
+    `/code-review high`: 10 hallazgos, 8 aplicados: #1/#2 `?host=`/`?sslmode=` en la URL pasaban por encima del TLS
+    (rechazados; host vacío también, pg caería a `PGHOST`); #3/#4 correo y nombre rechazan invisibles (`\p{C}`,
+    U+2028/2029: ESC, U+202E, ancho cero), `listar` los enmascara; #6 `resetear` sube el epoch (no depende de que 8.6
+    meta el hash en `sv`); #7 auditoría vía `sanitizeAuditEvent` al escribir (`tsx` resuelve los `@/` internos por
+    `tsconfig`); #9 opción repetida, opciones sin comando y `--ayuda` con comando ⇒ error, no «ayuda, exit 0»; #10
+    `preflight` único (ayuda + TTY) para `main` y `runCommand`. #5 (nombres de evento ≠ §13.2-H) ⇒ se corrige §13.2-H:
+    `staff.password_changed` queda para el cambio por la propia persona (8.8). #8 descartado: el SQL del script va por
+    email, en transacción con su auditoría; el del almacén va por id y sin auditoría (otro llamador, otro contrato).
+
+- [x] **8.5 — Rate limit por email e IP, atómico, con purga**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/mappers/loginRateLimit.ts`, `src/services/loginRateLimitStore.ts` (+ tests), `src/services/clientIp.ts`
+    (nuevo, ≤ 30 líneas).
+  - Cambio: §13.2-D pasos 2, 3, 5, 6, 7. Cierra B2, B3, B4 y el ítem de §H «`login_rate_limits` crece sin tope».
+  - Aceptación: 10 intentos concurrentes al mismo email ⇒ exactamente 5 llegan a scrypt (test con BD o con el
+    contrato SQL simulado); IP en 30; un email bloqueado no bloquea otro email de la misma IP; la purga borra filas
+    viejas y no las bloqueadas; sin IP ⇒ solo email.
+  - Commit: `fix(auth): make login throttling atomic per email and per IP`
+  - Depende de: 8.1.
+  - **Resultado (2026-10-13):** `reserveLoginAttempt(email, ip)` / `releaseLoginAttempt(reserva, "success" |
+    "not_checked")` sustituyen a `read/writeRateLimitState`. Una transacción (`statement_timeout` y `lock_timeout` 2 s,
+    un solo viaje): **purga** (≤ 100 filas con `updated_at` > 1 h y sin bloqueo vigente, `FOR UPDATE SKIP LOCKED`, más
+    antiguas primero, nunca las propias) ⇒ **bloquea** IP y luego email con un upsert `ON CONFLICT (email_hash) DO
+    UPDATE` (crea la fila si falta y la bloquea; si la purga la borró entre medias, Postgres reintenta el insert) ⇒ el
+    mapper puro `decideAttempt` cuenta el intento **antes** de scrypt en todas las claves, o bloquea si **cualquiera**
+    está bloqueada (sin contar nada). El 5.º intento (30.º por IP) pasa y bloquea el siguiente. Éxito: fila de email a
+    cero (como antes) y en la de IP solo se quita este intento; `missing_credentials` devuelve el intento en las dos;
+    un error inesperado lo conserva (pudo haber derivación). `releaseAttempt` recalcula un bloqueo que contó el intento
+    devuelto (28 fallos + A + typo de B que bloquea + éxito de A ⇒ 29 ⇒ sin bloqueo). Claves `HMAC(JWT_SECRET,
+    "rl:<kind>:" + valor)` en `email_hash` (PK intacta, nota de §13.2-A). `clientIp.ts`: solo `x-real-ip` (nunca
+    `x-forwarded-for`); IPv6 agrupada por /64; IPv4-mapeada (cualquier grafía) ⇒ IPv4; inválida ⇒ sin límite por IP.
+    **Fallo:** abierto ante error inmediato (como antes); **cerrado** ante timeout (`55P03`, `57014`, espera del pool):
+    un atacante los provoca inundando una clave y cada uno sería una adivinanza gratis ⇒ «Espere 1 minuto», nada contado.
+    **Medido** contra Postgres 16.14 local con la tabla de producción (columnas leídas del catálogo vía MCP, solo
+    lectura: `attempts jsonb NOT NULL DEFAULT '[]'`, `locked_until bigint`, `kind`, `updated_at`; fase 0 ya aplicada) +
+    la parte de `SQL_T8_identidad.sql` sobre la tabla: 10 concurrentes al mismo email ⇒ **5/5 rondas, exactamente 5**
+    llegan a scrypt; 40 de una IP con emails distintos ⇒ **30**; email bloqueado no bloquea otro email de la misma IP;
+    sin IP 40/40 y 0 filas `ip`; purga: 150 viejas ⇒ 50 tras un login (100), 0 tras el segundo; la retenida por otra
+    transacción, la bloqueada y la de 59 min se quedan; reserva con fila retenida 5 s ⇒ bloqueado en **2.003 ms**; 200
+    concurrentes cruzados (7 emails × 5 IP) ⇒ **0 errores** (sin interbloqueos). Tests: contrato SQL simulado con
+    bloqueos de fila reales (26; mutación «sin bloqueo» ⇒ fallan los de 10 y 40 concurrentes), mapper, `clientIp`,
+    página. **Efecto del despliegue:** las filas viejas (`sha256` hex) ya no se leen ⇒ los contadores vigentes vuelven
+    a 0 y la purga las borra en ≥ 1 h; rotar `JWT_SECRET` también los reinicia. `scripts/migrate-blob-to-postgres.ts`
+    (único uso, ya corrido) escribe el formato viejo: no volver a correrlo.
+    `/code-review high`: 10 hallazgos, 6 aplicados: #1 timeouts provocables ⇒ fail-closed; #3 `releaseAttempt` dejaba
+    un bloqueo con < máx. intentos (F8 en la IP de la clínica); #5 purga antes de bloquear las filas propias; #6 los
+    dos `SET LOCAL` en un viaje; #7 IPv4-mapeada en otras grafías caía en un /64 compartido; #10 sin alias
+    `MAX_ATTEMPTS…` y `policy` obligatoria en `recordFailure` (un llamador no puede aplicar 5/IP por omisión).
+    Descartados: #2 (`attempts` tiene DEFAULT en producción, leído del catálogo); #4 el éxito borra intentos en vuelo
+    del mismo email (comportamiento previo, ≤ 5 más por éxito, documentado en el código); #8 script de migración
+    (nota arriba); #9 reutilizar `inTransaction` de `claimReconciliationStore.ts` metería el módulo de reconciliación
+    de Siigo en el login y no fija los timeouts.
+
+- [x] **8.6 — Token v2 y `verifySession()`**
+  - Modelo: **Opus** — sesión y autorización.
+  - Archivos: `src/services/jwt.ts`, `src/services/auth.ts`, `src/services/routeGuard.ts` (+ tests; `proxy.ts` solo
+    cambia el import si hace falta).
+  - Cambio: §13.2-C. `verifySessionOptimistic` (proxy) y `verifySession` (DAL). Modo compartido con `sub` `legacy:*` y
+    el `cv` de A-3 intacto mientras `LEGACY_SHARED_LOGIN=on`. 503 si la BD falla.
+  - Aceptación: usuario desactivado ⇒ 401 en ≤ 60 s; contraseña cambiada ⇒ token viejo 401; rol cambiado en BD ⇒ el
+    token viejo no obtiene admin; BD caída ⇒ 503 en `routeGuard`, proxy sigue dejando pasar; `legacy:*` rechazado con
+    el modo apagado.
+  - Commit: `feat(auth): bind sessions to individual staff users`
+  - Depende de: 8.3.
+  - **Resultado (2026-10-13):** token v2 `{ sub, role, sv, mcp, email, iat, exp }` (`jwt.ts`: forma estricta;
+    `admin` se **deriva** de `role` al decodificar, nunca se lee del token; un token v1 `{ email, admin, cv }` no
+    pasa ⇒ **un relogin forzado al desplegar**, como A-3). **Desvío de archivos:** lo que no hace I/O vive en
+    `src/services/sessionToken.ts` (nuevo): `credentialFingerprint` (movida desde `auth.ts`, re-exportada),
+    `isLegacySharedLoginEnabled` (`LEGACY_SHARED_LOGIN`: solo `off` lo apaga, ausente = encendido), `staffSessionVersion`
+    (`HMAC("user:" + id + ":" + hash + ":" + epoch)`), `signStaffSessionToken`, `signLegacySessionToken`,
+    `sessionUserId` (`legacy:*` ⇒ `null`, para 8.10/8.12) y `verifySessionOptimistic`. Motivo: `auth.ts` lee
+    `staff_users` (pg) y el proxy no debe importar un cliente de BD (13.1-D); un test del grafo de imports lo fija
+    (mutación «proxy importa `auth.ts`» ⇒ falla). `auth.ts`: `verifySession` (DAL) = optimista + fila por `sub`
+    (caché 60 s de 8.3) ⇒ `active`, `role`, `sv` y `mcp` iguales al token; error de BD ⇒ `StaffUserStoreError` sube
+    (nunca `null`). Token compartido: `sub` `legacy:<rol>` + `sv` = el `cv` de A-3, sin leer la BD, rechazado con el
+    modo apagado; `authenticate` sigue con el par de env (8.7 añade la tabla) y con el modo apagado responde
+    `invalid_credentials` tras la misma derivación. `routeGuard`: `StaffUserStoreError` ⇒ **503
+    `session_store_unavailable`** (`routeAuthz.SESSION_STORE_UNAVAILABLE`); `proxy.ts`: `verifySessionOptimistic`.
+    Consumidores: `withAudit` (error de BD ⇒ log + sin evento: comparte la lectura del guard, que ya respondió 503),
+    `settings` y `settings/profile` (error de BD ⇒ `error.tsx`, «Intentar de nuevo»), `login` (error de BD ⇒ muestra
+    el formulario; otro error se propaga). Fixture `src/test/staffSession.ts` (fila + token de persona);
+    `sessionRequest.ts` firma tokens `legacy:*` (los ~13 archivos de rutas no necesitan mock de BD).
+    **Aceptación (tests, almacén real sobre pool falso y reloj falso):** desactivado ⇒ pasa a 59.999 ms (caché) y
+    `null` a los 60.000 ms; contraseña cambiada ⇒ token viejo `null`; `cerrar-sesiones` en la misma instancia ⇒
+    `null` al instante; admin degradado ⇒ `requireAdmin` 401 (y empleado promovido ⇒ 401, relogin); BD caída ⇒ 503
+    en `routeGuard` y el proxy deja pasar (200); `legacy:*` con `off` ⇒ 401 en proxy y guard. Test 2.15
+    (`queueReadCache.test.ts`): `ttlFlight` se alcanza ahora vía `staffUserStore`; ese camino se salta
+    (`reachableFrom(…, skip)`), cualquier otro sigue fallando.
+    `/code-review high`: 9 hallazgos, 4 aplicados: #4 `withAudit` omitía el evento sin log; #5 el test 2.15 había
+    perdido `ttlFlight` (restaurado con el salto acotado); #6 patrón uuid duplicado ⇒ `STAFF_ID_PATTERN` único en
+    `schemas/staffUser.ts` (su import de tipo pasa a `jwt.ts` para no arrastrar `auth.ts` al proxy); #9 el login
+    tragaba cualquier error. Descartados: #1 páginas de ajustes sin `catch` (caen en `error.tsx`, que ya ofrece
+    reintentar: ni 401 ni éxito); #2 `mcp` no se impone en rutas ⇒ es **8.8** (nadie recibe un token de persona antes
+    de 8.7); **para 8.8: imponerlo también en `routeGuard`, no solo en el proxy**; #3 el rehash silencioso cambia el
+    `sv` y cierra las otras sesiones de esa persona ⇒ es el diseño de §13.2-C (8.3 nota a), ocurre una vez por subida
+    de parámetros; #7 HMAC por verificación (µs; cachearlo añade estado); #8 email del token sin comparar con la fila
+    (solo se muestra; no hay comando que cambie un email; 8.14 mostrará `display_name` de la fila).
+
+- [x] **8.7 — Login por persona**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/app/login/page.tsx`, `src/services/auth.ts` (`authenticate`), `src/mappers/auth.ts` (+ tests).
+  - Cambio: §13.2-D pasos 1, 4, 5; señuelo memoizado; mensajes sin enumeración (inexistente = desactivado = clave
+    errónea).
+  - Aceptación: una sola derivación por intento en todas las ramas (espía sobre `verifyPassword`); `auth.login` con
+    `actor_user_id`; env siguen entrando con el modo encendido.
+  - Commit: `feat(auth): authenticate staff against the users table`
+  - Depende de: 8.2, 8.5, 8.6.
+  - **Resultado (2026-10-13):** `authenticate(email, password)` ⇒ `{ token, admin, userId }`. Orden: (1) con
+    `LEGACY_SHARED_LOGIN` encendido, diagnóstico de los dos hashes de env **para todo intento y antes de leer la tabla**
+    (un hash roto ⇒ `missing_credentials` para cualquier correo; apagado ⇒ las env ni se miran); (2)
+    `lookupStaffUserByEmail` (nuevo en `staffUserStore.ts`: `found` | `absent` | `unusable`; `findStaffUserByEmail` queda
+    como envoltorio); (3) candidato: fila activa ⇒ su hash; fila desactivada **o inutilizable** (no pasa el Zod) ⇒
+    señuelo, aunque un par de env tenga ese correo (la fila gana); sin fila y modo encendido ⇒ par de env; si no ⇒
+    señuelo; (4) **un solo `verifyPassword`** en todas las ramas; inexistente = desactivado = clave errónea ⇒
+    `invalid_credentials` (mismo mensaje). Señuelo: `decoyPasswordHash()` (nuevo en `passwordHash.ts`): formato
+    `scrypt.` con los `SCRYPT_PARAMS` vigentes, sal y «derivada» aleatorias, **sin derivar** para crearlo, memoizado
+    por instancia. Error al leer `staff_users` ⇒ `store_unavailable` («No se pudo verificar el acceso…») **antes de
+    derivar**; la página devuelve el intento (`not_checked`). Éxito de persona: rehash si `needsRehash` (condicionado al
+    hash verificado; fallo ⇒ log, el login sigue) y token con el hash que quedó en la fila; `last_login_at` vía
+    `recordLogin` **con `after()`** tras responder (nunca lanza). `auth.login` lleva `actor_user_id` (columna nueva en
+    `auditEventSchema` + `INSERT`, uuid o `NULL`; el resto de eventos en 8.12). `loginFormSchema`: máximo 128.
+    **Desvío:** el mínimo de 15 de la pregunta 4 **no** se aplica al login (las contraseñas compartidas de env pueden
+    ser más cortas y siguen entrando hasta la fase 4) ⇒ va donde se elige la contraseña, **8.8**. `withAudit`/`schedule`
+    sin cambios.
+    **Aceptación (tests):** espía sobre `verifyPassword` (`authTiming.test.ts`): 1 llamada en inexistente, desactivado
+    (contra el señuelo, no contra su hash), contraseña errónea, éxito, par de env con el modo apagado; **0** con la tabla
+    caída; señuelo idéntico entre llamadas y con N=2^17. `auth.login` con `actor_user_id` (página: parámetro 12) y
+    `NULL` para `legacy:*`; env siguen entrando con el modo encendido (tests de A-3 intactos) y dejan de entrar con
+    `off`. Mutación «desactivado usa su hash» ⇒ 2 tests fallan.
+    `/code-review high`: 8 hallazgos, 5 aplicados: #1 el diagnóstico de env solo para los correos compartidos los
+    respondía al instante con otro mensaje y sin contar el intento (oráculo de enumeración sin límite) ⇒ diagnóstico
+    para todo intento antes de leer la tabla; #4 una fila corrupta = «no existe» caía al par de env ⇒ `unusable`; #6
+    `last_login_at` fuera del camino crítico (`after()`); #7 comentario falso en la página; #8 formato del señuelo
+    copiado ⇒ `decoyPasswordHash()` dueño en `passwordHash.ts`. Descartados: #3 `mcp` no se impone ⇒ es **8.8** (sin
+    despliegue entre 8.7 y 8.8); #5 tabla caída bloquea también las env ⇒ intentar el par de env sin poder leer la
+    tabla daría un oráculo de los correos compartidos durante la caída y con la BD caída la app no funciona igual; #2
+    timing: el señuelo deriva a 2^17 y los hashes de env a 2^14 responden ~400 ms antes ⇒ revela los **dos correos
+    compartidos** (no los de las personas, todos a 2^17 por el script). No se iguala sin una segunda derivación.
+    **👤 Jean, antes de desplegar T8 (fase 1):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` con
+    `scripts/gen-password-hash.ts` (salen a 2^17); el `console.warn` de cada login lo recuerda mientras no se haga.
+
+- [x] **8.8 — Cambio de contraseña obligatorio**
+  - Modelo: **Opus** — autenticación.
+  - Archivos: `src/app/settings/password/page.tsx` (nuevo), `src/proxy.ts` (redirección `mcp`), `src/components/
+    PasswordChangeForm.tsx` (nuevo) (+ tests).
+  - Cambio: §13.2-E, segunda viñeta. Contraseña nueva: **mínimo 15, máximo 128** (`PASSWORD_MAX_LENGTH` de
+    `mappers/auth.ts`; pregunta 4) y con la misma normalización que el login (`trim`, como `loginFormSchema`).
+  - Aceptación: con `mcp` toda página redirige y toda API responde 403 `password_change_required` salvo la de cambio
+    y el logout; tras cambiar, la sesión sigue viva con el `sv` nuevo y las demás sesiones de esa persona mueren.
+  - Commit: `feat(auth): force a password change on first login`
+  - Depende de: 8.7.
+  - **Resultado (2026-10-13):** `proxy.ts`: token con `mcp` ⇒ toda página (también las de admin y para un admin)
+    redirige a `/settings/password` y toda API responde **403 `password_change_required`**; solo pasa ese path exacto
+    (GET y los POST de sus server actions: el cambio y el logout). **También en `routeGuard`** (lo pidió la revisión de
+    8.6): `resolveRouteAccess` lo aplica después del 401 y antes del rol (`PASSWORD_CHANGE_REQUIRED`,
+    `PASSWORD_CHANGE_PATH` en `routeAuthz.ts`, un solo literal para las dos capas); `settings` y `settings/profile`
+    redirigen además desde el servidor. `passwordChangeSchema` (`mappers/auth.ts`): `trim` como el login, mínimo **15
+    caracteres (code points)**, máximo 128 en las mismas unidades que `loginFormSchema` (lo que se fija siempre se puede
+    teclear en el login), confirmación igual, distinta de la actual. `changeStaffPassword` (`auth.ts`): `legacy:*` ⇒
+    `shared_login`; fila **fresca** (invalida la caché) que debe seguir emitiendo esa sesión (activa, rol, `mcp` y
+    `sv` iguales) o `session_changed`; nueva = email ⇒ `password_equals_email`, ambos **antes de derivar**; una derivación
+    para la actual (`invalid_current_password`), otra para la nueva; token nuevo con `mcp = false`. Página: mismo
+    limitador del login (`reserveLoginAttempt` con el email de la sesión) **antes** de derivar; clave errónea queda
+    contada, el resto devuelve el intento; éxito ⇒ `success`, cookie de sesión y de rol reemitidas, `redirect("/")`,
+    `staff.password_changed` (`actor_user_id` = `related_id` = la persona, sin `detail`) con `after()`. Sesión
+    compartida ⇒ texto explicativo, sin formulario. Enlace «Cambiar contraseña» en Configuración.
+    **Desvío:** `CHANGE_STAFF_PASSWORD_SQL` pasa a ser condicional (`AND password_hash = $3 AND active`): un `resetear` o
+    `desactivar` entre la lectura y la escritura gana y el cambio responde `session_changed`, en vez de pisarlo.
+    **Aceptación (tests):** proxy: 6 páginas ⇒ 307 a `/settings/password` y 5 API ⇒ 403 `password_change_required` para
+    empleado y admin; el path exacto pasa (GET/POST), `/settings/passwords` y `/settings/password/x` no. `routeGuard`
+    sin proxy: `requireSession`/`requireAdmin` ⇒ 403 con `mcp`. Tras cambiar (almacén real sobre tabla falsa): el token
+    nuevo verifica con `mcp = false` y el de otro equipo ⇒ `null` al instante en esa instancia (≤ 60 s en las demás,
+    §13.2-C); el token `mcp` viejo ⇒ 401 en `routeGuard`. Página: orden limitador → cambio → `success` → cookies →
+    redirect; evento sin email ni contraseñas ni IP. Total **3876/3876**, `tsc` y `next build` limpios.
+    `/code-review high`: 8 hallazgos, 5 aplicados: #1 **la fila fresca no se comparaba con el `sv`/`mcp` de la sesión**:
+    una sesión ya revocada por `cerrar-sesiones`, aún aceptada por la caché de 60 s, podía cambiar la contraseña y
+    obtener un token con el epoch nuevo (mutación «sin comparar `sv`» ⇒ 2 tests fallan); #2 error inesperado sin log;
+    #4 formulario sin `catch`; #6 mensaje de bloqueo duplicado ⇒ `lockoutMessage()`; #7 cast ⇒ `PasswordChangeResult`.
+    Descartados: #3 la exención por path deja llegar cualquier `Next-Action` a esa ruta ⇒ es igual con los roles en
+    cualquier página; hoy ninguna server action hace trabajo privilegiado (anotado en `proxy.ts`: una que lo haga debe
+    comprobar sesión y `mcp` ella misma); #5 helper de sesión para páginas (refactor fuera de alcance); #8 doble lectura
+    de `staff_users` por envío (acción rara; la lectura fresca es la que decide).
+
+- [x] **8.9 — Actor en los almacenes de claims e historial**
+  - Modelo: **Opus** — `invoice_claims`/`credit_note_claims` y filas fiscales.
+  - Archivos: `invoiceClaims.ts`, `creditNoteClaims.ts`, `invoiceHistoryStore.ts` (+ tests).
+  - Cambio: parámetro `actorUserId: string | null` (obligatorio en la firma, `null` explícito para el sistema) en
+    `acquireInvoiceClaim`, `acquireAnnulmentClaim`, `acquireCreditNoteClaim`, `recordInvoiceEmission`,
+    `recordAnnulment`, `markOriginalAnnulled`, `recordPartialCreditNote`. Ningún `WHERE` ni estado cambia.
+  - Aceptación: tests de SQL: las columnas se escriben en la misma sentencia/transacción; re-claim tras anulación
+    sobrescribe `attempt_by`; snapshot de tests de estados sin cambios.
+  - Commit: `feat(claims): record which staff member started each attempt`
+  - Depende de: 8.1.
+  - **Resultado (2026-10-13):** `actorUserId: string | null` obligatorio en las 7 funciones. Claims: `attempt_by` en
+    la **misma sentencia** que toma el claim (`INSERT … ON CONFLICT` con `attempt_by = EXCLUDED.attempt_by` en el
+    `DO UPDATE` de `acquireInvoiceClaim`/`acquireCreditNoteClaim`; `attempt_by = $3` en el `UPDATE` guardado de
+    `acquireAnnulmentClaim`); `WHERE`, `RETURNING` y estados intactos. Historial: `insertHistoryRow(client, entry,
+    emittedBy)` escribe `emitted_by` en el `INSERT` (`DO NOTHING` ⇒ una fila existente conserva el suyo);
+    `markOriginalAnnulled(…, annulledBy)` escribe `annulled_by` en el mismo `UPDATE … AND status <> 'Annulled'`;
+    `writeAnnulmentRows` recibe el actor (NC `emitted_by` + original `annulled_by`). Todo dentro de la transacción de
+    `writeInTransaction`: un fallo ⇒ `ROLLBACK` y ninguna columna de actor queda escrita.
+    Llamadores con `null` explícito hasta su tarea: rutas (**8.10**), `claimReconciler.ts` e `invoiceHistoryRepair.ts`
+    (**8.11**), `scripts/verificar-lock-nc.ts`.
+    **Desvíos (de `/code-review high`):** (a) `releaseAnnulmentClaim` pone `attempt_by = NULL`: la anulación sobrescribió
+    al emisor y, si Siigo no creó nada, un claim `emitted` no puede quedar a nombre de quien no emitió la factura;
+    (b) aceptación tardía de la DIAN (`dianCreditNoteStore.ts`, 11.9): `annulled_by` = `emitted_by` de la fila de la
+    NC (quien la pidió), no `NULL` — ninguna tarea cubría ese camino; (c) la reparación usa `markOriginalAnnulled` en
+    vez de su copia del `UPDATE` (un solo sitio para `annulled_by` en 8.11).
+    **Para 8.11:** `attempt_by` describe **solo el intento vigente** del claim: un claim `annulled`/`annulling` lleva
+    al anulador, no al emisor. Reparar la **factura** desde un claim que pasó por anulación no debe copiar
+    `attempt_by` a `emitted_by` (⇒ `NULL`). Riesgo aceptado: un id de sesión que ya no exista en `staff_users` hace
+    fallar la FK ⇒ en el claim, la emisión no empieza (lado seguro); en la fila, `persisted: false` y la fila queda
+    para la reparación (D3, sin documento perdido). `staff_users` no se borra (solo `desactivar`).
+    **Aceptación (tests):** fakes que leen el SQL (columna, ranura de `VALUES`, `EXCLUDED.attempt_by`, `= $3`):
+    `attempt_by` en la misma sentencia y parámetro; re-claim tras `annulled` sobrescribe (también a `NULL`); claim
+    perdido o anulación rechazada/de otra factura no lo tocan; las transiciones de cierre no lo escriben; `emitted_by`
+    en el `INSERT` dentro de `BEGIN…COMMIT`; fallo ⇒ ninguna fila; `annulled_by` solo con NC `Accepted`.
+    Mutaciones «sin `attempt_by = EXCLUDED.attempt_by`» y «sin `attempt_by = $3`» ⇒ tests fallan. Tests de estados
+    sin cambios salvo 4 aserciones que fijaban la lista exacta de parámetros. **Postgres 16 real** (tablas mínimas +
+    los `ALTER` literales de `SQL_T8_identidad.sql`, stores reales): **14/14** (emisión → anulación → re-claim, NC
+    parcial, re-claim tras `annulled`, liberación, FK `23503` con id inexistente). Total **3908/3908**, `tsc` y
+    `next build` limpios.
+    `/code-review high`: 7 hallazgos, 3 aplicados (a–c arriba). Descartados: #4 reconciliador con `null` ⇒ es **8.11**
+    (orden 8.10 → 8.11 sin despliegue entre medias); #5 `COALESCE` en conflicto ⇒ cambiaría `DO NOTHING` por
+    `DO UPDATE` y el `rowCount` del que depende `already_present` de la reparación; #6 `scripts/smoke-h11.ts` ya era una
+    copia desfasada (sin las columnas de T6) y corre con claims nuevos; #7 duplicación entre fakes de dos archivos
+    de test, patrón del repo (cada test lleva su fake).
+
+- [x] **8.10 — Rutas fiscales pasan el actor**
+  - Modelo: **Opus** — rutas de emisión y anulación.
+  - Archivos: `invoices/route.ts`, `credit-notes/route.ts`, `partial-credit-notes/route.ts` (+ tests).
+  - Cambio: el id sale de `guard.payload` (8.6), nunca del cuerpo; `legacy:*` ⇒ `null`.
+  - Aceptación: un cuerpo con `emittedBy` falso se ignora (test); la fila de historial lleva el id de la sesión.
+  - Commit: `feat(invoices): stamp the emitting staff member on fiscal rows`
+  - Depende de: 8.6, 8.9.
+  - **Resultado (2026-10-13):** cada ruta calcula `actorUserId = sessionUserId(guard.payload)` una vez, justo tras
+    `requireSession`, y lo pasa a los 6 sitios que llevaban `null`: `acquireInvoiceClaim` + `recordInvoiceEmission`
+    (factura, también la reconciliada tras un POST ambiguo: comparten el cierre `emitted`), `acquireAnnulmentClaim` +
+    `recordAnnulment` (anulación, también la reconciliada), `acquireCreditNoteClaim` + `recordPartialCreditNote` (NC
+    parcial). Ningún esquema de petición gana campo de actor. Cuerpo con `emittedBy`/`actorUserId`: factura y NC
+    parcial ⇒ Zod lo descarta (200, se usa la sesión); anulación ⇒ **400** (`creditNoteRequestSchema` ya es
+    `.strict()`), sin claim ni POST. Llamador con `null` que queda: solo `scripts/verificar-lock-nc.ts`.
+    **Aceptación (tests):** sesión de persona (fixture `staffSession`; los fakes de BD responden la lectura de
+    `staff_users`, que llega como objeto `{ text, values, query_timeout }`) ⇒ `attempt_by` (parámetro del claim) y
+    `emitted_by` (`$14` del `INSERT INTO invoices`) = `STAFF_ID`; anulación ⇒ además `annulled_by` (`$3`) del original;
+    caminos reconciliados ⇒ igual; `legacy:*` ⇒ `NULL` en todos; el id falso del cuerpo no aparece en ninguna sentencia;
+    el evento de auditoría lleva el mismo `actor_user_id`. **6/6 mutaciones** (cada sitio de vuelta a `null`) ⇒ tests
+    fallan. Total **3953/3953**, `tsc` y `next build` limpios. Intermitente ajeno al cambio:
+    `queueStateStore.test.ts` («bounded on the server by what is left of the 5 s», test de tiempo) falló 2 de 6
+    corridas completas bajo carga; pasa aislado.
+    `/code-review high`: 7 hallazgos, 2 aplicados (#3 test del camino reconciliado de la anulación; #6 `asPerson`
+    reutiliza `makeRequest` con cookie opcional en vez de copiar la derivación de `sentItems`). Descartados: #1 un
+    claim que pasó por una anulación liberada pierde al emisor ⇒ límite aceptado en 8.9/8.11 (`attempt_by` = solo el
+    intento vigente); #2 la NC parcial verifica el argumento, no el parámetro SQL ⇒ el SQL de `attempt_by` lo fijan
+    los tests de `creditNoteClaims` (8.9); #4 el 400 de la anulación prueba `.strict()` ⇒ es el contrato vigente de
+    esa ruta, y es más estricto que «se ignora»; #5 que `requireSession` devuelva `userId` ⇒ refactor de 6 rutas
+    (incluye las de 8.12), fuera de alcance; #7 `withAudit` vuelve a verificar la sesión ⇒ diseño de 8.12 (caché de
+    60 s de 8.3), fuera de alcance.
+
+- [x] **8.11 — Reconciliación y reparación copian `attempt_by`**
+  - Modelo: **Opus** — reconciliación.
+  - Archivos: `claimReconciliationStore.ts`, `invoiceHistoryRepair.ts` (+ tests).
+  - Cambio: §13.2-F, fila de T6. Sin cambio de decisión ni de tope de peticiones.
+  - Aceptación: claim `pending` con `attempt_by` reconciliado ⇒ fila con `emitted_by` = ese id; sin `attempt_by` ⇒ `NULL`.
+  - Commit: `feat(reconcile): carry the attempt owner onto reconciled rows`
+  - Depende de: 8.9.
+  - **Resultado (2026-10-13):** `attempt_by` se lee **bajo el bloqueo del claim**, en la misma transacción que la fila.
+    Reconciliación: `closeFoundInvoice` devuelve `attemptBy` con `RETURNING attempt_by` del mismo `UPDATE` guardado
+    por identidad (sigue siendo atómico si el cliente no está en transacción) ⇒ `insertHistoryRow(…, attemptBy)`;
+    `lockClaimIdentity` expone `attemptBy` ⇒ el cierre de `annulling` pasa el anulador a `writeAnnulmentRows` (NC
+    `emitted_by`; original `annulled_by` solo si `Accepted`, regla 11.9a sin cambios; NC no aceptada ⇒ su fila igual
+    lleva al anulador, que la aceptación tardía copia luego al original). Reparación: `claimStillConfirms` devuelve
+    `attempt_by` del claim re-bloqueado (`invoice_claims` o `credit_note_claims`) ⇒ `emitted_by` de la fila y
+    `annulled_by` del original; `already_present` conserva el suyo. Ninguna decisión, estado ni tope de peticiones
+    cambia. Llamadores con `null` que quedan: solo las rutas (**8.10**) y `scripts/verificar-lock-nc.ts`.
+    **Desvío:** `releaseAnnulmentIfProven` (`annulling` → `emitted` por ausencia probada) ahora pone
+    `attempt_by = NULL`, igual que `releaseAnnulmentClaim` (8.9 a): sin esto, un claim `emitted` quedaba a nombre del
+    anulador y una reparación posterior de la factura lo habría copiado a `emitted_by`. Con eso, todo camino a
+    `emitted` deja el emisor o `NULL`, nunca al anulador.
+    **Aceptación (tests):** fakes que leen el SQL (columna seleccionada / `RETURNING` / `attempt_by = NULL` en el
+    `SET`): reconciliado con `attempt_by` ⇒ `emitted_by` = ese id; sin él ⇒ `NULL`; anulación ⇒ anulador en NC y
+    original (el original conserva su `emitted_by`); NC `Rejected`/`Draft` ⇒ solo la NC; parcial ⇒ `emitted_by` de
+    `credit_note_claims`; valor leído bajo el re-bloqueo, no antes; check/ausencia/ambigua no tocan `attempt_by`.
+    **9/9 mutaciones** (cada `null` en lugar del actor, cada columna fuera del `SELECT`/`RETURNING`, sin
+    `attempt_by = NULL`) ⇒ tests fallan. **Postgres 16 real** (tablas mínimas + `ALTER` literales de T6/T11/T8,
+    stores reales, Siigo simulado): **5/5** (reconciliado con/sin actor, anulación reconciliada con FK reales,
+    liberación por ausencia ⇒ `attempt_by NULL`, reparación de factura/NC total/NC parcial). Total **3926/3926**,
+    `tsc` y `next build` limpios.
+    `/code-review high`: 4 hallazgos, 2 aplicados (condición redundante en `closeFoundInvoice`; test de la rama NC
+    no aceptada). Descartados: #1 una factura huérfana cuyo claim pasó por una anulación liberada se repara con
+    `emitted_by NULL` aunque el emisor se supo ⇒ límite aceptado en 8.9 (`attempt_by` = solo el intento vigente);
+    arreglarlo exige otra columna (cambio de esquema, fuera de alcance; caso raro: emisión con `persisted: false` +
+    anulación rechazada antes de reparar); #2 mover el cierre de anulación a una función del store ⇒ refactor sin
+    cambio de comportamiento, fuera de alcance.
+
+- [x] **8.12 — `actor_user_id` en la auditoría**
+  - Modelo: **Sonnet** — columna ya creada; fontanería con tests, sin estado fiscal.
+  - Archivos: `mappers/auditEvent.ts`, `services/auditLog.ts`, `services/withAudit.ts` (+ tests; los llamadores
+    `claimReconciler.ts`, `reconcileThrottle.ts`, `dianRefresher.ts` solo añaden el campo).
+  - Cambio: §13.2-F, fila de auditoría; eventos `staff.*` en la lista blanca; `GET /api/audit-events` devuelve el
+    nombre (join) a admin.
+  - Aceptación: evento con sesión ⇒ id; cron ⇒ `NULL`; `auth.login_failed` sigue sin id.
+  - Commit: `feat(audit): record the acting staff member`
+  - Depende de: 8.6.
+  - **Resultado (2026-10-13):** `withAudit` resuelve rol **e** id de la sesión (`sessionUserId`: `legacy:*` ⇒ `NULL`) y
+    escribe `actor_user_id` en todo evento descrito; lo que el describidor ponga se **sobrescribe** (el actor es el de la
+    sesión). `auth.login`/`staff.password_changed` ya lo llevaban (8.7/8.8); `auth.login_failed` sigue anónimo y sin id;
+    los `staff.*` no necesitan lista blanca nueva (solo `staff.user_created` tiene `detail`; el resto, ninguno).
+    Llamadores: `claimReconciler` (opción `actorUserId` ⇒ `claim.reconcile`, `history.repair`, `ops.reconcile_run`),
+    `reconcileThrottle.claimReconcileSlot(trigger, windowMs, actorUserId)` (`ops.reconcile_start`), `dianRefresher`
+    (`actorUserId` en el llamador `admin`/`manual`; `dianManualCheck` y `dian-status/route.ts` lo pasan). La ruta
+    `claims/reconcile` lo pasa solo con sesión de persona admin; cron y pasada de la cola ⇒ `NULL`.
+    `GET /api/audit-events`: `LEFT JOIN staff_users` ⇒ `actorName` (`display_name`; nunca id ni correo; `NULL` para
+    compartido, sistema y filas previas); columnas calificadas con alias `a`. **Aceptación (tests):** persona ⇒ id,
+    compartido ⇒ `NULL`, describidor falsificado ⇒ ignorado, cron ⇒ `NULL`, admin persona ⇒ id en slot/pasada/DIAN,
+    `actorName` en el listado. Total **3934/3934**, `tsc` limpio.
+
+- [x] **8.13 — `editing_user_id` en el bloqueo blando**
+  - Modelo: **Sonnet** — el bloqueo es aviso, no control fiscal (§9.2-C).
+  - Archivos: `editLockStore.ts`, `queueStateStore.ts`, `consultations/[id]/editing/route.ts` (+ tests).
+  - Cambio: escribir `editing_user_id`; la cola expone `editing.name` del otro puesto (nunca su id ni su correo).
+  - Aceptación: dos usuarios ⇒ cada uno ve el nombre del otro; modo compartido ⇒ como hoy (rol).
+  - Commit: `feat(queue): show who is editing a consultation`
+  - Depende de: 8.6, 8.1.
+  - **Resultado (2026-10-13):** `acquireEditLock` recibe `userId` (`sessionUserId`: `legacy:*` ⇒ `NULL`) y el upsert escribe
+    `editing_user_id` (`$6::uuid`; se sobrescribe también al renovar/tomar). El titular que rechaza una toma
+    (`holder.name`) y la cola (`editing.name`) salen de `LEFT JOIN staff_users` ⇒ `display_name`; `FOR UPDATE OF l`
+    para no bloquear `staff_users`. En la cola el SQL devuelve `NULL` si el bloqueo es **propio** (`mine`), así que
+    `name` solo describe al otro puesto; id y correo nunca salen. Compartido/previo a T8 ⇒ `name: null` (como hoy, rol).
+    Mensaje de la cola sin cambios (la UI «En edición por <nombre>» es 8.14). Total **3939/3939**, `tsc` limpio.
+
+- [x] **8.14 — UI: perfil, historial y aviso de edición**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `settings/profile/page.tsx`, componente del historial, componente del aviso «en edición».
+  - Cambio: nombre de la persona en el perfil (B9); columnas «Emitida por»/«Anulada por»; «En edición por <nombre>».
+  - Aceptación: filas previas muestran «—»; textos en español.
+  - Commit: `feat(ui): show staff names on profile, history and edit locks`
+  - Depende de: 8.10, 8.13.
+  - **Resultado (2026-10-13):** Perfil: `findStaffUserById(sessionUserId)` ⇒ `display_name` sobre el correo; compartido o
+    lectura fallida ⇒ solo el correo (no bloquea la página). Historial: `GET /api/invoice-history` añade
+    `emittedByName`/`annulledByName` por **subconsulta** sobre `staff_users` (`HISTORY_ACTOR_NAMES_SQL`; un `JOIN` choca
+    en `created_at`/`status`); solo `display_name`, nunca id ni correo; columnas «Emitida por»/«Anulada por», «—» si no
+    hay nombre. Cola: el wire expone `editing.name` y `queueStateDetail` muestra «En edición por <nombre>» (sin nombre ⇒
+    el mensaje por rol de antes). **Nota:** 8.10 sigue sin hacerse ⇒ hasta entonces las rutas escriben `NULL` y todas las
+    filas muestran «—». Tests: `t8StaffNamesUi.test.ts`. Total **3944/3944**, `tsc` limpio.
+
+- [x] **8.15 — Docs de entorno y requisitos**
+  - Modelo: **Sonnet** — solo docs.
+  - Archivos: `.env.example`, `README.md`, `01_PROJECT_REQUIREMENTS.md §2`, `docs/DISENO_A3_REVOCACION.md` (adenda:
+    la condición de §6 se cumple; epoch cacheado 60 s implementado), `PROJECT_STATE.md`.
+  - Commit: `docs(auth): document per-person login and the shared-login switch`
+  - Depende de: 8.8.
+  - **Resultado (2026-10-13):** `.env.example`: `LEGACY_SHARED_LOGIN` (solo `off` apaga; ausente ⇒ on; rige tras
+    redesplegar) y los `*_HASH` marcados como login heredado. `README.md`: filas de hash corregidas (scrypt, no
+    SHA-256), fila del interruptor y sección «Per-person accounts» (comandos de `usuarios.ts`, cambio obligatorio,
+    orden de despliegue). `01_PROJECT_REQUIREMENTS.md §2`: directiva 3 de identidad (la de APIs pasa a 4).
+    `DISENO_A3_REVOCACION.md`: adenda bajo §6. `PROJECT_STATE.md`: entrada T8/8.15. Solo docs; sin tests de código.
+
+- [x] **8.16 — Cierre de código (antes de desplegar)**
+  - Modelo: **Opus** — revisión de seguridad de todo T8.
+  - Cambio: `/code-review high` sobre el diff acumulado 8.2–8.14 + `/security-review`; arreglar lo bloqueante.
+  - Commit: `fix(auth): address T8 security review` (si hay cambios).
+  - Depende de: 8.2–8.15.
+  - **Resultado (2026-10-13):** diff `a94070c..55d4f71`. `/security-review`: **0 vulnerabilidades** nuevas con
+    confianza > 80 % (22 rutas con `requireSession`/`requireAdmin`; `mcp` bloqueado en proxy y DAL; actor siempre de la
+    sesión; SQL parametrizado; solo `display_name` sale al cliente; IP solo de `x-real-ip`). `/code-review high`:
+    10 hallazgos, **4 aplicados**:
+    1. **`verifySession` y la caché de 60 s:** otra instancia con la fila vieja rechazaba la sesión recién emitida
+       tras cambio de contraseña/reset/rehash (401 hasta 60 s). Ahora, si el token es posterior a lo que la caché pudo
+       leer (`(iat+1)·1000 > now − TTL`), una relectura antes de rechazar; un token más viejo que el TTL nunca relee
+       (un token revocado viejo no llega a la base).
+    2. **`CHANGE_STAFF_PASSWORD_SQL` + `AND session_epoch = $4`:** «cerrar sesiones» durante las dos derivaciones ya
+       no deja cambiar la contraseña a la sesión revocada.
+    3. **Limitador fail-open en timeouts de pg:** `isTimeout` de `loginRateLimitStore` no reconocía
+       `Connection terminated due to connection timeout` ni `Query read timeout` ⇒ intento sin contar. Misma lista que
+       `staffUserStore` ⇒ falla cerrado.
+    4. **`console.warn` de hash env bajo política:** una vez por instancia, no por intento anónimo.
+    **Descartados:** decoy a 2^17 vs. hashes env a 2^14 revela los correos compartidos por tiempo ⇒ operativo:
+    **regenerar `ADMIN_/EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` en 8.17** (añadido abajo); coste 2^17 como
+    DoS ⇒ riesgo aceptado §13.4 (medición en 8.18); rehash cierra otras sesiones ⇒ por diseño (`sv` = hash + epoch,
+    cambio de parámetros raro); páginas de ajustes sin `catch` de `StaffUserStoreError` ⇒ `error.tsx` es el diseño
+    (§13.1: ni cerrar sesión ni dejar pasar); `inTransaction` duplicado ⇒ refactor fuera de alcance; límite del cambio
+    de contraseña con el `email` del token ⇒ el correo no es editable (`usuarios.ts` no lo cambia), teórico.
+    Tests: `verifySession.test.ts` (+3), `passwordChange.test.ts` (+1), `loginRateLimitStore.test.ts` (+2).
+    Total **3959/3959**, `tsc` limpio.
+
+- [ ] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
+  - Modelo: **Sonnet** — guía la sesión y registra; Jean ejecuta.
+  - Jean: aplica `SQL_T8_identidad.sql`, corre V1–Vn, confirma `LEGACY_SHARED_LOGIN` ausente u `on`, despliega.
+    **Antes de desplegar (8.16):** regenerar `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
+    `npx tsx scripts/gen-password-hash.ts` (parámetros 2^17): con hashes a 2^14 el tiempo de respuesta delata los
+    correos compartidos frente al decoy.
+    El respaldo nocturno de esa noche debe salir verde (RLS, 13.1-E).
+  - Commit: `docs: record T8 schema rollout`
+  - Depende de: 8.1, 8.16.
+  - **Avance (2026-10-13) — parcial, 8.17 sigue abierta:**
+    - **Fase 0 SQL: hecho.** `SQL_T8_identidad.sql` ya estaba aplicado en producción (proyecto `fact-elect-vet`, PG 17.6;
+      aplicado por pasos en 8.1). No se re-corrió; V1–V7 de solo lectura vía MCP, todos como lo esperado:
+      V1 12 columnas; V2 PK 1 / UNIQUE 1 / CHECK 5; V3 RLS `true`, 0 políticas, `anon` y `authenticated` `false`,
+      `backup_reader` `true`; V4 6 columnas de actor uuid nullable; V5 5 FK (`n` en `consultation_edit_locks`, `a` en
+      las 4 fiscales); V6 PK `(email_hash)`, `email = 2`; V7 `staff_users` = 0, 2 índices, 2 triggers.
+    - **Pendiente 👤 Jean (secretos, no automatizable aquí):** regenerar `ADMIN_PASSWORD_HASH` y
+      `EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` (2^17) en Vercel (Production y Preview); confirmar
+      `LEGACY_SHARED_LOGIN` ausente u `on`; desplegar 8.16; verificar login con el par actual.
+    - **Pendiente:** respaldo nocturno verde tras el despliegue (RLS, 13.1-E).
+
+- [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
+  - Modelo: **Sonnet**.
+  - Jean: `usuarios.ts crear` por persona; entrega las temporales en persona; cada una entra y cambia; Jean corre la
+    consulta de verificación (sin correos en la salida: id, nombre, rol, `last_login_at`, `must_change_password`).
+    Medición en preview: tiempo de login con 2^17.
+  - Commit: `docs: record T8 user provisioning`
+  - Depende de: 8.17.
+
+- [ ] **8.19 — 👤 Fase 4: apagar el login compartido**
+  - Modelo: **Sonnet**.
+  - Jean: `LEGACY_SHARED_LOGIN=off` (Production y Preview) + redespliegue; prueba que el par `EMPLOYEE_*` ya no entra.
+  - Commit: `docs: record shared-login shutdown`
+  - Depende de: 8.18.
+
+- [ ] **8.20 — Fase 5: borrar el modo compartido**
+  - Modelo: **Opus** — autenticación. `/code-review high`.
+  - Archivos: `auth.ts`, `jwt.ts`, `routeGuard.ts` (+ tests). **👤** Jean borra `EMPLOYEE_*` (y `ADMIN_*` según
+    la pregunta 2) en Vercel.
+  - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` vacío; `credentialFingerprint` por rol eliminado.
+  - Commit: `refactor(auth): remove the shared credential login`
+  - Depende de: 8.19 + ≥ 14 días sin incidentes.
+
+- [ ] **8.21 — Cierre de T8 (§13.6)**
+  - Modelo: **Sonnet** — solo docs, contra el código.
+  - Commit: `docs: close T8`
+  - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
+
+**Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
+vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
+
+### 13.4 Riesgos y abiertos
+
+- **Coste de scrypt 2^17 sin medir** en la función de Vercel (memoria y latencia); 128 MiB por login concurrente.
+  Plan B documentado (2^16/p=2). La memoria configurada de la función **no se consultó** hoy.
+- **Revocación con retraso de hasta 60 s** (caché por instancia): una persona desactivada puede seguir hasta un minuto
+  en una instancia caliente. Rotar `JWT_SECRET` sigue siendo el corte inmediato (desloguea a todos).
+- **IP compartida de la clínica:** el límite por IP (30) es deliberadamente alto; un atacante con muchas IPs solo choca
+  con el límite por email. Sin CAPTCHA (fuera de alcance).
+- **IP fiable solo en Vercel:** si cambia el hosting (decisión aplazada de §2), revisar la cabecera.
+- **El respaldo contendrá hashes scrypt** (cifrado con `age`). Un respaldo filtrado + la clave de `age` = ataque
+  offline a contraseñas elegidas por personas; mitigado por 2^17 y el mínimo de la pregunta 4.
+- **Contraseñas temporales** circulan de Jean a cada persona: en persona, nunca por chat/WhatsApp/correo.
+- **Un solo admin en la tabla** ⇒ si olvida su contraseña, solo Jean (script) o el break-glass de la pregunta 2 la
+  recuperan.
+- **Sesiones vivas durante el despliegue de 8.6:** formato v2 ⇒ un relogin forzado (como A-3); avisar a recepción.
+- **Filas anteriores a T8** quedan con actor `NULL` para siempre: la auditoría por persona empieza en la fase 2.
+- **Tamaño de archivo:** `invoices/route.ts` (818), `credit-notes/route.ts` (438) ya superan 150; T8 solo añade el
+  paso del id. `auth.ts` (244) crecerá: el almacén va en `staffUserStore.ts`.
+
+### 13.5 Preguntas para Jean
+
+1. **¿Quiénes son los usuarios iniciales?** Nombre visible y correo de cada persona y su rol. ¿La dueña es `admin`?
+   ¿Jean tendrá usuario propio en producción? **Por defecto:** una fila por persona que hoy usa la app; Jean sin
+   usuario en producción (opera por script).
+2. **¿Se conserva `ADMIN_*` de env como acceso de emergencia** (break-glass, auditado como `legacy:admin`) tras la
+   fase 4? **Recomendación: no** — reintroduce una credencial compartida sin persona; la emergencia se cubre con dos
+   admins en la tabla + el script. **Por defecto:** se conserva **hasta 8.20** y se borra con ella.
+3. **¿Panel de usuarios en la app (8.22) o solo script?** El script exige a Jean con `DATABASE_URL` cada vez que
+   alguien entra, sale u olvida la contraseña. **Por defecto:** solo script en T8; panel tras T7 si la dueña lo pide
+   (es la misma condición de gobernanza de A-3 §6).
+4. **Longitud mínima de contraseña.** NIST 800-63B-4 pide **15** para contraseña sin MFA (fuente secundaria, 13.1-D);
+   hoy son 8. **Recomendación: 15** (frase de 3–4 palabras), máximo 128. **Por defecto: 15.**
+5. **Umbrales del rate limit:** email 5/15 min y IP 30/15 min (diseño, no medido). **Por defecto:** esos.
+6. **¿«Cerrar sesión» debe cerrar las sesiones de esa persona en todos sus equipos?** **Por defecto: no**; existe
+   `cerrar-sesiones` en el script.
+7. **¿Se puede cambiar el rol de alguien con sesión abierta?** Con el diseño, el cambio surte efecto en ≤ 60 s. **Por
+   defecto: sí**, sin aviso.
+
+**Respuestas de Jean (2026-10-12):**
+
+| # | Respuesta | Decisión vigente |
+|---|---|---|
+| 1 | 1–2 recepcionistas, Jean (admin, para revisar fallos) y la dueña | **4 usuarios como máximo:** recepcionistas = `recepcion`; **Jean = `admin` con usuario propio en producción** (cambia el valor por defecto); **la dueña = `admin`** (segundo admin, cubre la emergencia de la pregunta 2). **Falta 👤:** nombre visible y correo de cada persona — se piden en 8.18, antes de crear usuarios |
+| 2 | No | **Sin acceso de emergencia por `ADMIN_*`:** el par de env vive solo durante la transición (`LEGACY_SHARED_LOGIN`) y se borra en 8.20. La emergencia se cubre con dos admins en la tabla + el script de 8.4 |
+| 3 | «Como crees que es mejor» | **Decisión de Claude: solo script en T8; 8.22 (panel) aplazado.** Con ≤ 4 usuarios las altas, bajas y reseteos son raros, y un panel que crea credenciales desde la web es superficie de ataque nueva (Opus + revisión). Se reabre si un reseteo de contraseña llega a depender de Jean más de lo tolerable o si la dueña lo pide |
+| 4 | Dale | **Mínimo 15 caracteres** (frase de 3–4 palabras), máximo 128 |
+| 1 (ajuste, 2026-10-13) | La dueña entra pero no va a administrar nada: «con mi admin o como empleada» | **La dueña NO usa el usuario de Jean** (rompería la identidad por persona, objetivo de T8). **Usuario propio con rol `recepcion`** (mínimo privilegio); si algún día necesita ver o cambiar Ajustes, Jean le sube el rol con el script (efecto ≤ 60 s). **Un solo `admin` (Jean)**; la recuperación de acceso la cubre el script con `DATABASE_URL`, que no depende de ninguna cuenta. Cuentas totales: 1 admin + dueña + 1–2 recepcionistas |
+| 1 (usuarios, 2026-10-13) | «Es solo interno»: dominio `38plus` y nombres de recepción por identificar | **Formato de usuario: `nombre@38plus.com`** (nombre de pila; `nombre.apellido` si se repite). El punto en el dominio es para que el formulario de 8.7 (Zod `.email()`) lo acepte; la base solo exige `algo@algo`. No se envía correo a esas direcciones. **No reutilizar** `ADMIN_EMAIL`/`EMPLOYEE_EMAIL` del login compartido. **Falta 👤:** nombre de pila de la dueña y de cada recepcionista (se preguntan en 8.18). El script no cambia un correo ya creado: ante un error, `desactivar` + `crear` |
+| 1 (cuentas finales, 2026-10-13) | La dueña es Andrea; las recepcionistas no tienen nombre conocido: «identifícalas por sesión o PC» | **Usuarios:** `jean@38plus.com` (`admin`), `andrea@38plus.com` (`recepcion`), y **uno por PC de recepción**: `recepcion1@38plus.com`, `recepcion2@38plus.com` (`recepcion`). Decisión de Jean: se identifica el **puesto**, no la persona; el historial dirá «recepcion1», no quién estaba sentada. Si dos personas comparten un PC, comparten ese usuario (límite aceptado). Si hay un solo PC de recepción, una sola cuenta. 👤 En 8.18 Jean confirma cuántos PCs hay y cuál es 1 y cuál 2 |
+| 1 (cantidad, 2026-10-13) | «Mínimo 3 empleados, el de Andrea y el mío; no importa si no se usan» | **Sin tope de usuarios** en el código ni en la tabla `staff_users` (se midió en `usuarios.ts`, `SQL_T8_identidad.sql`, `staffUserStore.ts`). **5 cuentas:** `jean` (`admin`), `andrea`, `recepcion1`, `recepcion2`, `recepcion3` (`recepcion`). Las de recepción sin uso se crean y se **desactivan** de inmediato (`desactivar`): sin credencial viva hasta que se necesiten (`reactivar` + `resetear`) |
+| 5–7 | Sin respuesta | **Por defecto:** rate limit email 5/15 min e IP 30/15 min; «cerrar sesión» solo en ese equipo; cambio de rol con sesión abierta permitido (efecto ≤ 60 s) |
 
 ---
 
@@ -3999,6 +7386,40 @@ Haiku: 5.2. **Requieren a Jean:** 5.2 (SQL), 5.10 (prueba con 2 navegadores) y l
 | 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
 | T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
 | 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
+| 5.3 | (este commit) | 2.598 | 2026-10-05 | `src/mappers/queueState.ts` (`queueRowState`, `QueueState`, `canBill`) + 39 tests; `attemptOlderThan` exportado de `claimReconciliation.ts` y usado por `decideClaim` y la cola (un solo criterio de «huérfano»). Fila 13 → `creditNoteId` (el claim `annulled` guarda la NC). `/code-review high`: 10 hallazgos, 7 aplicados (#1 `annulling` sin factura no promete revisión automática, #2 EN_EDICION siempre `editing_elsewhere`, #3 `creditNoteId`, #4 `last_error` en blanco → texto fijo, #5 fechas del bloqueo validadas, #8 `attemptOlderThan` compartido, #9 recorte por punto de código), #6 descartado por spec (respuesta 5 de Jean), #7 → §H, #10 descartado (`CHECK` de BD + tipo). Gates: 101 archivos / 2.598 tests, `tsc` 0, build exit 0 |
+| 5.4 | (este commit) | 2.622 | 2026-10-05 | `src/services/queueStateStore.ts` (`readQueueState`, `QueueStateReadError`, `QUEUE_STATE_SQL`, `QUEUE_STATE_TIMEOUT_MS`) + 24 tests. 1 SELECT para N ids (`unnest($1::text[])`), `now()` de Postgres, en `BEGIN READ ONLY` con `statement_timeout` = restante de `min(5 s, deadline)`; la conexión que llega tras el tope se devuelve sin usar. Sin `stale`/`has_live` (los decide 5.3). Probado en Postgres 16 local (B3, B7, B9, bloqueo vencido/ajeno/propio, timeout con cancelación en servidor). `/code-review high`: 6 hallazgos, 2 aplicados (#1 tope en servidor, #2 espera de conexión), 4 → §H. Gates: 102 archivos / 2.622 tests, `tsc` 0, build exit 0 |
+| 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
+| 5.7 | `98d6d02` | 2.735 | 2026-10-06 | `src/mappers/queueStateWire.ts` (tipos de cable sin tocar la capa de BD, `partitionQueueRows`, `canBillState`, `formatQueueTime`) + `QueueStateBadge.tsx` + cola y `page.tsx`: con `meta.queueState = "ok"` se oculta FACTURADO («N facturadas ocultas») y se muestra el resto con insignia y mensaje del servidor (HH:MM en Bogotá); «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO y habilitado con aviso en EN_EDICIÓN; la columna deja de usar `invoiceStatus`. Si el estado es `unavailable`, no hay fetch vivo, error de red o fila sin clasificar → filtro por historial, `queueState` descartado y aviso persistente «No se pudo verificar el estado de facturación» (caché/mock nunca se muestran como estado vigente). Test de componente con `renderToStaticMarkup` (12). Gates: 105 archivos / 2.735 tests, `tsc` 0, build exit 0 |
+| 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
+| T11 plan | `c832977` | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
+| 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
+| 11.7 | (este commit) | 2.915 | 2026-10-06 | `src/services/dianStatusStore.ts` (150 líneas: lease con calendario ligado de 11.4 + `SKIP LOCKED`, transición guardada `status = $prev` solo para facturas, `dian_status_raw`/`dian_errors` acotados, `releaseDianLease` en µs) + test (30). Postgres 16 local: 6.000 filas contra `nextCheckAt` (370/370), 20×6 leases concurrentes sin repetidos, liberación µs-exacta, 7 mutaciones del SQL detectadas. `/code-review high`: 6 hallazgos, 3 aplicados (#1 `releaseDianLease`, #3 NUL en `dian_errors`, #5 un solo `UPDATE`), #2 descartado (nota para 11.12), #4/#6 → §H. Gates: 111 archivos / 2.915 tests, `tsc` 0, build exit 0 |
+| 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
+| 11.9 | (este commit) | 2.988 | 2026-10-06 | `src/services/dianCreditNoteStore.ts` (nuevo, 100 líneas) + test (27): NC aceptada tarde → claim `annulled`/`resolved` en una transacción con la fila; lease de 11.7 abierto a los 3 tipos; `writeStampRead` con `client`; `activeCreditCents`, `resolveLateAcceptedCreditNoteClaim`, `markLateRejectedCreditNoteClaim` en `creditNoteClaims.ts`; `markOriginalAnnulled` compartido. Postgres 16 local: escenarios + 2 carreras ×40 sin sobre-crédito ni deadlock. 14 mutaciones detectadas. `/code-review high`: 10 hallazgos, 4 aplicados (#1, #2, #6, #7), #3/#4/#5 → §H, #8/#9/#10 descartados. Gates: 113 archivos / 2.988 tests, `tsc` 0, build exit 0 |
+| 11.9a/b plan | (este commit) | 2.988 | 2026-10-06 | Solo docs. Decisiones de Jean sobre los abiertos de 11.9: 11.9a (historial: solo NC `Accepted` anula el original; cierra §H 4.9 «Historial y claim discrepan») y 11.9b (claims con NC devuelta no aceptada no liberables; revierte 4.10 «`rejected` liberable»). Anomalías de NC → panel de 11.13 |
+| 11.9a | (este commit) | 3.005 | 2026-10-06 | `buildAnnulmentHistory`: solo NC `Accepted` anula el original (4 llamadores heredan la regla); `annulmentToastMessage` + `applyAnnulmentToHistory` extraídos de `page.tsx` (toast «sigue vigente hasta que la DIAN acepte»; la respuesta del servidor sin `annulledOriginal` ya no cae al respaldo local). +17 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#4, #5, #6, #8), #1/#2/#3 → §H, #7 descartado. Gates: 113 archivos / 3.005 tests, `tsc` 0, build exit 0 |
+| 11.9b | (este commit) | 3.013 | 2026-10-06 | Claims con NC devuelta y no aceptada dejan de ser liberables: `annulling` con `last_error` → 409 `claim_annulment_unconfirmed` / `refused_unconfirmed`; NC parcial `rejected` con documento → 409 `claim_resolved`; panel sin botón en ambos. `annulmentUnconfirmedMessage` ya no pide liberar. Postgres 16 local: predicados de ambos `DELETE`. +8 tests; 4 mutaciones detectadas. `/code-review high`: 8 hallazgos, 2 aplicados (#4, #6), #1/#2 → §H (consecuencia aceptada), #3/#5/#7/#8 descartados. Gates: 113 archivos / 3.013 tests, `tsc` 0, build exit 0 |
+| 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
+| 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
+| 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
+| 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
+| T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
+| 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
+| 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
+| 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
+| 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
+| 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
+| 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
+| plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
+| 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
+| plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
+| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
+| 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
+| 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
+| 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
+| 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
+| 8.6 | (este commit) | 3.782 | 2026-10-13 | Token v2 `{ sub, role, sv, mcp, email }` (v1 ⇒ relogin forzado). `sessionToken.ts` (sin I/O, lo usa el proxy): `sv` de persona = HMAC(id, hash, epoch), `legacy:*` con el `cv` de A-3 y `LEGACY_SHARED_LOGIN` (solo `off` apaga). `verifySession` (DAL, `auth.ts`): fila de `staff_users` (caché 60 s) ⇒ activo, rol, `sv`, `mcp`; BD caída ⇒ 503 `session_store_unavailable` en `routeGuard`, el proxy deja pasar. `/code-review high`: 9 hallazgos, 4 aplicados. Gates: 142 archivos / 3.782 tests, `tsc` 0, build exit 0 |
+| 8.7 | (este commit) | 3.819 | 2026-10-13 | Login por persona: `staff_users` primero (activa ⇒ su hash; desactivada o fila inutilizable ⇒ señuelo, gana sobre el par de env), luego el par de env con `LEGACY_SHARED_LOGIN` encendido; 1 derivación por intento en todas las ramas, mismo mensaje. Señuelo `decoyPasswordHash()` a 2^17 sin derivar, memoizado. Tabla caída ⇒ `store_unavailable` sin derivar. Rehash tras éxito; `last_login_at` con `after()`; `auth.login` con `actor_user_id`. `/code-review high`: 8 hallazgos, 5 aplicados. 👤 regenerar los dos hashes de env a 2^17 antes de desplegar. Gates: 142 archivos / 3.819 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -4009,13 +7430,13 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 | Hallazgo | Estado | Destino |
 |---|---|---|
 | (1.5) `reconcileInvoice` sin deadline | **CERRADO** en 1.10 (NC en 1.6) | — |
-| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 |
+| (1.5) `res.json()` con `TimeoutError` crudo | **ABIERTO** en `provetApi.ts:149`, `provetAuth.ts:104,114`, `siigoCatalogs.ts:53`. Cerrado en `postToSiigo`, `creditNoteReconciliation.ts` e `invoiceReconciliation.ts` (1.10) | Provet → **2.3** (corrección medida en el desglose de T2: en `provetAuth.ts:104,114` el `res.json()` ya está en `try/catch`; no es crudo sino mal etiquetado como `auth_failed`); catálogos → T10 (**10.18**, §12) |
 | (1.6) POST de NC recortado + reconciliación `null` libera el claim | **ABIERTO** (riesgo de NC duplicada) | T12 / C-19 |
 | (1.6) Presupuesto calculado a mano en 3 rutas | **ABIERTO** (verificado: `invoices/route.ts:209-220` y `credit-notes/route.ts`) | refactor, tras 1.10 |
 | (1.6) `readJson` duplicado | **ABIERTO**; 1.10 añade la 2.ª copia (ver abajo) | mismo refactor |
 | (1.10, nuevo) `ReconciliationBudgetExhaustedError` + helpers duplicados en `invoiceReconciliation.ts` y `creditNoteReconciliation.ts` | **ABIERTO** | mismo refactor |
 | (1.10, nuevo) Timeout del POST #1 calculado antes del claim | **ABIERTO** (ya listado en (1.6) «Presupuesto…»); con 1.10 una espera de claim > 60 s ya no rebasa el deadline en la reconciliación, pero sí adelanta el 504 | mismo refactor |
-| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **ABIERTO** | T10 / UI |
+| (1.10, nuevo) Texto de `emission_time_budget_exhausted` en `errorTranslator` | **CERRADO** (10.19) | — |
 | (1.10, nuevo) NC: hit visto + detalle sin tiempo → «no verificado» | **ABIERTO** | T12 / C-19 |
 | (1.7) Medición de fugas de conexión en preview | **ABIERTO** (no medible fuera de preview) | validación en preview |
 | (1.8) Latencia antes/después de `cle1` | **ABIERTO** (no medible aquí) | validación en preview |
@@ -4164,7 +7585,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `requests_limit`/`service_unavailable`).
 - **(12.6) `mail.send: true` fijo en la NC de anulación** (`creditNoteFromSiigo.ts`),
   igual que `stamp.send`: siempre se envía correo al cliente al timbrar. Si T10 hace
-  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo).
+  configurable el envío, ligar `mail.send` a `stamp.send` (sin timbre no hay correo). → **10.13** (§12).
 - **(12.6) D4 aceptado:** sin identidad individual (credenciales compartidas), la
   anulación no deja rastro de quién la pidió. Revisar cuando exista login por persona.
 - **(12.6) Las NC parciales (C-19) y la reconciliación con `null` que libera el claim**
@@ -4236,15 +7657,15 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   libera (borra) tras verificar en Siigo Nube que la NC corregida fue aceptada; nada vuelve a consultar el estado
   DIAN. Si producción devuelve la NC sin `stamp` o en `Draft` (nunca medido, §4.1 [OBS]), **toda** anulación pasa
   por ese paso admin. **ABIERTO** → medir con la primera NC real; T6/T11 (reconsulta de `GET /v1/credit-notes/{id}`
-  y transición a `annulled`).
+  y transición a `annulled`). **Cerrado en 11.9** (la pasada DIAN reconsulta la NC y cierra el claim; la medición sigue pendiente).
 - **(4.9) Panel admin no distingue «NC no aceptada» de «anulación muerta».** `invoiceClaimsAdmin.ts:60` muestra la
   pista genérica de `annulling` (`releasable: true`); el motivo sí sale en «Último error». Liberar antes de que la
   DIAN acepte la NC corregida reabre la doble declaración. **ABIERTO** → pista específica cuando `last_error` existe
   (UI, Sonnet) o T6.
 - **(4.9) Historial y claim discrepan con NC `Draft`/sin estado.** `buildAnnulmentHistory` (12.5) marca el original
   `Annulled` salvo `Rejected`, y el toast dice «la factura … se marcó anulada»; el claim ahora la trata como vigente.
-  Seguro en lo fiscal (bloquea), confuso en pantalla. **ABIERTO** → decisión de Jean: alinear el historial a «solo
-  `Accepted` anula» (mapper + `page.tsx`) en 4.11/T11.
+  Seguro en lo fiscal (bloquea), confuso en pantalla. ~~ABIERTO~~ **Cerrado en 11.9a** (historial y toast: solo
+  `Accepted` anula).
 - **(4.9) NC no aceptada + fallo de BD → la reparación no la encuentra.** Con `persisted: false` la NC `Rejected`
   queda sin fila y el claim conserva el id de la factura (el de la NC solo está en `last_error`): 3b solo mira
   claims `annulled` → `not_found`. Requiere dos fallos seguidos. **ABIERTO**, mismo arreglo que (4.7) «Huérfanos…».
@@ -4259,11 +7680,12 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   reenvío, el claim sigue `rejected` y otra NC parcial o un Anular pueden pasar → crédito total > factura. **ABIERTO —
   decisión de Jean:** (a) mantener (riesgo aceptado, requiere que el reenvío nunca se haga sin avisar), (b) contar
   `rejected` en el tope y en C-10 (contradice el requisito «no suma al tope»), o (c) T6/T11: reconsulta de
-  `GET /v1/credit-notes/{id}` que mueva `rejected`/`unknown` → `resolved`. Unificar las dos listas de estados activos.
+  `GET /v1/credit-notes/{id}` que mueva `rejected`/`unknown` → `resolved`. Unificar las dos listas de estados activos. **Opción (c) aplicada en 11.9** (respuesta 6 de §10.5 por defecto); el riesgo de una `rejected` liberada sigue
+  (§H 11.9) → **cerrado en 11.9b** (`rejected` con documento ya no es liberable); las dos listas siguen sin unificar.
 - **(4.10) Sin salida de `unknown`/`rejected` con documento.** Igual que (4.9): nada vuelve a consultar el estado DIAN.
   Un `unknown` con documento ya no es liberable (cierra la vía de duplicado), así que queda en la cola para siempre
   aunque la DIAN lo acepte. Si producción devuelve `Draft` tras el POST (nunca medido), **toda** NC parcial queda así.
-  **ABIERTO** → medir con la primera NC real; T6/T11 (misma reconsulta).
+  **ABIERTO** → medir con la primera NC real; T6/T11 (misma reconsulta). **Cerrado en 11.9** (`unknown`/`rejected` → `resolved` si cabe; `unknown` + `Rejected` → `rejected`).
 - **(4.10) NC parcial no aceptada + fallo de BD → la reparación no la encuentra.** 3c y `resolveTarget`/
   `claimStillConfirms` (`invoiceHistoryRepair.ts`) solo aceptan `resolved`; con `persisted: false` una NC `Rejected`/
   `Draft` queda sin fila y `not_repairable`. Requiere dos fallos seguidos. **ABIERTO**, junto con (4.9) ídem.
@@ -4288,7 +7710,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   CONFLICT` por hash de **cualquier** email que falle el login: un anónimo con correos distintos crea filas sin límite
   y nada las borra (`recordSuccess` solo reescribe la del email correcto). Preexistente, fuera de T3 (T3 acota solo su
   propia tabla, §7.2-A5). **ABIERTO** → T8 (rate limit por email **e** IP) o purga de filas con `locked_until`
-  vencido. Opus (autenticación).
+  vencido. Opus (autenticación). **CERRADO en 8.5** (§13.3): purga de ≤ 100 filas inactivas > 1 h por login + límite
+  por IP.
 - **(T3 plan) El DDL de 5 de las 6 tablas no está en el repo** (`invoices`, `invoice_claims`, `catalog_mapping`,
   `credentials_config`, `login_rate_limits`; solo `credit_note_claims` tiene SQL). El respaldo de 3.13 lo captura;
   versionarlo en `docs/` sigue **ABIERTO** (Sonnet, solo docs, a partir de `pg_dump --schema-only`).
@@ -4525,3 +7948,337 @@ fija la aceptación «las 6 tablas con `relrowsecurity = true`»; tras 5.2 `publ
 con RLS por el propio script). El respaldo sí la incluye (`backup_reader` la lee por los *default privileges* de T3;
 V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del recuento) en 5.10 o como docs aparte;
 `.github/workflows/backup.yml:197` solo cuenta `invoice_claims` y `audit_events` y no necesita cambio.
+
+- **(5.2, abierto, menor)** `invoices` ya tenía el índice `idx_invoices_consultation` sobre `(consultation_id)`: el plan
+  (§9.1, «esa columna no tiene índice») y 5.1 asumieron lo contrario, y `CREATE INDEX IF NOT EXISTS` por nombre creó
+  `invoices_consultation_id_idx`, **un duplicado** (costo: una escritura de más por fila en una tabla de 6 filas).
+  Decisión pendiente de Jean: dejarlo (el script del repo lo recrea siempre) o borrar uno de los dos
+  (`DROP INDEX public.idx_invoices_consultation;` conserva el nombre del repo). No afecta a 5.3–5.9.
+- **(5.3, abierto, menor)** Un claim `emitted` cuya fila de historial (`invoice_id` del claim) está `Annulled` o `Draft`
+  sale como FACTURADO normal (`reason: null`): la contradicción claim/historial no se señala. No está en la tabla de
+  §9.2-B y no cambia «¿se puede facturar?» (no). Candidato a un `reason` propio en T11 (reconsulta DIAN).
+- **(5.4, para 5.5) — CERRADO en 5.5** `readQueueState` lanza `RangeError` con un `deviceId` mal formado (fallo del
+  llamador). La ruta valida `X-Device-Id` en el GET y pasa `null` si falta **o es inválido** (`deviceIdOf`); además
+  cualquier error del cruce responde `unavailable`, nunca 500. Del `/code-review high` de 5.4 (#3).
+- **(5.4, abierto, por diseño)** `has_rows` cuenta filas de `invoices` de **cualquier** estado (fila 4 de §9.2-B,
+  respuesta 5 de Jean). Una consulta cuyo único historial está `Annulled` y cuyo claim `annulled` borró un admin
+  («Liberar» de 6.11 admite claims no `emitted`) queda FACTURADO (`legacy_history`) y no se puede refacturar desde la
+  cola. Hoy (filtro del navegador) pasa lo mismo. Decisión de Jean si se quiere `has_live` en la fila 4.
+  Del `/code-review high` de 5.4 (#4).
+- **(5.4, aceptado)** Una sola fila imposible por el esquema (`attempt_started_at` nulo, rol fuera del `CHECK`) deja
+  **toda** la cola en `unavailable` (`invalid_row`) en vez de marcar esa fila como ERROR: falla cerrado (la UI vuelve
+  al filtro por historial) y lo impiden `NOT NULL`/`CHECK`. El `Promise.race` con tope sigue duplicado en forma con
+  `writeAuditEvent` (semántica distinta: aquí abandona la conexión). Del `/code-review high` de 5.4 (#5, #6).
+- **(5.5, para 5.9)** La caché de `sessionStorage` del cliente (`consultationQueueCache.ts`) guarda las filas **con**
+  `queueState` y las vuelve a mostrar tras un error de red: un estado viejo se vería como actual, y `since`/
+  `editing.until` vuelven como texto (`rowReviver` solo revive `createdAt`). Hoy la UI no lee `queueState`; 5.9 ya
+  pide no rehidratarlo como autoritativo. Del `/code-review high` de 5.5 (#1).
+- **(5.5, para 5.7)** Los tipos del cliente no conocen los campos nuevos (`QueueMeta` sin `queueState`/`serverNow`,
+  `ConsultationQueueRow` sin `queueState`): 5.7 los añade al consumirlos. Del `/code-review high` de 5.5 (#6).
+- **(5.5, aceptado)** El cruce corre en **cada** petición (también en hit de caché, por diseño §9.2-D) y no se agrupa
+  entre sondeos concurrentes: cada uno toma una de las 5 conexiones del pool hasta 5 s (lectura, `statement_timeout`
+  en el servidor). Con 3–4 puestos ≈ 9–12 lecturas/min de milisegundos. Si la BD se pone lenta, las emisiones compiten
+  por conexión; medir antes de añadir *single-flight* (el `mine` depende del puesto). La pantalla `settings/mapping`
+  también lo dispara al cargar (solo usa `rows`): una lectura de más por visita, aceptada para no tocarla. Una fila
+  imposible deja toda la cola en `unavailable` (igual que `invalid_row` de 5.4: falla cerrado). `X-Device-Id` en
+  mayúsculas se descarta, no se normaliza: 5.6 responde 400 a ese id, así que nunca hay un bloqueo suyo que
+  reconocer. Del `/code-review high` de 5.5 (#2, #3, #4, #5).
+- **(5.6, aceptado)** `editLockStore.bounded` repite la forma del tope de `queueStateStore.runCross` (carrera +
+  conexión tardía devuelta + `ROLLBACK`/destruir) y `isRole`/`toDate`; difieren en el re-armado por sentencia (5.6) y
+  en `READ ONLY`. Extraer un `runBoundedTransaction` compartido toca 5.4 y sus tests de secuencia de sentencias: fuera
+  de alcance. Un arreglo en uno no llega al otro. Del `/code-review high` de 5.6 (#5).
+- **(5.6, aceptado)** La poda (bloqueos muertos hace > 1 h) corre en **cada** latido y recorre la tabla entera (sin
+  índice en `editing_until`). La tabla tiene a lo sumo unas pocas filas vivas (duran segundos) más las del día sin
+  podar; con `SKIP LOCKED` no espera a nadie. Mover la poda al cron de reconciliación si la tabla creciera. Del
+  `/code-review high` de 5.6 (#6).
+- **(11.1, para 11.12) — Hecho en 11.12** (empleado: solo `stamp_requested IS TRUE`; admin fuerza). Tras el backfill, las 4 filas de sandbox quedan `document_kind = 'invoice'` con
+  `stamp_requested` NULL; la puerta del botón de §10.2-G («`stamp_requested` **o** `document_kind` conocido») las
+  admite, y cada pulsación gasta 1 GET de Siigo sobre un documento cuyo `Draft` es final (caso 1 de §10.1-B). §10.2-B
+  lo quiere así («el admin puede forzar»), pero el botón es para cualquier sesión. 11.12 debe decidir: exigir
+  `stamp_requested IS TRUE` o NC (`document_kind` ≠ `invoice`) para empleado, y dejar el forzado solo a admin. Del
+  `/code-review high` de 11.1 (#3).
+- **(11.1, para 11.6) — Hecho en 11.6.** `DOCUMENT_KINDS` del test de forma es una lista literal porque aún no existe el tipo TS; 11.6 la
+  convierte en `Record<DocumentKind, true>` (patrón de `invoiceClaimsSchema.test.ts`) para que `tsc` detecte la deriva.
+- **(11.1, descartado)** NC parcial sin claim (#5): no se clasifica por el texto «Nota crédito parcial (NC Provet #N)
+  sobre <id>» porque `<id>` puede ser literalmente `null` (`siigoInvoiceId: string | null`) y en producción hay 0 NC
+  (medido §10.1-B). Índice no reemplazable al re-correr (#9): mismo patrón que T5/T6; un cambio de definición va en un
+  SQL nuevo. `dian_check_count smallint` (#10): desborda tras 32.767 consultas de un documento (≈ 22 días pulsando cada
+  60 s); 11.7 debe incrementar con `LEAST(dian_check_count + 1, 32767)`. Helpers duplicados en los 3 tests de forma
+  SQL (#8): extraerlos toca tests de T5/T6, fuera de alcance.
+
+- **(T5 pre-merge, `/code-review high` 2026-10-06) Corregido:** tras emitir con éxito, la fila seguía como PENDIENTE y
+  facturable hasta el siguiente sondeo (5.9 retiró `setRowStatus` y `partitionQueueRows` ignora el historial local con
+  estado de servidor `ok`). Un segundo clic llegaba al claim y daba un 409 de una consulta ya facturada. `handleSubmit`
+  ahora pide `handleRefresh()` tras el éxito (se descartó filtrar por historial local: ocultaría las consultas anuladas
+  y re-facturables, B7). `page.tsx`.
+- **(T5, abierto, bajo)** `editLockController.ts`: (1) un `acquire` en vuelo que resuelve `held` tras `close()` envía un
+  `DELETE` del mismo puesto y consulta y puede borrar el bloqueo que un drawer reabierto acaba de tomar (también en el
+  doble montaje de StrictMode); (2) «Entendido» solo oculta el aviso `lost`/`unknown` hasta el siguiente latido
+  (30 s); (3) `pagehide` suelta el bloqueo y no hay re-adquisición en `pageshow` si la página vuelve del bfcache con el
+  drawer abierto. El bloqueo solo avisa: ninguno afecta a la emisión.
+- **(T5, abierto, bajo)** `ConsultationQueue.tsx:237`: el título del botón en `EN_EDICION` oculta los avisos de
+  `totalMismatch` / `hasCreditNote`. Duplicación: `canBillState` (`queueStateWire.ts`) copia `canBill`
+  (`queueState.ts`); `editLockStore.bounded()` copia el patrón de `queueStateStore.runCross` (y `toDate`, `isRole`);
+  cada latido son ~6 viajes a la BD con un pool de 5; `consultationQueueCache` persiste `queueState` y lo descarta al
+  leer. Mensaje del `pending` huérfano («la revisión automática está en curso»): cierto para cerrar el claim si el
+  documento existe, pero con `RECONCILE_AUTO_RELEASE` apagada no se libera solo si está ausente.
+- **(11.4, abierto, bajo)** `decideDianTransition` no recibe el CUFE guardado: una lectura `Accepted` con un CUFE
+  distinto sobre una fila `Accepted` da `already_accepted` sin anomalía (hallazgo #6 del `/code-review high`). No
+  aplicado: una fila `Accepted` nunca es candidata (lease y botón filtran `Draft`/`Rejected`, §10.2-E/G); solo se
+  vería en una carrera, que el guard `status = $prev` de 11.7 ya resuelve. Reabrir si un flujo llega a consultar
+  filas `Accepted`.
+- **(11.7, aceptado — duplicación)** `asDate` (`Date | string` → `Date`) queda con 5 copias locales
+  (`claimReconciliationStore`, `creditNoteClaims`, `claimReconcileStatus`, `invoiceHistoryRepair`, `dianStatusStore`) y
+  el recorte «N code points + caracteres de control» con 2 (`dianStatus.ts` privado, `dianStatusStore.ts`; el primero
+  conserva `\n`, el segundo lo blanquea en `dian_status_raw`). Extraerlos toca 4 módulos fuera de 11.7. Del
+  `/code-review high` de 11.7 (#4, #6).
+- **(11.9, abierto — decisión de Jean pendiente desde 4.9)** NC total devuelta `Draft` en el POST y luego **rechazada**
+  por la DIAN: `buildAnnulmentHistory` ya marcó el original `Annulled` (salvo `Rejected`) y 11.9 no lo revierte
+  (`Annulled` nunca se toca, regla T4). Queda NC `Rejected` + original `Annulled` + claim `annulling` («la factura sigue
+  vigente»). Seguro en lo fiscal (el claim bloquea), engañoso en el historial. Es el abierto (4.9) «Historial y claim
+  discrepan»; la salida es alinear el historial a «solo `Accepted` anula». Del `/code-review high` de 11.9 (#3).
+  **Decidido (Jean, 2026-10-06) → 11.9a. Cerrado en 11.9a.**
+- **(11.9, aceptado)** Tope que falla (`cap_exceeded`/`cap_unproven`): nada se escribe y la fila se re-lee en su
+  calendario (`Rejected`: 1 GET/día durante 30 días; `Draft`: hasta 72 h), con un `dian.refresh` `uncertain` por
+  lectura; luego sale del lease y la NC aceptada queda `Draft`/`Rejected` en local con el claim sin cerrar. Lo resuelve
+  un admin (Emisiones Bloqueadas). Es el «sin cambio» de §10.2-E. Reabrir si el total de la factura llega a guardarse
+  (con él, `cap_unproven` desaparece). Del `/code-review high` de 11.9 (#4). **Para 11.13:** el panel «Estado DIAN»
+  lista las anomalías `dian.refresh` (`cap_exceeded`, `cap_unproven`, `claim_unchanged`); `cap_exceeded` = crédito ya
+  aceptado por la DIAN por encima de la factura → contadora.
+- **(11.9, abierto — riesgo de 4.10 sin cambio)** NC parcial `rejected` **liberada** por un admin y luego aceptada tras
+  el reenvío en Siigo Nube: 11.9 no encuentra claim (`claim_unchanged`, anomalía) y ese crédito no cuenta en ningún
+  tope → otra NC parcial podría acreditar de más. Es el riesgo (a) de §H (4.10) «`rejected` fuera del tope»; 11.9 solo
+  lo hace visible en `audit_events`. Del `/code-review high` de 11.9 (#5). **Decidido (Jean, 2026-10-06) → 11.9b**
+  (claims con NC devuelta y no aceptada dejan de ser liberables). **Cerrado en 11.9b.**
+- **(11.9, descartados)** #8 doble `decideDianTransition` (pura, mismas entradas por construcción); #9 la suma del tope
+  en una consulta aparte de los `FOR UPDATE` (lo pedía 11.9: «exponer el cálculo del tope con `client`»; 1 consulta);
+  #10 sin `/stamp/errors` para NC (no documentado para NC, §10.1-C).
+- **(11.9a, abierto — ventana del refresco)** Con «solo `Accepted` anula», el original de una NC no aceptada al
+  escribirse solo se anula si 11.9 la lee `Accepted` **dentro del lease**: `Draft` < 72 h desde `emitted_at`,
+  `Rejected` < 30 d desde el cambio de estado (`dianStatusStore.ts` DUE). Aceptada después (p. ej. reenviada desde
+  Siigo Nube a las 5 semanas) → original `Accepted` + NC `Draft`/`Rejected` + claim `annulling` para siempre, aunque la
+  DIAN la anuló. Coherente entre historial y claim (los dos dicen «vigente»), pero falso frente a la DIAN; antes de
+  11.9a el `Draft` se anulaba al instante (y mal si luego se rechazaba). Mismo límite que ya tenía el claim con 11.9
+  (§H «Tope que falla»). Agravante: el reconciliador T6 escribe la NC con `emitted_at = claim.attemptStartedAt`, así
+  que una NC `Draft` encontrada > 72 h después del intento nace fuera del lease. Salida posible: re-lectura sin plazo
+  para filas `credit_note` cuyo claim siga `annulling`, o que T6 use `now()` para la NC. **Para 11.13:** listar en el
+  panel «Estado DIAN» las NC `credit_note` fuera de lease con claim `annulling`. Del `/code-review high` de 11.9a (#1, #2).
+- **(11.9a, aceptado)** Reparación 4.7 de una anulación: solo corre con claim `annulled` (que por 4.9 prueba NC
+  `Accepted`), pero aplica la regla al `stamp.status` que devuelve `GET /v1/credit-notes/{id}`; sin `stamp` → `Draft` →
+  el original queda `Accepted` junto a una consulta ya re-facturable. Requiere un detalle sin `stamp` para una NC que el
+  POST vio `Accepted` (no observado; `credit_note_claims` = 0 y ninguna fila `credit_note` en producción). Se respeta
+  «sin tocar su código» del plan; arreglo si aparece: con claim `annulled`, tratar la NC como `Accepted`. Del
+  `/code-review high` de 11.9a (#3).
+- **(11.9a, descartado)** #7 dos predicados de «solo `Accepted`» (`creditNoteVoidsInvoice` sobre el texto crudo en
+  `invoiceClaims.ts`, `=== "Accepted"` sobre el estado mapeado en `invoiceHistory.ts`): equivalentes por construcción
+  (`mapSiigoInvoiceStatus` es una lista blanca exacta, sin normalizar). Unificarlos obliga a importar un servicio con
+  `pg` desde un mapper que usa `page.tsx` (bundle del cliente) o a mover el predicado en 4 módulos fuera de 11.9a.
+- **(11.9, nota)** `invoiceHistoryRepair.ts:384` conserva su propia copia del `UPDATE … 'Annulled'` (11.9 solo unificó
+  `writeAnnulmentRows` y el cierre tardío). El registro R no tiene filas de 11.2/11.3/11.5/11.6/11.8 (preexistente).
+- **(11.9b, aceptado — consecuencia del plan)** Un claim con NC devuelta y no aceptada ya no tiene salida desde la
+  app si la DIAN pass no lo cierra: NC **abandonada** en Siigo Nube; NC aceptada **fuera del lease** (`Draft` > 72 h,
+  `Rejected` > 30 d, §H 11.9a «ventana del refresco»); o NC parcial aceptada con el tope fallido (`cap_unproven`/
+  `cap_exceeded`, §H 11.9 «Tope que falla», cuyo «lo resuelve un admin» ya no vale para `rejected` —ni valía para
+  `unknown` con documento desde 4.10—). NC total → `annulling` (factura vigente, no se re-anula desde la app); NC
+  parcial → `rejected` (no cuenta en el tope; esa NC de Provet no se re-emite). Salida: anular en Siigo Nube
+  (respuesta 7 de §10.5) y, para reabrir, una acción admin nueva «devolver a emitida» (no destructiva) → **ABIERTO**,
+  fuera de 11.9b. Del `/code-review high` de 11.9b (#1, #2). **Para 11.13:** el panel «Estado DIAN» debería listar
+  estos claims (`annulling` con motivo y `rejected` con documento fuera de lease).
+- **(11.13, abierto, bajo — `dian_pending` no se ve en la cola)** El plan pone el `reason` en FACTURADO y
+  `partitionQueueRows` oculta toda fila FACTURADO (§9.5-4): la recepción no ve «pendiente de la DIAN» en la cola; solo
+  cuenta en «N facturadas ocultas». Lo visible está en el panel «Estado DIAN» (admin) y en el historial (11.11). Salida
+  si Jean lo quiere en la cola: listar FACTURADO con `reason` ≠ null (cambia §9.5-4) o un contador aparte. Del
+  `/code-review high` de 11.13 (#7).
+- **(11.12, abierto, bajo — sin tope global de Siigo en el botón)** El límite es por fila (60 s), no global: una
+  sesión puede pulsar N filas (o un script, N ids) → hasta 2 GET por fila y minuto fuera del tope por pasada de
+  §10.1-E; y un GET fallido devuelve el lease (necesario para no perder el punto del calendario), así que durante una
+  caída de Siigo cada clic vuelve a llamar. Radio: solo filas `Draft`/`Rejected` con envío pedido (pocas) y sesión
+  válida; Siigo corta con 429 y el lector lo trata como fallo. Salida si se mide presión: un contador global por
+  minuto (patrón `reconcileThrottle.ts`) o no devolver el lease en el camino manual. Del `/code-review high` de 11.12 (#2).
+- **(11.12, descartado)** Los clics manuales suman `dian.refresh` y `dian_check_count` (#9): ambos registran
+  lecturas reales; una anomalía de NC vista en un clic es la misma anomalía (su conteo «veces» es correcto). El
+  tope de 5 × 200 eventos del panel (11.13) ya avisa cuando no cubre los 30 días.
+- **(11.13, aceptado)** Anomalías de NC: la ruta de auditoría no filtra por `code`, así que el panel lee hasta 1.000
+  eventos `dian.refresh` de 30 días y avisa hasta dónde llegó. Una anomalía abierta se repite en cada lectura mientras
+  la fila sigue en lease; una vieja fuera de lease puede quedar fuera de la ventana. Arreglo si molesta: filtro `code`
+  en `GET /api/audit-events`.
+- **(11.4, abierto, bajo — test intermitente ajeno)** `src/services/queueStateStore.test.ts` «runs in a read-only
+  transaction bounded on the server by what is left of the 5 s» falló 1 de 3 corridas de la suite completa (pasa
+  4/4 aislado y en el commit base): `fixedDeadline(1_200)` usa el reloj real y bajo carga queda `statement_timeout`
+  < 1200. Arreglo probable: reloj falso o tolerancia en el test. No se toca en 11.4.
+- **(11.10, abierto — NC parcial sin guard DIAN)** Del `/code-review high` de 11.10 (#2). La regla «solo contra un
+  original `Accepted`» queda solo en la anulación total. `partial-credit-notes/route.ts` no lee la factura en Siigo
+  (arma la NC desde Provet) y `acquireCreditNoteClaim` solo exige el claim `emitted`: una NC parcial contra un original
+  `Draft`/`Rejected` sale con `stamp.send = true` y no acredita nada en la DIAN. Cerrarlo cuesta un `GET
+  /v1/invoices/{id}` antes del claim (peso Siigo y tiempo de la ruta) o leer el `stamp` del historial (`invoices`),
+  que puede estar desfasado. Fuera de 11.10 (spec: solo `credit-notes`); decisión de Jean.
+- **(T9 plan, abierto — el servidor confía en el `customer` del navegador)** C-12 rehace el total desde Provet
+  (`invoices/route.ts:365`), pero el bloque `customer` del payload lo arma el navegador (`buildEmissionPayload`,
+  `consultationQueue.ts:418-434`) y el servidor solo aplica `siigoCustomerSchema`. Una sesión válida puede emitir a
+  nombre de cualquier identificación bien formada. T9 lo mitiga (9.5: tipo, formato y DV en el servidor); reconstruir
+  el cliente en el servidor desde `/client/` (y confirmar los cambios del drawer contra Provet) queda fuera de T9;
+  decisión de Jean.
+- **(9.12, cerrado el mismo día) Código de 9.10 sin revisión ni registro.** Entró en `cd08596` («docs: record Provet
+  support's answer…»); `/code-review high` hecha después, 7 de 10 hallazgos aplicados (ver 9.10).
+- **(9.12, abierto, bajo) Códigos de error de T9 sin emisor.** `bad_dv`/`ambiguous_nit`/`unsupported_id_type` en
+  `errorTranslator.ts` sin productor (la ruta devuelve `invalid_payload`). El formulario estricto bloquea antes con
+  mensaje por campo.
+- **(9.10 review #3, abierto — decisión de Jean) Dirección y ciudad obligatorias también para terceros existentes.**
+  Siigo las ignora (rama X) pero la app no sabe si el tercero existe sin un `GET` por emisión. Un cliente de una ciudad
+  fuera de la lista de 3 sale con la ciudad por defecto; ampliar la lista es cambio de código con fuente DIVIPOLA.
+- **(9.6, abierto — `/code-review high` #1) Clave de caché de la cola sin subir.** `consultationQueueCache.ts` pide subir
+  `v3` al añadir un campo en el que confíe la UI; 9.6 no la sube porque su aceptación exige que las filas en caché sin
+  `customer` sigan funcionando, y sin `customer` se emite **como antes de 9.6** (no como «comprobado»). Riesgo acotado
+  a una pestaña abierta antes del despliegue cuyo primer sondeo falle: una empresa sale como `Person` (B1). Subir la
+  clave lo cierra a costa de mostrar mocks si ese sondeo falla.
+- **(9.6, **cerrado en 9.7**) Una edición del nombre pierde la partición de Provet** (#3): hasta que el drawer tenga campos
+  de nombre y apellidos separados, corregir una tilde vuelve a partir por el último espacio (B5 para nombres editados).
+- **(9.6, **cerrado en 9.7** — toggle; el cruce con el tipo sigue sin bloquear) Persona/Empresa sin control en el drawer** (#5) y sin cruce con el tipo de documento:
+  `Company` + CC/CE/TI… pasa (lo dejó 9.5 para 9.6). **No se bloquea**: la doc de Siigo no liga `person_type` con
+  `id_type` (§1B, pregunta 1); el toggle de 9.7 da la salida. Ninguna empresa medida en Provet.
+- **(9.6, **cerrado en 9.11**) `IncompleteCustomerNameError` sin rama en `errorTranslator`** (#4): el mensaje útil sale
+  solo en el detalle del aviso genérico.
+- **(9.6, abierto, bajo) `customer_type` 1–4 sugiere NIT con `id_number`** si no hay `vat_number` (#7): misma regla que
+  ya tenía la razón social; es una sugerencia que la recepcionista confirma y el DV estricto la frena si no cuadra.
+
+- ~~**(plan T10, abierto) NC parcial sin guard de ítems.**~~ **Cerrado en 10.23.** `buildPartialPayloadFromQueueItem` arma en el navegador los
+  ítems de la NC parcial con el mismo mapeo que la factura (`page.tsx:351-358`); el guard de código e impuestos de
+  10.12 solo cubre `POST /api/invoices`. Salida: reutilizar `payloadItemGuard.ts` en `partial-credit-notes/route.ts`.
+- ~~**(10.12, abierto, 🟠) Consulta con regalo ⇒ 400 `total_mismatch` en la ruta.**~~ **Cerrado en 10.22.** H-18 emite la línea de obsequio con
+  `price: 0` + `tax_base` (sin `taxed_price`, que es `positive()`), y `assertPayloadMatchesProvetTotal`
+  (`invoices/route.ts`) rechaza **cualquier** línea sin `taxed_price` («trae líneas con `price`…»). Leído en el código,
+  no reproducido con un payload real del drawer. Medido en el tenant demo: 10 consultas con fila `sum_total: 0` (H-18).
+  Salida: contar las líneas de regalo como 0 en el cuadre (siguen sin mover el total) en vez de rechazarlas.
+- ~~**(10.12, abierto) El guard de ítems valida por conjunto de códigos, no por línea↔ítem de Provet.**~~ **Cerrado en 10.25**
+  para la factura (la NC parcial sigue abierta, ver la entrada 10.23). Texto original: Un POST directo
+  puede facturar la línea de un producto gravado con el código (e impuestos) de otro producto mapeado exento: el total
+  cuadra y el guard pasa. Cerrarlo exige ligar cada línea a su ítem de Provet (filas de `/invoicerow/` que la ruta ya
+  sabe leer, o el id de Provet en el payload) y comparar con `provetCode → producto` del mapeo.
+- **(10.12, abierto, despliegue) Tras desplegar 10.12, toda emisión da 400 hasta que un administrador abra Ajustes →
+  Mapeo, pulse Sincronizar y Guardar** (mapeos previos a 10.11 sin instantánea). Hacerlo en el mismo despliegue.
+- **(10.12, abierto, bajo)** El guard corre tras 2–4 lecturas de Provet (podría ir antes, con una consulta a BD); y un
+  reintento con el payload viejo de una consulta ya reclamada, si el mapeo cambió, recibe el 400 del guard en vez del
+  409 `consultation_already_claimed` (el 400 dice «no se envió nada», cierto; el claim sigue protegiendo).
+- **(plan T10, **cerrado en 10.24**) La NC total reintenta `requests_limit` desde el navegador** (`page.tsx:313`, 5× la misma clave).
+  10.9 solo lo quita de la emisión de factura; si 10.7 se extiende a `credit-notes/route.ts`, quitarlo también aquí.
+- **(10.7, abierto, 🟠 hasta 10.9) No desplegar 10.7 sin 10.9.** El servidor ya hace hasta 3 POST ante 429 (≤ ~220 s) y
+  el navegador sigue reintentando `requests_limit` 5× (`page.tsx:402`): un clic puede llegar a ~18 POST contra un cupo
+  agotado y varios minutos de espera. 10.9 lo cierra.
+- **(10.7, abierto, bajo) Helper de 10.6:** `Retry-After` > 10 s cae a 1–4 s de backoff (reintento casi seguro a otro
+  429; `provetApi.ts` falla rápido en ese caso) y `Retry-After: 0` gasta una espera en 0 ms. Ningún `Retry-After` de
+  Siigo medido: decidir cuando se vea uno. Además duplica el parser de `provetApi.ts` (`retryDelayMs`).
+- **(10.7, abierto, bajo) Una espera reduce el margen del reintento por 500.** Un 500 tras un 429 esperado se reconcilia
+  igual, pero el segundo POST (exige 120 s + reserva) cabe menos: más casos acaban en `emission_time_budget_exhausted`
+  con claim `unknown` donde antes el 429 liberaba. Fail-closed correcto; anotado por si se observa en producción.
+- **(10.7, **cerrado en 10.24**) NC total y parcial sin espera ante 429 en el servidor** (`credit-notes`, `partial-credit-notes`):
+  si se extiende, mover `submitWithRateLimitWait` junto a los `submit*` de `siigoApi.ts` con la función como parámetro.
+- **(10.13, abierto, 🟡) NC de una factura emitida sin contacto.** Desde 10.13 una factura sin contactos (solo por POST
+  directo: el formulario exige correo) se timbra con `mail.send: false`; su NC (total o parcial) sigue con
+  `mail.send: true` (`CREDIT_NOTE_CUSTOMER_HAS_CONTACT`) ⇒ si Siigo exige contactos, `customer_settings` (4xx, nada
+  creado) bloquea la anulación hasta crear el contacto en Siigo Nube. Cierre posible: leer `form_snapshot.email` de la
+  fila `invoices` en `credit-notes/route.ts` y del historial en `creditNoteQueueView.ts` (opción descartada en 10.13
+  por alcance).
+- **(10.13, abierto, 🟡) Rama X y `mail.send`.** El contacto que mira el guard es el del payload; un tercero **existente**
+  en Siigo ignora el cuerpo (`EVIDENCIA_APIS.md` §1.14): con contactos en el payload y ninguno en Siigo ⇒
+  `customer_settings` tras el claim (ya traducido, liberado como 4xx); con contactos en Siigo y sin correo en Provet ⇒
+  `mail.send: false` y el cliente no recibe la factura (solo POST directo). Igual que §12.4.
+- **(10.13, abierto, bajo) NC parcial sin chequeo de `mail.send` en el servidor.** `partial-credit-notes/route.ts:151`
+  fuerza `stamp.send: true` pero pasa el `mail.send` del navegador; `siigoCreditNoteSchema` no tiene refine. Con
+  `stamp` forzado `mail ⇒ stamp` se cumple siempre; un `mail.send: false` del navegador solo omite el correo.
+- **(10.13, abierto, bajo) `toCreditNotePayload` (`creditNote.ts:200`) sin llamadores en `src/`** (solo tests) y con
+  `mail: { send: true }` literal fuera de `mailSendFor`. Borrar con sus tests.
+- **(10.13, despliegue) Bundle viejo en sandbox ⇒ 400.** Una pestaña abierta antes del despliegue envía
+  `stamp:false + mail:true` en sandbox ⇒ `invalid_payload` hasta recargar. Producción no se afecta.
+- **(10.14, abierto, 🟡) El navegador no se corrige solo ante `emission_mode_mismatch`.** `useEmissionOptions` expone
+  `refreshMode()` (`useEmissionOptions.ts:68`), pero `page.tsx` no lo llama al recibir el 400: cada reintento sin
+  recargar vuelve a fallar. Cierre: en `handleSubmit`, ante ese código, `await options.refreshMode()` y reconstruir el
+  payload (o pedir confirmación del modo nuevo antes de reemitir).
+- **(10.14, abierto, bajo) Lector de `credentials_config` triplicado.** `emissionModeStore.readCredentialsConfig`
+  (guard), `GET /api/emission-mode` (`emission-mode/route.ts:27`, `row.updated_at.toISOString()` sin guardia ⇒ 500 si
+  el driver devolviera texto, donde el guard lo acepta) y `claimReconciler.readSiigoRequestCap` (`:115`, solo `mode`,
+  ilegible ⇒ sandbox, a propósito: es un tope, no una emisión). Unificar GET con el store; el reconciliador puede usar
+  `storedEmissionMode`.
+- **(10.14, abierto, bajo) Lecturas de BD previas al claim sin deadline.** La de `credentials_config` (nueva) y la de
+  `catalog_mapping` (10.12) no consumen `deadline`: una conexión colgada agota la función sin 503. Igual que el resto de
+  queries del pool.
+- **(10.14, abierto, bajo) Dos idas a BD antes del claim** (`credentials_config` antes de Provet, `catalog_mapping`
+  después). Unirlas obliga a mover la de `catalog_mapping` antes de Provet; no se hizo para no tocar 10.12.
+- **(10.14, despliegue) Pestaña con modo viejo ⇒ 400.** Tras desplegar, una pestaña que no confirmó el modo del
+  servidor (`cached_production` con la API caída) o que lo cargó antes de que un admin lo cambiara recibe 400 hasta
+  recargar. Es el comportamiento buscado.
+- **(10.16, abierto, medio) `already_exists` no siempre prueba que el documento existe.** La sonda recibió 400
+  `already_exists: The number already exists: -1 [number]` sin crear nada (comprobante con consecutivo roto).
+  `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». **Decidido en 10.21: se deja** (falla
+  cerrado; el claim queda `unknown` y lo resuelve T6). Reabrir si se mide otra respuesta `already_exists` con `[number]` −1.
+- **(10.16, CERRADO en 10.26, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
+  el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Borrado en 10.26** (archivo + test) en
+  microtarea propia; corregirlo con dos vectores fijaría una hipótesis.
+- **(10.22, abierto, 🟠) Una factura con regalo no se puede anular ni abonar.** `siigoInvoiceSourceSchema`
+  (`creditNoteFromSiigo.ts`) y el ítem de NC (`creditNote.ts`) exigen `price` positivo: el `GET` de una factura con obsequio
+  (`price: 0`) da `CreditNoteSourceUnverifiedError`, y aun pasando el parseo `assertLineArithmetic` fallaría (base del
+  impuesto = `tax_base` ≠ qty × 0). En la NC parcial, una fila de Provet de 0 da `taxed_price: 0` (`partialCreditNote.ts`), que
+  el esquema rechaza. Desde 10.22 esas facturas sí se emiten: decidir cómo se representa el obsequio en la NC antes de la
+  primera anulación real (forma de la respuesta de Siigo para un ítem de obsequio **no observada**).
+- **(10.22, abierto, 🟡) El servidor no liga la línea de regalo a una fila de Provet ni verifica su `tax_base`.** **10.25 cierra
+  la mitad «obsequios inexistentes»** (cada regalo exige una fila de Provet con `sum_total` 0); el `tax_base` sigue sin
+  verificarse (el servidor no tiene el precio de lista del catálogo de Siigo). Texto original: Un POST
+  directo puede añadir obsequios inexistentes en Provet (código mapeado, `price: 0`, `taxpayer: "Company"`) o un `tax_base`
+  arbitrario (el mapper lo toma del precio de lista del producto, `resolveGiftTaxBase`); el cuadre y `checkPayloadItems` pasan.
+  Misma causa raíz que «(10.12) El guard de ítems valida por conjunto de códigos»: se cierra con la misma ligadura línea↔fila.
+- **(10.22, abierto, 🟡) «El regalo no mueve el total de Siigo» no está medido.** §3.8 es [DOC] y no dice si Siigo suma el
+  IVA del obsequio (`tax_base` × tarifa, `taxpayer: "Company"`) al `total`. Si lo sumara, `payments` ≠ `total` ⇒ 400
+  `invalid_total_payments` (sin documento creado; falla cerrado). Candidato a un caso más de la sonda 10.27.
+- **(10.23, abierto, 🟠) La NC parcial también valida por conjunto de códigos, no por línea↔ítem de Provet.** Un POST
+  directo puede abonar la línea de un producto gravado con el código (e impuestos, `[]`) de otro producto mapeado exento: los
+  dos pares están en la instantánea y cantidades/importes cuadran con Provet ⇒ NC sin reverso de IVA. La ruta ya tiene
+  `analysis.lines[i].itemCode` tras leer Provet: el cruce es barato. 10.25 lo planea **solo para la factura**: ampliarla a la
+  NC parcial o abrir microtarea hermana.
+- **(10.23, abierto, 🟡) La NC parcial se compara con el mapeo actual, no con lo que llevó la factura original.** (a) Una
+  factura con una línea sin mapear (emitida antes de 10.10) no admite NC parcial: 400 `unmapped_item` hasta mapear el ítem,
+  y entonces la NC abona un producto que la factura no tenía. (b) Si el ítem se remapea de un producto gravado a uno exento
+  tras facturar, la NC sale con el nuevo y pasa el guard. Lo correcto sería copiar código e impuestos de la línea de la
+  factura en Siigo (como la anulación total, `creditNoteFromSiigoInvoice`). Sin emisiones de producción aún (P-1).
+- **(10.23, abierto, bajo) El drawer de NC parcial no bloquea antes de enviar una línea sin mapear.** `toPartialCreditNotePayload`
+  (`partialCreditNote.ts:278-280`) sigue cayendo al código de Provet sin `taxes` y su comentario («this one does not yet») ya
+  es falso: el servidor lo rechaza. Falta el equivalente de `UnmappedItemError` (10.10) en el navegador; hoy el usuario ve el
+  400 tras pulsar Emitir.
+- **(10.23, abierto, bajo) `readItemMapping` (NC parcial) duplica la rama `items` de `readCatalogMapping` (factura).** Mismo
+  SQL, mismo `safeParse`, misma regla «ilegible ⇒ `null`». Un archivo de ruta no puede exportar nombres arbitrarios: moverla
+  a un servicio compartido (tocaría `invoices/route.ts`).
+- **(10.24, abierto, 🟡) La NC parcial reintenta un 429 con clave nueva y sin reconciliación.** Si el supuesto «429 = nada
+  creado» falla (p. ej. un gateway responde 429 tras registrar la NC), el reintento crea una segunda NC parcial y nadie lo
+  detecta (la ruta no reconcilia: cruzar por factura sería adivinar). Factura y NC total sí lo detectarían. Medir un 429 real
+  de Siigo antes de producción o reconciliar por número/valor.
+- **(10.24, abierto, bajo) La anulación ya no reintenta en el navegador un 429 que el servidor no pudo esperar** (presupuesto
+  agotado por las lecturas previas ⇒ 0 esperas). Mismo trade-off que la factura desde 10.9; el usuario reintenta a mano.
+- **(10.24, abierto, bajo, preexistente) El primer POST de NC total y parcial no re-chequea `MIN_POST_TIMEOUT_MS` tras el
+  claim** (`credit-notes/route.ts:280`, `partial-credit-notes/route.ts:207`): un bloqueo largo de la fila puede dejar un
+  timeout mínimo o negativo ⇒ claim `unknown`/`annulling` por un POST que Siigo apenas vio.
+- **(10.24, abierto, bajo) Reglas compartidas duplicadas.** `provablyCreatedNothing` y `MIN_POST_TIMEOUT_MS` siguen en las
+  tres rutas; `sleep` tiene ~5 copias; el bucle 429 de POST (`siigoApi.ts`) y el de lecturas (`RateLimitWait`,
+  `invoiceReconciliation.ts`) repiten el patrón `rateLimitWaitMs` + sleep + log.
+- **(10.24, abierto, bajo) Test intermitente ajeno:** `queueStateStore.test.ts` «bounded on the server by what is left of
+  the 5 s» falla ~1 de 4 ejecuciones (espera `statement_timeout = 1200` con un deadline de reloj real).
+- **(10.25, abierto, bajo) Clave `ROW-<índice>` de una fila sin ítem ni `url`.** El navegador usa la posición de la fila en su
+  lectura de la cola y el servidor en la suya; si Provet devolviera esas filas en otro orden, una emisión legítima recibe 400
+  `item_taxes_mismatch` (falla cerrado). Requiere una fila sin `item` **y** con `url` ilegible: no observada (223/223 filas del
+  tenant traen `url`).
+- **(10.25, abierto, bajo) El cruce replica a mano la forma de línea del mapper** (`quantity: 1`, `round2(sum_total)`, regalo
+  en 0, línea de respaldo). Lo vigila un test de contrato (`payloadLineBinding.contract.test.ts`: filas → cola → payload del
+  navegador → cruce); la salida limpia es una función compartida «filas + mapeo ⇒ líneas» que usen navegador y servidor.
+  Relevante para 10.27 (cantidad > 1, descuento).
+- **(10.25, abierto, bajo) La descripción de la línea no se cruza.** Un POST directo puede cambiar el texto de una línea (no su
+  código, impuestos ni importe). No es importe ni impuesto; el documento DIAN mostraría otro nombre.
+- **(10.25, abierto, 🟡) Hermana para la NC parcial.** Mismo cruce para `partial-credit-notes/route.ts` (entrada 10.23 «La NC
+  parcial también valida por conjunto de códigos»): no se hizo en 10.25 por alcance.
+- **(8.1, abierto, bajo) Índice duplicado en `invoices`.** Producción tiene `idx_invoices_consultation` **e**
+  `invoices_consultation_id_idx`, ambos btree sobre `(consultation_id)` (catálogo leído 2026-10-12): el segundo lo creó
+  `SQL_T5_cola.sql` sin saber del primero (DDL fuera del repo, D10). Coste: escritura y espacio dobles, mínimos. Destino:
+  `DROP INDEX` de uno en una tarea de mantenimiento con Jean.
+- **(8.1, abierto, bajo) Reconstrucción local ≠ `pg_dump`.** El esquema de prueba de 8.1 salió del catálogo (columnas,
+  restricciones, índices), no de un volcado: no incluye privilegios exactos ni versión 17. El volcado real lo tiene el
+  artefacto de `backup.yml` (cifrado con `age`); 8.18 lo puede usar para probar en preview.
+- **(8.5, abierto, bajo) Un timeout del almacén bloquea 1 minuto a quien comparta la clave inundada.** Fail-closed ante
+  `lock_timeout`/`statement_timeout`/espera del pool (§13.3, 8.5): si un atacante inunda la fila de IP de la clínica
+  necesitaría estar detrás de su NAT; inundando un email solo bloquea a esa persona (que ya quedaría bloqueada a los 5
+  fallos); con el pool de una instancia saturado, esa instancia responde «Espere 1 minuto» a todos. Sin medir en Vercel.

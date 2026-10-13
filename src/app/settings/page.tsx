@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Cog, Lock, User } from "lucide-react";
+import { ArrowLeft, Cog, KeyRound, Lock, User } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
+import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
-import { verifySessionToken } from "@/services/auth";
+import { verifySession } from "@/services/auth";
+import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const linkBase =
@@ -25,8 +27,10 @@ const linkBase =
  */
 export default async function SettingsPage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  const payload = token ? await verifySessionToken(token) : null;
+  const payload = token ? await verifySession(token) : null;
   if (!payload) redirect("/login");
+  // T8 (8.8): the proxy already sends an `mcp` session there; this is the second line.
+  if (payload.mcp) redirect(PASSWORD_CHANGE_PATH);
   const isAdmin = payload.admin === true;
 
   return (
@@ -59,6 +63,7 @@ export default async function SettingsPage() {
           `isAdmin` check only avoids showing an employee a panel whose every
           request would 403.
         */}
+        {isAdmin && <DianStatusPanel />}
         {isAdmin && <InvoiceClaimsPanel />}
         {isAdmin && <HistoryRepairPanel />}
         {isAdmin && <AnnulmentDetectorPanel />}
@@ -68,6 +73,9 @@ export default async function SettingsPage() {
         <nav className="w-full max-w-md space-y-2">
           <Link href="/settings/profile" className={`${linkBase} w-full`}>
             <User className="h-4 w-4" /> Perfil
+          </Link>
+          <Link href={PASSWORD_CHANGE_PATH} className={`${linkBase} w-full`}>
+            <KeyRound className="h-4 w-4" /> Cambiar contraseña
           </Link>
           {isAdmin ? (
             <>

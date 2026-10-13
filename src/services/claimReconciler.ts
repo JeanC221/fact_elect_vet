@@ -47,12 +47,14 @@ import {
 import {
   MIN_ABSENT_GAP_MINUTES,
   decideClaim,
+  minAgeMinutesSetting,
   type ClaimDecision,
   type ClaimScan,
   type DecisionOptions,
   type ReconcileCode,
 } from "@/mappers/claimReconciliation";
 import type { ReconcileRunCode, ReconcileTrigger } from "@/mappers/auditEvent";
+import type { DianRefreshSummary } from "@/services/dianRefresher";
 import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { HISTORY_REPAIR_OUTCOMES } from "@/mappers/historyRepairOutcome";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
@@ -84,8 +86,6 @@ export const SIIGO_REQUEST_CAP = { production: 12, sandbox: 4 } as const;
 export const MIN_CLAIM_BUDGET_MS = 70_000;
 /** Kept out of every Siigo lookup: up to 10 claim writes + audit events (≤ 3 s each) and `ops.reconcile_run`. */
 export const WRITE_RESERVE_MS = 30_000;
-/** §8.5-2 — `RECONCILE_MIN_AGE_MINUTES` when unset (the floor of 10 is applied by the mapper and the store). */
-export const DEFAULT_MIN_AGE_MINUTES = 15;
 /** §8.2-C.4 — a union of attempt windows wider than this is split. */
 export const MAX_UNION_DAYS = 7;
 /** Task 6.12 (§8.5-6) — history orphans (3a–3c) repaired per pass, after the claims, inside the same Siigo cap. */
@@ -104,11 +104,9 @@ const KNOWN_AMBIGUOUS = /facturas con la (?:misma )?marca/i;
 
 /** `RECONCILE_AUTO_RELEASE=on` (anything else = off, §8.5-1) and `RECONCILE_MIN_AGE_MINUTES`. */
 export function reconcileSettings(env: Readonly<Record<string, string | undefined>> = process.env): DecisionOptions {
-  const raw = env.RECONCILE_MIN_AGE_MINUTES?.trim();
-  const minAge = raw ? Number(raw) : DEFAULT_MIN_AGE_MINUTES;
   return {
     autoRelease: env.RECONCILE_AUTO_RELEASE?.trim().toLowerCase() === "on",
-    minAgeMin: Number.isFinite(minAge) ? minAge : DEFAULT_MIN_AGE_MINUTES,
+    minAgeMin: minAgeMinutesSetting(env),
     absentGapMin: MIN_ABSENT_GAP_MINUTES,
   };
 }
@@ -126,6 +124,8 @@ export async function readSiigoRequestCap(): Promise<number> {
 
 export interface ReconcileRunOptions {
   trigger: ReconcileTrigger;
+  /** T8 (8.12): the admin behind a `trigger: "admin"` pass, written as the audit actor; `system` passes have none. */
+  actorUserId?: string | null;
   maxSiigoRequests: number;
   /** Claims leased in this pass (≤ `MAX_LEASE`); the queue trigger uses 1 (§8.2-G). */
   maxClaims?: number;
@@ -137,6 +137,11 @@ export interface ReconcileRunOptions {
   settings?: DecisionOptions;
   /** History orphans repaired after the claims (task 6.12); defaults to `MAX_HISTORY_REPAIRS`, 0 = none. */
   maxHistoryRepairs?: number;
+  /**
+   * Task 11.8 — the DIAN refresh, run last, on what the claims and repairs left of the cap, with the pass's
+   * token; only when nothing cut the pass. Its counts join `ops.reconcile_run`; it never changes the claims' result.
+   */
+  dianRefresh?: (left: { maxSiigoRequests: number; getSiigo: () => Promise<SiigoAuthResult> }) => Promise<DianRefreshSummary>;
 }
 
 export interface ReconcileDeps {
@@ -180,10 +185,13 @@ export interface ReconcileRunSummary {
    * orphan was due. The repair step never sets `stop`: it only runs on what the claims left of the cap and time.
    */
   historyRepairs: HistoryRepairResult[];
+  /** Task 11.8 — the DIAN phase's counts; null when it did not run (no cap or time left, pass cut, not asked). */
+  dian: DianRefreshSummary | null;
 }
 
 interface Pass {
   trigger: ReconcileTrigger;
+  actorUserId: string | null;
   cap: number;
   minClaimBudgetMs: number;
   settings: DecisionOptions;
@@ -199,6 +207,8 @@ interface Pass {
   results: ClaimReconcileResult[];
   decided: number;
   historyRepairs: HistoryRepairResult[];
+  /** A repair's Siigo read failed: the step ended without `stop` (task 11.8 must not call Siigo again). */
+  repairSiigoFailed: boolean;
 }
 
 /** What Siigo said about one claim, plus what the write needs. */
@@ -217,11 +227,13 @@ function canStart(pass: Pass): boolean {
   return pass.stop === null;
 }
 
+/** The pass's token, fetched once; a failure is the caller's to handle. */
+const sharedToken = (pass: Pass) => async (): Promise<SiigoAuthResult> => (pass.token ??= await pass.deps.getSiigo());
+
 async function siigoToken(pass: Pass): Promise<SiigoAuthResult | null> {
   if (pass.token) return pass.token;
   try {
-    pass.token = await pass.deps.getSiigo();
-    return pass.token;
+    return await sharedToken(pass)();
   } catch (err) {
     console.error("[reconcile] no se pudo autenticar con Siigo; la pasada termina:", err);
     pass.stop = "siigo_auth";
@@ -378,7 +390,8 @@ async function apply(pass: Pass, claim: ReconcileCandidate, decision: ClaimDecis
         try {
           const closed = await inTransaction(async (client) => {
             const result = await closeFoundInvoice(client, identity, action.invoiceId);
-            if (result.outcome === "ok") await insertHistoryRow(client, entry);
+            // Task 8.11: the document is the attempt owner's; the system only confirmed it.
+            if (result.outcome === "ok") await insertHistoryRow(client, entry, result.attemptBy);
             return result.outcome;
           });
           return closed === "ok" ? { code, persisted: true } : CHANGED;
@@ -395,10 +408,12 @@ async function apply(pass: Pass, claim: ReconcileCandidate, decision: ClaimDecis
         const creditNote = scanned.creditNote;
         if (!creditNote || creditNote.id !== action.creditNoteId) throw new Error(`Nota crédito ausente para ${action.creditNoteId}.`);
         const closed = await inTransaction(async (client) => {
-          if (!(await lockClaimIdentity(client, identity))) return false;
+          const locked = await lockClaimIdentity(client, identity);
+          if (!locked) return false;
           if (!(await closeAnnulmentClaim(identity.consultationId, action, client))) return false;
-          // Same rows as `recordAnnulment`: the credit note's, and the original → `Annulled` unless `Rejected`.
-          await writeAnnulmentRows(client, { consultationId: identity.consultationId, invoiceId: action.invoiceId }, creditNote, claim.attemptStartedAt);
+          // Same rows as `recordAnnulment`: the credit note's, and the original → `Annulled` only if `Accepted` (11.9a).
+          // Task 8.11: both carry the annulment's owner (`attempt_by` of the locked `annulling` attempt).
+          await writeAnnulmentRows(client, { consultationId: identity.consultationId, invoiceId: action.invoiceId }, creditNote, claim.attemptStartedAt, locked.attemptBy);
           return true;
         });
         return closed ? { code, persisted: true } : CHANGED;
@@ -464,6 +479,7 @@ async function finish(pass: Pass, claim: ReconcileCandidate, scanned: Scanned, d
     event: "claim.reconcile",
     outcome: applied.persisted && OK_CODES.has(applied.code) ? "ok" : "uncertain",
     actor_role: pass.trigger === "admin" ? "admin" : "system",
+    actor_user_id: pass.actorUserId,
     code: applied.code,
     consultation_id: identity.consultationId,
     document_id: documentId,
@@ -569,14 +585,15 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       const outcome = await repairHistoryOrphan(orphan.documentId, {
         // Called only when a Siigo read is needed: one call = one GET.
         getSiigo: async () => {
+          let token: SiigoAuthResult;
           try {
-            pass.token ??= await pass.deps.getSiigo();
+            token = await sharedToken(pass)();
           } catch (err) {
             authFailed = true;
             throw err;
           }
           pass.used++;
-          return pass.token;
+          return token;
         },
         deadline: pass.siigoDeadline,
       });
@@ -599,13 +616,28 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       event: "history.repair",
       outcome: audit.outcome,
       actor_role: pass.trigger === "admin" ? "admin" : "system",
+      actor_user_id: pass.actorUserId,
       code: audit.code,
       consultation_id: consultationId,
       document_id: orphan.documentId,
       // `persistent` is what the backoff counts, whichever trigger ran the pass (cron or «Reconciliar ahora»).
       detail: { trigger: pass.trigger, ...(persistent ? { persistent } : {}), ...(result.outcome === "repaired" ? { kind: orphan.kind } : {}) },
     });
-    if (siigoFailed) return;
+    if (siigoFailed) {
+      pass.repairSiigoFailed = true;
+      return;
+    }
+  }
+}
+
+/** Task 11.8 — the DIAN phase, guarded: a throw is logged and the claims' summary stays as it was. */
+async function refreshDian(pass: Pass, run: NonNullable<ReconcileRunOptions["dianRefresh"]>) {
+  if (pass.stop || pass.repairSiigoFailed || pass.used >= pass.cap) return null;
+  try {
+    return await run({ maxSiigoRequests: pass.cap - pass.used, getSiigo: sharedToken(pass) });
+  } catch (err) {
+    console.error("[reconcile] la fase DIAN falló:", err);
+    return null;
   }
 }
 
@@ -630,6 +662,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
   }
   const pass: Pass = {
     trigger: options.trigger,
+    actorUserId: options.actorUserId ?? null,
     cap,
     minClaimBudgetMs,
     settings: options.settings ?? reconcileSettings(),
@@ -646,7 +679,9 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     results: [],
     decided: 0,
     historyRepairs: [],
+    repairSiigoFailed: false,
   };
+  let dian: DianRefreshSummary | null = null;
   let candidates: ReconcileCandidate[] = [];
   try {
     // Leasing stamps `reconcile_checked_at`: without time to scan, a claim would only lose 5 minutes.
@@ -662,12 +697,14 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
       await reconcileEmissions(pass, candidates.filter((c) => c.identity.status !== "annulling"));
       await reconcileAnnulments(pass, candidates.filter((c) => c.identity.status === "annulling"));
       await repairHistoryOrphans(pass, maxHistoryRepairs);
+      if (options.dianRefresh) dian = await refreshDian(pass, options.dianRefresh);
     }
   } finally {
     await writeAuditEvent({
       event: "ops.reconcile_run",
       outcome: pass.stop === "database_unavailable" ? "failed" : pass.stop === "siigo_error" || pass.stop === "siigo_auth" ? "uncertain" : "ok",
       actor_role: pass.trigger === "admin" ? "admin" : "system",
+      actor_user_id: pass.actorUserId,
       code: pass.stop,
       detail: {
         trigger: pass.trigger,
@@ -675,6 +712,8 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
         decided: pass.decided,
         skipped: candidates.length - pass.results.length,
         siigoRequests: pass.used,
+        // The DIAN phase's own cut goes in `detail`: `code`/`outcome` stay the claims' (§10.2-F).
+        ...(dian ? { dianChecked: dian.checked, dianSiigoRequests: dian.siigoRequests, ...(dian.stop ? { dianStop: dian.stop } : {}) } : {}),
       },
     });
   }
@@ -687,5 +726,6 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
     stop: pass.stop,
     results: pass.results,
     historyRepairs: pass.historyRepairs,
+    dian,
   };
 }

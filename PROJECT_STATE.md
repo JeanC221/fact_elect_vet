@@ -760,7 +760,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | # | Origen | Qué |
 |---|---|---|
-| **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE** |
+| **P-1** | B1/B2 | Primera emisión real con `stamp.send: true` y captura del JSON crudo. **Nadie ha visto nunca un `stamp` con CUFE.** **T11 cerrada sin esta medición (2026-10-06):** `scripts/medir-t11.ts` está listo y **sin ejecutar** (credenciales de producción, Jean); el refresco es fail-closed, así que una forma distinta de `status`/`cufe` deja los documentos en «Sin respuesta DIAN» a las 72 h, sin escribir nada. Ver `### Resolved — Tarea 11` |
 | **P-2** | N8 | Captura del 201 crudo de nota crédito y resolución de la contradicción del enum `reason` (la tabla lista 1,2,3,4,6,7; el esquema declara 1-6) |
 | **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito. **`maxDuration` FIJADO (Tarea 1, 2026-10-02) — ver `### Resolved — Tarea 1, P-3/N11`. Pendiente: confirmar Fluid compute en el dashboard** |
 | **P-4** | N17 | Confirmar si la ventana de reconciliación sobraba, y si `created` viene en COT o UTC |
@@ -775,7 +775,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 | **T-2** | Resolución DIAN activa y `documentTypeId` de la cuenta | Dueña |
 | **T-3** | **Plan Vercel Pro.** El ToS se incumple hoy por dos vías | Dueña |
 | **T-4** | Plan de Supabase con backups. **MITIGADO (no resuelto) 2026-10-04:** respaldo propio cifrado escrito (`backup.yml`, Tarea 3) pero **sin ejecución en verde ni simulacro de restauración**; ver `### Resolved — Tarea 3`. El plan de pago sigue siendo decisión de la dueña | Dueña |
-| **T-5** | ✅ **CERRADO 2026-09-18 — Provet concedió los tres permisos.** Medido contra el sandbox (Provet Cloud ID 9174) con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`: los 7 catálogos responden **200** (`/item/` con 176 registros), `GET /settings/department/` responde **200** (ids 1 y 3) y `financial_period_lock_date` es legible en lista y detalle. Evidencia en `EVIDENCIA_APIS.md §2.11-bis`. **Dos cosas siguen abiertas y NO son este ítem:** producción (ID 5904) no está medida — es otra plantilla, no hay credenciales — y `partial_refund` no se verificó a propósito, porque llamarlo crearía una reversión real; esa confirmación se pide por escrito. **Y el permiso no es el consumidor:** ningún archivo de `src/` llama a esos 7 endpoints, ver H-16. Historia previa, que se conserva porque nombra las claves exactas: **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
+| **T-5** | ✅ **CERRADO 2026-09-18 — Provet concedió los tres permisos.** Medido contra el sandbox (Provet Cloud ID 9174) con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`: los 7 catálogos responden **200** (`/item/` con 176 registros), `GET /settings/department/` responde **200** (ids 1 y 3) y `financial_period_lock_date` es legible en lista y detalle. Evidencia en `EVIDENCIA_APIS.md §2.11-bis`. **Dos cosas siguen abiertas y NO son este ítem:** producción (ID 5904) no está medida — es otra plantilla, no hay credenciales — y `partial_refund` no se verificó a propósito, porque llamarlo crearía una reversión real; esa confirmación se pide por escrito. **Actualización 2026-10-07 (soporte de Provet, por escrito):** 5904 aún no está habilitada (avisarán); `partial_refund` va con el permiso de facturas y exige escritura, que **no se pide** porque la app solo lee de Provet (`EVIDENCIA_APIS.md §2.11-bis`). **Y el permiso no es el consumidor:** ningún archivo de `src/` llama a esos 7 endpoints, ver H-16. Historia previa, que se conserva porque nombra las claves exactas: **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
 | **T-6** | ¿Se anula alguna vez desde Provet? P-6 puede responderlo sin preguntar | Dueña |
 
 ### Hallazgos abiertos el 2026-09-18
@@ -784,7 +784,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 |---|---|---|
 | **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar. **ABIERTO, causa acotada en Tarea 2 (2.12/2.13, 2026-10-03): ya no se pide `page_size=1000`; el default 50 está medido en 3 de 7 endpoints; Provet NO devuelve cabeceras de rate limit y la medición dio 0 × 429, así que el peso sigue siendo documentado — ver `### Resolved — Tarea 2`** | `EVIDENCIA_APIS.md §2.4`, `§2.14` |
 | **H-16** | ✅ **CERRADO 2026-09-21.** La pantalla de mapeo usa el catálogo maestro `GET /item/` (una llamada, no siete: `/item/` es la base polimórfica de los seis tipos, medido en `EVIDENCIA_APIS.md §2.11-quater`), más los `ROW-` de la cola marcados como "Sin ítem en Provet"; archivados y ocultos se muestran con distintivo. **Cero migración:** la clave `provetCode` guarda el id del item, el mismo espacio que `/item/`. **Cierra un defecto que estaba ahí desde siempre:** `reconcileMapping` borraba sin aviso el mapeo de todo ítem no facturado dentro de `PROVET_SYNC_WINDOW_DAYS`. Al implementar aparecieron dos más, también cerrados: el catálogo caído reabría ese borrado por la puerta del error (`preserveSavedCodes`), y elegir producto para un ítem ausente del mapeo guardado era un no-op silencioso (`setItemMapping`). Diseño en `docs/DISENO_H16_CATALOGO.md`. Historia previa: **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `EVIDENCIA_APIS.md §2.3`, §2.11-bis |
-| **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `01_PROJECT_REQUIREMENTS.md §1.2.1`. **Abierto, sin decidir:** Provet registra su propio `payment_type` y la app lo ignora para preguntarle a la recepcionista; si eligen distinto, el documento DIAN y el registro clínico divergen en silencio. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
+| **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `01_PROJECT_REQUIREMENTS.md §1.2.1`. **Decidido 2026-10-12 (T10, 10.20; respuestas de Jean del 2026-10-07):** la recepcionista sigue siendo la fuente del medio de pago del documento DIAN aunque Provet registre otro `payment_type` (cada forma de pago de Siigo lleva su cuenta contable y código de medio DIAN); la divergencia con el registro clínico se acepta. Pago mixto: no en T10 (se factura en Siigo Nube). Retenciones: no se envían (sin respuesta ⇒ por defecto). Detalle en `01_PROJECT_REQUIREMENTS.md §1.2.1`. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
 
 ### Evidencia medida el 2026-09-11 — no repetir como hallazgo nuevo
 
@@ -1538,6 +1538,75 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   la variable de repositorio, correr `backup.yml` tras el merge, probar el correo de fallo y el simulacro, confirmar
   Fluid. 2.200 tests.
 
+### Resolved — Tarea 9, cliente DIAN completo (2026-10-07)
+
+- **T9 cerrada con excepciones (2026-10-07, `AUDIT_REPORT.md §11.6`) — el adquirente sale identificado como pide la
+  DIAN (F9):** catálogo único de 9 tipos (CC, CE, NIT, PA, TI, PEP, PPT, NIT extranjero, documento extranjero; CC/NIT
+  3–13 dígitos); DV del NIT calculado (mód. 11) y validado, con aviso de NIT ambiguo; guard de servidor en
+  `siigoCustomerSchema` (lista blanca de `id_type`, formato por tipo, `check_digit` = DV) antes del claim; esquema
+  estricto para el formulario y tolerante para el historial; Persona/Empresa desde `customer_type` 1–4 o razón social,
+  editable en el drawer; nombres y apellidos de Provet sin re-partir; `address` + ciudad + responsabilidad fiscal
+  siempre en el bloque `customer` (rama X: solo cuentan al crear el tercero) desde **listas propias cerradas**
+  (Barranquilla `08001`, Bogotá, Medellín; 5 responsabilidades, `R-99-PN` por defecto) porque `/v1/cities` y
+  `/v1/fiscal-responsibilities` dan 404 en producción; defaults por admin en Ajustes. Consumidor final **no**
+  (respuesta de Jean). El código de 9.10 entró en `cd08596` con mensaje de otro commit; su `/code-review high` se
+  hizo tras el cierre (7 de 10 hallazgos aplicados). **Excepciones:** `{Co, 08, 08001}` sin observar en Siigo (primera emisión a un tercero nuevo, 👤 Jean);
+  códigos de error de 9.11 sin emisor; teléfono sigue obligatorio (la Res. DIAN 0165/2023 no lo exige); hallazgo D
+  (el servidor confía en el `customer` del navegador) mitigado, no resuelto; dirección y ciudad se exigen también a
+  terceros que ya existen en Siigo. 3.333 tests.
+
+### Resolved — Tarea 10, contrato Siigo (2026-10-12)
+
+- **T10 cerrada con excepciones (2026-10-12, `AUDIT_REPORT.md §12.6`) — cada petición a Siigo cumple el contrato y ningún
+  ítem sin justificar llega al documento DIAN (F10):** `Partner-Id` validado y enviado también en `POST /auth`
+  (`invalid_partner_id` sin petición si es inválido); una sola URL base (`SIIGO_API_BASE_URL`, `SIIGO_BASE_URL` como alias,
+  conflicto ⇒ error sin petición); espera acotada ante 429 en el POST de factura (clave nueva, misma marca, dentro del
+  deadline de 280 s) y una espera en las lecturas de reconciliación donde una persona espera; el navegador ya no reintenta
+  `requests_limit` en la emisión; ítem sin mapear bloqueado en el mapper y en el servidor (`payloadItemGuard.ts`, 400 antes
+  del claim, contra una instantánea de código e impuestos guardada en `catalog_mapping`; el código de respaldo vive allí,
+  no en `localStorage`); `mail.send` ligado a `stamp.send` y a un contacto; `stamp.send` fijado por el servidor al modo de BD;
+  catálogos con error tipado y paginados; textos de error corregidos; rutas `/api/products` y `/api/payment-types` borradas.
+  Redondeo **medido en sandbox (R1)**: 35.000 al 19 % y 58.000 al 5 % cuadran exactos; la app no cambia.
+  **Excepciones:** NC parcial sin guard de ítems y NC total/parcial sin espera ante 429 en el servidor; consulta con regalo
+  ⇒ 400 `total_mismatch`; el guard valida por conjunto de códigos, no por línea↔ítem de Provet (factura: cerrado en 10.25,
+  cada línea se cruza con su fila de `/invoicerow/`; NC parcial: abierto); redondeo no probado con
+  `quantity` > 1, descuentos ni varias líneas; `Retry-After` y el 429 nunca observados; `siigoRounding.ts` (borrado en 10.26;
+  fórmula refutada). 3.490 tests.
+- **Partner-Id:** el valor es el **nombre del software** en camelCase, no una credencial de Siigo; Jean fijó `factElectVet`
+  (2026-10-07). Verificar que Vercel (Production y Preview) y `.env.local` lo tengan antes de desplegar. Sustituye la nota
+  del backlog «`Partner-Id` regex… not tightened»: ya se valida (H-3, 10.5).
+- **H-17** (medio de pago, pago mixto, retenciones): decidido en 10.20, ver su fila arriba. Sin tarea nueva.
+- **Despliegue 👤:** tras desplegar 10.12 toda emisión da 400 hasta que un administrador haga Ajustes → Mapeo →
+  Sincronizar → Guardar (mapeos previos a 10.11 sin instantánea).
+
+### Resolved — Tarea 11, seguimiento del estado DIAN (2026-10-06)
+
+- **T11 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §10.6`) — el estado DIAN deja de escribirse una sola vez:**
+  `invoices` gana 8 columnas de seguimiento (aplicadas y verificadas en producción, 11.2). La pasada del endpoint de T6
+  (`/api/claims/reconcile`, cron horario) reconsulta a Siigo `GET /v1/invoices/{id}` o `/v1/credit-notes/{id}` de los
+  documentos con envío pedido y sin estado final, tras claims y reparaciones y con el cupo restante (calendario 5 min → 15 min → 1 h
+  → 6 h → 24 h; a las 72 h «Sin respuesta DIAN»; `Rejected` cada 24 h durante 30 días). Decisión pura **fail-closed**:
+  solo `Accepted` con CUFE/CUDE y `Rejected` explícito escriben; todo lo demás deja la fila igual. El motivo del rechazo
+  (`/stamp/errors`) se guarda en `invoices.dian_errors`, nunca en auditoría ni logs. Un rechazo **no libera el claim**
+  (`emitted` sigue bloqueando; se corrige y reenvía en Siigo Nube). NC aceptadas tarde cierran su claim
+  (`annulling` → `annulled`, NC parcial → `resolved` si cabe en el tope); solo una NC `Accepted` anula el original y el
+  servidor rechaza anular un original no `Accepted` (409 `source_not_accepted`). UI: «Rechazada por la DIAN» con detalle,
+  botón «Consultar DIAN» por fila (60 s por fila), aviso en la pantalla principal, razón `dian_pending` en la cola y panel
+  admin «Estado DIAN» en Ajustes. **Excepciones:** **P-1 abierto** (`scripts/medir-t11.ts` sin ejecutar;
+  `EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles). Preguntas 7–8 de §10.5 respondidas por Jean: corrige el admin/contadora en Siigo Nube; abandonar = anular en Siigo, fuera de la app. 3.121 tests.
+
+### Resolved — Tarea 5, cola autoritativa y bloqueo blando (2026-10-06)
+
+- **T5 cerrada con excepciones (2026-10-06, `AUDIT_REPORT.md §9.6`) — la cola deja de depender del navegador:**
+  `GET /api/consultations` cruza en una sola consulta (reloj de Postgres, fuera de la caché) `invoice_claims`,
+  historial y bloqueo, y devuelve por fila `PENDIENTE`/`EN_EDICIÓN`/`EN_PROCESO`/`FACTURADO`/`ERROR`; una consulta
+  anulada vuelve a la cola como re-facturable; si la BD falla, 200 sin estado y la cola vuelve al filtro por historial.
+  Bloqueo blando por puesto (`consultation_edit_locks`, TTL 90 s, latido 30 s, «Continuar de todos modos») que
+  **solo avisa**: ninguna ruta de emisión lo lee, el claim sigue siendo el único lock. Retirado el estado inventado
+  por el cliente («Borrador», `mergeQueueRows`, `setRowStatus`). **Excepciones:** **prueba manual con 2 navegadores
+  pendiente de Jean**; `POST /api/invoices` sigue sin mirar `invoices` (B9, decisión de Jean); índice duplicado
+  `invoices_consultation_id_idx`/`idx_invoices_consultation` sin decidir. 2.752 tests.
+
 ### Resolved — Tarea 6, reconciliación de claims huérfanos (2026-10-05)
 
 - **T6 cerrada con excepciones (2026-10-05, `AUDIT_REPORT.md §8.6`) — claims `pending`/`unknown`/`annulling` huérfanos:**
@@ -1550,6 +1619,14 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   después?) y **P2 sin medir**; falta verificar el disparo `schedule` del workflow y el correo de fallo. 2.549 tests.
 
 ## Last Update
+
+### T8 — identidad por persona: documentación de entorno (2026-10-13, microtarea 8.15)
+- `.env.example` documenta `LEGACY_SHARED_LOGIN` (solo el literal `off` apaga el login compartido; ausente ⇒ encendido;
+  rige tras redesplegar). `README.md` corrige las variables `*_PASSWORD_HASH` (scrypt, ya no SHA-256) y añade
+  «Per-person accounts». `01_PROJECT_REQUIREMENTS.md §2` añade la directiva de identidad.
+  `docs/DISENO_A3_REVOCACION.md`: adenda — la condición de §6 se cumple; epoch cacheado 60 s implementado.
+- **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
+  ausente → `usuarios.ts crear` por persona → todas entran y cambian la temporal → `LEGACY_SHARED_LOGIN=off` + redespliegue.
 
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
 
@@ -2767,7 +2844,7 @@ below is post-plan work, ordered by what blocks it.
   grounds: being paid to build the site, and the site processing billing. Hobby
   also retains runtime logs for **1 hour**, which is unworkable for a legal
   invoicing system — a 20:00 emission failure is undiagnosable by 08:00.
-- **`Partner-Id` regex.** `siigoApi.ts:26` accepts hyphens
+- **`Partner-Id` regex.** *(Resuelto en T10, 10.5 — ver «Resolved — Tarea 10»; texto histórico.)* `siigoApi.ts:26` accepts hyphens
   (`/^[A-Za-z0-9-]+$/`); Siigo documents it as alphanumeric without special
   characters. **Deliberately not tightened**: doing so blind could invalidate a
   value already configured in production. Verify the real value first.

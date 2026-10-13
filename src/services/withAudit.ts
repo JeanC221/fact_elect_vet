@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import type { NextRequest } from "next/server";
-import { verifySessionToken } from "@/services/auth";
+import { StaffUserStoreError, sessionUserId, verifySession } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { writeAuditEvent } from "@/services/auditLog";
 import type { AuditActorRole, AuditDescriber } from "@/mappers/auditEvent";
@@ -21,18 +21,18 @@ export function withAudit<A extends unknown[], R extends Response>(
 ): (req: NextRequest, ...args: A) => Promise<R> {
   return async (req, ...args) => {
     const requestCopy = cloneQuietly(req);
-    // Started now, not awaited: the role is the session's as the request began
+    // Started now, not awaited: the actor is the session's as the request began
     // (one that expires during a 280 s emission still gets its event).
-    const role = actorRole(req);
+    const actor = resolveActor(req);
     let res: R;
     try {
       res = await handler(req, ...args);
     } catch (err) {
-      schedule(() => record(describe, req, role, requestCopy, null, null));
+      schedule(() => record(describe, req, actor, requestCopy, null, null));
       throw err;
     }
     const responseCopy = cloneQuietly(res);
-    schedule(() => record(describe, req, role, requestCopy, res.status, responseCopy));
+    schedule(() => record(describe, req, actor, requestCopy, res.status, responseCopy));
     return res;
   };
 }
@@ -74,15 +74,29 @@ function queryOf(req: NextRequest): Record<string, string> {
   return query;
 }
 
+/** Who acted: the session's role and, for a person (not the shared login), their `staff_users.id` (T8, 8.12). */
+interface AuditActor {
+  role: AuditActorRole;
+  userId: string | null;
+}
+
+const ANONYMOUS: AuditActor = { role: "anonymous", userId: null };
+
 /** Never rejects: a session that cannot be verified is `anonymous`. */
-async function actorRole(req: NextRequest): Promise<AuditActorRole> {
+async function resolveActor(req: NextRequest): Promise<AuditActor> {
   try {
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-    const session = token ? await verifySessionToken(token) : null;
-    if (!session) return "anonymous";
-    return session.admin ? "admin" : "employee";
-  } catch {
-    return "anonymous";
+    const session = token ? await verifySession(token) : null;
+    if (!session) return ANONYMOUS;
+    return { role: session.admin ? "admin" : "employee", userId: sessionUserId(session) };
+  } catch (err) {
+    // T8 (8.6): started together with the route, so it shares the guard's
+    // `staff_users` read; if that read failed the guard answered 503 and
+    // nothing happened. Logged anyway, so a dropped event is never silent.
+    if (err instanceof StaffUserStoreError) {
+      console.error("[audit] sesión no verificable (staff_users); evento omitido", { code: err.code });
+    }
+    return ANONYMOUS;
   }
 }
 
@@ -90,14 +104,14 @@ async function actorRole(req: NextRequest): Promise<AuditActorRole> {
 async function record(
   describe: AuditDescriber,
   req: NextRequest,
-  rolePromise: Promise<AuditActorRole>,
+  actorPromise: Promise<AuditActor>,
   requestCopy: Request | Response | null,
   status: number | null,
   responseCopy: Request | Response | null,
 ): Promise<void> {
   let event = "desconocido";
   try {
-    const role = await rolePromise;
+    const { role, userId } = await actorPromise;
     // Every wrapped route sits behind requireSession/requireAdmin: without a
     // session the guard refused it before anything happened, and recording it
     // would let anyone fill the table (§7.2-A5).
@@ -110,7 +124,8 @@ async function record(
     });
     if (!described) return;
     event = described.event;
-    await writeAuditEvent({ ...described, actor_role: role, vercel_id: req.headers.get("x-vercel-id") });
+    // Role and id always come from the session; whatever the describer set is overwritten.
+    await writeAuditEvent({ ...described, actor_role: role, actor_user_id: userId, vercel_id: req.headers.get("x-vercel-id") });
   } catch {
     console.error("[audit] no se pudo construir el evento", event);
   }

@@ -57,7 +57,7 @@ Hacerlo con un artefacto real, desde una carpeta vacía. Reemplazar `AAAA-MM-DD`
    psql "$URL" -At -c "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                        WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity"
    ```
-   Aceptación: `CONTEOS IGUALES` y 0 tablas sin RLS (las 6 tablas con `relrowsecurity = true`).
+   Aceptación: `CONTEOS IGUALES` y 0 tablas sin RLS (todas las tablas de `public` con `relrowsecurity = true`; son 7 desde T5, el recuento no se fija).
 7. **Limpiar** (el volcado en claro no debe quedar en disco):
    ```bash
    docker rm -f restore-test
@@ -91,7 +91,7 @@ Hacerlo con un artefacto real, desde una carpeta vacía. Reemplazar `AAAA-MM-DD`
    pg_restore --dbname="$NEW" --no-owner --no-privileges --exit-on-error -L lista.txt db.dump
    ```
    Si falla por objetos ya existentes, no usar `--clean` a ciegas: leer el error y decidir.
-5. **Verificar** con los pasos de §1.6 apuntando a `$NEW` (conteos vs `counts.txt`, RLS en las 6 tablas).
+5. **Verificar** con los pasos de §1.6 apuntando a `$NEW` (conteos vs `counts.txt`, RLS en todas las tablas de `public` (7 desde T5)).
 6. **Re-correr los dos SQL de T3** en el SQL Editor del proyecto nuevo (no vienen en el volcado porque
    `--no-privileges` y los roles no son parte de `public`):
    - `docs/SQL_T3_auditoria.sql` (idempotente; confirmar V1–V5)

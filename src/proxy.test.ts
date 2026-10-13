@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { resolve } from "node:path";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { SRC, reachableFrom } from "@/test/importGraph";
+import { staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
   anonymousRequest,
@@ -286,6 +290,119 @@ describe("proxy — A-3: rotating a password revokes live sessions", () => {
     const req = await sessionRequest("/", EMPLOYEE, { method: "GET" });
     delete process.env.EMPLOYEE_PASSWORD_HASH;
     const res = await proxy(req);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});
+
+/**
+ * T8 (8.6, §13.2-C) — the proxy is the OPTIMISTIC check: signature, expiry and
+ * the token's role, no I/O (Next.js auth guide). A person's row is checked by
+ * `verifySession` in the route guards and server pages, so a database outage
+ * never turns the proxy into a 401 for the whole clinic.
+ */
+describe("proxy — T8: optimistic, no database", () => {
+  afterEach(() => {
+    delete process.env.LEGACY_SHARED_LOGIN;
+  });
+
+  async function personRequest(path: string, method: string, row: Record<string, unknown> = {}) {
+    const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken(row)}` });
+    return new NextRequest(new URL(`https://app.local${path}`), { method, headers });
+  }
+
+  it("does not import the database client or the staff_users store, even transitively", () => {
+    const reached = reachableFrom(resolve(SRC, "proxy.ts"));
+    expect(reached.size).toBeGreaterThan(1);
+    for (const mod of ["services/db.ts", "services/staffUserStore.ts", "services/auth.ts"]) {
+      expect(reached.has(resolve(SRC, mod))).toBe(false);
+    }
+  });
+
+  it("lets a person's token through with no database at all (the guard checks the row)", async () => {
+    expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
+  });
+
+  it("routes on the token's role: a person employee gets 403 on an admin route", async () => {
+    expect((await proxy(await personRequest("/api/invoice-claims", "GET"))).status).toBe(403);
+    expect((await proxy(await personRequest("/api/invoice-claims", "GET", { role: "admin" }))).status).toBe(200);
+  });
+
+  it("refuses a shared session once LEGACY_SHARED_LOGIN=off: API 401, page to /login", async () => {
+    const api = await sessionRequest("/api/products", EMPLOYEE, { method: "GET" });
+    const page = await sessionRequest("/", EMPLOYEE, { method: "GET" });
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    expect((await proxy(api)).status).toBe(401);
+    const res = await proxy(page);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+
+  it("a person's session is unaffected by the shared-login switch", async () => {
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
+  });
+});
+
+/**
+ * T8 (8.8, §13.2-C/E) — a person who must change the password (`mcp`): every
+ * page goes to `/settings/password` and every API answers 403
+ * `password_change_required`, admin routes and admins included. Only the
+ * change page itself (and the server actions that post to it: the change and
+ * the logout) is let through.
+ */
+describe("proxy — T8 (8.8): forced password change", () => {
+  async function mcpRequest(path: string, method = "GET", row: Record<string, unknown> = {}) {
+    const token = await staffSessionToken({ must_change_password: true, ...row });
+    const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${token}` });
+    return new NextRequest(new URL(`https://app.local${path}`), { method, headers });
+  }
+
+  it.each(["/", "/settings", "/settings/profile", "/settings/credentials", "/settings/password/x", "/settings/passwords"])(
+    "redirects the page %s to /settings/password",
+    async (path) => {
+      for (const role of ["employee", "admin"]) {
+        const res = await proxy(await mcpRequest(path, "GET", { role }));
+        expect(res.status).toBe(307);
+        expect(res.headers.get("location")).toBe("https://app.local/settings/password");
+      }
+    },
+  );
+
+  it.each([
+    ["/api/products", "GET"],
+    ["/api/invoices", "POST"],
+    ["/api/invoice-claims", "GET"],
+    ["/api/emission-mode", "PUT"],
+    ["/api/settings/password", "POST"],
+  ])("answers %s %s with 403 password_change_required", async (path, method) => {
+    for (const role of ["employee", "admin"]) {
+      const res = await proxy(await mcpRequest(path, method, { role }));
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toEqual({
+        error: { code: "password_change_required", message: "Debe cambiar su contraseña antes de continuar." },
+      });
+    }
+  });
+
+  it("lets the change page through, GET and the server actions' POST", async () => {
+    for (const method of ["GET", "POST"]) {
+      expect((await proxy(await mcpRequest("/settings/password", method))).status).toBe(200);
+    }
+  });
+
+  it("a session without mcp is not redirected, and may open the change page too", async () => {
+    const plain = async (path: string) => {
+      const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken()}` });
+      return proxy(new NextRequest(new URL(`https://app.local${path}`), { headers }));
+    };
+    expect((await plain("/")).status).toBe(200);
+    expect((await plain("/api/products")).status).toBe(200);
+    expect((await plain("/settings/password")).status).toBe(200);
+  });
+
+  it("no session at all on the change page ⇒ /login, as everywhere", async () => {
+    const res = await proxy(anonymousRequest("/settings/password"));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
   });

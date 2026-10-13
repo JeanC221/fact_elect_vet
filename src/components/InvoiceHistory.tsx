@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Ban, Code, Eye, FileText, Loader2 } from "lucide-react";
+import { Ban, Code, Eye, FileText, Loader2, RefreshCw } from "lucide-react";
 import { StatusBadge } from "./StatusBadge";
 import { HistoryFilterBar } from "./HistoryFilterBar";
 import { SortableHeader } from "./SortableHeader";
@@ -13,6 +13,8 @@ import {
 } from "./Pagination";
 import {
   buildInvoiceHistory,
+  canCheckDian,
+  formatDianCheckedAgo,
   filterInvoiceHistory,
   paginateHistory,
   type HistoryStatusFilter,
@@ -42,6 +44,8 @@ const COLUMNS = [
   "Total",
   "Pago",
   "Emitida",
+  "Emitida por",
+  "Anulada por",
   "Estado DIAN",
   "PDF/XML",
 ] as const;
@@ -53,6 +57,11 @@ interface InvoiceHistoryProps {
   onDownload?: (invoiceId: string, format: "pdf" | "xml") => void;
   onAnnul?: (invoiceId: string) => void;
   onViewSnapshot?: (row: InvoiceHistoryRow) => void;
+  /** Manual DIAN status check (11.12). Without it the «Consultar DIAN» button is not shown. */
+  onCheckDian?: (invoiceId: string) => void;
+  busyDianCheck?: string | null;
+  /** Injectable clock for «hace N min» (tests). */
+  now?: Date;
 }
 
 export function InvoiceHistory({
@@ -62,6 +71,9 @@ export function InvoiceHistory({
   onDownload,
   onAnnul,
   onViewSnapshot,
+  onCheckDian,
+  busyDianCheck = null,
+  now,
 }: InvoiceHistoryProps) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<HistoryStatusFilter>("All");
@@ -117,6 +129,8 @@ export function InvoiceHistory({
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={handleSort} className={TH} />
+              <th className={`${TH} font-semibold text-muted`}>Emitida por</th>
+              <th className={`${TH} font-semibold text-muted`}>Anulada por</th>
               <SortableHeader label="Estado DIAN" column="status" sort={sort} onSort={handleSort} className={TH} />
               <th className="px-3 py-2 text-left font-semibold text-muted">PDF/XML</th>
             </tr>
@@ -143,7 +157,20 @@ export function InvoiceHistory({
                   <td className="border-l border-grid-line px-3 py-2 font-medium text-slate-text">{r.total}</td>
                   <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.paymentMethod}</td>
                   <td className="border-l border-grid-line px-3 py-2 text-muted">{formatDate(r.emittedAt)}</td>
-                  <td className="border-l border-grid-line px-3 py-2"><StatusBadge status={r.status} /></td>
+                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.emittedByName ?? "—"}</td>
+                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.annulledByName ?? "—"}</td>
+                  <td className="border-l border-grid-line px-3 py-2"><StatusBadge status={r.status} />
+                    {r.status === "Rejected" && r.dianErrors && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-2xs text-status-rejected-text">Ver detalle del rechazo</summary>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-2xs text-slate-text">{r.dianErrors}</p>
+                        <p className="mt-1 text-2xs text-muted">No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.</p>
+                      </details>
+                    )}
+                    {r.dianCheckedAt && (
+                      <div className="text-2xs text-muted">Última consulta DIAN: {formatDianCheckedAgo(r.dianCheckedAt, now ?? new Date())}</div>
+                    )}
+                  </td>
                   <td className="border-l border-grid-line px-3 py-2">
                     <div className="flex items-center gap-1">
                       {onViewSnapshot && (
@@ -157,6 +184,11 @@ export function InvoiceHistory({
                       <button type="button" disabled={busyDownload?.invoiceId === r.invoiceId || r.status !== "Accepted"} onClick={() => onDownload?.(r.invoiceId, "xml")} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-50" aria-label="Descargar XML" title={r.status === "Accepted" ? "Descargar XML" : "XML disponible solo tras ser aceptada por la DIAN"}>
                         {busyDownload?.invoiceId === r.invoiceId && busyDownload.format === "xml" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Code className="h-3.5 w-3.5" aria-hidden="true" />}
                       </button>
+                      {onCheckDian && canCheckDian(r) && (
+                        <button type="button" disabled={busyDianCheck === r.invoiceId} onClick={() => onCheckDian(r.invoiceId)} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-50" aria-label="Consultar DIAN" title="Consultar DIAN">
+                          {busyDianCheck === r.invoiceId ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                        </button>
+                      )}
                       {r.status === "Accepted" && onAnnul && (
                         <button type="button" onClick={() => onAnnul(r.invoiceId)} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-status-rejected-text" aria-label="Anular factura" title="Anular factura">
                           <Ban className="h-3.5 w-3.5" aria-hidden="true" />

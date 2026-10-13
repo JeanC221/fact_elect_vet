@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { sessionUserId } from "@/services/auth";
 import { requireAdmin } from "@/services/routeGuard";
 import { bearerToken, verifyCronSecret } from "@/services/cronAuth";
 import { readSiigoRequestCap, runClaimReconciliation, type ReconcileRunSummary } from "@/services/claimReconciler";
 import { claimReconcileSlot } from "@/services/reconcileThrottle";
+import { runDianRefresh } from "@/services/dianRefresher";
 import { getSiigoAccessToken } from "@/services/siigoAuth";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
 import type { ReconcileTrigger } from "@/mappers/auditEvent";
@@ -25,24 +27,26 @@ export const maxDuration = 300;
  * Blast radius of a leaked secret: it only starts passes (leased, idempotent,
  * capped per pass, at most one cron/admin pass per 2 minutes — an atomic start
  * slot, `reconcileThrottle.ts`) and the answer carries counts and codes only —
- * no consultation, document or customer data. Besides that slot
+ * no consultation, document or customer data. Task 11.8: after the claims,
+ * the DIAN status refresh (`dianRefresher.ts`) runs on what they left of the
+ * Siigo cap (none left → it does not run, `dian: null`). Besides that slot
  * (`ops.reconcile_start`) and the pass's own events, this route writes nothing.
  */
 
 const errorResponse = (status: number, code: string, message: string) =>
   NextResponse.json({ error: { code, message } }, { status });
 
-type Caller = { ok: true; trigger: Exclude<ReconcileTrigger, "queue"> } | { ok: false; response: NextResponse };
+type Caller = { ok: true; trigger: Exclude<ReconcileTrigger, "queue">; actorUserId: string | null } | { ok: false; response: NextResponse };
 
 async function authenticate(req: NextRequest): Promise<Caller> {
   const token = bearerToken(req.headers);
   if (token !== null) {
     const auth = verifyCronSecret(token);
     if (!auth.ok) return { ok: false, response: errorResponse(auth.status, auth.code, auth.message) };
-    return { ok: true, trigger: "cron" };
+    return { ok: true, trigger: "cron", actorUserId: null };
   }
   const guard = await requireAdmin(req);
-  return guard.ok ? { ok: true, trigger: "admin" } : guard;
+  return guard.ok ? { ok: true, trigger: "admin", actorUserId: sessionUserId(guard.payload) } : guard;
 }
 
 /** Counts and codes only (§8.2-E): never consultation ids, document ids or amounts. */
@@ -62,6 +66,7 @@ function summaryBody(summary: ReconcileRunSummary) {
     stop: summary.stop,
     codes,
     historyRepairs,
+    dian: summary.dian,
   };
 }
 
@@ -71,7 +76,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!caller.ok) return caller.response;
 
   try {
-    if (!(await claimReconcileSlot(caller.trigger))) {
+    if (!(await claimReconcileSlot(caller.trigger, undefined, caller.actorUserId))) {
       return NextResponse.json({ throttled: true, trigger: caller.trigger });
     }
   } catch (err) {
@@ -84,8 +89,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    const trigger = caller.trigger;
     const summary = await runClaimReconciliation(
-      { trigger: caller.trigger, maxSiigoRequests: await readSiigoRequestCap() },
+      {
+        trigger,
+        actorUserId: caller.actorUserId,
+        maxSiigoRequests: await readSiigoRequestCap(),
+        dianRefresh: ({ maxSiigoRequests, getSiigo }) =>
+          runDianRefresh({ trigger, actorUserId: caller.actorUserId, maxSiigoRequests }, { getSiigo, deadline }),
+      },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );
     return NextResponse.json(summaryBody(summary));

@@ -58,7 +58,9 @@ async function releaseCreditNoteClaim(req: NextRequest): Promise<NextResponse> {
       {
         error: {
           code: "claim_resolved",
-          message: "Esta nota crédito ya se emitió en Siigo. Desbloquearla permitiría emitir un segundo documento ante la DIAN.",
+          message:
+            "Esta nota crédito ya existe en Siigo (aceptada, sin aceptación o rechazada por la DIAN). " +
+            "Desbloquearla permitiría emitir un segundo documento ante la DIAN.",
         },
       },
       { status: 409 },

@@ -4,6 +4,12 @@ export interface TtlFlight<K, T> {
   run(key: K, fn: () => Promise<T>, join?: JoinOptions): Promise<T>;
   /** Drops every cached value; runs already in flight will not store theirs. */
   clear(): void;
+  /**
+   * Drops the value of `key` and detaches its flight: the next `run(key)` reads
+   * afresh instead of joining a run that started before. Runs already in
+   * flight (any key) will not store theirs.
+   */
+  invalidate(key: K): void;
 }
 
 /**
@@ -43,6 +49,11 @@ export function ttlFlight<K, T>(ttlMs: number, now: () => number = () => Date.no
     clear() {
       generation++;
       cache.clear();
+    },
+    invalidate(key) {
+      generation++;
+      cache.delete(key);
+      flight.forget(key);
     },
   };
 }

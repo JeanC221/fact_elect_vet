@@ -8,7 +8,9 @@ import { toCents } from "@/schemas/provet";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   acquireCreditNoteClaim,
@@ -19,9 +21,13 @@ import {
   releaseCreditNoteClaim,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 import { withAudit } from "@/services/withAudit";
 import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
+import { catalogMappingSchema, type ItemMapping } from "@/mappers/catalogMapping";
+import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { getPool } from "@/services/db";
 import { partialCreditNoteRequestSchema as requestSchema } from "@/schemas/partialCreditNoteRequest";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +40,20 @@ function provablyCreatedNothing(err: unknown): boolean {
 }
 
 const fail = (status: number, code: string, message: string) => NextResponse.json({ error: { code, message } }, { status });
+
+/**
+ * Task 10.23 — `catalog_mapping.items` for `checkPayloadItems`, same rule as
+ * the invoice's `readCatalogMapping`: an unreadable value is `null` (blocks),
+ * never `[]` passed off as a valid mapping; no row → `[]` (every code
+ * unmapped). A query failure throws.
+ */
+async function readItemMapping(): Promise<ItemMapping[] | null> {
+  const result = await getPool().query<{ items: unknown }>("SELECT items FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return [];
+  const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
+  if (!items.success) console.error("[partial-credit-notes] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
+  return items.success ? items.data : null;
+}
 
 /**
  * Task 1.6 — shortest POST worth sending (same design value as task 1.5).
@@ -80,6 +100,8 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
 
   let parsed: z.infer<typeof requestSchema>;
   try {
@@ -98,6 +120,20 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   if (!PARTIAL_ALLOWED_DIAN_REASONS.includes(payload.reason)) {
     return fail(400, "reason_not_allowed", "El motivo 2 (Anulación) no aplica a una nota crédito parcial. Si Provet revirtió la factura completa, use Anular en el historial.");
   }
+
+  // Task 10.23 (§12.2-D.2) — every line's code and taxes against the
+  // mapping's snapshot, like the invoice (10.12): the browser builds them
+  // (`toPartialCreditNotePayload`) and a direct POST could send any. Before
+  // Provet, the claim and Siigo: nothing is read, held or sent on a refusal.
+  let itemMapping: ItemMapping[] | null;
+  try {
+    itemMapping = await readItemMapping();
+  } catch (err) {
+    console.error("[partial-credit-notes] no se pudo leer catalog_mapping (ítems) antes del claim:", err);
+    return fail(503, "database_unavailable", "No se pudo leer la configuración de la base de datos. No se envió la nota crédito a Siigo y no quedó bloqueada; puede reintentar.");
+  }
+  const itemCheck = checkPayloadItems(payload.items, itemMapping);
+  if (!itemCheck.ok) return fail(400, itemCheck.code, itemCheck.message);
 
   // --- Re-derive the credit note from Provet ---------------------------------
   let analysis;
@@ -168,12 +204,31 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       idempotencyKey,
       amountCents: analysis.totalCents,
       invoiceTotalCents,
+      actorUserId,
     });
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
     postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
-    const response = await submitCreditNote(outbound, accessToken, partnerId, idempotencyKey, postTimeoutMs);
+    // Task 10.24 — a 429 is waited out (new key per retry) only if a short
+    // POST still fits after the wait: no reconciliation follows here, so the
+    // reserve is the short POST alone. The final 429 releases the claim below.
+    const response = await submitWithRateLimitWait(
+      (key, timeout) => {
+        postTimeoutMs = timeout;
+        return submitCreditNote(outbound, accessToken, partnerId, key, timeout);
+      },
+      {
+        idempotencyKey,
+        timeoutMs: postTimeoutMs,
+        deadline,
+        waits: { count: 0 },
+        minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+        afterPostReserveMs: () => 0,
+        logLabel: `[partial-credit-notes] ${provetCreditNoteId} `,
+        provablyCreatedNothing,
+      },
+    );
     // Task 4.4 (§6.2-A, D3) — claim closed + the credit note's history row
     // (display fields copied from the original's row in the database) in one
     // transaction. Never throws: the document IS in Siigo, so a database
@@ -187,6 +242,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       consultationId: analysis.consultationId,
       siigoInvoiceId: payload.invoice,
       response,
+      actorUserId,
     });
     return NextResponse.json({ ...response, provetCreditNoteId, history });
   } catch (err) {

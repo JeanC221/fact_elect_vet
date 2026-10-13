@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { siigoErrorSchema } from "@/schemas/siigo";
-import { SiigoApiError, SIIGO_POST_TIMEOUT_MS } from "./siigoApi";
+import { SiigoApiError, SIIGO_POST_TIMEOUT_MS, partnerIdHeaderSchema } from "./siigoApi";
 import { singleFlight } from "./singleFlight";
+import { siigoApiBaseUrl } from "./siigoConfig";
 import {
   fetchWithTimeout,
   HttpTimeoutError,
@@ -40,14 +41,6 @@ const tokenFlight = singleFlight<string, SiigoAuthResult>();
 /** Reset the in-memory token cache (test hook). */
 export function resetSiigoAuthCache(): void {
   tokenCache.clear();
-}
-
-function siigoBaseUrl(): string {
-  return (
-    process.env.SIIGO_API_BASE_URL ??
-    process.env.SIIGO_BASE_URL ??
-    "https://api.siigo.com"
-  );
 }
 
 function requireEnv(name: string): string {
@@ -122,7 +115,7 @@ export async function getSiigoAccessToken(
   credentials?: SiigoCredentials,
   deadline?: Deadline,
 ): Promise<SiigoAuthResult> {
-  const baseUrl = siigoBaseUrl();
+  const baseUrl = siigoApiBaseUrl();
   const { username, accessKey, partnerId } = resolveCreds(credentials);
   const key = cacheKeyFor(partnerId, username, accessKey);
 
@@ -162,13 +155,21 @@ async function requestSiigoToken(
   const timeoutMs =
     remaining === undefined ? SIIGO_POST_TIMEOUT_MS : Math.min(SIIGO_POST_TIMEOUT_MS, remaining);
 
+  // Siigo's Autenticación page lists Partner-Id as a header of POST /auth. An
+  // invalid value is rejected here, before any request, so it never counts as
+  // an auth failure against Siigo.
+  const validPartnerId = partnerIdHeaderSchema.safeParse(partnerId);
+  if (!validPartnerId.success) {
+    throw new SiigoAuthError("invalid_partner_id", validPartnerId.error.issues[0].message);
+  }
+
   let res: Response;
   try {
     res = await fetchWithTimeout(
       `${baseUrl}/auth`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Partner-Id": validPartnerId.data },
         body: JSON.stringify({ username, access_key: accessKey }),
       },
       timeoutMs,

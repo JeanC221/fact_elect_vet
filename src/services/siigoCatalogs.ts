@@ -9,7 +9,8 @@ import {
   type SiigoDocumentTypeCatalogEntry,
   type SiigoSeller,
 } from "@/schemas/siigo";
-import { SiigoApiError, toSiigoError } from "./siigoApi";
+import { SiigoApiError, toSiigoError, partnerIdHeaderSchema } from "./siigoApi";
+import { siigoApiBaseUrl } from "./siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
 
 /**
@@ -18,23 +19,23 @@ import { fetchWithTimeout, HttpTimeoutError } from "./httpTimeout";
  */
 const SIIGO_CATALOG_TIMEOUT_MS = 30_000;
 
-/** Base URL for the Siigo Nube API (override via SIIGO_API_BASE_URL env var). */
-function siigoBaseUrl(): string {
-  return process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com";
-}
-
 /** Shared GET with Partner-Id + Authorization headers; Zod-validates the response. */
 async function getFromSiigo(
   path: string, schema: z.ZodType<unknown>, accessToken: string, partnerId: string,
 ): Promise<unknown> {
+  const validPartnerId = partnerIdHeaderSchema.safeParse(partnerId);
+  if (!validPartnerId.success) {
+    throw new SiigoApiError("invalid_partner_id", validPartnerId.error.issues[0].message);
+  }
+  const url = `${siigoApiBaseUrl()}${path}`;
   let res: Response;
   try {
     res = await fetchWithTimeout(
-      `${siigoBaseUrl()}${path}`,
+      url,
       {
         method: "GET",
         headers: {
-          "Partner-Id": partnerId,
+          "Partner-Id": validPartnerId.data,
           Authorization: `Bearer ${accessToken}`,
         },
       },
@@ -50,8 +51,30 @@ async function getFromSiigo(
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
   }
   if (!res.ok) throw await toSiigoError(res);
-  return schema.parse(await res.json());
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch (err) {
+    // The timeout signal stays armed while the body streams (fetchWithTimeout).
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new SiigoApiError(
+        "request_timeout",
+        `Siigo no respondió en ${SIIGO_CATALOG_TIMEOUT_MS / 1000} s al consultar ${path}.`,
+      );
+    }
+    throw new SiigoApiError("invalid_payload", `La respuesta de Siigo en ${path} no es JSON válido.`);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new SiigoApiError("invalid_payload", `La respuesta de Siigo en ${path} no tiene el formato esperado.`);
+  }
+  return parsed.data;
 }
+
+/** Items per catalog page (B11); the doc's default of 25 would need 4x the requests. */
+const CATALOG_PAGE_SIZE = 100;
+/** Hard stop for paging a catalog; hitting it with items left is an explicit error, never a silent cut. */
+const CATALOG_MAX_PAGES = 10;
 
 /** Siigo's paginated list envelope — GET /v1/products returns this, not a bare array. */
 const siigoPaginatedSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
@@ -64,6 +87,33 @@ const siigoPaginatedSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
     results: z.array(itemSchema),
   });
 
+/**
+ * Reads every page of a paginated catalog (`page_size=100`, up to
+ * CATALOG_MAX_PAGES). Each page goes through `getFromSiigo`, so it keeps that
+ * path's timeout, typed errors and 429 status/`Retry-After` (task 10.6/10.18).
+ */
+async function getAllPages<T>(
+  path: string, itemSchema: z.ZodType<T>, accessToken: string, partnerId: string,
+): Promise<T[]> {
+  const schema = siigoPaginatedSchema(itemSchema);
+  const items: T[] = [];
+  for (let page = 1; page <= CATALOG_MAX_PAGES; page++) {
+    const body = await getFromSiigo(
+      `${path}?page=${page}&page_size=${CATALOG_PAGE_SIZE}`, schema, accessToken, partnerId,
+    ) as z.infer<typeof schema>;
+    items.push(...body.results);
+    const total = body.pagination.total_results;
+    const done = total !== undefined
+      ? items.length >= total || body.results.length === 0
+      : body.results.length < CATALOG_PAGE_SIZE;
+    if (done) return items;
+  }
+  throw new SiigoApiError(
+    "catalog_truncated",
+    `El catálogo ${path} de Siigo supera ${CATALOG_MAX_PAGES * CATALOG_PAGE_SIZE} registros; no se leyó completo.`,
+  );
+}
+
 /** Fetch active Siigo payment types (GET /v1/payment-types?document_type=FV). */
 export async function fetchPaymentTypes(
   accessToken: string, partnerId: string, documentType = "FV",
@@ -72,13 +122,11 @@ export async function fetchPaymentTypes(
   return z.array(siigoPaymentTypeSchema).parse(await getFromSiigo(path, z.array(siigoPaymentTypeSchema), accessToken, partnerId));
 }
 
-/** Fetch active Siigo products (GET /v1/products — paginated: unwraps `results`). */
+/** Fetch active Siigo products (GET /v1/products — paginated: all pages). */
 export async function fetchProducts(
   accessToken: string, partnerId: string,
 ): Promise<SiigoProduct[]> {
-  const schema = siigoPaginatedSchema(siigoProductSchema);
-  const page = await getFromSiigo("/v1/products", schema, accessToken, partnerId) as z.infer<typeof schema>;
-  return page.results;
+  return getAllPages("/v1/products", siigoProductSchema, accessToken, partnerId);
 }
 
 export async function fetchDocumentTypes(
@@ -98,11 +146,9 @@ export async function fetchAllDocumentTypes(
   ]);
   return [...fv, ...nc];
 }
-/** Fetch active Siigo users/sellers (GET /v1/users — paginated: unwraps `results`). */
+/** Fetch active Siigo users/sellers (GET /v1/users — paginated: all pages). */
 export async function fetchSellers(
   accessToken: string, partnerId: string,
 ): Promise<SiigoSeller[]> {
-  const schema = siigoPaginatedSchema(siigoSellerSchema);
-  const page = await getFromSiigo("/v1/users", schema, accessToken, partnerId) as z.infer<typeof schema>;
-  return page.results;
+  return getAllPages("/v1/users", siigoSellerSchema, accessToken, partnerId);
 }

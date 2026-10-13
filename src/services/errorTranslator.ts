@@ -1,7 +1,10 @@
 import { SiigoApiError } from "./siigoApi";
+import { SiigoConfigError } from "./siigoConfig";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
-import { EmptyConsultationError, MissingEmissionSettingError } from "@/mappers/provetToSiigo";
+import { EmptyConsultationError, MissingEmissionSettingError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
+import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
+import { MissingCustomerAddressError } from "@/mappers/customerAddress";
 
 /** Action the user can take to resolve the error. */
 export type QuickAction =
@@ -36,16 +39,44 @@ interface TranslationEntry {
 const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   invalid_identification: {
     message:
-      "La cédula o NIT ingresado no es válido para procesamiento DIAN. Corrija la identificación y reintente.",
+      "El tipo o el número de identificación del cliente no es válido para la DIAN. Revise que el número corresponda al tipo de documento elegido, corríjalo y reintente.",
     severity: "error",
     quickAction: "edit_identification",
     retryable: false,
   },
+  bad_dv: {
+    message:
+      "El dígito de verificación no corresponde al NIT. Corrija el NIT o su dígito (ej. 900123456-8) y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  ambiguous_nit: {
+    message:
+      "El NIT es ambiguo: no se sabe cuál es el dígito de verificación. Escríbalo con guion antes del dígito (ej. 900123456-8) y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  unsupported_id_type: {
+    message:
+      "El tipo de documento del cliente no está soportado para facturar. Elija otro tipo de documento en la identificación del cliente y reintente.",
+    severity: "error",
+    quickAction: "edit_identification",
+    retryable: false,
+  },
+  missing_city: {
+    message:
+      "No se pudo determinar la ciudad del cliente y no hay una ciudad por defecto. Pida a un administrador que configure la ciudad por defecto en Ajustes → Mapeo de Catálogo, o elija la ciudad del cliente.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   invalid_total_payments: {
     message:
-      "El total pagado no coincide con el subtotal de los ítems facturados. Verifique los montos.",
+      "Siigo calculó un total distinto al de los pagos: es una diferencia de redondeo entre la app y Siigo. No se creó ninguna factura. Avise al administrador; no hay nada que corregir en los pagos.",
     severity: "error",
-    quickAction: "edit_payments",
+    quickAction: "none",
     retryable: false,
   },
   parameter_required: {
@@ -155,10 +186,12 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     retryable: false,
   },
   emission_time_budget_exhausted: {
-    // Task 1.5. The claim is parked in `unknown`: a blind retry is exactly
+    // Task 1.5 / 10.19. The claim is parked in `unknown`: a blind retry is exactly
     // what must not happen, so retryable: false like reconciliation_truncated.
+    // One text for the three causes (no time to retry, to reconcile, or to read
+    // the detail); the error detail says whether the invoice already exists.
     message:
-      "Siigo falló y no se reintentó por tiempo. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+      "No quedó tiempo para confirmar el resultado en Siigo; la consulta quedó bloqueada. El detalle dice si la factura ya existe: no la reemita, revísela en Siigo Nube.",
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -263,10 +296,59 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
     quickAction: "none",
     retryable: false,
   },
+  unmapped_item: {
+    // 10.10/10.12. Server-side twin of UnmappedItemError; the detail names the lines.
+    message:
+      "Hay líneas cuyo código de Siigo no está en el mapeo guardado. Mapee el ítem en Ajustes → Mapeo de catálogos y recargue la consulta. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  item_taxes_mismatch: {
+    // 10.12. Taxes sent differ from the saved mapping; nothing reached Siigo.
+    message:
+      "Los impuestos de alguna línea no coinciden con el mapeo guardado. Recargue la consulta; si el impuesto cambió en Siigo, sincronice y guarde el mapeo en Ajustes. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  invalid_partner_id: {
+    // 10.5. SIIGO_PARTNER_ID is not a valid Partner-Id header (3–100 alphanumerics).
+    message:
+      "El Partner-Id configurado para Siigo no es válido (nombre del software, 3 a 100 letras o números, sin espacios). Avise al administrador para corregir SIIGO_PARTNER_ID. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  header_required: {
+    // Siigo rejected the request for a missing required header (e.g. Partner-Id).
+    message:
+      "Siigo rechazó la petición por falta de una cabecera obligatoria (Partner-Id). Avise al administrador; reintentar no lo soluciona.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  siigo_base_url_conflict: {
+    // 10.2. SIIGO_API_BASE_URL and SIIGO_BASE_URL differ: refused before any request.
+    message:
+      "La configuración de la URL de Siigo es contradictoria (SIIGO_API_BASE_URL y SIIGO_BASE_URL difieren). Avise al administrador. No se envió nada a Siigo.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
+  catalog_truncated: {
+    // 10.18. Catalog paging hit the page cap; the sync is incomplete and is not saved.
+    message:
+      "El catálogo de Siigo es más grande de lo que la app puede leer de una vez, así que la sincronización quedó incompleta. Avise al administrador.",
+    severity: "error",
+    quickAction: "none",
+    retryable: false,
+  },
   requests_limit: {
-    message: "Servidor de facturación ocupado. Reintento automático en curso...",
+    // 10.7/10.19: the server already waited what the deadline allowed; nothing retries on its own.
+    message: "Siigo está recibiendo demasiadas peticiones y no pudo atender esta. Espere un minuto y vuelva a intentarlo.",
     severity: "warning",
-    quickAction: "auto_retry",
+    quickAction: "none",
     retryable: true,
   },
   service_unavailable: {
@@ -324,6 +406,36 @@ export function translateSiigoError(error: unknown): TranslatedError {
       retryable: false,
     };
   }
+  if (error instanceof UnmappedItemError) {
+    // 10.10 — the message names each line and the fix (Ajustes → Mapeo); nothing reached Siigo.
+    return {
+      code: "unmapped_item",
+      message: error.message,
+      severity: "error",
+      quickAction: "none",
+      retryable: false,
+    };
+  }
+  if (error instanceof IncompleteCustomerNameError) {
+    // Task 9.11 — the message already says what to write; the drawer holds the name fields.
+    return {
+      code: "incomplete_customer_name",
+      message: error.message,
+      severity: "error",
+      quickAction: "edit_identification",
+      retryable: false,
+    };
+  }
+  if (error instanceof MissingCustomerAddressError) {
+    // Task 9.10 — street or city missing; the message says where to fix it.
+    return {
+      code: error.field === "city" ? "missing_city" : "missing_address",
+      message: error.message,
+      severity: "error",
+      quickAction: "edit_identification",
+      retryable: false,
+    };
+  }
   if (error instanceof MissingCreditNoteSettingError) {
     return {
       code: "missing_credit_note_document_type",
@@ -332,6 +444,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
       quickAction: "none",
       retryable: false,
     };
+  }
+  if (error instanceof SiigoConfigError) {
+    const entry = ERROR_TRANSLATIONS[error.code] ?? DEFAULT_TRANSLATION;
+    return { code: error.code, detail: error.message, ...entry };
   }
   if (error instanceof SiigoApiError) {
     // The server already produced a precise, staff-facing Spanish message for
@@ -342,7 +458,12 @@ export function translateSiigoError(error: unknown): TranslatedError {
     if (
       error.code === "consultation_already_claimed" ||
       error.code === "annulment_not_allowed" ||
-      error.code === "annulment_blocked_by_credit_note"
+      error.code === "annulment_blocked_by_credit_note" ||
+      // Task 11.10 — the route says why (Draft, Rejected or unreadable) and what to do.
+      error.code === "source_not_accepted" ||
+      // Task 10.14 — the stored emission mode: "reload the page" / "check Ajustes", never "verify the data".
+      error.code === "emission_mode_mismatch" ||
+      error.code === "config_corrupt"
     ) {
       return {
         code: error.code,
@@ -378,8 +499,20 @@ export function calculateBackoff(attempt: number, maxRetries = 5): number {
 /** Options for retryWithBackoff. */
 export interface RetryOptions {
   maxRetries: number;
+  /** Retryable codes that must still fail at once (e.g. `requests_limit` on an emission the server already retried). */
+  nonRetryableCodes?: readonly string[];
   onRetry?: (attempt: number, delayMs: number) => void;
 }
+
+/**
+ * Tasks 10.9 / 10.24 — codes the emission routes wait out on the server
+ * when the request budget allows it (bounded 429 wait, 10.7 / 10.24). The
+ * browser passes them as `nonRetryableCodes` for the invoice and the full
+ * annulment: a client retry would only stack more POSTs on a quota Siigo
+ * already refused. Trade-off: a 429 the server had no time to wait out is
+ * also shown without a retry.
+ */
+export const SERVER_RETRIED_CODES: readonly string[] = ["requests_limit"];
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
@@ -398,7 +531,7 @@ export async function retryWithBackoff<T>(
       return await fn();
     } catch (err) {
       const code = err instanceof SiigoApiError ? err.code : "default";
-      if (!isRetryable(code)) throw err;
+      if (!isRetryable(code) || opts.nonRetryableCodes?.includes(code)) throw err;
       const delay = calculateBackoff(attempt, opts.maxRetries);
       if (delay < 0) throw err;
       opts.onRetry?.(attempt + 1, delay);

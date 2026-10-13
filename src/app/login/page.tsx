@@ -1,10 +1,10 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
-import { loginFormSchema, authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
-import { AuthError, authenticate, verifySessionToken } from "@/services/auth";
-import { isLockedOut, lockoutSecondsRemaining, recordFailure, recordSuccess } from "@/mappers/loginRateLimit";
-import { readRateLimitState, writeRateLimitState } from "@/services/loginRateLimitStore";
+import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValues } from "@/mappers/auth";
+import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
+import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
+import { clientIpKey } from "@/services/clientIp";
 import { describeLogin } from "@/mappers/auditEvent";
 import { recordLoginFailure, writeAuditEvent } from "@/services/auditLog";
 import { schedule } from "@/services/withAudit";
@@ -16,7 +16,15 @@ import {
 
 export default async function LoginPage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (token && (await verifySessionToken(token))) {
+  // A session that cannot be checked right now (staff_users down) is not sent
+  // to "/": the form shows instead. Any other error is a bug and propagates.
+  const signedIn = token
+    ? await verifySession(token).catch((err: unknown) => {
+        if (err instanceof StaffUserStoreError) return null;
+        throw err;
+      })
+    : null;
+  if (signedIn) {
     redirect("/");
   }
 
@@ -31,36 +39,46 @@ export default async function LoginPage() {
       return { error: authErrorToSpanish("invalid_credentials") };
     }
 
-    const now = Date.now();
-    const rateState = await readRateLimitState(parsed.data.email);
-    if (isLockedOut(rateState, now)) {
-      const seconds = lockoutSecondsRemaining(rateState, now);
-      const minutes = Math.ceil(seconds / 60);
+    // Task 8.5: counted BEFORE the password is derived (atomic, per email and per IP).
+    const attempt = await reserveLoginAttempt(parsed.data.email, clientIpKey(await headers()));
+    if (!attempt.allowed) {
       schedule(() => recordLoginFailure("locked_out"));
-      return { error: `Demasiados intentos fallidos. Espere ${minutes} minuto${minutes === 1 ? "" : "s"} e intente nuevamente.` };
+      return { error: lockoutMessage(attempt.retryAfterSeconds) };
     }
 
     let sessionToken: string;
     let isAdmin: boolean;
+    let userId: string | null;
     try {
       const result = await authenticate(parsed.data.email, parsed.data.password);
       sessionToken = result.token;
       isAdmin = result.admin;
+      userId = result.userId;
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_credentials") {
-        await writeRateLimitState(parsed.data.email, recordFailure(rateState, now));
+        // The reservation already counts this failure.
         schedule(() => recordLoginFailure("invalid_credentials"));
+      } else if (error instanceof AuthError) {
+        // A deployment fault or `staff_users` unreadable, not a wrong
+        // password: it must not lock anyone out. (Only a fingerprint that
+        // cannot be derived comes after a derivation — and after a CORRECT
+        // password, so it is no free guess.) An unexpected error keeps the
+        // count (a derivation may have run).
+        await releaseLoginAttempt(attempt.reservation, "not_checked");
       }
       if (error instanceof AuthError) return { error: authErrorToSpanish(error.code) };
       return { error: authErrorToSpanish("default") };
     }
-    await writeRateLimitState(parsed.data.email, recordSuccess());
+    await releaseLoginAttempt(attempt.reservation, "success");
     // redirect() throws NEXT_REDIRECT — must stay outside the try/catch above.
     (await cookies()).set(createSessionCookie(sessionToken));
     (await cookies()).set(createRoleCookie(isAdmin));
     // Only once the session exists; after() still runs when redirect() throws.
     const vercelId = (await headers()).get("x-vercel-id");
-    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin), vercel_id: vercelId }));
+    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));
+    // T8 (8.7): `last_login_at`, after answering (never throws).
+    const personId = userId;
+    if (personId !== null) schedule(() => recordLogin(personId));
     redirect("/");
   }
 

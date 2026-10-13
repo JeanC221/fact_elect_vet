@@ -23,12 +23,12 @@ const callAt = (i: number): [string, RequestInit] =>
 describe("fetchPaymentTypes", () => {
   it("GETs /v1/payment-types?document_type=FV with Partner-Id + Authorization headers", async () => {
     fetchMock.mockResolvedValue(fakeRes([{ id: 10948, name: "Efectivo", type: "cash", active: true }]));
-    const result = await fetchPaymentTypes("tok-123", "PARTNER-01");
+    const result = await fetchPaymentTypes("tok-123", "Partner01");
     expect(result).toEqual([{ id: 10948, name: "Efectivo", type: "cash", active: true }]);
     const [url, init] = callAt(0);
     expect(url).toBe("https://api.siigo.com/v1/payment-types?document_type=FV");
     expect(init.method).toBe("GET");
-    expect((init.headers as Record<string, string>)["Partner-Id"]).toBe("PARTNER-01");
+    expect((init.headers as Record<string, string>)["Partner-Id"]).toBe("Partner01");
     expect((init.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok-123");
   });
 
@@ -43,6 +43,16 @@ describe("fetchPaymentTypes", () => {
   });
 });
 
+describe("Partner-Id validation", () => {
+  it.each(["", "ab", "has-hyphen", "has space"])(
+    "rejects Partner-Id %j with invalid_partner_id and makes no request",
+    async (partnerId) => {
+      await expect(fetchPaymentTypes("tok", partnerId)).rejects.toMatchObject({ code: "invalid_partner_id" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("fetchProducts", () => {
   it("GETs /v1/products and returns Zod-validated products (unwraps paginated results)", async () => {
     fetchMock.mockResolvedValue(fakeRes({
@@ -51,11 +61,11 @@ describe("fetchProducts", () => {
         { id: "PROD-001", code: "SERV-CG-01", name: "Consulta General", price: 50000, tax_classification: "IVA_19" },
       ],
     }));
-    const result = await fetchProducts("tok-123", "PARTNER-01");
+    const result = await fetchProducts("tok-123", "Partner01");
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("PROD-001");
     const [url] = callAt(0);
-    expect(url).toBe("https://api.siigo.com/v1/products");
+    expect(url).toBe("https://api.siigo.com/v1/products?page=1&page_size=100");
   });
 
   it("throws SiigoApiError on malformed product (Zod validation)", async () => {
@@ -73,7 +83,7 @@ describe("fetchDocumentTypes", () => {
       { id: 2372, code: "1", name: "documento de ingreso", description: "Factura de venta", type: "FV", active: true },
       { id: 27860, code: "4", name: "Factura electrónica de venta", description: "Factura Servicio", type: "FV", active: true },
     ]));
-    const result = await fetchDocumentTypes("tok-123", "PARTNER-01", "FV");
+    const result = await fetchDocumentTypes("tok-123", "Partner01", "FV");
     expect(result).toHaveLength(2);
     expect(result[0].id).toBe(2372);
     const [url] = callAt(0);
@@ -114,11 +124,11 @@ describe("fetchSellers", () => {
         { id: 916, username: "sandbox@siigoapi.com", first_name: "Pruebas Api", last_name: "Api", email: "sandbox@siigoapi.com", active: true, identification: "901659428" },
       ],
     }));
-    const result = await fetchSellers("tok-123", "PARTNER-01");
+    const result = await fetchSellers("tok-123", "Partner01");
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe(916);
     const [url] = callAt(0);
-    expect(url).toBe("https://api.siigo.com/v1/users");
+    expect(url).toBe("https://api.siigo.com/v1/users?page=1&page_size=100");
   });
 
   it("throws SiigoApiError on malformed seller (Zod validation)", async () => {
@@ -148,9 +158,70 @@ async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
 
 describe("catalog timeouts (task 1.3)", () => {
   it("a hung catalog GET throws request_timeout", async () => {
-    const err = await withHungFetch(() => fetchPaymentTypes("tok", "P1"));
+    const err = await withHungFetch(() => fetchPaymentTypes("tok", "Pid1"));
     expect(err).toBeInstanceOf(SiigoApiError);
     expect((err as SiigoApiError).code).toBe("request_timeout");
     expect((err as SiigoApiError).status).toBeUndefined();
+  });
+});
+
+const prod = (n: number) => ({ id: `P${n}`, code: `C${n}`, name: `N${n}`, price: 1, tax_classification: "IVA_19" });
+const pageOf = (from: number, count: number, total: number, page: number) => fakeRes({
+  pagination: { page, page_size: 100, total_results: total },
+  results: Array.from({ length: count }, (_, i) => prod(from + i)),
+});
+
+describe("catalog body errors (10.18, B10)", () => {
+  it("maps a body timeout to request_timeout", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => { throw new DOMException("signal timed out", "TimeoutError"); },
+    } as unknown as Response);
+    await expect(fetchPaymentTypes("tok", "pid")).rejects.toMatchObject({ code: "request_timeout" });
+  });
+
+  it("maps a non-JSON body to invalid_payload", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token <"); },
+    } as unknown as Response);
+    const err = await fetchPaymentTypes("tok", "pid").catch((e) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect(err.code).toBe("invalid_payload");
+  });
+
+  it("maps a wrong-shaped body to invalid_payload, not a raw ZodError", async () => {
+    fetchMock.mockResolvedValue(fakeRes({ unexpected: true }));
+    const err = await fetchProducts("tok", "pid").catch((e) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect(err.code).toBe("invalid_payload");
+  });
+});
+
+describe("catalog pagination (10.18, B11)", () => {
+  it("reads 3 pages until total_results", async () => {
+    fetchMock
+      .mockResolvedValueOnce(pageOf(0, 100, 250, 1))
+      .mockResolvedValueOnce(pageOf(100, 100, 250, 2))
+      .mockResolvedValueOnce(pageOf(200, 50, 250, 3));
+    const result = await fetchProducts("tok", "pid");
+    expect(result).toHaveLength(250);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(callAt(2)[0]).toBe("https://api.siigo.com/v1/products?page=3&page_size=100");
+  });
+
+  it("fails explicitly (catalog_truncated) when 10 pages are not enough", async () => {
+    fetchMock.mockImplementation(async () => pageOf(0, 100, 1500, 1));
+    await expect(fetchProducts("tok", "pid")).rejects.toMatchObject({ code: "catalog_truncated" });
+    expect(fetchMock).toHaveBeenCalledTimes(10);
+  });
+
+  it("keeps status and Retry-After of a 429 on a later page", async () => {
+    fetchMock
+      .mockResolvedValueOnce(pageOf(0, 100, 250, 1))
+      .mockResolvedValueOnce({
+        ok: false, status: 429, headers: new Headers({ "Retry-After": "3" }),
+        json: async () => ({ code: "requests_limit", message: "slow down" }),
+      } as unknown as Response);
+    await expect(fetchProducts("tok", "pid")).rejects.toMatchObject({ status: 429, retryAfter: "3" });
   });
 });

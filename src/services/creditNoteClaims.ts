@@ -164,6 +164,11 @@ export interface AcquireCreditNoteClaimInput {
   amountCents: number;
   /** Total of the invoice in whole cents, independently derived by the caller from Provet. */
   invoiceTotalCents: number;
+  /**
+   * Task 8.9 — the staff member who starts this attempt (`attempt_by`), `null`
+   * for a shared login or the system. Required: a missing actor is a choice.
+   */
+  actorUserId: string | null;
 }
 
 async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
@@ -201,28 +206,24 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
       throw new CreditNoteClaimConflictError(rowToClaim(existing.rows[0]), input.provetCreditNoteId);
     }
 
-    const credited = await client.query<{ credited: string | number }>(
-      `SELECT COALESCE(SUM(amount_cents), 0) AS credited FROM credit_note_claims
-       WHERE siigo_invoice_id = $1 AND status IN ${ACTIVE_SQL} AND provet_credit_note_id <> $2`,
-      [input.siigoInvoiceId, input.provetCreditNoteId],
-    );
-    const alreadyCreditedCents = Number(credited.rows[0]?.credited ?? 0);
+    const alreadyCreditedCents = await activeCreditCents(client, input.siigoInvoiceId, input.provetCreditNoteId);
     if (alreadyCreditedCents + input.amountCents > input.invoiceTotalCents) {
       throw new CreditNoteExceedsInvoiceError(alreadyCreditedCents, input.amountCents, input.invoiceTotalCents);
     }
 
     const inserted = await client.query<{ provet_credit_note_id: string }>(
       `INSERT INTO credit_note_claims
-         (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents)
-       VALUES ($1, $2, $3, 'pending', $4, $5, $6)
+         (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents, attempt_by)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)
        ON CONFLICT (provet_credit_note_id) DO UPDATE
          SET status = 'pending', original_consultation_id = EXCLUDED.original_consultation_id,
              siigo_invoice_id = EXCLUDED.siigo_invoice_id, dian_reason = EXCLUDED.dian_reason,
              idempotency_key = EXCLUDED.idempotency_key, amount_cents = EXCLUDED.amount_cents,
+             attempt_by = EXCLUDED.attempt_by,
              siigo_credit_note_id = NULL, claimed_at = now(), resolved_at = NULL, last_error = NULL
          WHERE credit_note_claims.status = 'annulled'
        RETURNING provet_credit_note_id`,
-      [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents],
+      [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents, input.actorUserId],
     );
     if (!inserted.rowCount) throw new CreditNoteClaimConflictError(null, input.provetCreditNoteId);
     await client.query("COMMIT");
@@ -232,6 +233,98 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
   } finally {
     client.release();
   }
+}
+
+/**
+ * The cap's left side: credit already issued (or possibly issued) against one
+ * invoice, every active claim but `exceptProvetCreditNoteId`. On `client`, so
+ * it reads under the caller's locks (acquisition, and task 11.9's late close).
+ */
+export async function activeCreditCents(client: Queryable, siigoInvoiceId: string, exceptProvetCreditNoteId: string): Promise<number> {
+  const credited = await client.query<{ credited: string | number }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) AS credited FROM credit_note_claims
+     WHERE siigo_invoice_id = $1 AND status IN ${ACTIVE_SQL} AND provet_credit_note_id <> $2`,
+    [siigoInvoiceId, exceptProvetCreditNoteId],
+  );
+  return Number(credited.rows[0]?.credited ?? 0);
+}
+
+/**
+ * Task 11.9 — `resolved` = closed; `no_claim`/`claim_not_open` = the claim is
+ * missing or no longer `rejected`/`unknown` (nothing changed); `cap_exceeded` =
+ * the invoice is annulled, being annulled or re-billed (any credit on top
+ * exceeds it); `cap_unproven` = other active credit exists and the invoice
+ * total is not stored, so the fit cannot be proven.
+ */
+export type LateAcceptanceOutcome = "resolved" | "no_claim" | "claim_not_open" | "cap_exceeded" | "cap_unproven";
+
+/**
+ * Task 11.9 (§10.2-E) — the DIAN accepted, after the POST, the partial credit
+ * note `siigoCreditNoteId`: its `rejected`/`unknown` claim → `resolved` only if
+ * it fits the cap. Runs inside the caller's transaction, with the module's lock
+ * order (`invoice_claims` row, then the invoice's credit-note claims).
+ *
+ * Fit without the invoice total (it is Provet's, never stored):
+ *   - `unknown` already counts in the active sum and C-10 refuses to annul
+ *     while it is active → resolving it adds no credit;
+ *   - `rejected` does not count: it fits when no other active credit exists,
+ *     because its acquisition proved `already credited + amount ≤ total` with
+ *     `already credited ≥ 0`. Otherwise `cap_unproven` — fail-closed.
+ * Either way the invoice's claim must still be `emitted` on that same invoice.
+ */
+export async function resolveLateAcceptedCreditNoteClaim(client: Queryable, siigoCreditNoteId: string): Promise<LateAcceptanceOutcome> {
+  const found = await client.query<{ provet_credit_note_id: string; original_consultation_id: string; siigo_invoice_id: string }>(
+    "SELECT provet_credit_note_id, original_consultation_id, siigo_invoice_id FROM credit_note_claims WHERE siigo_credit_note_id = $1",
+    [siigoCreditNoteId],
+  );
+  if (found.rowCount !== 1) return "no_claim";
+  const { provet_credit_note_id: provetId, original_consultation_id: consultationId, siigo_invoice_id: invoiceId } = found.rows[0];
+  // The shared mutex with C-10 first (module header), then every claim on the invoice.
+  const invoiceClaim = await client.query<{ status: string; invoice_id: string | null }>(
+    "SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE",
+    [consultationId],
+  );
+  const locked = await client.query<{ provet_credit_note_id: string; status: string; siigo_credit_note_id: string | null }>(
+    "SELECT provet_credit_note_id, status, siigo_credit_note_id FROM credit_note_claims WHERE siigo_invoice_id = $1 FOR UPDATE",
+    [invoiceId],
+  );
+  const claim = locked.rows.find((r) => r.provet_credit_note_id === provetId);
+  if (!claim || claim.siigo_credit_note_id !== siigoCreditNoteId || (claim.status !== "rejected" && claim.status !== "unknown")) {
+    return "claim_not_open";
+  }
+  const ic = invoiceClaim.rows[0];
+  if (!ic || ic.status !== "emitted" || ic.invoice_id !== invoiceId) return "cap_exceeded";
+  if (claim.status === "rejected" && (await activeCreditCents(client, invoiceId, provetId)) > 0) return "cap_unproven";
+  const updated = await client.query(
+    `UPDATE credit_note_claims
+     SET status = 'resolved', resolved_at = now(), last_error = NULL
+     WHERE provet_credit_note_id = $1 AND status = $2 AND siigo_credit_note_id = $3`,
+    [provetId, claim.status, siigoCreditNoteId],
+  );
+  return updated.rowCount ? "resolved" : "claim_not_open";
+}
+
+/**
+ * Task 11.9 — the DIAN rejected, after the POST, a partial credit note whose
+ * claim is `unknown` (Siigo returned it unconfirmed): the close a rejection in
+ * the POST gets (`closeCreditNoteClaim`) — `rejected`, out of the cap, with the
+ * reason. Without it the claim would count and block C-10 for good (an
+ * `unknown` pinned to a document is not releasable). Inside the caller's transaction.
+ */
+export async function markLateRejectedCreditNoteClaim(client: Queryable, siigoCreditNoteId: string): Promise<boolean> {
+  const found = await client.query<{ provet_credit_note_id: string; siigo_invoice_id: string }>(
+    "SELECT provet_credit_note_id, siigo_invoice_id FROM credit_note_claims WHERE siigo_credit_note_id = $1 AND status = 'unknown' FOR UPDATE",
+    [siigoCreditNoteId],
+  );
+  if (found.rowCount !== 1) return false;
+  const { provet_credit_note_id: provetId, siigo_invoice_id: invoiceId } = found.rows[0];
+  const updated = await client.query(
+    `UPDATE credit_note_claims
+     SET status = 'rejected', resolved_at = now(), last_error = $3
+     WHERE provet_credit_note_id = $1 AND status = 'unknown' AND siigo_credit_note_id = $2`,
+    [provetId, siigoCreditNoteId, creditNoteNotAcceptedMessage(siigoCreditNoteId, invoiceId, "Rejected").slice(0, 500)],
+  );
+  return Boolean(updated.rowCount);
 }
 
 /**
@@ -353,8 +446,10 @@ export type CreditNoteClaimReleaseResult =
  * that row is the only record that a DIAN document exists for this Provet
  * credit note, and deleting it re-opens a second emission. Task 4.10 — same
  * for an `unknown` pinned to a Siigo document (returned without a DIAN
- * `Accepted`: it exists and may be declared). A `rejected` one stays
- * releasable: the DIAN credited nothing (the admin panel warns about a resend).
+ * `Accepted`: it exists and may be declared). Task 11.9b — same for a
+ * `rejected` one pinned to a document: it stays in Siigo, the clinic may resend
+ * it, and the DIAN pass moves the claim to `resolved` once accepted (11.9);
+ * released, that credit would count in no cap and a second note could pass.
  */
 export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string): Promise<CreditNoteClaimReleaseResult> {
   // Task 3.6 — `RETURNING` reads the deleted row in the same statement: a
@@ -362,7 +457,7 @@ export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string):
   const deleted = await getPool().query<{ status: string; siigo_credit_note_id: string | null; original_consultation_id: string }>(
     `DELETE FROM credit_note_claims
      WHERE provet_credit_note_id = $1 AND status <> 'resolved'
-       AND NOT (status = 'unknown' AND siigo_credit_note_id IS NOT NULL)
+       AND NOT (status IN ('unknown', 'rejected') AND siigo_credit_note_id IS NOT NULL)
      RETURNING status, siigo_credit_note_id, original_consultation_id`,
     [provetCreditNoteId],
   );

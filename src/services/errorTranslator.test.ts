@@ -1,26 +1,31 @@
+import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
+import { MissingCustomerAddressError } from "@/mappers/customerAddress";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   translateSiigoError,
   isRetryable,
   calculateBackoff,
   retryWithBackoff,
+  SERVER_RETRIED_CODES,
 } from "./errorTranslator";
-import { EmptyConsultationError } from "@/mappers/provetToSiigo";
+import { EmptyConsultationError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { SiigoApiError } from "./siigoApi";
+import { SiigoConfigError } from "./siigoConfig";
 import { UnmappedPaymentMethodError } from "@/mappers/catalogMapping";
 
 describe("translateSiigoError", () => {
   it("maps invalid_identification to error/edit_identification/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_identification", "raw id msg"));
     expect(r).toMatchObject({ code: "invalid_identification", severity: "error", quickAction: "edit_identification", retryable: false });
-    expect(r.message).toContain("cédula");
+    expect(r.message).toContain("identificación");
     expect(r.detail).toBe("raw id msg");
   });
 
   it("task 1.5 — emission_time_budget_exhausted says the consultation is blocked, never 'intente nuevamente'", () => {
     const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "x"));
     expect(r).toMatchObject({ severity: "error", retryable: false });
-    expect(r.message).toContain("no se reintentó por tiempo");
+    expect(r.message).toContain("No quedó tiempo para confirmar");
+    expect(r.message).toContain("no la reemita");
     expect(r.message).not.toContain("intente nuevamente");
   });
 
@@ -56,6 +61,18 @@ describe("translateSiigoError", () => {
     expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
   });
 
+  it("task 11.10 — source_not_accepted keeps the route's own advice (Draft/Rejected/unreadable)", () => {
+    const message = "Solo se puede anular una factura aceptada por la DIAN. La DIAN la rechazó: corríjala y reenvíela desde Siigo Nube. No se envió nada y la factura no quedó bloqueada.";
+    const r = translateSiigoError(new SiigoApiError("source_not_accepted", message));
+    expect(r).toMatchObject({ code: "source_not_accepted", message, retryable: false });
+  });
+
+  it.each(["emission_mode_mismatch", "config_corrupt"])("task 10.14 — %s keeps the route's own advice (reload / Ajustes)", (code) => {
+    const message = "El modo de emisión configurado es Producción (timbra ante la DIAN)… Recargue la página y vuelva a emitir.";
+    const r = translateSiigoError(new SiigoApiError(code, message));
+    expect(r).toMatchObject({ code, message, retryable: false });
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");
@@ -69,7 +86,9 @@ describe("translateSiigoError", () => {
 
   it("maps invalid_total_payments to error/edit_payments/non-retryable", () => {
     const r = translateSiigoError(new SiigoApiError("invalid_total_payments", "x"));
-    expect(r).toMatchObject({ severity: "error", quickAction: "edit_payments", retryable: false });
+    expect(r).toMatchObject({ severity: "error", quickAction: "none", retryable: false });
+    expect(r.message).toContain("redondeo");
+    expect(r.message).toContain("administrador");
   });
 
   it("maps parameter_required to error/edit_email/non-retryable", () => {
@@ -83,9 +102,24 @@ describe("translateSiigoError", () => {
     expect(r.message).toContain("Siigo Nube");
   });
 
-  it("maps requests_limit to warning/auto_retry/retryable", () => {
+  it("10.19 — requests_limit no promete reintento automático", () => {
     const r = translateSiigoError(new SiigoApiError("requests_limit", "x"));
-    expect(r).toMatchObject({ severity: "warning", quickAction: "auto_retry", retryable: true });
+    expect(r).toMatchObject({ severity: "warning", quickAction: "none", retryable: true });
+    expect(r.message).not.toMatch(/autom[aá]tico/i);
+  });
+
+  it("10.19 — Siigo contract codes have their own non-retryable text and no quick action", () => {
+    for (const code of ["unmapped_item", "item_taxes_mismatch", "invalid_partner_id", "header_required", "siigo_base_url_conflict", "catalog_truncated"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "raw"));
+      expect(r).toMatchObject({ code, severity: "error", quickAction: "none", retryable: false, detail: "raw" });
+      expect(r.message).not.toContain("Verifique los datos e intente");
+    }
+  });
+
+  it("10.19 — SiigoConfigError (conflicting base URLs) is translated, not defaulted", () => {
+    const r = translateSiigoError(new SiigoConfigError("siigo_base_url_conflict", "raw"));
+    expect(r).toMatchObject({ code: "siigo_base_url_conflict", retryable: false });
+    expect(r.message).toContain("SIIGO_API_BASE_URL");
   });
 
   it("maps service_unavailable to warning/save_draft/retryable", () => {
@@ -136,6 +170,40 @@ describe("translateSiigoError", () => {
     const r = translateSiigoError(new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API."));
     expect(r.message).not.toContain("NO fue enviada");
     expect(r.message).toContain("Siigo Nube");
+  });
+});
+
+describe("customer identification messages (task 9.11)", () => {
+  it.each(["bad_dv", "ambiguous_nit", "unsupported_id_type"])("%s → error/edit_identification with its own message", (code) => {
+    const r = translateSiigoError(new SiigoApiError(code, "raw"));
+    expect(r).toMatchObject({ code, severity: "error", quickAction: "edit_identification", retryable: false });
+    expect(r.message).not.toBe("No se pudo emitir la factura. Verifique los datos e intente nuevamente.");
+    expect(r.detail).toBe("raw");
+  });
+
+  it("missing_city points at the default-city setting", () => {
+    const r = translateSiigoError(new SiigoApiError("missing_city", "raw"));
+    expect(r).toMatchObject({ code: "missing_city", severity: "error", quickAction: "none", retryable: false });
+    expect(r.message).toContain("Ajustes");
+  });
+
+  it("invalid_identification no longer assumes a cédula or NIT", () => {
+    const r = translateSiigoError(new SiigoApiError("invalid_identification", "raw"));
+    expect(r.message).not.toMatch(/cédula o NIT/i);
+    expect(r.message).toMatch(/tipo/i);
+  });
+
+  it("IncompleteCustomerNameError keeps its own message and opens the drawer", () => {
+    const err = new IncompleteCustomerNameError();
+    const r = translateSiigoError(err);
+    expect(r).toMatchObject({ code: "incomplete_customer_name", message: err.message, severity: "error", quickAction: "edit_identification", retryable: false });
+  });
+
+  it("MissingCustomerAddressError keeps its own message, by field (9.10)", () => {
+    for (const [field, code] of [["city", "missing_city"], ["address", "missing_address"]] as const) {
+      const err = new MissingCustomerAddressError(field);
+      expect(translateSiigoError(err)).toMatchObject({ code, message: err.message, severity: "error", quickAction: "edit_identification", retryable: false });
+    }
   });
 });
 
@@ -200,6 +268,35 @@ describe("retryWithBackoff", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("task 10.9 — nonRetryableCodes makes a retryable code fail at once, others still retry", async () => {
+    const limited = vi.fn().mockRejectedValue(new SiigoApiError("requests_limit", "rate"));
+    const onRetry = vi.fn();
+    await expect(retryWithBackoff(limited, { maxRetries: 5, nonRetryableCodes: ["requests_limit"], onRetry })).rejects.toMatchObject({ code: "requests_limit" });
+    expect(limited).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+
+    const down = vi.fn().mockRejectedValueOnce(new SiigoApiError("service_unavailable", "down")).mockResolvedValue("ok");
+    const promise = retryWithBackoff(down, { maxRetries: 3, nonRetryableCodes: ["requests_limit"] });
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(promise).resolves.toBe("ok");
+    expect(down).toHaveBeenCalledTimes(2);
+  });
+
+  it("task 10.24 — SERVER_RETRIED_CODES (invoice and annulment in page.tsx): a requests_limit fails at once, service_unavailable still retries", async () => {
+    expect(SERVER_RETRIED_CODES).toEqual(["requests_limit"]);
+    const limited = vi.fn().mockRejectedValue(new SiigoApiError("requests_limit", "rate"));
+    const onRetry = vi.fn();
+    await expect(retryWithBackoff(limited, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry })).rejects.toMatchObject({ code: "requests_limit" });
+    expect(limited).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+
+    const down = vi.fn().mockRejectedValueOnce(new SiigoApiError("service_unavailable", "down")).mockResolvedValue("ok");
+    const promise = retryWithBackoff(down, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(promise).resolves.toBe("ok");
+    expect(down).toHaveBeenCalledTimes(2);
+  });
+
   it("throws immediately on non-retryable errors", async () => {
     const fn = vi.fn().mockRejectedValue(new SiigoApiError("invalid_identification", "bad"));
     await expect(retryWithBackoff(fn, { maxRetries: 3 })).rejects.toMatchObject({ code: "invalid_identification" });
@@ -217,6 +314,14 @@ describe("retryWithBackoff", () => {
     expect(result).toMatchObject({ code: "service_unavailable" });
     expect(fn).toHaveBeenCalledTimes(3);
     expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("10.10 — surfaces the unmapped items by name as unmapped_item, not as generic advice", () => {
+    const r = translateSiigoError(new UnmappedItemError([{ name: "Hemograma", code: "LAB-1", reason: "no_mapping" }]));
+    expect(r.code).toBe("unmapped_item");
+    expect(r.retryable).toBe(false);
+    expect(r.message).toContain("Hemograma");
+    expect(r.message).not.toContain("intente nuevamente");
   });
 
   it("surfaces the empty-consultation remedy verbatim instead of generic retry advice", () => {

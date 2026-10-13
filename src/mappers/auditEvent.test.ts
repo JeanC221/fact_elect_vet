@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import type { ReconcileCode } from "./claimReconciliation";
+import type { DianDecision } from "./dianStatus";
 import {
   sanitizeAuditEvent,
   CLAIM_RECONCILE_CODES,
   RECONCILE_RUN_CODES,
+  DIAN_REFRESH_CODES,
   describeInvoiceEmit,
   INVOICE_EMIT_CODE_OUTCOMES,
   describeAnnulmentEmit,
@@ -13,8 +15,10 @@ import {
   describeCreditNoteClaimRelease,
   describeCatalogMappingChange,
   describeEmissionModeChange,
+  describeEditTakeover,
   describeHistoryRepair,
   describeLogin,
+  describePasswordChanged,
   HISTORY_REPAIR_REFUSALS,
   CATALOG_MAPPING_REFUSALS,
   EMISSION_MODE_REFUSALS,
@@ -314,6 +318,7 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
   it.each([
     [404, "claim_not_found", "not_found"],
     [409, "claim_emitted", "refused_emitted"],
+    [409, "claim_annulment_unconfirmed", "refused_unconfirmed"],
     [401, "unauthorized", "unauthorized"],
     [403, "forbidden", "forbidden"],
   ])("%i %s → blocked / %s", (status, code, recorded) => {
@@ -324,7 +329,8 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
 
   it("every refusal is listed at exactly one status", () => {
     expect(Object.fromEntries(Object.entries(CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
-      claim_not_found: 404, claim_emitted: 409, invalid_consultation_id: 400, unauthorized: 401, forbidden: 403,
+      claim_not_found: 404, claim_emitted: 409, claim_annulment_unconfirmed: 409, invalid_consultation_id: 400,
+      unauthorized: 401, forbidden: 403,
     });
   });
 
@@ -575,9 +581,35 @@ describe("describeHistoryRepair (task 3.8)", () => {
 
 describe("describeLogin (task 3.9)", () => {
   it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → auth.login ok with role %s only", (admin, role) => {
-    const e = describeLogin(admin);
-    expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role } });
-    expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null });
+    const e = describeLogin(admin, null);
+    expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: null });
+    expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null, actor_user_id: null });
+  });
+
+  it("T8 (8.7): a person's login carries their staff_users id, lowercased", () => {
+    const id = "0B9F8C1E-2D3A-4B5C-8D6E-7F8091A2B3C4";
+    expect(sanitizeAuditEvent(describeLogin(false, id))?.actor_user_id).toBe(id.toLowerCase());
+  });
+});
+
+describe("describePasswordChanged (T8, 8.8)", () => {
+  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → staff.password_changed by and about that person, no detail", (admin, role) => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    expect(sanitizeAuditEvent(describePasswordChanged(admin, id))).toMatchObject({
+      event: "staff.password_changed", outcome: "ok", actor_role: role, actor_user_id: id, related_id: id, detail: null, code: null,
+    });
+  });
+});
+
+describe("actor_user_id (T8, 8.7)", () => {
+  it.each([["not-a-uuid"], [""], [42], ["0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4 "]])("drops %j to null, keeping the event", (value) => {
+    const e = sanitizeAuditEvent({ event: "auth.login", outcome: "ok", actor_role: "admin", actor_user_id: value });
+    expect(e).not.toBeNull();
+    expect(e?.actor_user_id).toBeNull();
+  });
+
+  it("defaults to null when absent", () => {
+    expect(sanitizeAuditEvent({ event: "auth.login", outcome: "ok", actor_role: "admin" })?.actor_user_id).toBeNull();
   });
 });
 
@@ -628,5 +660,82 @@ describe("claim.reconcile / ops.reconcile_run (task 6.7)", () => {
     });
     expect(e?.detail).toEqual({ trigger: "cron", candidates: 3, decided: 1, skipped: 0, siigoRequests: 4 });
     expect(sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "nope" } })?.detail).toBeNull();
+  });
+});
+
+describe("dian.refresh / ops.reconcile_run DIAN counts (task 11.8)", () => {
+  // Every decision code of 11.4 is listed (type-level).
+  type Listed = (typeof DIAN_REFRESH_CODES)[number];
+  const everyDecisionListed: [DianDecision["code"]] extends [Listed] ? true : never = true;
+  void everyDecisionListed;
+
+  it("keeps the allow-listed detail only: never the rejection text", () => {
+    const e = sanitizeAuditEvent({
+      event: "dian.refresh",
+      outcome: "ok",
+      actor_role: "system",
+      code: "rejected",
+      document_id: "INV-1",
+      detail: { previousStatus: "Draft", statusRaw: "Rejected", trigger: "cron", kind: "invoice", errors: "NIT 900123456 no existe" },
+    });
+    expect(e).toMatchObject({ code: "rejected", detail: { previousStatus: "Draft", statusRaw: "Rejected", trigger: "cron", kind: "invoice" } });
+    expect(JSON.stringify(e)).not.toContain("900123456");
+  });
+
+  it("drops a code outside the list, a status outside Draft/Rejected and a raw status over 50", () => {
+    const base = { event: "dian.refresh", outcome: "uncertain", actor_role: "system" };
+    expect(sanitizeAuditEvent({ ...base, code: "free text" })?.code).toBeNull();
+    expect(sanitizeAuditEvent({ ...base, code: "not_found" })?.code).toBe("not_found");
+    expect(sanitizeAuditEvent({ ...base, detail: { previousStatus: "Accepted", statusRaw: "x".repeat(51) } })?.detail).toBeNull();
+    // 50 code points like `char_length`, not 50 UTF-16 units: an emoji status the row holds is kept.
+    expect(sanitizeAuditEvent({ ...base, detail: { statusRaw: "😀".repeat(50) } })?.detail).toEqual({ statusRaw: "😀".repeat(50) });
+  });
+
+  it("ops.reconcile_run keeps the DIAN counts", () => {
+    const e = sanitizeAuditEvent({ event: "ops.reconcile_run", outcome: "ok", actor_role: "system", detail: { trigger: "cron", dianChecked: 2, dianSiigoRequests: 3, dianStop: "siigo_cap" } });
+    expect(e?.detail).toEqual({ trigger: "cron", dianChecked: 2, dianSiigoRequests: 3, dianStop: "siigo_cap" });
+  });
+});
+
+describe("describeEditTakeover (task 5.6)", () => {
+  const took = { held: true, consultationId: "c1", tookOver: true };
+
+  it("a takeover that displaced someone → ok with the consultation the route echoed", () => {
+    expect(describeEditTakeover({ request: { takeover: true }, status: 200, response: took })).toEqual({
+      event: "queue.edit_takeover", http_status: 200, outcome: "ok", code: "taken_over", consultation_id: "c1",
+    });
+    const e = sanitizeAuditEvent({ ...describeEditTakeover({ request: { takeover: true }, status: 200, response: took }), actor_role: "employee" });
+    expect(e).toMatchObject({ event: "queue.edit_takeover", consultation_id: "c1", detail: null });
+  });
+
+  it.each([
+    ["a heartbeat", { request: {}, status: 200, response: took }],
+    ["takeover not strictly true", { request: { takeover: "true" }, status: 200, response: took }],
+    ["a release beacon", { request: { takeover: true }, query: { release: "1" }, status: 200, response: took }],
+    ["nobody displaced", { request: { takeover: true }, status: 200, response: { ...took, tookOver: false } }],
+    ["refused (held:false)", { request: { takeover: true }, status: 200, response: { held: false, consultationId: "c1" } }],
+    ["another 503", { request: { takeover: true }, status: 503, response: { error: { code: "other" }, consultationId: "c1" } }],
+    ["a 400", { request: { takeover: true }, status: 400, response: { error: { code: "invalid_device_id" } } }],
+  ])("%s → nothing recorded", (_name, exchange) => {
+    expect(describeEditTakeover(exchange)).toBeNull();
+  });
+
+  it("a handler that threw on a takeover → uncertain (the upsert may have committed)", () => {
+    expect(describeEditTakeover({ request: { takeover: true }, status: null, response: undefined })).toEqual({
+      event: "queue.edit_takeover", http_status: null, outcome: "uncertain", code: "unhandled_exception",
+    });
+  });
+
+  it("a 503 edit_lock_unavailable on a takeover → uncertain: the abandoned upsert may still commit", () => {
+    const response = { error: { code: "edit_lock_unavailable", message: "x" }, consultationId: "c1" };
+    expect(describeEditTakeover({ request: { takeover: true }, status: 503, response })).toEqual({
+      event: "queue.edit_takeover", http_status: 503, outcome: "uncertain", code: "edit_lock_unavailable", consultation_id: "c1",
+    });
+    expect(describeEditTakeover({ request: {}, status: 503, response })).toBeNull();
+  });
+
+  it("an echoed id the route would not accept is dropped", () => {
+    const d = describeEditTakeover({ request: { takeover: true }, status: 200, response: { ...took, consultationId: "x".repeat(101) } });
+    expect(d).toMatchObject({ outcome: "ok", consultation_id: null });
   });
 });

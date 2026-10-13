@@ -95,7 +95,20 @@ const STATUS_PRESENTATION: Record<InvoiceClaimStatusWire, ClaimStatusPresentatio
   },
 };
 
-export function claimStatusPresentation(status: InvoiceClaimStatusWire): ClaimStatusPresentation {
+/**
+ * Task 11.9b — an `annulling` with a reason is a credit note Siigo returned
+ * without a DIAN `Accepted` (4.9): the invoice is still alive and the DIAN pass
+ * closes the claim when it is accepted. Not releasable; the server refuses too.
+ */
+export function claimStatusPresentation(status: InvoiceClaimStatusWire, lastError: string | null = null): ClaimStatusPresentation {
+  if (status === "annulling" && lastError !== null) {
+    return {
+      label: "NC sin aceptación de la DIAN",
+      tone: "danger",
+      releasable: false,
+      hint: "La nota crédito está en Siigo sin aceptación de la DIAN: la factura sigue vigente. El bloqueo se cierra solo cuando la DIAN la acepte; no se desbloquea. Si la DIAN la rechazó, corríjala y reenvíela en Siigo Nube.",
+    };
+  }
   return STATUS_PRESENTATION[status];
 }
 
@@ -389,7 +402,7 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
     label: "NC rechazada por la DIAN",
     tone: "danger",
     releasable: true,
-    hint: "La DIAN la rechazó: no acredita nada ni cuenta para el tope. Corríjala y reenvíela en Siigo Nube. Desbloquéela solo si esa nota no se va a reenviar: la app la ofrecerá de nuevo para emitir otra.",
+    hint: "La DIAN la rechazó y Siigo no devolvió ningún documento. Verifique en Siigo Nube que no exista antes de desbloquearla: la app la ofrecerá de nuevo para emitir otra.",
   },
   resolved: {
     label: "NC emitida",
@@ -408,9 +421,19 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
 /**
  * Task 4.10 — an `unknown` pinned to a Siigo document (returned without a DIAN
  * `Accepted`) is not releasable: the document exists, and releasing it would
- * let the app emit a second one. The server refuses it too.
+ * let the app emit a second one. Task 11.9b — same for a `rejected` one: the
+ * clinic may resend it from Siigo Nube and the DIAN pass resolves the claim.
+ * The server refuses both too.
  */
 export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"], siigoCreditNoteId: string | null = null): ClaimStatusPresentation {
+  if (status === "rejected" && siigoCreditNoteId) {
+    return {
+      label: "NC rechazada por la DIAN",
+      tone: "danger",
+      releasable: false,
+      hint: `La DIAN rechazó la nota crédito ${siigoCreditNoteId}: no acredita nada ni cuenta para el tope. Corríjala y reenvíela en Siigo Nube; el bloqueo se cierra solo cuando la DIAN la acepte. No se desbloquea: el documento sigue en Siigo.`,
+    };
+  }
   if (status === "unknown" && siigoCreditNoteId) {
     return {
       label: "NC sin aceptación de la DIAN",

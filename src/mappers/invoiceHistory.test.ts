@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, filterInvoiceHistory,
+  annulmentToastMessage, applyAnnulmentToHistory, buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS, filterInvoiceHistory,
   historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
+import { STAMP_ERRORS_MAX_CHARS } from "@/mappers/dianStatus";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { mockSiigoInvoiceResponses } from "@/mocks/siigo";
 
@@ -88,7 +89,7 @@ describe("filterInvoiceHistory", () => {
   it("matches by NIT / document", () => {
     const r = filterInvoiceHistory(historyRows, { search: "900123456", status: "All" });
     expect(r).toHaveLength(1);
-    expect(r[0].clientDoc).toBe("NIT 900123456-1");
+    expect(r[0].clientDoc).toBe("NIT 900123456-8");
   });
   it("matches by invoice id", () => {
     const r = filterInvoiceHistory(historyRows, { search: "INV-7753", status: "All" });
@@ -120,10 +121,21 @@ describe("buildAnnulmentHistory (12.5)", () => {
   const original = seedEntries[0];
   const at = new Date("2026-09-01T10:00:00.000Z");
 
-  it("a Draft credit note stays Draft (never promoted to Accepted) and still annuls the original", () => {
+  it("a Draft credit note stays Draft (never promoted to Accepted) and annuls nothing yet (11.9a)", () => {
     const r = buildAnnulmentHistory(target, original, { id: "NC-1", cufe: "", status: "Draft" }, at);
     expect(r.creditNoteEntry.status).toBe("Draft");
-    expect(r.annulledOriginal?.status).toBe("Annulled");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it.each([undefined, "Sent", "Annulled"])("status %s (missing or not Accepted) → original untouched (11.9a)", (status) => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", status }, at);
+    expect(r.creditNoteEntry.status).not.toBe("Accepted");
+    expect(r.annulledOriginal).toBeNull();
+  });
+
+  it("only an Accepted credit note annuls the original (11.9a)", () => {
+    const r = buildAnnulmentHistory(target, original, { id: "NC-1", status: "Accepted" }, at);
+    expect(r.annulledOriginal).toMatchObject({ invoiceId: original.invoiceId, status: "Annulled" });
   });
 
   it("takes status and cufe from the response", () => {
@@ -146,10 +158,95 @@ describe("buildAnnulmentHistory (12.5)", () => {
   });
 });
 
+describe("applyAnnulmentToHistory (page.tsx, 11.9a)", () => {
+  const original = { ...seedEntries[0], status: "Accepted" as const };
+  const target = { consultationId: original.consultationId, invoiceId: original.invoiceId };
+  const at = new Date("2026-09-01T10:00:00.000Z");
+  const local = (status: string) => buildAnnulmentHistory(target, original, { id: "NC-1", status }, at);
+
+  it("no server rows (older server), NC Draft → the local rule: original untouched, NC appended", () => {
+    const { history, creditNoteEntry } = applyAnnulmentToHistory([original], null, local("Draft"));
+    expect(history).toEqual([original, creditNoteEntry]);
+    expect(creditNoteEntry).toMatchObject({ invoiceId: "NC-1", status: "Draft" });
+  });
+
+  it("no server rows, NC Accepted → the local rule annuls the original", () => {
+    const { history } = applyAnnulmentToHistory([original], null, local("Accepted"));
+    expect(history[0]).toMatchObject({ invoiceId: original.invoiceId, status: "Annulled" });
+  });
+
+  it("server rows without annulledOriginal (rolled back / not persisted) → nothing annulled even if the local rule would", () => {
+    const { history } = applyAnnulmentToHistory([original], { persisted: false, entry: undefined, annulledOriginal: undefined }, local("Accepted"));
+    expect(history[0]).toEqual(original);
+    expect(history[1]).toMatchObject({ invoiceId: "NC-1" });
+  });
+
+  it("server rows win: its NC row replaces a previous one with the same id, its annulled original replaces the row", () => {
+    const serverEntry = { ...local("Accepted").creditNoteEntry, cufe: "SERVER" };
+    const serverOriginal = { ...original, status: "Annulled" as const, observations: "servidor" };
+    const stale = { ...serverEntry, cufe: "OLD" };
+    const { history } = applyAnnulmentToHistory([original, stale], { persisted: true, entry: serverEntry, annulledOriginal: serverOriginal }, local("Draft"));
+    expect(history).toEqual([serverOriginal, serverEntry]);
+  });
+});
+
+describe("annulmentToastMessage (11.9a)", () => {
+  it("Accepted → annulled", () => {
+    expect(annulmentToastMessage("NC-1", "INV-1", "Accepted")).toBe("Nota crédito NC-1 generada · Factura INV-1 anulada");
+  });
+  it("Rejected → NOT annulled", () => {
+    expect(annulmentToastMessage("NC-1", "INV-1", "Rejected")).toBe("La DIAN rechazó la nota crédito NC-1; la factura INV-1 NO quedó anulada.");
+  });
+  it("Draft → the invoice stays valid until the DIAN accepts the credit note (never «se marcó anulada»)", () => {
+    const msg = annulmentToastMessage("NC-1", "INV-1", "Draft");
+    expect(msg).toBe("Nota crédito NC-1 generada con estado Draft; la factura INV-1 sigue vigente hasta que la DIAN acepte la nota crédito.");
+    expect(msg).not.toContain("anulada");
+  });
+});
 
 const snap = { name: "Adam Love", identificationType: "CC" as const, identificationNumber: "9876544331", email: "adam@example.com", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 1, netConfirmed: false };
 const payload = { customer: { identification: "9876544331" }, payments: [{ id: 1, value: 0.1 }, { id: 2, value: 0.2 }, { id: 3, value: 70 }] } as never;
 const at0 = new Date("2026-09-01T10:00:00.000Z");
+
+describe("task 11.6 — document kind and target on the built rows", () => {
+  const at = new Date("2026-09-01T10:00:00.000Z");
+  it("an invoice row is `invoice`, without target and without stampRequested (the store sets it)", () => {
+    const e = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], "CON-001", at);
+    expect(e).toMatchObject({ documentKind: "invoice" });
+    expect(e.targetInvoiceId).toBeUndefined();
+    expect(e.stampRequested).toBeUndefined();
+  });
+  it("a full credit note is `credit_note` targeting the annulled invoice; the original keeps its kind", () => {
+    const original = { ...seedEntries[0], documentKind: "invoice" as const };
+    const r = buildAnnulmentHistory({ consultationId: "C", invoiceId: original.invoiceId }, original, { id: "NC-1", status: "Accepted" }, at);
+    expect(r.creditNoteEntry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: original.invoiceId });
+    expect(r.annulledOriginal).toMatchObject({ documentKind: "invoice" });
+    expect(r.annulledOriginal?.targetInvoiceId).toBeUndefined();
+  });
+  it("a partial credit note without a Siigo invoice id → no target (never the text \"null\")", () => {
+    const e = buildPartialCreditNoteEntry({ id: "NC-9" }, { consultationId: "C", provetCreditNoteId: 1, siigoInvoiceId: null }, undefined, at);
+    expect(e).toMatchObject({ stampRequested: true, documentKind: "partial_credit_note" });
+    expect(e.targetInvoiceId).toBeUndefined();
+  });
+  it("the schema accepts rows without the T11 fields and rejects an unknown kind", () => {
+    expect(invoiceHistoryEntrySchema.safeParse(seedEntries[0]).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], documentKind: "receipt" }).success).toBe(false);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianStatusRaw: "x".repeat(51) }).success).toBe(false);
+  });
+  it("DIAN text limits count code points like Postgres' char_length (an emoji is one character)", () => {
+    expect(DIAN_ERRORS_MAX_CHARS).toBe(STAMP_ERRORS_MAX_CHARS);
+    const emojis = "😀".repeat(DIAN_ERRORS_MAX_CHARS); // 4.000 UTF-16 units, 2.000 code points
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianErrors: emojis }).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianErrors: `${emojis}x` }).success).toBe(false);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...seedEntries[0], dianStatusRaw: "😀".repeat(DIAN_STATUS_RAW_MAX_CHARS) }).success).toBe(true);
+  });
+  it("sanitizeEntryForStore drops an invalid T11 field and keeps the row", () => {
+    const r = sanitizeEntryForStore({ ...seedEntries[0], documentKind: "receipt" as never, targetInvoiceId: "  " });
+    expect(r).not.toBeNull();
+    expect(r?.documentKind).toBeUndefined();
+    expect(r?.targetInvoiceId).toBeUndefined();
+  });
+});
 
 describe("historySnapshotSchema (4.1a)", () => {
   it("accepts an empty object and a valid snapshot; rejects a malformed formSnapshot or a >200 patientName", () => {
@@ -186,6 +283,7 @@ describe("buildPartialCreditNoteEntry (4.1d)", () => {
     expect(e).toEqual({
       invoiceId: "NC-7", cufe: "CU", status: "Accepted", consultationId: "C9", paymentMethod: "Efectivo",
       observations: "Nota crédito parcial (NC Provet #60) sobre GUID-50", emittedAt: at0, patientName: "Bart", formSnapshot: snap,
+      stampRequested: true, documentKind: "partial_credit_note", targetInvoiceId: "GUID-50",
     });
   });
   it("no original / no status → empty payment method, Draft", () => {

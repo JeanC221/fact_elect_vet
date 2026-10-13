@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
+import { RATE_LIMIT_READ_RESERVE_MS, rateLimitWaitMs } from "@/services/siigoRateLimit";
 import { siigoInvoiceResponseSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { formatColombiaDate } from "@/schemas/provet";
 
@@ -208,12 +210,12 @@ export class InvoiceDetailUnreadableError extends Error {
 }
 
 /** Task 1.10 — each lookup gets min(30 s, time left in the request). */
-function lookupTimeoutMs(deadline?: Deadline): number {
+export function lookupTimeoutMs(deadline?: Deadline): number {
   return deadline ? Math.min(SIIGO_RECONCILE_TIMEOUT_MS, deadline.remainingMs()) : SIIGO_RECONCILE_TIMEOUT_MS;
 }
 
 /** A timeout shorter than our own ceiling can only come from the request deadline. */
-function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
+export function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
   if (timeoutMs < SIIGO_RECONCILE_TIMEOUT_MS) return new ReconciliationBudgetExhaustedError(what);
   return new SiigoApiError("request_timeout", `Siigo no respondió en ${timeoutMs / 1000} s al ${what}.`);
 }
@@ -223,7 +225,7 @@ function lookupTimeoutError(timeoutMs: number, what: string): SiigoApiError {
  * `res.json()` can reject with a raw TimeoutError. Mapped to the same
  * status-less `request_timeout` as a hung request: unresolved, never "absent".
  */
-async function readJson(res: Response, timeoutMs: number, what: string): Promise<unknown> {
+export async function readJson(res: Response, timeoutMs: number, what: string): Promise<unknown> {
   try {
     return await res.json();
   } catch (err) {
@@ -234,6 +236,63 @@ async function readJson(res: Response, timeoutMs: number, what: string): Promise
   }
 }
 
+/** `Retry-After` of a 429, kept raw on the `SiigoApiError` for `rateLimitWaitMs`. */
+export function retryAfterOf(res: Response): string | undefined {
+  return res.status === 429 ? (res.headers?.get?.("Retry-After") ?? undefined) : undefined;
+}
+
+/**
+ * Task 10.8 (§12.2-C, lecturas) — at most ONE wait before re-sending a read
+ * Siigo answered 429, shared by every GET of the operation that holds it (a
+ * reconciliation's pages and its detail GET: one wait in total). Opt-in: only
+ * where a person waits for the answer. The background passes do not pass one —
+ * their first Siigo failure ends the pass (§8.2-C.7) and the next pass reads
+ * again. `allow` is asked right before the wait: a caller with a per-pass cap
+ * of Siigo GETs counts the extra GET there, or refuses it (false).
+ */
+export class RateLimitWait {
+  private waited = false;
+
+  constructor(
+    readonly reserveMs: number = RATE_LIMIT_READ_RESERVE_MS,
+    private readonly allow: () => boolean = () => true,
+  ) {}
+
+  /** Milliseconds to sleep, or null: already waited, no `Retry-After`/backoff fits before `reserveMs`, or refused. */
+  take(retryAfter: string | undefined, remainingMs: number): number | null {
+    if (this.waited) return null;
+    const ms = rateLimitWaitMs({ attempt: 0, retryAfter, remainingMs, reserveMs: this.reserveMs });
+    if (ms === null || !this.allow()) return null;
+    this.waited = true;
+    return ms;
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * `send` again after one wait when it failed with a 429 and `wait` allows it
+ * inside `deadline`; anything else — or a second 429 — is thrown as before.
+ * No deadline, no wait: an unbounded read never sleeps.
+ */
+export async function withRateLimitWait<T>(
+  send: () => Promise<T>,
+  deadline: Deadline | undefined,
+  wait: RateLimitWait | undefined,
+  what: string,
+): Promise<T> {
+  try {
+    return await send();
+  } catch (err) {
+    if (!wait || !deadline || !(err instanceof SiigoApiError) || err.status !== 429) throw err;
+    const ms = wait.take(err.retryAfter, deadline.remainingMs());
+    if (ms === null) throw err;
+    console.warn(`[siigo] 429 al ${what}; espera ${ms} ms y un reintento.`);
+    await sleep(ms);
+    return send();
+  }
+}
+
 /** One list page of GET /v1/invoices, capped at min(30 s, time left in the request). */
 async function fetchListPage(
   url: string,
@@ -241,23 +300,28 @@ async function fetchListPage(
   partnerId: string,
   deadline: Deadline | undefined,
   what: string,
+  wait?: RateLimitWait,
 ): Promise<z.infer<typeof listedInvoiceSchema>[]> {
-  const timeoutMs = lookupTimeoutMs(deadline);
-  if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      url,
-      { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
-      timeoutMs,
-    );
-  } catch (err) {
-    if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
-    throw new SiigoApiError("service_unavailable", "No se pudo verificar el estado de la factura en Siigo.");
-  }
-  if (!res.ok) {
-    throw new SiigoApiError("default", `La verificación en Siigo falló (HTTP ${res.status}).`, res.status);
-  }
+  const send = async () => {
+    const timeoutMs = lookupTimeoutMs(deadline);
+    if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        url,
+        { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+        timeoutMs,
+      );
+    } catch (err) {
+      if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
+      throw new SiigoApiError("service_unavailable", "No se pudo verificar el estado de la factura en Siigo.");
+    }
+    if (!res.ok) {
+      throw new SiigoApiError("default", `La verificación en Siigo falló (HTTP ${res.status}).`, res.status, retryAfterOf(res));
+    }
+    return { res, timeoutMs };
+  };
+  const { res, timeoutMs } = await withRateLimitWait(send, deadline, wait, what);
   const parsed = listResponseSchema.safeParse(await readJson(res, timeoutMs, what));
   if (!parsed.success) {
     throw new SiigoApiError("invalid_payload", "La respuesta de verificación de Siigo no tiene el formato esperado.");
@@ -297,8 +361,9 @@ export async function findInvoiceByMarker(
   partnerId: string,
   deadline?: Deadline,
   window?: ReconcileWindow,
+  wait?: RateLimitWait,
 ): Promise<ReconciledInvoice | null> {
-  const scan = await scanListing([marker], windowQuery(window), accessToken, partnerId, deadline, MAX_RECONCILE_PAGES);
+  const scan = await scanListing([marker], windowQuery(window), accessToken, partnerId, deadline, MAX_RECONCILE_PAGES, wait);
   return resolveMarker(scan, marker);
 }
 
@@ -340,6 +405,7 @@ async function scanListing(
   partnerId: string,
   deadline: Deadline | undefined,
   maxPages: number,
+  wait?: RateLimitWait,
 ): Promise<MarkerScan> {
   // A marker outside the `buildEmissionMarker` shape could never be extracted
   // below and would read as "absent"; 0 pages would read as a complete listing.
@@ -352,11 +418,11 @@ async function scanListing(
   if (matches.size === 0) return { matches, requests: 0 };
   let requests = 0;
   for (let page = 1; page <= maxPages; page++) {
-    const url = `${SIIGO_API_BASE_URL}/v1/invoices?${query}&page=${page}&page_size=100`;
+    const url = `${siigoApiBaseUrl()}/v1/invoices?${query}&page=${page}&page_size=100`;
     let results: z.infer<typeof listedInvoiceSchema>[];
     requests++;
     try {
-      results = await fetchListPage(url, accessToken, partnerId, deadline, "verificar el estado de la factura");
+      results = await fetchListPage(url, accessToken, partnerId, deadline, "verificar el estado de la factura", wait);
     } catch (err) {
       // A marker already seen on an earlier page is proof the invoice exists;
       // running out of request time on a LATER page must not demote it to
@@ -405,8 +471,9 @@ export async function fetchInvoiceDetail(
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  wait?: RateLimitWait,
 ): Promise<SiigoInvoiceResponse> {
-  const body = await getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura verificada");
+  const body = await getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura verificada", wait);
   const parsed = siigoInvoiceResponseSchema.safeParse(body);
   if (!parsed.success) {
     throw new SiigoApiError("invalid_payload", "La factura verificada en Siigo no tiene el formato esperado.");
@@ -426,35 +493,58 @@ export async function fetchInvoiceSource(
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  wait?: RateLimitWait,
 ): Promise<unknown> {
-  return getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura a anular");
+  return getInvoiceBody(invoiceId, accessToken, partnerId, deadline, "la factura a anular", wait);
 }
 
 /** GET /v1/invoices/{id} → JSON body. `subject` names the document in the Spanish errors. */
-async function getInvoiceBody(
+export async function getInvoiceBody(
   invoiceId: string,
   accessToken: string,
   partnerId: string,
   deadline: Deadline | undefined,
   subject: string,
+  wait?: RateLimitWait,
+): Promise<unknown> {
+  return getSiigoJson(`/v1/invoices/${encodeURIComponent(invoiceId)}`, accessToken, partnerId, deadline, subject, wait);
+}
+
+/**
+ * GET {path} → JSON body: min(30 s, time left), a timeout is a status-less
+ * `request_timeout` (never "absent"), a non-2xx keeps its status, and a 429
+ * gets the one wait of `wait` (task 10.8). `subject` names the document in
+ * the Spanish errors.
+ */
+export async function getSiigoJson(
+  path: string,
+  accessToken: string,
+  partnerId: string,
+  deadline: Deadline | undefined,
+  subject: string,
+  wait?: RateLimitWait,
 ): Promise<unknown> {
   const what = `leer ${subject}`;
-  const timeoutMs = lookupTimeoutMs(deadline);
-  if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      `${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}`,
-      { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
-      timeoutMs,
-    );
-  } catch (err) {
-    if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
-    throw new SiigoApiError("service_unavailable", `No se pudo leer ${subject} en Siigo.`);
-  }
-  if (!res.ok) {
-    throw new SiigoApiError("default", `No se pudo leer ${subject} (HTTP ${res.status}).`, res.status);
-  }
+  const send = async () => {
+    const timeoutMs = lookupTimeoutMs(deadline);
+    if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        `${siigoApiBaseUrl()}${path}`,
+        { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+        timeoutMs,
+      );
+    } catch (err) {
+      if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
+      throw new SiigoApiError("service_unavailable", `No se pudo leer ${subject} en Siigo.`);
+    }
+    if (!res.ok) {
+      throw new SiigoApiError("default", `No se pudo leer ${subject} (HTTP ${res.status}).`, res.status, retryAfterOf(res));
+    }
+    return { res, timeoutMs };
+  };
+  const { res, timeoutMs } = await withRateLimitWait(send, deadline, wait, what);
   return readJson(res, timeoutMs, what);
 }
 
@@ -464,18 +554,20 @@ async function getInvoiceBody(
  * absent — every failure to answer throws, so the caller can never mistake
  * "could not check" for "does not exist". `deadline` (task 1.10) caps every
  * lookup at the time left in the request; running out throws
- * `ReconciliationBudgetExhaustedError`.
+ * `ReconciliationBudgetExhaustedError`. `wait` (task 10.8): one wait on a 429
+ * for the whole reconciliation — listing and detail share it.
  */
 export async function reconcileInvoice(
   marker: string,
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  wait?: RateLimitWait,
 ): Promise<SiigoInvoiceResponse | null> {
-  const hit = await findInvoiceByMarker(marker, accessToken, partnerId, deadline);
+  const hit = await findInvoiceByMarker(marker, accessToken, partnerId, deadline, undefined, wait);
   if (!hit) return null;
   try {
-    return await fetchInvoiceDetail(hit.id, accessToken, partnerId, deadline);
+    return await fetchInvoiceDetail(hit.id, accessToken, partnerId, deadline, wait);
   } catch (err) {
     if (err instanceof ReconciliationBudgetExhaustedError) {
       throw new ReconciliationBudgetExhaustedError("leer la factura verificada", hit);

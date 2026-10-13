@@ -45,11 +45,12 @@
  *
  * Variables que necesita (las mismas de la app, ya en `.env.example`):
  *   SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID, DATABASE_URL,
- *   SUPABASE_DB_CA_CERT. Opcionales: SIIGO_API_BASE_URL / SIIGO_BASE_URL.
+ *   SUPABASE_DB_CA_CERT. Opcional: la URL base de Siigo (ver .env.example).
  *
  * Ninguna credencial se imprime ni se persiste.
  */
 import { Pool } from "pg";
+import { siigoApiBaseUrl } from "../src/services/siigoConfig";
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -58,7 +59,7 @@ function requireEnv(name: string): string {
 }
 
 function siigoBaseUrl(): string {
-  return process.env.SIIGO_API_BASE_URL ?? process.env.SIIGO_BASE_URL ?? "https://api.siigo.com";
+  return siigoApiBaseUrl();
 }
 
 /** Fecha de hoy en zona Colombia, YYYY-MM-DD — mismo formato que `formatColombiaDate` (schemas/provet.ts). */

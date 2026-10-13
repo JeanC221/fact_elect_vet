@@ -56,4 +56,22 @@ describe("singleFlight", () => {
       sf.run("k", fn, { deadline: createDeadline(0), onExhausted: exhausted }),
     ).rejects.toThrow("exhausted");
   });
+
+  it("forget(key): the next run starts a new flight; earlier callers keep theirs", async () => {
+    const sf = singleFlight<string, number>();
+    let resolveOld!: (v: number) => void;
+    const old = sf.run("k", () => new Promise<number>((r) => { resolveOld = r; }));
+    sf.forget("k");
+    const fresh = sf.run("k", async () => 2);
+    await expect(fresh).resolves.toBe(2);
+    resolveOld(1);
+    await expect(old).resolves.toBe(1);
+    // the old flight settling does not evict a newer one
+    let resolveNewer!: (v: number) => void;
+    const newer = sf.run("k", () => new Promise<number>((r) => { resolveNewer = r; }));
+    const joiner = sf.run("k", async () => 99);
+    resolveNewer(3);
+    await expect(newer).resolves.toBe(3);
+    await expect(joiner).resolves.toBe(3);
+  });
 });

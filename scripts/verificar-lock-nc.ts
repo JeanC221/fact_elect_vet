@@ -93,7 +93,7 @@ async function main() {
   const nc = (id: string, amountCents: number) =>
     acquireCreditNoteClaim({
       provetCreditNoteId: id, consultationId: "7", siigoInvoiceId: "INV-1", dianReason: 1,
-      idempotencyKey: `K${id}`, amountCents, invoiceTotalCents: 30000,
+      idempotencyKey: `K${id}`, amountCents, invoiceTotalCents: 30000, actorUserId: null,
     });
   const ok = (p: Promise<unknown>) => p.then(() => true, () => false);
 
@@ -104,7 +104,7 @@ async function main() {
     if (x && y) a++;
 
     await reset();
-    const [n, an] = await Promise.all([ok(nc("60", 10000)), ok(acquireAnnulmentClaim("7", "INV-1"))]);
+    const [n, an] = await Promise.all([ok(nc("60", 10000)), ok(acquireAnnulmentClaim("7", "INV-1", null))]);
     if (n && an) b++;
     if (n && !an) bNcWins++;
     if (an && !n) bAnnulWins++;

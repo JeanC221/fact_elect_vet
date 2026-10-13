@@ -13,7 +13,7 @@ beforeEach(() => {
   process.env.SIIGO_API_BASE_URL = "https://api-sandbox.siigo.com";
   process.env.SIIGO_USERNAME = "api-user@vet.com";
   process.env.SIIGO_ACCESS_KEY = "siigo-access-key";
-  process.env.SIIGO_PARTNER_ID = "VET-PARTNER-01";
+  process.env.SIIGO_PARTNER_ID = "VetPartner01";
   resetSiigoAuthCache();
 });
 
@@ -43,7 +43,7 @@ describe("getSiigoAccessToken", () => {
     );
     const result = await getSiigoAccessToken();
     expect(result.accessToken).toBe("tok-7751");
-    expect(result.partnerId).toBe("VET-PARTNER-01");
+    expect(result.partnerId).toBe("VetPartner01");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const [url, init] = callAt(0);
@@ -53,7 +53,18 @@ describe("getSiigoAccessToken", () => {
       username: "api-user@vet.com",
       access_key: "siigo-access-key",
     });
+    expect((init.headers as Record<string, string>)["Partner-Id"]).toBe("VetPartner01");
   });
+
+  it.each(["", "ab", "has-hyphen", "has space", "a".repeat(101)])(
+    "rejects Partner-Id %j with invalid_partner_id and makes no request",
+    async (partnerId) => {
+      await expect(
+        getSiigoAccessToken({ username: "u", accessKey: "k", partnerId }),
+      ).rejects.toMatchObject({ code: "invalid_partner_id", name: "SiigoAuthError" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("maps a 401 response to SiigoAuthError code auth_failed", async () => {
     fetchMock.mockResolvedValue(
@@ -168,10 +179,10 @@ describe("getSiigoAccessToken (explicit credentials)", () => {
   it("uses explicit credentials instead of env vars", async () => {
     fetchMock.mockResolvedValue(fakeRes({ access_token: "tok-explicit" }));
     const result = await getSiigoAccessToken({
-      username: "ui-user@vet.com", accessKey: "ui-key", partnerId: "UI-PARTNER",
+      username: "ui-user@vet.com", accessKey: "ui-key", partnerId: "UiPartner",
     });
     expect(result.accessToken).toBe("tok-explicit");
-    expect(result.partnerId).toBe("UI-PARTNER");
+    expect(result.partnerId).toBe("UiPartner");
     const [, init] = callAt(0);
     expect(JSON.parse(String(init.body))).toEqual({
       username: "ui-user@vet.com", access_key: "ui-key",
@@ -180,26 +191,26 @@ describe("getSiigoAccessToken (explicit credentials)", () => {
 
   it("caches tokens per partnerId (no collision between credential sets)", async () => {
     fetchMock.mockResolvedValue(fakeRes({ access_token: "tok-a" }));
-    await getSiigoAccessToken({ username: "a", accessKey: "k", partnerId: "PARTNER-A" });
+    await getSiigoAccessToken({ username: "a", accessKey: "k", partnerId: "PartnerA" });
     fetchMock.mockResolvedValue(fakeRes({ access_token: "tok-b" }));
-    await getSiigoAccessToken({ username: "b", accessKey: "k", partnerId: "PARTNER-B" });
+    await getSiigoAccessToken({ username: "b", accessKey: "k", partnerId: "PartnerB" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    // Reuse cached token for PARTNER-A (no third fetch)
-    const r = await getSiigoAccessToken({ username: "a", accessKey: "k", partnerId: "PARTNER-A" });
+    // Reuse cached token for PartnerA (no third fetch)
+    const r = await getSiigoAccessToken({ username: "a", accessKey: "k", partnerId: "PartnerA" });
     expect(r.accessToken).toBe("tok-a");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("does NOT reuse a cached token when the access key is rotated under the same Partner-Id (health-check must hit /auth for real)", async () => {
     fetchMock.mockResolvedValue(fakeRes({ access_token: "tok-old-key" }));
-    const first = await getSiigoAccessToken({ username: "api-user", accessKey: "OLD-KEY", partnerId: "VET-PARTNER-01" });
+    const first = await getSiigoAccessToken({ username: "api-user", accessKey: "OLD-KEY", partnerId: "VetPartner01" });
     expect(first.accessToken).toBe("tok-old-key");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     // Same partnerId, rotated accessKey: must hit /auth again, not silently
     // reuse the still-valid token cached for the old key.
     fetchMock.mockResolvedValue(fakeRes({ access_token: "tok-new-key" }));
-    const second = await getSiigoAccessToken({ username: "api-user", accessKey: "NEW-KEY", partnerId: "VET-PARTNER-01" });
+    const second = await getSiigoAccessToken({ username: "api-user", accessKey: "NEW-KEY", partnerId: "VetPartner01" });
     expect(second.accessToken).toBe("tok-new-key");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -218,7 +229,7 @@ describe("getSiigoAccessToken (explicit credentials)", () => {
       fetchMock.mockImplementation(async () => okRes());
       await Promise.all([
         getSiigoAccessToken(),
-        getSiigoAccessToken({ username: "b@vet.com", accessKey: "k2", partnerId: "P2" }),
+        getSiigoAccessToken({ username: "b@vet.com", accessKey: "k2", partnerId: "Pid2" }),
       ]);
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });

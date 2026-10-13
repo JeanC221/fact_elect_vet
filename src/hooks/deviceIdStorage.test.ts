@@ -1,0 +1,36 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
+import { DEVICE_ID_KEY, getDeviceId, resetDeviceIdMemory } from "./deviceIdStorage";
+
+function stubWindow(storage: Pick<Storage, "getItem" | "setItem">) {
+  vi.stubGlobal("window", { localStorage: storage });
+}
+
+beforeEach(() => resetDeviceIdMemory());
+afterEach(() => vi.unstubAllGlobals());
+
+describe("getDeviceId", () => {
+  it("mints a valid id once and reuses it", () => {
+    const store = new Map<string, string>();
+    stubWindow({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) });
+    const a = getDeviceId();
+    expect(a).toMatch(DEVICE_ID_PATTERN);
+    expect(store.get(DEVICE_ID_KEY)).toBe(a);
+    expect(getDeviceId()).toBe(a);
+  });
+
+  it("replaces a stored value that fails the pattern", () => {
+    const store = new Map([[DEVICE_ID_KEY, "NOT-VALID"]]);
+    stubWindow({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) });
+    expect(getDeviceId()).toMatch(DEVICE_ID_PATTERN);
+    expect(store.get(DEVICE_ID_KEY)).toMatch(DEVICE_ID_PATTERN);
+  });
+
+  it("localStorage throwing → one in-memory id, stable for the tab", () => {
+    const boom = () => { throw new Error("blocked"); };
+    stubWindow({ getItem: boom, setItem: boom });
+    const a = getDeviceId();
+    expect(a).toMatch(DEVICE_ID_PATTERN);
+    expect(getDeviceId()).toBe(a);
+  });
+});

@@ -1,19 +1,27 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Pencil, X } from "lucide-react";
 import {
   formatCOP,
   formatDate,
+  isQueueCustomerCompany,
   quickEditFormSchema,
   sumQuickEditItems,
   type QuickEditDetail,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 import { toCents } from "@/schemas/provet";
+import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
+import { parseNitInput } from "@/mappers/nitCheckDigit";
+import { buildSiigoName } from "@/mappers/customerNormalizer";
+import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES, initialCityKey } from "@/mappers/customerFiscalCatalog";
 import type { EmissionGate } from "@/mappers/emissionModeState";
+import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
+import { EditLockNotice } from "./EditLockNotice";
+import type { EditLockSnapshot } from "@/hooks/editLockController";
 
 interface QuickEditDrawerProps {
   detail: QuickEditDetail | null;
@@ -22,16 +30,23 @@ interface QuickEditDrawerProps {
   errorDetail?: string | null;
   /** Configured fallback Siigo product code (Ajustes → Mapeo), used when a consultation has no items. */
   fallbackItemCode?: string;
+  /** 10.10: lines with no Siigo product to bill under (`findUnmappedItems`). Non-empty blocks the button. */
+  unmappedItems?: readonly UnmappedItem[];
   /** Configured Siigo invoice (FV) document type id — required to emit, no hardcoded fallback. */
   documentTypeId?: number;
   /** Configured Siigo seller id — required to emit, no hardcoded fallback. */
   sellerId?: number;
+  /** T9 (9.10): admin defaults from Ajustes → Mapeo; city preselected when Provet's has no exact match. */
+  defaultCity?: string | null;
+  defaultFiscalResponsibility?: string | null;
   /** Emission-mode gate. Blocks the button when the mode could not be confirmed. */
   gate: EmissionGate;
   isRetryingMode?: boolean;
   onRetryMode?: () => void;
   onClose: () => void;
   onSubmit: (values: QuickEditFormValues) => void;
+  /** Soft edit lock (T5). Advisory: only drives a notice, never `canSubmit`. */
+  lock?: EditLockSnapshot & { takeover: () => void; dismissNotice: () => void };
 }
 
 const INPUT = "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
@@ -42,14 +57,62 @@ function Field({ label, error, hint, children }: { label: string; error?: string
   return (<div><label className={LABEL}>{label}</label>{children}{error && <p className={ERROR}>{error}</p>}{hint && !error && <p className="text-2xs text-muted">{hint}</p>}</div>);
 }
 
-function initialValues(d: QuickEditDetail | null): QuickEditFormValues {
-  return { name: d?.clientName ?? "", identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
+/** Person/Company and the two name halves, from Provet's own fields (9.6) or, without them, the shown name. */
+function initialIdentity(d: QuickEditDetail | null): Pick<QuickEditFormValues, "personType" | "firstName" | "lastName"> {
+  const name = d?.clientName ?? "";
+  const c = d?.customer;
+  if (c && isQueueCustomerCompany(c)) return { personType: "Company", firstName: "", lastName: "" };
+  if (c && c.firstName.trim() && c.lastName.trim()) return { personType: "Person", firstName: c.firstName.trim(), lastName: c.lastName.trim() };
+  const [firstName, lastName] = name.trim().split(/\s+/).filter(Boolean).length >= 2 ? buildSiigoName(name) : [name.trim(), ""];
+  return { personType: "Person", firstName, lastName };
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, documentTypeId, sellerId, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit }: QuickEditDrawerProps) {
-  const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail));
+const joinNames = (a?: string, b?: string): string => `${a ?? ""} ${b ?? ""}`.trim();
+
+interface FiscalDefaults { defaultCity?: string | null; defaultFiscalResponsibility?: string | null }
+
+/** 9.10 — street and city from Provet (`customer`), else the admin default city; never an invented one. */
+function initialAddress(d: QuickEditDetail | null, f: FiscalDefaults): Pick<QuickEditFormValues, "address" | "cityKey" | "fiscalResponsibility"> {
+  return { address: d?.customer?.street.trim() ?? "", cityKey: initialCityKey(d?.customer?.city, f.defaultCity), fiscalResponsibility: f.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY };
+}
+
+function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {}): QuickEditFormValues {
+  return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", ...initialAddress(d, f), paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
+}
+
+/** Live NIT reading: «900123456-8» with the computed DV in bold, or the ambiguity warning. */
+function NitCheck({ number }: { number: string }) {
+  const r = parseNitInput(number);
+  if (r.ok) return <p className="text-2xs text-muted" data-testid="nit-dv">NIT a emitir: {r.base}-<strong>{r.dv}</strong></p>;
+  if (r.code === "ambiguous") return <p className="text-2xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>;
+  return null;
+}
+
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
+  const defaults = { defaultCity, defaultFiscalResponsibility };
+  const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
-  useEffect(() => { setValues(initialValues(detail)); setIsEditingAmount(false); }, [detail?.id]);
+  // The fiscal responsibility last filled in from the admin default (to tell it apart from a user's choice).
+  const appliedFiscal = useRef(values.fiscalResponsibility);
+  useEffect(() => {
+    const next = initialValues(detail, defaults);
+    appliedFiscal.current = next.fiscalResponsibility;
+    setValues(next);
+    setIsEditingAmount(false);
+  }, [detail?.id]);
+  // The defaults load with the mapping (and reload on a `storage` event): a late
+  // load only fills a city still empty and a responsibility still at the old
+  // default — it never resets the rest of the form (`/code-review` of 9.10, #1).
+  useEffect(() => {
+    const fill = initialAddress(detail, defaults);
+    const previousDefault = appliedFiscal.current;
+    appliedFiscal.current = fill.fiscalResponsibility;
+    setValues((prev) => ({
+      ...prev,
+      cityKey: prev.cityKey || fill.cityKey,
+      fiscalResponsibility: prev.fiscalResponsibility === previousDefault ? fill.fiscalResponsibility : prev.fiscalResponsibility,
+    }));
+  }, [defaultCity, defaultFiscalResponsibility]);
   const update = (patch: Partial<QuickEditFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
   const parsed = quickEditFormSchema.safeParse(values);
@@ -86,7 +149,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // note backs this consultation before honoring that confirmation
   // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
   // never, on its own, sufficient to emit.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -114,33 +177,73 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey disabled:opacity-40"><X className="h-4 w-4" /></button>
         </header>
         <div className="flex-1 space-y-3 p-3">
+          {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
           <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
             <div className="text-muted">Paciente</div>
             <div className="font-medium text-slate-text">{detail.patientName}</div>
             <div className="mt-1 text-muted">Fecha</div>
             <div className="font-medium text-slate-text">{formatDate(detail.createdAt)}</div>
           </div>
-          <Field label="Nombre del Cliente" error={errors.name}>
-            <input value={values.name} onChange={(e) => update({ name: e.target.value })} className={INPUT} disabled={isSubmitting} />
+          <Field label="Tipo de cliente">
+            <div role="radiogroup" aria-label="Tipo de cliente" className="flex gap-2">
+              {(["Person", "Company"] as const).map((t) => (
+                <label key={t} className="flex items-center gap-1 text-sm text-slate-text">
+                  <input type="radio" name="personType" checked={values.personType === t} onChange={() => update({ personType: t, name: t === "Person" ? joinNames(values.firstName, values.lastName) : values.name })} disabled={isSubmitting} />
+                  {t === "Person" ? "Persona" : "Empresa"}
+                </label>
+              ))}
+            </div>
           </Field>
+          {values.personType === "Company" ? (
+            <Field label="Razón social" error={errors.name}>
+              <input value={values.name} onChange={(e) => update({ name: e.target.value })} className={INPUT} disabled={isSubmitting} />
+            </Field>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Nombres" error={errors.firstName}>
+                <input value={values.firstName ?? ""} onChange={(e) => update({ firstName: e.target.value, name: joinNames(e.target.value, values.lastName) })} className={INPUT} disabled={isSubmitting} />
+              </Field>
+              <Field label="Apellidos" error={errors.lastName}>
+                <input value={values.lastName ?? ""} onChange={(e) => update({ lastName: e.target.value, name: joinNames(values.firstName, e.target.value) })} className={INPUT} disabled={isSubmitting} />
+              </Field>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tipo ID">
               <select value={values.identificationType} onChange={(e) => update({ identificationType: e.target.value as QuickEditFormValues["identificationType"] })} className={INPUT} disabled={isSubmitting}>
-                {["CC", "CE", "NIT", "PA"].map((t) => (<option key={t} value={t}>{t}</option>))}
+                {identificationTypes.map((t) => (<option key={t} value={t}>{IDENTIFICATION_TYPES[t].label}</option>))}
               </select>
             </Field>
-            <Field label="Número / NIT" error={errors.identificationNumber} hint={values.identificationType === "CC" ? "Cédula válida: 6–10 dígitos" : values.identificationType === "NIT" ? "NIT requiere dígito de verificación (ej. 900123456-1)" : undefined}>
+            <Field label="Número / NIT" error={errors.identificationNumber} hint={identificationHint(values.identificationType as IdentificationTypeKey)}>
               <input value={values.identificationNumber} onChange={(e) => update({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} className={INPUT} disabled={isSubmitting} />
+              {values.identificationType === "NIT" && <NitCheck number={values.identificationNumber} />}
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Correo electrónico" error={errors.email ? (values.email.trim() ? errors.email : "Falta correo") : undefined}>
               <input type="email" value={values.email} onChange={(e) => update({ email: e.target.value })} className={INPUT} disabled={isSubmitting} />
             </Field>
-            <Field label="Teléfono" error={errors.phone ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
+            <Field label="Teléfono (opcional)" error={errors.phone ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
               <input value={values.phone} onChange={(e) => update({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={INPUT} disabled={isSubmitting} placeholder="Ej. 3105550101" />
             </Field>
           </div>
+          <Field label="Dirección" error={errors.address}>
+            <input value={values.address ?? ""} onChange={(e) => update({ address: e.target.value })} className={INPUT} disabled={isSubmitting} placeholder="Ej. Calle 80 #45-23" />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Ciudad" error={errors.cityKey} hint={detail.customer?.city ? `En Provet: ${detail.customer.city}` : undefined}>
+              <select value={values.cityKey ?? ""} onChange={(e) => update({ cityKey: e.target.value })} className={INPUT} disabled={isSubmitting} data-testid="city-select">
+                <option value="">Seleccionar ciudad</option>
+                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </Field>
+            <Field label="Responsabilidad fiscal" error={errors.fiscalResponsibility}>
+              <select value={values.fiscalResponsibility ?? ""} onChange={(e) => update({ fiscalResponsibility: e.target.value })} className={INPUT} disabled={isSubmitting}>
+                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+              </select>
+            </Field>
+          </div>
+          <p className="text-2xs text-muted" data-testid="existing-customer-notice">Dirección, ciudad y responsabilidad solo se usan si el cliente aún no existe en Siigo. Si ya existe, la factura sale con los datos guardados en Siigo Nube (nombre incluido): corríjalos allí.</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Método de pago">
               <select value={values.paymentMethod} onChange={(e) => update({ paymentMethod: e.target.value })} className={INPUT} disabled={isSubmitting}>
@@ -180,6 +283,17 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>Esta consulta no tiene ítems registrados en Provet.</span>
+            </div>
+          )}
+          {/* 10.10. Same check as the mapper's UnmappedItemError, shown before submit. Styled as a
+              rejection: emitting would bill these lines without IVA or under an unknown code. */}
+          {unmappedItems.length > 0 && (
+            <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text" data-testid="unmapped-items">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>
+                Sin producto de Siigo válido: {unmappedItems.map((i) => `«${i.name}» (${unmappedItemDetail(i)})`).join(", ")}.
+                Mapee cada ítem y sincronice el catálogo en Ajustes → Mapeo de Catálogo antes de emitir.
+              </span>
             </div>
           )}
           {missingSiigoSettings && (

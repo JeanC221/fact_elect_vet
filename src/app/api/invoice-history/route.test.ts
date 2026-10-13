@@ -96,6 +96,45 @@ describe("GET /api/invoice-history", () => {
     expect(json).toEqual([entryA]);
   });
 
+  it("task 11.6 — the SELECT reads the T11 columns", async () => {
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+    await GET(authed("http://localhost/api/invoice-history"));
+    const sql = String(queryMock.mock.calls[0][0]);
+    for (const col of ["stamp_requested", "document_kind", "target_invoice_id", "dian_status_raw", "dian_checked_at", "dian_errors"]) {
+      expect(sql).toContain(col);
+    }
+  });
+
+  it("task 11.6 — a pre-T11 row (all T11 columns NULL) still validates, without those fields", async () => {
+    const legacy = {
+      ...rowOf(entryA, "2026-08-31T00:00:00.000Z"),
+      stamp_requested: null, document_kind: null, target_invoice_id: null,
+      dian_status_raw: null, dian_checked_at: null, dian_errors: null, dian_check_count: 0,
+    };
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [legacy] });
+    const res = await GET(authed("http://localhost/api/invoice-history"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([entryA]);
+  });
+
+  it("task 11.6 — a T11 row returns stamp requested, kind, target and the DIAN fields", async () => {
+    const row = {
+      ...rowOf(entryB, "2026-08-31T01:00:00.000Z"),
+      stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-7751",
+      dian_status_raw: "Rejected", dian_checked_at: new Date("2026-10-05T00:00:00.000Z"), dian_errors: "Regla FAK24",
+    };
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [row] });
+    const res = await GET(authed("http://localhost/api/invoice-history"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      {
+        ...entryB,
+        stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-7751",
+        dianStatusRaw: "Rejected", dianCheckedAt: "2026-10-05T00:00:00.000Z", dianErrors: "Regla FAK24",
+      },
+    ]);
+  });
+
   it("returns 503 (not a silent 200 empty array) when the read genuinely fails", async () => {
     queryMock.mockRejectedValue(new Error("network blip"));
     const res = await GET(authed("http://localhost/api/invoice-history"));

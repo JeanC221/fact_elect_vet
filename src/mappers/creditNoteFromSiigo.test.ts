@@ -99,9 +99,22 @@ describe("creditNoteFromSiigoInvoice — mirror of the stamped invoice", () => {
   it("forces stamp.send true, DIAN reason 2 and the server's document type; keeps the staff reason in observations", () => {
     const cn = build()();
     expect(cn.stamp).toEqual({ send: true });
+    // 10.13: mailed exactly when stamped (contact inherited from the invoice this app emitted).
+    expect(cn.mail).toEqual({ send: true });
     expect(cn.reason).toBe(2);
     expect(cn.document).toEqual({ id: 2379 });
     expect(cn.observations).toBe("Motivo: Error de facturación");
+  });
+
+  it("task 9.5: is not affected by the invoice customer guard — the NC carries no customer and reads none", () => {
+    // A customer the emission guard (`siigoCustomerSchema`) would refuse:
+    // id_type outside the catalog, NIT whose DV is wrong. An invoice already
+    // stamped must still be reversible.
+    const cn = build((inv) => {
+      (inv as Record<string, unknown>).customer = { id: "c-1", id_type: { code: "99" }, identification: "900123456", check_digit: "1", branch_office: 0 };
+    })();
+    expect(cn).not.toHaveProperty("customer");
+    expect(() => siigoMirroredCreditNoteSchema.parse(cn)).not.toThrow();
   });
 
   it("produces a payload that passes the mirrored credit-note contract", () => {

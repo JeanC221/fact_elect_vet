@@ -5,9 +5,9 @@ import { siigoInvoicePayloadSchema, type SiigoInvoiceResponse } from "@/schemas/
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
-import { findFullReversal } from "@/mappers/partialCreditNote";
+import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice } from "@/services/siigoApi";
+import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice, submitWithRateLimitWait } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
@@ -15,6 +15,7 @@ import {
   reconcileInvoice,
   AmbiguousReconciliationError,
   InvoiceDetailUnreadableError,
+  RateLimitWait,
   type ReconciledInvoice,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
@@ -27,18 +28,23 @@ import {
   releaseInvoiceClaim,
 } from "@/services/invoiceClaims";
 import {
-  resolveConsultationInvoiceTotal,
+  resolveConsultationInvoice,
   hasRealCreditNote,
   NoInvoiceForConsultationError,
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
-import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
+import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
+import { checkPayloadItems } from "@/mappers/payloadItemGuard";
+import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
+import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
+import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -50,23 +56,52 @@ export const maxDuration = 300;
  * label the history row's payment method. A query failure throws (→ 503, no
  * claim). No row or an invalid stored value → `[]` (the label falls back to
  * `""` and is logged): it never blocks an emission.
+ *
+ * Task 10.12 — the same query brings `items` for `checkPayloadItems`. Unlike
+ * `payments`, an unreadable value blocks: `null` (no snapshot), never `[]`
+ * passed off as a valid empty mapping. No row → `[]` (every code unmapped).
  */
-async function readPaymentMappings(): Promise<PaymentMapping[]> {
-  const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
-  if (result.rowCount === 0) return [];
-  const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
-  if (!parsed.success) {
+async function readCatalogMapping(): Promise<{ payments: PaymentMapping[]; items: ItemMapping[] | null }> {
+  const result = await getPool().query<{ payments: unknown; items: unknown }>("SELECT payments, items FROM catalog_mapping WHERE id = 1");
+  if (result.rowCount === 0) return { payments: [], items: [] };
+  const payments = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
+  if (!payments.success) {
     console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
-    return [];
   }
-  return parsed.data;
+  const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
+  if (!items.success) console.error("[invoices] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
+  return { payments: payments.success ? payments.data : [], items: items.success ? items.data : null };
 }
 
-class PaymentMappingUnavailableError extends Error {
+class CatalogMappingUnavailableError extends Error {
   constructor(readonly dbError: unknown) {
     super("catalog_mapping no disponible");
-    this.name = "PaymentMappingUnavailableError";
+    this.name = "CatalogMappingUnavailableError";
   }
+}
+
+/**
+ * Task 10.14 — `credentials_config` could not be read (`database`) or its row
+ * is corrupt (`corrupt`). Never read as sandbox: same rule as
+ * `GET /api/emission-mode`. Thrown before the claim.
+ */
+class EmissionModeUnavailableError extends Error {
+  constructor(
+    readonly kind: "database" | "corrupt",
+    readonly reason: unknown,
+  ) {
+    super("credentials_config no disponible");
+    this.name = "EmissionModeUnavailableError";
+  }
+}
+
+function emissionModeMismatchMessage(mode: EnvironmentMode): string {
+  const configured = mode === "production" ? "Producción (timbra ante la DIAN)" : "Sandbox (no timbra ante la DIAN)";
+  return (
+    `El modo de emisión configurado es ${configured} y esta factura se preparó con el otro modo, ` +
+    "probablemente porque la página tiene un modo desactualizado. Recargue la página y vuelva a emitir. " +
+    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+  );
 }
 
 /** Thrown before the claim is taken — see the call site for why the order matters. */
@@ -194,7 +229,8 @@ async function reconcileWithinBudget(
   postError: unknown,
 ): Promise<SiigoInvoiceResponse | null> {
   try {
-    return await reconcileInvoice(marker, accessToken, partnerId, deadline);
+    // Task 10.8 — one wait on a 429 for the whole lookup, only if a read still fits after it.
+    return await reconcileInvoice(marker, accessToken, partnerId, deadline, new RateLimitWait());
   } catch (err) {
     if (err instanceof AmbiguousReconciliationError || err instanceof ReconciliationTruncatedError) throw err;
     if (!(err instanceof ReconciliationBudgetExhaustedError)) {
@@ -224,15 +260,23 @@ async function reconcileWithinBudget(
  * alternative), and a payload built with `price` is not comparable against a
  * VAT-inclusive Provet header at all — so that case is refused rather than
  * compared wrongly.
+ *
+ * Task 10.22 — the one exception is a gift line (H-18): `price: 0` +
+ * `tax_base` + `taxpayer: "Company"`, no `taxed_price`
+ * (`API_SIIGO_REFERENCIA_COMPLETA.md §3.8`). It adds 0: Provet's row is
+ * `sum_total: 0`, `price` is exactly 0 and the clinic absorbs the IVA, so it
+ * cannot hide an amount charged to the customer. `taxpayer: "Customer"` (never
+ * sent by the mapper) would put the gift's IVA on the customer: refused, like
+ * any other line without `taxed_price`.
  */
 function assertPayloadMatchesProvetTotal(
   payload: z.infer<typeof siigoInvoicePayloadSchema>,
   expectedTotal: number,
 ): void {
-  const untaxed = payload.items.filter((i) => i.taxed_price === undefined);
+  const untaxed = payload.items.filter((i) => i.taxed_price === undefined && !(i.price === 0 && i.taxpayer === "Company"));
   if (untaxed.length > 0) {
     throw new EmissionTotalMismatchError(
-      "El payload trae líneas con `price` en vez de `taxed_price`, que no son comparables con el total de Provet. No se emite.",
+      "El payload trae líneas con `price` en vez de `taxed_price` (fuera de un obsequio a cargo de la empresa), que no son comparables con el total de Provet. No se emite.",
     );
   }
   const itemsTotal = payload.items.reduce((sum, i) => sum + i.quantity * (i.taxed_price ?? 0), 0);
@@ -312,6 +356,32 @@ const MIN_POST_TIMEOUT_MS = 30_000;
 const reconcileReserveMs = () => reconcileDelayMs() + RECONCILE_ESTIMATE_MS;
 
 /**
+ * Task 10.7 (§12.2-C) — `submitInvoice` with the bounded 429 wait of
+ * `submitWithRateLimitWait` (moved to `siigoApi.ts` in 10.24). `waits` is
+ * shared by every POST of the request; the reserve after each POST is a short
+ * POST's worth of time plus its reconciliation.
+ */
+const submitInvoiceWithRateLimitWait = (
+  payload: Parameters<typeof submitInvoice>[0],
+  accessToken: string,
+  partnerId: string,
+  idempotencyKey: string,
+  timeoutMs: number,
+  deadline: Deadline,
+  waits: { count: number },
+): Promise<SiigoInvoiceResponse> =>
+  submitWithRateLimitWait((key, timeout) => submitInvoice(payload, accessToken, partnerId, key, timeout), {
+    idempotencyKey,
+    timeoutMs,
+    deadline,
+    waits,
+    minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+    afterPostReserveMs: reconcileReserveMs,
+    logLabel: `[invoices] ${payload.observations ?? ""} `,
+    provablyCreatedNothing,
+  });
+
+/**
  * Task 2.5 — a pre-claim Provet read or the Siigo auth ran out of request
  * deadline: either it found it already spent, or its timeout (clamped to the
  * time left) fired with the deadline gone. A timeout with time still left is
@@ -340,6 +410,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
   let consultationId: string | null = null;
   let claimHeld = false;
   // Task 6.3 — set only where Siigo refused the POST itself (a provable 4xx).
@@ -350,6 +422,21 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const body = await req.json();
     const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
     consultationId = id;
+
+    // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
+    // `credentials_config`, not by the browser: a tab with a stale cached mode,
+    // or a direct POST, must not choose whether the document goes to the DIAN.
+    // The server refuses a mismatch instead of rewriting it, so the drawer and
+    // the document never disagree. First of the pre-claim checks: one local
+    // query, before any Provet or Siigo call.
+    const storedConfig = await readCredentialsConfig().catch((dbErr: unknown) => {
+      throw new EmissionModeUnavailableError("database", dbErr);
+    });
+    const mode = storedEmissionMode(storedConfig);
+    if (mode === null) throw new EmissionModeUnavailableError("corrupt", storedConfig.kind === "corrupt" ? storedConfig.detail : null);
+    if (payload.stamp.send !== stampSendFor(mode)) {
+      return NextResponse.json({ error: { code: "emission_mode_mismatch", message: emissionModeMismatchMessage(mode) } }, { status: 400 });
+    }
 
     // C-12 (session 4). Independently re-derive Provet's header total for
     // this consultation BEFORE the claim is acquired and before Siigo is
@@ -362,7 +449,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // so this phase can no longer outlive the function (§H 1.9).
     const provetToken = await getProvetAccessToken(deadline);
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
-    const provetTotal = resolveConsultationInvoiceTotal(consultationId, consultationInvoices);
+    const ordinaryInvoice = resolveConsultationInvoice(consultationId, consultationInvoices);
+    const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
+    const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
     // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
     // request now — not only when `netConfirmed` is true. Before
@@ -388,10 +477,18 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // deduped by id: if Provet ignored `consultation__is`, the first set
     // already holds these credit notes, and a duplicate would be counted
     // twice by `findFullReversal`'s partial sum.
-    const allProvetInvoices = unionById(
-      consultationInvoices,
-      await fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
-    );
+    //
+    // Task 10.25 — the ordinary invoice's rows (`checkPayloadLinesAgainstRows`
+    // below) are read alongside, on every request: one filtered `/invoicerow/`
+    // call, kept to that invoice's rows as `provetToQueue.ts` builds `items`
+    // (C-18) — a Provet that ignores `invoice__in` returns more.
+    const [creditNotes, ordinaryRows] = await Promise.all([
+      fetchCreditNotesForConsultation(consultationId, provetToken, deadline),
+      fetchInvoiceRowsForInvoices([ordinaryInvoiceId], provetToken, deadline).then((rows) =>
+        rows.filter((r) => extractId(r.invoice) === ordinaryInvoiceId),
+      ),
+    ]);
+    const allProvetInvoices = unionById(consultationInvoices, creditNotes);
     const consultationHasCreditNote = hasRealCreditNote(consultationId, allProvetInvoices);
 
     // §8.2 (C-19). Checked BEFORE `netConfirmed` is even looked at: a native
@@ -399,13 +496,17 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // invoice exists, means there was no sale. Emitting the gross invoice (the
     // checkbox path) and then its full credit note would document before the
     // DIAN an operation that never happened. C-16 cannot see this case after
-    // C-18(a) — see `findFullReversal`. Only paid for when a credit note
-    // exists: one extra, filtered `/invoicerow/` call.
+    // C-18(a) — see `findFullReversal`. The credit notes' rows are only paid
+    // for when one exists: one extra, filtered `/invoicerow/` call (the
+    // ordinary invoice's rows were read above, 10.25).
     if (consultationHasCreditNote) {
-      const relatedIds = allProvetInvoices
-        .filter((i) => extractId(i.consultation) === consultationId || (i.credit_note && extractId(i.original_consultation) === consultationId))
-        .map((i) => extractId(i.url) ?? i.id);
-      const reversal = findFullReversal(consultationId, allProvetInvoices, await fetchInvoiceRowsForInvoices(relatedIds, provetToken, deadline));
+      const creditNoteIds = new Set(
+        allProvetInvoices.filter((i) => i.credit_note && extractId(i.original_consultation) === consultationId).map(invoiceIdOf),
+      );
+      const creditNoteRows = (await fetchInvoiceRowsForInvoices([...creditNoteIds], provetToken, deadline)).filter((r) =>
+        creditNoteIds.has(extractId(r.invoice) ?? ""),
+      );
+      const reversal = findFullReversal(consultationId, allProvetInvoices, [...ordinaryRows, ...creditNoteRows]);
       if (reversal) throw new EmissionFullyReversedError(consultationId, reversal.provetCreditNoteIds);
     }
 
@@ -462,9 +563,25 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // Task 4.3 — the history row's payment label, resolved before the claim:
     // without the database there would be no claim either, so a failure here
     // is a clean 503 with nothing sent.
-    const paymentMappings = await readPaymentMappings().catch((dbErr: unknown) => {
-      throw new PaymentMappingUnavailableError(dbErr);
+    const { payments: paymentMappings, items: itemMappings } = await readCatalogMapping().catch((dbErr: unknown) => {
+      throw new CatalogMappingUnavailableError(dbErr);
     });
+
+    // Task 10.12 (§12.2-D.2) — every line's code and taxes against the
+    // mapping's snapshot, before the claim and before Siigo: the drawer's
+    // `UnmappedItemError` (10.10) is UX, a direct POST skips it. Applies to
+    // gift lines (`price: 0`) too.
+    const itemCheck = checkPayloadItems(payload.items, itemMappings);
+    if (!itemCheck.ok) {
+      return NextResponse.json({ error: { code: itemCheck.code, message: itemCheck.message } }, { status: 400 });
+    }
+    // Task 10.25 — and each line against the Provet row it bills: the check
+    // above proves the pair is in the mapping, not that it is this row's item.
+    // `itemMappings` is not null here: `checkPayloadItems` refuses that.
+    const lineCheck = checkPayloadLinesAgainstRows(payload.items, ordinaryRows, provetTotal, itemMappings ?? []);
+    if (!lineCheck.ok) {
+      return NextResponse.json({ error: { code: lineCheck.code, message: lineCheck.message } }, { status: 400 });
+    }
     const paymentMethod = historyPaymentMethod(history?.formSnapshot?.paymentMethod, payload.payments[0].id, paymentMappings);
     if (!paymentMethod) {
       console.error(`[history] el pago ${payload.payments[0].id} de la consulta ${consultationId} no tiene etiqueta en catalog_mapping; la fila se escribe sin método de pago.`);
@@ -487,7 +604,15 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const emitted = async (response: SiigoInvoiceResponse) =>
       NextResponse.json({
         ...response,
-        history: await recordInvoiceEmission({ consultationId: id, response, payload, snapshot, paymentMethod }),
+        history: await recordInvoiceEmission({
+          consultationId: id,
+          response,
+          payload,
+          snapshot,
+          paymentMethod,
+          stampRequested: payload.stamp.send,
+          actorUserId,
+        }),
       });
 
     // Authenticate BEFORE claiming: an auth failure is unrelated to this
@@ -502,12 +627,13 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    await acquireInvoiceClaim(consultationId, emissionKey);
+    await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
     claimHeld = true;
 
+    const rateLimitWaits = { count: 0 };
     let response: SiigoInvoiceResponse;
     try {
-      response = await submitInvoice(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs);
+      response = await submitInvoiceWithRateLimitWait(markedPayload, accessToken, partnerId, emissionKey, firstPostTimeoutMs, deadline, rateLimitWaits);
     } catch (first) {
       if (provablyCreatedNothing(first)) {
         postRefused = true;
@@ -536,7 +662,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         throw new EmissionTimeBudgetExhaustedError();
       }
       try {
-        response = await submitInvoice(markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS);
+        response = await submitInvoiceWithRateLimitWait(
+          markedPayload, accessToken, partnerId, generateIdempotencyKey(), SIIGO_POST_TIMEOUT_MS, deadline, rateLimitWaits,
+        );
       } catch (second) {
         if (provablyCreatedNothing(second)) {
           postRefused = true;
@@ -578,8 +706,31 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // defensive: a held claim must go through the cleanup below, never be
     // reported as "nothing was created".
     if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
-    if (err instanceof PaymentMappingUnavailableError) {
-      console.error("[history] no se pudo leer catalog_mapping antes del claim:", err.dbError);
+    if (err instanceof EmissionModeUnavailableError) {
+      const database = err.kind === "database";
+      console.error(
+        database
+          ? "[invoices] no se pudo leer credentials_config antes del claim:"
+          : "[invoices] credentials_config no es válido; se bloquea la emisión:",
+        err.reason,
+      );
+      return NextResponse.json(
+        {
+          error: database
+            ? {
+                code: "database_unavailable",
+                message: "No se pudo leer el modo de emisión configurado. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
+              }
+            : {
+                code: "config_corrupt",
+                message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar. No se envió la factura a Siigo.",
+              },
+        },
+        { status: 503 },
+      );
+    }
+    if (err instanceof CatalogMappingUnavailableError) {
+      console.error("[invoices] no se pudo leer catalog_mapping (pagos e ítems) antes del claim:", err.dbError);
       return NextResponse.json(
         {
           error: {

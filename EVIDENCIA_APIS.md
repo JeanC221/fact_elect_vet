@@ -332,7 +332,237 @@ compartan la misma validación de backend. Un POST real con más de 500 caracter
 producción) es lo único que lo sube a OBSERVADO. Hasta entonces, DOCUMENTADO con
 esta salvedad explícita, y **pendiente de confirmación empírica**.
 
+
+### 1.13 OBSERVADO (clase A) — Forma real de `GET /v1/invoices/{id}` en PRODUCCIÓN (medición T12, 2026-10-06)
+
+Medición de solo lectura con `scripts/medir-t12.ts` contra `api.siigo.com` (5 peticiones: 1 `POST /auth`,
+1 listado de 90 días con 100 facturas y 3 detalles; 0 respuestas 429). **Ninguna de las 100 facturas lleva la marca
+`FEV:`**: no son de la app (la app nunca ha emitido en producción), así que se midieron facturas de la propia
+cuenta. Qué es y qué no es extrapolable:
+
+- **OBSERVADO en las 3 (todas `stamp.status = Accepted`, con `cufe`):** claves raíz `balance, customer, date,
+  document, id, items, mail, metadata, name, number, observations, payments, prefix, public_url, seller, stamp,
+  total`. Cada ítem: `code, description, id, price, quantity, taxes[], total`; cada impuesto: `id, name, percentage,
+  type, value`.
+- **Ausentes en todos los ítems:** `taxed_price`, `discount`, `taxes[].base_value` y `currency`.
+- **`price` es NETO:** en los ítems con IVA 5 % y 19 % el `total` del ítem cuadra con
+  `round2(cantidad × price + IVA)` (2 de 3 ítems comprobables en la factura de 3 líneas; 1 de 1 en las otras). No pude
+  comprobar `base_value` porque no viene.
+- **Σ(ítems) − `total` = 0 centavos en las 3.**
+- **Ids de IVA vistos (catálogo de esta cuenta):** `18969` = 0 %, `6836` = 5 %, `6835` = 19 %. Documento
+  `document.id = 60345`, prefijo `PHV`.
+- **`payments` vino VACÍO en las 3** (`balance` presente), por lo que Σ(pagos) = 0 y el cuadre
+  «Σ(ítems) = Σ(pagos) = total» salió NO. **No se puede extrapolar a facturas de la app**: estas no las emitió la
+  app y no sé si se emitieron a crédito o si el `GET` omite los pagos. `src/mappers/creditNoteFromSiigo.ts` exige
+  `payments.min(1)`: si el `GET` de una factura de la app también viniera sin pagos, la anulación total fallaría
+  cerrada (nunca emitiría una NC incorrecta, pero bloquearía la anulación).
+- **Sin explicar:** 1 ítem de la factura de 3 líneas no fue comprobable por el script (no imprime importes).
+- **Pendiente para subir a OBSERVADO lo de la app:** repetir la medición sobre una factura emitida por la app con
+  pagos (primer emisión real, o sandbox cuando Siigo devuelva el acceso) y comprobar `payments`.
+
+### 1.14 OBSERVADO (clase A) — Bloque `customer` de la factura: un tercero existente ignora el cuerpo; catálogos 404 (T9, 2026-10-07)
+
+Dos mediciones de Jean, insumo de la microtarea 9.2 de `docs/AUDIT_REPORT.md` §11.3.
+
+**a) Producción, solo lectura (`scripts/medir-t9.ts`, `api.siigo.com`):**
+- `GET /v1/id-types`, `GET /v1/fiscal-responsibilities` y `GET /v1/cities` → **HTTP 404**. El origen
+  [TER] de `API_SIIGO_REFERENCIA_COMPLETA.md` (MCP de terceros) era falso para esta cuenta: no hay catálogos de
+  Siigo para ciudades, responsabilidades ni tipos de documento; la app usa listas propias.
+- El tercero de consumidor final `222222222222` (12 caracteres) **existe**: claves raíz `active, address,
+  branch_office, check_digit, contacts, fiscal_responsibilities, id, id_type, identification, metadata, name,
+  person_type, type, vat_responsible`; `id_type` llega como **objeto `{code, name}`** (en el `POST` es texto);
+  `check_digit` de 1 carácter; `address.city` objeto **sin claves**; 1 responsabilidad fiscal; 1 contacto.
+- Segunda ejecución (`01:02:54Z`): dos identificaciones de 9 y 10 caracteres → `HTTP 200` con **0 coincidencias**
+  (no existen en Siigo). La primera ejecución usó los marcadores `CC1`/`CC2` y no cuenta.
+- Provet: 2 ids pedidos, **0 devueltos** ⇒ en esta ejecución no se midió nada de Provet (los ids no existen en
+  la cuenta consultada). Lo único medido de Provet es la primera ejecución contra el sandbox 9174 (5 clientes,
+  `customer_type` = 0 en todos, 0 con `organization_name`/`id_number`/`vat_number`, 5/5 con `city` y
+  `street_address`).
+
+- **Dónde guarda Provet la cédula** (`scripts/buscar-cedula-provet.ts`, sandbox `awstest.provetcloud.com`,
+  2026-10-07T02:36Z, los 11 clientes del sandbox): `id_number` con valor en **1/11** (solo dígitos, 11 caracteres;
+  cliente id 7), `vat_number` 0/11, `organization_name` 0/11, `customer_type` 11/11. **Ningún otro campo** tiene
+  forma de documento salvo `zip_code` (7/11, código postal). Campos de texto libre sin revisar por dentro:
+  `critical_notes` 6/11, `remarks` 1/11 (el script solo mira si el campo **entero** parece un documento). Conclusión:
+  la app lee el campo correcto; en el sandbox casi ningún cliente tiene la cédula cargada. Producción: sin medir.
+
+Salida de la segunda ejecución, sin editar salvo la codificación (la consola de Windows mostró el UTF-8 como CP850;
+se re-decodificó, no se cambió ningún dato):
+
+```
+==============================================================================
+T9 — cliente DIAN: Siigo y Provet (solo lectura) · 2026-10-07T01:02:54.260Z
+==============================================================================
+Siigo: api.siigo.com
+
+## Siigo — catálogos [TER]
+
+### /v1/id-types: HTTP 404
+  (sin cuerpo utilizable)
+
+### /v1/fiscal-responsibilities: HTTP 404
+  (sin cuerpo utilizable)
+
+### /v1/cities: HTTP 404
+  (sin cuerpo utilizable)
+
+## Siigo — terceros existentes
+
+### Tercero 1 (identificación de 9 caracteres): HTTP 200
+Coincidencias: 0 → el tercero NO existe en Siigo
+
+### Tercero 2 (identificación de 10 caracteres): HTTP 200
+Coincidencias: 0 → el tercero NO existe en Siigo
+
+### Tercero 3 (identificación de 12 caracteres): HTTP 200
+Coincidencias: 1
+Claves raíz: active, address, branch_office, check_digit, contacts, fiscal_responsibilities, id, id_type, identification, metadata, name, person_type, type, vat_responsible
+  id_type                    object
+  check_digit                string
+  person_type                string
+  address                    object
+  address.city               object
+  fiscal_responsibilities    array
+  id_type claves: code, name
+  check_digit longitud: 1
+  address.city claves: 
+  fiscal_responsibilities: 1 elemento(s)
+  contacts: 1 elemento(s)
+
+## Provet — clientes
+
+### Clientes de Provet: HTTP 200
+Pedidos: 2 · devueltos: 0
+customer_type: (sin filas)
+  organization_name    con valor: 0/0
+  city                 con valor: 0/0
+  street_address       con valor: 0/0
+  id_number            con valor: 0/0
+  vat_number           con valor: 0/0
+
+## Consumo
+Peticiones HTTP: 9 · 429 recibidos: 0
+
+==============================================================================
+```
+
+**b) Sandbox, escritura (`scripts/probar-t9-sandbox.ts`, `stamp.send:false`, `mail.send:false`, datos inventados,
+sandbox compartido §1.6):**
+
+| Caso | Cuerpo `customer` | Resultado |
+|---|---|---|
+| A | tercero nuevo **sin** `address` ni `fiscal_responsibilities` | **no reportado** |
+| B | tercero nuevo **con** `address.city {Co, 11, 11001}` + `R-99-PN` | 200/201 y tercero creado (**deducido**: el script solo corre C en ese caso) |
+| C | el tercero de B con otro `name`, otra dirección y otra ciudad `{Co, 05, 05001}` (factura distinta para no dar 409) | **HTTP 201**; el tercero **no cambia** |
+
+Conclusión: **un tercero existente ignora todo el bloque `customer`** salvo lo que lo identifica
+(`identification` + `branch_office`); `name`, `address`, `city` y `fiscal_responsibilities` solo sirven al crearlo.
+Rama X de `AUDIT_REPORT.md` §11.2-F. `country_code: "Co"` fue aceptado en B (la doc escribe `"CO"`; no se probó si
+alguno se rechaza).
+
+**Pendiente:**
+- Pegar la salida cruda de `probar-t9-sandbox.ts` (la de `medir-t9.ts` está arriba; la primera ejecución, con
+  `CC1`/`CC2` y el sandbox de Provet, no se conserva).
+- Caso A: ¿falla o crea un tercero incompleto sin dirección? Sin dato.
+- Ciudad de la clínica: Barranquilla = DIVIPOLA del DANE **`08001`** (departamento Atlántico `08`), verificado contra
+  el DANE. Que Siigo acepte `{Co, 08, 08001}` **no está observado** (solo es coherente con los ejemplos `11/11001` y
+  `05/05001` de la doc). Se sube a OBSERVADO con la primera factura a un tercero nuevo con esa ciudad.
+
 ---
+
+### 1.15 DOCUMENTADO (clase A) — Contrato vigente de Siigo: `Partner-Id`, límites y pagos (leído 2026-10-07)
+
+Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es OBSERVADO**: es lo que dice la documentación el 2026-10-07 y ninguna llamada real lo ha confirmado. `developers.siigo.com` bloqueó el proxy de la sesión (`EGRESS_BLOCKED`); se leyó por un lector web externo. Detalle y tablas en `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1, §1.2 y §1.4 (aquí solo punteros y estado).
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `Partner-Id` también va en `POST /auth` (la página de Autenticación lo declara; su `curl` no lo lleva) | `developers.siigo.com/docs/siigoapi/autenticacion/autenticacion` | [DOC] 2026-10-07; efecto de omitirlo en `/auth`: sin medir |
+| El valor es el nombre del software en camelCase, igual para todas las empresas; no es una credencial ni lo emite Siigo (corrige `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1) | Portal de clientes de Siigo, «Campo obligatorio para Siigo API Partner-id» (URL exacta no registrada) | [DOC, manual] 2026-10-07 |
+| Sandbox: 10 peticiones/min; producción: 100/min por empresa; HTTP 429 `requests_limit`; retirada exponencial recomendada | `developers.siigo.com/docs/siigoapi/manejo-de-errores/`, `…/codigos-de-estado-http/` | [DOC] 2026-10-07; 0 × 429 capturados |
+| `Retry-After` en el 429 | — | **No documentado / no hay información confiable** |
+| `payments[]` admite varios medios; solo uno con `due_date`; Σ pagos = total | `developers.siigo.com/docs/siigoapi/invoice/1-create-invoice` | [DOC] 2026-10-07; sin emisión mixta observada |
+
+Vigencia: clase A (contrato); reverificar si Siigo cambia la doc o aparece un 429 real.
+
+### 1.16 OBSERVADO en sandbox (clase A) — Redondeo de línea de Siigo: el total = `taxed_price` (T10, 2026-10-12)
+
+Insumo de la microtarea 10.16 de `docs/AUDIT_REPORT.md` §12.3 (rama R1/R2/R3 de §12.2-F.3). **Nada medido todavía:**
+la sesión que escribió la sonda no tenía credenciales de Siigo (ni `.env.local` ni `SIIGO_*`), así que no hizo
+ninguna petición. Mientras no corra, la rama es **R3** y B8 sigue abierto.
+
+**Sonda:** `scripts/probar-t10-redondeo.ts`, solo sandbox (guarda `SIIGO_SANDBOX_MODE=true` + usuario
+`@siigoapi.com`), `stamp.send: false`, `mail.send: false`, cupo autorizado por Jean el 2026-10-07 impuesto en código
+(≤ 1 `/auth` + 4 POST + 4 GET, sin reintentos ni GET de catálogos; los ids van por argumentos). Probada contra un
+`fetch` simulado: respeta el cupo y no imprime token ni datos del tercero.
+
+```
+npx tsx --env-file=.env.sandbox scripts/probar-t10-redondeo.ts --document-type=<id> --seller=<id> \
+  --payment-type=<id> --product=<código> --tax19=<id IVA 19 %> --tax5=<id IVA 5 %> > prueba-t10.txt
+```
+
+| Caso | Línea enviada (`quantity: 1`) | `payments` | Fórmula §1.7 predice |
+|---|---|---|---|
+| A1 | `taxed_price` 35.000, IVA 19 % (lo que hace la app) | 35.000 | 34.999,99 ⇒ `invalid_total_payments` |
+| A2 | `price` 29.411,764706, IVA 19 % | 35.000 | 34.999,99 (si Siigo calcula el IVA sobre la base sin redondear: 35.000,00) |
+| B1 | `taxed_price` 58.000, IVA 5 % | 58.000 | 58.000,01 ⇒ `invalid_total_payments` |
+| B2 | `price` 55.238,095238, IVA 5 % | 58.000 | 58.000,01 (sin redondear la base: 58.000,00) |
+
+Lectura (la imprime el script): **R1** = A1 y B1 cuadran ⇒ la app no cambia y B8 se cierra. **R2** = A1 o B1 no
+cuadra ⇒ 10.17: si A2 y B2 cuadran, enviar `price` neto de 6 decimales; si no, tolerancia de ±1 centavo por línea
+frente a Provet (decisión 4a de Jean). **R3** = sin dato concluyente.
+
+**Ejecución 1 (Jean, 2026-10-12T15:12Z) — sin dato de redondeo [OBS]:** `--document-type=27860 --seller=10929
+--payment-type=8147 --product=AUTO10439 --tax19=1270 --tax5=1271`. Los 4 POST → **HTTP 400
+`already_exists: The number already exists: -1 [number]`**; 5/9 peticiones, sin `id` en ninguna respuesta (sin GET).
+Lectura: el tipo de documento 27860 del sandbox compartido tiene el consecutivo roto (número −1); el error es del
+comprobante, **no** del importe ⇒ A1–B2 INDETERMINADO, rama sigue **R3**.
+
+**Hallazgo colateral:** `API_SIIGO_REFERENCIA_COMPLETA.md:1171` trata `already_exists` como prueba de que el documento
+**sí** existe. Aquí `already_exists` llegó sin documento creado (el `number` −1 es del comprobante). Si un comprobante
+de producción se desconfigura así, la app tomaría el 400 como «ya creado». Revisar en 10.21 / §H.
+
+**Ejecución 2 (Jean, 2026-10-12T15:17Z, autorizada tras la 1) — RESULTADO [OBS]:** `--document-type=26562`, resto
+igual. 9/9 peticiones, 0 respuestas ≥ 400, 4 × HTTP 201 y 4 × GET 200 con los mismos importes:
+
+| Caso | Enviado | Siigo guarda `price` | IVA | `total` | `payments`/`balance` |
+|---|---|---|---|---|---|
+| A1 | `taxed_price` 35.000, IVA 19 % (id 1270) | 29.411,764706 | 5.588,24 | **35.000** | 35.000 / 0 |
+| A2 | `price` 29.411,764706, IVA 19 % | 29.411,764706 | 5.588,24 | **35.000** | 35.000 / 0 |
+| B1 | `taxed_price` 58.000, IVA 5 % (id 1271) | 55.238,095238 | 2.761,90 | **58.000** | 58.000 / 0 |
+| B2 | `price` 55.238,095238, IVA 5 % | 55.238,095238 | 2.761,90 | **58.000** | 58.000 / 0 |
+
+Lectura:
+- **Siigo convierte `taxed_price` en `price` neto con 6 decimales** (35.000 / 1,19 = 29.411,764706) y calcula el IVA
+  sobre esa base **sin redondearla** (29.411,764706 × 19 % = 5.588,235 → 5.588,24); total = base redondeada + IVA =
+  35.000,00. En la respuesta `taxed_price` vuelve `null`.
+- **La fórmula documentada de §1.7/§3.1 (cada paso a 2 decimales) NO es la que aplica Siigo:** predecía 34.999,99 y
+  58.000,01. `src/mappers/siigoRounding.ts` (10.15, borrado en 10.26) codificaba esa fórmula documentada, no la observada.
+- ⇒ **Rama R1:** lo que la app envía hoy (`taxed_price` + `payments` = total de Provet) cuadra al centavo; enviar
+  `price` neto de 6 decimales da lo mismo. B8 cerrado en sandbox.
+- **No probado aquí:** el motor de producción (se asume igual al del sandbox; lo confirma la primera emisión real, P-1).
+  Las 4 facturas quedan en el sandbox compartido sin timbrar (`stamp.send: false`). Cantidad, descuento y varias líneas:
+  ver «Ejecución 3».
+
+**Ejecución 3 — sonda ampliada `--ampliada` (Jean, 2026-10-12T19:39Z, microtarea 10.27) [OBS]:** `--document-type=26562`, mismos
+ids. 6/7 peticiones, 1 respuesta ≥ 400, sin reintentos; facturas sin timbrar en el sandbox compartido.
+
+| Caso | Enviado | Resultado de Siigo |
+|---|---|---|
+| C1 | `quantity` 3 × `taxed_price` 11.999, IVA 19 %; `payments` 35.997 | 201; `price` 10.083,193277, IVA 5.747,42, `total` **35.997** ✅ |
+| C2 | `taxed_price` 35.000, **`discount` 10**, IVA 19 %; `payments` 31.500 | **400 `invalid_total_payments`: «The total invoice calculated is 34988.1»** |
+| C3 | 2 líneas (35.000 al 19 % + 58.000 al 5 %), 1 pago de 93.000 | 201; líneas 35.000 y 58.000, `total` **93.000** ✅ |
+
+Lectura:
+- **C1 y C3 cuadran al centavo:** la cantidad > 1 y varias líneas no rompen el cuadre (`price` neto de 6 decimales, IVA por línea).
+- **C2 revela cómo trata Siigo `discount`:** 34.988,10 = (35.000 / 1,19 − **10**) × 1,19. Es decir, el descuento es un **valor en
+  pesos restado de la base neta ANTES del IVA** (no un porcentaje: como porcentaje daría 31.500,00). Un `discount` de 10 en
+  `items[]` rebaja solo 11,90 del total, no 10 % del precio.
+- **La app NO usa el campo `discount` de Siigo:** `provetToSiigo.ts` calcula `taxed_price = round2(unit_price × (1 + t) −
+  discount / quantity)` (descuento de Provet restado del precio **con IVA**) y no envía `discount` (`discount: 0` solo en la
+  línea de respaldo, interno). Por eso C2 no es un caso de la app y **B8 queda cerrado** para cantidad, varias líneas y
+  descuento tal como la app lo envía. **Sin probar:** `taxed_price` ya descontado con descuento en la línea de la app (es
+  `taxed_price` normal, cubierto por A1/B1/C1), y que el descuento de Provet esté **con IVA incluido** (supuesto del mapper).
+- **Si algún día se enviara `discount` a Siigo**, es valor sobre base neta, no sobre el precio con IVA.
 
 ## 2. Provet Cloud
 
@@ -732,12 +962,23 @@ atendida.
 - **Producción (Provet Cloud ID 5904) sigue sin medir.** No hay credenciales de
   producción todavía. Que la plantilla del sandbox esté bien no implica que la de
   producción lo esté; es otra plantilla.
+- **Actualización 2026-10-07 (respuesta escrita de soporte de Provet, Peter, correo a Jean; DOCUMENTADO):**
+  (1) Producción 5904 **aún no está habilitada**: soporte se corrigió a sí mismo y avisará cuando
+  lo esté, con los pasos de activación; hasta entonces no hay credenciales ni medición de producción.
+  (2) `partial_refund` **no es un permiso aparte**: es una acción de `/invoice/{id}/partial_refund/`
+  cubierta por el permiso de facturas y exige **escritura** de facturas, que permite crear y cambiar
+  facturas en Provet. La solicitud original no pedía escritura y no se añadió. La app **no la
+  necesita**: solo lee de Provet (el único `POST` a Provet en `src/` es la autenticación,
+  `provetAuth.ts`), y las notas crédito se leen de Provet y se emiten en Siigo. **No pedir escritura**
+  (mínimo privilegio). Cuando 5904 esté listo, repetir `scripts/verificar-permisos-provet.ts` y la
+  parte Provet de `scripts/medir-t9.ts` contra producción.
 - **Mide ACCESO, no consumo.** Ningún archivo de `src/` llama a los siete
   endpoints de catálogo (verificado por `grep` el 2026-09-17). El permiso está
   concedido y el consumidor no existe. Ver el ítem de backlog correspondiente.
 - **`partial_refund` sigue sin verificar y no se verificó a propósito.** Es una
   acción `POST` sobre una factura: probarla crearía una reversión real en el
-  tenant. La confirmación se pide por escrito a Provet, no se mide.
+  tenant. **Confirmado por escrito por soporte de Provet el 2026-10-07** (ver la
+  actualización de arriba): exige escritura de facturas y no se pide.
 
 ### 2.11-ter OBSERVADO (clase A′) — El bloqueo de periodo puede ser AUTOMÁTICO y mensual
 

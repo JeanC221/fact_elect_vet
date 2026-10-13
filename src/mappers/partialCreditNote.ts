@@ -1,5 +1,5 @@
 import type { ProvetInvoiceRaw, ProvetInvoiceRowRaw } from "@/schemas/provetApi";
-import type { SiigoProduct } from "@/schemas/siigo";
+import { CREDIT_NOTE_CUSTOMER_HAS_CONTACT, mailSendFor, type SiigoProduct } from "@/schemas/siigo";
 import { roundTo, sanitizeText, toCents } from "@/schemas/provet";
 import { extractId } from "@/mappers/provetToQueue";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
@@ -135,7 +135,7 @@ export interface CreditNoteAnalysisInput {
   originalRows: readonly ProvetInvoiceRowRaw[];
 }
 
-const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
+export const invoiceIdOf = (inv: ProvetInvoiceRaw): string => extractId(inv.url) ?? inv.id;
 const fmt = (cents: number) => (cents / 100).toFixed(2);
 
 export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): PartialCreditNoteAnalysis {
@@ -274,8 +274,9 @@ export function toPartialCreditNotePayload(
     const product = productId ? productById.get(productId) : undefined;
     const taxes = product?.taxes?.length ? product.taxes.map((t) => ({ id: t.id })) : undefined;
     return {
-      // Same code resolution as the invoice path (provetToSiigo.ts), so the
-      // credit note names the product the invoice named.
+      // The invoice's pre-10.10 resolution: an unmapped line falls back to the
+      // Provet code with no `taxes`. The invoice path now refuses that
+      // (UnmappedItemError); this one does not yet — open in §H (T10, §12.2-D).
       code: product?.code ?? line.itemCode,
       description: sanitizeText(line.name).slice(0, 200) || "Ítem",
       quantity: line.quantity,
@@ -302,7 +303,8 @@ export function toPartialCreditNotePayload(
     items,
     payments: [{ id: ctx.paymentTypeId, value: analysis.totalCents / 100 }],
     stamp: { send: true },
-    mail: { send: true },
+    // 10.13: mailed exactly when stamped; the contact is the invoice's (see CREDIT_NOTE_CUSTOMER_HAS_CONTACT).
+    mail: { send: mailSendFor(true, CREDIT_NOTE_CUSTOMER_HAS_CONTACT) },
   });
 }
 

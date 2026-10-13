@@ -1,10 +1,21 @@
 import { z } from "zod";
+import { CITY_KEYS, FISCAL_RESPONSIBILITY_CODES } from "@/mappers/customerFiscalCatalog";
 import type { Consultation } from "@/schemas/provet";
 import type { SiigoProduct, SiigoPaymentType, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 
 export const itemMappingSchema = z.object({
   provetCode: z.string().trim().min(1),
   siigoProductId: z.string().trim().min(1).nullable(),
+  /**
+   * 10.11 (§12.2-D.2) — snapshot of the mapped Siigo product, taken from the
+   * synced catalog when the mapping is saved or reconciled. It is what the
+   * server checks `items[].code`/`items[].taxes` against (10.12), at zero extra
+   * Siigo requests. Optional: rows saved before T10 have none, and the guard
+   * reads that as "save the mapping again", never as "anything goes".
+   */
+  siigoProductCode: z.string().trim().min(1).max(50).optional(),
+  /** Tax ids of that product. `[]` is a real answer (excluded/exempt product), not "unknown" — unknown is absent. */
+  siigoTaxIds: z.array(z.number().int().positive()).optional(),
 });
 export const paymentMappingSchema = z.object({
   provetMethod: z.string().trim().min(1),
@@ -21,6 +32,10 @@ export const catalogMappingSchema = z.object({
   creditNoteDocumentTypeId: z.number().int().positive().nullable().default(null),
   /** Active Siigo seller/user id — account-specific, set in Ajustes. */
   sellerId: z.number().int().positive().nullable().default(null),
+  /** T9: key of `FISCAL_CITIES` used when Provet's city has no exact match. Closed list, set in Ajustes. Optional (not `.default`) so existing literals and old rows keep loading. */
+  defaultCity: z.enum(CITY_KEYS).nullable().optional(),
+  /** T9: code of `FISCAL_RESPONSIBILITIES` sent for a new customer. Closed list, set in Ajustes. */
+  defaultFiscalResponsibility: z.enum(FISCAL_RESPONSIBILITY_CODES).nullable().optional(),
 });
 export type ItemMapping = z.infer<typeof itemMappingSchema>;
 export type PaymentMapping = z.infer<typeof paymentMappingSchema>;
@@ -175,7 +190,9 @@ export function mergeCatalogWithQueueItems(
  */
 export function setItemMapping(items: ItemMapping[], provetCode: string, siigoProductId: string | null): ItemMapping[] {
   if (items.some((m) => m.provetCode === provetCode)) {
-    return items.map((m) => (m.provetCode === provetCode ? { ...m, siigoProductId } : m));
+    // 10.11: no spread — the old product's snapshot must not ride along with a
+    // new id; `snapshotMapping` takes the new one on save.
+    return items.map((m) => (m.provetCode === provetCode ? { provetCode, siigoProductId } : m));
   }
   return siigoProductId === null ? items : [...items, { provetCode, siigoProductId }];
 }
@@ -184,7 +201,7 @@ export function preserveSavedCodes(items: MergedItemRef[], saved: ItemMapping[])
   const present = new Set(items.map((i) => i.code));
   const out = [...items];
   for (const m of saved) {
-    if (present.has(m.provetCode)) continue;
+    if (present.has(m.provetCode) || isFallback(m)) continue;
     present.add(m.provetCode);
     out.push({
       code: m.provetCode,
@@ -314,11 +331,72 @@ export function historyPaymentMethod(declared: string | undefined, paymentTypeId
   return payments.find((p) => p.siigoPaymentTypeId === paymentTypeId && resolvesHere(p.provetMethod))?.provetMethod ?? "";
 }
 
-const fresh = <T extends string | number>(id: T | null, valid: Set<T>): T | null =>
+/**
+ * 10.11 — reserved `provetCode` of the fallback line (a consultation with no
+ * items). Provet codes are item ids or `ROW-<n>`, so it cannot collide. The
+ * entry's `siigoProductCode` is the configured Siigo code; `siigoProductId`
+ * and `siigoTaxIds` are set only when that code matches exactly one product of
+ * the catalog (a duplicated code is as unknown as an absent one — same rule
+ * as `resolveLineProducts`). An entry with no code records "no fallback" —
+ * it exists so a device's legacy `localStorage` code cannot bring back a
+ * fallback cleared in Ajustes.
+ */
+export const FALLBACK_PROVET_CODE = "__fallback__";
+const isFallback = (m: ItemMapping): boolean => m.provetCode === FALLBACK_PROVET_CODE;
+
+/**
+ * The fallback Siigo code of the mapping: the code; `null` when it was saved
+ * with none; `undefined` when the mapping predates 10.11 (only then may a
+ * caller read the legacy per-device key).
+ */
+export function fallbackCodeOf(mapping: Pick<CatalogMapping, "items">): string | null | undefined {
+  const entry = mapping.items.find(isFallback);
+  return entry ? entry.siigoProductCode ?? null : undefined;
+}
+
+const productSnapshot = (p: SiigoProduct): Pick<ItemMapping, "siigoProductCode" | "siigoTaxIds"> => ({
+  siigoProductCode: p.code,
+  siigoTaxIds: (p.taxes ?? []).map((t) => t.id),
+});
+const withoutSnapshot = ({ provetCode, siigoProductId }: ItemMapping): ItemMapping => ({ provetCode, siigoProductId });
+
+/** The fallback entry for `code` resolved against `products`; unresolved keeps the code with no id and no taxes. */
+function fallbackEntry(code: string | null, products: SiigoProduct[]): ItemMapping {
+  if (code === null) return { provetCode: FALLBACK_PROVET_CODE, siigoProductId: null };
+  const matches = products.filter((p) => p.code === code);
+  if (matches.length !== 1) return { provetCode: FALLBACK_PROVET_CODE, siigoProductId: null, siigoProductCode: code };
+  return { provetCode: FALLBACK_PROVET_CODE, siigoProductId: matches[0].id, ...productSnapshot(matches[0]) };
+}
+
+/**
+ * 10.11 — the mapping as it is written on "Guardar": every item carries the
+ * snapshot of its product, and the fallback code lives in the reserved entry
+ * (migrated from `localStorage`). A product id absent from `products` keeps
+ * whatever snapshot it had: this device's catalog does not know it, which is
+ * no evidence the saved one is wrong (`reconcileMapping` nulls stale ids on
+ * sync). The same holds for an unchanged fallback code that does not resolve
+ * here. An empty fallback code is saved as the code-less entry ("none").
+ */
+export function snapshotMapping(mapping: CatalogMapping, products: SiigoProduct[], fallbackCode: string): CatalogMapping {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const items = mapping.items.filter((m) => !isFallback(m)).map((m) => {
+    if (m.siigoProductId === null) return withoutSnapshot(m);
+    const p = byId.get(m.siigoProductId);
+    return p ? { ...withoutSnapshot(m), ...productSnapshot(p) } : m;
+  });
+  const code = fallbackCode.trim() || null;
+  const saved = mapping.items.find(isFallback);
+  const next = fallbackEntry(code, products);
+  items.push(code !== null && next.siigoProductId === null && saved?.siigoProductCode === code ? saved : next);
+  return { ...mapping, items };
+}
+
+const fresh = <T extends string | number>(id: T | null, valid: { has(id: T): boolean }): T | null =>
   id !== null && valid.has(id) ? id : null;
 /**
  * Reconcile persisted mapping vs current catalogs: drop gone provet entries,
- * null stale siigo ids, add new. `version` is intentionally carried through
+ * null stale siigo ids, add new, refresh each item's product snapshot and
+ * re-resolve the `__fallback__` entry (10.11). `version` is intentionally carried through
  * UNCHANGED — it is the server's optimistic-concurrency counter (see
  * /api/catalog-mapping PUT), and a local-only reconcile (e.g. after a
  * catalog sync that hasn't been saved yet) must not advance it. Advancing it
@@ -334,19 +412,31 @@ export function reconcileMapping(
   siigoDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [],
   siigoSellers: SiigoSeller[] = [],
 ): CatalogMapping {
-  const prodIds = new Set(siigoProducts.map((p) => p.id));
   const ptIds = new Set(siigoPaymentTypes.map((p) => p.id));
   const fvIds = new Set(siigoDocumentTypes.filter((d) => d.type === "FV").map((d) => d.id));
   const ncIds = new Set(siigoDocumentTypes.filter((d) => d.type === "NC").map((d) => d.id));
   const sellerIds = new Set(siigoSellers.map((s) => s.id));
+  const productById = new Map(siigoProducts.map((p) => [p.id, p]));
   const oldItem = new Map(mapping.items.map((m) => [m.provetCode, m.siigoProductId]));
+  const fallbackCode = fallbackCodeOf(mapping);
   const oldPay = new Map(mapping.payments.map((m) => [m.provetMethod, m.siigoPaymentTypeId]));
   return {
-    items: provetItems.map((it) => ({ provetCode: it.code, siigoProductId: fresh(oldItem.get(it.code) ?? null, prodIds) })),
+    // 10.11: the snapshot is refreshed from the synced catalog, never carried
+    // over — a product whose code or taxes changed in Siigo gets the new ones.
+    items: [
+      ...provetItems.filter((it) => it.code !== FALLBACK_PROVET_CODE).map((it): ItemMapping => {
+        const id = fresh(oldItem.get(it.code) ?? null, productById);
+        const p = id === null ? undefined : productById.get(id);
+        return p ? { provetCode: it.code, siigoProductId: id, ...productSnapshot(p) } : { provetCode: it.code, siigoProductId: null };
+      }),
+      ...(fallbackCode === undefined ? [] : [fallbackEntry(fallbackCode, siigoProducts)]),
+    ],
     payments: provetMethods.map((m) => ({ provetMethod: m, siigoPaymentTypeId: fresh(oldPay.get(m) ?? null, ptIds) })),
     documentTypeId: fresh(mapping.documentTypeId, fvIds),
     creditNoteDocumentTypeId: fresh(mapping.creditNoteDocumentTypeId, ncIds),
     sellerId: fresh(mapping.sellerId, sellerIds),
+    defaultCity: mapping.defaultCity ?? null,
+    defaultFiscalResponsibility: mapping.defaultFiscalResponsibility ?? null,
     version: mapping.version,
     updatedAt: new Date().toISOString(),
   };

@@ -9,12 +9,16 @@ import {
 } from "@/mappers/creditNoteFromSiigo";
 import { getPool } from "@/services/db";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import { RATE_LIMIT_READ_RESERVE_MS } from "@/services/siigoRateLimit";
 import {
   AmbiguousReconciliationError,
   fetchInvoiceSource,
+  RateLimitWait,
   ReconciliationBudgetExhaustedError as InvoiceReadBudgetExhaustedError,
   ReconciliationTruncatedError,
 } from "@/services/invoiceReconciliation";
@@ -27,8 +31,11 @@ import {
   releaseAnnulmentClaim,
 } from "@/services/invoiceClaims";
 import { recordAnnulment } from "@/services/invoiceHistoryStore";
+import { toStampRead } from "@/services/siigoDianStatus";
+import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { withAudit } from "@/services/withAudit";
 import { describeAnnulmentEmit } from "@/mappers/auditEvent";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
@@ -114,6 +121,44 @@ class AnnulmentTimeBudgetExhaustedError extends Error {
   }
 }
 
+/**
+ * Task 11.10 (§1B) — only an invoice the DIAN accepted is annulled. `Draft`
+ * and `Rejected` were never received by the DIAN (`API_SIIGO_REFERENCIA_COMPLETA.md`
+ * «Estados de factura electrónica»): a credit note against them voids nothing
+ * there. The `stamp` is read by `toStampRead` and compared raw and exact, as
+ * `decideDianTransition` (11.4) does: an unreadable or unknown status is
+ * refused too (fail-closed). Same rule the UI already applies (`page.tsx`
+ * `handleAnnul`). Returns null when the annulment may go on, else why not.
+ */
+function notAcceptedAdvice(source: unknown, invoiceId: string): string | null {
+  // Not the requested invoice: the mirror refuses it as unverifiable ("Siigo
+  // devolvió otra factura"); its DIAN status says nothing about `invoiceId`.
+  if (typeof source !== "object" || source === null || (source as Record<string, unknown>).id !== invoiceId) return null;
+  let stamp: DianStampRead;
+  try {
+    stamp = toStampRead(source);
+  } catch {
+    stamp = { statusRaw: null, cufe: null, cude: null };
+  }
+  // No `stamp` = never sent to the DIAN (the history reads it as `Draft`, `schemas/siigo.ts`).
+  const status = stamp === "absent" ? "Draft" : stamp.statusRaw;
+  if (status === "Accepted") return null;
+  if (status === "Rejected") return "La DIAN la rechazó: corríjala y reenvíela desde Siigo Nube";
+  if (status === "Draft") return "Aún no ha sido enviada o aceptada por la DIAN: espere a que la acepte";
+  return "Siigo no devolvió un estado DIAN reconocible: verifique la factura en Siigo Nube";
+}
+
+const sourceNotAccepted = (advice: string) =>
+  NextResponse.json(
+    {
+      error: {
+        code: "source_not_accepted",
+        message: `Solo se puede anular una factura aceptada por la DIAN. ${advice}. No se envió nada y la factura no quedó bloqueada.`,
+      },
+    },
+    { status: 409 },
+  );
+
 const creditNoteNotStartedTimeBudget = () =>
   NextResponse.json(
     {
@@ -131,6 +176,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
   let consultationId: string | null = null;
   let claimHeld = false;
   // Set once the claim's fate (release / mark-annulled / deliberately left
@@ -170,7 +217,9 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // locked and nothing sent.
     let source: unknown;
     try {
-      source = await fetchInvoiceSource(invoiceId, accessToken, partnerId, deadline);
+      // Task 10.8 — one wait on a 429, only if the read, a short POST and its reconciliation still fit after it.
+      const wait = new RateLimitWait(RATE_LIMIT_READ_RESERVE_MS + MIN_POST_TIMEOUT_MS + reconcileReserveMs());
+      source = await fetchInvoiceSource(invoiceId, accessToken, partnerId, deadline, wait);
     } catch (readErr) {
       // A non-JSON 200 (a gateway page) says nothing about the invoice.
       if (readErr instanceof SyntaxError) return sourceUnavailable(502, "la respuesta no es JSON");
@@ -188,12 +237,18 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       }
       return sourceUnavailable(502, readErr.status ? `HTTP ${readErr.status}` : "sin respuesta");
     }
+    // Task 11.10 — refused BEFORE the mirror and the claim: nothing locked, nothing sent.
+    const notAccepted = notAcceptedAdvice(source, invoiceId);
+    if (notAccepted !== null) {
+      console.warn("[credit-notes] anulación rechazada: la factura no está aceptada por la DIAN:", invoiceId, notAccepted);
+      return sourceNotAccepted(notAccepted);
+    }
     const payload = creditNoteFromSiigoInvoice(source, { invoiceId, reason, documentTypeId });
 
     /**
      * Task 4.4 (§6.2-A, D3) — Siigo returned a credit note: claim `annulled` +
-     * its history row + the original row → `Annulled` (unless the credit note
-     * is `Rejected`) in one transaction. `recordAnnulment` never throws: a
+     * its history row + the original row → `Annulled` (only if the credit note
+     * is `Accepted`, task 11.9a) in one transaction. `recordAnnulment` never throws: a
      * database failure here is NOT a failure of the annulment, so the answer is
      * always 200 with the document and `history.persisted` says whether the
      * rows were stored. Task 4.9 — the claim becomes `annulled` (consultation
@@ -204,7 +259,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
      */
     const annulled = async (response: SiigoCreditNoteResponse) => {
       claimResolved = true;
-      const history = await recordAnnulment({ consultationId: id, invoiceId, response });
+      const history = await recordAnnulment({ consultationId: id, invoiceId, response, actorUserId });
       return NextResponse.json({ ...response, history });
     };
 
@@ -221,7 +276,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // invoice this consultation emitted, so the POST and the reconciliation
     // below (both keyed on `payload.invoice`, which 12.4 builds from the
     // `invoiceId` it read) always target the claimed invoice.
-    await acquireAnnulmentClaim(consultationId, invoiceId);
+    await acquireAnnulmentClaim(consultationId, invoiceId, actorUserId);
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of
     // the POST, never out of the reconciliation reserve.
@@ -229,7 +284,21 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
 
     let response;
     try {
-      response = await submitMirroredCreditNote(payload, accessToken, partnerId, idempotencyKey, postTimeoutMs);
+      // Task 10.24 — a 429 is waited out (new key per retry) only if a short
+      // POST and its reconciliation still fit; the final 429 releases below.
+      response = await submitWithRateLimitWait(
+        (key, timeout) => submitMirroredCreditNote(payload, accessToken, partnerId, key, timeout),
+        {
+          idempotencyKey,
+          timeoutMs: postTimeoutMs,
+          deadline,
+          waits: { count: 0 },
+          minPostTimeoutMs: MIN_POST_TIMEOUT_MS,
+          afterPostReserveMs: reconcileReserveMs,
+          logLabel: `[credit-notes] ${consultationId} `,
+          provablyCreatedNothing,
+        },
+      );
     } catch (first) {
       if (provablyCreatedNothing(first)) throw first;
 
@@ -238,7 +307,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       await sleep(reconcileDelayMs());
       let existing;
       try {
-        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline);
+        existing = await reconcileCreditNote(payload.invoice, accessToken, partnerId, deadline, new RateLimitWait());
       } catch (reconcileErr) {
         // The CHECK itself failed — genuinely unresolved, not proof of
         // anything. Leave the claim `annulling`, surfaced via the admin panel.

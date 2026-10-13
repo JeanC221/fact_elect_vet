@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
-import { CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
@@ -23,12 +23,14 @@ import {
 import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
+  annulmentToastMessage,
+  applyAnnulmentToHistory,
   buildPartialCreditNoteEntry,
   toInvoiceHistoryEntry,
-  mapSiigoInvoiceStatus,
   serializeInvoiceHistory,
   parseInvoiceHistory,
   parseHistoryResult,
+  countDianRejected,
   historyNotPersistedMessage,
   invoiceHistoryEntrySchema,
   type InvoiceHistoryEntry,
@@ -37,13 +39,17 @@ import {
 import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
-import { translateSiigoError, retryWithBackoff, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
+import { findUnmappedItems } from "@/mappers/provetToSiigo";
+import { translateSiigoError, retryWithBackoff, SERVER_RETRIED_CODES, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
+import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
 import { useConsultationQueue } from "@/hooks/useConsultationQueue";
+import { useEditLock } from "@/hooks/useEditLock";
+import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history";
 
@@ -51,10 +57,12 @@ const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consu
 const HISTORY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, clearFetchError, handleRefresh, setRowStatus } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, clearFetchError, handleRefresh } = useConsultationQueue();
   const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
+  const editLock = useEditLock(selectedId);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [translatedError, setTranslatedError] = useState<TranslatedError | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
@@ -67,6 +75,7 @@ export default function HomePage() {
   const [isAnnulling, setIsAnnulling] = useState(false);
   const [annulError, setAnnulError] = useState<string | null>(null);
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
+  const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
   const options = useEmissionOptions();
   // C-19 — partial credit-note queue.
@@ -206,9 +215,20 @@ export default function HomePage() {
       totalMismatch: row.totalMismatch,
       fullyReversed: row.fullyReversed,
       hasCreditNote: row.hasCreditNote,
+      customer: row.customer,
     };
     return fallback;
   }, [selectedId, rows, options.mapping]);
+
+  // 10.10 — the lines the mapper would refuse (UnmappedItemError), shown in the drawer before submit.
+  const { mapping, siigoProducts, fallbackItemCode } = options;
+  const unmappedItems = useMemo(
+    // A line-less $0 consultation is EmptyConsultationError's case: no mapping fixes it.
+    () => (selectedDetail && (selectedDetail.items.length > 0 || selectedDetail.total > 0)
+      ? findUnmappedItems(selectedDetail.items, { mapping, siigoProducts, fallbackItemCode })
+      : []),
+    [selectedDetail, mapping, siigoProducts, fallbackItemCode],
+  );
 
   const showToast = useCallback((msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3000); }, []);
 
@@ -234,9 +254,11 @@ export default function HomePage() {
     () => new Set(history.map((e) => e.consultationId)),
     [history],
   );
-  const pendingRows = useMemo(
-    () => rows.filter((r) => !invoicedConsultationIds.has(r.id)),
-    [rows, invoicedConsultationIds],
+  // Task 5.7 — the server's per-row state decides what is listed; the history
+  // filter only applies when that state could not be verified (B10).
+  const queueView = useMemo(
+    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),
+    [rows, queueStateStatus, invoicedConsultationIds],
   );
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
@@ -262,6 +284,24 @@ export default function HomePage() {
       setBusyDownload(null);
     }
   }, [showToast, history]);
+
+  // Task 11.12 — one row's «Consultar DIAN»: the server reads Siigo (≤ 1/min per row) and returns the row as it is now.
+  const handleCheckDian = useCallback(async (invoiceId: string) => {
+    setBusyDianCheck(invoiceId);
+    const label = history.find((e) => e.invoiceId === invoiceId)?.invoiceNumber ?? invoiceId;
+    try {
+      const { ok, data } = await apiRequest<{ error?: { message?: string } }>(`/api/invoices/${encodeURIComponent(invoiceId)}/dian-status`, { method: "POST" });
+      const parsed = ok ? parseDianCheckResponse(data) : null;
+      if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento."); return; }
+      updateHistory((prev) => applyDianCheckToHistory(prev, parsed.entry));
+      showToast(dianCheckToastMessage(label, parsed));
+    } catch {
+      showToast("Error de red al consultar el estado DIAN. Reintente en un momento.");
+    } finally {
+      // Another row's check may have started meanwhile: clear only this one's.
+      setBusyDianCheck((current) => (current === invoiceId ? null : current));
+    }
+  }, [history, showToast, updateHistory]);
 
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
@@ -293,7 +333,7 @@ export default function HomePage() {
         // as if the annulment succeeded.
         if (data === null) throw new Error("Respuesta 2xx de /api/credit-notes sin cuerpo JSON válido.");
         return data;
-      }, { maxRetries: 5 });
+      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
       // The server's rows win; without them (older server) the row is built
       // here, as before 4.4.
       const server = parseHistoryResult(response);
@@ -303,19 +343,11 @@ export default function HomePage() {
         response,
         new Date(),
       );
-      const creditNoteEntry = server?.entry ?? local.creditNoteEntry;
-      const annulledOriginal = server?.annulledOriginal ?? local.annulledOriginal;
-      const creditNoteStatus = creditNoteEntry.status;
-      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== creditNoteEntry.invoiceId).map((e) => (annulledOriginal && e.invoiceId === annulledOriginal.invoiceId ? annulledOriginal : e)), creditNoteEntry]);
+      const creditNoteStatus = (server?.entry ?? local.creditNoteEntry).status;
+      updateHistory((prev) => applyAnnulmentToHistory(prev, server, local).history);
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
-      showToast(
-        creditNoteStatus === "Rejected"
-          ? `La DIAN rechazó la nota crédito ${response.id}; la factura ${annulTarget.invoiceId} NO quedó anulada.`
-          : creditNoteStatus === "Accepted"
-          ? `Nota crédito ${response.id} generada · Factura ${annulTarget.invoiceId} anulada`
-          : `Nota crédito ${response.id} generada con estado ${creditNoteStatus}; la factura ${annulTarget.invoiceId} se marcó anulada.`,
-      );
+      showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
   }, [annulTarget, showToast, updateHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);
@@ -397,17 +429,21 @@ export default function HomePage() {
         // unparseable 2xx body — same fail-loud outcome as the original
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
         return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
-      }, { maxRetries: 5, onRetry: (n) => setRetryAttempt(n) });
-      setRowStatus(selectedId, mapSiigoInvoiceStatus(response.status));
+      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setRetryAttempt(n) });
       const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
       updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
       // C-19 — a consultation with a partial credit note just got its
       // invoice: its credit note may now be ready to emit.
       void loadCreditNoteQueue();
+      // The server's per-row state is the queue's only filter now (5.7/5.9): ask
+      // for it again so the row just emitted (or rejected) leaves the list at once
+      // instead of staying billable until the next poll. Not a history filter: a
+      // re-billable annulled consultation has history rows and must stay listed.
+      void handleRefresh();
       const number = response.number ?? response.id;
       if (response.status === "Accepted") { setSelectedId(null); showToast(`Factura ${number} generada con éxito · CUFE: ${response.cufe}`); }
-      else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: "La DIAN rechazó la factura. Corrija los datos y reintente.", severity: "error", quickAction: "none", retryable: false }); }
+      else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: `La DIAN rechazó la factura ${number}. No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.`, severity: "error", quickAction: "none", retryable: false }); }
       else {
         setSelectedId(null);
         showToast("Factura guardada como borrador en Siigo (pendiente de timbrar).");
@@ -416,12 +452,13 @@ export default function HomePage() {
       console.error("Invoice emission failed:", error);
       const te = translateSiigoError(error);
       setTranslatedError(te);
-      if (te.quickAction === "save_draft") setRowStatus(selectedId, "Draft");
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, setRowStatus, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue]);
+  }, [selectedId, selectedDetail, options, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
+
+  const dianRejected = countDianRejected(history);
 
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
@@ -432,17 +469,23 @@ export default function HomePage() {
             <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}</button>
           ))}
         </nav>
+        {dianRejected > 0 && (
+          <div role="alert" className="flex items-center gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2 text-sm font-semibold text-status-rejected-text">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{dianRejected === 1 ? "1 factura rechazada por la DIAN" : `${dianRejected} facturas rechazadas por la DIAN`}. Corríjalas y reenvíelas desde Siigo Nube; no las emita de nuevo aquí.</span>
+          </div>
+        )}
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={displayError} retryAttempt={retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
         {tab === "queue" ? (
           <>
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} />
-          <ConsultationQueue rows={pendingRows} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
+          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
           </>
         ) : (
-          <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} />
+          <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
-        <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} documentTypeId={options.documentTypeId} sellerId={options.sellerId} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} />
+        <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
         <PartialCreditNoteDrawer item={cnTarget} isSubmitting={cnSubmitting} errorMessage={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />

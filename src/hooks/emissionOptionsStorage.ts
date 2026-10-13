@@ -1,7 +1,6 @@
 import { parseCatalogMapping, catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapping";
 import { environmentModeSchema, type EnvironmentMode } from "@/mappers/credentials";
 import { parseCachedMode, type CachedModeRead } from "@/mappers/emissionModeState";
-import { mockSiigoProducts } from "@/mocks/siigo";
 import type { SiigoProduct } from "@/schemas/siigo";
 import type { SiigoPaymentType } from "@/schemas/siigo";
 import { apiRequest } from "@/services/apiClient";
@@ -15,9 +14,6 @@ import { apiRequest } from "@/services/apiClient";
  * inline: same keys, same order, same fallbacks. The single intentional change
  * is that the mode read now returns a discriminated `CachedModeRead` instead
  * of collapsing "absent", "corrupt" and "SSR" into the string `"sandbox"`.
- *
- * `mockSiigoProducts` is imported on purpose: `src/mocks/` is seed state for
- * production code here, not test-only fixtures.
  */
 
 export const MAPPING_KEY = "fact_vet.catalogMapping";
@@ -46,19 +42,26 @@ export function readFallbackItemCode(): string | undefined {
   } catch { return undefined; }
 }
 
+/**
+ * 10.10 — the synced Siigo product catalog, or `[]` when this device has none.
+ * It used to fall back to `mockSiigoProducts`, which let `UnmappedItemError`'s
+ * "product is in the catalog" check pass against fixtures (a fallback code
+ * equal to a mock code emitted with no `taxes`). Empty means every line is
+ * refused until Ajustes → Sincronizar, which is the fail-closed reading.
+ */
 export function readProducts(): SiigoProduct[] {
-  if (typeof window === "undefined") return mockSiigoProducts;
+  if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(SIIGO_PRODUCTS_KEY);
     if (raw) return JSON.parse(raw) as SiigoProduct[];
-  } catch { /* missing/corrupt -> mocks */ }
-  return mockSiigoProducts;
+  } catch { /* missing/corrupt -> [] */ }
+  return [];
 }
 
 /**
  * H-6 — the Siigo payment-type catalog (carries the `due_date` flag used to
  * block emission for a payment type this integration can't supply a due date
- * for). Unlike `readProducts`, an empty/missing cache falls back to `[]`, not
+ * for). Like `readProducts`, an empty/missing cache falls back to `[]`, not
  * a mock fixture: the guard simply can't fire without it, which is exactly
  * today's pre-H-6 behavior — never MORE permissive than before, only as
  * permissive as before until the catalog has been synced at least once.

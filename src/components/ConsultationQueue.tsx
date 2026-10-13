@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, Clock, FileText, Loader2, RefreshCw, Search } from "lucide-react";
-import { StatusBadge } from "./StatusBadge";
+import { QueueStateBadge } from "./QueueStateBadge";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
+import { canBillState } from "@/mappers/queueStateWire";
 import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
 import {
   formatCOP,
@@ -21,6 +22,10 @@ interface ConsultationQueueProps {
   onRefresh?: () => void;
   /** Days of history the queue covers (task 2.16). Text only: consultations older than this are not listed. */
   syncWindowDays?: number | null;
+  /** Task 5.7: FACTURADO rows the server state left out of `rows` (§9.5-4). */
+  hiddenInvoiced?: number;
+  /** Task 5.7: billing state could not be verified — persistent warning, rows filtered by history. */
+  stateUnverified?: boolean;
 }
 
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
@@ -33,7 +38,7 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
   createdAt: (r) => r.createdAt,
 };
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -88,6 +93,18 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
         </div>
       </div>
 
+      {stateUnverified && (
+        <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-3 py-1.5 text-xs font-medium text-status-draft-text">
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+          No se pudo verificar el estado de facturación. Se muestra la lista según el historial; revise antes de facturar.
+        </div>
+      )}
+      {hiddenInvoiced > 0 && (
+        <div className="border-b border-grid-line px-3 py-1 text-2xs text-muted">
+          {hiddenInvoiced} {hiddenInvoiced === 1 ? "facturada oculta" : "facturadas ocultas"}
+        </div>
+      )}
+
       <div className="scrollbar-thin flex-1 overflow-y-auto">
         <table className="w-full table-fixed border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-pure-white">
@@ -98,7 +115,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={TH} />
-              <th className={`${TH} font-semibold text-muted`}>Estado DIAN</th>
+              <th className={`${TH} font-semibold text-muted`}>Estado</th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
@@ -192,7 +209,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 text-center">
                     <div className="flex flex-col items-center gap-1">
-                      <StatusBadge status={row.invoiceStatus} />
+                      <QueueStateBadge queueState={row.queueState} />
                       {row.provetStatus === "pending" && (
                         <span className="inline-flex items-center gap-0.5 text-2xs text-muted">
                           <Clock className="h-3 w-3" aria-hidden="true" />
@@ -217,9 +234,13 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       // because nothing here is testable without jsdom.
                       // fullyReversed keeps hard-blocking: there is nothing
                       // to review or confirm, by design.
-                      disabled={disableActions || row.fullyReversed}
+                      disabled={disableActions || row.fullyReversed || (row.queueState != null && !canBillState(row.queueState.state))}
                       title={
-                        row.totalMismatch
+                        row.queueState && !canBillState(row.queueState.state)
+                          ? row.queueState.message ?? "Esta consulta no se puede facturar en este momento."
+                          : row.queueState?.state === "EN_EDICION"
+                          ? "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona."
+                          : row.totalMismatch
                           ? "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir."
                           : row.hasCreditNote
                           ? "Esta consulta tiene una nota crédito real de Provet asociada. Revise y confirme el neto en el panel antes de emitir."

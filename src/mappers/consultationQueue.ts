@@ -5,14 +5,18 @@ import {
   roundTo,
   formatColombiaDate,
   identificationSchema,
+  identificationStoredSchema,
   identificationTypes,
   type Client,
   type Consultation,
   type Patient,
 } from "@/schemas/provet";
 import type { SiigoInvoicePayload } from "@/schemas/siigo";
+import type { QueueStateWire } from "@/mappers/queueStateWire";
 import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
+import { FISCAL_RESPONSIBILITY_CODES, findCityByKey } from "@/mappers/customerFiscalCatalog";
+import { isMissingStreet } from "@/mappers/customerAddress";
 
 /** DIAN invoice lifecycle status, surfaced per consultation row. */
 export type InvoiceStatus = "Accepted" | "Draft" | "Rejected" | "Annulled";
@@ -48,8 +52,36 @@ export interface QueueTotalMismatch {
   deltaCents: number;
 }
 
+/**
+ * Task 9.6 (§11.2-D) — Provet's client fields, separate. `customerType` is
+ * Provet's raw `customer_type` (0 person, 1 company, 2 EU company, 3/4
+ * charity — `API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` prefill the
+ * drawer's address and city (9.10).
+ */
+export interface QueueCustomer {
+  firstName: string;
+  lastName: string;
+  organizationName: string;
+  customerType: string | null;
+  street: string;
+  city: string;
+}
+
+const COMPANY_CUSTOMER_TYPES = new Set(["1", "2", "3", "4"]);
+
+/** Company ⇔ Provet `customer_type` 1–4 OR a non-empty `organization_name` (§11.5, answer 5). */
+export function isQueueCustomerCompany(c: QueueCustomer): boolean {
+  return COMPANY_CUSTOMER_TYPES.has((c.customerType ?? "").trim()) || c.organizationName.trim().length > 0;
+}
+
 export interface ConsultationQueueRow {
   id: string; clientId: string; clientName: string; clientDoc: string;
+  /**
+   * Task 9.6. Optional: a row cached in the tab's sessionStorage before 9.6
+   * has none, and emits as before (Person, name split from `clientName`)
+   * until the next poll replaces it.
+   */
+  customer?: QueueCustomer;
   /** Colombian document type inferred from Provet's client record — see provetToQueue.ts. */
   identificationType: (typeof identificationTypes)[number];
   identificationNumber: string;
@@ -58,7 +90,7 @@ export interface ConsultationQueueRow {
   /** Real line items from Provet's /consultationitem/ (hidden items excluded) — empty when Provet has none. */
   items: QuickEditItem[];
   patientName: string; total: number; paymentMethod: string;
-  provetStatus: ProvetStatus; invoiceStatus: InvoiceStatus; createdAt: Date;
+  provetStatus: ProvetStatus; createdAt: Date;
   /** C-11 guard. `null` when header and rows agree to the cent, OR when `fullyReversed` is true — see below. */
   totalMismatch: QueueTotalMismatch | null;
   /**
@@ -81,6 +113,11 @@ export interface ConsultationQueueRow {
    * by construction, no longer fires for these consultations.
    */
   hasCreditNote: boolean;
+  /**
+   * Task 5.7 — the server's billing state for this row (`GET /api/consultations`, §9.2-B).
+   * Absent on mock/cached rows; `null` when the server could not classify it.
+   */
+  queueState?: QueueStateWire | null;
 }
 
 /**
@@ -198,7 +235,7 @@ export interface PaymentOption {
   siigoPaymentTypeId: number;
 }
 
-/** Pure O(n) join into queue rows; invoiceStatus defaults to "Draft" until an invoice is linked. */
+/** Pure O(n) join into queue rows; the queue carries no invoice status (the server's `queueState` is the only word on billing). */
 export function buildConsultationQueue(consultations: Consultation[], clients: Client[], patients: Patient[]): ConsultationQueueRow[] {
   const clientMap = new Map(clients.map((c) => [c.id, c]));
   const patientMap = new Map(patients.map((p) => [p.id, p]));
@@ -217,7 +254,7 @@ export function buildConsultationQueue(consultations: Consultation[], clients: C
       items,
       patientName: patient?.name ?? "Paciente desconocido",
       total: c.total, paymentMethod: c.payment_method,
-      provetStatus: c.status, invoiceStatus: "Draft", createdAt: c.created_at,
+      provetStatus: c.status, createdAt: c.created_at,
       totalMismatch: detectTotalMismatch(c.total, items),
       fullyReversed: detectFullReversal(c.total, items),
       // The mock `Consultation` domain (used only by page.tsx's demo mode)
@@ -240,6 +277,8 @@ export interface QuickEditDetail {
   total: number; items: QuickEditItem[]; createdAt: Date;
   /** C-11 guard, carried through from the queue row. `null` when they agree, OR when `fullyReversed` is true. */
   totalMismatch: QueueTotalMismatch | null;
+  /** Task 9.6, carried through from the queue row. See `ConsultationQueueRow.customer`. */
+  customer?: QueueCustomer;
   /** C-16 guard, carried through from the queue row. See `ConsultationQueueRow.fullyReversed`. */
   fullyReversed: boolean;
   /**
@@ -251,14 +290,14 @@ export interface QuickEditDetail {
   hasCreditNote?: boolean;
 }
 
-/** Zod schema for the Quick-Edit form (reuses identificationSchema for NIT/Cédula rules). */
-export const quickEditFormSchema = z
-  .object({
+const quickEditFormObject = z.object({
     name: z.string().trim().min(1, "Nombre del cliente requerido").max(100),
     identificationType: z.enum(identificationTypes),
     identificationNumber: z.string().trim().min(1, "Identificación requerida"),
     email: z.string().trim().email("Correo electrónico inválido"),
-    phone: z.string().trim().min(7, "Teléfono debe tener al menos 7 dígitos").max(20),
+    // Optional: Res. DIAN 0165/2023 does not list the phone among the buyer
+    // data a seller may require. Empty is accepted; a typed one is 7–20 chars.
+    phone: z.string().trim().max(20).refine((v) => v === "" || v.length >= 7, "Teléfono debe tener al menos 7 dígitos"),
     paymentMethod: z.string().trim().min(1, "Método de pago requerido"),
     paidAmount: z.number().positive("El monto pagado debe ser positivo").refine((n) => hasMaxDecimals(n, 2), "Monto pagado max 2 decimales"),
     /**
@@ -271,11 +310,60 @@ export const quickEditFormSchema = z
      * `consultationInvoiceTotal.ts`), never taken on this value's word alone.
      */
     netConfirmed: z.boolean().default(false),
-  })
-  .superRefine((data, ctx) => {
-    const r = identificationSchema.safeParse({ type: data.identificationType, number: data.identificationNumber });
-    if (!r.success) r.error.issues.forEach((i) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: i.message, path: ["identificationNumber"] }));
+    /**
+     * Task 9.7 — Person/Company and the person's names, typed in the drawer.
+     * Optional so history snapshots saved before 9.7 still parse; absent means
+     * "as Provet gave it" (`customerIdentity`). `name` stays the full display
+     * name (Person: «first last»; Company: the business name).
+     */
+    personType: z.enum(["Person", "Company"]).optional(),
+    firstName: z.string().trim().max(100).optional(),
+    lastName: z.string().trim().max(100).optional(),
+    /**
+     * Task 9.10 — street, city (key of `FISCAL_CITIES`) and fiscal
+     * responsibility for a customer Siigo does not have yet. Optional so
+     * snapshots saved before 9.10 still parse; the strict schema requires them.
+     */
+    address: z.string().trim().max(200).optional(),
+    cityKey: z.string().optional(),
+    fiscalResponsibility: z.string().optional(),
   });
+
+/** Applies an identification schema to the form's two identification fields. */
+function refineIdentification(schema: typeof identificationSchema | typeof identificationStoredSchema) {
+  return (data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) => {
+    const r = schema.safeParse({ type: data.identificationType, number: data.identificationNumber });
+    if (!r.success) r.error.issues.forEach((i) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: i.message, path: ["identificationNumber"] }));
+  };
+}
+
+/** Task 9.7 — a Person needs both names (Siigo `name` has 2 elements, §11.2-D); a Company only its business name. */
+function refinePersonNames(data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) {
+  if (data.personType !== "Person") return;
+  if (!data.firstName) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Nombres requeridos", path: ["firstName"] });
+  if (!data.lastName) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Apellidos requeridos", path: ["lastName"] });
+}
+
+/** Task 9.10 — street, a city of the closed list and a listed responsibility; never invented (§11.2-F). */
+function refineCustomerAddress(data: z.infer<typeof quickEditFormObject>, ctx: z.RefinementCtx) {
+  if (isMissingStreet(data.address)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Dirección requerida", path: ["address"] });
+  if (!findCityByKey(data.cityKey)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Seleccione la ciudad (o configure la ciudad por defecto en Ajustes)", path: ["cityKey"] });
+  if (!FISCAL_RESPONSIBILITY_CODES.includes(data.fiscalResponsibility ?? "")) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Seleccione la responsabilidad fiscal", path: ["fiscalResponsibility"] });
+}
+
+/** Zod schema for the Quick-Edit form — STRICT identification (format per type + NIT DV, task 9.4), person names (9.7) and address (9.10). */
+export const quickEditFormSchema = quickEditFormObject.superRefine((data, ctx) => {
+  refineIdentification(identificationSchema)(data, ctx);
+  refinePersonNames(data, ctx);
+  refineCustomerAddress(data, ctx);
+});
+
+/**
+ * Task 9.4 — the same form read back from storage (history `formSnapshot`,
+ * emission `history` field): TOLERANT identification, so a row saved under
+ * older rules (NIT without DV, a 5-digit CC) keeps loading (§11.1-C).
+ */
+export const quickEditFormStoredSchema = quickEditFormObject.superRefine(refineIdentification(identificationStoredSchema));
 
 export type QuickEditFormValues = z.infer<typeof quickEditFormSchema>;
 
@@ -338,6 +426,49 @@ function toSiigoLine(it: QuickEditItem): Consultation["items"][number] {
     tax_rate: 0,
     discount: 0,
   };
+}
+
+const sameName = (a: string, b: string): boolean => a.trim().split(/\s+/).join(" ") === b.trim().split(/\s+/).join(" ");
+
+/**
+ * Task 9.6 (§11.2-D) — Person/Company and the person's names from Provet's
+ * own fields, replacing the `client_type: "natural"` every real emission
+ * carried (B1). Provet's `[firstname, lastname]` go out as they are only
+ * while the drawer's name is the one Provet gave; once a person retypes it,
+ * the typed text is split (`buildCustomerName`): an edit, even one accent,
+ * loses Provet's split until 9.7 gives the drawer separate fields. A row
+ * without `customer` (cached before 9.6) keeps the old behavior.
+ */
+function customerIdentity(detail: QuickEditDetail, typedName: string, form?: Pick<QuickEditFormValues, "personType" | "firstName" | "lastName">): Pick<Client, "client_type" | "person_names"> {
+  // Task 9.7: the drawer's own Person/Company toggle and name fields decide.
+  const fromForm = form && formIdentity(form);
+  if (fromForm) return fromForm;
+  const c = detail.customer;
+  if (!c) return { client_type: "natural" };
+  if (isQueueCustomerCompany(c)) return { client_type: "juridical" };
+  // Both halves or neither: with one empty (the whole name in `firstname`),
+  // the shown name is split like typed text, so the drawer is never a dead
+  // end — a single word still blocks.
+  const provetHalves = c.firstName.trim().length > 0 && c.lastName.trim().length > 0;
+  return provetHalves && sameName(typedName, detail.clientName)
+    ? { client_type: "natural", person_names: [c.firstName, c.lastName] }
+    : { client_type: "natural" };
+}
+
+/** Task 9.7 — the form's Person/Company choice as `Client` fields; nothing when the form carries none (pre-9.7 callers). */
+function formIdentity(values: Pick<QuickEditFormValues, "personType" | "firstName" | "lastName">): Pick<Client, "client_type" | "person_names"> | undefined {
+  if (values.personType === "Company") return { client_type: "juridical" };
+  if (values.personType === "Person") {
+    return values.firstName && values.lastName
+      ? { client_type: "natural", person_names: [values.firstName, values.lastName] }
+      : { client_type: "natural" };
+  }
+  return undefined;
+}
+
+/** Task 9.10 — the form's street/city/responsibility as `Client` fields (the strict form already requires them). */
+function formAddress(values: Pick<QuickEditFormValues, "address" | "cityKey" | "fiscalResponsibility">): Pick<Client, "address" | "city_key" | "fiscal_responsibility"> {
+  return { address: values.address ?? "", city_key: values.cityKey, fiscal_responsibility: values.fiscalResponsibility };
 }
 
 /**
@@ -410,7 +541,7 @@ export function buildInvoicePayloadFromQuickEdit(
   }
 
   if (consultation && client) {
-    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone };
+    const overriddenClient: Client = { ...client, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...(formIdentity(values) ?? {}), ...formAddress(values) };
     const overriddenConsultation: Consultation = { ...consultation, payment_method: values.paymentMethod };
     return provetToSiigoInvoice(overriddenConsultation, overriddenClient, patient ?? { id: consultation.patient_id, name: "Paciente desconocido", species: "—", owner_id: client.id }, options);
   }
@@ -423,7 +554,7 @@ export function buildInvoicePayloadFromQuickEdit(
     payment_method: values.paymentMethod, status: "closed",
     created_at: fallbackDetail.createdAt, updated_at: fallbackDetail.createdAt,
   };
-  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, address: "—", phone: values.phone, client_type: "natural" };
+  const syntheticClient: Client = { id: `CLI-${fallbackDetail.id}`, name: values.name, identification: { type: values.identificationType, number: values.identificationNumber }, email: values.email, phone: values.phone, ...customerIdentity(fallbackDetail, values.name, values), ...formAddress(values) };
   const syntheticPatient: Patient = { id: `PAT-${fallbackDetail.id}`, name: fallbackDetail.patientName, species: "Canino", owner_id: `CLI-${fallbackDetail.id}` };
   return provetToSiigoInvoice(syntheticConsultation, syntheticClient, syntheticPatient, options);
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { REQUEST_BUDGET_MS, QUEUE_BUDGET_MS } from "@/services/httpTimeout";
+import { REQUEST_BUDGET_MS, QUEUE_BUDGET_MS, DIAN_CHECK_BUDGET_MS } from "@/services/httpTimeout";
 
 // Route modules pull in DB/auth services at import time; only exports matter here.
 vi.mock("@/services/db", () => ({ getPool: vi.fn(), query: vi.fn() }));
@@ -23,5 +23,13 @@ describe("queue route maxDuration", () => {
     const mod = await import("./consultations/route");
     expect(mod.maxDuration).toBe(80);
     expect(QUEUE_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
+  });
+});
+
+describe("DIAN status check route maxDuration", () => {
+  it("pins maxDuration = 60 and the check budget fits inside it (task 11.12)", async () => {
+    const mod = await import("./invoices/[id]/dian-status/route");
+    expect(mod.maxDuration).toBe(60);
+    expect(DIAN_CHECK_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
   });
 });

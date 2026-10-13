@@ -10,6 +10,8 @@ export interface JoinOptions {
 
 export interface SingleFlight<K, T> {
   run(key: K, fn: () => Promise<T>, join?: JoinOptions): Promise<T>;
+  /** The next `run(key)` starts a new flight; callers already waiting keep theirs. */
+  forget(key: K): void;
 }
 
 /**
@@ -49,6 +51,9 @@ export function singleFlight<K, T>(): SingleFlight<K, T> {
           },
         );
       });
+    },
+    forget(key) {
+      inflight.delete(key);
     },
   };
 }

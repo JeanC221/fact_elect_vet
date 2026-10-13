@@ -13,6 +13,7 @@ import {
   InvoiceDetailUnreadableError,
   ReconciliationBudgetExhaustedError,
   ReconciliationTruncatedError,
+  RateLimitWait,
 } from "./invoiceReconciliation";
 import { SiigoApiError } from "./siigoApi";
 import { createDeadline } from "./httpTimeout";
@@ -526,5 +527,116 @@ describe("fetchInvoiceSource", () => {
     const err = await fetchInvoiceSource("INV-1", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("one wait on a 429 under the deadline (task 10.8)", () => {
+  const tooMany = (retryAfter?: string): Response =>
+    ({
+      ok: false,
+      status: 429,
+      headers: new Headers(retryAfter === undefined ? {} : { "Retry-After": retryAfter }),
+      json: async () => ({}),
+    }) as Response;
+  const hit = () => res(listOf([{ id: "INV-1", number: 7, observations: "FEV:k" }]));
+  const stamped = { id: "INV-1", number: 7, stamp: { cufe: "C1", status: "Accepted" } };
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("429 then 200 → the result, after waiting the Retry-After", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(tooMany("3")).mockResolvedValueOnce(hit()).mockResolvedValueOnce(res(stamped));
+    const deadline = createDeadline(60_000);
+    const out = reconcileInvoice("FEV:k", "tok", "P1", deadline, new RateLimitWait());
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(out).resolves.toMatchObject({ id: "INV-1" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(deadline.remainingMs()).toBe(57_000);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("429 then 429 → the second 429 is thrown as today, after exactly one wait", async () => {
+    fetchMock.mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(tooMany("0"));
+    const err = await findInvoiceByMarker("FEV:k", "tok", "P1", createDeadline(60_000), undefined, new RateLimitWait()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect(err).toMatchObject({ status: 429, retryAfter: "0" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("one wait for the whole reconciliation: a 429 on the detail after a waited listing is not retried", async () => {
+    fetchMock.mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(hit()).mockResolvedValueOnce(tooMany("0"));
+    const err = await reconcileInvoice("FEV:k", "tok", "P1", createDeadline(60_000), new RateLimitWait()).catch((e: unknown) => e);
+    // The listing saw the invoice: the id still reaches whoever releases the claim (6.3).
+    expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
+    expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("the detail GET gets the wait too: 429 then 200 → the invoice", async () => {
+    fetchMock.mockResolvedValueOnce(hit()).mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(res(stamped));
+    await expect(reconcileInvoice("FEV:k", "tok", "P1", createDeadline(60_000), new RateLimitWait())).resolves.toMatchObject({ id: "INV-1" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("no wait that ends past the deadline minus the read reserve: the 429 is thrown with no second GET", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(tooMany("1"));
+    // 1 s + 10 s reserve > 10.999 s left.
+    const err = await fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(10_999), new RateLimitWait()).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 429 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Exactly at the limit, it fits.
+    fetchMock.mockReset().mockResolvedValueOnce(tooMany("1")).mockResolvedValueOnce(res({ id: "INV-1" }));
+    const out = fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(11_000), new RateLimitWait());
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(out).resolves.toEqual({ id: "INV-1" });
+  });
+
+  it("a Retry-After over 10 s falls back to the bounded backoff, never sleeps it", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(tooMany("120")).mockResolvedValueOnce(res({ id: "INV-1" }));
+    const out = fetchInvoiceDetail("INV-1", "tok", "P1", createDeadline(60_000), new RateLimitWait()).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1_250);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await out;
+  });
+
+  it("without a RateLimitWait, or without a deadline, a 429 is thrown at once (today's behavior)", async () => {
+    fetchMock.mockResolvedValue(tooMany("0"));
+    await expect(fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(60_000))).rejects.toMatchObject({ status: 429 });
+    await expect(fetchInvoiceSource("INV-1", "tok", "P1", undefined, new RateLimitWait())).rejects.toMatchObject({ status: 429 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("the caller can refuse the extra GET (`allow` false) — asked only when the wait fits", async () => {
+    const allow = vi.fn(() => false);
+    fetchMock.mockResolvedValue(tooMany("0"));
+    await expect(
+      fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(60_000), new RateLimitWait(undefined, allow)),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(allow).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    allow.mockClear();
+    await expect(
+      fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(5_000), new RateLimitWait(undefined, allow)),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(allow).not.toHaveBeenCalled();
+  });
+
+  it("only a 429 is waited on: a 500 or a budget error is thrown as before", async () => {
+    fetchMock.mockResolvedValue(res({}, 500));
+    await expect(fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(60_000), new RateLimitWait())).rejects.toMatchObject({ status: 500 });
+    await expect(
+      fetchInvoiceSource("INV-1", "tok", "P1", createDeadline(0), new RateLimitWait()),
+    ).rejects.toBeInstanceOf(ReconciliationBudgetExhaustedError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

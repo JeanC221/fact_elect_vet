@@ -6,10 +6,13 @@ import {
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { mockConsultations, mockClients, mockPatients } from "@/mocks/provet";
-import { mockSiigoProducts } from "@/mocks/siigo";
+import { identityItemCatalog } from "@/mocks/siigo";
+
+// 10.10: every mock line maps to a catalog product with its own code.
+const catalog = identityItemCatalog(mockConsultations.flatMap((c) => c.items.map((i) => i.code)));
 
 const baseMapping: CatalogMapping = {
-  items: [],
+  items: catalog.items,
   payments: [
     { provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 },
     { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 },
@@ -24,7 +27,7 @@ const baseMapping: CatalogMapping = {
 
 const opts = (over: Partial<ProvetToSiigoOptions> = {}): ProvetToSiigoOptions => ({
   mapping: baseMapping,
-  siigoProducts: mockSiigoProducts,
+  siigoProducts: catalog.products,
   mode: "sandbox",
   documentTypeId: 2372,
   sellerId: 62,
@@ -83,7 +86,7 @@ describe("Siigo POST /v1/invoices payload invariants", () => {
   it("splits the NIT check digit out of identification (F2)", () => {
     const { customer } = map(1);
     expect(customer.identification).toBe("900123456");
-    expect(customer.check_digit).toBe("1");
+    expect(customer.check_digit).toBe("8");
   });
 
   it("emits a single business-name element for Company customers (F4)", () => {
@@ -94,7 +97,7 @@ describe("Siigo POST /v1/invoices payload invariants", () => {
   });
 
   it("emits contacts with email whenever mail.send is true (F3)", () => {
-    const result = map(0);
+    const result = map(0, opts({ mode: "production" }));
     expect(result.mail.send).toBe(true);
     expect(result.customer.contacts?.[0]?.email).toBe("maria.garcia@email.com");
   });

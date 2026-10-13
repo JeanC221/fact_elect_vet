@@ -96,6 +96,8 @@ const validMapping = {
   documentTypeId: 2372,
   creditNoteDocumentTypeId: 2379,
   sellerId: 62,
+  defaultCity: "barranquilla" as string | null,
+  defaultFiscalResponsibility: "R-99-PN" as string | null,
 };
 
 const EMPTY_MAPPING = {
@@ -106,6 +108,8 @@ const EMPTY_MAPPING = {
   documentTypeId: null,
   creditNoteDocumentTypeId: null,
   sellerId: null,
+  defaultCity: null,
+  defaultFiscalResponsibility: null,
 };
 
 /** Build a fake pg row matching what the SELECT/UPDATE...RETURNING queries return. */
@@ -117,6 +121,8 @@ function rowOf(mapping: typeof validMapping) {
     document_type_id: mapping.documentTypeId,
     credit_note_document_type_id: mapping.creditNoteDocumentTypeId,
     seller_id: mapping.sellerId,
+    default_city: mapping.defaultCity,
+    default_fiscal_responsibility: mapping.defaultFiscalResponsibility,
     updated_at: new Date(mapping.updatedAt),
   };
 }
@@ -180,6 +186,36 @@ describe("PUT /api/catalog-mapping — optimistic concurrency", () => {
     expect(sql).toMatch(/UPDATE catalog_mapping/);
     expect(sql).toMatch(/WHERE id = 1 AND version = \$6/);
     expect(params[5]).toBe(1); // client's version passed as the WHERE check
+    expect(params[6]).toBe("barranquilla");
+    expect(params[7]).toBe("R-99-PN");
+  });
+
+  it("T9: a city outside the closed list is a 400 and never reaches the database", async () => {
+    const req = authed("http://localhost/api/catalog-mapping", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...validMapping, defaultCity: "Atlantis" }),
+    });
+    expect((await PUT(req)).status).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("T9: a fiscal responsibility outside the closed list is a 400", async () => {
+    const req = authed("http://localhost/api/catalog-mapping", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...validMapping, defaultFiscalResponsibility: "X-1" }),
+    });
+    expect((await PUT(req)).status).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("T9: a mapping saved before 9.9 (no new fields) still saves, as NULL", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, defaultCity: null, defaultFiscalResponsibility: null, version: 2 })] });
+    const { defaultCity: _c, defaultFiscalResponsibility: _r, ...old } = validMapping;
+    const req = authed("http://localhost/api/catalog-mapping", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(old),
+    });
+    expect((await PUT(req)).status).toBe(200);
+    const [, params] = queryMock.mock.calls[0];
+    expect(params[6]).toBeNull();
+    expect(params[7]).toBeNull();
   });
 
   it("saves the very first mapping when the row is still at version:0", async () => {
@@ -262,7 +298,7 @@ describe("PUT /api/catalog-mapping — config audit events", () => {
     const events = await auditedEvents();
     expect(events).toEqual([{
       event: "config.catalog_mapping", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
-      detail: { versionFrom: 1, versionTo: 2 }, vercel_id: null,
+      detail: { versionFrom: 1, versionTo: 2 }, vercel_id: null, actor_user_id: null,
     }]);
     expect(JSON.stringify(events)).not.toMatch(/SERV-CG-01|PROD-001|Efectivo|10948|2372|2379|62"/);
   });

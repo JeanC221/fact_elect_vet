@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ConsultationQueueRow, InvoiceStatus } from "@/mappers/consultationQueue";
+import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
+import { getDeviceId } from "./deviceIdStorage";
+import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import {
   buildInitialRows,
   decideAfterFetch,
@@ -83,8 +85,9 @@ export interface UseConsultationQueueResult {
   fetchError: TranslatedError | null;
   /** Days of history behind the queue (server `meta`); null until the first live fetch. Display only. */
   syncWindowDays: number | null;
+  /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cache/mock rows are not verified). */
+  queueStateStatus: QueueStateStatus | null;
   handleRefresh: () => Promise<RefreshResult>;
-  setRowStatus: (id: string, status: InvoiceStatus) => void;
   clearFetchError: () => void;
 }
 
@@ -94,6 +97,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<TranslatedError | null>(null);
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
+  const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
   const fetchedOnce = useRef(false);
   const inFlight = useRef(false);
   const rowsRef = useRef<ConsultationQueueRow[]>([]);
@@ -121,7 +125,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
           rows?: ConsultationQueueRow[];
           meta?: QueueMeta;
           error?: { message?: string };
-        }>("/api/consultations", { cache: "no-store" });
+        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getDeviceId() } });
         if (ok && Array.isArray(data?.rows)) {
           liveRows = data.rows as ConsultationQueueRow[];
           meta = data.meta;
@@ -139,6 +143,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       if (!isNetworkError) {
         writeQueueCache(next);
         if (meta) setSyncWindowDays(meta.syncWindowDays);
+        setQueueStateStatus(meta?.queueState === "ok" ? "ok" : "unavailable");
         // An empty list is ambiguous on screen; say which kind of empty it is.
         const notice = diagnoseEmptyQueue(next.length, meta);
         if (notice) {
@@ -150,7 +155,11 @@ export function useConsultationQueue(): UseConsultationQueueResult {
             retryable: false,
           });
         }
-      } else setFetchError({ ...FETCH_ERROR, message: serverMessage ?? FETCH_ERROR.message });
+      } else {
+        // Cached or mock rows: their queueState is not the server's current word.
+        setQueueStateStatus("unavailable");
+        setFetchError({ ...FETCH_ERROR, message: serverMessage ?? FETCH_ERROR.message });
+      }
       if (initial) setIsInitialLoading(false);
       else setIsRefreshing(false);
       return { ok: !isNetworkError, count: next.length };
@@ -215,15 +224,6 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     };
   }, [maybeRevalidate]);
 
-  const setRowStatus = useCallback((id: string, status: InvoiceStatus) => {
-    const next = rowsRef.current.map((r) =>
-      r.id === id ? { ...r, invoiceStatus: status } : r,
-    );
-    rowsRef.current = next;
-    writeQueueCache(next);
-    setRows(next);
-  }, []);
-
   const clearFetchError = useCallback(() => setFetchError(null), []);
 
   return {
@@ -232,8 +232,8 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     isRefreshing,
     fetchError,
     syncWindowDays,
+    queueStateStatus,
     handleRefresh,
-    setRowStatus,
     clearFetchError,
   };
 }

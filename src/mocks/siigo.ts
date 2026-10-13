@@ -4,6 +4,7 @@ import type {
   SiigoPaymentType,
   SiigoProduct,
 } from "@/schemas/siigo";
+import type { ItemMapping } from "@/mappers/catalogMapping";
 
 export const mockSiigoProducts: SiigoProduct[] = [
   {
@@ -56,6 +57,8 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
       identification: "1234567890",
       branch_office: 0,
       name: ["María García", "López"],
+      address: { address: "Calle 80 #45-23", city: { country_code: "Co", state_code: "11", city_code: "11001" } },
+      fiscal_responsibilities: [{ code: "R-99-PN" }],
       contacts: [{ first_name: "María García", last_name: "López", email: "maria.garcia@email.com", phone: { number: "3105550101" } }],
     },
     seller: 62,
@@ -69,7 +72,7 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
     ],
     payments: [{ id: 5636, value: 80000 }],
     stamp: { send: false },
-    mail: { send: true },
+    mail: { send: false },
   },
   {
     document: { id: 2372 },
@@ -78,9 +81,11 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
       person_type: "Company",
       id_type: "31",
       identification: "900123456",
-      check_digit: "1",
+      check_digit: "8",
       branch_office: 0,
       name: ["Veterinaria Los Andes S.A.S."],
+      address: { address: "Cra 15 #92-38", city: { country_code: "Co", state_code: "05", city_code: "05001" } },
+      fiscal_responsibilities: [{ code: "R-99-PN" }],
       contacts: [{ first_name: "Veterinaria Los Andes", last_name: "S.A.S.", email: "factura@losandes.co", phone: { number: "6045550102" } }],
     },
     seller: 62,
@@ -100,7 +105,7 @@ export const mockSiigoInvoicePayloads: SiigoInvoicePayload[] = [
     ],
     payments: [{ id: 8466, value: 230000 }],
     stamp: { send: false },
-    mail: { send: true },
+    mail: { send: false },
   },
 ];
 
@@ -126,3 +131,16 @@ export const mockSiigoInvoiceResponses: SiigoInvoiceResponse[] = [
     observations: "DIAN Error: invalid_identification — NIT inválido.",
   },
 ];
+
+/**
+ * 10.10 — test support: one Siigo product per Provet code (same code, no
+ * taxes) and the mapping to it, so fixtures that are not about item mapping
+ * can still emit now that an unmapped line throws `UnmappedItemError`.
+ */
+export function identityItemCatalog(codes: readonly string[]): { items: ItemMapping[]; products: SiigoProduct[] } {
+  const unique = [...new Set(codes)];
+  return {
+    items: unique.map((code) => ({ provetCode: code, siigoProductId: `ID-${code}` })),
+    products: unique.map((code) => ({ id: `ID-${code}`, code, name: code })),
+  };
+}

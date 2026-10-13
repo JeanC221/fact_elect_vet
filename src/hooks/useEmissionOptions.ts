@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CatalogMapping } from "@/mappers/catalogMapping";
+import { fallbackCodeOf, type CatalogMapping } from "@/mappers/catalogMapping";
 import type { EnvironmentMode } from "@/mappers/credentials";
 import { resolveEmissionGate, type CachedModeRead, type EmissionGate } from "@/mappers/emissionModeState";
 import type { ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
@@ -43,6 +43,11 @@ export interface EmissionOptionsResult extends ProvetToSiigoOptions {
   gate: EmissionGate;
   /** Re-asks the server for the mode. There was no refresh path before this. */
   refreshMode: () => Promise<void>;
+}
+
+/** `null` (saved as "none") wins over the legacy key; only a pre-10.11 mapping (`undefined`) reads it. */
+function legacyOrSaved(saved: string | null | undefined, legacy: string | undefined): string | undefined {
+  return saved === undefined ? legacy : saved ?? undefined;
 }
 
 export function useEmissionOptions(): EmissionOptionsResult {
@@ -110,7 +115,9 @@ export function useEmissionOptions(): EmissionOptionsResult {
     isModeReady,
     gate,
     refreshMode,
-    fallbackItemCode,
+    // 10.11: the saved mapping's `__fallback__` entry wins; the legacy
+    // per-device key only covers a mapping not yet saved since the migration.
+    fallbackItemCode: legacyOrSaved(fallbackCodeOf(mapping), fallbackItemCode),
     documentTypeId: mapping.documentTypeId ?? undefined,
     sellerId: mapping.sellerId ?? undefined,
   };

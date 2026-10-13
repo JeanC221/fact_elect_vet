@@ -1,24 +1,51 @@
 import { authErrorToSpanish } from "@/mappers/auth";
-import { describeStoredHash, verifyPassword } from "@/services/passwordHash";
 import {
-  hmacBase64Url,
-  signSessionToken,
-  verifySignedToken,
-  type SessionPayload,
-} from "@/services/jwt";
+  decoyPasswordHash,
+  describeStoredHash,
+  hashPassword,
+  needsRehash,
+  verifyPassword,
+} from "@/services/passwordHash";
+import type { SessionPayload, SessionRole } from "@/services/jwt";
+import {
+  isLegacySession,
+  isLegacySharedLoginEnabled,
+  signLegacySessionToken,
+  signStaffSessionToken,
+  staffSessionVersion,
+  verifySessionOptimistic,
+} from "@/services/sessionToken";
+import {
+  STAFF_USER_CACHE_TTL_MS,
+  StaffUserStoreError,
+  findStaffUserById,
+  invalidateStaffUser,
+  lookupStaffUserByEmail,
+  recordStaffLogin,
+  updateStaffPasswordHash,
+  type StaffEmailLookup,
+  type StaffUser,
+} from "@/services/staffUserStore";
 
-// Re-export the token layer so "@/services/auth" consumers (proxy,
-// settings pages) keep importing from here without changing import paths.
-// NOTE: `verifySessionToken` is NOT re-exported from `jwt.ts` any more — this
-// module defines its own below, which adds the A-3 credential check. Every
-// consumer imports from here, so both defense layers picked it up without a
-// single call-site change.
-export { signSessionToken } from "@/services/jwt";
+// "@/services/auth" stays the import path of the session API for routes and
+// pages. The proxy imports `@/services/sessionToken` directly instead: this
+// module reaches Postgres (`staff_users`) and the proxy must not.
 export type { SessionPayload } from "@/services/jwt";
+export {
+  credentialFingerprint,
+  isLegacySharedLoginEnabled,
+  sessionUserId,
+  signStaffSessionToken,
+  verifySessionOptimistic,
+} from "@/services/sessionToken";
+export { StaffUserStoreError } from "@/services/staffUserStore";
 
 /**
- * Employee/admin credential and role layer. Authenticates against two
- * independent env credential sets:
+ * Employee/admin credential and role layer.
+ *
+ * T8 (8.7): a person of `staff_users` logs in with their own email and
+ * password (`authenticate`). While `LEGACY_SHARED_LOGIN` is on (§13.2-G), an
+ * email that is NOT in the table may still use the two shared env sets:
  *   - Receptionist: EMPLOYEE_EMAIL + EMPLOYEE_PASSWORD_HASH -> admin=false
  *   - Administrator: ADMIN_EMAIL  + ADMIN_PASSWORD_HASH      -> admin=true
  * The environment stores only a SALTED SCRYPT hash of each password, never the
@@ -41,12 +68,15 @@ export type { SessionPayload } from "@/services/jwt";
  * regenerates both hashes and redeploys ONCE instead of twice.
  *
  * Security (per 01_PROJECT_REQUIREMENTS section 2):
- *   - Credentials sourced exclusively from environment variables.
  *   - Constant-time comparison of the derived key (`passwordHash.ts`).
  *   - Exactly one scrypt derivation per attempt, matched email or not, so
  *     response time does not reveal which addresses exist.
- *   - The authoritative admin flag is embedded in the JWT (enforced by
- *     proxy.ts) and returned here for the client-readable role cookie.
+ *   - The authoritative role is embedded in the JWT (enforced by proxy.ts and
+ *     re-checked by `verifySession`) and returned here for the client-readable
+ *     role cookie.
+ *
+ * T8 (8.6): the env pairs are the SHARED login (`sub` = `legacy:*`), accepted
+ * only while `LEGACY_SHARED_LOGIN` is on; a person's token carries their id.
  */
 
 /** Custom error class wrapping auth failures with a stable code. */
@@ -63,102 +93,60 @@ export class AuthError extends Error {
 export interface AuthResult {
   token: string;
   admin: boolean;
+  /** `staff_users.id` of the person; `null` for a shared env login (`legacy:*`). */
+  userId: string | null;
 }
 
-/** The two credential sets this system has. There is no user table by design. */
-export type CredentialRole = "admin" | "employee";
-
-/** Which env var holds each role's password hash. */
-const ENV_HASH_BY_ROLE: Record<CredentialRole, string> = {
-  admin: "ADMIN_PASSWORD_HASH",
-  employee: "EMPLOYEE_PASSWORD_HASH",
-};
+/** The two roles; also the two shared env credential sets (until 8.20). */
+export type CredentialRole = SessionRole;
 
 /**
- * Memoized fingerprints, keyed by the exact material they were derived from
- * (secret + role + hash), NOT by role. Within a deployment the env vars cannot
- * change — Vercel applies a variable change only to NEW deployments, never to
- * an existing one — so in production this cache holds at most two entries and
- * always hits. Keying by material rather than by role means a test (or a local
- * process) that reassigns `process.env` can never read a stale answer.
+ * T8 (8.6, §13.2-C) — THE session check (the DAL): what `routeGuard.ts`,
+ * `withAudit.ts` and the server pages call before trusting a session.
+ *
+ *   - `verifySessionOptimistic` first (signature, expiry, v2 shape; for a
+ *     legacy token also the shared-login switch and the A-3 fingerprint, which
+ *     need no I/O — a legacy token is fully checked there).
+ *   - A person's token is then checked against their `staff_users` row (cached
+ *     60 s per instance, `findStaffUserById`): it must exist, be `active`,
+ *     still have the token's `role`, the token's `sv` (hash + epoch) and the
+ *     token's `mcp`. Deactivation, a password change, «cerrar sesiones» or a
+ *     role change therefore take effect in ≤ 60 s; rotating JWT_SECRET is
+ *     still the immediate global cut.
+ *
+ * `null` = no valid session (401). A database failure is NOT `null`: the
+ * `StaffUserStoreError` propagates so the caller answers 503
+ * `session_store_unavailable` — neither logging the clinic out nor letting an
+ * unchecked token through (§13.1, design rule).
  */
-const fingerprintCache = new Map<string, string>();
-
-/**
- * A-3: the fingerprint of the credential a session was issued under.
- *
- * `HMAC-SHA256(JWT_SECRET, "<role>:" + <PASSWORD_HASH>)`, base64url. Emitted as
- * the `cv` claim at sign time and re-derived at verify time; a mismatch means
- * the password behind that role was rotated, so the token dies at the
- * redeployment that activates the new password instead of outliving it by up
- * to a full TTL. Full rationale in `docs/DISENO_A3_REVOCACION.md` §3.
- *
- * Keyed under JWT_SECRET rather than a bare digest: a JWT payload is
- * base64url, not encrypted, so a plain `sha256(PASSWORD_HASH)` would publish an
- * offline-crackable artifact inside the cookie — the A-2 weakness again, and
- * one that would outlive the session's own expiry. An attacker who holds
- * JWT_SECRET can already forge tokens outright, so keying it this way gives
- * away nothing new.
- *
- * The role prefix matters: a small clinic may well set the same password on
- * both accounts, and without it the two fingerprints would be identical.
- *
- * Returns `null` when the role's hash is absent, or when JWT_SECRET is missing
- * or too short — the caller treats that as a verification failure (fail-closed,
- * §5.1 of the design). It is not a silent skip.
- */
-export async function credentialFingerprint(role: CredentialRole): Promise<string | null> {
-  const hash = process.env[ENV_HASH_BY_ROLE[role]];
-  const secret = process.env.JWT_SECRET;
-  if (!hash || !secret) return null;
-  const message = `${role}:${hash}`;
-  // JSON-encoded so no pair of (secret, role, hash) values can collide with a
-  // different pair by concatenation. Deliberately NOT a raw control-character
-  // separator: a literal NUL byte in a source file makes the file read as
-  // binary to grep and friends.
-  const cacheKey = JSON.stringify([secret, role, hash]);
-  const cached = fingerprintCache.get(cacheKey);
-  if (cached) return cached;
-  let fingerprint: string;
-  try {
-    fingerprint = await hmacBase64Url(message);
-  } catch {
-    // The only failure `hmacBase64Url` raises is a missing/short JWT_SECRET,
-    // which already fails every other auth path loudly. Nothing is masked here.
-    return null;
-  }
-  fingerprintCache.set(cacheKey, fingerprint);
-  return fingerprint;
-}
-
-/**
- * A-3: THE session check. Signature + expiry + credential revocation.
- *
- * This is what `proxy.ts`, `routeGuard.ts`, the login page and the profile page
- * call — they all import `verifySessionToken` from this module, which is why
- * adding the credential check here reached both defense layers at once without
- * touching a single call site.
- *
- * Order is structural, not incidental: `verifySignedToken` must return a
- * verified payload BEFORE `admin` can be read, because `admin` is what selects
- * which role's credential the token is checked against. Reading it from an
- * unverified payload would let a forged token choose its own check.
- *
- * Fail-closed (design §5.1): if the role's fingerprint cannot be derived — the
- * PASSWORD_HASH is missing from the environment — the session is rejected. That
- * state already blocks every login, so refusing live sessions surfaces a broken
- * deployment instead of masking it for whoever happened to be inside already.
- */
-export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
-  const payload = await verifySignedToken(token);
+export async function verifySession(token: string): Promise<SessionPayload | null> {
+  const payload = await verifySessionOptimistic(token);
   if (!payload) return null;
-  const expected = await credentialFingerprint(payload.admin ? "admin" : "employee");
-  if (expected === null) return null;
-  // A token minted before A-3 has no `cv` and fails here. One forced re-login
-  // at deploy, deliberately: a grace period for a missing claim is a bypass
-  // with a deadline on it.
-  if (payload.cv !== expected) return null;
-  return payload;
+  if (isLegacySession(payload)) return payload;
+  if (await matchesStaffRow(payload)) return payload;
+  // 8.16: a token issued less than a TTL ago may carry a change (password,
+  // reset, rehash) made on ANOTHER instance after this one cached the row; the
+  // stale row would refuse a valid session for up to 60 s. Such a token gets
+  // one fresh read before it is refused. An older token cannot postdate any
+  // cached row (a row is cached ≤ TTL from when its read started), so a
+  // revoked old token never reaches the database here.
+  if (!mayPostdateCachedRow(payload)) return null;
+  invalidateStaffUser(payload.sub);
+  return (await matchesStaffRow(payload)) ? payload : null;
+}
+
+/** The person's row (60 s cache) still issues this token. */
+async function matchesStaffRow(payload: SessionPayload): Promise<boolean> {
+  const user = await findStaffUserById(payload.sub);
+  if (!user || !user.active) return false;
+  if (user.role !== payload.role) return false;
+  if (user.mustChangePassword !== payload.mcp) return false;
+  return (await staffSessionVersion(user)) === payload.sv;
+}
+
+/** `iat` is in whole seconds (floored): the token was signed before `(iat + 1) s`. */
+function mayPostdateCachedRow(payload: SessionPayload): boolean {
+  return (payload.iat + 1) * 1000 > Date.now() - STAFF_USER_CACHE_TTL_MS;
 }
 
 /** Case-insensitive, trimmed email comparison. */
@@ -167,22 +155,47 @@ function emailMatches(expected: string | undefined, input: string): boolean {
 }
 
 /**
- * Authenticate against the admin OR receptionist credential set. Returns the
- * signed JWT (carrying the authoritative admin flag) plus that flag.
+ * §13.2-D.4 — what an attempt with no usable credential derives against: an
+ * unknown email, a deactivated person, an unusable row, a shared env email
+ * with the shared login off. `decoyPasswordHash()`: current `SCRYPT_PARAMS`
+ * (the cost of every `staff_users` hash the script writes), built without
+ * deriving, once per instance.
  */
-export async function authenticate(email: string, password: string): Promise<AuthResult> {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
-    throw new AuthError("missing_credentials", "JWT_SECRET no configurado.");
-  }
+let decoyHash: string | null = null;
+function decoy(): string {
+  decoyHash ??= decoyPasswordHash();
+  return decoyHash;
+}
+
+/** The credential an attempt is checked against. `decoy` = it cannot succeed. */
+type Candidate =
+  | { kind: "staff"; user: StaffUser }
+  | { kind: "legacy"; role: CredentialRole; email: string; hash: string }
+  | { kind: "decoy" };
+
+/** One shared env pair (§13.2-G phases 1–4). */
+interface SharedPair {
+  role: CredentialRole;
+  email: string;
+  hash: string;
+}
+
+/**
+ * The shared env pairs a login may use: none with the shared login off.
+ * Throws `missing_credentials` when a configured env hash cannot possibly
+ * verify — for EVERY attempt, before `staff_users` is read, so the answer does
+ * not depend on the email (a check only for the shared emails would answer
+ * them instantly and with another message: an enumeration oracle). While the
+ * shared login is on, a broken env hash therefore blocks every login until it
+ * is fixed or `LEGACY_SHARED_LOGIN=off`.
+ */
+let belowPolicyWarned = false;
+function sharedPairs(): SharedPair[] {
+  if (!isLegacySharedLoginEnabled()) return [];
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminHash = process.env.ADMIN_PASSWORD_HASH;
   const employeeEmail = process.env.EMPLOYEE_EMAIL;
   const employeeHash = process.env.EMPLOYEE_PASSWORD_HASH;
-  const hasAdmin = !!adminEmail && !!adminHash;
-  const hasEmployee = !!employeeEmail && !!employeeHash;
-  if (!hasAdmin && !hasEmployee) {
-    throw new AuthError("missing_credentials");
-  }
 
   // D1: a stored credential that CANNOT possibly verify is a DEPLOYMENT fault,
   // not a wrong password, and it is reported as one.
@@ -195,8 +208,8 @@ export async function authenticate(email: string, password: string): Promise<Aut
   // server log.
   //
   // Both configured hashes are checked up front so a half-broken environment
-  // surfaces on the first login by EITHER account, not only when the broken
-  // role happens to try. The user-facing message stays the generic
+  // surfaces on the first login by anyone, not only when the broken role
+  // happens to try. The user-facing message stays the generic
   // "missing_credentials" one: it tells staff to contact the administrator
   // without describing the deployment to an anonymous visitor.
   for (const [name, stored] of [
@@ -208,37 +221,215 @@ export async function authenticate(email: string, password: string): Promise<Aut
     if (diagnosis.kind !== "ok") {
       console.error(
         `${name} no es una credencial utilizable (${diagnosis.kind}): ${diagnosis.reason}. ` +
-          `Nadie podrá iniciar sesión hasta que se corrija y se vuelva a desplegar. ` +
-          `Genere el valor con: npx tsx scripts/gen-password-hash.ts`,
+          `Nadie podrá iniciar sesión hasta que se corrija y se vuelva a desplegar ` +
+          `(o hasta poner LEGACY_SHARED_LOGIN=off). Genere el valor con: npx tsx scripts/gen-password-hash.ts`,
       );
       throw new AuthError("missing_credentials");
     }
   }
 
-  // Exactly ONE scrypt derivation runs, whether or not the email matched.
-  // Deriving only on a match would make an unknown address answer in ~0ms and a
-  // known one in ~100ms — an account-enumeration oracle that the pre-D1 code,
-  // which always hashed once, did not have. `decoy` exists solely to keep the
-  // work constant; its result is discarded.
-  const matched = hasAdmin && emailMatches(adminEmail, email)
-    ? { email: adminEmail!, hash: adminHash!, admin: true, role: "admin" as const }
-    : hasEmployee && emailMatches(employeeEmail, email)
-      ? { email: employeeEmail!, hash: employeeHash!, admin: false, role: "employee" as const }
-      : null;
-  const decoy = (adminHash ?? employeeHash)!;
-  const passwordOk = await verifyPassword(password, matched?.hash ?? decoy);
+  // T8 (8.2): an env credential cannot be re-derived at runtime, so a hash
+  // below SCRYPT_PARAMS stays below it until the operator regenerates it. Say
+  // so (once per instance) instead of letting the upgrade silently never happen.
+  // The decoy derives at SCRYPT_PARAMS: a cheaper env hash answers faster than
+  // an unknown email, so response time tells the shared addresses apart.
+  const belowPolicy = ([
+    ["ADMIN_PASSWORD_HASH", adminHash],
+    ["EMPLOYEE_PASSWORD_HASH", employeeHash],
+  ] as const).filter(([, stored]) => !!stored && needsRehash(stored));
+  // Once per instance (8.16): the env does not change without a redeploy, and
+  // anonymous attempts must not be able to flood the log with it.
+  if (belowPolicy.length > 0 && !belowPolicyWarned) {
+    belowPolicyWarned = true;
+    console.warn(
+      `${belowPolicy.map(([name]) => name).join(" y ")} con parámetros scrypt anteriores a los vigentes. ` +
+        `Siguen verificando, pero regenere las credenciales con scripts/gen-password-hash.ts y redespliegue: ` +
+        `con un coste distinto al vigente, el tiempo de respuesta revela qué correo existe.`,
+    );
+  }
 
-  if (!matched || !passwordOk) {
+  const pairs: SharedPair[] = [];
+  if (adminEmail && adminHash) pairs.push({ role: "admin", email: adminEmail, hash: adminHash });
+  if (employeeEmail && employeeHash) pairs.push({ role: "employee", email: employeeEmail, hash: employeeHash });
+  return pairs;
+}
+
+/**
+ * T8 (8.7, §13.2-D.4-5) — the login. Order of precedence for the email:
+ *
+ *   1. A `staff_users` row (read fresh, never from the cache). Active ⇒ its
+ *      hash; deactivated or unusable (fails the row schema) ⇒ the decoy, even
+ *      if a shared env pair has the same email: the row wins.
+ *   2. No row and `LEGACY_SHARED_LOGIN` on ⇒ the shared env pair, as before.
+ *   3. Otherwise ⇒ the decoy.
+ *
+ * Exactly ONE `verifyPassword` (one scrypt derivation) per attempt in every
+ * branch, and the same `invalid_credentials` for an unknown email, a
+ * deactivated person and a wrong password: neither the answer nor the work
+ * reveals whether the account exists or is active. (Deriving only on a match
+ * would make an unknown address answer in ~0 ms and a known one in ~440 ms.)
+ *
+ * A failed read of `staff_users` ⇒ `store_unavailable` BEFORE any derivation:
+ * whether the email belongs to a person is unknown, so neither path is tried
+ * (and with the table down, every page needs the database anyway).
+ *
+ * On success of a person, a hash below `SCRYPT_PARAMS` is re-derived and
+ * stored first (§13.2-B; best effort, never turning a correct login into a
+ * failure) and the token's `sv` is bound to the hash the table holds
+ * afterwards. `last_login_at` is NOT stamped here: the caller schedules
+ * `recordLogin` after answering.
+ */
+export async function authenticate(email: string, password: string): Promise<AuthResult> {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+    throw new AuthError("missing_credentials", "JWT_SECRET no configurado.");
+  }
+  const pairs = sharedPairs();
+
+  let found: StaffEmailLookup;
+  try {
+    found = await lookupStaffUserByEmail(email);
+  } catch (err) {
+    if (err instanceof StaffUserStoreError) {
+      console.error("[auth] no se pudo leer staff_users al iniciar sesión", err.code);
+      throw new AuthError("store_unavailable");
+    }
+    throw err;
+  }
+
+  let candidate: Candidate = { kind: "decoy" };
+  if (found.kind === "found") {
+    if (found.user.active) candidate = { kind: "staff", user: found.user };
+  } else if (found.kind === "absent") {
+    const pair = pairs.find((p) => emailMatches(p.email, email));
+    if (pair) candidate = { kind: "legacy", ...pair };
+  }
+  const stored = candidate.kind === "staff" ? candidate.user.passwordHash : candidate.kind === "legacy" ? candidate.hash : decoy();
+  const passwordOk = await verifyPassword(password, stored);
+  if (!passwordOk || candidate.kind === "decoy") {
     throw new AuthError("invalid_credentials");
   }
 
-  // A-3: stamp the token with the credential it was issued under, so rotating
-  // that PASSWORD_HASH invalidates it instead of letting it outlive the
-  // rotation by up to a full TTL.
-  const cv = await credentialFingerprint(matched.role);
-  if (cv === null) throw new AuthError("missing_credentials");
-  return {
-    token: await signSessionToken({ email: matched.email, admin: matched.admin, cv }),
-    admin: matched.admin,
-  };
+  if (candidate.kind === "legacy") {
+    // A-3: the legacy token's `sv` is the fingerprint of the credential it was
+    // issued under, so rotating that PASSWORD_HASH invalidates it instead of
+    // letting it outlive the rotation by up to a full TTL.
+    const token = await signLegacySessionToken(candidate.role, candidate.email);
+    if (token === null) throw new AuthError("missing_credentials");
+    return { token, admin: candidate.role === "admin", userId: null };
+  }
+
+  const person = candidate.user;
+  const passwordHash = await rehashIfNeeded(person, password);
+  const token = await signStaffSessionToken({ ...person, passwordHash });
+  return { token, admin: person.role === "admin", userId: person.id.toLowerCase() };
+}
+
+/**
+ * A person's row as the password change reads it: fresh, and the session must
+ * still match it EXACTLY as `verifySession` would without its cache — active,
+ * same role, same `mcp`, same `sv` (hash + epoch). Otherwise a session already
+ * revoked by «cerrar sesiones», a reset or a deactivation, still accepted from
+ * the 60 s cache, could mint a fresh token bound to the new epoch.
+ */
+async function freshSessionUser(session: SessionPayload): Promise<StaffUser> {
+  // Never the cached row: the change must verify against the hash the table
+  // holds NOW (a reset in the last 60 s would otherwise be overwritten).
+  invalidateStaffUser(session.sub);
+  const user = await findStaffUserById(session.sub);
+  if (!user || !user.active || user.role !== session.role || user.mustChangePassword !== session.mcp) {
+    throw new AuthError("session_changed");
+  }
+  if ((await staffSessionVersion(user)) !== session.sv) throw new AuthError("session_changed");
+  return user;
+}
+
+/** A password change always concerns a person: `userId` is never `null`. */
+export type PasswordChangeResult = AuthResult & { userId: string };
+
+/**
+ * T8 (8.8, §13.2-E) — a person replaces their password (`/settings/password`).
+ * `session` is a payload `verifySession` accepted; `currentPassword` and
+ * `newPassword` passed `passwordChangeSchema` (trimmed, 15–128, different).
+ *
+ *   - Shared login (`legacy:*`) ⇒ `shared_login`: that password lives in Vercel.
+ *   - Fresh row (not the 60 s cache); gone, deactivated, another role, or a
+ *     session it no longer issues (`sv`/`mcp` differ) ⇒ `session_changed`. New password = the email ⇒ `password_equals_email`,
+ *     before any derivation.
+ *   - ONE derivation to check `currentPassword` (wrong ⇒
+ *     `invalid_current_password`; the caller's rate-limit reservation counts
+ *     it), then one to hash the new one.
+ *   - The update is conditional on that hash, on `active` and on the epoch: a
+ *     reset, a deactivation or «cerrar sesiones» in between wins ⇒
+ *     `session_changed`.
+ *
+ * The token returned is bound to the new hash with `mcp = false`: this session
+ * goes on, and every other session of the person stops verifying (their `sv`
+ * carried the old hash) — at once on this instance (the write invalidates the
+ * cached row), in ≤ 60 s on the others (§13.2-C). A database failure ⇒
+ * `store_unavailable`; if it was the WRITE that timed out it may still have
+ * committed, and then this session dies too and the person logs in with the new
+ * password.
+ */
+export async function changeStaffPassword(
+  session: SessionPayload,
+  currentPassword: string,
+  newPassword: string,
+): Promise<PasswordChangeResult> {
+  if (isLegacySession(session)) throw new AuthError("shared_login");
+  try {
+    const user = await freshSessionUser(session);
+    if (newPassword.trim().toLowerCase() === user.email) throw new AuthError("password_equals_email");
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) throw new AuthError("invalid_current_password");
+    const newHash = await hashPassword(newPassword);
+    const applied = await updateStaffPasswordHash(user.id, newHash, {
+      kind: "change",
+      expectedHash: user.passwordHash,
+      expectedEpoch: user.sessionEpoch,
+    });
+    if (!applied) throw new AuthError("session_changed");
+    const token = await signStaffSessionToken({ ...user, passwordHash: newHash, mustChangePassword: false });
+    return { token, admin: user.role === "admin", userId: user.id.toLowerCase() };
+  } catch (err) {
+    if (err instanceof StaffUserStoreError) {
+      console.error("[auth] no se pudo leer o escribir staff_users al cambiar la contraseña", err.code);
+      throw new AuthError("store_unavailable");
+    }
+    throw err;
+  }
+}
+
+/**
+ * §13.2-D.5: stamps `last_login_at` (8.18 checks it per person). Never
+ * throws — the login already answered; a failure is one log line.
+ */
+export async function recordLogin(userId: string): Promise<void> {
+  try {
+    await recordStaffLogin(userId);
+  } catch (err) {
+    console.error("[auth] no se pudo registrar last_login_at", errorCode(err));
+  }
+}
+
+function errorCode(err: unknown): string {
+  return err instanceof StaffUserStoreError ? err.code : "error";
+}
+/**
+ * §13.2-B: re-derive a hash below `SCRYPT_PARAMS` with the password that just
+ * verified. Returns the hash the row holds afterwards, as far as this request
+ * knows: the new one if the conditional update applied; otherwise the one that
+ * verified — if someone changed it meanwhile (reset), the token signed with it
+ * stops verifying, which is what that change asked for. A write that timed out
+ * may still commit; then this token is cut at the next check (≤ 60 s) and the
+ * person logs in again (8.3, note b).
+ */
+async function rehashIfNeeded(user: StaffUser, password: string): Promise<string> {
+  if (!needsRehash(user.passwordHash)) return user.passwordHash;
+  try {
+    const upgraded = await hashPassword(password);
+    const applied = await updateStaffPasswordHash(user.id, upgraded, { kind: "rehash", expectedHash: user.passwordHash });
+    return applied ? upgraded : user.passwordHash;
+  } catch (err) {
+    console.error("[auth] no se pudo actualizar el hash de la contraseña", errorCode(err));
+    return user.passwordHash;
+  }
 }

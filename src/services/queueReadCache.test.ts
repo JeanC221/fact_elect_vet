@@ -1,14 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { freezeDeep } from "./queueReadCache";
+import { SRC, allApiRoutes, reachableFrom } from "@/test/importGraph";
 
 /**
  * Task 2.15 — emission routes re-read Provet on every request (C-18/C-19):
  * none may reach the queue cache, directly or through another module. Checked
  * the other way round so a new route is covered too: ONLY the queue route may.
  */
-const SRC = resolve(__dirname, "..");
 const QUEUE_ROUTE = "app/api/consultations/route.ts";
 const EMISSION_ROUTES = [
   "app/api/invoices/route.ts",
@@ -16,36 +15,15 @@ const EMISSION_ROUTES = [
   "app/api/partial-credit-notes/route.ts",
   "app/api/annulment-detector/route.ts",
 ];
-const allRoutes = (dir: string): string[] =>
-  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? allRoutes(resolve(dir, e.name)) : e.name === "route.ts" ? [resolve(dir, e.name)] : []);
-const OTHER_ROUTES = allRoutes(resolve(SRC, "app/api"))
-  .map((f) => relative(SRC, f))
-  .filter((r) => r !== QUEUE_ROUTE);
+const OTHER_ROUTES = allApiRoutes().filter((r) => r !== QUEUE_ROUTE);
 const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts"].map((p) => resolve(SRC, p));
-
-function resolveImport(from: string, spec: string): string | null {
-  const base = spec.startsWith("@/") ? resolve(SRC, spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(from), spec) : null;
-  if (!base) return null; // package import
-  const candidates = [base, `${base}.ts`, `${base}.tsx`, resolve(base, "index.ts")];
-  return candidates.find((c) => existsSync(c) && statSync(c).isFile()) ?? null;
-}
-
-function reachableFrom(entry: string): Set<string> {
-  const seen = new Set<string>();
-  const stack = [entry];
-  while (stack.length) {
-    const file = stack.pop()!;
-    if (seen.has(file)) continue;
-    seen.add(file);
-    const code = readFileSync(file, "utf8");
-    for (const m of code.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
-      const next = resolveImport(file, m[1]);
-      if (next) stack.push(next);
-    }
-  }
-  return seen;
-}
+/**
+ * T8 (8.6): every route now reaches `ttlFlight.ts` through the 60 s
+ * `staff_users` cache (`routeGuard` → `verifySession` → `staffUserStore`),
+ * which holds no Provet data. That one path is skipped; any other way of
+ * reaching the primitive still fails.
+ */
+const ALLOWED_TTL_USERS = ["services/staffUserStore.ts"].map((p) => resolve(SRC, p));
 
 describe("queueReadCache — only the queue route uses it (2.15)", () => {
   it("every emission route is among the routes checked", () => {
@@ -53,7 +31,7 @@ describe("queueReadCache — only the queue route uses it (2.15)", () => {
   });
 
   it.each(OTHER_ROUTES)("%s does not import the queue cache, even transitively", (route) => {
-    const reached = reachableFrom(resolve(SRC, route));
+    const reached = reachableFrom(resolve(SRC, route), ALLOWED_TTL_USERS);
     expect(reached.size).toBeGreaterThan(1); // the walker really followed imports
     for (const mod of CACHE_MODULES) expect(reached.has(mod)).toBe(false);
   });

@@ -17,8 +17,8 @@ import { resolveRouteAccess, denialBody, ACCESS_DENIED } from "./routeAuthz";
  * becomes a second, subtly different policy.
  */
 
-const EMPLOYEE = { admin: false };
-const ADMIN = { admin: true };
+const EMPLOYEE = { admin: false, mcp: false };
+const ADMIN = { admin: true, mcp: false };
 
 describe("resolveRouteAccess — session gate runs before the role gate", () => {
   it("denies an absent session with 401, not 403, even on an admin-only route", () => {
@@ -56,7 +56,7 @@ describe("resolveRouteAccess — role gate", () => {
   });
 
   it("treats a falsy admin flag as employee, never as admin", () => {
-    expect(resolveRouteAccess({ admin: false }, "admin")).toMatchObject({ ok: false, status: 403 });
+    expect(resolveRouteAccess({ admin: false, mcp: false }, "admin")).toMatchObject({ ok: false, status: 403 });
   });
 });
 
@@ -97,5 +97,24 @@ describe("ACCESS_DENIED — the exact literals the UI error banners already matc
       code: "forbidden",
       message: "Se requiere rol de administrador.",
     });
+  });
+});
+
+describe("resolveRouteAccess — T8 (8.8): a pending password change", () => {
+  it("refuses every requirement with 403 password_change_required, admin included", () => {
+    for (const requirement of ["session", "admin"] as const) {
+      for (const admin of [false, true]) {
+        expect(resolveRouteAccess({ admin, mcp: true }, requirement)).toEqual({
+          ok: false,
+          status: 403,
+          code: "password_change_required",
+          message: "Debe cambiar su contraseña antes de continuar.",
+        });
+      }
+    }
+  });
+
+  it("an absent session is still 401 first", () => {
+    expect(resolveRouteAccess(null, "session")).toMatchObject({ status: 401, code: "unauthorized" });
   });
 });

@@ -9,8 +9,8 @@ import { PaymentMapping } from "@/components/PaymentMapping";
 import {
   buildItemMappingRows,
   buildPaymentMappingRows,
-  defaultItemMapping,
   defaultPaymentMapping,
+  fallbackCodeOf,
   parseCatalogMapping,
   reconcileMapping,
   serializeCatalogMapping,
@@ -18,18 +18,21 @@ import {
   mergeCatalogWithQueueItems,
   preserveSavedCodes,
   setItemMapping,
+  snapshotMapping,
   type CatalogMapping as CatalogMappingState,
   type CatalogItemRef,
   type ItemMapping,
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
-import { mockSiigoPaymentTypes, mockSiigoProducts } from "@/mocks/siigo";
+import { mockSiigoPaymentTypes } from "@/mocks/siigo";
+import { readProducts } from "@/hooks/emissionOptionsStorage";
 import { SIIGO_PRODUCTS_KEY, SIIGO_PAYMENT_TYPES_KEY, SIIGO_DOCUMENT_TYPES_KEY, SIIGO_SELLERS_KEY, FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { EmissionSettings } from "@/components/EmissionSettings";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
+import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -48,13 +51,15 @@ export default function MappingPage() {
   const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null);
   const provetMethods = PROVET_PAYMENT_METHODS as string[];
 
-  const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: defaultItemMapping(provetItems, mockSiigoProducts), payments: defaultPaymentMapping(provetMethods, mockSiigoPaymentTypes), version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
+  const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: defaultPaymentMapping(provetMethods, mockSiigoPaymentTypes), version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  const [siigoProducts, setSiigoProducts] = useState<SiigoProduct[]>(mockSiigoProducts);
+  // 10.11: no mock seed — the saved snapshot is taken from this list, and a
+  // fixture code in it would let the server guard accept a code Siigo lacks.
+  const [siigoProducts, setSiigoProducts] = useState<SiigoProduct[]>([]);
   const [siigoPaymentTypes, setSiigoPaymentTypes] = useState<SiigoPaymentType[]>(mockSiigoPaymentTypes);
   const [siigoDocumentTypes, setSiigoDocumentTypes] = useState<SiigoDocumentTypeCatalogEntry[]>([]);
   const [siigoSellers, setSiigoSellers] = useState<SiigoSeller[]>([]);
@@ -62,14 +67,10 @@ export default function MappingPage() {
   const [readWarning, setReadWarning] = useState(false);
 
   useEffect(() => {
-    let liveProducts = mockSiigoProducts;
+    const liveProducts = readProducts();
     let livePaymentTypes = mockSiigoPaymentTypes;
     let liveDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
     let liveSellers: SiigoSeller[] = [];
-    try {
-      const rawProducts = window.localStorage.getItem(SIIGO_PRODUCTS_KEY);
-      if (rawProducts) liveProducts = JSON.parse(rawProducts) as SiigoProduct[];
-    } catch { /* corrupt -> mocks */ }
     try {
       const rawPaymentTypes = window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY);
       if (rawPaymentTypes) livePaymentTypes = JSON.parse(rawPaymentTypes) as SiigoPaymentType[];
@@ -86,7 +87,15 @@ export default function MappingPage() {
     setSiigoPaymentTypes(livePaymentTypes);
     setSiigoDocumentTypes(liveDocumentTypes);
     setSiigoSellers(liveSellers);
-    setFallbackItemCode(window.localStorage.getItem(FALLBACK_ITEM_CODE_KEY) ?? "");
+    // 10.11: the fallback code lives in the mapping's `__fallback__` entry.
+    // A code only in the legacy per-device key is shown and marked pending, so
+    // the next "Guardar" migrates it into the shared mapping.
+    const adoptFallback = (source: CatalogMappingState | null) => {
+      const saved = source ? fallbackCodeOf(source) : undefined;
+      const legacy = window.localStorage.getItem(FALLBACK_ITEM_CODE_KEY)?.trim() ?? "";
+      setFallbackItemCode(saved === undefined ? legacy : saved ?? "");
+      if (saved === undefined && legacy) setDirty(true);
+    };
 
     // Server (Blob) is the source of truth for the mapping — shared across every
     // device/browser. localStorage is only a fast local cache for offline reads.
@@ -102,18 +111,22 @@ export default function MappingPage() {
           const serverMapping = catalogMappingSchema.parse(data);
           setMapping((m) => ({ ...serverMapping, items: m.items.length ? m.items : serverMapping.items }));
           window.localStorage.setItem(STORAGE_KEY, serializeCatalogMapping(serverMapping));
+          adoptFallback(serverMapping);
           setLoaded(true);
           return;
         }
       } catch { /* network error → fall back to local cache below */ }
       const stored = window.localStorage.getItem(STORAGE_KEY);
+      let local: CatalogMappingState | null = null;
       if (stored) {
         try {
           const parsed = parseCatalogMapping(stored);
+          local = parsed;
           setMapping((m) => ({ ...parsed, items: m.items.length ? m.items : parsed.items }));
         }
         catch { /* corrupt blob → keep seeded defaults */ }
       }
+      adoptFallback(local);
       setLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,14 +165,10 @@ export default function MappingPage() {
           : queueItems.map((q) => ({ ...q, archived: null, hidden: null, inCatalog: true }));
         setProvetItems(items);
         setCatalogAvailable(catalog !== null);
-        let currentProducts = mockSiigoProducts;
+        const currentProducts = readProducts();
         let currentPaymentTypes = mockSiigoPaymentTypes;
         let currentDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
         let currentSellers: SiigoSeller[] = [];
-        try {
-          const rawProducts = window.localStorage.getItem(SIIGO_PRODUCTS_KEY);
-          if (rawProducts) currentProducts = JSON.parse(rawProducts) as SiigoProduct[];
-        } catch { /* corrupt -> mocks */ }
         try {
           const rawPaymentTypes = window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY);
           if (rawPaymentTypes) currentPaymentTypes = JSON.parse(rawPaymentTypes) as SiigoPaymentType[];
@@ -177,7 +186,10 @@ export default function MappingPage() {
         setSiigoDocumentTypes(currentDocumentTypes);
         setSiigoSellers(currentSellers);
         const stored = window.localStorage.getItem(STORAGE_KEY);
-        if (stored) {
+        // 10.11: a device that never synced has no catalog to reconcile
+        // against; reconciling with `[]` would null every product id and
+        // strip the snapshot, and the next "Guardar" would persist that.
+        if (stored && currentProducts.length > 0) {
           try {
             const parsed = parseCatalogMapping(stored);
             const toReconcile = catalog ? items : preserveSavedCodes(items, parsed.items);
@@ -224,14 +236,16 @@ export default function MappingPage() {
     setDirty(true);
   }, []);
 
+  // 10.11: part of the mapping now — takes effect on "Guardar", for every device.
   const handleFallbackItemCodeChange = useCallback((value: string) => {
     setFallbackItemCode(value);
-    window.localStorage.setItem(FALLBACK_ITEM_CODE_KEY, value);
-    window.dispatchEvent(new StorageEvent("storage", { key: FALLBACK_ITEM_CODE_KEY }));
+    setDirty(true);
   }, []);
 
   const handleSave = useCallback(async () => {
-    const next: CatalogMappingState = { ...mapping, updatedAt: new Date().toISOString() };
+    // 10.11: every mapped item is saved with its product's code and taxes —
+    // the server checks the invoice payload against this snapshot (10.12).
+    const next = snapshotMapping({ ...mapping, updatedAt: new Date().toISOString() }, siigoProducts, fallbackItemCode);
     try {
       const { ok, status, data } = await apiRequest<{ error?: { code?: string; message?: string }; current?: CatalogMappingState } & CatalogMappingState>("/api/catalog-mapping", {
         method: "PUT",
@@ -243,6 +257,10 @@ export default function MappingPage() {
         // retried, instead of leaving this device stuck retrying against a stale version forever.
         if (status === 409 && data?.current) {
           setMapping(data.current);
+          // The fallback field is separate state: without this, a retry would
+          // write back this device's stale value over the other device's.
+          const current = fallbackCodeOf(data.current);
+          if (current !== undefined) setFallbackItemCode(current ?? "");
         }
         setToast(data?.error?.message ?? "Error al guardar el mapeo en el servidor");
         setTimeout(() => setToast(null), 4000);
@@ -250,13 +268,18 @@ export default function MappingPage() {
       }
       const saved = data as CatalogMappingState;
       window.localStorage.setItem(STORAGE_KEY, serializeCatalogMapping(saved));
+      // Migrated: the legacy key would otherwise outlive a fallback cleared here.
+      window.localStorage.removeItem(FALLBACK_ITEM_CODE_KEY);
+      window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+      window.dispatchEvent(new StorageEvent("storage", { key: FALLBACK_ITEM_CODE_KEY }));
+      setFallbackItemCode(fallbackCodeOf(saved) ?? "");
       setMapping(saved); setDirty(false); setToast("Mapeo guardado — visible para todos los dispositivos");
       setTimeout(() => setToast(null), 2500);
     } catch {
       setToast("Error de red al guardar el mapeo");
       setTimeout(() => setToast(null), 2500);
     }
-  }, [mapping]);
+  }, [mapping, siigoProducts, fallbackItemCode]);
 
   /**
    * Rate-limiting decision (Hallazgo A4) — no cross-session lock.
@@ -313,6 +336,12 @@ export default function MappingPage() {
 
   const handleSellerChange = useCallback((id: number | null) => {
     setMapping((p) => ({ ...p, sellerId: id }));
+    setDirty(true);
+  }, []);
+
+  // T9 (9.10): closed lists only — the select's empty option stores `null`.
+  const handleFiscalDefaultChange = useCallback((patch: Pick<CatalogMappingState, "defaultCity"> | Pick<CatalogMappingState, "defaultFiscalResponsibility">) => {
+    setMapping((p) => ({ ...p, ...patch }));
     setDirty(true);
   }, []);
 
@@ -381,13 +410,14 @@ export default function MappingPage() {
             Código de ítem de respaldo (Siigo)
           </label>
           <p className="mb-2 text-[11px] text-muted">
-            Se usa cuando una consulta llega sin ítems. Debe ser el código EXACTO de un producto/servicio ya creado en Siigo — de lo contrario Siigo rechaza la factura con <code>invalid_reference</code>.
+            Se usa cuando una consulta llega sin ítems. Debe ser el código EXACTO de un producto/servicio del catálogo sincronizado de Siigo. Se guarda con el mapeo (botón Guardar) y aplica a todos los dispositivos.
           </p>
           <input
             type="text"
             value={fallbackItemCode}
             onChange={(e) => handleFallbackItemCodeChange(e.target.value)}
             placeholder="ej. CONS-GEN-01"
+            maxLength={50}
             className="w-full rounded-md border border-grid-line px-2 py-1 text-sm"
           />
         </div>
@@ -401,6 +431,27 @@ export default function MappingPage() {
           onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
           onSellerChange={handleSellerChange}
         />
+        <div className="rounded-md border border-grid-line bg-pure-white p-3">
+          <p className="block text-xs font-semibold text-slate-text">Cliente nuevo en Siigo — valores por defecto</p>
+          <p className="mb-2 text-[11px] text-muted">
+            Solo se usan cuando el cliente aún no existe en Siigo. La ciudad por defecto se preselecciona si la ciudad de Provet no está en la lista; sin ella, la factura no se emite hasta elegir una. La recepcionista puede cambiar ambas en el formulario.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs text-muted">
+              Ciudad por defecto
+              <select value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+                <option value="">Sin ciudad por defecto</option>
+                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+              </select>
+            </label>
+            <label className="text-xs text-muted">
+              Responsabilidad fiscal por defecto
+              <select value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+              </select>
+            </label>
+          </div>
+        </div>
         <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} />
         <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} />
       </div>

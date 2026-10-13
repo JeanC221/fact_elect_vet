@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   extractId,
   buildQueueFromProvet,
-  mergeQueueRows,
 } from "./provetToQueue";
 import type {
   ProvetConsultationRaw,
@@ -79,7 +78,7 @@ describe("buildQueueFromProvet", () => {
     expect(r.patientName).toBe("Rex");
     expect(r.total).toBe(92797);
     expect(r.provetStatus).toBe("closed");
-    expect(r.invoiceStatus).toBe("Draft");
+    expect(r).not.toHaveProperty("invoiceStatus");
   });
 
   it("matches a hyperlinked client relation to its client record", () => {
@@ -98,24 +97,30 @@ describe("buildQueueFromProvet", () => {
     expect(row.provetStatus).toBe("pending");
   });
 
+  it("task 9.6: carries Provet's client fields separately on the row", () => {
+    const r = buildQueueFromProvet([con()], [cli({ firstname: "María José", lastname: "Pérez Gómez", customer_type: "0", street_address: "Calle 12 #3-4", city: "Barranquilla" })], [], [])[0];
+    expect(r.customer).toEqual({ firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "Calle 12 #3-4", city: "Barranquilla" });
+    expect(r.clientName).toBe("María José Pérez Gómez");
+  });
+
+  it("task 9.6: no client → no customer fields (and the old unknown fallbacks)", () => {
+    const r = buildQueueFromProvet([con()], [], [], [])[0];
+    expect(r.customer).toBeUndefined();
+    expect(r.identificationType).toBe("CC");
+  });
+
+  it("task 9.6: customer_type 1–4 suggests NIT even without organization_name; 0 suggests CC", () => {
+    for (const t of ["1", "2", "3", "4"]) {
+      const r = buildQueueFromProvet([con()], [cli({ customer_type: t, vat_number: "900123456-8" })], [], [])[0];
+      expect(r.identificationType).toBe("NIT");
+      expect(r.identificationNumber).toBe("900123456-8");
+    }
+    expect(buildQueueFromProvet([con()], [cli({ customer_type: "0" })], [], [])[0].identificationType).toBe("CC");
+  });
+
   it("uses organization_name for juridical clients", () => {
     const row = buildQueueFromProvet([con({ client: "CL-1" })], [cli({ organization_name: "Vet S.A.S." })], [], [])[0];
     expect(row.clientName).toBe("Vet S.A.S.");
-  });
-});
-
-describe("mergeQueueRows", () => {
-  it("preserves emitted DIAN status for rows still present", () => {
-    const prev = buildQueueFromProvet([con()], [cli()], [pat()], [inv()]).map((r) => ({ ...r, invoiceStatus: "Accepted" as const }));
-    const fresh = buildQueueFromProvet([con()], [cli()], [pat()], [inv()]);
-    const merged = mergeQueueRows(prev, fresh);
-    expect(merged[0].invoiceStatus).toBe("Accepted");
-  });
-
-  it("keeps Draft for brand-new rows", () => {
-    const fresh = buildQueueFromProvet([con({ id: "C-NEW" })], [cli()], [pat()], [inv()]);
-    const merged = mergeQueueRows([], fresh);
-    expect(merged[0].invoiceStatus).toBe("Draft");
   });
 });
 

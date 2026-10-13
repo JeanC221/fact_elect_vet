@@ -1,11 +1,58 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** `staff_users` behind the store (T8, 8.7): rows by email/id; writes recorded. */
+const { db } = vi.hoisted(() => ({
+  db: {
+    rows: [] as Record<string, unknown>[],
+    fail: null as Error | null,
+    failWrites: null as Error | null,
+    rehashApplies: true,
+    calls: [] as Array<{ text: string; values: unknown[] }>,
+  },
+}));
+vi.mock("@/services/db", () => ({
+  getPool: () => ({
+    query: async ({ text, values }: { text: string; values: unknown[] }) => {
+      db.calls.push({ text, values });
+      if (db.fail) throw db.fail;
+      if (text.startsWith("SELECT")) {
+        const column = /WHERE email = \$1/.test(text) ? "email" : "id";
+        const rows = db.rows.filter((r) => r[column] === values[0]);
+        return { rows, rowCount: rows.length };
+      }
+      if (db.failWrites) throw db.failWrites;
+      const row = db.rows.find((r) => r.id === values[0]);
+      if (!row) return { rows: [], rowCount: 0 };
+      if (/SET password_hash = \$2\s+WHERE id = \$1 AND password_hash = \$3/.test(text)) {
+        if (!db.rehashApplies || row.password_hash !== values[2]) return { rows: [], rowCount: 0 };
+        row.password_hash = values[1];
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  }),
+}));
+
 import {
   AuthError,
   authenticate,
   credentialFingerprint,
-  verifySessionToken,
+  recordLogin,
+  verifySession,
 } from "@/services/auth";
 import { signSessionToken, verifySignedToken } from "@/services/jwt";
+import { LEGACY_SUBJECTS } from "@/services/sessionToken";
+import { hashPassword, needsRehash, verifyPassword } from "@/services/passwordHash";
+import { clearStaffUserCache, REHASH_STAFF_PASSWORD_SQL, RECORD_STAFF_LOGIN_SQL } from "@/services/staffUserStore";
+import { STAFF_ID, staffRow } from "@/test/staffSession";
+
+beforeEach(() => {
+  db.rows = [];
+  db.fail = null;
+  db.failWrites = null;
+  db.rehashApplies = true;
+  db.calls = [];
+  clearStaffUserCache();
+});
 
 /**
  * Multi-role authentication: a SEPARATE admin account (ADMIN_EMAIL +
@@ -47,7 +94,7 @@ describe("authenticate (multi-role: admin + receptionist)", () => {
   it("logs in the administrator with admin=true", async () => {
     const { token, admin } = await authenticate("admin@vet.com", "Adm1n#2026");
     expect(admin).toBe(true);
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.admin).toBe(true);
     expect(payload?.email).toBe("admin@vet.com");
   });
@@ -55,7 +102,7 @@ describe("authenticate (multi-role: admin + receptionist)", () => {
   it("logs in the receptionist with admin=false", async () => {
     const { token, admin } = await authenticate("recepcion@vet.com", "S3gura#123");
     expect(admin).toBe(false);
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.admin).toBe(false);
     expect(payload?.email).toBe("recepcion@vet.com");
   });
@@ -89,14 +136,20 @@ describe("authenticate (multi-role: admin + receptionist)", () => {
     });
   });
 
-  it("throws missing_credentials when both credential sets are unset", async () => {
+  it("answers invalid_credentials (not a deployment fault) when no shared set is configured", async () => {
+    // T8 (8.7): with people in `staff_users`, no env pair is the normal state
+    // after phase 5, not a misconfiguration.
     delete process.env.EMPLOYEE_EMAIL;
     delete process.env.EMPLOYEE_PASSWORD_HASH;
     delete process.env.ADMIN_EMAIL;
     delete process.env.ADMIN_PASSWORD_HASH;
     await expect(authenticate("a@b.com", "password123")).rejects.toMatchObject({
-      code: "missing_credentials",
+      code: "invalid_credentials",
     });
+  });
+
+  it("returns no user id for a shared login (T8, 8.7)", async () => {
+    expect((await authenticate("admin@vet.com", "Adm1n#2026")).userId).toBeNull();
   });
 
   it("throws missing_credentials when JWT_SECRET is unset", async () => {
@@ -216,14 +269,14 @@ describe("credentialFingerprint (A-3)", () => {
 });
 
 /**
- * A-3 — `verifySessionToken`, the real session check.
+ * A-3 — `verifySession`, the real session check.
  *
  * This is what `proxy.ts`, `routeGuard.ts` and the pages call. It layers the
  * credential-revocation rule on top of `verifySignedToken` (signature + exp),
  * which on its own would happily accept a token issued under a password that
  * has since been rotated.
  */
-describe("verifySessionToken — credential revocation (A-3)", () => {
+describe("verifySession — credential revocation (A-3)", () => {
   const ADMIN_HASH = ADMIN_SCRYPT_HASH;
   const EMPLOYEE_HASH = EMPLOYEE_SCRYPT_HASH;
 
@@ -244,29 +297,29 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
 
   it("accepts a freshly issued admin session", async () => {
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.email).toBe("admin@vet.com");
     expect(payload?.admin).toBe(true);
   });
 
   it("accepts a freshly issued receptionist session", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
-    expect((await verifySessionToken(token))?.admin).toBe(false);
+    expect((await verifySession(token))?.admin).toBe(false);
   });
 
   it("KILLS a live admin session once ADMIN_PASSWORD_HASH is rotated", async () => {
     // The whole point of A-3. Today this token would survive the rotation for
     // the rest of its 8h TTL, with the new password already live.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
     process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("KILLS a live receptionist session once EMPLOYEE_PASSWORD_HASH is rotated", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
     process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("does NOT log the admin out when only the receptionist password is rotated", async () => {
@@ -274,21 +327,27 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // the owner out alongside her staff.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
     process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
   });
 
   it("does NOT log the receptionist out when only the admin password is rotated", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
     process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
   });
 
-  it("rejects a pre-A-3 token that carries no cv claim at all", async () => {
+  it("rejects a legacy token whose sv is not the current credential fingerprint", async () => {
     // Sessions live at the moment this ships. One forced re-login, by design:
     // grandfathering a missing claim is a bypass with a deadline on it.
-    const legacy = await signSessionToken({ email: "admin@vet.com", admin: true });
+    const legacy = await signSessionToken({
+      sub: LEGACY_SUBJECTS.admin,
+      role: "admin",
+      sv: "-",
+      mcp: false,
+      email: "admin@vet.com",
+    });
     expect(await verifySignedToken(legacy)).not.toBeNull(); // signature is fine
-    expect(await verifySessionToken(legacy)).toBeNull(); // but the session is not
+    expect(await verifySession(legacy)).toBeNull(); // but the session is not
   });
 
   it("fails CLOSED when the role's password hash is missing from the environment", async () => {
@@ -298,7 +357,7 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // of masking it for whoever was already inside.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
     delete process.env.ADMIN_PASSWORD_HASH;
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("rejects a token whose cv was forged to match the OTHER role's credential", async () => {
@@ -307,15 +366,190 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // from the signed payload, and re-signing requires JWT_SECRET.
     const employeeCv = await credentialFingerprint("employee");
     const forged = await signSessionToken({
+      sub: LEGACY_SUBJECTS.admin,
+      role: "admin",
+      sv: employeeCv!,
+      mcp: false,
       email: "admin@vet.com",
-      admin: true,
-      cv: employeeCv!,
     });
-    expect(await verifySessionToken(forged)).toBeNull();
+    expect(await verifySession(forged)).toBeNull();
   });
 
   it("still rejects a tampered token", async () => {
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySessionToken(`${token.slice(0, -3)}AAA`)).toBeNull();
+    expect(await verifySession(`${token.slice(0, -3)}AAA`)).toBeNull();
+  });
+});
+/**
+ * T8 (8.7, §13.2-D.4-5) — a person of `staff_users` logs in with their own
+ * credentials; the shared env pairs only cover emails that are not in the
+ * table, and only while `LEGACY_SHARED_LOGIN` is on.
+ */
+describe("authenticate — staff_users (T8, 8.7)", () => {
+  const PASSWORD = "una frase larga de prueba";
+  let currentHash: string;
+
+  beforeAll(async () => {
+    currentHash = await hashPassword(PASSWORD); // SCRYPT_PARAMS: no rehash due
+  });
+
+  beforeEach(() => {
+    process.env.JWT_SECRET = "test-secret-key-0123456789";
+    process.env.EMPLOYEE_EMAIL = "recepcion@vet.com";
+    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_SCRYPT_HASH;
+    process.env.ADMIN_EMAIL = "admin@vet.com";
+    process.env.ADMIN_PASSWORD_HASH = ADMIN_SCRYPT_HASH;
+  });
+  afterEach(() => {
+    delete process.env.JWT_SECRET;
+    delete process.env.EMPLOYEE_EMAIL;
+    delete process.env.EMPLOYEE_PASSWORD_HASH;
+    delete process.env.ADMIN_EMAIL;
+    delete process.env.ADMIN_PASSWORD_HASH;
+    delete process.env.LEGACY_SHARED_LOGIN;
+    vi.restoreAllMocks();
+  });
+
+  function person(extra: Record<string, unknown> = {}) {
+    const row = staffRow({ password_hash: currentHash, ...extra });
+    db.rows.push(row);
+    return row;
+  }
+  const writes = (sql: string) => db.calls.filter((c) => c.text === sql);
+
+  it("logs a person in: their id, their role, a session that verifies (last_login_at is the caller's, after answering)", async () => {
+    person();
+    const result = await authenticate("  Ana@Clinica.CO ", PASSWORD);
+    expect(result.userId).toBe(STAFF_ID);
+    expect(result.admin).toBe(false);
+    const payload = await verifySession(result.token);
+    expect(payload).toMatchObject({ sub: STAFF_ID, role: "employee", mcp: false, email: "ana@clinica.co" });
+    expect(db.calls.filter((c) => !c.text.startsWith("SELECT"))).toHaveLength(0);
+  });
+
+  it("recordLogin stamps last_login_at and never throws", async () => {
+    person();
+    await recordLogin(STAFF_ID);
+    expect(writes(RECORD_STAFF_LOGIN_SQL)).toEqual([{ text: RECORD_STAFF_LOGIN_SQL, values: [STAFF_ID] }]);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db.failWrites = new Error("Query read timeout");
+    await expect(recordLogin(STAFF_ID)).resolves.toBeUndefined();
+    expect(console.error).toHaveBeenCalledWith("[auth] no se pudo registrar last_login_at", "timeout");
+  });
+
+  it("an admin row ⇒ admin=true", async () => {
+    person({ role: "admin" });
+    const result = await authenticate("ana@clinica.co", PASSWORD);
+    expect(result.admin).toBe(true);
+    expect((await verifySession(result.token))?.admin).toBe(true);
+  });
+
+  it("must_change_password travels in the token (8.8 enforces it)", async () => {
+    person({ must_change_password: true });
+    const { token } = await authenticate("ana@clinica.co", PASSWORD);
+    expect((await verifySession(token))?.mcp).toBe(true);
+  });
+
+  it("wrong password ⇒ invalid_credentials, nothing written", async () => {
+    person();
+    await expect(authenticate("ana@clinica.co", "otra frase cualquiera")).rejects.toMatchObject({ code: "invalid_credentials" });
+    expect(db.calls.filter((c) => !c.text.startsWith("SELECT"))).toHaveLength(0);
+  });
+
+  it("a deactivated person with the RIGHT password gets the same answer as a wrong one", async () => {
+    person({ active: false });
+    const error = await authenticate("ana@clinica.co", PASSWORD).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error).toMatchObject({ code: "invalid_credentials", message: new AuthError("invalid_credentials").message });
+    expect(db.calls.filter((c) => !c.text.startsWith("SELECT"))).toHaveLength(0);
+  });
+
+  it("the table wins over a shared env pair with the same email", async () => {
+    person({ email: "admin@vet.com", role: "employee" });
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+    const result = await authenticate("admin@vet.com", PASSWORD);
+    expect(result).toMatchObject({ userId: STAFF_ID, admin: false });
+  });
+
+  it("deactivation wins too: a deactivated row does not fall back to the env pair", async () => {
+    person({ email: "admin@vet.com", active: false });
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+  });
+
+  it("LEGACY_SHARED_LOGIN=off: the env pairs stop logging in, people still do", async () => {
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    person();
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+    await expect(authenticate("recepcion@vet.com", "S3gura#123")).rejects.toMatchObject({ code: "invalid_credentials" });
+    expect((await authenticate("ana@clinica.co", PASSWORD)).userId).toBe(STAFF_ID);
+  });
+
+  it("LEGACY_SHARED_LOGIN=off ignores a broken env hash (no deployment fault for nobody)", async () => {
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    process.env.ADMIN_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+  });
+
+  it("a broken env hash blocks EVERY login while the shared login is on (no per-email oracle), none once off", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    process.env.EMPLOYEE_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
+    person();
+    for (const email of ["ana@clinica.co", "nadie@clinica.co", "recepcion@vet.com", "admin@vet.com"]) {
+      await expect(authenticate(email, PASSWORD)).rejects.toMatchObject({ code: "missing_credentials" });
+    }
+    expect(db.calls).toHaveLength(0); // decided before reading staff_users
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    expect((await authenticate("ana@clinica.co", PASSWORD)).userId).toBe(STAFF_ID);
+  });
+
+  it("a row that fails the schema is NOT «no such person»: no fallback to the shared pair", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    person({ email: "admin@vet.com", display_name: "Ana " });
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+  });
+
+  it("staff_users unreadable ⇒ store_unavailable, for a person AND for a shared email", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db.fail = new Error("connect ECONNREFUSED");
+    await expect(authenticate("ana@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "store_unavailable" });
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "store_unavailable" });
+    expect(new AuthError("store_unavailable").message).toMatch(/No se pudo verificar el acceso/);
+  });
+
+  describe("rehash (§13.2-B)", () => {
+    // ADMIN_SCRYPT_HASH is "Adm1n#2026" at the pre-8.2 cost (N = 2^14).
+    it("re-derives a weaker hash at SCRYPT_PARAMS and binds the session to the NEW hash", async () => {
+      const row = person({ password_hash: ADMIN_SCRYPT_HASH });
+      const { token } = await authenticate("ana@clinica.co", "Adm1n#2026");
+      const [call] = writes(REHASH_STAFF_PASSWORD_SQL);
+      expect(call.values[0]).toBe(STAFF_ID);
+      expect(call.values[2]).toBe(ADMIN_SCRYPT_HASH);
+      const upgraded = call.values[1] as string;
+      expect(needsRehash(upgraded)).toBe(false);
+      expect(await verifyPassword("Adm1n#2026", upgraded)).toBe(true);
+      expect(row.password_hash).toBe(upgraded);
+      expect(await verifySession(token)).not.toBeNull();
+    }, 20_000);
+
+    it("someone changed the hash meanwhile ⇒ the session stays bound to the verified one (and dies with it)", async () => {
+      db.rehashApplies = false;
+      person({ password_hash: ADMIN_SCRYPT_HASH });
+      const { token } = await authenticate("ana@clinica.co", "Adm1n#2026");
+      expect(await verifySession(token)).not.toBeNull(); // the row still holds the verified hash
+      db.rows[0].password_hash = currentHash; // the concurrent reset
+      clearStaffUserCache();
+      expect(await verifySession(token)).toBeNull();
+    }, 20_000);
+
+    it("a failed rehash never turns a correct login into a failure", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      db.failWrites = new Error("Query read timeout");
+      person({ password_hash: ADMIN_SCRYPT_HASH });
+      const { token, userId } = await authenticate("ana@clinica.co", "Adm1n#2026");
+      expect(userId).toBe(STAFF_ID);
+      db.failWrites = null;
+      expect(await verifySession(token)).not.toBeNull();
+      expect(console.error).toHaveBeenCalledWith("[auth] no se pudo actualizar el hash de la contraseña", "timeout");
+    }, 20_000);
   });
 });

@@ -7,8 +7,9 @@ import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from "vite
  * throttle and the counts-only response.
  */
 
-const { svc, slot, auth } = vi.hoisted(() => ({
+const { svc, slot, auth, dianSvc } = vi.hoisted(() => ({
   svc: { readSiigoRequestCap: vi.fn(), runClaimReconciliation: vi.fn() },
+  dianSvc: { runDianRefresh: vi.fn() },
   slot: { claimReconcileSlot: vi.fn() },
   auth: { getSiigoAccessToken: vi.fn() },
 }));
@@ -16,9 +17,13 @@ vi.mock("@/services/db", () => ({ getPool: vi.fn() }));
 vi.mock("@/services/claimReconciler", () => svc);
 vi.mock("@/services/reconcileThrottle", () => slot);
 vi.mock("@/services/siigoAuth", () => auth);
+vi.mock("@/services/dianRefresher", () => dianSvc);
 
 import { POST, maxDuration } from "./route";
 import { NextRequest } from "next/server";
+import { getPool } from "@/services/db";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { STAFF_ID, staffRowResult, staffSessionToken } from "@/test/staffSession";
 import type { ReconcileRunSummary } from "@/services/claimReconciler";
 import {
   TEST_JWT_SECRET,
@@ -51,7 +56,10 @@ const SUMMARY: ReconcileRunSummary = {
     { consultationId: "CONS-3", previousStatus: "pending", code: "absent", persisted: true, documentId: null },
   ],
   historyRepairs: [{ documentId: "DOC-SECRET-2", kind: "invoice", outcome: "repaired" }],
+  dian: null,
 };
+
+const DIAN = { checked: 2, accepted: 1, rejected: 1, unresolved: 0, siigoRequests: 3, stop: null };
 
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET;
@@ -59,6 +67,7 @@ beforeEach(() => {
   svc.readSiigoRequestCap.mockReset().mockResolvedValue(12);
   svc.runClaimReconciliation.mockReset().mockImplementation(async (opts: { trigger: string }) => ({ ...SUMMARY, trigger: opts.trigger }));
   auth.getSiigoAccessToken.mockReset().mockResolvedValue({ accessToken: "t" });
+  dianSvc.runDianRefresh.mockReset().mockResolvedValue(DIAN);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -120,17 +129,31 @@ describe("POST /api/claims/reconcile — who gets in", () => {
     const res = await POST(post({ cookie: adminCookie }));
     expect(res.status).toBe(200);
     expect(svc.runClaimReconciliation).toHaveBeenCalledWith(
-      { trigger: "admin", maxSiigoRequests: 12 },
+      { trigger: "admin", actorUserId: null, maxSiigoRequests: 12, dianRefresh: expect.any(Function) },
       expect.objectContaining({ getSiigo: expect.any(Function), deadline: expect.any(Object) }),
     );
     await expect(res.json()).resolves.toMatchObject({ trigger: "admin", throttled: false });
+  });
+
+  it("T8 (8.12): an admin PERSON's id reaches the slot, the pass and the DIAN phase; the cron has none", async () => {
+    vi.mocked(getPool).mockReturnValue({ query: async () => staffRowResult({ role: "admin" }) } as never);
+    svc.runClaimReconciliation.mockImplementation(async (opts: { trigger: string; dianRefresh: (left: unknown) => Promise<unknown> }) => {
+      await opts.dianRefresh({ maxSiigoRequests: 8, getSiigo: vi.fn() });
+      return { ...SUMMARY, trigger: opts.trigger };
+    });
+    dianSvc.runDianRefresh.mockResolvedValue(DIAN);
+    const res = await POST(post({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken({ role: "admin" })}` }));
+    expect(res.status).toBe(200);
+    expect(slot.claimReconcileSlot).toHaveBeenCalledWith("admin", undefined, STAFF_ID);
+    expect(svc.runClaimReconciliation).toHaveBeenCalledWith(expect.objectContaining({ trigger: "admin", actorUserId: STAFF_ID }), expect.anything());
+    expect(dianSvc.runDianRefresh).toHaveBeenCalledWith({ trigger: "admin", actorUserId: STAFF_ID, maxSiigoRequests: 8 }, expect.anything());
   });
 
   it("correct Bearer → 200, trigger cron, the cap read from the emission mode", async () => {
     svc.readSiigoRequestCap.mockResolvedValue(4);
     const res = await POST(post(bearer(SECRET)));
     expect(res.status).toBe(200);
-    expect(svc.runClaimReconciliation).toHaveBeenCalledWith({ trigger: "cron", maxSiigoRequests: 4 }, expect.anything());
+    expect(svc.runClaimReconciliation).toHaveBeenCalledWith({ trigger: "cron", actorUserId: null, maxSiigoRequests: 4, dianRefresh: expect.any(Function) }, expect.anything());
   });
 
   it("the Siigo token is requested lazily, under the request deadline", async () => {
@@ -156,6 +179,7 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
       stop: null,
       codes: { emitted: 1, absent: 2 },
       historyRepairs: { repaired: 1 },
+      dian: null,
     });
     const text = JSON.stringify(body);
     for (const leak of ["CONS-", "DOC-SECRET", "pending", "unknown"]) expect(text).not.toContain(leak);
@@ -171,7 +195,7 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
   it("asks for the slot under its own trigger", async () => {
     await POST(post(bearer(SECRET)));
     await POST(post({ cookie: adminCookie }));
-    expect(slot.claimReconcileSlot.mock.calls).toEqual([["cron"], ["admin"]]);
+    expect(slot.claimReconcileSlot.mock.calls).toEqual([["cron", undefined, null], ["admin", undefined, null]]);
   });
 
   it("slot taken (a pass less than 2 minutes ago) → 200 throttled, no Siigo, no pass (cron and admin alike)", async () => {
@@ -201,6 +225,26 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
     const body = await res.json();
     expect(body).toMatchObject({ error: { code: "reconcile_failed" } });
     expect(body.error.message).not.toContain("No se tocó");
+  });
+
+  it("task 11.8 — the pass gets the DIAN phase; it runs on what the claims left, under the caller's trigger", async () => {
+    const shared = vi.fn();
+    svc.runClaimReconciliation.mockImplementation(async (opts: { trigger: string; dianRefresh: (left: unknown) => Promise<unknown> }) => {
+      const dian = await opts.dianRefresh({ maxSiigoRequests: 8, getSiigo: shared });
+      return { ...SUMMARY, trigger: opts.trigger, dian };
+    });
+    const res = await POST(post({ cookie: adminCookie }));
+    await expect(res.json()).resolves.toMatchObject({ trigger: "admin", dian: DIAN });
+    expect(dianSvc.runDianRefresh).toHaveBeenCalledWith(
+      { trigger: "admin", actorUserId: null, maxSiigoRequests: 8 },
+      expect.objectContaining({ getSiigo: shared, deadline: expect.any(Object) }),
+    );
+  });
+
+  it("task 11.8 — the DIAN phase not run (no cap left, pass cut) → dian: null", async () => {
+    const res = await POST(post(bearer(SECRET)));
+    await expect(res.json()).resolves.toMatchObject({ dian: null });
+    expect(dianSvc.runDianRefresh).not.toHaveBeenCalled();
   });
 
   it("pins maxDuration = 300", () => {

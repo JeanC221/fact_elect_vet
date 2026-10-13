@@ -23,6 +23,8 @@ interface CnFake {
   claimed_at: Date;
   resolved_at: Date | null;
   last_error: string | null;
+  /** Task 8.9 — absent on seeded rows that predate it. */
+  attempt_by?: string | null;
 }
 
 const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() => {
@@ -63,7 +65,15 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       const current = cn.get(id);
       const guard = s.match(/WHERE\s+credit_note_claims\.status\s*=\s*'(\w+)'/)?.[1];
       if (current && guard && current.status !== guard) return { rowCount: 0, rows: [] };
+      // Task 8.9 — derived from the SQL text: the column's VALUES slot on insert;
+      // on the conflict path only `attempt_by = EXCLUDED.attempt_by` overwrites it.
+      const cols = (s.match(/credit_note_claims\s*\(([^)]*)\)/)?.[1] ?? "").split(",").map((c) => c.trim());
+      const values = (s.match(/VALUES\s*\(([^)]*)\)/)?.[1] ?? "").split(",").map((v) => v.trim());
+      const slot = values[cols.indexOf("attempt_by")]?.match(/^\$(\d+)$/)?.[1];
+      const inserted = slot ? (params[Number(slot) - 1] as string | null) : null;
+      const attemptBy = current && !/attempt_by = EXCLUDED\.attempt_by/.test(s) ? (current.attempt_by ?? null) : inserted;
       cn.set(id, {
+        attempt_by: attemptBy,
         original_consultation_id: String(params[1]),
         siigo_invoice_id: String(params[2]),
         status: "pending",
@@ -104,7 +114,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       if (g && current.status !== g) return { rowCount: 0, rows: [] };
       const n = neqGuard(s);
       if (n && current.status === n) return { rowCount: 0, rows: [] };
-      if (/NOT \(status = 'unknown' AND siigo_credit_note_id IS NOT NULL\)/.test(s) && current.status === "unknown" && current.siigo_credit_note_id !== null) {
+      if (/NOT \(status IN \('unknown', 'rejected'\) AND siigo_credit_note_id IS NOT NULL\)/.test(s) && ["unknown", "rejected"].includes(current.status) && current.siigo_credit_note_id !== null) {
         return { rowCount: 0, rows: [] };
       }
       cn.delete(id);
@@ -163,6 +173,7 @@ const input = (over: Partial<AcquireCreditNoteClaimInput> = {}): AcquireCreditNo
   idempotencyKey: "IDEMNC1",
   amountCents: 10000,
   invoiceTotalCents: 30000,
+  actorUserId: null,
   ...over,
 });
 
@@ -265,6 +276,44 @@ describe("acquireCreditNoteClaim — idempotency", () => {
     await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
     expect(cn.get("60")?.status).toBe("pending");
   });
+});
+
+describe("task 8.9 — attempt_by", () => {
+  const STAFF_A = "11111111-1111-4111-8111-111111111111";
+  const STAFF_B = "22222222-2222-4222-8222-222222222222";
+
+  it("written by the same INSERT that takes the claim, as a bound parameter", async () => {
+    await acquireCreditNoteClaim(input({ actorUserId: STAFF_A }));
+    const [sql, params] = queryMock.mock.calls.find(([q]) => String(q).trim().startsWith("INSERT INTO credit_note_claims"))!;
+    expect(sql).toMatch(/amount_cents, attempt_by\)\s*VALUES \(\$1, \$2, \$3, 'pending', \$4, \$5, \$6, \$7\)/);
+    expect((params as unknown[])[6]).toBe(STAFF_A);
+    expect(cn.get("60")).toMatchObject({ status: "pending", attempt_by: STAFF_A });
+  });
+
+  it("null (shared login / system) is written as NULL", async () => {
+    await acquireCreditNoteClaim(input({ actorUserId: null }));
+    expect(cn.get("60")?.attempt_by).toBeNull();
+  });
+
+  it("a re-claim after 'annulled' is a new attempt: overwrites attempt_by", async () => {
+    seedCn("60", { status: "annulled", amount_cents: "10000", attempt_by: STAFF_A });
+    await acquireCreditNoteClaim(input({ actorUserId: STAFF_B }));
+    expect(cn.get("60")).toMatchObject({ status: "pending", attempt_by: STAFF_B });
+  });
+
+  it("a re-claim by a shared login clears the previous owner (NULL, never the old id)", async () => {
+    seedCn("60", { status: "annulled", amount_cents: "10000", attempt_by: STAFF_A });
+    await acquireCreditNoteClaim(input({ actorUserId: null }));
+    expect(cn.get("60")?.attempt_by).toBeNull();
+  });
+
+  it("a lost claim never touches the holder's attempt_by", async () => {
+    seedCn("60", { status: "resolved", amount_cents: "10000", attempt_by: STAFF_A });
+    race.hideExisting = true;
+    await expect(acquireCreditNoteClaim(input({ actorUserId: STAFF_B }))).rejects.toBeInstanceOf(CreditNoteClaimConflictError);
+    expect(cn.get("60")?.attempt_by).toBe(STAFF_A);
+  });
+
 });
 
 describe("acquireCreditNoteClaim — cumulative cap per invoice", () => {
@@ -446,10 +495,18 @@ describe("admin", () => {
     expect(await releaseCreditNoteClaimAsAdmin("61")).toEqual({
       outcome: "released", previous: { status: "unknown", siigoCreditNoteId: null, originalConsultationId: "7" },
     });
-    seedCn("62", { status: "rejected", siigo_credit_note_id: "NC-S-2" });
+    seedCn("62", { status: "rejected", siigo_credit_note_id: null });
     expect(await releaseCreditNoteClaimAsAdmin("62")).toEqual({
-      outcome: "released", previous: { status: "rejected", siigoCreditNoteId: "NC-S-2", originalConsultationId: "7" },
+      outcome: "released", previous: { status: "rejected", siigoCreditNoteId: null, originalConsultationId: "7" },
     });
+  });
+
+  it("task 11.9b — a `rejected` pinned to a Siigo document is refused: the clinic may resend it from Siigo Nube", async () => {
+    seedCn("60", { status: "pending", amount_cents: "10000" });
+    await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
+    expect(cn.get("60")?.status).toBe("rejected");
+    expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
+    expect(cn.get("60")).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-S-1" });
   });
 
   it("task 3.6 — returns what the deleted row held, read by the DELETE itself", async () => {

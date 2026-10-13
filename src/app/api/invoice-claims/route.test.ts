@@ -280,7 +280,7 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     expect(await res.json()).toMatchObject({ previousStatus: "unknown", previousInvoiceId: "INV-3" });
     expect(await auditedEvents()).toEqual([{
       event: "claim.admin_release", outcome: "ok", http_status: 200, code: "released", consultation_id: CONSULTATION_ID,
-      document_id: "INV-3", detail: { previousStatus: "unknown" }, actor_role: "admin", vercel_id: null,
+      document_id: "INV-3", detail: { previousStatus: "unknown" }, actor_role: "admin", vercel_id: null, actor_user_id: null,
     }]);
   });
 
@@ -301,6 +301,29 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     const [event] = await auditedEvents();
     expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_emitted", consultation_id: CONSULTATION_ID });
     expect(event).not.toHaveProperty("document_id"); // the invoice id is not in the 409: not invented
+  });
+
+  it("task 11.9b — an `annulling` with a reason answers 409 claim_annulment_unconfirmed without deleting, recorded as refused_unconfirmed", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{
+          consultation_id: CONSULTATION_ID, status: "annulling", invoice_id: "INV-1", claimed_at: new Date(),
+          last_error: "La DIAN rechazó la nota crédito NC-1: la factura INV-1 sigue vigente.",
+        }],
+      });
+
+    const res = await DELETE(deleteRequest(url));
+
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error.code).toBe("claim_annulment_unconfirmed");
+    expect(json.error.message).toMatch(/se cierra solo cuando la DIAN la acepte/);
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(queryMock.mock.calls[0][0]).toContain("AND NOT (status = 'annulling' AND last_error IS NOT NULL)");
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_unconfirmed", consultation_id: CONSULTATION_ID });
   });
 
   it("404 → `blocked` / not_found", async () => {

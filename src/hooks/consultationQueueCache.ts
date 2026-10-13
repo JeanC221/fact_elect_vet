@@ -1,5 +1,5 @@
+import type { QueueStateStatus } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { mergeQueueRows } from "@/mappers/provetToQueue";
 
 /**
  * Client-side persistence + fallback decision for the live Provet queue.
@@ -18,7 +18,7 @@ import { mergeQueueRows } from "@/mappers/provetToQueue";
  * key makes those snapshots unreadable instead of quietly wrong. Bump it again
  * whenever a field the UI trusts is added to ConsultationQueueRow.
  */
-const CACHE_KEY = "fact_vet.consultationQueue.v2";
+const CACHE_KEY = "fact_vet.consultationQueue.v3";
 
 /** SSR-safe access to the browser sessionStorage (null when unavailable). */
 function getStorage(): Storage | null {
@@ -47,7 +47,11 @@ export function readQueueCache(storage?: Storage | null): ConsultationQueueRow[]
     const raw = store.getItem(CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw, rowReviver) as unknown;
-    return Array.isArray(parsed) ? (parsed as ConsultationQueueRow[]) : null;
+    if (!Array.isArray(parsed)) return null;
+    // Task 5.9: a snapshot never speaks for the server. `queueState` is dropped
+    // on read (it would be stale after a network error) and `since`/`editing.until`
+    // would come back as text; the first live poll brings the real state.
+    return (parsed as ConsultationQueueRow[]).map(({ queueState: _stale, ...rest }) => rest);
   } catch {
     return null;
   }
@@ -75,7 +79,7 @@ export function buildInitialRows(cached: ConsultationQueueRow[] | null): Consult
 /**
  * Pure fallback decision (directive: only seed mocks on an explicit network
  * error). A network error = a thrown fetch OR a non-2xx HTTP status.
- * - success → merge fresh live rows into prev, preserving emitted DIAN badges.
+ * - success → the fresh live rows, as they are (nothing carried over from prev).
  * - success with empty live rows → [] (genuinely no consultations, not error).
  * - network error + prev empty → seed mocks so the dashboard remains usable.
  * - network error + prev non-empty → keep prev (never wipe shown data).
@@ -86,7 +90,7 @@ export function decideAfterFetch(
   isNetworkError: boolean,
   mockRows: ConsultationQueueRow[],
 ): ConsultationQueueRow[] {
-  if (!isNetworkError) return mergeQueueRows(prevRows, liveRows);
+  if (!isNetworkError) return liveRows;
   return prevRows.length > 0 ? prevRows : mockRows;
 }
 
@@ -168,6 +172,9 @@ export function shouldPollNow(
 export interface QueueMeta {
   provetConsultations: number;
   syncWindowDays: number;
+  /** Task 5.7: whether the rows' `queueState` could be read (absent on older servers = not verified). */
+  queueState?: QueueStateStatus;
+  serverNow?: string | null;
 }
 
 /** A non-error notice rendered in the same banner as fetch failures. */

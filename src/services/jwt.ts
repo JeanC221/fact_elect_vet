@@ -13,20 +13,67 @@ import { SESSION_TTL_SECONDS } from "@/services/sessionCookies";
  */
 const ALG = "HS256";
 
-/** Encoded session payload carried inside the JWT. */
-export interface SessionPayload {
+/** The two roles a session can carry (`staff_users.role`, and the two env credential sets). */
+export type SessionRole = "admin" | "employee";
+
+/**
+ * T8 (8.6, §13.2-C) — the claims a v2 session token signs:
+ *   - `sub`: `staff_users.id`, or `"legacy:admin"`/`"legacy:employee"` for the
+ *     shared env credentials while `LEGACY_SHARED_LOGIN` is on.
+ *   - `role`: the role the token was issued with. The proxy routes on it; the
+ *     DAL (`verifySession`) re-checks it against the row.
+ *   - `sv`: session version. For a person, `HMAC(JWT_SECRET, "user:" + id +
+ *     ":" + password_hash + ":" + session_epoch)`; for a legacy token, the A-3
+ *     credential fingerprint. Computed by `sessionToken.ts`, never here.
+ *   - `mcp`: must change password (`staff_users.must_change_password`).
+ *   - `email`: display only; nothing authorizes on it.
+ */
+export interface SessionClaims {
+  sub: string;
+  role: SessionRole;
+  sv: string;
+  mcp: boolean;
   email: string;
-  admin: boolean;
-  /**
-   * A-3 credential version: the fingerprint of the credential this token was
-   * issued under. Optional at this layer because the layer itself has no
-   * opinion about it — `auth.ts` computes it and decides what to expect. A
-   * token minted before A-3 shipped has none, and is rejected by any caller
-   * that expects one.
-   */
-  cv?: string;
+}
+
+/**
+ * A decoded, signature- and expiry-checked v2 payload. `admin` is DERIVED from
+ * `role` at decode time and never read from the token, so a token cannot carry
+ * an `admin` that disagrees with its role.
+ */
+export interface SessionPayload extends SessionClaims {
+  readonly admin: boolean;
   iat: number;
   exp: number;
+}
+
+/** Longest `sub` accepted: a uuid is 36, `legacy:employee` is 15. */
+const MAX_SUB_LENGTH = 64;
+
+/**
+ * Strict shape check of a decoded body. A v1 token (`{ email, admin, cv }`,
+ * before 8.6) has no `sub`/`role`/`sv`/`mcp` and fails here: one forced
+ * re-login at deploy, as with A-3 (§13.4).
+ */
+function toPayload(body: unknown): SessionPayload | null {
+  if (typeof body !== "object" || body === null) return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.sub !== "string" || b.sub.length === 0 || b.sub.length > MAX_SUB_LENGTH) return null;
+  if (b.role !== "admin" && b.role !== "employee") return null;
+  if (typeof b.sv !== "string" || b.sv.length === 0) return null;
+  if (typeof b.mcp !== "boolean") return null;
+  if (typeof b.email !== "string") return null;
+  if (!Number.isFinite(b.iat) || !Number.isFinite(b.exp)) return null;
+  return Object.freeze({
+    sub: b.sub,
+    role: b.role,
+    sv: b.sv,
+    mcp: b.mcp,
+    email: b.email,
+    admin: b.role === "admin",
+    iat: b.iat as number,
+    exp: b.exp as number,
+  });
 }
 
 function getSecret(): string {
@@ -79,22 +126,19 @@ function base64urlDecode(str: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * Sign a session token for an authenticated user (expiry = SESSION_TTL_SECONDS,
- * currently 8h — see A-3 in sessionCookies.ts).
- *
- * `cv` is supplied by `auth.ts`, never derived here: this module does not read
- * credential env vars. A token signed without one is rejected by
- * `verifySessionToken` in `auth.ts`, so only test fixtures and the pre-A-3
- * legacy case ever produce one.
+ * Sign a v2 session token (expiry = SESSION_TTL_SECONDS, currently 8h — see A-3
+ * in sessionCookies.ts). The claims come from `sessionToken.ts`, which owns
+ * how `sub` and `sv` are derived; this module reads no credential and no row.
  */
-export async function signSessionToken(
-  payload: Pick<SessionPayload, "email"> & { admin?: boolean; cv?: string },
-): Promise<string> {
+export async function signSessionToken(claims: SessionClaims): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const body: SessionPayload = {
-    email: payload.email,
-    admin: payload.admin ?? false,
-    ...(payload.cv === undefined ? {} : { cv: payload.cv }),
+  // Explicit fields, not a spread: nothing but these claims is ever signed.
+  const body = {
+    sub: claims.sub,
+    role: claims.role,
+    sv: claims.sv,
+    mcp: claims.mcp,
+    email: claims.email,
     iat: now,
     exp: now + SESSION_TTL_SECONDS,
   };
@@ -106,18 +150,16 @@ export async function signSessionToken(
 }
 
 /**
- * Verify signature + expiry ONLY. Returns the payload on success, null on any
- * failure.
+ * Verify signature + expiry + v2 shape ONLY. Returns the payload on success,
+ * null on any failure.
  *
- * NOT the session check. This deliberately does NOT enforce the A-3 `cv`
- * claim: enforcing it requires knowing which role's credential to expect, and
- * the only thing that says so is `admin` inside the payload — which is not
- * trustworthy until the signature below has been verified. `auth.ts` owns that
- * rule and exports `verifySessionToken`, which is what the proxy, the route
- * guards and the pages call.
+ * NOT the session check. It does not know whether `sv` still matches the
+ * credential (legacy) or the `staff_users` row (person): `sessionToken.ts`
+ * (`verifySessionOptimistic`, no I/O, for the proxy) and `auth.ts`
+ * (`verifySession`, the DAL) own those rules.
  *
  * The lower-level name is the guardrail: importing `verifySignedToken` outside
- * `auth.ts` means skipping credential revocation, and it should look like it.
+ * those two modules means skipping revocation, and it should look like it.
  */
 export async function verifySignedToken(token: string): Promise<SessionPayload | null> {
   const parts = token.split(".");
@@ -132,9 +174,9 @@ export async function verifySignedToken(token: string): Promise<SessionPayload |
       new TextEncoder().encode(data),
     );
     if (!valid) return null;
-    const body = JSON.parse(new TextDecoder().decode(base64urlDecode(payloadB64))) as SessionPayload;
-    if (typeof body.exp !== "number" || Math.floor(Date.now() / 1000) >= body.exp) return null;
-    return { ...body, admin: Boolean(body.admin) };
+    const payload = toPayload(JSON.parse(new TextDecoder().decode(base64urlDecode(payloadB64))));
+    if (!payload || Math.floor(Date.now() / 1000) >= payload.exp) return null;
+    return payload;
   } catch {
     return null;
   }

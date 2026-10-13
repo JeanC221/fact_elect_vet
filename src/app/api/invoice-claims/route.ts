@@ -105,6 +105,20 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
         { status: 404 },
       );
     }
+    if (result.outcome === "refused_unconfirmed") {
+      // Task 11.9b — the credit note lives in Siigo without a DIAN `Accepted`; the DIAN pass closes the claim.
+      return NextResponse.json(
+        {
+          error: {
+            code: "claim_annulment_unconfirmed",
+            message:
+              "La nota crédito de esta consulta está en Siigo sin aceptación de la DIAN: la factura sigue vigente. " +
+              "El bloqueo se cierra solo cuando la DIAN la acepte; desbloquearla permitiría facturar de nuevo una consulta ya facturada.",
+          },
+        },
+        { status: 409 },
+      );
+    }
     return NextResponse.json(
       {
         error: {

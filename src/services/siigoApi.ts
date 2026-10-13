@@ -5,18 +5,19 @@ import {
   siigoCreditNoteResponseSchema, siigoCreditNoteSchema, siigoMirroredCreditNoteSchema,
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
-import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
+import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
+import { rateLimitWaitMs } from "@/services/siigoRateLimit";
 
 /** Custom error class wrapping Siigo/DIAN error responses. */
 export class SiigoApiError extends Error {
-  constructor(public code: string, message: string, public status?: number) {
+  constructor(public code: string, message: string, public status?: number, public retryAfter?: string) {
     super(message);
     this.name = "SiigoApiError";
   }
 }
 
-/** Base URL for the Siigo Nube API (override via SIIGO_API_BASE_URL env var). */
-export const SIIGO_API_BASE_URL = process.env.SIIGO_API_BASE_URL ?? "https://api.siigo.com";
+export { siigoApiBaseUrl };
 
 /** Unique idempotency key (alphanumeric, max 30 chars) — prevents duplicate documents per Siigo spec. */
 export function generateIdempotencyKey(): string {
@@ -24,7 +25,7 @@ export function generateIdempotencyKey(): string {
 }
 
 /** Runtime validation for mandatory Siigo headers (defense-in-depth for non-UI callers). */
-const partnerIdHeaderSchema = z.string().trim().min(3, "Partner-Id requiere 3-100 caracteres").max(100).regex(/^[A-Za-z0-9]+$/, "Partner-Id inválido: solo caracteres alfanuméricos, sin guiones ni espacios.");
+export const partnerIdHeaderSchema = z.string().trim().min(3, "Partner-Id requiere 3-100 caracteres").max(100).regex(/^[A-Za-z0-9]+$/, "Partner-Id inválido: solo caracteres alfanuméricos, sin guiones ni espacios.");
 /**
  * Strictly alphanumeric. Siigo's Idempotencia page requires "alfanumérico, sin
  * caracteres especiales, sin espacios en blanco, máximo 30 caracteres", and the
@@ -83,24 +84,26 @@ function extractSiigoError(body: unknown): ExtractedSiigoError | null {
  */
 export async function toSiigoError(res: Response): Promise<SiigoApiError> {
   const fallback = STATUS_ERROR_CODES[res.status] ?? "default";
+  const retryAfter = res.headers?.get?.("Retry-After") ?? undefined;
   let rawBody: unknown;
   try {
     rawBody = await res.json();
   } catch {
-    return new SiigoApiError(fallback, `Siigo request failed with HTTP ${res.status}.`, res.status);
+    return new SiigoApiError(fallback, `Siigo request failed with HTTP ${res.status}.`, res.status, retryAfter);
   }
   const parsed = siigoErrorSchema.safeParse(rawBody);
   if (parsed.success) {
-    return new SiigoApiError(parsed.data.code, parsed.data.message, res.status);
+    return new SiigoApiError(parsed.data.code, parsed.data.message, res.status, retryAfter);
   }
   const extracted = extractSiigoError(rawBody);
   if (extracted) {
-    return new SiigoApiError(extracted.code ?? fallback, extracted.message, res.status);
+    return new SiigoApiError(extracted.code ?? fallback, extracted.message, res.status, retryAfter);
   }
   return new SiigoApiError(
     fallback,
     `Siigo request failed with HTTP ${res.status}. Body: ${JSON.stringify(rawBody).slice(0, 300)}`,
     res.status,
+    retryAfter,
   );
 }
 
@@ -115,9 +118,10 @@ async function postToSiigo<B, R>(
   const validPartnerId = partnerIdHeaderSchema.parse(partnerId);
   const validIdempotencyKey = idempotencyKeyHeaderSchema.parse(idempotencyKey);
   console.info(`[Siigo] payload validated against official contract before POST ${path}`);
+  const url = `${siigoApiBaseUrl()}${path}`;
   let res: Response;
   try {
-    res = await fetchWithTimeout(`${SIIGO_API_BASE_URL}${path}`, {
+    res = await fetchWithTimeout(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -191,6 +195,70 @@ export function submitMirroredCreditNote(
   return postToSiigo("/v1/credit-notes", payload, siigoMirroredCreditNoteSchema, siigoCreditNoteResponseSchema, accessToken, partnerId, idempotencyKey, timeoutMs);
 }
 
+export interface RateLimitWaitOptions {
+  /** Key of the first POST; every retry after a wait gets a new one. */
+  idempotencyKey: string;
+  /** Timeout of the first POST (already clamped by the caller). */
+  timeoutMs: number;
+  deadline: Deadline;
+  /** Shared by every POST of the request: at most `RATE_LIMIT_MAX_ATTEMPTS` waits in total. */
+  waits: { count: number };
+  /** Shortest POST worth sending after a wait; below it the 429 stands. */
+  minPostTimeoutMs: number;
+  /** Time that must stay free after each POST (sleep + reconciliation); 0 for a route that does not reconcile. */
+  afterPostReserveMs: () => number;
+  /** Log prefix, e.g. `[invoices] FEV:… `. */
+  logLabel: string;
+  /** The route's own release rule: only a 429 it also reads as "nothing created" is retried. */
+  provablyCreatedNothing: (err: unknown) => boolean;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Task 10.7 (§12.2-C), generalized in 10.24 — a Siigo POST (`submit`) with a
+ * bounded wait on Siigo's 429 (`requests_limit`). Each wait happens only if a
+ * short POST plus the caller's after-POST reserve still fit afterwards.
+ *
+ * Inherited assumption, not measured (§1B): a 429 creates nothing — the same
+ * rule the caller's `provablyCreatedNothing` applies (passed in, so retry and
+ * release cannot drift), which is also why the final 429 releases the claim.
+ * Whether Siigo records the Idempotency-Key on a 429 is unknown, so each retry
+ * gets a NEW key. If the assumption fails, the invoice (marker) and the full
+ * annulment (one credit note per invoice) reconcile the duplicate; the partial
+ * credit note does not reconcile, so a duplicate there goes undetected.
+ */
+export async function submitWithRateLimitWait<R>(
+  submit: (idempotencyKey: string, timeoutMs: number) => Promise<R>,
+  opts: RateLimitWaitOptions,
+): Promise<R> {
+  const { deadline, waits, minPostTimeoutMs, afterPostReserveMs } = opts;
+  let key = opts.idempotencyKey;
+  let timeout = opts.timeoutMs;
+  for (;;) {
+    try {
+      return await submit(key, timeout);
+    } catch (err) {
+      // Only a 429 the release rule also reads as "nothing created" is retried.
+      if (!(err instanceof SiigoApiError) || err.status !== 429 || !opts.provablyCreatedNothing(err)) throw err;
+      const waitMs = rateLimitWaitMs({
+        attempt: waits.count,
+        retryAfter: err.retryAfter,
+        remainingMs: deadline.remainingMs(),
+        reserveMs: minPostTimeoutMs + afterPostReserveMs(),
+      });
+      if (waitMs === null) throw err;
+      waits.count += 1;
+      console.warn(`${opts.logLabel}Siigo 429; espera ${waitMs} ms y reintento ${waits.count} con clave nueva.`);
+      await sleep(waitMs);
+      // A late timer can eat into the reserve: below the minimum POST, the 429 stands.
+      timeout = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - afterPostReserveMs());
+      if (timeout < minPostTimeoutMs) throw err;
+      key = generateIdempotencyKey();
+    }
+  }
+}
+
 /** Siigo file-download shape: base64-encoded document. */
 const siigoFileResponseSchema = z.object({ id: z.string().trim().min(1), base64: z.string().min(1) });
 
@@ -205,6 +273,7 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 async function fetchInvoiceFile(
   invoiceId: string, format: "pdf" | "xml", accessToken: string, partnerId: string,
 ): Promise<Blob> {
+  const baseUrl = siigoApiBaseUrl();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SIIGO_POST_TIMEOUT_MS);
   let res: Response;
@@ -214,7 +283,7 @@ async function fetchInvoiceFile(
     // sink, and it is reachable from any future caller: a raw `/` or `?` here
     // would silently retarget the request at a different Siigo resource. For
     // a well-formed id this encoding is a no-op.
-    res = await fetch(`${SIIGO_API_BASE_URL}/v1/invoices/${encodeURIComponent(invoiceId)}/${format}`, {
+    res = await fetch(`${baseUrl}/v1/invoices/${encodeURIComponent(invoiceId)}/${format}`, {
       method: "GET",
       headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` },
       signal: controller.signal,

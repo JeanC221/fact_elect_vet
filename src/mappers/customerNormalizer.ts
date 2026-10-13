@@ -1,18 +1,13 @@
 import { sanitizeText, type Client, type Identification } from "@/schemas/provet";
 import type { SiigoCustomer } from "@/schemas/siigo";
+import { siigoIdTypeCode } from "@/mappers/identificationTypes";
+import { parseNitInput } from "@/mappers/nitCheckDigit";
+import { buildCustomerAddress } from "@/mappers/customerAddress";
 
 /** Remove dots, dashes and spaces from any identification raw value. */
 function cleanIdChars(raw: string): string {
   return raw.replace(/[.\s]/g, "").replace(/-/g, "");
 }
-
-/** Siigo identification-type codes (DIAN Resolution 948 → Siigo Nube). */
-const IDENTIFICATION_TYPE_MAP: Record<Identification["type"], string> = {
-  CC: "13",
-  CE: "22",
-  NIT: "31",
-  PA: "41",
-};
 
 /**
  * Normalizes a raw identification number for Siigo as a flat string:
@@ -24,9 +19,9 @@ export function cleanIdentification(raw: string): string {
   return cleanIdChars(raw);
 }
 
-/** Maps a Provet identification type to its Siigo numeric code for `id_type`. */
+/** Maps an identification type to its Siigo `id_type` code (single catalog, task 9.4). */
 export function mapIdentificationType(type: Identification["type"]): string {
-  return IDENTIFICATION_TYPE_MAP[type];
+  return siigoIdTypeCode(type);
 }
 
 /** Maps a Provet client type to Siigo's person_type enumeration. */
@@ -64,37 +59,70 @@ export function buildSiigoName(fullName: string): [string, string] {
 }
 
 /**
- * Splits the DIAN verification digit out of a NIT. Only hyphenated NITs
- * carry an explicit check digit ("900123456-1"); plain-digit NITs pass
- * through unchanged since a trailing digit cannot be assumed to be the DV.
+ * Identification fields for Siigo. A NIT always carries the DIAN check digit
+ * computed from the number (task 9.5), never one copied from the input: a
+ * typed DV is only accepted when it matches. A NIT `parseNitInput` refuses
+ * is never "fixed" here: a hyphenated one keeps its typed DV (a wrong DV →
+ * the server guard says it does not match); one without hyphen goes out
+ * without `check_digit` (DV possibly pasted → the guard says it is
+ * missing). Either way `siigoCustomerSchema` rejects it before the claim
+ * instead of emitting a guessed number.
  */
 export function splitNitCheckDigit(
   raw: string,
   type: Identification["type"],
 ): { identification: string; checkDigit?: string } {
   const cleaned = cleanIdChars(raw);
-  if (type !== "NIT" || !raw.includes("-") || cleaned.length < 2) {
-    return { identification: cleaned };
-  }
+  if (type !== "NIT") return { identification: cleaned };
+  const nit = parseNitInput(raw);
+  if (nit.ok) return { identification: nit.base, checkDigit: nit.dv };
+  if (!raw.includes("-") || cleaned.length < 2) return { identification: cleaned };
   return { identification: cleaned.slice(0, -1), checkDigit: cleaned.slice(-1) };
 }
 
-/** Siigo customer name: Company → single business-name element; Person → [first, last]. */
+/**
+ * Task 9.6 — a Person needs both names for the DIAN document. Thrown instead
+ * of duplicating a lone word into [name, name] (B5): the buyer's surname is
+ * not something this code may invent.
+ */
+export class IncompleteCustomerNameError extends Error {
+  constructor() {
+    super(
+      "El cliente es persona natural y le falta el nombre o el apellido. Escriba nombre y apellidos " +
+        "(ej. «María José Pérez Gómez») o complete el cliente en Provet antes de emitir.",
+    );
+    this.name = "IncompleteCustomerNameError";
+  }
+}
+
+/**
+ * Siigo customer name: Company → single business-name element; Person →
+ * [first names, last names]. `personNames` = Provet's own `firstname` /
+ * `lastname`, used verbatim (§11.2-D: «María José» / «Pérez Gómez» is never
+ * re-split); without them, `fullName` is what a person typed and `splitName`
+ * applies. A Person missing either half throws `IncompleteCustomerNameError`.
+ */
 export function buildCustomerName(
   fullName: string,
   personType: "Person" | "Company",
+  personNames?: readonly [string, string],
 ): [string] | [string, string] {
   if (personType === "Company") {
     const business = sanitizeText(fullName.trim());
     return [business.length > 0 ? business : "Cliente sin nombre"];
   }
-  return buildSiigoName(fullName);
+  const words = fullName.trim().split(/\s+/).filter(Boolean);
+  const [first, last] = personNames
+    ? [sanitizeText(personNames[0].trim()), sanitizeText(personNames[1].trim())]
+    : words.length >= 2 ? buildSiigoName(fullName) : ["", ""];
+  if (!first || !last) throw new IncompleteCustomerNameError();
+  return [first, last];
 }
 
 /**
  * Composes the official Siigo customer block from a Provet Client:
- * flat alphanumeric `identification`, numeric `branch_office` 0, optional
- * `check_digit` for hyphenated NITs, and `contacts` whenever an email is
+ * flat alphanumeric `identification`, numeric `branch_office` 0, the
+ * computed `check_digit` for a NIT, and `contacts` whenever an email is
  * available (Siigo requires a contact to honor `mail.send: true`).
  */
 export function buildSiigoCustomer(client: Client): SiigoCustomer {
@@ -108,12 +136,15 @@ export function buildSiigoCustomer(client: Client): SiigoCustomer {
     id_type: mapIdentificationType(client.identification.type),
     identification,
     branch_office: 0,
-    name: buildCustomerName(client.name || "Cliente sin nombre", personType),
+    name: buildCustomerName(client.name, personType, client.person_names),
+    ...buildCustomerAddress(client), // 9.10: address, city, fiscal responsibility
   };
   if (checkDigit) customer.check_digit = checkDigit;
   const email = sanitizeEmail(client.email ?? "");
   if (email.length > 0) {
-    const [first, last] = splitName(client.name || "Cliente sin nombre");
+    // A Person's contact carries the same names as the buyer; a Company's
+    // contact keeps the old split of the business name.
+    const [first, last] = customer.name.length === 2 ? customer.name : splitName(client.name || "Cliente sin nombre");
     customer.contacts = [
       {
         first_name: sanitizeText(first),

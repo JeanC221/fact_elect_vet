@@ -8,9 +8,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * verification from the source changes what the assertions observe.
  */
 
-interface InvoiceClaimRow { status: string; invoice_id: string | null; resolved_at: Date | null }
+/** Task 8.11 — `attempt_by` absent = the column's `NULL`. */
+interface InvoiceClaimRow { status: string; invoice_id: string | null; resolved_at: Date | null; attempt_by?: string | null }
 interface CnClaimRow {
   status: string;
+  attempt_by?: string | null;
   original_consultation_id: string;
   siigo_invoice_id: string;
   siigo_credit_note_id: string | null;
@@ -96,15 +98,17 @@ const { fake, siigo } = vi.hoisted(() => {
           .map(([provet_credit_note_id, c]) => ({ provet_credit_note_id, ...c })),
       );
     }
-    if (s.startsWith("SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE")) {
+    // The claim re-lock; `attempt_by` only when the statement selects it (task 8.11).
+    const withActor = (sel: string, c: { attempt_by?: string | null }) => (/\battempt_by\b/.test(sel) ? { attempt_by: c.attempt_by ?? null } : {});
+    if (/^SELECT status, invoice_id(, attempt_by)? FROM invoice_claims WHERE consultation_id = \$1 FOR UPDATE$/.test(s)) {
       fake.beforeClaimLock?.();
       const c = fake.db.invoiceClaims.get(String(params[0]));
-      return c ? many([{ status: c.status, invoice_id: c.invoice_id }]) : none;
+      return c ? many([{ status: c.status, invoice_id: c.invoice_id, ...withActor(s, c) }]) : none;
     }
-    if (s.startsWith("SELECT status, siigo_credit_note_id FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE")) {
+    if (/^SELECT status, siigo_credit_note_id(, attempt_by)? FROM credit_note_claims WHERE provet_credit_note_id = \$1 FOR UPDATE$/.test(s)) {
       fake.beforeClaimLock?.();
       const c = fake.db.cnClaims.get(String(params[0]));
-      return c ? many([{ status: c.status, siigo_credit_note_id: c.siigo_credit_note_id }]) : none;
+      return c ? many([{ status: c.status, siigo_credit_note_id: c.siigo_credit_note_id, ...withActor(s, c) }]) : none;
     }
     if (s.startsWith("SELECT") && s.includes("FROM invoices WHERE invoice_id = $1")) {
       const row = fake.db.invoices.get(String(params[0]));
@@ -130,6 +134,8 @@ const { fake, siigo } = vi.hoisted(() => {
       if (/AND status <> 'Annulled'/.test(s) && row.status === "Annulled") return none;
       row.status = "Annulled";
       row.observations = params[1];
+      const annulledBy = s.match(/annulled_by = \$(\d)/);
+      if (annulledBy) row.annulled_by = params[Number(annulledBy[1]) - 1];
       return { rowCount: 1, rows: [] };
     }
     throw new Error(`SQL no simulado: ${s}`);
@@ -188,6 +194,8 @@ function originalRow(invoiceId: string, consultationId: string, status = "Accept
     emitted_at: new Date("2026-10-01T10:00:00.000Z"),
     patient_name: "Firulais",
     form_snapshot: null,
+    emitted_by: "u-emitter",
+    annulled_by: null,
     created_at: new Date(),
   };
 }
@@ -264,6 +272,10 @@ describe("repairHistoryOrphan — invoice (claim emitted)", () => {
       payment_method: "Efectivo",
       patient_name: null,
       form_snapshot: null,
+      // Task 11.6 — the repair reads the document, not what was asked: unknown.
+      stamp_requested: null,
+      document_kind: "invoice",
+      target_invoice_id: null,
     });
     // The claim's confirmation time, not the repair time.
     expect(row.emitted_at).toEqual(RESOLVED);
@@ -381,6 +393,10 @@ describe("repairHistoryOrphan — full annulment (claim annulled, invoice_id = c
       payment_method: "Efectivo",
       patient_name: "Firulais",
       observations: "Nota crédito que anula INV-1",
+      // Task 11.6 — a credit note of a claim was always POSTed with stamp.send true.
+      stamp_requested: true,
+      document_kind: "credit_note",
+      target_invoice_id: "INV-1",
     });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", observations: "Anulada vía nota crédito NC-1" });
     expect(result.outcome === "repaired" && result.annulledOriginal?.status).toBe("Annulled");
@@ -391,6 +407,16 @@ describe("repairHistoryOrphan — full annulment (claim annulled, invoice_id = c
     siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1", "Rejected"));
     const result = await repairHistoryOrphan("NC-1", deps);
     expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")!.status).toBe("Accepted");
+    expect(result.outcome === "repaired" && result.annulledOriginal).toBeNull();
+  });
+
+  it("credit note Draft → its row, the original stays alive until the DIAN accepts it (11.9a)", async () => {
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1", "Draft"));
+    const result = await repairHistoryOrphan("NC-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("NC-1")!.status).toBe("Draft");
     expect(fake.db.invoices.get("INV-1")!.status).toBe("Accepted");
     expect(result.outcome === "repaired" && result.annulledOriginal).toBeNull();
   });
@@ -471,5 +497,80 @@ describe("repairHistoryOrphan — partial credit note (credit_note_claims resolv
     };
     expect((await repairHistoryOrphan("NC-9", deps)).outcome).toBe("claim_changed");
     expect(fake.db.invoices.size).toBe(0);
+  });
+});
+
+/**
+ * Task 8.11 — the repaired row carries the claim's `attempt_by` (the document
+ * is the attempt owner's; the repair only confirms it), read under the
+ * re-lock, in the same transaction as the row.
+ */
+describe("repairHistoryOrphan — attempt owner (task 8.11)", () => {
+  it("invoice: claim emitted with attempt_by → the row's emitted_by is that id", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED, attempt_by: "u-1" });
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")!.emitted_by).toBe("u-1");
+  });
+
+  it("invoice: claim without attempt_by (shared login, released annulment, pre-T8) → emitted_by NULL", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED });
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")!.emitted_by).toBeNull();
+  });
+
+  it("the value is the one under the re-lock, not an earlier read", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED, attempt_by: "u-old" });
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    fake.beforeClaimLock = () => {
+      fake.db.invoiceClaims.get("c-1")!.attempt_by = "u-locked";
+    };
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")!.emitted_by).toBe("u-locked");
+  });
+
+  it("an existing row (already_present) keeps its own emitted_by", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED, attempt_by: "u-1" });
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody());
+    fake.beforeClaimLock = () => {
+      fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+      fake.snapshot?.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    };
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("already_present");
+    expect(fake.db.invoices.get("INV-1")!.emitted_by).toBe("u-emitter");
+  });
+
+  it("full annulment Accepted: the annulment's owner on the credit note (emitted_by) and the original (annulled_by)", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "annulled", invoice_id: "NC-1", resolved_at: RESOLVED, attempt_by: "u-2" });
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    expect((await repairHistoryOrphan("NC-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("NC-1")!.emitted_by).toBe("u-2");
+    // The original keeps who emitted it; only who annulled it is added.
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", emitted_by: "u-emitter", annulled_by: "u-2" });
+  });
+
+  it("full annulment not Accepted: the credit note's row carries the owner, the original is not annulled by anyone", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "annulled", invoice_id: "NC-1", resolved_at: RESOLVED, attempt_by: "u-2" });
+    fake.db.invoices.set("INV-1", originalRow("INV-1", "c-1"));
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1", "Draft"));
+    await repairHistoryOrphan("NC-1", deps);
+    expect(fake.db.invoices.get("NC-1")!.emitted_by).toBe("u-2");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted", annulled_by: null });
+  });
+
+  it("partial credit note: credit_note_claims.attempt_by → the row's emitted_by; without it → NULL", async () => {
+    const claim = { status: "resolved", original_consultation_id: "c-2", siigo_invoice_id: "INV-2", siigo_credit_note_id: "NC-9", resolved_at: RESOLVED };
+    fake.db.invoices.set("INV-2", originalRow("INV-2", "c-2"));
+    fake.db.cnClaims.set("77", { ...claim, attempt_by: "u-3" });
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-9", "INV-2"));
+    await repairHistoryOrphan("NC-9", deps);
+    expect(fake.db.invoices.get("NC-9")!.emitted_by).toBe("u-3");
+
+    fake.db.invoices.delete("NC-9");
+    fake.db.cnClaims.set("77", { ...claim });
+    await repairHistoryOrphan("NC-9", deps);
+    expect(fake.db.invoices.get("NC-9")!.emitted_by).toBeNull();
   });
 });

@@ -7,6 +7,8 @@ import { historyRepairBodySchema } from "@/schemas/historyRepair";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
+import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
+import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -29,6 +31,9 @@ const count = z.number().int().min(0);
 /** Task 6.7 — what started a reconciliation pass (§8.2-E/F/G). */
 export const RECONCILE_TRIGGERS = ["cron", "queue", "admin"] as const;
 export type ReconcileTrigger = (typeof RECONCILE_TRIGGERS)[number];
+/** Task 11.12 — `dian.refresh` also runs from a row's «Consultar DIAN» button (`manual`); no other event does. */
+export const DIAN_REFRESH_TRIGGERS = [...RECONCILE_TRIGGERS, "manual"] as const;
+export type DianRefreshTrigger = (typeof DIAN_REFRESH_TRIGGERS)[number];
 
 /** `code` of `claim.reconcile`: the §8.2-D table plus 6.6's extra codes, nothing else. */
 export const CLAIM_RECONCILE_CODES = [
@@ -40,10 +45,23 @@ export const CLAIM_RECONCILE_CODES = [
 export const RECONCILE_RUN_CODES = ["database_unavailable", "deadline", "siigo_cap", "siigo_error", "siigo_auth"] as const;
 export type ReconcileRunCode = (typeof RECONCILE_RUN_CODES)[number];
 
+/**
+ * Task 11.8 — `code` of `dian.refresh`: 11.4's decision, or why the document's
+ * read did not reach a decision (404, the row moved, the pass was cut on it);
+ * 11.9 — or why a credit note's acceptance did not close its claim.
+ */
+export const DIAN_REFRESH_CODES = [
+  "accepted", "rejected", "accepted_without_cufe", "regression_on_accepted", "annulled_final", "stamp_absent",
+  "unknown_status", "already_accepted", "already_rejected", "still_draft",
+  "not_found", "row_changed", "siigo_error", "deadline", "database_unavailable",
+  "claim_unchanged", "cap_exceeded", "cap_unproven",
+] as const satisfies readonly (DianDecision["code"] | "not_found" | "row_changed" | ReconcileRunCode | CreditNoteReadCode)[];
+
 /** Events whose `code` is a closed list: any other value is dropped to null. */
 export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {
   "claim.reconcile": CLAIM_RECONCILE_CODES,
   "ops.reconcile_run": RECONCILE_RUN_CODES,
+  "dian.refresh": DIAN_REFRESH_CODES,
 };
 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
@@ -59,12 +77,29 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "auth.login_failed": z.object({ count: z.number().int().min(1) }).partial().strict(),
+  // Task 8.4 — `scripts/usuarios.ts`: the new user's role. The other `staff.*` events carry no detail
+  // (the affected user's id goes in `related_id`; never their email or name).
+  "staff.user_created": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "claim.reconcile": z
     .object({ previousStatus: shortText, absentCount: count, trigger: z.enum(RECONCILE_TRIGGERS), persisted: bool })
     .partial()
     .strict(),
   "ops.reconcile_run": z
-    .object({ trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count })
+    .object({
+      trigger: z.enum(RECONCILE_TRIGGERS), candidates: count, decided: count, skipped: count, siigoRequests: count,
+      // Task 11.8 — only when the DIAN phase ran after the claims.
+      dianChecked: count, dianSiigoRequests: count, dianStop: z.enum(RECONCILE_RUN_CODES),
+    })
+    .partial()
+    .strict(),
+  // Task 11.8 — one per document read. Never the text of `/stamp/errors` (it may carry customer data; it lives in `invoices`).
+  "dian.refresh": z
+    .object({
+      // 50 code points, as `dian_status_raw` (`char_length`): `.max()` counts UTF-16 units and would drop an emoji status.
+      previousStatus: z.enum(["Draft", "Rejected"]), statusRaw: z.string().min(1).refine((s) => Array.from(s).length <= 50),
+      trigger: z.enum(DIAN_REFRESH_TRIGGERS),
+      kind: z.enum(["invoice", "credit_note", "partial_credit_note"]),
+    })
     .partial()
     .strict(),
   // Task 6.8 — the endpoint's throttle slot, written before a cron/admin pass (`reconcileThrottle.ts`).
@@ -83,6 +118,9 @@ export const auditEventSchema = z.object({
   amount_cents: z.number().int().safe().nullable(),
   detail: z.record(z.unknown()).nullable(),
   vercel_id: z.string().min(1).max(200).nullable(),
+  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared
+  // login, anonymous or system. 8.12 fills it on every other event.
+  actor_user_id: z.string().regex(STAFF_ID_PATTERN).transform((id) => id.toLowerCase()).nullable(),
 });
 
 export type AuditEvent = z.infer<typeof auditEventSchema>;
@@ -91,7 +129,7 @@ export type AuditEventInput = Pick<AuditEvent, "event" | "outcome" | "actor_role
   Partial<Omit<AuditEvent, "event" | "outcome" | "actor_role">>;
 
 const OPTIONAL_FIELDS = [
-  "http_status", "code", "consultation_id", "document_id", "related_id", "amount_cents", "vercel_id",
+  "http_status", "code", "consultation_id", "document_id", "related_id", "amount_cents", "vercel_id", "actor_user_id",
 ] as const;
 
 function sanitizeDetail(event: string, raw: unknown): Record<string, unknown> | null {
@@ -163,6 +201,12 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   // Refused before the claim and before Siigo: nothing sent, nothing held.
   invalid_idempotency_key: { status: 400, outcome: "blocked" },
   total_mismatch: { status: 400, outcome: "blocked" },
+  // Task 10.12 — app codes (never Siigo's): the item guard against the saved mapping.
+  unmapped_item: { status: 400, outcome: "blocked" },
+  item_taxes_mismatch: { status: 400, outcome: "blocked" },
+  // Task 10.14 — `stamp.send` ≠ the stored emission mode; the stored mode unreadable/corrupt.
+  emission_mode_mismatch: { status: 400, outcome: "blocked" },
+  config_corrupt: { status: 503, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },
@@ -324,6 +368,7 @@ export const ANNULMENT_EMIT_RULES: CreditNoteEmitRules = {
     credit_note_not_started_time_budget: [503],
     credit_note_source_unverified: [409],
     credit_note_source_mismatch: [409],
+    source_not_accepted: [409],
     annulment_blocked_by_credit_note: [409],
     annulment_invoice_mismatch: [409],
     annulment_not_allowed: [409],
@@ -353,6 +398,10 @@ export const PARTIAL_CREDIT_NOTE_EMIT_RULES: CreditNoteEmitRules = {
     ...GUARD_REFUSALS,
     invalid_idempotency_key: [400],
     reason_not_allowed: [400],
+    // Task 10.23 — the item guard against the saved mapping, and its read, before Provet.
+    unmapped_item: [400],
+    item_taxes_mismatch: [400],
+    database_unavailable: [503],
     credit_note_not_found: [404],
     credit_note_invalid: [409],
     full_reversal_use_annulment: [409],
@@ -451,13 +500,14 @@ const GUARD_RELEASE_REFUSALS = Object.fromEntries(
 
 /**
  * `DELETE /api/invoice-claims` error code → `code` recorded and outcome, valid
- * only at the status the route answers it with. `not_found`/`refused_emitted`
- * are the service's own outcomes (§7.2-A1): nothing was deleted. A 500 is
+ * only at the status the route answers it with. `not_found`/`refused_emitted`/
+ * `refused_unconfirmed` (11.9b) are the service's own outcomes (§7.2-A1): nothing was deleted. A 500 is
  * `uncertain`: the `DELETE` may have committed before the connection dropped.
  */
 export const CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
   claim_not_found: { status: 404, code: "not_found" },
   claim_emitted: { status: 409, code: "refused_emitted" },
+  claim_annulment_unconfirmed: { status: 409, code: "refused_unconfirmed" },
   invalid_consultation_id: { status: 400, code: "invalid_consultation_id" },
   ...GUARD_RELEASE_REFUSALS,
 };
@@ -494,8 +544,9 @@ export const describeInvoiceClaimRelease: AuditDescriber = ({ query, status, res
 /**
  * `DELETE /api/credit-note-claims` error code → `code` recorded, valid only at
  * the status the route answers it with. `refused_resolved` is the service's
- * own outcome and covers both refusals of task 4.10 (a `resolved` claim and an
- * `unknown` one pinned to a Siigo document): the 409 does not tell them apart.
+ * own outcome and covers every refusal: a `resolved` claim, and an `unknown`
+ * (4.10) or `rejected` (11.9b) one pinned to a Siigo document. The 409 does not
+ * tell them apart.
  */
 export const CREDIT_NOTE_CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
   claim_not_found: { status: 404, code: "not_found" },
@@ -638,6 +689,31 @@ export const describeHistoryRepair: AuditDescriber = ({ request, status, respons
   return { ...base, outcome: status === 502 || status === 504 ? "failed" : "uncertain", code };
 };
 
+// --- Soft edit lock (task 5.6, §9.2-E) ------------------------------------------------------
+
+/**
+ * `queue.edit_takeover`: a workstation displaced another one's live soft lock
+ * («Continuar de todos modos»). Only that is recorded — heartbeats, releases,
+ * refusals and a takeover that found nobody to displace are noise (§9.2-E). The
+ * consultation comes from the response (the route echoes the id it validated);
+ * the lock is advisory, so there is no `blocked`/`failed` to record. A takeover
+ * that threw, or whose 503 `edit_lock_unavailable` abandoned a transaction that
+ * may still commit, is `uncertain`.
+ */
+export const describeEditTakeover: AuditDescriber = ({ request, query, status, response }) => {
+  if (query?.release === "1" || asRecord(request).takeover !== true) return null;
+  const base = { event: "queue.edit_takeover", http_status: status };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  const parsed = consultationIdSchema.safeParse(body.consultationId);
+  const consultation_id = parsed.success ? parsed.data : null;
+  if (status === 503 && errorCode(body) === "edit_lock_unavailable") {
+    return { ...base, outcome: "uncertain", code: "edit_lock_unavailable", consultation_id };
+  }
+  if (status !== 200 || body.held !== true || body.tookOver !== true) return null;
+  return { ...base, outcome: "ok", code: "taken_over", consultation_id };
+};
+
 // --- Login (task 3.9, §7.2-A1/A5/A8) --------------------------------------------------------
 
 /**
@@ -646,7 +722,23 @@ export const describeHistoryRepair: AuditDescriber = ({ request, status, respons
  * Failures are not described here: they go to the per-instance aggregator
  * (`recordLoginFailure`), one row per minute at most, since anyone can send them.
  */
-export function describeLogin(admin: boolean): AuditEventInput {
+export function describeLogin(admin: boolean, userId: string | null): AuditEventInput {
   const role = admin ? "admin" : "employee";
-  return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role } };
+  return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: userId };
+}
+
+/**
+ * T8 (8.8, §13.2-H) — `staff.password_changed`: the person changed their own
+ * password at `/settings/password`. No `detail`: who is in `actor_user_id`
+ * and, like the other `staff.*` events, `related_id` (the affected user). A
+ * failed attempt is not described: the login rate limit counts it.
+ */
+export function describePasswordChanged(admin: boolean, userId: string): AuditEventInput {
+  return {
+    event: "staff.password_changed",
+    outcome: "ok",
+    actor_role: admin ? "admin" : "employee",
+    actor_user_id: userId,
+    related_id: userId,
+  };
 }

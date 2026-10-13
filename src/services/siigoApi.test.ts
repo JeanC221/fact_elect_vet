@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
-  SIIGO_API_BASE_URL,
+  siigoApiBaseUrl,
   SiigoApiError,
   fetchInvoicePdf,
   fetchInvoiceXml,
@@ -8,6 +8,7 @@ import {
   submitCreditNote,
   submitInvoice,
   submitMirroredCreditNote,
+  toSiigoError,
 } from "./siigoApi";
 import { toCreditNotePayload } from "@/mappers/creditNote";
 import { mockSiigoInvoicePayloads, mockSiigoInvoiceResponses } from "@/mocks/siigo";
@@ -40,7 +41,7 @@ describe("submitInvoice", () => {
     const res = await submitInvoice(payload, "tok-123", "PARTNER1");
     const [url, init] = callAt(0);
     const headers = headersAt(0);
-    expect(url).toBe(`${SIIGO_API_BASE_URL}/v1/invoices`);
+    expect(url).toBe(`${siigoApiBaseUrl()}/v1/invoices`);
     expect(init.method).toBe("POST");
     expect(headers["Partner-Id"]).toBe("PARTNER1");
     expect(headers.Authorization).toBe("Bearer tok-123");
@@ -232,7 +233,7 @@ describe("submitCreditNote", () => {
     const res = await submitCreditNote(cnPayload, "tok-9", "PARTNER1");
     const [url, init] = callAt(0);
     const headers = headersAt(0);
-    expect(url).toBe(`${SIIGO_API_BASE_URL}/v1/credit-notes`);
+    expect(url).toBe(`${siigoApiBaseUrl()}/v1/credit-notes`);
     expect(init.method).toBe("POST");
     expect(headers["Partner-Id"]).toBe("PARTNER1");
     expect(headers.Authorization).toBe("Bearer tok-9");
@@ -346,7 +347,7 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
     const blob = await fetchInvoicePdf("INV-7751", "tok-1", "PARTNER1");
     const [url, init] = callAt(0);
     const headers = headersAt(0);
-    expect(url).toBe(`${SIIGO_API_BASE_URL}/v1/invoices/INV-7751/pdf`);
+    expect(url).toBe(`${siigoApiBaseUrl()}/v1/invoices/INV-7751/pdf`);
     expect(init.method).toBe("GET");
     expect(headers["Partner-Id"]).toBe("PARTNER1");
     expect(headers.Authorization).toBe("Bearer tok-1");
@@ -357,7 +358,7 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
   it("GETs /v1/invoices/{id}/xml and decodes base64 with the XML mime type", async () => {
     fetchMock.mockResolvedValue(fileRes(fileBody(btoa("<Invoice/>"))));
     const blob = await fetchInvoiceXml("INV-7751", "t", "PARTNER1");
-    expect(callAt(0)[0]).toBe(`${SIIGO_API_BASE_URL}/v1/invoices/INV-7751/xml`);
+    expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/invoices/INV-7751/xml`);
     expect(blob.type).toBe("application/xml");
     expect(await blob.text()).toBe("<Invoice/>");
   });
@@ -386,14 +387,14 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
     fetchMock.mockResolvedValue(fileRes(fileBody(btoa("PDF-DATA"))));
     await fetchInvoicePdf("../../users?x=1", "t", "PARTNER1");
     const url = callAt(0)[0] as string;
-    expect(url).toBe(`${SIIGO_API_BASE_URL}/v1/invoices/..%2F..%2Fusers%3Fx%3D1/pdf`);
+    expect(url).toBe(`${siigoApiBaseUrl()}/v1/invoices/..%2F..%2Fusers%3Fx%3D1/pdf`);
     expect(url).not.toContain("/users?");
   });
 
   it("leaves a well-formed id untouched (encoding is a no-op for the expected character class)", async () => {
     fetchMock.mockResolvedValue(fileRes(fileBody(btoa("PDF-DATA"))));
     await fetchInvoicePdf("5bb7d6d6-9c74-4b5f-9d0e-7f9c1a2b3c4d", "t", "PARTNER1");
-    expect(callAt(0)[0]).toBe(`${SIIGO_API_BASE_URL}/v1/invoices/5bb7d6d6-9c74-4b5f-9d0e-7f9c1a2b3c4d/pdf`);
+    expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/invoices/5bb7d6d6-9c74-4b5f-9d0e-7f9c1a2b3c4d/pdf`);
   });
 
   it("H-7 — aborts and reports a friendly timeout instead of hanging forever (was the one Siigo call with no AbortController)", async () => {
@@ -424,7 +425,7 @@ describe("submitMirroredCreditNote", () => {
   it("POSTs a net-price + tax-id line whose payments include the IVA", async () => {
     fetchMock.mockResolvedValue(fakeRes(cnOkBody));
     await submitMirroredCreditNote(mirror, "tok-9", "PARTNER1");
-    expect(callAt(0)[0]).toBe(`${SIIGO_API_BASE_URL}/v1/credit-notes`);
+    expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/credit-notes`);
     expect(JSON.parse(String(callAt(0)[1].body)).items[0]).toEqual(mirror.items[0]);
   });
 
@@ -436,5 +437,26 @@ describe("submitMirroredCreditNote", () => {
   it("still enforces the field contract (negative price) before any network call", async () => {
     await expect(submitMirroredCreditNote({ ...mirror, items: [{ ...mirror.items[0], price: -1 }] }, "t", "PARTNER1")).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("toSiigoError retryAfter", () => {
+  const resWith = (body: unknown, retryAfter?: string): Response =>
+    ({
+      ok: false,
+      status: 429,
+      json: async () => body,
+      headers: new Headers(retryAfter ? { "Retry-After": retryAfter } : {}),
+    }) as Response;
+
+  it("keeps the raw Retry-After on the error", async () => {
+    const err = await toSiigoError(resWith({ code: "requests_limit", message: "slow down" }, "3"));
+    expect(err.retryAfter).toBe("3");
+    expect(err.code).toBe("requests_limit");
+  });
+  it("keeps it for non-JSON bodies and leaves it undefined when absent", async () => {
+    const bad = { ok: false, status: 429, json: async () => { throw new Error("x"); }, headers: new Headers({ "Retry-After": "abc" }) } as unknown as Response;
+    expect((await toSiigoError(bad)).retryAfter).toBe("abc");
+    expect((await toSiigoError(resWith({ code: "requests_limit", message: "m" }))).retryAfter).toBeUndefined();
   });
 });

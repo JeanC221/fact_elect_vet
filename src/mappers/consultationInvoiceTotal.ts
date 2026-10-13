@@ -47,13 +47,25 @@ export function resolveConsultationInvoiceTotal(
   consultationId: string,
   invoices: readonly ProvetInvoiceRaw[],
 ): number {
+  const invoice = resolveConsultationInvoice(consultationId, invoices);
+  return invoice.total_with_vat ?? invoice.total ?? 0;
+}
+
+/**
+ * The one ordinary invoice behind `resolveConsultationInvoiceTotal` — same
+ * filter, same refusals. Task 10.25: the emission reads its rows, so the total
+ * and the lines are checked against the same invoice.
+ */
+export function resolveConsultationInvoice(
+  consultationId: string,
+  invoices: readonly ProvetInvoiceRaw[],
+): ProvetInvoiceRaw {
   const matches = invoices.filter(
     (inv) => !inv.credit_note && extractId(inv.consultation) === consultationId,
   );
   if (matches.length === 0) throw new NoInvoiceForConsultationError(consultationId);
   if (matches.length > 1) throw new AmbiguousConsultationInvoiceError(consultationId, matches.length);
-  const invoice = matches[0];
-  return invoice.total_with_vat ?? invoice.total ?? 0;
+  return matches[0];
 }
 
 /**

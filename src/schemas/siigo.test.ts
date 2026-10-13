@@ -6,6 +6,7 @@ import {
   siigoProductSchema,
   siigoSellerSchema,
   siigoDocumentTypeCatalogEntrySchema,
+  mailSendFor,
 } from "./siigo";
 
 /**
@@ -33,6 +34,7 @@ const basePayload = {
     identification: "1020304050",
     branch_office: 0 as const,
     name: ["Ana", "Ruiz"],
+    address: { address: "Calle 1 # 2-3", city: { country_code: "Co", state_code: "08", city_code: "08001" } }, fiscal_responsibilities: [{ code: "R-99-PN" }],
   },
   seller: 7,
   items: [{ code: "SRV-01", description: "Consulta general", quantity: 1, taxed_price: 119000 }],
@@ -420,5 +422,38 @@ describe("sanitised text fields are idempotent across every catalogue schema", (
   it("REJECTS a customer whose name element sanitises to nothing", () => {
     const bad = { ...basePayload, customer: { ...basePayload.customer, name: ["''", "Ruiz"] } };
     expect(siigoInvoicePayloadSchema.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("10.13 — mail.send tied to stamp.send and to a customer contact", () => {
+  const contact = { first_name: "Ana", last_name: "Ruiz", email: "ana@example.com" };
+  const withContact = { ...basePayload, customer: { ...basePayload.customer, contacts: [contact] } };
+
+  it("mailSendFor: only a stamped document with a contact is emailed", () => {
+    expect(mailSendFor(true, true)).toBe(true);
+    expect(mailSendFor(true, false)).toBe(false);
+    expect(mailSendFor(false, true)).toBe(false);
+    expect(mailSendFor(false, false)).toBe(false);
+  });
+
+  it("accepts mail.send true on a stamped invoice whose customer has a contact", () => {
+    expect(siigoInvoicePayloadSchema.safeParse({ ...withContact, mail: { send: true } }).success).toBe(true);
+  });
+
+  it("REJECTS mail.send true with stamp.send false — Siigo would email a document with no DIAN validity", () => {
+    const r = siigoInvoicePayloadSchema.safeParse({ ...withContact, stamp: { send: false }, mail: { send: true } });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(["mail", "send"]);
+  });
+
+  it("REJECTS mail.send true when the customer carries no contact", () => {
+    const r = siigoInvoicePayloadSchema.safeParse({ ...basePayload, mail: { send: true } });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.path).toEqual(["mail", "send"]);
+  });
+
+  it("accepts mail.send false in every case (never emailing is always allowed)", () => {
+    expect(siigoInvoicePayloadSchema.safeParse({ ...basePayload, stamp: { send: false }, mail: { send: false } }).success).toBe(true);
+    expect(siigoInvoicePayloadSchema.safeParse({ ...withContact, mail: { send: false } }).success).toBe(true);
   });
 });

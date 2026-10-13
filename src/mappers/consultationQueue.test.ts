@@ -10,19 +10,27 @@ import {
   formatDate,
   quickEditFormSchema,
   sumQuickEditItems,
+  type QueueCustomer,
+  type QuickEditDetail,
   type QuickEditFormValues,
 } from "./consultationQueue";
+import { buildQueueFromProvet } from "./provetToQueue";
+import { IncompleteCustomerNameError } from "./customerNormalizer";
+import { provetClientRawSchema } from "@/schemas/provetApi";
 import { siigoInvoicePayloadSchema } from "@/schemas/siigo";
 import { toCents } from "@/schemas/provet";
 import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { TotalMismatchError, CorruptInvoiceRowError, ReversedConsultationError, ConsultationHasCreditNoteError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
-import { mockSiigoProducts } from "@/mocks/siigo";
+import { identityItemCatalog } from "@/mocks/siigo";
 
-const validFormValues: QuickEditFormValues = { name: "María García López", identificationType: "CC", identificationNumber: "1234567890", email: "nueva@mail.co", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 95200, netConfirmed: false };
+// 10.10: every line code used below maps to a catalog product with that code.
+const catalog = identityItemCatalog(["SERV-CG-01", "LAB-HEM-01", "VAC-OCT-01", "MED-DES-05", "SERV-CUN-01", "1", "2", "3", "6", "13", "40", "74", "75", "84", "155", "156", "157", "165", "A", "B"]);
+
+const validFormValues: QuickEditFormValues = { name: "María García López", identificationType: "CC", identificationNumber: "1234567890", email: "nueva@mail.co", phone: "3105550101", paymentMethod: "Efectivo", paidAmount: 95200, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN" };
 
 /** Dynamic catalog for emission — Task 4: payment ids resolve ONLY from options.mapping.payments. */
-const emitOpts: ProvetToSiigoOptions = { mapping: { items: [], payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-08-26T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62 }, siigoProducts: mockSiigoProducts, mode: "sandbox", documentTypeId: 2372, sellerId: 62 };
+const emitOpts: ProvetToSiigoOptions = { mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Crédito", siigoPaymentTypeId: 5636 }, { provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-08-26T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: 2379, sellerId: 62 }, siigoProducts: catalog.products, mode: "sandbox", documentTypeId: 2372, sellerId: 62 };
 /** Mapped catalog for Quick-Edit detail — only active mapped payments appear in the dropdown. */
 const testMapping: CatalogMapping = emitOpts.mapping;
 
@@ -48,10 +56,10 @@ describe("buildConsultationQueue", () => {
     expect(con3?.paymentMethod).toBe("Transferencia");
   });
 
-  it("defaults invoiceStatus to Draft and preserves provetStatus", () => {
+  it("preserves provetStatus and carries no invoiceStatus", () => {
     const rows = buildConsultationQueue(mockConsultations, mockClients, mockPatients);
     rows.forEach((r) => {
-      expect(r.invoiceStatus).toBe("Draft");
+      expect(r).not.toHaveProperty("invoiceStatus");
       expect(["pending", "closed"]).toContain(r.provetStatus);
     });
   });
@@ -192,8 +200,20 @@ describe("quickEditFormSchema", () => {
   });
 
   it("accepts a NIT with or without the verification-digit hyphen", () => {
-    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456-1" }).success).toBe(true);
-    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "9001234561" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456-8" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber: "900123456" }).success).toBe(true);
+  });
+
+  it("task 9.4 — rejects a NIT whose DV does not match, or a 10-digit NIT that may carry a pasted DV", () => {
+    for (const identificationNumber of ["900123456-1", "9001234568"]) {
+      const r = quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "NIT", identificationNumber });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0].path).toEqual(["identificationNumber"]);
+    }
+  });
+
+  it("task 9.4 — rejects an identification type outside the catalog", () => {
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, identificationType: "RC", identificationNumber: "123456" }).success).toBe(false);
   });
 
   it("rejects a paidAmount with more than 2 decimals", () => {
@@ -203,6 +223,11 @@ describe("quickEditFormSchema", () => {
   it("rejects empty name and too-short phone", () => {
     expect(quickEditFormSchema.safeParse({ ...validFormValues, name: "" }).success).toBe(false);
     expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "123456" }).success).toBe(false);
+  });
+
+  it("accepts an empty phone (optional: Res. DIAN 0165/2023 does not allow requiring it)", () => {
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "" }).success).toBe(true);
+    expect(quickEditFormSchema.safeParse({ ...validFormValues, phone: "   " }).success).toBe(true);
   });
 
   it("rejects a negative paidAmount", () => {
@@ -229,7 +254,8 @@ describe("buildInvoicePayloadFromQuickEdit", () => {
     expect(p?.customer.person_type).toBe("Person");
     expect(p?.payments[0].id).toBe(10948);
     expect(p?.stamp.send).toBe(false);
-    expect(p?.mail.send).toBe(true);
+    // 10.13: no DIAN stamp ⇒ no email to the customer.
+    expect(p?.mail.send).toBe(false);
   });
 
   it("produces a payload passing siigoInvoicePayloadSchema", () => {
@@ -270,11 +296,11 @@ describe("Siigo line shape: whole quantity, line total as unit price", () => {
   };
   const values = {
     name: "Sara Bobby", identificationType: "CC" as const, identificationNumber: "2111111234",
-    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 0, netConfirmed: false,
+    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
   const options = {
-    mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
-    siigoProducts: [], mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
   };
 
   it("never sends a quantity with more than 2 decimals — Siigo's items.quantity limit", () => {
@@ -349,11 +375,11 @@ describe("C-11 — emission is blocked when Provet's two totals disagree", () =>
   };
   const values = {
     name: "Sara Bobby", identificationType: "CC" as const, identificationNumber: "2111111234",
-    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 158.28, netConfirmed: false,
+    email: "s@b.com", phone: "3000000000", paymentMethod: "Tarjeta Debito MMA", paidAmount: 158.28, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
   const options = {
-    mapping: { items: [], payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
-    siigoProducts: [], mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Tarjeta Debito MMA", siigoPaymentTypeId: 5637 }], version: 1, updatedAt: "2026-09-04T00:00:00.000Z", documentTypeId: 60345, creditNoteDocumentTypeId: null, sellerId: 629 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 60345, sellerId: 629,
   };
 
   it("throws instead of returning a well-formed payload for the wrong amount", () => {
@@ -486,7 +512,7 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       id: "CON-010", clientId: "CLI-1", clientName: "x", clientDoc: "x",
       identificationType: "CC" as const, identificationNumber: "1", email: "", phone: "",
       items: reversedItems, patientName: "x", total, paymentMethod: "Efectivo",
-      provetStatus: "closed" as const, invoiceStatus: "Draft" as const, createdAt: new Date(),
+      provetStatus: "closed" as const, createdAt: new Date(),
       totalMismatch: detectTotalMismatch(total, reversedItems),
       fullyReversed: detectFullReversal(total, reversedItems),
     };
@@ -496,10 +522,10 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
 
   it("throws ReversedConsultationError, not TotalMismatchError, when emission is attempted", () => {
     const values = {
-      name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
+      name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -530,10 +556,10 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
       { code: "40", name: "NC #19", quantity: 1, lineTotal: Number.POSITIVE_INFINITY },
     ];
     const values = {
-      name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
+      name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -549,10 +575,10 @@ describe("C-16 — a fully reversed consultation is not a total mismatch", () =>
 
   it("does NOT block the annulment path — a stamped invoice must stay voidable even if net zero", () => {
     const values = {
-      name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false,
+      name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
+      email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 0, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
     };
-    const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+    const options = { mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-11T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
     const detail = {
       id: "CON-010", clientName: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
       email: "a@b.com", phone: "3000000000", patientName: "x", paymentMethod: "",
@@ -591,10 +617,10 @@ describe("C-18 — a real credit note blocks emission with an honest message, no
     hasCreditNote: true,
   };
   const values = {
-    name: "Cliente", identificationType: "CC" as const, identificationNumber: "1",
-    email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 2380.85, netConfirmed: false,
+    name: "Cliente Prueba", identificationType: "CC" as const, identificationNumber: "1",
+    email: "a@b.com", phone: "3000000000", paymentMethod: "Efectivo", paidAmount: 2380.85, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN",
   };
-  const options = { mapping: { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: [], mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
+  const options = { mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-09-16T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: null, sellerId: 1 }, siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 1, sellerId: 1 };
 
   it("items and header now agree — totalMismatch would not have fired on its own", () => {
     expect(detailWithCreditNote.totalMismatch).toBeNull();
@@ -641,5 +667,100 @@ describe("C-18 — a real credit note blocks emission with an honest message, no
     // @ts-expect-error — hasCreditNote is optional precisely so a fixture that predates C-18 can omit it.
     delete legacy.hasCreditNote;
     expect(buildInvoicePayloadFromQuickEdit([], [], [], "8", values, options, legacy)).toBeDefined();
+  });
+});
+
+describe("task 9.6 — Person/Company and names from Provet's own fields (§11.2-D)", () => {
+  const items = [{ code: "74", name: "Consulta general", quantity: 1, lineTotal: 100 }];
+  const options = {
+    mapping: { items: catalog.items, payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10948 }], version: 1, updatedAt: "2026-10-07T00:00:00.000Z", documentTypeId: 2372, creditNoteDocumentTypeId: null, sellerId: 62 },
+    siigoProducts: catalog.products, mode: "sandbox" as const, documentTypeId: 2372, sellerId: 62,
+  };
+  const customer = (over: Partial<QueueCustomer> = {}): QueueCustomer => ({
+    firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "Calle 1", city: "Barranquilla", ...over,
+  });
+  const detail = (clientName: string, c: QueueCustomer | undefined): QuickEditDetail => ({
+    id: "C-96", clientName, identificationType: "CC", identificationNumber: "1234567890",
+    email: "c@test.co", phone: "3000000000", patientName: "Rex", paymentMethod: "", paymentMethodOptions: [],
+    total: 100, items, createdAt: new Date("2026-10-07T10:00:00Z"), totalMismatch: null, fullyReversed: false,
+    ...(c ? { customer: c } : {}),
+  });
+  const values = (name: string, over: Partial<QuickEditFormValues> = {}): QuickEditFormValues => ({
+    name, identificationType: "CC", identificationNumber: "1234567890", email: "c@test.co", phone: "3000000000",
+    paymentMethod: "Efectivo", paidAmount: 100, netConfirmed: false, address: "Calle 1 # 2-3", cityKey: "barranquilla", fiscalResponsibility: "R-99-PN", ...over,
+  });
+  const emit = (d: QuickEditDetail, v: QuickEditFormValues) => buildInvoicePayloadFromQuickEdit([], [], [], d.id, v, options, d)!;
+
+  it("a company's 4-word business name → Company with ONE name element (B1), and the payload passes the server schema", () => {
+    const c = customer({ firstName: "", lastName: "", organizationName: "Veterinaria Los Andes SAS", customerType: "1" });
+    const p = emit(detail("Veterinaria Los Andes SAS", c), values("Veterinaria Los Andes SAS", { identificationType: "NIT", identificationNumber: "900123456-8" }));
+    expect(p.customer.person_type).toBe("Company");
+    expect(p.customer.name).toEqual(["Veterinaria Los Andes SAS"]);
+    expect(siigoInvoicePayloadSchema.safeParse(p).success).toBe(true);
+  });
+
+  it("Company by customer_type alone (1–4), even with no organization_name", () => {
+    for (const t of ["1", "2", "3", "4"]) {
+      const p = emit(detail("Ana Ruiz", customer({ firstName: "Ana", lastName: "Ruiz", customerType: t })), values("Ana Ruiz", { identificationType: "NIT", identificationNumber: "900123456-8" }));
+      expect(p.customer.person_type).toBe("Company");
+      expect(p.customer.name).toEqual(["Ana Ruiz"]);
+    }
+  });
+
+  it("Company by organization_name alone, whatever customer_type says", () => {
+    const p = emit(detail("Vet SAS", customer({ organizationName: "Vet SAS", customerType: "0" })), values("Vet SAS", { identificationType: "NIT", identificationNumber: "900123456-8" }));
+    expect(p.customer.person_type).toBe("Company");
+  });
+
+  it("«María José» / «Pérez Gómez» → [\"María José\", \"Pérez Gómez\"] (B5), not split by the last space", () => {
+    const p = emit(detail("María José Pérez Gómez", customer()), values("María José Pérez Gómez"));
+    expect(p.customer.person_type).toBe("Person");
+    expect(p.customer.name).toEqual(["María José", "Pérez Gómez"]);
+    expect(siigoInvoicePayloadSchema.safeParse(p).success).toBe(true);
+  });
+
+  it("customer_type 0, null or unexpected text with no organization_name → Person", () => {
+    for (const t of ["0", null, "natural", "5"]) {
+      const p = emit(detail("María José Pérez Gómez", customer({ customerType: t })), values("María José Pérez Gómez"));
+      expect(p.customer.person_type).toBe("Person");
+    }
+  });
+
+  it("a name the person retyped in the drawer wins over Provet's halves (split as typed)", () => {
+    const p = emit(detail("María José Pérez Gómez", customer()), values("Ana María Ruiz"));
+    expect(p.customer.name).toEqual(["Ana María", "Ruiz"]);
+    // Whitespace alone is not an edit.
+    const same = emit(detail("María José Pérez Gómez", customer()), values("  María José  Pérez Gómez "));
+    expect(same.customer.name).toEqual(["María José", "Pérez Gómez"]);
+  });
+
+  it("a one-word name with no surname blocks with a message instead of duplicating it", () => {
+    const d = detail("Juan", customer({ firstName: "Juan", lastName: "" }));
+    expect(() => emit(d, values("Juan"))).toThrow(IncompleteCustomerNameError);
+    expect(() => emit(d, values("Juan"))).toThrow(/nombre o el apellido/);
+    // Typing the surname in the drawer unblocks it.
+    expect(emit(d, values("Juan Pérez")).customer.name).toEqual(["Juan", "Pérez"]);
+  });
+
+  it("the whole name in Provet's firstname (empty lastname) is not a dead end: the shown name is split", () => {
+    const d = detail("María José Pérez Gómez", customer({ firstName: "María José Pérez Gómez", lastName: "" }));
+    expect(emit(d, values("María José Pérez Gómez")).customer.name).toEqual(["María José Pérez", "Gómez"]);
+  });
+
+  it("a row cached before 9.6 (no `customer`) still emits as before: Person, name split from the text", () => {
+    const p = emit(detail("María García López", undefined), values("María García López"));
+    expect(p.customer.person_type).toBe("Person");
+    expect(p.customer.name).toEqual(["María García", "López"]);
+  });
+
+  it("end to end from Provet: the queue row's fields reach the Siigo customer block", () => {
+    const [row] = buildQueueFromProvet(
+      [{ id: "C-96", client: "CL-9", patients: [], consultation_items: [], invoice: null, status: "finished", started: null, finished: "2026-10-07T10:00:00Z", ended: null, created: "2026-10-07T09:00:00Z", modified: "2026-10-07T11:00:00Z" }],
+      [provetClientRawSchema.parse({ id: "CL-9", firstname: "María José", lastname: "Pérez Gómez", organization_name: "", customer_type: 0, id_number: "1234567890", email: "mj@test.co" })],
+      [], [],
+    );
+    expect(row.customer).toEqual({ firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "", city: "" });
+    const p = emit(detail(row.clientName, row.customer), values(row.clientName));
+    expect(p.customer.name).toEqual(["María José", "Pérez Gómez"]);
   });
 });

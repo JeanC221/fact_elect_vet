@@ -1,12 +1,16 @@
 import { z } from "zod";
-import { SIIGO_API_BASE_URL, SiigoApiError } from "@/services/siigoApi";
+import { SiigoApiError } from "@/services/siigoApi";
+import { siigoApiBaseUrl } from "@/services/siigoConfig";
 import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoCreditNoteResponseSchema, type SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import {
   AmbiguousReconciliationError,
   MAX_RECONCILE_PAGES,
   ReconciliationTruncatedError,
+  retryAfterOf,
   windowQuery,
+  withRateLimitWait,
+  type RateLimitWait,
   type ReconcileWindow,
 } from "@/services/invoiceReconciliation";
 
@@ -107,8 +111,10 @@ export interface CreditNoteLookupOptions {
   excludePartialMarks?: boolean;
   /** Task 6.7 — pages to read at most (1–5, default 5), so a caller with a per-pass Siigo cap can fit it. */
   maxPages?: number;
-  /** Task 6.7 — called right before each list GET is sent (the caller's per-pass request count). */
+  /** Task 6.7 — called right before each list GET is sent (the caller's per-pass request count), a retried one included. */
   onRequest?: () => void;
+  /** Task 10.8 — one wait on a 429 inside `deadline`, shared with whatever else holds it (`reconcileCreditNote`). */
+  rateLimitWait?: RateLimitWait;
 }
 
 /**
@@ -121,7 +127,14 @@ export async function findCreditNoteByInvoice(
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
-  { window, excludeIds = [], excludePartialMarks = false, maxPages = MAX_RECONCILE_PAGES, onRequest }: CreditNoteLookupOptions = {},
+  {
+    window,
+    excludeIds = [],
+    excludePartialMarks = false,
+    maxPages = MAX_RECONCILE_PAGES,
+    onRequest,
+    rateLimitWait,
+  }: CreditNoteLookupOptions = {},
 ): Promise<{ id: string } | null> {
   const what = "verificar el estado de la nota crédito";
   const query = windowQuery(window);
@@ -132,24 +145,33 @@ export async function findCreditNoteByInvoice(
   const matches: { id: string }[] = [];
   let lastPageWasFull = false;
   for (let page = 1; page <= maxPages; page++) {
-    const url = `${SIIGO_API_BASE_URL}/v1/credit-notes?${query}&page=${page}&page_size=100`;
-    const timeoutMs = lookupTimeoutMs(deadline);
-    if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
-    let res: Response;
-    onRequest?.();
-    try {
-      res = await fetchWithTimeout(
-        url,
-        { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
-        timeoutMs,
-      );
-    } catch (err) {
-      if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
-      throw new SiigoApiError("service_unavailable", "No se pudo verificar el estado de la nota crédito en Siigo.");
-    }
-    if (!res.ok) {
-      throw new SiigoApiError("default", `La verificación de nota crédito en Siigo falló (HTTP ${res.status}).`, res.status);
-    }
+    const url = `${siigoApiBaseUrl()}/v1/credit-notes?${query}&page=${page}&page_size=100`;
+    const send = async () => {
+      const timeoutMs = lookupTimeoutMs(deadline);
+      if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
+      let res: Response;
+      onRequest?.();
+      try {
+        res = await fetchWithTimeout(
+          url,
+          { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+          timeoutMs,
+        );
+      } catch (err) {
+        if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
+        throw new SiigoApiError("service_unavailable", "No se pudo verificar el estado de la nota crédito en Siigo.");
+      }
+      if (!res.ok) {
+        throw new SiigoApiError(
+          "default",
+          `La verificación de nota crédito en Siigo falló (HTTP ${res.status}).`,
+          res.status,
+          retryAfterOf(res),
+        );
+      }
+      return { res, timeoutMs };
+    };
+    const { res, timeoutMs } = await withRateLimitWait(send, deadline, rateLimitWait, what);
     const parsed = listResponseSchema.safeParse(await readJson(res, timeoutMs, what));
     if (!parsed.success) {
       throw new SiigoApiError("invalid_payload", "La respuesta de verificación de notas crédito no tiene el formato esperado.");
@@ -174,24 +196,34 @@ export async function fetchCreditNoteDetail(
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  wait?: RateLimitWait,
 ): Promise<SiigoCreditNoteResponse> {
   const what = "leer la nota crédito verificada";
-  const timeoutMs = lookupTimeoutMs(deadline);
-  if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
-  let res: Response;
-  try {
-    res = await fetchWithTimeout(
-      `${SIIGO_API_BASE_URL}/v1/credit-notes/${encodeURIComponent(creditNoteId)}`,
-      { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
-      timeoutMs,
-    );
-  } catch (err) {
-    if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
-    throw new SiigoApiError("service_unavailable", "No se pudo leer la nota crédito verificada en Siigo.");
-  }
-  if (!res.ok) {
-    throw new SiigoApiError("default", `No se pudo leer la nota crédito verificada (HTTP ${res.status}).`, res.status);
-  }
+  const send = async () => {
+    const timeoutMs = lookupTimeoutMs(deadline);
+    if (timeoutMs <= 0) throw new ReconciliationBudgetExhaustedError(what);
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        `${siigoApiBaseUrl()}/v1/credit-notes/${encodeURIComponent(creditNoteId)}`,
+        { headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` } },
+        timeoutMs,
+      );
+    } catch (err) {
+      if (err instanceof HttpTimeoutError) throw lookupTimeoutError(timeoutMs, what);
+      throw new SiigoApiError("service_unavailable", "No se pudo leer la nota crédito verificada en Siigo.");
+    }
+    if (!res.ok) {
+      throw new SiigoApiError(
+        "default",
+        `No se pudo leer la nota crédito verificada (HTTP ${res.status}).`,
+        res.status,
+        retryAfterOf(res),
+      );
+    }
+    return { res, timeoutMs };
+  };
+  const { res, timeoutMs } = await withRateLimitWait(send, deadline, wait, what);
   const parsed = siigoCreditNoteResponseSchema.safeParse(await readJson(res, timeoutMs, what));
   if (!parsed.success) {
     throw new SiigoApiError("invalid_payload", "La nota crédito verificada en Siigo no tiene el formato esperado.");
@@ -203,15 +235,17 @@ export async function fetchCreditNoteDetail(
  * Full reconciliation: does a credit note against `invoiceId` exist, and if
  * so, what is it? Returns null only when Siigo answered and it is genuinely
  * absent. `deadline` (task 1.6) caps every lookup at the time left in the
- * request; running out throws `ReconciliationBudgetExhaustedError`.
+ * request; running out throws `ReconciliationBudgetExhaustedError`. `wait`
+ * (task 10.8): one wait on a 429 for the whole reconciliation.
  */
 export async function reconcileCreditNote(
   invoiceId: string,
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
+  wait?: RateLimitWait,
 ): Promise<SiigoCreditNoteResponse | null> {
-  const hit = await findCreditNoteByInvoice(invoiceId, accessToken, partnerId, deadline);
+  const hit = await findCreditNoteByInvoice(invoiceId, accessToken, partnerId, deadline, { rateLimitWait: wait });
   if (!hit) return null;
-  return fetchCreditNoteDetail(hit.id, accessToken, partnerId, deadline);
+  return fetchCreditNoteDetail(hit.id, accessToken, partnerId, deadline, wait);
 }
