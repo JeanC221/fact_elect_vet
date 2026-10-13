@@ -7767,7 +7767,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     crédito»; `handleAnnul` rechaza NC (defensa extra). Tests: 4 casos de render por `documentKind`. Gates: `tsc` 0 ·
     3.925 tests / 146 archivos.
 
-- [ ] **13.9 — 👤 Medir descargas reales en sandbox**
+- [x] **13.9 — 👤 Medir descargas reales en sandbox**
   - Modelo: **Sonnet** (script de medición + docs).
   - Archivos: `scripts/medir-t13-descargas.ts` (nuevo).
   - Qué mide: PDF y XML de una factura de sandbox y PDF de una NC de sandbox (y si `/v1/credit-notes/{id}/xml`
@@ -7791,10 +7791,17 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     | `/v1/credit-notes/{id}/pdf` | 200 | JSON `{id, base64}` → PDF 77.904 B | 103.929 B | 2,4 s |
     | `/v1/credit-notes/{id}/xml` | **400** | JSON `{status, errors}` | 230 B | 0,2 s |
 
-    **Conclusiones:** PDF de factura y de NC confirmados (JSON base64, hasta ~3 s: el timeout de 30 s sobra). Ningún XML
-    respondió 200 ⇒ **el 409 de NC se mantiene**. El 400 del XML de factura **no está diagnosticado**: el script no
-    imprimió el mensaje (Siigo usa `errors` en minúscula; corregido). Antes de ocultar el botón XML de facturas, repetir
-    la medición y leer el mensaje (puede ser «no soportado» o un requisito del sandbox).
+    **Segunda corrida (con mensaje):** ambos XML ⇒ 400 `invalid_document: The id field has an invalid value`, con el
+    mismo id que sí sirve para el PDF. El mensaje **no** dice «endpoint no soportado»: apunta al estado del documento
+    (probable: XML disponible solo si la DIAN lo aceptó; los documentos de sandbox no se timbran). Es una hipótesis, no
+    un hecho medido. El PDF de factura tardó **19,4 s** en esta corrida (3,1 s en la anterior): el timeout de 30 s se
+    queda justo, no sobra.
+
+    **Conclusiones:**
+    - PDF de factura y de NC: confirmados (JSON `{id, base64}` → PDF), 2–19 s.
+    - XML de NC: no hay 200 ⇒ **el 409 se mantiene** (sin microtarea).
+    - XML de factura: **no ocultar el botón** con esta evidencia; en sandbox no se puede probar. Queda abierto hasta
+      medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
 
 - [ ] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
