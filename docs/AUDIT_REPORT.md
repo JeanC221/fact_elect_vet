@@ -7879,6 +7879,18 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
 7. **Orden por defecto del historial:** hoy el más viejo primero. **Recomendación:** el más nuevo primero. **Por
    defecto:** el más nuevo primero.
 
+**Respuestas de Jean (2026-10-13): «déjalas por defecto».**
+
+| # | Decisión vigente |
+|---|---|
+| 1 | Se pagina ahora (13.10–13.16) |
+| 2 | XML de NC deshabilitado («Descárguelo desde Siigo Nube») hasta que 13.9 mida otra cosa |
+| 3 | `SIIGO_SANDBOX_MODE` se borra del código y del README en 13.5/13.20; 👤 Jean la borra de Vercel cuando quiera |
+| 4 | Zod por fila solo en el historial |
+| 5 | Índice duplicado de `invoices.consultation_id` se deja como está |
+| 6 | `playwright-core` como `devDependency` (13.17) |
+| 7 | Historial ordenado del más nuevo al más viejo por defecto |
+
 ### 14.7 Fuera de alcance
 
 - **T7** (notificación sonora) y la **decisión de hosting** (§2, se revisa tras T7).
@@ -8002,6 +8014,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
 | 8.7 | (este commit) | 3.819 | 2026-10-13 | Login por persona: `staff_users` primero (activa ⇒ su hash; desactivada o fila inutilizable ⇒ señuelo, gana sobre el par de env), luego el par de env con `LEGACY_SHARED_LOGIN` encendido; 1 derivación por intento en todas las ramas, mismo mensaje. Señuelo `decoyPasswordHash()` a 2^17 sin derivar, memoizado. Tabla caída ⇒ `store_unavailable` sin derivar. Rehash tras éxito; `last_login_at` con `after()`; `auth.login` con `actor_user_id`. `/code-review high`: 8 hallazgos, 5 aplicados. 👤 regenerar los dos hashes de env a 2^17 antes de desplegar. Gates: 142 archivos / 3.819 tests, `tsc` 0, build exit 0 |
 | 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
 | plan T13 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14: desglose de T13 (21 microtareas, 6 👤). Medido en `1a68fa3`: fixtures de `src/mocks` en 2 chunks del navegador (`CLI-001`, «María García López», id de pago `10948`) importados por la cola, `page.tsx` (drawer y payload) y Ajustes → Mapeo; el servidor rechaza un id mock antes del claim. Historial: la UI ya pagina en el cliente; el servidor manda la tabla entera cada 20 s y valida el arreglo entero (D4); 5 consumidores dependen de la tabla completa (respaldo de la cola, NC parcial, contador DIAN, panel DIAN, búsqueda/orden). Producción (MCP, solo lectura): 6 filas, ~752 B/fila, sin índice en `created_at`, 0 NC; `catalog_mapping.payments` con 3 ids idénticos al fixture (sin verificar en Siigo). Descarga: NC por `/v1/invoices/` (`siigoApi.ts:286`), GET a 120 s con el cuerpo sin tope, token sin deadline, sin `maxDuration`; `siigoAuth` ya usa `fetchWithTimeout` (§H 1.9 desactualizado). SDK oficial: `/v1/credit-notes/{id}/pdf` sí, XML de NC no. README: 3 variables inexistentes, 8 sin documentar, TTL 24 h (real 8 h), `middleware.ts`. Diseño: offset + total con lista blanca de orden, validación por fila, sin índice nuevo; CSP por medición en vez de colector. `tsc` 0, vitest 3.895/144, `next build` exit 0 |
+| plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
 
 ## H. Hallazgos durante la ejecución
 
