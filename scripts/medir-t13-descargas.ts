@@ -119,7 +119,8 @@ function describeBody(r: Raw): string {
 }
 
 function errorDetail(body: Rec): string {
-  const first = Array.isArray(body.Errors) && isRec(body.Errors[0]) ? body.Errors[0] : body;
+  const list = body.Errors ?? body.errors;
+  const first = Array.isArray(list) && isRec(list[0]) ? list[0] : isRec(list) ? list : body;
   const parts = [first.Code ?? first.code, first.Message ?? first.message].filter((x): x is string => typeof x === "string");
   return parts.length ? ` · ${parts.join(": ").slice(0, 200)}` : "";
 }

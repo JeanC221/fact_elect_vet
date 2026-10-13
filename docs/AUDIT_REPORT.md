@@ -7782,6 +7782,19 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `fetchDocumentFile`: éste bloquea el XML de NC y no expone status/Content-Type). ≤ 7 peticiones. Uso:
     `npx tsx --env-file=.env.local scripts/medir-t13-descargas.ts [INVOICE_ID] [CREDIT_NOTE_ID]`. Pegar la tabla aquí y
     marcar `[x]`.
+  - **Medido (2026-10-13, sandbox, 7 peticiones):**
+
+    | Endpoint | HTTP | Cuerpo | Tamaño | Tiempo |
+    |---|---|---|---|---|
+    | `/v1/invoices/{id}/pdf` | 200 | JSON `{id, base64}` → PDF 83.855 B | 111.865 B | 3,1 s |
+    | `/v1/invoices/{id}/xml` | **400** | JSON `{status, errors}` | 230 B | 0,4 s |
+    | `/v1/credit-notes/{id}/pdf` | 200 | JSON `{id, base64}` → PDF 77.904 B | 103.929 B | 2,4 s |
+    | `/v1/credit-notes/{id}/xml` | **400** | JSON `{status, errors}` | 230 B | 0,2 s |
+
+    **Conclusiones:** PDF de factura y de NC confirmados (JSON base64, hasta ~3 s: el timeout de 30 s sobra). Ningún XML
+    respondió 200 ⇒ **el 409 de NC se mantiene**. El 400 del XML de factura **no está diagnosticado**: el script no
+    imprimió el mensaje (Siigo usa `errors` en minúscula; corregido). Antes de ocultar el botón XML de facturas, repetir
+    la medición y leer el mensaje (puede ser «no soportado» o un requisito del sandbox).
 
 - [ ] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
