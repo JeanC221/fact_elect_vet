@@ -580,9 +580,26 @@ describe("describeHistoryRepair (task 3.8)", () => {
 
 describe("describeLogin (task 3.9)", () => {
   it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → auth.login ok with role %s only", (admin, role) => {
-    const e = describeLogin(admin);
-    expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role } });
-    expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null });
+    const e = describeLogin(admin, null);
+    expect(e).toEqual({ event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: null });
+    expect(sanitizeAuditEvent(e)).toMatchObject({ event: "auth.login", actor_role: role, detail: { role }, code: null, actor_user_id: null });
+  });
+
+  it("T8 (8.7): a person's login carries their staff_users id, lowercased", () => {
+    const id = "0B9F8C1E-2D3A-4B5C-8D6E-7F8091A2B3C4";
+    expect(sanitizeAuditEvent(describeLogin(false, id))?.actor_user_id).toBe(id.toLowerCase());
+  });
+});
+
+describe("actor_user_id (T8, 8.7)", () => {
+  it.each([["not-a-uuid"], [""], [42], ["0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4 "]])("drops %j to null, keeping the event", (value) => {
+    const e = sanitizeAuditEvent({ event: "auth.login", outcome: "ok", actor_role: "admin", actor_user_id: value });
+    expect(e).not.toBeNull();
+    expect(e?.actor_user_id).toBeNull();
+  });
+
+  it("defaults to null when absent", () => {
+    expect(sanitizeAuditEvent({ event: "auth.login", outcome: "ok", actor_role: "admin" })?.actor_user_id).toBeNull();
   });
 });
 

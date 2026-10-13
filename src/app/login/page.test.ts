@@ -46,6 +46,7 @@ import LoginPage from "./page";
 import { AuthError } from "@/services/auth";
 import { authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
 import { LOGIN_FAILED_WINDOW_MS, resetLoginFailureAggregator } from "@/services/auditLog";
+import { RECORD_STAFF_LOGIN_SQL } from "@/services/staffUserStore";
 
 type Action = (values: LoginFormValues) => Promise<{ error: string | null }>;
 
@@ -124,8 +125,40 @@ function expectNoEmail(): void {
 }
 
 describe("loginAction — auth.login (task 3.9)", () => {
+  it("T8 (8.7): a person's login records their staff_users id as actor_user_id", async () => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    authenticate.mockResolvedValue({ token: "t", admin: false, userId: id });
+    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
+    // Both writes after the answer: the event and last_login_at.
+    expect(query).not.toHaveBeenCalled();
+    expect(afterTasks).toHaveLength(2);
+    await runAfterTasks();
+    const params = insertedParams()[0];
+    expect(params.slice(0, 3)).toEqual(["auth.login", "ok", "employee"]);
+    expect(params[11]).toBe(id);
+    expect(query.mock.calls[1][0]).toMatchObject({ text: RECORD_STAFF_LOGIN_SQL, values: [id] });
+    expect(release).toHaveBeenCalledWith(RESERVATION, "success");
+    expectNoEmail();
+  });
+
+  it("T8 (8.7): a failed last_login_at write is one log line, the login already answered", async () => {
+    authenticate.mockResolvedValue({ token: "t", admin: false, userId: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4" });
+    query.mockResolvedValueOnce({ rowCount: 1 }).mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
+    await runAfterTasks();
+    expect(console.error).toHaveBeenCalledWith("[auth] no se pudo registrar last_login_at", "query_failed");
+  });
+
+  it("T8 (8.7): staff_users unreadable ⇒ its message, the attempt returned, no event", async () => {
+    authenticate.mockRejectedValue(new AuthError("store_unavailable"));
+    expect(await submit()).toEqual({ error: authErrorToSpanish("store_unavailable") });
+    expect(release).toHaveBeenCalledWith(RESERVATION, "not_checked");
+    await runAfterTasks();
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and nothing else", async (admin, role) => {
-    authenticate.mockResolvedValue({ token: "t", admin });
+    authenticate.mockResolvedValue({ token: "t", admin, userId: null });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Nothing is written before the response is sent.
     expect(query).not.toHaveBeenCalled();
@@ -136,6 +169,7 @@ describe("loginAction — auth.login (task 3.9)", () => {
     expect(params.slice(0, 9)).toEqual(["auth.login", "ok", role, null, null, null, null, null, null]);
     expect(JSON.parse(params[9] as string)).toEqual({ role });
     expect(params[10]).toBe("cle1::abc-123");
+    expect(params[11]).toBeNull(); // shared login: no person
     expectNoEmail();
     const text = JSON.stringify(query.mock.calls);
     for (const leaked of ["UA-Secret", "203.0.113.9"]) expect(text).not.toContain(leaked);

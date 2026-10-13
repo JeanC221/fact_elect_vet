@@ -8,6 +8,7 @@ import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
 import { toCents } from "@/schemas/provet";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
 import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
+import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -117,6 +118,9 @@ export const auditEventSchema = z.object({
   amount_cents: z.number().int().safe().nullable(),
   detail: z.record(z.unknown()).nullable(),
   vercel_id: z.string().min(1).max(200).nullable(),
+  // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared
+  // login, anonymous or system. 8.12 fills it on every other event.
+  actor_user_id: z.string().regex(STAFF_ID_PATTERN).transform((id) => id.toLowerCase()).nullable(),
 });
 
 export type AuditEvent = z.infer<typeof auditEventSchema>;
@@ -125,7 +129,7 @@ export type AuditEventInput = Pick<AuditEvent, "event" | "outcome" | "actor_role
   Partial<Omit<AuditEvent, "event" | "outcome" | "actor_role">>;
 
 const OPTIONAL_FIELDS = [
-  "http_status", "code", "consultation_id", "document_id", "related_id", "amount_cents", "vercel_id",
+  "http_status", "code", "consultation_id", "document_id", "related_id", "amount_cents", "vercel_id", "actor_user_id",
 ] as const;
 
 function sanitizeDetail(event: string, raw: unknown): Record<string, unknown> | null {
@@ -718,7 +722,7 @@ export const describeEditTakeover: AuditDescriber = ({ request, query, status, r
  * Failures are not described here: they go to the per-instance aggregator
  * (`recordLoginFailure`), one row per minute at most, since anyone can send them.
  */
-export function describeLogin(admin: boolean): AuditEventInput {
+export function describeLogin(admin: boolean, userId: string | null): AuditEventInput {
   const role = admin ? "admin" : "employee";
-  return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role } };
+  return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: userId };
 }

@@ -99,6 +99,18 @@ export async function hashPassword(password: string): Promise<string> {
   return [PREFIX, N, r, p, toB64Url(salt), toB64Url(derived)].join(SEP);
 }
 
+/**
+ * T8 (8.7) — a value in the stored format at the CURRENT `SCRYPT_PARAMS`, with
+ * a random salt and a random "derived key", that no password verifies against
+ * (2^-256). The login derives against it when there is no usable credential, so
+ * that attempt costs one full derivation like a real one. Built WITHOUT
+ * deriving: the caller memoizes it per instance.
+ */
+export function decoyPasswordHash(): string {
+  const { N, r, p, keylen } = SCRYPT_PARAMS;
+  return [PREFIX, N, r, p, toB64Url(randomBytes(SALT_BYTES)), toB64Url(randomBytes(keylen))].join(SEP);
+}
+
 /** What is wrong with a stored credential, if anything. */
 export type StoredHashDiagnosis =
   | { kind: "ok"; reason: "" }

@@ -6922,7 +6922,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     de parámetros; #7 HMAC por verificación (µs; cachearlo añade estado); #8 email del token sin comparar con la fila
     (solo se muestra; no hay comando que cambie un email; 8.14 mostrará `display_name` de la fila).
 
-- [ ] **8.7 — Login por persona**
+- [x] **8.7 — Login por persona**
   - Modelo: **Opus** — autenticación.
   - Archivos: `src/app/login/page.tsx`, `src/services/auth.ts` (`authenticate`), `src/mappers/auth.ts` (+ tests).
   - Cambio: §13.2-D pasos 1, 4, 5; señuelo memoizado; mensajes sin enumeración (inexistente = desactivado = clave
@@ -6931,12 +6931,46 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     `actor_user_id`; env siguen entrando con el modo encendido.
   - Commit: `feat(auth): authenticate staff against the users table`
   - Depende de: 8.2, 8.5, 8.6.
+  - **Resultado (2026-10-13):** `authenticate(email, password)` ⇒ `{ token, admin, userId }`. Orden: (1) con
+    `LEGACY_SHARED_LOGIN` encendido, diagnóstico de los dos hashes de env **para todo intento y antes de leer la tabla**
+    (un hash roto ⇒ `missing_credentials` para cualquier correo; apagado ⇒ las env ni se miran); (2)
+    `lookupStaffUserByEmail` (nuevo en `staffUserStore.ts`: `found` | `absent` | `unusable`; `findStaffUserByEmail` queda
+    como envoltorio); (3) candidato: fila activa ⇒ su hash; fila desactivada **o inutilizable** (no pasa el Zod) ⇒
+    señuelo, aunque un par de env tenga ese correo (la fila gana); sin fila y modo encendido ⇒ par de env; si no ⇒
+    señuelo; (4) **un solo `verifyPassword`** en todas las ramas; inexistente = desactivado = clave errónea ⇒
+    `invalid_credentials` (mismo mensaje). Señuelo: `decoyPasswordHash()` (nuevo en `passwordHash.ts`): formato
+    `scrypt.` con los `SCRYPT_PARAMS` vigentes, sal y «derivada» aleatorias, **sin derivar** para crearlo, memoizado
+    por instancia. Error al leer `staff_users` ⇒ `store_unavailable` («No se pudo verificar el acceso…») **antes de
+    derivar**; la página devuelve el intento (`not_checked`). Éxito de persona: rehash si `needsRehash` (condicionado al
+    hash verificado; fallo ⇒ log, el login sigue) y token con el hash que quedó en la fila; `last_login_at` vía
+    `recordLogin` **con `after()`** tras responder (nunca lanza). `auth.login` lleva `actor_user_id` (columna nueva en
+    `auditEventSchema` + `INSERT`, uuid o `NULL`; el resto de eventos en 8.12). `loginFormSchema`: máximo 128.
+    **Desvío:** el mínimo de 15 de la pregunta 4 **no** se aplica al login (las contraseñas compartidas de env pueden
+    ser más cortas y siguen entrando hasta la fase 4) ⇒ va donde se elige la contraseña, **8.8**. `withAudit`/`schedule`
+    sin cambios.
+    **Aceptación (tests):** espía sobre `verifyPassword` (`authTiming.test.ts`): 1 llamada en inexistente, desactivado
+    (contra el señuelo, no contra su hash), contraseña errónea, éxito, par de env con el modo apagado; **0** con la tabla
+    caída; señuelo idéntico entre llamadas y con N=2^17. `auth.login` con `actor_user_id` (página: parámetro 12) y
+    `NULL` para `legacy:*`; env siguen entrando con el modo encendido (tests de A-3 intactos) y dejan de entrar con
+    `off`. Mutación «desactivado usa su hash» ⇒ 2 tests fallan.
+    `/code-review high`: 8 hallazgos, 5 aplicados: #1 el diagnóstico de env solo para los correos compartidos los
+    respondía al instante con otro mensaje y sin contar el intento (oráculo de enumeración sin límite) ⇒ diagnóstico
+    para todo intento antes de leer la tabla; #4 una fila corrupta = «no existe» caía al par de env ⇒ `unusable`; #6
+    `last_login_at` fuera del camino crítico (`after()`); #7 comentario falso en la página; #8 formato del señuelo
+    copiado ⇒ `decoyPasswordHash()` dueño en `passwordHash.ts`. Descartados: #3 `mcp` no se impone ⇒ es **8.8** (sin
+    despliegue entre 8.7 y 8.8); #5 tabla caída bloquea también las env ⇒ intentar el par de env sin poder leer la
+    tabla daría un oráculo de los correos compartidos durante la caída y con la BD caída la app no funciona igual; #2
+    timing: el señuelo deriva a 2^17 y los hashes de env a 2^14 responden ~400 ms antes ⇒ revela los **dos correos
+    compartidos** (no los de las personas, todos a 2^17 por el script). No se iguala sin una segunda derivación.
+    **👤 Jean, antes de desplegar T8 (fase 1):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` con
+    `scripts/gen-password-hash.ts` (salen a 2^17); el `console.warn` de cada login lo recuerda mientras no se haga.
 
 - [ ] **8.8 — Cambio de contraseña obligatorio**
   - Modelo: **Opus** — autenticación.
   - Archivos: `src/app/settings/password/page.tsx` (nuevo), `src/proxy.ts` (redirección `mcp`), `src/components/
     PasswordChangeForm.tsx` (nuevo) (+ tests).
-  - Cambio: §13.2-E, segunda viñeta.
+  - Cambio: §13.2-E, segunda viñeta. Contraseña nueva: **mínimo 15, máximo 128** (`PASSWORD_MAX_LENGTH` de
+    `mappers/auth.ts`; pregunta 4) y con la misma normalización que el login (`trim`, como `loginFormSchema`).
   - Aceptación: con `mcp` toda página redirige y toda API responde 403 `password_change_required` salvo la de cambio
     y el logout; tras cambiar, la sesión sigue viva con el `sv` nuevo y las demás sesiones de esa persona mueren.
   - Commit: `feat(auth): force a password change on first login`
@@ -7200,6 +7234,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
 | 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
 | 8.6 | (este commit) | 3.782 | 2026-10-13 | Token v2 `{ sub, role, sv, mcp, email }` (v1 ⇒ relogin forzado). `sessionToken.ts` (sin I/O, lo usa el proxy): `sv` de persona = HMAC(id, hash, epoch), `legacy:*` con el `cv` de A-3 y `LEGACY_SHARED_LOGIN` (solo `off` apaga). `verifySession` (DAL, `auth.ts`): fila de `staff_users` (caché 60 s) ⇒ activo, rol, `sv`, `mcp`; BD caída ⇒ 503 `session_store_unavailable` en `routeGuard`, el proxy deja pasar. `/code-review high`: 9 hallazgos, 4 aplicados. Gates: 142 archivos / 3.782 tests, `tsc` 0, build exit 0 |
+| 8.7 | (este commit) | 3.819 | 2026-10-13 | Login por persona: `staff_users` primero (activa ⇒ su hash; desactivada o fila inutilizable ⇒ señuelo, gana sobre el par de env), luego el par de env con `LEGACY_SHARED_LOGIN` encendido; 1 derivación por intento en todas las ramas, mismo mensaje. Señuelo `decoyPasswordHash()` a 2^17 sin derivar, memoizado. Tabla caída ⇒ `store_unavailable` sin derivar. Rehash tras éxito; `last_login_at` con `after()`; `auth.login` con `actor_user_id`. `/code-review high`: 8 hallazgos, 5 aplicados. 👤 regenerar los dos hashes de env a 2^17 antes de desplegar. Gates: 142 archivos / 3.819 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

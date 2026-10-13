@@ -31,7 +31,7 @@ describe("writeAuditEvent", () => {
     expect(query).toHaveBeenCalledTimes(1);
     const [sql, params] = query.mock.calls[0];
     expect(sql).toMatch(/^INSERT INTO audit_events/);
-    expect(params).toHaveLength(11);
+    expect(params).toHaveLength(12);
     const text = JSON.stringify(params);
     for (const leaked of ["a@b.co", "123", "Ana", "boom", "email", "identification", "message"]) {
       expect(text).not.toContain(leaked);

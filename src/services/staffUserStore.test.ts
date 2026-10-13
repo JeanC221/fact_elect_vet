@@ -17,6 +17,7 @@ vi.mock("@/services/db", () => ({
 import {
   findStaffUserById,
   findStaffUserByEmail,
+  lookupStaffUserByEmail,
   recordStaffLogin,
   updateStaffPasswordHash,
   bumpStaffSessionEpoch,
@@ -291,6 +292,22 @@ describe("corrupt row", () => {
     poolQuery.mockResolvedValueOnce(found({ id: "ana@clinica.co" }));
     expect(await findStaffUserByEmail("ana@clinica.co")).toBeNull();
     expect(JSON.stringify(errorLog.mock.calls[0])).not.toContain("ana@clinica.co");
+  });
+});
+
+describe("lookupStaffUserByEmail (8.7)", () => {
+  it("tells a found person, no row and an unusable row apart", async () => {
+    poolQuery.mockResolvedValueOnce(found()).mockResolvedValueOnce(NONE).mockResolvedValueOnce(found({ role: "owner" }));
+    expect(await lookupStaffUserByEmail("ana@clinica.co")).toMatchObject({ kind: "found", user: { id: ID } });
+    expect(await lookupStaffUserByEmail("nadie@clinica.co")).toEqual({ kind: "absent" });
+    expect(await lookupStaffUserByEmail("ana@clinica.co")).toEqual({ kind: "unusable" });
+    expect(errorLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("an email the table cannot hold is absent without a query", async () => {
+    expect(await lookupStaffUserByEmail("   ")).toEqual({ kind: "absent" });
+    expect(await lookupStaffUserByEmail(`${"a".repeat(250)}@x.co`)).toEqual({ kind: "absent" });
+    expect(poolQuery).not.toHaveBeenCalled();
   });
 });
 

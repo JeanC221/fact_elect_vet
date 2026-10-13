@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SCRYPT_PARAMS,
+  decoyPasswordHash,
   describeStoredHash,
   hashPassword,
   needsRehash,
@@ -195,5 +196,22 @@ describe("passwordHash (D1)", { timeout: 20_000 }, () => {
     for (const bad of ["", "scrypt.", "scrypt.a.b.c.d.e", "scrypt.16384.8.1.onlyfour", "....."]) {
       expect(await verifyPassword("Adm1n#2026", bad)).toBe(false);
     }
+  });
+});
+
+describe("decoyPasswordHash (T8, 8.7)", { timeout: 20_000 }, () => {
+  it("is a well-formed hash at the CURRENT parameters, so it costs one full derivation", () => {
+    const decoy = decoyPasswordHash();
+    expect(describeStoredHash(decoy).kind).toBe("ok");
+    expect(needsRehash(decoy)).toBe(false);
+    const [, N, r, p] = decoy.split(".");
+    expect([Number(N), Number(r), Number(p)]).toEqual([SCRYPT_PARAMS.N, SCRYPT_PARAMS.r, SCRYPT_PARAMS.p]);
+  });
+
+  it("verifies against no password, and is random per call", async () => {
+    const decoy = decoyPasswordHash();
+    expect(await verifyPassword("", decoy)).toBe(false);
+    expect(await verifyPassword("una frase larga de prueba", decoy)).toBe(false);
+    expect(decoyPasswordHash()).not.toBe(decoy);
   });
 });

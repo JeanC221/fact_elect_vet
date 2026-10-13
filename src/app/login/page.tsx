@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
 import { loginFormSchema, authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
-import { AuthError, StaffUserStoreError, authenticate, verifySession } from "@/services/auth";
+import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
 import { describeLogin } from "@/mappers/auditEvent";
@@ -49,17 +49,22 @@ export default async function LoginPage() {
 
     let sessionToken: string;
     let isAdmin: boolean;
+    let userId: string | null;
     try {
       const result = await authenticate(parsed.data.email, parsed.data.password);
       sessionToken = result.token;
       isAdmin = result.admin;
+      userId = result.userId;
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_credentials") {
         // The reservation already counts this failure.
         schedule(() => recordLoginFailure("invalid_credentials"));
       } else if (error instanceof AuthError) {
-        // A deployment fault, not a guess: it must not lock anyone out. An
-        // unexpected error keeps the count (a derivation may have run).
+        // A deployment fault or `staff_users` unreadable, not a wrong
+        // password: it must not lock anyone out. (Only a fingerprint that
+        // cannot be derived comes after a derivation — and after a CORRECT
+        // password, so it is no free guess.) An unexpected error keeps the
+        // count (a derivation may have run).
         await releaseLoginAttempt(attempt.reservation, "not_checked");
       }
       if (error instanceof AuthError) return { error: authErrorToSpanish(error.code) };
@@ -71,7 +76,10 @@ export default async function LoginPage() {
     (await cookies()).set(createRoleCookie(isAdmin));
     // Only once the session exists; after() still runs when redirect() throws.
     const vercelId = (await headers()).get("x-vercel-id");
-    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin), vercel_id: vercelId }));
+    schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));
+    // T8 (8.7): `last_login_at`, after answering (never throws).
+    const personId = userId;
+    if (personId !== null) schedule(() => recordLogin(personId));
     redirect("/");
   }
 

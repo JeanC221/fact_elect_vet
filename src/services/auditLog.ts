@@ -13,8 +13,8 @@ export const AUDIT_WRITE_TIMEOUT_MS = 3_000;
 export const LOGIN_FAILED_WINDOW_MS = 60_000;
 
 const INSERT_SQL = `INSERT INTO audit_events
-  (event, outcome, actor_role, http_status, code, consultation_id, document_id, related_id, amount_cents, detail, vercel_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`;
+  (event, outcome, actor_role, http_status, code, consultation_id, document_id, related_id, amount_cents, detail, vercel_id, actor_user_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`;
 
 function logFailure(event: unknown): void {
   console.error("[audit] no se pudo registrar el evento", typeof event === "string" ? event : "desconocido");
@@ -31,6 +31,7 @@ export async function writeAuditEvent(input: AuditEventInput): Promise<void> {
       .query(INSERT_SQL, [
         e.event, e.outcome, e.actor_role, e.http_status, e.code, e.consultation_id, e.document_id,
         e.related_id, e.amount_cents, e.detail === null ? null : JSON.stringify(e.detail), e.vercel_id,
+        e.actor_user_id,
       ])
       .then(() => true as const);
     insert.catch(() => undefined); // a late rejection after the timeout must not go unhandled

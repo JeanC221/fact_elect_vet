@@ -174,17 +174,35 @@ export async function findStaffUserById(id: string): Promise<StaffUser | null> {
 }
 
 /**
+ * What the login finds for an email (8.7). `unusable` = a row exists but fails
+ * `staffUserRowSchema` (logged): for the login it is NOT «no such person» —
+ * treating it as absent would hand that email to the shared env pair.
+ */
+export type StaffEmailLookup =
+  | { kind: "found"; user: StaffUser }
+  | { kind: "absent" }
+  | { kind: "unusable" };
+
+/**
  * The person trying to log in. Neither served from nor stored in the cache:
  * the login reads the current hash and state, and its own writes
  * (`recordStaffLogin`, rehash) invalidate the id right after anyway. The
  * email is normalized as the table stores it.
  */
-export async function findStaffUserByEmail(email: string): Promise<StaffUser | null> {
-  if (typeof email !== "string") return null;
+export async function lookupStaffUserByEmail(email: string): Promise<StaffEmailLookup> {
+  if (typeof email !== "string") return { kind: "absent" };
   const normalized = normalizeStaffEmail(email);
-  if (normalized === "" || charLength(normalized) > STAFF_EMAIL_MAX_LENGTH) return null;
+  if (normalized === "" || charLength(normalized) > STAFF_EMAIL_MAX_LENGTH) return { kind: "absent" };
   const result = await run(FIND_STAFF_USER_BY_EMAIL_SQL, [normalized]);
-  return result.rows.length > 0 ? parseRow(result.rows[0]) : null;
+  if (result.rows.length === 0) return { kind: "absent" };
+  const user = parseRow(result.rows[0]);
+  return user ? { kind: "found", user } : { kind: "unusable" };
+}
+
+/** `lookupStaffUserByEmail` where an unusable row counts as no user. */
+export async function findStaffUserByEmail(email: string): Promise<StaffUser | null> {
+  const found = await lookupStaffUserByEmail(email);
+  return found.kind === "found" ? found.user : null;
 }
 
 // ── Writes ─────────────────────────────────────────────────────────────────
