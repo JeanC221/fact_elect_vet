@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
-import { partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
+import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 const SINCE = "2026-10-05T15:30:00.000Z"; // 10:30 Bogotá
@@ -121,5 +121,54 @@ describe("partitionQueueRows", () => {
     const input = [row("P", CASES.PENDIENTE)];
     partitionQueueRows(input, "unavailable", new Set());
     expect(input[0].queueState).toBe(CASES.PENDIENTE);
+  });
+});
+
+describe("13.12 — fallback filter from the last verified server state", () => {
+  const LEGACY = S("FACTURADO", "legacy_history", "Facturada (registro sin claim)"); // B9: no claim
+  const INVOICED = S("FACTURADO", null, null);
+  const live = [row("P", CASES.PENDIENTE), row("F", INVOICED), row("L", LEGACY), row("R", CASES.REBILL)];
+  const ids = (r: { rows: ConsultationQueueRow[] }) => r.rows.map((x) => x.id);
+
+  it.each([
+    // [case, status, verified set, history page, listed, unverified]
+    ["verified ⇒ unchanged (the set is not consulted)", "ok", new Set(["P", "R"]), new Set<string>(), ["P", "R"], false],
+    ["unavailable with set ⇒ hides FACTURADO incl. legacy_history", "unavailable", new Set(["F", "L"]), new Set<string>(), ["P", "R"], true],
+    ["unavailable without set ⇒ as today without history: list + unverified", "unavailable", new Set<string>(), new Set<string>(), ["P", "F", "L", "R"], true],
+    ["unavailable: set ∪ loaded history page", "unavailable", new Set(["F"]), new Set(["L"]), ["P", "R"], true],
+    ["no fetch yet (cached rows) with set ⇒ hides FACTURADO", null, new Set(["F", "L"]), new Set<string>(), ["P", "R"], true],
+  ] as const)("%s", (_case, status, verified, page, listed, unverified) => {
+    const filter = new Set([...verified, ...page]);
+    const r = partitionQueueRows(live, status, filter);
+    expect(ids(r)).toEqual(listed);
+    expect(r.unverified).toBe(unverified);
+  });
+
+  it("verified poll ⇒ next set is exactly its FACTURADO rows (legacy_history included)", () => {
+    const next = nextVerifiedInvoicedIds(live, "ok", new Set(["R", "GONE"]));
+    // R was annulled and is billable again; GONE left the queue window.
+    expect([...next].sort()).toEqual(["F", "L"]);
+  });
+
+  it("verified poll, row the server could not classify ⇒ keeps its previous membership", () => {
+    const next = nextVerifiedInvoicedIds([row("A", null), row("B", null), row("F", INVOICED)], "ok", new Set(["A"]));
+    expect([...next].sort()).toEqual(["A", "F"]);
+  });
+
+  it("verified poll with the same verdict ⇒ the same Set object (no write, no re-render)", () => {
+    const prev = new Set(["L", "F"]);
+    expect(nextVerifiedInvoicedIds(live, "ok", prev)).toBe(prev);
+  });
+
+  it.each(["unavailable", null] as const)("%s poll ⇒ the previous set, untouched", (status) => {
+    const prev = new Set(["F"]);
+    expect(nextVerifiedInvoicedIds([row("F", CASES.PENDIENTE)], status, prev)).toBe(prev);
+  });
+
+  it("end to end: verified poll, then the server state goes away ⇒ invoiced rows stay hidden", () => {
+    const verified = nextVerifiedInvoicedIds(live, "ok", new Set());
+    const r = partitionQueueRows(live, "unavailable", verified);
+    expect(ids(r)).toEqual(["P", "R"]);
+    expect(r.rows.every((x) => x.queueState === null)).toBe(true);
   });
 });

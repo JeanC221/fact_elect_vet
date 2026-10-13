@@ -223,7 +223,7 @@ export const formatCOP = (value: number): string =>
  * same day boundary, as the one already fixed in `provetToSiigo.ts`.
  *
  * Display only. Sorting and filtering operate on the underlying `Date`
- * (`tableSort.ts` compares `getTime()`; `filterInvoiceHistory` never reads a
+ * (`tableSort.ts` compares `getTime()`; the history filter never reads a
  * date), so shifting the rendered day does not move any row.
  */
 export const formatDate = (value: Date): string =>
@@ -257,7 +257,7 @@ export function buildConsultationQueue(consultations: Consultation[], clients: C
       provetStatus: c.status, createdAt: c.created_at,
       totalMismatch: detectTotalMismatch(c.total, items),
       fullyReversed: detectFullReversal(c.total, items),
-      // The mock `Consultation` domain (used only by page.tsx's demo mode)
+      // The mock `Consultation` domain (tests only since T13 / 13.2)
       // has no credit-note concept — real Provet consultations always come
       // through `buildQueueFromProvet` (provetToQueue.ts) instead.
       hasCreditNote: false,
@@ -284,7 +284,7 @@ export interface QuickEditDetail {
   /**
    * C-18 guard, carried through from the queue row. See
    * `ConsultationQueueRow.hasCreditNote`. Optional — and treated as `false`
-   * when absent — so the mock/demo `Consultation` domain (`buildQuickEditDetail`)
+   * when absent — so the mock `Consultation` domain (`buildQuickEditDetail`, tests only)
    * and existing fixtures that predate C-18 don't need to state it.
    */
   hasCreditNote?: boolean;
@@ -395,6 +395,32 @@ export function buildQuickEditDetail(consultations: Consultation[], clients: Cli
     items,
     totalMismatch: detectTotalMismatch(consultation.total, items),
     fullyReversed: detectFullReversal(consultation.total, items),
+  };
+}
+
+/**
+ * T13 / 13.2 — the Quick-Edit detail from the queue row the drawer was opened
+ * on. The dashboard's only source: the row already carries the C-11/C-16/C-18
+ * guards computed from Provet (`provetToQueue.ts`).
+ */
+export function buildQuickEditDetailFromQueueRow(row: ConsultationQueueRow, mapping?: CatalogMapping): QuickEditDetail {
+  return {
+    id: row.id,
+    clientName: row.clientName,
+    identificationType: row.identificationType,
+    identificationNumber: row.identificationNumber,
+    email: row.email,
+    phone: row.phone,
+    patientName: row.patientName,
+    paymentMethod: "",
+    paymentMethodOptions: buildPaymentOptions(mapping),
+    total: row.total,
+    items: row.items,
+    createdAt: row.createdAt,
+    totalMismatch: row.totalMismatch,
+    fullyReversed: row.fullyReversed,
+    hasCreditNote: row.hasCreditNote,
+    customer: row.customer,
   };
 }
 
@@ -518,7 +544,8 @@ export function buildInvoicePayloadFromQuickEdit(
     // `ReversedConsultationError` nor `TotalMismatchError` would fire for it
     // — which is exactly the bug this replaces. `hasCreditNote` only exists
     // on the real-Provet path (`fallbackDetail`); the mock `Consultation`
-    // domain used by page.tsx's demo mode has no credit-note concept.
+    // domain (tests only since T13 / 13.2; page.tsx passes `[]`) has no
+    // credit-note concept.
     const hasCreditNote = consultation ? false : fallbackDetail?.hasCreditNote ?? false;
     if (hasCreditNote) throw new ConsultationHasCreditNoteError(id);
 

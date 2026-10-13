@@ -78,22 +78,6 @@ function provetBaseUrl(): string | null {
   return process.env.PROVET_BASE_URL ?? null;
 }
 
-/** Determine if the app is running in sandbox mode (SIIGO_SANDBOX_MODE=true). */
-function isSandbox(): boolean {
-  return process.env.SIIGO_SANDBOX_MODE === "true";
-}
-
-/** Canned "all online" HealthReport for sandbox/dev mode — never hits external APIs. */
-function mockHealthReport(): HealthReport {
-  const checkedAt = new Date().toISOString();
-  const services: ServiceHealth[] = [
-    { name: "provet", label: LABELS.provet, state: "online", latencyMs: 12, detail: DETAIL.online, checkedAt },
-    { name: "siigo", label: LABELS.siigo, state: "online", latencyMs: 34, detail: DETAIL.online, checkedAt },
-    { name: "dian", label: LABELS.dian, state: "online", latencyMs: 34, detail: DETAIL.online, checkedAt },
-  ];
-  return { services, overall: "online", checkedAt };
-}
-
 /** Siigo health via real OAuth token request. Never throws: online or offline with error message. */
 export async function checkSiigoHealth(credentials?: SiigoCredentials): Promise<ServiceHealth> {
   const name: ServiceName = "siigo";
@@ -119,8 +103,6 @@ export async function checkSiigoHealth(credentials?: SiigoCredentials): Promise<
 }
 
 export async function checkHealth(credentials?: SiigoCredentials): Promise<HealthReport> {
-  if (isSandbox()) return mockHealthReport();
-
   const provetApiKey = process.env.PROVET_API_KEY;
   const provetHeaders = provetApiKey ? { "x-api-key": provetApiKey } : undefined;
   const provetUrl = provetBaseUrl();

@@ -38,11 +38,12 @@ export interface QueuePartition<T extends PartitionableRow> {
 /**
  * Which rows the queue lists.
  * - Server state `ok`: hide FACTURADO, list everything else with its `queueState`.
- * - Anything else (`unavailable`, no fetch yet, cache or mock rows): the pre-5.7
- *   filter by invoice history, and every row's `queueState` is dropped — a state
+ * - Anything else (`unavailable`, no fetch yet, cached rows): the fallback
+ *   filter `invoicedConsultationIds` (13.12: last verified FACTURADO set ∪ the
+ *   loaded history page), and every row's `queueState` is dropped — a state
  *   that was not just read from the server must never be shown as current.
  * A row the server could not classify (`queueState` null/absent) falls back to
- * the history filter too, so it is never offered as pending when it is invoiced.
+ * the same filter, so it is never offered as pending when it is invoiced.
  */
 export function partitionQueueRows<T extends PartitionableRow>(
   rows: T[],
@@ -68,6 +69,32 @@ export function partitionQueueRows<T extends PartitionableRow>(
     out.push(row);
   }
   return { rows: out, hiddenInvoiced, unverified };
+}
+
+/**
+ * Task 13.12 — the fallback filter's memory of the server's verdict
+ * (`docs/AUDIT_REPORT.md` §14.3-A, consumer 2). After a VERIFIED poll
+ * (`status === "ok"`) the consultations the server called FACTURADO
+ * (`legacy_history` rows included) replace the previous set; a row the server
+ * could not classify keeps whatever the previous set said about it. Rows that
+ * left the queue window drop out, so the set stays bounded by the window.
+ * Any other status returns `prev` unchanged: an unverified poll never speaks
+ * for the server. Same contents as `prev` ⇒ `prev` itself, so callers can skip
+ * the write and the re-render.
+ */
+export function nextVerifiedInvoicedIds(
+  rows: readonly PartitionableRow[],
+  status: QueueStateStatus | null,
+  prev: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (status !== "ok") return prev;
+  const next = new Set<string>();
+  for (const row of rows) {
+    const state = row.queueState ?? null;
+    if (state ? state.state === "FACTURADO" : prev.has(row.id)) next.add(row.id);
+  }
+  if (next.size === prev.size && [...next].every((id) => prev.has(id))) return prev;
+  return next;
 }
 
 /** HH:MM in the clinic's zone; the server sends no clock times in its messages (§9.2-B). */

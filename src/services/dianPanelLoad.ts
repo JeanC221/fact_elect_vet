@@ -1,4 +1,6 @@
-import { buildDianPanel, parseHistoryBody, type DianPanelView } from "@/mappers/dianStatusPanel";
+import { z } from "zod";
+import { buildDianPanel, type DianPanelView } from "@/mappers/dianStatusPanel";
+import { invoiceHistoryEntrySchema } from "@/mappers/invoiceHistory";
 import { anomalyCoverageNotice, ANOMALY_MAX_PAGES, dianEventsQuery } from "@/mappers/dianAnomalies";
 import { parseAuditResponse, type AuditEventWire } from "@/mappers/auditAdmin";
 import {
@@ -24,6 +26,13 @@ export interface DianPanelData {
   complete: boolean;
 }
 
+/** `GET /api/invoice-history?view=dian`: the non-accepted documents, capped by the server. */
+const dianViewSchema = z.object({
+  entries: z.array(invoiceHistoryEntrySchema),
+  truncated: z.boolean(),
+  skipped: z.number().int().min(0).default(0),
+});
+
 const get = (url: string) => apiRequest(url, { cache: "no-store" }).catch(() => null);
 
 /** Pages back over the anomaly window; null = a page could not be read. */
@@ -44,18 +53,25 @@ async function loadDianEvents(now: Date): Promise<{ events: AuditEventWire[]; tr
 export async function loadDianPanel(): Promise<DianPanelData | null> {
   const now = new Date();
   const [history, claims, cnClaims, audit] = await Promise.all([
-    get("/api/invoice-history"),
+    get("/api/invoice-history?view=dian"),
     get("/api/invoice-claims"),
     get("/api/credit-note-claims"),
     loadDianEvents(now),
   ]);
-  const entries = history?.ok ? parseHistoryBody(history.data) : null;
-  if (entries === null) return null;
+  const view = history?.ok ? dianViewSchema.safeParse(history.data) : null;
+  if (!view?.success) return null;
+  const { entries, truncated: historyTruncated, skipped } = view.data;
   const claimList = claims?.ok ? parseClaimsResponse(claims.data) : null;
   const cnList = cnClaims?.ok ? parseCreditNoteClaimsResponse(cnClaims.data) : null;
   const notices: PanelNotice[] = [];
   const beat = heartbeatNotice(parseHeartbeat(claims?.ok ? claims.data : null), now);
   if (beat) notices.push(beat);
+  if (historyTruncated) {
+    notices.push({ tone: "warn", text: "Hay más documentos sin aceptar de los que el panel puede mostrar: la lista está incompleta." });
+  }
+  if (skipped > 0) {
+    notices.push({ tone: "warn", text: `${skipped} registro(s) del historial no se pudieron leer por datos inválidos: la lista puede estar incompleta.` });
+  }
   if (claimList === null || cnList === null) {
     notices.push({ tone: "warn", text: "No se pudieron leer los bloqueos de emisión: la lista de NC sin aceptar puede estar incompleta." });
   }
@@ -65,6 +81,6 @@ export async function loadDianPanel(): Promise<DianPanelData | null> {
   return {
     view: buildDianPanel({ history: entries, claims: claimList, creditNoteClaims: cnList, events: audit?.events ?? null, now }),
     notices,
-    complete: claimList !== null && cnList !== null && audit !== null && !audit.truncated,
+    complete: !historyTruncated && skipped === 0 && claimList !== null && cnList !== null && audit !== null && !audit.truncated,
   };
 }

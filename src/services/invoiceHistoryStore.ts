@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
+import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryRead";
 import { closeAnnulmentClaim, markClaimEmitted } from "@/services/invoiceClaims";
 import { closeCreditNoteClaim } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
@@ -57,66 +58,8 @@ export interface AnnulmentWriteResult extends HistoryWriteResult {
   annulledOriginal: InvoiceHistoryEntry | null;
 }
 
-/** Columns of `invoices`, in the order `rowToEntry` expects. */
-export const INVOICE_COLUMNS =
-  "invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at, " +
-  "stamp_requested, document_kind, target_invoice_id, dian_status_raw, dian_checked_at, dian_errors, dian_status_changed_at";
-
-export interface InvoiceRow {
-  invoice_id: string;
-  invoice_number: string | null;
-  cufe: string;
-  status: string;
-  consultation_id: string;
-  payment_method: string;
-  observations: string | null;
-  emitted_at: Date;
-  patient_name: string | null;
-  form_snapshot: unknown;
-  created_at: Date;
-  /** T11 columns (task 11.6): NULL on rows written before them. */
-  stamp_requested: boolean | null;
-  document_kind: string | null;
-  target_invoice_id: string | null;
-  dian_status_raw: string | null;
-  dian_checked_at: Date | null;
-  dian_errors: string | null;
-  /** Task 11.13 — absent in rows read by callers that predate it (mocks). */
-  dian_status_changed_at?: Date | null;
-  /** T8 (8.14): only the history listing selects these (`HISTORY_ACTOR_NAMES_SQL`). */
-  emitted_by_name?: string | null;
-  annulled_by_name?: string | null;
-}
-
-/** T8 (8.14): `display_name` of the people behind a row, by subquery (no join: `staff_users` shares column names with `invoices`). */
-export const HISTORY_ACTOR_NAMES_SQL =
-  "(SELECT s.display_name FROM staff_users s WHERE s.id = invoices.emitted_by) AS emitted_by_name, " +
-  "(SELECT s.display_name FROM staff_users s WHERE s.id = invoices.annulled_by) AS annulled_by_name";
-
-export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
-  return {
-    invoiceId: row.invoice_id,
-    invoiceNumber: row.invoice_number ?? undefined,
-    cufe: row.cufe,
-    status: row.status as InvoiceHistoryEntry["status"],
-    consultationId: row.consultation_id,
-    paymentMethod: row.payment_method,
-    observations: row.observations ?? undefined,
-    emittedAt: row.emitted_at,
-    patientName: row.patient_name ?? undefined,
-    formSnapshot: (row.form_snapshot ?? undefined) as InvoiceHistoryEntry["formSnapshot"],
-    stampRequested: row.stamp_requested ?? undefined,
-    documentKind: (row.document_kind ?? undefined) as InvoiceHistoryEntry["documentKind"],
-    // Blank (never written by the app; a hand edit) → absent, so one row cannot fail the whole history read.
-    targetInvoiceId: row.target_invoice_id?.trim() ? row.target_invoice_id : undefined,
-    dianStatusRaw: row.dian_status_raw ?? undefined,
-    dianCheckedAt: row.dian_checked_at ?? undefined,
-    dianErrors: row.dian_errors ?? undefined,
-    dianStatusChangedAt: row.dian_status_changed_at ?? undefined,
-    emittedByName: row.emitted_by_name?.trim() ? row.emitted_by_name : undefined,
-    annulledByName: row.annulled_by_name?.trim() ? row.annulled_by_name : undefined,
-  };
-}
+// The read side moved to `invoiceHistoryRead.ts` (task 13.10); re-exported so the writers' consumers keep their imports.
+export { HISTORY_ACTOR_NAMES_SQL, INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryRead";
 
 /** A row that fails a REQUIRED field of `invoiceHistoryEntrySchema`: never stored. */
 export class InvalidHistoryEntryError extends Error {

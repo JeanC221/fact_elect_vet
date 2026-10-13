@@ -77,21 +77,19 @@ export function buildInitialRows(cached: ConsultationQueueRow[] | null): Consult
 }
 
 /**
- * Pure fallback decision (directive: only seed mocks on an explicit network
- * error). A network error = a thrown fetch OR a non-2xx HTTP status.
+ * Pure fallback decision. A network error = a thrown fetch OR a non-2xx HTTP status.
  * - success → the fresh live rows, as they are (nothing carried over from prev).
  * - success with empty live rows → [] (genuinely no consultations, not error).
- * - network error + prev empty → seed mocks so the dashboard remains usable.
+ * - network error + prev empty → [] (never invented rows; the caller shows the notice).
  * - network error + prev non-empty → keep prev (never wipe shown data).
  */
 export function decideAfterFetch(
   liveRows: ConsultationQueueRow[],
   prevRows: ConsultationQueueRow[],
   isNetworkError: boolean,
-  mockRows: ConsultationQueueRow[],
 ): ConsultationQueueRow[] {
   if (!isNetworkError) return liveRows;
-  return prevRows.length > 0 ? prevRows : mockRows;
+  return prevRows;
 }
 
 /**
@@ -168,6 +166,53 @@ export function shouldPollNow(
   return now - lastPollAt >= minIntervalMs;
 }
 
+/**
+ * Task 13.12 — the consultations the server called FACTURADO in the last
+ * verified poll (see `nextVerifiedInvoicedIds`). localStorage, not the
+ * per-tab sessionStorage of the queue cache: the set must survive a new tab
+ * and be shared by every tab of the device, since it is what hides invoiced
+ * consultations when the server state is unavailable. Versioned like the
+ * queue cache; bump it if the stored shape changes.
+ */
+export const VERIFIED_INVOICED_KEY = "fact_vet.verifiedInvoicedConsultations.v1";
+
+/**
+ * Read the last verified FACTURADO set. Never throws.
+ * - `null` = storage has nothing to say (no storage, it throws, key absent):
+ *   the caller keeps its in-memory set, which is the only copy when writes fail.
+ * - empty set = the key is corrupt or has the wrong shape (the next verified
+ *   poll overwrites it).
+ */
+export function readVerifiedInvoicedIds(storage?: Storage | null): ReadonlySet<string> | null {
+  const store = storage ?? getSharedStorage();
+  if (!store) return null;
+  let raw: string | null;
+  try {
+    raw = store.getItem(VERIFIED_INVOICED_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string" && id.length > 0)) return new Set();
+    return new Set(parsed as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Persist the verified FACTURADO set; silently no-op if storage is missing or full. */
+export function writeVerifiedInvoicedIds(ids: ReadonlySet<string>, storage?: Storage | null): void {
+  const store = storage ?? getSharedStorage();
+  if (!store) return;
+  try {
+    store.setItem(VERIFIED_INVOICED_KEY, JSON.stringify([...ids]));
+  } catch {
+    // Quota / disabled storage → the set only lives in memory for this tab.
+  }
+}
+
 /** What `/api/consultations` reports about the fetch behind the rows. */
 export interface QueueMeta {
   provetConsultations: number;
@@ -200,7 +245,7 @@ export interface QueueNotice {
  *     there and something downstream filtered it out.
  *
  * Returns null when there is nothing to explain (rows present, or no meta
- * because the render came from cache or the mock fallback).
+ * because the render came from cache).
  */
 export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined): QueueNotice | null {
   if (rowCount > 0 || !meta) return null;

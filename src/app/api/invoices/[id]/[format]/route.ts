@@ -2,11 +2,19 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { SiigoApiError, fetchInvoicePdf, fetchInvoiceXml } from "@/services/siigoApi";
+import { SIIGO_DOWNLOAD_TIMEOUT_MS, SiigoApiError, fetchDocumentFile, type SiigoDocumentKind } from "@/services/siigoApi";
+import { getPool } from "@/services/db";
+import { createDeadline } from "@/services/httpTimeout";
 import { requireSession } from "@/services/routeGuard";
 import { invoiceIdSchema } from "@/schemas/siigoDocumentId";
 
 export const dynamic = "force-dynamic";
+// DOWNLOAD_BUDGET_MS (55 s) + margin for the response.
+export const maxDuration = 60;
+/** One budget for the token request AND the file download. */
+export const DOWNLOAD_BUDGET_MS = 55_000;
+
+const KINDS: readonly SiigoDocumentKind[] = ["invoice", "credit_note", "partial_credit_note"];
 
 const formatSchema = z.enum(["pdf", "xml"]);
 
@@ -42,9 +50,38 @@ export async function GET(
   }
   const format = parsedFormat.data;
 
+  // The endpoint depends on the stored kind, never on anything the client sends.
+  // An id that is not in the history never reaches Siigo.
+  let kind: SiigoDocumentKind;
   try {
-    const { accessToken, partnerId } = await getSiigoAccessToken();
-    const blob = await (format === "pdf" ? fetchInvoicePdf : fetchInvoiceXml)(id, accessToken, partnerId);
+    const { rows } = await getPool().query<{ document_kind: string | null }>(
+      "SELECT document_kind FROM invoices WHERE invoice_id = $1",
+      [id],
+    );
+    if (rows.length === 0) {
+      return NextResponse.json(
+        { error: { code: "invoice_not_found", message: "Ese documento no está en el historial." } },
+        { status: 404 },
+      );
+    }
+    // Rows from before kind tracking have no kind: they were invoices-only.
+    const stored = rows[0].document_kind;
+    kind = KINDS.find((k) => k === stored) ?? "invoice";
+  } catch (err) {
+    console.error("[download] no se pudo leer el tipo de documento:", err);
+    return NextResponse.json(
+      { error: { code: "database_unavailable", message: "La base de datos no respondió. No se consultó a Siigo. Reintente." } },
+      { status: 503 },
+    );
+  }
+
+  const deadline = createDeadline(DOWNLOAD_BUDGET_MS);
+  try {
+    const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
+    const blob = await fetchDocumentFile(
+      id, kind, format, accessToken, partnerId,
+      Math.min(SIIGO_DOWNLOAD_TIMEOUT_MS, Math.max(1, deadline.remainingMs())),
+    );
     const buffer = Buffer.from(await blob.arrayBuffer());
     return new NextResponse(buffer, {
       status: 200,

@@ -467,36 +467,3 @@ export function buildInvoiceHistory(
     };
   });
 }
-
-export interface HistoryFilter {
-  search: string;
-  status: HistoryStatusFilter;
-}
-
-/** Pure O(n) case-insensitive filter on client name, NIT/document, or invoice id. */
-export function filterInvoiceHistory(
-  rows: InvoiceHistoryRow[],
-  filter: HistoryFilter,
-): InvoiceHistoryRow[] {
-  const q = filter.search.trim().toLowerCase();
-  return rows.filter((r) => {
-    if (filter.status !== "All" && r.status !== filter.status) return false;
-    if (!q) return true;
-    return (
-      r.clientName.toLowerCase().includes(q) ||
-      r.clientDoc.toLowerCase().includes(q) ||
-      r.invoiceId.toLowerCase().includes(q)
-    );
-  });
-}
-
-/** Pure pagination helper: returns the visible slice and the total count. */
-export function paginateHistory(
-  rows: InvoiceHistoryRow[],
-  page: number,
-  pageSize: number,
-): { slice: InvoiceHistoryRow[]; total: number } {
-  const total = rows.length;
-  const start = (page - 1) * pageSize;
-  return { slice: rows.slice(start, start + pageSize), total };
-}

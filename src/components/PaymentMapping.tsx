@@ -10,6 +10,8 @@ interface PaymentMappingProps {
   rows: PaymentMappingRow[];
   siigoPaymentTypes: SiigoPaymentType[];
   onSelect: (provetMethod: string, siigoPaymentTypeId: number | null) => void;
+  /** 13.3: no Siigo payment-type catalog on this device — nothing to pick from, saved ids stay as they are. */
+  disabled?: boolean;
 }
 
 const COLUMNS = [
@@ -24,7 +26,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   CarteraProveedor: "Cartera/Proveedor",
 };
 
-export function PaymentMapping({ rows, siigoPaymentTypes, onSelect }: PaymentMappingProps) {
+export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = false }: PaymentMappingProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
 
@@ -53,6 +55,12 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect }: PaymentMap
           {mappedCount}/{rows.length} mapeados
         </span>
       </div>
+      {disabled && (
+        <div className="flex items-start gap-2 border-b border-grid-line bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>Sin catálogo de medios de pago de Siigo en este equipo. Use «Sincronizar catálogos»; mientras tanto el mapeo de pagos no se modifica al guardar.</span>
+        </div>
+      )}
       <div className="scrollbar-thin max-h-[40vh] overflow-y-auto">
         <table className="w-full table-fixed border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-pure-white">
@@ -85,6 +93,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect }: PaymentMap
                   <td className="border-l border-grid-line px-3 py-2">
                     <select
                       value={row.siigoPaymentTypeId ?? ""}
+                      disabled={disabled}
                       onChange={(e) =>
                         onSelect(row.provetMethod, e.target.value ? Number(e.target.value) : null)
                       }

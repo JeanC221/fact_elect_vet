@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  annulmentToastMessage, applyAnnulmentToHistory, buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS, filterInvoiceHistory,
-  historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, paginateHistory, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
+  annulmentToastMessage, applyAnnulmentToHistory, buildAnnulmentHistory, buildEmissionEntry, buildInvoiceHistory, buildPartialCreditNoteEntry, DIAN_ERRORS_MAX_CHARS, DIAN_STATUS_RAW_MAX_CHARS,
+  historyNotPersistedMessage, historySnapshotSchema, invoiceHistoryEntrySchema, parseHistoryResult, sanitizeEntryForStore, toInvoiceHistoryEntry,
   type InvoiceHistoryEntry,
 } from "./invoiceHistory";
 import { buildConsultationQueue } from "@/mappers/consultationQueue";
@@ -72,50 +72,6 @@ describe("buildInvoiceHistory", () => {
   });
 });
 
-describe("filterInvoiceHistory", () => {
-  it("returns all rows when search empty and status All", () => {
-    expect(filterInvoiceHistory(historyRows, { search: "", status: "All" })).toHaveLength(3);
-  });
-  it("filters by status", () => {
-    const acc = filterInvoiceHistory(historyRows, { search: "", status: "Accepted" });
-    expect(acc).toHaveLength(1);
-    expect(acc[0].status).toBe("Accepted");
-  });
-  it("matches by client name case-insensitively", () => {
-    const r = filterInvoiceHistory(historyRows, { search: "maría", status: "All" });
-    expect(r).toHaveLength(1);
-    expect(r[0].clientName).toBe("María García López");
-  });
-  it("matches by NIT / document", () => {
-    const r = filterInvoiceHistory(historyRows, { search: "900123456", status: "All" });
-    expect(r).toHaveLength(1);
-    expect(r[0].clientDoc).toBe("NIT 900123456-8");
-  });
-  it("matches by invoice id", () => {
-    const r = filterInvoiceHistory(historyRows, { search: "INV-7753", status: "All" });
-    expect(r).toHaveLength(1);
-    expect(r[0].status).toBe("Rejected");
-  });
-  it("combines status + search", () => {
-    const r = filterInvoiceHistory(historyRows, { search: "veterinaria", status: "Draft" });
-    expect(r).toHaveLength(1);
-    expect(r[0].status).toBe("Draft");
-  });
-  it("returns empty for no match", () => {
-    expect(filterInvoiceHistory(historyRows, { search: "zzz", status: "All" })).toHaveLength(0);
-  });
-});
-
-describe("paginateHistory", () => {
-  it("returns the visible slice and total", () => {
-    const { slice, total } = paginateHistory(historyRows, 1, 2);
-    expect(slice).toHaveLength(2);
-    expect(total).toBe(3);
-  });
-  it("handles page overflow safely", () => {
-    expect(paginateHistory(historyRows, 5, 2).slice).toHaveLength(0);
-  });
-});
 describe("buildAnnulmentHistory (12.5)", () => {
   const target = { consultationId: historyRows[0].consultationId, invoiceId: historyRows[0].invoiceId };
   const original = seedEntries[0];

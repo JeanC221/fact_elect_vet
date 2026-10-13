@@ -121,12 +121,12 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → **T8 → T13 → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → **T13 (§14, 21 microtareas) → T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
 planificación de T10 muestra que un rechazo viene de `Partner-Id` o del redondeo, T9 y T10 pueden invertirse.
-Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12, T8 en §13**; T13 y T7 no).
+Cada una pasa primero por una sesión de planificación con Opus, como T4/T3; **T9 desglosada en §11, T10 en §12, T8 en §13, T13 en §14**; T7 no).
 **Pendientes sueltos previos a T9 (👤 Jean):** P-1 (`scripts/medir-t11.ts`, §10.6) y 3.14/3.15 (respaldo, §7).
 
 **Decisión de hosting aplazada (Jean, 2026-10-12): se revisa al terminar T7, antes de salir a producción.** Opciones a
@@ -146,7 +146,7 @@ en planes de Cloudflare, límites vigentes.
 | 1 | **9** | Cliente DIAN completo (PPT/PEP, NIT con DV, ciudad y responsabilidades): único hallazgo 🔴 pendiente (F9). **Desglose en §11** |
 | 2 | **10** | Contrato Siigo (Partner-Id, URL única, 429, `mail.send`, redondeo); parte depende de la medición de T12. **Desglose en §12** |
 | 3 | **8** | Identidad individual: `emitted_by`/`annulled_by` y rate limit por persona (seguridad y auditoría, no corrección fiscal). **Desglose en §13** |
-| 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce |
+| 4 | **13** | Descargas, historial paginado, mocks fuera del bundle, limpieza y CSP enforce. **Desglose en §14** |
 | 5 | **7** | Notificación sonora (UX, sin riesgo fiscal) |
 
 ### Bloque A — Arquitectura y límites Free
@@ -180,7 +180,7 @@ en planes de Cloudflare, límites vigentes.
 | T | Tarea | Objetivo / criterio de cierre | Backlog |
 |---|---|---|---|
 | 12 | Nota crédito completa segura (**desglose en §5**) | `acquireAnnulmentClaim` exige `invoice_id = payload.invoice`; ítems reconstruidos en servidor desde la factura de Siigo; ~~anulación solo admin~~ (revertida, riesgo aceptado); estado real de la respuesta | C-10 (endurecimiento) — **cerrada con excepción, §5.4** |
-| 13 | Descargas, historial y limpieza | PDF/XML de NC por su endpoint; historial paginado; mocks fuera del bundle de producción; README reescrito; validación Zod de filas de BD; CSP en modo enforce | P-5, CSP fase 2 |
+| 13 | Descargas, historial y limpieza (**desglose en §14**) | PDF/XML de NC por su endpoint; historial paginado; mocks fuera del bundle de producción; README reescrito; validación Zod de filas de BD; CSP en modo enforce | P-5, CSP fase 2 |
 
 ---
 
@@ -7258,7 +7258,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     hashes y 8.20 borra las variables; solo haría falta si se revierte a `on`. Rollback: borrar la variable o ponerla en
     `on` y redesplegar. Siguiente: 8.20 tras ≥ 14 días sin incidentes.
 
-- [ ] **8.20 — Fase 5: borrar el modo compartido**
+- [x] **8.20 — Fase 5: borrar el modo compartido**
   - Modelo: **Opus** — autenticación. `/code-review high`.
   - Archivos: `auth.ts`, `jwt.ts`, `routeGuard.ts` (+ tests). **👤** Jean borra `EMPLOYEE_*` (y `ADMIN_*` según
     la pregunta 2) en Vercel.
@@ -7295,12 +7295,13 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
       `LEGACY_SHARED_LOGIN` en Vercel (Production y Preview) tras desplegar. Riesgo abierto: **1 solo `admin`** en
       `staff_users` (la pregunta 2 asumía 2); la emergencia depende de `usuarios.ts` con `DATABASE_URL`.
 
-- [ ] **8.21 — Cierre de T8 (§13.6)**
+- [x] **8.21 — Cierre de T8 (§13.6)**
   - Modelo: **Sonnet** — solo docs, contra el código.
   - Commit: `docs: close T8`
   - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
+  - **Hecho (2026-10-13):** §13.6 escrito contra el código; `tsc` 0, 3.895/3.895 (144 archivos); `grep` de `EMPLOYEE_\|LEGACY_SHARED_LOGIN` sin código de producción.
 
-- [ ] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
+- [x] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
   - Modelo: **Sonnet** — diagnóstico de tests. **Si la causa está en código de emisión, anulación, reconciliación o
     sesión, el arreglo pasa a Opus** con `/code-review high`.
   - Hecho medido: el 2026-10-13, dos `npx vitest run` completos dieron **1 fallido** (1/3.667 y 1/3.895) y todas las
@@ -7314,6 +7315,25 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     tras el arreglo; fila en §H.
   - Commit: `test: make <nombre> deterministic` (o `fix(...)` si la causa es de código).
   - Depende de: —. Independiente de 8.21.
+  - **Hecho (2026-10-13), causa solo en tests; sin cambio de código de producción (se queda en Sonnet):**
+    - Método: bucle de `vitest run --reporter=json` (alternando `--sequence.shuffle`); fallo capturado, luego repetición del
+      archivo con shuffle y bajo carga de CPU para reproducir y comprobar.
+    - **Test A** — `src/app/api/consultations/route.test.ts` › *2.15 … changing PROVET_SYNC_WINDOW_DAYS never serves the other
+      window's data*. Salida: `AssertionError: expected { provetConsultations: 1, …(3) } to deeply equal { provetConsultations: 1,
+      …(3) }` (`route.test.ts:316`). Causa: los `beforeEach` de 6.10 y 5.5 fijan `buildQueueFromProvet.mockReturnValue(filas)`
+      y 5.5 también `readQueueState`; `vi.clearAllMocks()` no borra implementaciones, así que el test de 2.15 (que asume «sin
+      filas», `serverNow: null`) fallaba si corría después de ellos. Solo con shuffle (~50 % de las corridas del archivo);
+      6.10 sufría lo mismo con `readQueueState` (1/30 tras el primer arreglo). Arreglo: `mockReset()` de ambos en el
+      `beforeEach` global (vuelve a la implementación de fábrica). Tras el arreglo: 0/60 con shuffle.
+    - **Test B** (el flake sin shuffle) — `src/services/queueStateStore.test.ts` › *readQueueState — one statement runs in a
+      read-only transaction bounded on the server by what is left of the 5 s* (`queueStateStore.test.ts:106`, corrida completa
+      17 de 20). Causa: `runCross` calcula `SET LOCAL statement_timeout = timeoutMs − (Date.now() − startedAt)` con reloj
+      real; si el reloj cruza 1 ms bajo carga, sale `4999` en vez de `5000`. Reproducido: 3/40 bajo carga de CPU. Arreglo:
+      `vi.useFakeTimers({ toFake: ["Date"] })` en ese test (el `afterEach` ya restaura). Tras el arreglo: 0/40 bajo carga.
+    - Sospechosos del enunciado (`siigoAuth`, `singleFlight`, `editLockStore`, `jwt`, `verifySession`, `staffUserStore`): no
+      fallaron en ninguna de ~60 corridas completas.
+    - Aceptación: **20/20 corridas completas en verde (3895/3895; 10 con `--sequence.shuffle`)** con ambos arreglos.
+    - Commits: `eced759` (A) y el de B (`test: make queueStateStore statement_timeout test deterministic`).
 
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
@@ -7370,6 +7390,636 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 1 (cuentas finales, 2026-10-13) | La dueña es Andrea; las recepcionistas no tienen nombre conocido: «identifícalas por sesión o PC» | **Usuarios:** `jean@38plus.com` (`admin`), `andrea@38plus.com` (`recepcion`), y **uno por PC de recepción**: `recepcion1@38plus.com`, `recepcion2@38plus.com` (`recepcion`). Decisión de Jean: se identifica el **puesto**, no la persona; el historial dirá «recepcion1», no quién estaba sentada. Si dos personas comparten un PC, comparten ese usuario (límite aceptado). Si hay un solo PC de recepción, una sola cuenta. 👤 En 8.18 Jean confirma cuántos PCs hay y cuál es 1 y cuál 2 |
 | 1 (cantidad, 2026-10-13) | «Mínimo 3 empleados, el de Andrea y el mío; no importa si no se usan» | **Sin tope de usuarios** en el código ni en la tabla `staff_users` (se midió en `usuarios.ts`, `SQL_T8_identidad.sql`, `staffUserStore.ts`). **5 cuentas:** `jean` (`admin`), `andrea`, `recepcion1`, `recepcion2`, `recepcion3` (`recepcion`). Las de recepción sin uso se crean y se **desactivan** de inmediato (`desactivar`): sin credencial viva hasta que se necesiten (`reactivar` + `resetear`) |
 | 5–7 | Sin respuesta | **Por defecto:** rate limit email 5/15 min e IP 30/15 min; «cerrar sesión» solo en ese equipo; cambio de rol con sesión abierta permitido (efecto ≤ 60 s) |
+
+### 13.6 Cierre de T8 (2026-10-13, tras 8.20 y 8.23)
+
+Comprobado contra el código (no contra este informe). `tsc` 0, **3.895 tests (144 archivos)** en verde, corrida hecha en 8.21. `next build` no se corrió en esta microtarea (solo docs).
+
+**Objetivo de §13 (cada persona con su usuario; la BD dice quién emitió/anuló/acreditó; la auditoría nombra a la persona; límite de login por email **e** IP):**
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Tabla `staff_users` + scrypt 2^17 (OWASP) con rehash | ✅ | `docs/SQL_T8_identidad.sql`; `passwordHash.ts:68` (`N: 131072`); `staffUserStore.ts` |
+| Alta, reseteo, baja, reactivación y cierre de sesiones | ✅ solo script | `scripts/usuarios.ts` (la temporal solo a TTY, solo el hash a la BD). Panel web (8.22) **aplazado** (pregunta 3) |
+| Login por persona, mismo mensaje y una derivación por intento | ✅ | `auth.ts` (solo `staff_users`: fila activa o señuelo); `login/page.tsx` |
+| Rate limit por email (5/15 min) **e** IP (30/15 min), atómico, con purga | ✅ | `mappers/loginRateLimit.ts:16-17`; `loginRateLimitStore.ts` (`FOR UPDATE` IP→email, purga con `SKIP LOCKED`); `clientIp.ts` (`x-real-ip`) |
+| Sesión por persona y revocación individual | ✅ | `sessionToken.ts` (token v2 `sub` uuid, `sv` = HMAC(id, hash, epoch), sin I/O para el proxy); `verifySession` con caché de 60 s; `usuarios.ts cerrar-sesiones` sube `session_epoch` |
+| Cambio de contraseña obligatorio con la temporal | ✅ | `proxy.ts` (`mcp` solo deja pasar a `/settings/password`); `staffUserStore.ts` |
+| Actor en las tablas fiscales | ✅ | `invoiceClaims.ts`, `creditNoteClaims.ts`, `invoiceHistoryStore.ts`, `claimReconciler.ts` y `invoiceHistoryRepair.ts` (`attempt_by`/`emitted_by`/`annulled_by`) |
+| Actor en la auditoría | ✅ | `withAudit.ts:128` (`actor_user_id`) |
+| Persona en el bloqueo de edición | ✅ | `editLockStore.ts` (`editing_user_id`) |
+| Login compartido eliminado | ✅ | `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src`: **0 coincidencias en código de producción**; solo tests (regresiones que fijan esas variables a propósito) y el nombre del fixture `EMPLOYEE_SESSION`. `credentialFingerprint` y `gen-password-hash.ts` ya no existen (solo los cita `scripts/parche-docs-2026-09-18.py`, un parche histórico) |
+
+**Defectos B1–B9 (§13.1):**
+
+| # | Estado | Cerrado por / residuo |
+|---|---|---|
+| B1 (F8) | ✅ | 8.5 (límite por email e IP) + 8.7 (usuario por persona): fallos de una persona no bloquean a las demás |
+| B2 | ✅ | 8.5: reserva atómica en una transacción antes de scrypt (probado con 10 concurrentes ⇒ exactamente 5) |
+| B3 | ✅ | 8.5: purga de ≤ 100 filas inactivas > 1 h por login |
+| B4 | ✅ | 8.5 (IP, 30/15 min). Con NAT de la clínica el tope es deliberadamente alto (§13.4) |
+| B5 | ✅ | 8.9–8.11: la anulación (D4) y la NC parcial dejan el actor. Filas **anteriores a T8** quedan en `NULL` para siempre |
+| B6 | ✅ | 8.12 (`actor_user_id`). `actor_role` sigue siendo el rol; reconciliador, throttle y pasada DIAN siguen `system`/`admin` por diseño |
+| B7 | ✅ | 8.13–8.14 (`editing_user_id`, el aviso nombra a la persona) |
+| B8 | ✅ | 8.3/8.6: `session_epoch` persistido + caché 60 s; adenda en `DISENO_A3_REVOCACION.md`. Revocación con retraso de hasta 60 s por instancia (§13.4) |
+| B9 | ✅ | 8.14: el perfil muestra a la persona y explica cómo cambiar la contraseña |
+
+**Migración en 5 fases (§13.2):** 0 SQL (8.17) · 1 despliegue en modo compartido (8.17) · 2–3 usuarios y verificación (8.18: **5 de 5** activos, todos cambiaron la temporal) · 4 apagado (`LEGACY_SHARED_LOGIN=off`, 8.19) · 5 borrado (8.20). Los 14 días entre 8.19 y 8.20 **se saltaron por decisión de Jean** (mismo día).
+
+**T8 completa en código y producción. Abiertos (cada uno en §H o §13.4 con su destino):**
+1. 👤 **Vercel:** las 5 variables (`ADMIN_*`, `EMPLOYEE_*`, `LEGACY_SHARED_LOGIN`) las borró Jean («ya borré eso y funciona todo bien»); **no verificado desde aquí** (Vercel no deja leer los valores). El código ya las ignora: un `legacy:*` firmado muere en proxy, guard y DAL.
+2. **Un solo `admin`** (Jean) en `staff_users`: si olvida su contraseña, solo el script con `DATABASE_URL` la recupera (la pregunta 2 asumía dos).
+3. **Sin medir:** latencia y memoria de scrypt 2^17 en la función de Vercel (128 MiB por login concurrente; plan B 2^16/p=2) y 401 de una sesión compartida abierta antes del apagado.
+4. **Aplazado (8.20):** estrechar `actorUserId: string | null` a `string` en los stores (~10 firmas). `null` sigue siendo real para cron/sistema y filas previas.
+5. **Sin script repetible de punta a punta:** la prueba con servidor real (8.16/8.17, lección en §H) fue descartable; `Gates` solo corre `tsc`, `vitest` y `build`. Candidato a microtarea.
+6. **Registro §R incompleto:** las filas de 8.2 y 8.8–8.20 no se escribieron en su momento; el resultado de cada una está en su entrada de §13.3. Esta microtarea no las reconstruye.
+7. **Opcional:** 8.22 (panel de usuarios) sigue aplazada; se reabre si los reseteos pesan sobre Jean o la dueña lo pide.
+
+---
+
+## 14. Tarea 13 — Descargas, historial y limpieza (desglose)
+
+Cuarta del orden vigente tras T9, T10 y T8 (§2). **Alcance (F13 + objetivo de §2):** (a) mocks fuera del bundle de
+producción, (b) historial paginado en el servidor sin romper a sus consumidores, (c) PDF/XML de NC por su endpoint y
+con `fetchWithTimeout`, (d) README reescrito contra el código, (e) validación Zod **por fila** al leer el historial
+(D4 de §H 4.11), (f) CSP en modo enforce (P-5). Incluye los ítems de §H con destino T13: paginación del historial
+(§9.1-B, §9.2-G, §H 4.11) y la descarga sin `fetchWithTimeout` (§H 1.9, §12.2 «T13»). **Fuera:** ver §14.7.
+
+### 14.1 Diagnóstico (medido en el código y en la BD, 2026-10-13, `1a68fa3`)
+
+Línea base: `tsc` 0 · **3.895 tests / 144 archivos** en verde · `next build` exit 0 (corrido en esta sesión para medir
+el bundle). BD de producción (`fact-elect-vet`) leída por el MCP de Supabase, **solo lectura**.
+
+**A. Afirmaciones de F13 y §H, verificadas una a una.**
+
+| Afirmación | ¿Cierta hoy? | Evidencia |
+|---|---|---|
+| «Mocks en el bundle de producción como fallback (`useConsultationQueue.ts`)» | **Sí, y en 2 sitios más** | `useConsultationQueue.ts:6` importa `@/mocks/provet`; `:24-28` `MOCK_ROWS`; `:140` `decideAfterFetch(…, MOCK_ROWS)` siembra mocks si el sondeo falla y no hay caché (`consultationQueueCache.ts:84-95`); el aviso dice «Mostrando datos de respaldo» (`:33`). Además `page.tsx:47`, `:198`, `:404` (busca la consulta **primero en los mocks** para el drawer y el payload) y `settings/mapping/page.tsx:28`, `:54`, `:63`, `:71`, `:169` (`mockSiigoPaymentTypes` como semilla y como respaldo de una caché corrupta) |
+| …y llegan al navegador | **Sí, medido** | `next build` de `1a68fa3`: `CLI-001`, `CON-001`, «María García López» (nombre, CC, correo y teléfono ficticios) y el texto «datos de respaldo» están en `.next/static/chunks/22teencn_9iqf.js` (100.527 B, el chunk del panel); «Transferencia Bancaria» e id `10948` en `.next/static/chunks/0r5dy6b2c8l97.js` (24.655 B, Ajustes → Mapeo). Peso exacto de los fixtures dentro de cada chunk: **no medido** (el chunk es minificado; se mide en 13.1 comparando tamaños antes/después) |
+| Un id mock puede emitirse | **No** | El servidor busca la factura de Provet por `consultation__is` y lanza `NoInvoiceForConsultationError` **antes** del claim (`invoices/route.ts:451-452`, `consultationInvoiceTotal.ts:63-66`). Los ids reales de Provet son numéricos; `CON-001` no colisiona. Impacto: UX (la recepción ve 3 clientes inventados como pendientes) y datos personales ficticios en el bundle |
+| «Historial sin paginar (`invoice-history/route.ts`)» | **Sí en el servidor; la UI ya pagina** | `route.ts:20-22`: `SELECT … FROM invoices ORDER BY created_at ASC`, sin `LIMIT`. La UI ya pagina **en el cliente** (15/25/50, búsqueda, filtro de estado y orden por 7 columnas, `InvoiceHistory.tsx:78-98`, `:205`). El problema es lo que viaja: el historial **entero** cada 20 s por pestaña visible (`page.tsx:121-158`, `POLL_MS` en `:160`) |
+| D4 (§H 4.11): una fila inválida tumba todo el historial | **Sí** | `route.ts:24-25`: `z.array(…).safeParse` del arreglo entero → 503 + `[]` |
+| §H 4.2: el `GET` arrastra los módulos de claims | **Sí** | `route.ts:7` importa de `invoiceHistoryStore.ts`, que importa `invoiceClaims` y `creditNoteClaims` (`:3-4`) |
+| «PDF/XML de NC por `/v1/invoices/` (`siigoApi.ts:183`)» | **Sí; la línea es `siigoApi.ts:286`** | `fetchInvoiceFile` arma siempre `/v1/invoices/{id}/{format}`. La fila de una NC en el historial lleva su id de Siigo en `invoiceId` (`documentKind` `credit_note`/`partial_credit_note`, `invoiceHistory.ts:290`, `:335`) y muestra los mismos botones PDF/XML (`InvoiceHistory.tsx:181-186`) ⇒ la descarga de una NC pide **la factura** con el id de la NC |
+| «Descargas sin `fetchWithTimeout`» (§H 1.9) | **Sí, y peor de lo anotado** | `siigoApi.ts:277-278`: `AbortController` + `setTimeout(SIIGO_POST_TIMEOUT_MS)` = **120 s para un GET**; el temporizador se limpia en el `finally` (`:297-298`) **antes** de leer el cuerpo (`res.clone().json()` / `res.blob()`, `:303-308`) ⇒ la lectura del cuerpo no tiene tope (el mismo defecto que 1.5 corrigió en el POST). La ruta pide el token sin `deadline` (`[format]/route.ts:46`, firma con `deadline` opcional en `siigoAuth.ts:114-117`) y **no fija `maxDuration`** (grep: las otras 8 rutas largas sí) |
+| §H 1.9: `siigoAuth.ts:117` también usa `setTimeout` | **Ya no** | `siigoAuth.ts:168` usa `fetchWithTimeout` (cerrado en T10). Queda solo la descarga |
+| «README con instrucciones obsoletas» | **Sí (ver C)** | `README.md` (281 líneas; último commit `82f80cb`, que solo actualizó la parte de T8) |
+
+**B. Consumidores del historial (todo lo que se rompe si `GET /api/invoice-history` deja de devolver la tabla entera).**
+
+| # | Consumidor | Qué usa del historial | ¿Se rompe con paginación? | Evidencia |
+|---|---|---|---|---|
+| 1 | Cola, modo verificado (`queueState = ok`) | nada: el servidor cruza claims + `invoices` por id | **No** (T5) | `queueStateStore.ts:41`; §9.6 |
+| 2 | **Cola, modo de respaldo** (`queueState = unavailable` o fila sin estado) | `Set` de `consultationId` de **todo** el historial (o su copia en `localStorage`) para ocultar lo facturado | **Sí**: con una página, una consulta facturada fuera de ella vuelve a salir como pendiente. El claim da 409, pero las **2 filas sin claim** (B9) quedarían sin protección | `page.tsx:253-262`; `queueStateWire.ts:47-70`; B9 medido abajo |
+| 3 | NC parcial (`buildPartialPayloadFromQueueItem`) | la fila de la **factura original** por `invoiceId` (de ahí sale el medio de pago) | **Sí**: si la original no está en la página cargada ⇒ `OriginalInvoiceNotInHistoryError` | `creditNoteQueueView.ts:113-114`; `page.tsx:363` |
+| 4 | Contador «N rechazadas por la DIAN» | `countDianRejected(history)` sobre todo el historial | **Sí** (contaría solo la página) | `page.tsx:461`; `invoiceHistory.ts:154-156` |
+| 5 | Panel admin «Estado DIAN» | todo el historial: `Rejected`, `Draft` + `stamp_requested`, NC de claims `annulling` | **Sí** | `dianPanelLoad.ts:47`; `dianStatusPanel.ts:48`, `:81-91`, `:121-127` |
+| 6 | Anular, descargar, «Consultar DIAN», ver snapshot | la fila sobre la que se hizo clic | No (la fila está en la página visible) | `page.tsx:276`, `:291`, `:307` |
+| 7 | Búsqueda, filtro y orden de la tabla | todo el historial en memoria | **Sí**: deben pasar a SQL | `InvoiceHistory.tsx:88-98`; `invoiceHistory.ts:477-491` (busca en `clientName`, `clientDoc`, `invoiceId`) |
+| 8 | Reconciliador (T6), reparación (4.10), refresco DIAN (T11), cola del servidor | consultas **por id** o por índice parcial | No | `claimReconciler.ts`, `invoiceHistoryRepair.ts:91-101`, `dianStatusStore.ts:84`, `dianManualCheck.ts:58-93` (grep `FROM invoices`) |
+| 9 | Detector de anulaciones (admin) | `SELECT consultation_id, invoice_id, status FROM invoices` (3 columnas, toda la tabla, a demanda) | No usa la ruta; lectura sin tope pero estrecha | `annulment-detector/route.ts:47-48` |
+
+**C. README: afirmaciones contrastadas con el código.**
+
+| README dice | Código | Evidencia |
+|---|---|---|
+| `SIIGO_CLIENT_ID`, `SIIGO_CLIENT_SECRET`, `PROVET_CLINIC_ID` (tabla y `vercel env add`) | **Ninguna se lee** | grep de `process.env` en `src/` y `scripts/` |
+| — | Se leen y el README **no** las nombra: `CRON_SECRET`, `PROVET_CLIENT_ID`, `PROVET_CLIENT_SECRET`, `PROVET_TOKEN_URL`, `RECONCILE_MIN_AGE_MINUTES`, `RECONCILE_AUTO_RELEASE`, `SIIGO_RECONCILE_DELAY_MS`, `CREDIT_NOTE_ALERT_BUSINESS_DAYS` | mismo grep |
+| `SIIGO_SANDBOX_MODE` «toggle sandbox/production» | Su **único** lector es `healthCheck.ts:82-83`: en `true` devuelve un informe **inventado** («online», latencias 12/34 ms, `:86-94`) sin llamar a nadie. El modo real lo deciden `SIIGO_API_BASE_URL` y el modo de emisión en BD | grep |
+| `PROVET_BASE_URL` | Fila **duplicada** con dos ejemplos distintos | `README.md` tabla de §2 |
+| Node 18.17+ | `engines.node = "24.x"` | `package.json` |
+| Vitest 2.0, «edge-runtime middleware», `src/middleware.ts` | Vitest **4.1.11**; `src/proxy.ts` (Node); `middleware.ts` no existe | `package.json`; `ls` |
+| JWT de **24 h** | **8 h** | `sessionCookies.ts:31` |
+| 429: «System automatically retries with exponential backoff» | Backoff del 429 en el servidor (T10) con `Retry-After` acotado; el texto mezcla el reintento del navegador | `siigoApi.ts:216-260` |
+| «Invoice stuck in Draft … saves as draft for manual retry» / «PDF fails → wait for DIAN acceptance» | Draft = sin respuesta DIAN; el botón «Consultar DIAN» (T11) y el panel admin son el camino; no hay «reintento manual» del borrador | `InvoiceHistory.tsx:187`; §10.6 |
+| «DIAN Compliance … Resolution 948» | **No verificado** en esta sesión (no se buscó la norma vigente); se quita la afirmación o se cita con fuente | — |
+| Checklist «Confirm PDF/XML downloads work» sin marcar | Ninguna descarga observada contra Siigo real: producción tiene **0** NC (medido) y el XML de factura es `[TER]` en la referencia del repo | `API_SIIGO_REFERENCIA_COMPLETA.md:226-236` |
+
+**D. Datos medidos en producción (2026-10-13, solo lectura).**
+
+| Dato | Valor | Consecuencia |
+|---|---|---|
+| Filas en `invoices` | **6** (2026-09-01 → 2026-09-05), todas `Draft`; 4 `invoice` con claim, **2 sin `document_kind` y sin claim** (B9 de §9.1) | Hoy el historial completo pesa ~4,5 kB: la paginación es **preventiva**, no urgente por volumen actual |
+| Tamaño | 72 kB tabla + índices; **~752 B** de JSON por fila (`row_to_json`, máx. 761) | Con la premisa de §4 (≤ 50 consultas/día ⇒ ≤ 18.250 filas/año) la respuesta crece ~1,1 MB/mes; a 3 sondeos/min, 9 h/día, eso es ~1,8 GB/día **por pestaña** tras un mes de operación (sin gzip; compresión **no medida**) |
+| Índices de `invoices` | `invoices_pkey (invoice_id)`, `idx_invoices_consultation` y `invoices_consultation_id_idx` (duplicados, §H 5.2/8.1), `invoices_dian_refresh_idx` (parcial). **Ninguno en `created_at`** | Ver 14.2-A (no hace falta índice nuevo a este volumen) |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()`; 0 empates hoy | `now()` es fijo dentro de una transacción ⇒ la anulación (original + NC en la misma transacción) **puede** empatar: el orden necesita desempate por `invoice_id` |
+| Filas de NC | **0** | El defecto de la descarga de NC nunca se ha disparado en producción |
+| `catalog_mapping.payments` | 5 entradas con ids `10948, 5636, 5636, 8466, 11100` (versión 16, 2026-10-13) | **Tres de los cuatro ids distintos son exactamente los del fixture** `mockSiigoPaymentTypes` (`mocks/siigo.ts:44-48`). Si existen en el tenant de Siigo con ese significado: **no medido** (ver B6) |
+
+**E. Fuentes externas (2026-10-13).**
+
+| Hecho | Fuente | Consecuencia |
+|---|---|---|
+| `GET /v1/credit-notes/{id}/pdf` existe («Gets the credit note PDF by GUID») | SDK oficial `SiigoDev/siigo_sdk_javascript`, `docs/CreditNoteApi.md`; coincide con `API_SIIGO_REFERENCIA_COMPLETA.md:236` (`[SDK]`) | Endpoint correcto para el PDF de NC |
+| **No hay XML de NC** en el SDK (métodos: crear, consultar, listar, PDF) | mismo documento | XML de NC: **no disponible por API hasta medir lo contrario** |
+| El SDK de facturas **tampoco** lista `/v1/invoices/{id}/xml`; solo terceros lo documentan | SDK `docs/InvoiceApi.md`; `API_SIIGO_REFERENCIA_COMPLETA.md:227` (`[TER]`) | El XML de factura que la app ya ofrece está **sin verificar** contra Siigo |
+| Formato de respuesta del PDF (base64 en JSON vs binario) | Solo fuentes de terceros (servidores MCP comunitarios) dicen base64 | El código ya acepta ambos (`siigoApi.ts:303-308`); se conserva |
+
+### 14.2 Defectos
+
+| # | Defecto | Evidencia | Sev. |
+|---|---|---|---|
+| B1 | **Fixtures en el bundle y en pantalla.** Si `/api/consultations` falla y no hay caché, la recepción ve 3 consultas inventadas como pendientes con el aviso «Mostrando datos de respaldo» | `useConsultationQueue.ts:24-28`, `:140`; `consultationQueueCache.ts:84-95`; chunk medido | 🟡 |
+| B2 | **`page.tsx` busca la consulta primero en los mocks** para el drawer y el payload de emisión. Inofensivo con ids numéricos (medido), pero es una rama de datos falsos dentro del camino de emisión | `page.tsx:198`, `:404` | 🟡 |
+| B3 | **Descarga de NC por el endpoint de facturas**: botón PDF/XML en filas de NC ⇒ `/v1/invoices/{idNC}/…` | `siigoApi.ts:286`; `InvoiceHistory.tsx:181-186` | 🟡 (0 NC hoy) |
+| B4 | **Descarga sin presupuesto**: GET a 120 s, cuerpo sin tope, token sin `deadline`, ruta sin `maxDuration` ⇒ peor caso 120 s (token) + 120 s + cuerpo ilimitado | `siigoApi.ts:277-308`; `[format]/route.ts:46-47` | 🟡 |
+| B5 | **Historial entero cada 20 s por pestaña** y validación del arreglo entero (D4) | `invoice-history/route.ts:20-25`; `page.tsx:121-165` | 🟡 hoy (6 filas) → 🟠 en meses |
+| B6 | **Semilla de medios de pago con ids del fixture** en Ajustes → Mapeo: un equipo sin catálogo sincronizado (o con la caché corrupta) propone y puede **guardar** ids inventados en el mapeo compartido; producción contiene 3 ids idénticos a los del fixture | `settings/mapping/page.tsx:54`, `:63`, `:71-77`, `:169-175`; 14.1-D | 🟠 (sin medir si son reales) |
+| B7 | **Salud «online» inventada en sandbox** y variable `SIIGO_SANDBOX_MODE` cuyo único efecto es ese | `healthCheck.ts:81-94`, `:122` | 🟡 |
+| B8 | **README desalineado** (14.1-C): variables que no existen, faltan las que sí, versiones, TTL y archivos | `README.md` | 🟡 |
+| B9 | **CSP solo en Report-Only y sin colector**: la condición de salida de la fase 2 (P-5) es inobservable; el análisis de nonces de `PROJECT_STATE.md` se hizo sobre Next 14.2.35 y el proyecto está en 16.3.4 | `vercel.json` (`Content-Security-Policy-Report-Only`, sin `report-uri`/`report-to`); `src/test/vercelSecurityHeaders.test.ts:27-28`; `PROJECT_STATE.md` P-5 | 🟡 |
+| B10 | **Botón «Anular factura» en filas de NC** `Accepted`. El servidor lo rechaza (T12: el claim exige `invoice_id = payload.invoice`), pero la UI lo ofrece | `InvoiceHistory.tsx:192` (solo mira `status`); `page.tsx:306-311` | ⚪ |
+
+### 14.3 Diseño
+
+**A. Paginación del historial: offset + total, no cursor.**
+
+| Criterio | Offset (`LIMIT/OFFSET` + total) | Cursor (keyset) |
+|---|---|---|
+| Lo que pide la especificación | ✅ «Mostrando 1–15 de 142» y páginas numeradas (`03_UI_UX_DESIGN_SPEC.md` §2.2) | ❌ sin total ni salto a página N sin contar aparte |
+| Orden por columnas elegidas por el usuario (hoy 7) | ✅ cualquier `ORDER BY` de una lista blanca | ❌ un cursor por cada orden posible |
+| Estabilidad si entra una fila mientras se pagina | ⚠️ puede desplazar una fila entre páginas | ✅ |
+| Coste a 18.250 filas/año | `count(*)` + `OFFSET` sobre ~14 MB: despreciable | despreciable |
+
+**Decisión: offset.** El desplazamiento al insertar es visual (la siguiente lectura lo corrige) y no afecta a nada
+fiscal: ningún flujo de escritura lee el historial paginado (14.1-B, fila 8). El cursor ya existe para `audit_events`
+(`auditLog.ts:157-200`) porque allí no hay orden por columnas ni total.
+
+**Contrato nuevo** (`GET /api/invoice-history?page=&pageSize=&status=&q=&sort=&dir=`):
+- `pageSize ∈ {15, 25, 50}` (los de la UI; otro valor ⇒ 400), `page ≥ 1`, `status ∈ {All, Accepted, Draft, Rejected,
+  Annulled}`, `q` ≤ 100 caracteres, `sort` de una **lista blanca** que traduce a SQL fijo:
+  `invoiceId → coalesce(invoice_number, invoice_id)`, `clientName → form_snapshot->>'name'`,
+  `patientName → patient_name`, `total → (form_snapshot->>'paidAmount')::numeric`, `paymentMethod → payment_method`,
+  `emittedAt → emitted_at`, `status → status`; **siempre** con desempate `created_at DESC, invoice_id DESC`. Por
+  defecto: `created_at DESC` (lo más nuevo primero; hoy es `ASC`).
+- Búsqueda: `ILIKE` con `%` escapado sobre `invoice_id`, `invoice_number`, `form_snapshot->>'name'` y
+  `form_snapshot->>'identificationNumber'` (lo que busca hoy `filterInvoiceHistory`). **Pérdida aceptada:** las 2 filas
+  sin `form_snapshot` (B9) ya no se encuentran por el nombre del cliente que la UI tomaba de la cola de Provet.
+- Respuesta: `{ entries, total, page, pageSize, counts: { rejected }, skipped }`. Cada fila se valida **por
+  separado**: la inválida se descarta, se cuenta en `skipped` y se loguea su `invoice_id` (cierra D4).
+- Lectura en una transacción `READ ONLY` con `statement_timeout` (patrón de `auditLog.ts`), en un módulo de lectura
+  propio que **no** importe los stores de claims (cierra §H 4.2).
+
+**Índice: ninguno nuevo.** Con 6 filas y ≤ 18.250/año, `ORDER BY … LIMIT 50 OFFSET n` + `count(*)` es un recorrido
+secuencial de < 15 MB. Umbral para revisarlo: `EXPLAIN ANALYZE` > 50 ms o > 50.000 filas ⇒ índice
+`(created_at DESC, invoice_id DESC)` con `CREATE INDEX CONCURRENTLY` (👤). El índice duplicado de `consultation_id`
+sigue siendo decisión de Jean (pregunta 5).
+
+**Consumidores (14.1-B) y cómo queda cada uno:**
+
+| # | Consumidor | Cambio |
+|---|---|---|
+| 2 | Cola, modo de respaldo | Deja de usar el historial. El cliente guarda en `localStorage` el conjunto de consultas que **el servidor** dijo `FACTURADO` en el último sondeo verificado (incluye las B9 `legacy_history`) y, en modo `unavailable`, filtra con ese conjunto ∪ los `consultationId` de la página de historial cargada. Es más fiel que hoy (es el veredicto del servidor, no una copia del historial) y está acotado por la ventana de la cola. Una consulta facturada en otro puesto después del último sondeo verificado sale como pendiente **igual que hoy**: el claim da 409 |
+| 3 | NC parcial | `GET /api/invoice-history/{invoiceId}` (fila única, misma validación) antes de armar el payload; sin fila ⇒ el mismo `OriginalInvoiceNotInHistoryError` de hoy |
+| 4 | Contador DIAN | `counts.rejected` de la respuesta (un `count(*) FILTER (WHERE status = 'Rejected')`) |
+| 5 | Panel «Estado DIAN» | `GET /api/invoice-history?view=dian`: solo filas `status IN ('Draft','Rejected')` (cubre `Rejected`, `Draft`+`stamp_requested` y las NC no aceptadas de claims `annulling`), tope 500 + `truncated`; el panel ya sabe decir «incompleto» (`complete`) |
+| 6 | Anular / descargar / DIAN / snapshot | Sin cambio; tras una acción se recarga **la página actual** |
+| 7 | Búsqueda, filtro, orden | A SQL (contrato de arriba); búsqueda con espera de 300 ms; cambiar filtro u orden vuelve a la página 1 |
+| — | Sondeo de 20 s | Solo la página visible (≤ 50 filas ≈ 38 kB) y `counts`; deja de espejar el historial entero en `localStorage` (`fact_vet.invoiceHistory` se borra al cargar) |
+
+**Transición sin romper pestañas abiertas:** durante un despliegue, una pestaña con el JS viejo llama al `GET` sin
+parámetros y espera un arreglo. 13.10 conserva esa respuesta (arreglo, ahora validado por fila) cuando no hay
+parámetros; 13.15 la retira **un despliegue después** de 13.13.
+
+**B. Mocks fuera del bundle.**
+- La cola: sin `MOCK_ROWS`. Error de red + sin filas previas ⇒ lista **vacía** + aviso «No se pudieron consultar las
+  atenciones en Provet» (sin «datos de respaldo»). `decideAfterFetch` pierde el parámetro `mockRows`.
+- `page.tsx`: las dos llamadas pasan `[]` en lugar de los arreglos mock. **No se cambia la firma** de los mappers
+  (`buildQuickEditDetail`, `buildInvoicePayloadFromQuickEdit`): sus tests con fixtures siguen valiendo y el
+  comportamiento con ids reales es idéntico (medido: los ids reales nunca coinciden).
+- Ajustes → Mapeo: semilla `[]`; sin catálogo de medios de pago sincronizado, la tabla de pagos se muestra
+  deshabilitada con «Sincronice los catálogos de Siigo» y **«Guardar» no envía `payments`** construidos sobre una
+  lista vacía o inventada.
+- Salud: en sandbox se hace la comprobación real contra la URL de sandbox (no hay nada que proteger); se borra
+  `mockHealthReport`. Qué hacer con `SIIGO_SANDBOX_MODE`: pregunta 3.
+- **Garantía:** test con `src/test/importGraph.ts` (el mismo de 2.15 y T5): ningún módulo fuera de `*.test.*` y
+  `src/test/` alcanza `src/mocks/`. Los 12 tests que importan `@/mocks/*` no cambian. Aceptación medible en el bundle:
+  `grep -rl "CLI-001\|María García López\|Transferencia Bancaria" .next/static` ⇒ 0.
+
+**C. Descargas PDF/XML.**
+- El tipo del documento lo decide el **servidor** leyendo `invoices.document_kind` por `invoice_id` (nunca la URL ni
+  el cliente). Id que no está en `invoices` ⇒ 404 `document_not_found` (hoy se puede pedir cualquier id con formato
+  válido; esto acota la ruta a documentos de esta app). `document_kind` `NULL` (2 filas B9) ⇒ factura.
+- Endpoint: factura → `/v1/invoices/{id}/pdf|xml`; NC total o parcial → `/v1/credit-notes/{id}/pdf`; **XML de NC ⇒
+  409 `credit_note_xml_unavailable`** («Descárguelo desde Siigo Nube») hasta que 13.9 lo mida.
+- Tiempo: `fetchWithTimeout` de **30 s** que cubre también la lectura del cuerpo (mismo patrón que 1.5); token con
+  `deadline`; `maxDuration = 60` en la ruta (como `dian-status`) y presupuesto de 55 s. Timeout ⇒ 504
+  `request_timeout`, sin reintento automático.
+- UI: XML deshabilitado en filas de NC con `title` explicativo; nombre de archivo `nota-credito-…`; «Anular» solo en
+  filas `documentKind === "invoice"` o sin tipo (B10).
+
+**D. CSP enforce (P-5).** El colector público que pedía `PROJECT_STATE.md` es superficie nueva sin autenticar en una
+app de 5 usuarios ⇒ **se sustituye por medición**: (1) script con Chromium (preinstalado) contra `next build && next
+start`, que inyecta la política de `vercel.json` como `Content-Security-Policy` (enforcing) en cada respuesta y
+recorre `/login`, `/`, las pestañas y todas las páginas de `/settings/*` con sesión, registrando
+`securitypolicyviolation` y errores de consola; (2) 👤 Jean abre la consola del navegador en producción (la política
+Report-Only ya está activa: el navegador **escribe** las violaciones en la consola aunque no haya colector) en las
+mismas páginas; (3) con ambas en 0, se cambia la clave en `vercel.json` y en su test. `'unsafe-inline'` en
+`script-src` se mantiene (los nonces rompen las páginas estáticas, `PROJECT_STATE.md` «Why not a nonce»; **re-medir**
+en el paso 1 porque ese análisis es de Next 14).
+
+**E. README.** Reescrito desde el código, no desde el README actual: variables = salida del grep de `process.env`
+(14.1-C) con su lector; scripts de `package.json`; versiones de `package.json`; estructura real (`proxy.ts`,
+`services/`, `mappers/`, `schemas/`, `hooks/`, `docs/SQL_*.sql`); operación (usuarios con `scripts/usuarios.ts`,
+cron de GitHub Actions, respaldo de T3, `RESTAURACION_T3.md`). Sin afirmaciones normativas sin fuente. Test barato:
+cada variable nombrada en el README tiene un lector en `src/` o `scripts/` (y viceversa, con lista de exclusiones
+explícita).
+
+**F. Validación Zod de filas de BD.** Alcance de T13: **solo el historial** (lectura paginada, fila única y vista DIAN),
+que es la única lectura que hoy falla «todo o nada» delante del personal. Los stores de claims leen columnas con
+`CHECK` en la BD y tipos de TS; añadirles Zod es otra tarea (pregunta 4).
+
+### 14.4 Microtareas
+
+Orden = numeración salvo lo indicado. 👤 = requiere a Jean. Cada commit deja los 3 gates en verde. Dependencias:
+13.1, 13.2, 13.3, 13.5 independientes; 13.6 → 13.7 → 13.8; 13.10 → (13.11, 13.12, 13.13, 13.14) → 13.15;
+13.17 → 13.18 → 13.19; 13.20 al final (describe el estado ya cambiado); 13.21 cierra. **Opus solo en lo que decide qué
+se ofrece para facturar o qué entra en un documento de emisión/NC** (13.2, 13.11, 13.12), con `/code-review high`
+antes del push (§0.6). Ninguna microtarea toca esquema de BD.
+
+- [x] **13.1 — Cola sin mocks**
+  - Modelo: **Sonnet** — UI/hook, sin efecto en la emisión (el servidor ya rechaza ids mock).
+  - Archivos: `src/hooks/useConsultationQueue.ts`, `src/hooks/consultationQueueCache.ts` (+ tests),
+    `src/test/noMocksInProduction.test.ts` (nuevo, con `importGraph`).
+  - Cambio: 14.3-B (cola). El test de grafo empieza con una lista de excepciones conocidas (`page.tsx`,
+    `settings/mapping/page.tsx`) que 13.2 y 13.3 vacían.
+  - Aceptación: error de red sin caché ⇒ `rows = []` + aviso sin «respaldo»; con caché ⇒ conserva la caché (como hoy);
+    test de grafo en verde; tamaño del chunk del panel antes/después anotado aquí.
+  - Hecho: chunk del panel 100.527 B → 100.436 B (−91 B; «datos de respaldo» ya no está). `María García` sigue en el
+    chunk porque `page.tsx` aún importa los mocks (13.2). Test de grafo: `page.tsx` y `settings/mapping/page.tsx`
+    quedan como excepciones (`it.skip`) hasta 13.2/13.3.
+  - Commit: `fix(queue): drop mock fallback rows from the production bundle`
+  - Depende de: —.
+
+- [x] **13.2 — Drawer y payload sin mocks**
+  - Modelo: **Opus** — toca la construcción del payload de emisión. `/code-review high`.
+  - Archivos: `src/app/page.tsx`, `src/test/noMocksInProduction.test.ts`.
+  - Cambio: `buildQuickEditDetail([], [], [], …)` y `buildInvoicePayloadFromQuickEdit([], [], [], …)`; quitar el import.
+  - Aceptación: test de que, con un id que antes coincidía con un mock, el detalle sale de la fila de la cola; los tests
+    de emisión de `page`/mappers sin cambios; `page.tsx` fuera de la lista de excepciones.
+  - Commit: `refactor(dashboard): build drawer and payload from queue rows only`
+  - Depende de: 13.1 (test de grafo).
+  - **Resultado (2026-10-13):** `page.tsx` ya no importa `@/mocks/provet`: el detalle del drawer sale solo de la fila
+    de la cola y el payload se arma con `buildInvoicePayloadFromQuickEdit([], [], [], …)` (firma sin cambios). Test de
+    grafo: `page.tsx` fuera de las excepciones (queda `settings/mapping/page.tsx` ⇒ 13.3). **Desvío (3 archivos de
+    código en vez de 1):** `buildQuickEditDetail([], …)` siempre devolvía `undefined` ⇒ en lugar de pasarle `[]` se
+    quitó la llamada, y el objeto que `page.tsx` armaba en línea pasó a `buildQuickEditDetailFromQueueRow(row, mapping)`
+    en `consultationQueue.ts` (mismos 16 campos, comportamiento idéntico) para poder probarlo sin renderizar la página.
+    Tests nuevos (+3, `consultationQueue.test.ts`): una fila con id `CON-001` (el del mock) da el detalle de la fila
+    campo por campo; arrastra las guardas C-11/C-16/C-18; el payload con arreglos vacíos sale de esa fila (total
+    80.000, no los 95.200 del mock). Comentarios «page.tsx's demo mode» corregidos. **Medido:** chunk del panel
+    100.436 B → **97.878 B** (−2.558 B); `grep -rl "CLI-001\|María García López" .next/static` ⇒ **0** archivos
+    («Transferencia Bancaria» sigue en el chunk de Ajustes ⇒ 13.3). Gates: `tsc` 0 · **3.902 tests + 1 skip / 145
+    archivos** · `next build` exit 0.
+    `/code-review high`: 7 hallazgos. Aplicados: #1 (solo comentarios; la lógica ⇒ §H), #5 (aserción trivial
+    eliminada). Descartados: #2 quitar los arreglos de la firma (14.3-B lo excluye explícitamente ⇒ §H); #3
+    `buildQuickEditDetail`/`buildConsultationQueue` sin llamador de producción (⇒ §H); #4 `paymentMethod: ""` y #7
+    recálculo por sondeo: comportamiento previo idéntico, fuera de alcance; #6 `hasCreditNote` opcional (⇒ §H).
+
+- [x] **13.3 — Ajustes → Mapeo sin medios de pago inventados**
+  - Modelo: **Sonnet** — Ajustes, no emisión; el mapeo se valida en el servidor. Revisión `/code-review` recomendada
+    por B6.
+  - Archivos: `src/app/settings/mapping/page.tsx` (+ test), `src/test/noMocksInProduction.test.ts`.
+  - Cambio: 14.3-B (Ajustes). Sin catálogo ⇒ tabla de pagos deshabilitada y «Guardar» no reescribe `payments`.
+  - Aceptación: sin `SIIGO_PAYMENT_TYPES_KEY` (o corrupto) no aparece ningún id del fixture y el `PUT` no lleva
+    `payments`; con catálogo, igual que hoy. Lista de excepciones vacía ⇒ grep del bundle (14.3-B) = 0.
+  - Commit: `fix(settings): never seed payment mapping from fixtures`
+  - Depende de: 13.1.
+  - **Resultado (2026-10-13):** `settings/mapping/page.tsx` ya no importa `@/mocks/siigo`: `payments` arranca `[]`, el
+    catálogo de pagos sale de `parsePaymentTypesCache` (Zod; ausente/corrupto ⇒ `[]`) y la tabla queda deshabilitada con
+    aviso cuando está vacío. `reconcileKeepingPayments` (carga y «Sincronizar») conserva los `payments` guardados si no hay
+    catálogo, en vez de anularlos. **Desvío (3 archivos de código extra: `catalogMapping.ts`, `PaymentMapping.tsx`, test
+    nuevo):** el esquema del `PUT` exige `payments`, así que «no lleva `payments`» se cumple como «lleva los del servidor
+    sin tocar» (sin cambiar la ruta); nunca ids del fixture. Lista de excepciones de `noMocksInProduction` vacía.
+    **Medido:** `grep -rl "Transferencia Bancaria\|CLI-001" .next/static` ⇒ **0** archivos. Gates: `tsc` 0 · **3.908
+    tests / 146 archivos** · `next build` exit 0. `/code-review` (recomendado por B6): no ejecutado.
+
+- [x] **13.4 — 👤 Verificar los ids de medios de pago de producción**
+  - Modelo: **Sonnet** (solo docs).
+  - Qué hace Jean: Ajustes → Mapeo → «Sincronizar catálogos» en producción y comparar los ids `10948`, `5636`, `8466`,
+    `11100` con la lista que devuelve Siigo (nombre y tipo). Claude anota el resultado aquí.
+  - Aceptación: los 4 ids existen en el tenant con el medio esperado, **o** Jean corrige el mapeo y se anota la versión
+    nueva de `catalog_mapping`.
+  - Commit: `docs: record production payment-type ids check`
+  - Depende de: — (puede hacerse ya; idealmente antes de facturar en producción).
+  - **Resultado parcial (2026-10-13, captura de Jean de Ajustes → Mapeo, producción):** 4/4 mapeados, todos «Mapeado»
+    (ninguno «Inactivo en Siigo»): Efectivo → «Efectivo» (cash); Transferencia → «Transferencia Bancaria» (transfer);
+    Tarjeta Crédito → «Tarjeta Crédito» (card); Tarjeta Débito → «Tarjeta Crédito» (card). El `<select>` solo muestra
+    un nombre si el id guardado está en el catálogo sincronizado (si no, queda «Sin mapear»), así que los 4 ids
+    existen y activos con ese nombre y tipo. **No verificado:** los ids numéricos (`10948`, `5636`, `8466`, `11100`) —
+    la UI no los muestra— ni que fueran estos cuatro. **Abierto:** «Tarjeta Débito» usa el medio «Tarjeta Crédito»;
+    confirmar que el tenant no tiene un medio de débito propio. **Decisión de Jean (2026-10-13):** se acepta
+    así. Los ids numéricos no se cotejaron (verificación por nombre/tipo en la UI). «Tarjeta Débito» → «Tarjeta Crédito»
+    es deliberado: Siigo exige un medio de pago y para el negocio es solo formal. **Cerrada.**
+
+- [x] **13.5 — Salud real también en sandbox**
+  - Modelo: **Sonnet**.
+  - Archivos: `src/services/healthCheck.ts` (+ test).
+  - Cambio: borrar `mockHealthReport`; según la respuesta a la pregunta 3, borrar o conservar `SIIGO_SANDBOX_MODE`.
+  - Aceptación: con `SIIGO_SANDBOX_MODE=true` se llama a la URL configurada (test con `fetch` simulado); ningún
+    `latencyMs` fijo en el código.
+  - Commit: `fix(health): check real services in sandbox mode`
+  - Depende de: pregunta 3 (por defecto se aplica).
+
+- [x] **13.6 — Descarga: endpoint por tipo y presupuesto**
+  - Modelo: **Sonnet** — lectura, sin claims.
+  - Archivos: `src/services/siigoApi.ts` (+ test).
+  - Cambio: `fetchDocumentFile(id, kind, format, token, partnerId, timeoutMs)` con `fetchWithTimeout` (30 s) que
+    incluye la lectura del cuerpo; `credit_note`/`partial_credit_note` ⇒ `/v1/credit-notes/{id}/pdf`; XML de NC ⇒
+    `SiigoApiError("credit_note_xml_unavailable")` **sin** petición.
+  - Aceptación: tests de URL por tipo; cuerpo que no termina ⇒ `request_timeout` a los 30 s (reloj falso); XML de NC
+    ⇒ 0 llamadas a `fetch`; `setTimeout` + `AbortController` desaparecen del archivo.
+  - Commit: `fix(siigo): download credit-note PDFs from their endpoint with a bounded timeout`
+  - Depende de: —.
+  - **Hecho (2026-10-13):** `fetchDocumentFile` reemplaza a `fetchInvoiceFile`; `fetchInvoicePdf/Xml` quedan como
+    envoltorios de factura (la ruta no cambia hasta 13.7). `fetchWithTimeout` 30 s cubre la lectura del cuerpo
+    (`arrayBuffer`). `setTimeout`/`AbortController` ya no están en la descarga (queda `setTimeout` solo en `sleep`, el
+    backoff de reintentos, ajeno). **Desvío:** el test de timeout usa un `timeoutMs` real de 20 ms, no reloj falso:
+    `AbortSignal.timeout` no obedece a `vi.useFakeTimers` (igual que `httpTimeout.test.ts`). Gates: `tsc` 0 · 3.914
+    tests / 146 archivos.
+
+- [x] **13.7 — Ruta de descarga: tipo desde la BD, `maxDuration`, token con deadline**
+  - Modelo: **Sonnet**.
+  - Archivos: `src/app/api/invoices/[id]/[format]/route.ts` (+ test).
+  - Cambio: 14.3-C (servidor). `SELECT document_kind FROM invoices WHERE invoice_id = $1`; 404 si no existe;
+    `maxDuration = 60`; `createDeadline(55_000)` compartido por token y descarga.
+  - Aceptación: NC ⇒ endpoint de NC; id ajeno ⇒ 404 sin llamar a Siigo; BD caída ⇒ 503 sin llamar a Siigo; test de
+    `maxDuration` añadido a `src/app/api/maxDuration.test.ts`.
+  - Commit: `fix(api): resolve download endpoint from the stored document kind`
+  - Depende de: 13.6.
+  - **Hecho (2026-10-13):** la ruta lee `document_kind` de la BD (404 `invoice_not_found` sin llamar a Siigo; error de BD ⇒
+    503 `database_unavailable` sin llamar a Siigo) y llama a `fetchDocumentFile` con ese tipo. `maxDuration = 60`;
+    `createDeadline(55_000)` (`DOWNLOAD_BUDGET_MS`) se pasa a `getSiigoAccessToken` y acota el `timeoutMs` de la descarga
+    (`min(30 s, restante)`). **Decisión:** una fila sin `document_kind` (anterior al seguimiento) se trata como factura
+    (comportamiento previo). `fetchInvoicePdf/Xml` quedan sin uso en producción (solo su test). Un XML de NC devuelve
+    `credit_note_xml_unavailable` (502) tras pedir token; el botón se deshabilita en 13.8.
+
+- [x] **13.8 — UI de descargas y anulación por tipo de documento**
+  - Modelo: **Sonnet**.
+  - Archivos: `src/components/InvoiceHistory.tsx`, `src/app/page.tsx` (`handleDownload`) (+ tests).
+  - Cambio: 14.3-C (UI): XML deshabilitado en NC, nombre `nota-credito-…`, «Anular» solo en facturas (B10).
+  - Aceptación: tests de render por `documentKind`; ninguna fila de NC muestra «Anular».
+  - Commit: `fix(history): per-document-kind download and annul actions`
+  - Depende de: 13.7.
+  - **Hecho (2026-10-13):** `isCreditNoteKind` (exportado de `InvoiceHistory.tsx`): en NC total/parcial el botón XML
+    queda deshabilitado (título «El XML de la nota crédito no está disponible») y «Anular factura» no se renderiza;
+    filas sin `documentKind` se tratan como factura. `handleDownload` nombra `nota-credito-…` y el aviso dice «nota
+    crédito»; `handleAnnul` rechaza NC (defensa extra). Tests: 4 casos de render por `documentKind`. Gates: `tsc` 0 ·
+    3.925 tests / 146 archivos.
+
+- [x] **13.9 — 👤 Medir descargas reales en sandbox**
+  - Modelo: **Sonnet** (script de medición + docs).
+  - Archivos: `scripts/medir-t13-descargas.ts` (nuevo).
+  - Qué mide: PDF y XML de una factura de sandbox y PDF de una NC de sandbox (y si `/v1/credit-notes/{id}/xml`
+    responde): código HTTP, `Content-Type`, forma del cuerpo (JSON base64 o binario), tamaño y tiempo.
+  - Qué hace Jean: correrlo con credenciales de **sandbox** (necesita una NC de sandbox: si no hay, emitir una con el
+    flujo de anulación en sandbox).
+  - Aceptación: resultados anotados aquí. Si el XML de NC existe ⇒ microtarea nueva que quita el 409; si el XML de
+    factura no existe ⇒ microtarea nueva que oculta ese botón.
+  - Commit: `docs: record T13 Siigo download measurements`
+  - Depende de: 13.6 (el script reutiliza `fetchDocumentFile`).
+  - **Script listo (2026-10-13), medición PENDIENTE de Jean:** `scripts/medir-t13-descargas.ts` usa `fetch` directo (no
+    `fetchDocumentFile`: éste bloquea el XML de NC y no expone status/Content-Type). ≤ 7 peticiones. Uso:
+    `npx tsx --env-file=.env.local scripts/medir-t13-descargas.ts [INVOICE_ID] [CREDIT_NOTE_ID]`. Pegar la tabla aquí y
+    marcar `[x]`.
+  - **Medido (2026-10-13, sandbox, 7 peticiones):**
+
+    | Endpoint | HTTP | Cuerpo | Tamaño | Tiempo |
+    |---|---|---|---|---|
+    | `/v1/invoices/{id}/pdf` | 200 | JSON `{id, base64}` → PDF 83.855 B | 111.865 B | 3,1 s |
+    | `/v1/invoices/{id}/xml` | **400** | JSON `{status, errors}` | 230 B | 0,4 s |
+    | `/v1/credit-notes/{id}/pdf` | 200 | JSON `{id, base64}` → PDF 77.904 B | 103.929 B | 2,4 s |
+    | `/v1/credit-notes/{id}/xml` | **400** | JSON `{status, errors}` | 230 B | 0,2 s |
+
+    **Segunda corrida (con mensaje):** ambos XML ⇒ 400 `invalid_document: The id field has an invalid value`, con el
+    mismo id que sí sirve para el PDF. El mensaje **no** dice «endpoint no soportado»: apunta al estado del documento
+    (probable: XML disponible solo si la DIAN lo aceptó; los documentos de sandbox no se timbran). Es una hipótesis, no
+    un hecho medido. El PDF de factura tardó **19,4 s** en esta corrida (3,1 s en la anterior): el timeout de 30 s se
+    queda justo, no sobra.
+
+    **Conclusiones:**
+    - PDF de factura y de NC: confirmados (JSON `{id, base64}` → PDF), 2–19 s.
+    - XML de NC: no hay 200 ⇒ **el 409 se mantiene** (sin microtarea).
+    - XML de factura: **no ocultar el botón** con esta evidencia; en sandbox no se puede probar. Queda abierto hasta
+      medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
+
+- [x] **13.10 — Lectura paginada del historial en el servidor**
+  - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
+  - Archivos: `src/services/invoiceHistoryRead.ts` (nuevo: `INVOICE_COLUMNS`, `rowToEntry`, lectura paginada, fila
+    única, vista DIAN), `src/services/invoiceHistoryStore.ts` (re-exporta lo movido), `src/schemas/invoiceHistoryQuery.ts`
+    (nuevo, Zod de los parámetros) (+ tests).
+  - Cambio: 14.3-A (contrato, lista blanca, desempate, validación por fila, `READ ONLY` + `statement_timeout`).
+  - Aceptación: tests de cada `sort` (SQL generado = literal esperado, ningún parámetro del usuario concatenado);
+    `q` con `%`/`_` escapados; una fila inválida ⇒ `skipped: 1` y el resto sale; empates de `created_at` en orden
+    estable; contra Postgres local (como 8.1): 2 páginas de 15 sin solapes con 40 filas sembradas.
+  - Commit: `feat(history): paginated, row-validated history read`
+  - Depende de: —.
+
+- [x] **13.11 — Ruta `GET /api/invoice-history` paginada y fila única**
+  - Modelo: **Opus** — la fila única alimenta el payload de la NC parcial (13.13). `/code-review high`.
+  - Archivos: `src/app/api/invoice-history/route.ts`, `src/app/api/invoice-history/[invoiceId]/route.ts` (nuevo)
+    (+ tests); `src/proxy.ts` solo si hace falta regla (hoy el prefijo es de sesión, `proxy.ts:90`).
+  - Cambio: con parámetros ⇒ contrato nuevo; `view=dian`; sin parámetros ⇒ arreglo validado por fila (transición).
+  - Aceptación: 400 con parámetros inválidos; 503 si la BD falla (nunca `[]` con 200); `[invoiceId]` 404 si no existe;
+    `requireSession` en ambas.
+  - Commit: `feat(api): paginate invoice history and add single-entry read`
+  - Hecho: con cualquiera de `page|pageSize|status|q|sort|dir` (aunque vaya vacío) ⇒ página; `view=dian` ⇒
+    `{entries, truncated, skipped}` (combinado con parámetros de página o con otro valor ⇒ 400); sin ninguno (los
+    desconocidos se ignoran) ⇒ arreglo de transición validado por fila, con el mismo `[]` + 503 de antes. 400
+    `invalid_query` nombra los campos; 503 `database_unavailable` en página, vista y fila única. Fila única: `{entry}`;
+    404 `invoice_not_found`; **500 `history_entry_invalid`** si la fila existe pero no valida (no se entrega para armar
+    un payload). Su id solo llega a un parámetro SQL ⇒ esquema propio (1–128 caracteres), no el de descarga de Siigo.
+    `proxy.ts`: los prefijos de `ADMIN_ONLY_RULES` casan por **segmento** (`/repair` ya no captura `/repair-77`).
+    `/code-review high`: aplicados esos dos más tests con SQL literal y helper 503 compartido. **Aceptados** (riesgo
+    de transición, acotado por 13.15): (a) el arreglo sin parámetros descarta filas inválidas sin avisar ⇒ **13.14 debe
+    tratar `skipped > 0` como `complete: false`**; (b) la lectura completa corre ahora con `statement_timeout` de 5 s
+    (6 filas hoy; 13.15 la retira).
+  - Depende de: 13.10.
+
+- [x] **13.12 — Filtro de respaldo de la cola sin historial**
+  - Modelo: **Opus** — decide qué consultas se ofrecen para facturar cuando el estado del servidor no está. `/code-review
+    high`.
+  - Archivos: `src/mappers/queueStateWire.ts`, `src/hooks/useConsultationQueue.ts` (o `consultationQueueCache.ts`),
+    `src/app/page.tsx` (+ tests).
+  - Cambio: 14.3-A fila 2: conjunto `FACTURADO` del último sondeo verificado en `localStorage` (clave versionada) ∪
+    `consultationId` de la página de historial cargada.
+  - Aceptación: tabla de casos: verificado ⇒ sin cambio; `unavailable` con conjunto ⇒ oculta lo `FACTURADO`
+    (incluidas filas `legacy_history`); `unavailable` sin conjunto ⇒ igual que hoy sin historial (lista + aviso
+    «sin verificar»); clave corrupta ⇒ conjunto vacío, nunca excepción.
+  - Commit: `fix(queue): fallback filter from the last verified server state`
+  - Hecho: `nextVerifiedInvoicedIds` (`queueStateWire.ts`): tras un sondeo `ok` el conjunto = sus filas `FACTURADO`
+    (incluidas `legacy_history`); una fila sin estado conserva lo que decía el conjunto anterior; las que salen de la
+    ventana se caen (acotado); cualquier otro estado ⇒ el conjunto anterior intacto; mismo contenido ⇒ mismo objeto
+    (sin escritura ni re-render). Clave `fact_vet.verifiedInvoicedConsultations.v1` en `localStorage` (compartida por
+    las pestañas; las que el throttle deja sin sondear la toman por el evento `storage`). Corrupta ⇒ conjunto vacío;
+    almacenamiento bloqueado o lleno ⇒ la pestaña usa su copia en memoria (no la vacía). `page.tsx`: filtro =
+    conjunto ∪ `consultationId` del historial cargado. Tabla de casos en `ConsultationQueue.test.ts`, almacenamiento en
+    `consultationQueueCache.test.ts`. `/code-review high`: aplicados los dos de almacenamiento bloqueado, la escritura
+    redundante y la sincronización entre pestañas. **Aceptados:** (a) una consulta anulada y refacturable (`rebill`)
+    sigue oculta en modo de respaldo si su factura está en el historial cargado (igual que antes de 13.12; el
+    diseño pide la unión); (b) el conjunto no caduca: su frescura es la del último sondeo verificado (14.5); (c) si un
+    sondeo `ok` devolviera una lista truncada, las ausentes salen del conjunto (no observado: las filas `ok` y
+    `unavailable` vienen del mismo sondeo de Provet); (d) el guard de servidor para B9 sigue fuera de alcance (14.7).
+  - Depende de: 13.11 (deja de depender del historial completo).
+
+- [x] **13.13 — Historial paginado en la UI**
+  - Modelo: **Sonnet** — UI.
+  - Archivos: `src/hooks/useInvoiceHistoryPage.ts` (nuevo), `src/components/InvoiceHistory.tsx`, `src/app/page.tsx`
+    (+ tests).
+  - Cambio: 14.3-A filas 4, 6, 7 y sondeo; NC parcial con `GET /api/invoice-history/{id}` (fila 3); borra
+    `fact_vet.invoiceHistory` de `localStorage`.
+  - Aceptación: una página por sondeo (test de la URL pedida); el contador sale de `counts.rejected`; búsqueda con
+    espera de 300 ms; NC parcial con la original fuera de la página ⇒ payload correcto (test); `InvoiceHistory` sin
+    `filterInvoiceHistory`/`paginateHistory` en el cliente.
+  - Commit: `feat(history): server-side pagination in the dashboard`
+  - Hecho: `useInvoiceHistoryPage` (página, tamaño, estado, orden y búsqueda con espera de 300 ms; cualquier cambio salvo
+    la página vuelve a la 1; una respuesta vieja no pisa a una nueva; si la página deja de existir salta a la última) +
+    `mappers/invoiceHistoryPage.ts` (URL, contrato, fila original de la NC parcial). Sondeo de 20 s = la página visible;
+    pausa mientras se emite o anula. Contador DIAN = `counts.rejected`. Tras emitir, anular o emitir NC se vuelve a leer
+    la página (ya no se espeja la fila en el estado); «Consultar DIAN» sustituye la fila en su sitio. NC parcial: lee
+    `GET /api/invoice-history/{id}` y solo 404 ⇒ `OriginalInvoiceNotInHistoryError`; 503/500/cuerpo inválido ⇒ error, sin
+    armar el payload. `fact_vet.invoiceHistory` se borra al cargar. Error de lectura ⇒ aviso, nunca «Sin facturas
+    emitidas». `filterInvoiceHistory` y `paginateHistory` eliminadas. Pendiente 13.14: `dianPanelLoad.ts` sigue llamando
+    al `GET` sin parámetros (transición).
+  - Depende de: 13.11, 13.12.
+
+- [x] **13.14 — Panel «Estado DIAN» con la vista acotada**
+  - Modelo: **Sonnet**.
+  - Archivos: `src/services/dianPanelLoad.ts` (+ test).
+  - Cambio: `?view=dian`; `truncated` ⇒ `complete: false` + aviso.
+  - Aceptación: tests del panel sin cambios en `buildDianPanel`; con `truncated` el panel no dice «nada pendiente».
+  - Commit: `refactor(dian-panel): read only non-accepted documents`
+  - Hecho: `loadDianPanel` pide `?view=dian` y valida `{entries, truncated, skipped}` en el propio servicio
+    (`buildDianPanel` y `parseHistoryBody` intactos; el arreglo plano ya no se acepta ⇒ `null`). `truncated` o
+    `skipped > 0` ⇒ aviso + `complete: false` (cierra el riesgo (a) aceptado en 13.11).
+  - Depende de: 13.11.
+
+- [x] **13.15 — Retirar el contrato de transición**
+  - Modelo: **Sonnet**.
+  - Archivos: `src/app/api/invoice-history/route.ts` (+ test).
+  - Cambio: sin parámetros ⇒ primera página por defecto (no la tabla entera). Grep: ningún llamador sin parámetros.
+  - Aceptación: test; grep `"/api/invoice-history"` sin `?` = 0 en `src/` salvo la fila única.
+  - Commit: `refactor(api): drop unbounded invoice history response`
+  - Hecho: sin parámetros (o solo desconocidos) ⇒ primera página con los valores por defecto (`page=1`, `pageSize=15`,
+    `All`, más reciente primero); `listAllInvoiceHistory`, `LEGACY_HISTORY_SQL` y el `503` con `[]` eliminados (ahora
+    `503 database_unavailable` en todos los casos). Grep `"/api/invoice-history"` sin `?` en `src/`: solo rutas hijas
+    (`/repair`, `/{invoiceId}`) y comentarios. Cierra el riesgo (b) de 13.11 (lectura completa con `statement_timeout`).
+  - Depende de: 13.13 y 13.14 **desplegadas** (un despliegue después).
+
+- [ ] **13.16 — 👤 Verificación en producción del historial paginado**
+  - Modelo: **Sonnet** (docs).
+  - Qué hace Jean: abrir el historial, cambiar página/tamaño/orden, buscar por nombre y por número; en la pestaña
+    «Red» del navegador anotar el tamaño de la respuesta del sondeo.
+  - Aceptación: anotado aquí; respuesta del sondeo < 50 kB.
+  - Commit: `docs: record T13 history pagination check`
+  - Depende de: 13.15 desplegada.
+
+- [ ] **13.17 — Medición de la CSP en modo enforce (local)**
+  - Modelo: **Sonnet**.
+  - Archivos: `scripts/medir-csp.ts` (nuevo); `playwright-core` como `devDependency` (pregunta 6) usando el Chromium
+    preinstalado (`/opt/pw-browsers`).
+  - Cambio: 14.3-D paso 1, con sesión de un usuario de prueba en una BD local.
+  - Aceptación: lista de páginas visitadas y **0 violaciones** anotadas aquí; si hay violaciones, la lista exacta y
+    la directiva que las causa (no se cambia la política en esta microtarea).
+  - Commit: `chore(csp): add enforce-mode CSP measurement script`
+  - Depende de: —.
+
+- [ ] **13.18 — 👤 Consola de producción en Report-Only**
+  - Modelo: **Sonnet** (docs).
+  - Qué hace Jean: en producción, con DevTools abierto, visitar las mismas páginas que 13.17 y copiar cualquier línea
+    «[Report Only] Refused to …».
+  - Aceptación: resultado anotado (0 líneas, o la lista).
+  - Commit: `docs: record production CSP report-only console check`
+  - Depende de: 13.17.
+
+- [ ] **13.19 — CSP en modo enforce**
+  - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`PROJECT_STATE.md`).
+  - Archivos: `vercel.json`, `src/test/vercelSecurityHeaders.test.ts`.
+  - Cambio: `Content-Security-Policy-Report-Only` → `Content-Security-Policy`, misma política.
+  - Aceptación: test actualizado; 👤 Jean, tras el despliegue, entra y emite/consulta normalmente; vuelta atrás =
+    revertir el commit.
+  - Commit: `feat(security): enforce the content security policy`
+  - Depende de: 13.17 y 13.18 con 0 violaciones.
+
+- [ ] **13.20 — README reescrito**
+  - Modelo: **Sonnet**.
+  - Archivos: `README.md`, `.env.example` (añadir las que lee el código y faltan; quitar las que no), `src/test/
+    readmeEnv.test.ts` (nuevo).
+  - Cambio: 14.3-E.
+  - Aceptación: test de variables README ↔ código en verde; cada comando del README existe en `package.json` o
+    `scripts/`; ningún archivo citado falta en el repo (test o grep anotado).
+  - Commit: `docs: rewrite README against the current code`
+  - Depende de: 13.5 (variables), 13.19 (estado de la CSP).
+
+- [ ] **13.21 — Cierre de T13**
+  - Modelo: **Sonnet** (docs).
+  - Cambio: §14.6 contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5).
+  - Commit: `docs: close T13`
+  - Depende de: todas.
+
+### 14.5 Riesgos y abiertos
+
+- **Paginación con offset:** una emisión durante la navegación desplaza una fila entre páginas (visual; la lectura
+  siguiente lo corrige). Aceptado (14.3-A).
+- **Búsqueda sobre `form_snapshot`:** las 2 filas sin snapshot (B9) no se encuentran por nombre del cliente.
+- **Filtro de respaldo de la cola:** sigue siendo tan fresco como el último sondeo verificado (igual que hoy con el
+  historial). La protección real es el claim; las 2 filas B9 dependen de que el conjunto `FACTURADO` se haya
+  guardado al menos una vez en ese equipo. El guard de servidor para B9 sigue siendo decisión abierta de T5 (§9.6).
+- **XML de factura sin verificar** contra Siigo (`[TER]`); **XML de NC** se bloquea hasta 13.9.
+- **Descargas restringidas a ids de `invoices`:** un documento emitido fuera de la app (Siigo Nube) deja de poder
+  descargarse desde aquí. Hoy nadie lo hace (no hay UI para pedir un id arbitrario).
+- **CSP:** si 13.17/13.18 encuentran violaciones, la política cambia y vuelve a medirse; el flip no se hace con
+  violaciones abiertas. El análisis de nonces es de Next 14: se re-mide en 13.17.
+- **Contrato de transición:** 13.15 exige un despliegue intermedio; si se agrupan, una pestaña abierta durante el
+  despliegue verá el historial vacío hasta recargar (sin efecto fiscal).
+- **Vercel:** compresión de la respuesta, `maxDuration` por defecto de la ruta de descarga y ancho de banda del plan:
+  **no medidos** desde aquí (Vercel → *Observability*/*Usage* del proyecto, o `curl -sI --compressed` contra
+  producción con una cookie de sesión).
+
+### 14.6 Preguntas para Jean
+
+1. **¿Paginar ya o solo dejar de sondear el historial entero?** Con 6 filas el coste es nulo hoy; a ~50/día crece
+   ~1 MB/mes. **Recomendación:** paginar ahora (13.10–13.16): T13 es la última tarea antes de T7 y producción.
+   **Por defecto:** se pagina.
+2. **¿XML de notas crédito?** No hay endpoint en el SDK oficial. **Recomendación:** botón deshabilitado con
+   «Descárguelo desde Siigo Nube» hasta que 13.9 mida otra cosa. **Por defecto:** eso.
+3. **`SIIGO_SANDBOX_MODE`:** su único efecto es inventar la salud. **Recomendación:** borrarla del código, del README
+   y de Vercel (👤). **Por defecto:** se borra del código y del README; Jean la borra de Vercel cuando quiera (el código
+   ya no la lee).
+4. **Zod en las demás lecturas de BD** (claims, NC, mapeo). **Recomendación:** no en T13; los `CHECK` de la BD ya
+   acotan los estados y el coste es tocar 10 stores fiscales con Opus. **Por defecto:** solo el historial.
+5. **Índice duplicado `idx_invoices_consultation` / `invoices_consultation_id_idx`** (abierto desde 5.2). **Recomendación:**
+   `DROP INDEX public.idx_invoices_consultation;` (👤, sin bloqueo largo a este tamaño). **Por defecto:** se deja como
+   está (no afecta a T13).
+6. **`playwright-core` como dependencia de desarrollo** para medir la CSP. **Recomendación:** sí (solo dev, sin
+   descarga de navegador). **Por defecto:** sí.
+7. **Orden por defecto del historial:** hoy el más viejo primero. **Recomendación:** el más nuevo primero. **Por
+   defecto:** el más nuevo primero.
+
+**Respuestas de Jean (2026-10-13): «déjalas por defecto».**
+
+| # | Decisión vigente |
+|---|---|
+| 1 | Se pagina ahora (13.10–13.16) |
+| 2 | XML de NC deshabilitado («Descárguelo desde Siigo Nube») hasta que 13.9 mida otra cosa |
+| 3 | `SIIGO_SANDBOX_MODE` se borra del código y del README en 13.5/13.20; 👤 Jean la borra de Vercel cuando quiera |
+| 4 | Zod por fila solo en el historial |
+| 5 | Índice duplicado de `invoices.consultation_id` se deja como está |
+| 6 | `playwright-core` como `devDependency` (13.17) |
+| 7 | Historial ordenado del más nuevo al más viejo por defecto |
+
+### 14.7 Fuera de alcance
+
+- **T7** (notificación sonora) y la **decisión de hosting** (§2, se revisa tras T7).
+- **MFA**, panel de usuarios (8.22), recuperación de contraseña por correo.
+- **Guard de servidor para B9** (historial sin claim): decisión abierta de T5 (§9.6).
+- **Refactor del presupuesto** de las rutas de emisión (§H 1.6/1.10/2.x): las descargas usan su propio deadline.
+- **Detector de anulaciones** (`SELECT` de 3 columnas sin tope): estrecho y a demanda; se revisa si la tabla pasa de
+  50.000 filas.
+- **Lista de pendientes de la ventana de Provet sin paginar** (§H 2.18) y paginación de las tablas de Ajustes (la
+  especificación también la pide): no son el historial.
+- **Validación Zod de los stores de claims** (pregunta 4) y estrechar `actorUserId` (§13.6-4).
+- P-1, 3.14/3.15, `Partner-Id`/URL en Vercel y demás abiertos 👤 de tareas cerradas.
 
 ---
 
@@ -7479,6 +8129,9 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
 | 8.6 | (este commit) | 3.782 | 2026-10-13 | Token v2 `{ sub, role, sv, mcp, email }` (v1 ⇒ relogin forzado). `sessionToken.ts` (sin I/O, lo usa el proxy): `sv` de persona = HMAC(id, hash, epoch), `legacy:*` con el `cv` de A-3 y `LEGACY_SHARED_LOGIN` (solo `off` apaga). `verifySession` (DAL, `auth.ts`): fila de `staff_users` (caché 60 s) ⇒ activo, rol, `sv`, `mcp`; BD caída ⇒ 503 `session_store_unavailable` en `routeGuard`, el proxy deja pasar. `/code-review high`: 9 hallazgos, 4 aplicados. Gates: 142 archivos / 3.782 tests, `tsc` 0, build exit 0 |
 | 8.7 | (este commit) | 3.819 | 2026-10-13 | Login por persona: `staff_users` primero (activa ⇒ su hash; desactivada o fila inutilizable ⇒ señuelo, gana sobre el par de env), luego el par de env con `LEGACY_SHARED_LOGIN` encendido; 1 derivación por intento en todas las ramas, mismo mensaje. Señuelo `decoyPasswordHash()` a 2^17 sin derivar, memoizado. Tabla caída ⇒ `store_unavailable` sin derivar. Rehash tras éxito; `last_login_at` con `after()`; `auth.login` con `actor_user_id`. `/code-review high`: 8 hallazgos, 5 aplicados. 👤 regenerar los dos hashes de env a 2^17 antes de desplegar. Gates: 142 archivos / 3.819 tests, `tsc` 0, build exit 0 |
+| 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
+| plan T13 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14: desglose de T13 (21 microtareas, 6 👤). Medido en `1a68fa3`: fixtures de `src/mocks` en 2 chunks del navegador (`CLI-001`, «María García López», id de pago `10948`) importados por la cola, `page.tsx` (drawer y payload) y Ajustes → Mapeo; el servidor rechaza un id mock antes del claim. Historial: la UI ya pagina en el cliente; el servidor manda la tabla entera cada 20 s y valida el arreglo entero (D4); 5 consumidores dependen de la tabla completa (respaldo de la cola, NC parcial, contador DIAN, panel DIAN, búsqueda/orden). Producción (MCP, solo lectura): 6 filas, ~752 B/fila, sin índice en `created_at`, 0 NC; `catalog_mapping.payments` con 3 ids idénticos al fixture (sin verificar en Siigo). Descarga: NC por `/v1/invoices/` (`siigoApi.ts:286`), GET a 120 s con el cuerpo sin tope, token sin deadline, sin `maxDuration`; `siigoAuth` ya usa `fetchWithTimeout` (§H 1.9 desactualizado). SDK oficial: `/v1/credit-notes/{id}/pdf` sí, XML de NC no. README: 3 variables inexistentes, 8 sin documentar, TTL 24 h (real 8 h), `middleware.ts`. Diseño: offset + total con lista blanca de orden, validación por fila, sin índice nuevo; CSP por medición en vez de colector. `tsc` 0, vitest 3.895/144, `next build` exit 0 |
+| plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
 
 ## H. Hallazgos durante la ejecución
 
@@ -7566,7 +8219,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   la siguiente. 1.10 lo corrigió solo en facturas (`foundInvoice`).
 - **(1.9) `siigoApi.ts:194` y `siigoAuth.ts:117` siguen usando
   `setTimeout`+`AbortController` en vez de `fetchWithTimeout`** (descarga PDF/XML
-  y auth). Sin riesgo de claim; inconsistencia de patrón.
+  y auth). Sin riesgo de claim; inconsistencia de patrón. **(plan T13)** `siigoAuth.ts` ya usa
+  `fetchWithTimeout` (`:168`); la descarga sigue abierta → 13.6/13.7 (§14).
 
 - **(1.5) `reconcileInvoice` no recibe el deadline.** Tras el POST #2 la
   reconciliación usa sus 30 s por petición (peor caso 5 páginas + detalle ≈ 180 s)
@@ -7757,7 +8411,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(4.11) D4 sigue abierto en la lectura.** `GET /api/invoice-history` (`route.ts:23-24`) valida el arreglo entero
   con `safeParse`: una sola fila inválida **ya guardada** devuelve 503 + `[]` y deja a todo el personal sin
   historial. T4 solo evita que el servidor escriba filas así. **ABIERTO** → validar fila por fila (descartar y
-  loguear la mala, devolver el resto) o T13 (paginación del historial). Sonnet, sin salvaguarda extra.
+  loguear la mala, devolver el resto) o T13 (paginación del historial). Sonnet, sin salvaguarda extra. **(plan T13)** → 13.10 (validación por fila, §14.3-A).
 - **(4.11) Verificación SQL de Jean sin registrar.** Consultas 1–2 de `docs/SQL_T4_verificacion.sql` (restricción
   única en `invoices.invoice_id`, columnas) y, tras desplegar, 3a–3c vacías. **ABIERTO** → Jean.
 - **(4.9/4.10) Decisiones de Jean pendientes** (alinear historial a «solo `Accepted` anula»; `rejected` fuera del
@@ -8355,3 +9009,15 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   y ir a `/` sin cambiarla vuelve ahí; cambiar la contraseña (3 campos) ⇒ `/`; entrar con la nueva ⇒ `/`; la temporal vieja ⇒ «incorrectos»; contraseña
   mala y correo desconocido ⇒ el mismo mensaje genérico; login compartido (hash 2^17) ⇒ `/`. **Candidato a microtarea:** convertir esto en un
   script/CI repetible (hoy `Gates` solo corre `tsc`, `vitest` y `build`). Residuo: el SQL local usó tablas de relleno, no el esquema real completo de producción.
+- **(8.23, lección, 2026-10-13, CERRADO) Mocks que se filtran entre tests.** `vi.clearAllMocks()` conserva las implementaciones fijadas
+  con `mockReturnValue`/`mockResolvedValue`; un `describe` que las cambia sin restaurarlas contamina a los siguientes y solo se nota con
+  `--sequence.shuffle`. Y un test que compara un valor derivado de `Date.now()` real con igualdad exacta es intermitente bajo carga
+  (`queueStateStore`). Candidato: correr la suite con `--sequence.shuffle` en `Gates`. No revisado: otros archivos con el mismo patrón
+  (10 corridas con shuffle completas en verde, pero no es una auditoría).
+- **(13.2, abierto, bajo) Rama mock muerta en `buildInvoicePayloadFromQuickEdit`.** Desde 13.2 el único llamador de
+  producción pasa `[], [], []`: la rama `consultation && client` (y el `hasCreditNote = consultation ? false : …`, que
+  se salta C-18 si alguien vuelve a pasar consultas reales) solo la ejercen tests. `buildQuickEditDetail` y
+  `buildConsultationQueue` quedan sin llamador de producción, y `QuickEditDetail.hasCreditNote` sigue opcional por
+  ellos. Destino: refactor que quite los tres arreglos de la firma, haga `detail` obligatorio y `hasCreditNote`
+  requerido, migrando los tests con fixtures (Opus: toca el payload de emisión). Hoy sin efecto: nada de producción
+  entra por esa rama.

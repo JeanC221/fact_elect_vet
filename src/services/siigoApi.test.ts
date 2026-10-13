@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   siigoApiBaseUrl,
   SiigoApiError,
+  fetchDocumentFile,
   fetchInvoicePdf,
   fetchInvoiceXml,
   generateIdempotencyKey,
@@ -337,8 +338,10 @@ const fileRes = (body: unknown, status = 200): Response =>
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
-    clone: () => fileRes(body, status),
-    blob: async () => new Blob(["raw"], { type: "application/octet-stream" }),
+    arrayBuffer: async () =>
+      typeof body === "object" && body !== null && "unexpected" in body
+        ? new TextEncoder().encode("raw").buffer
+        : new TextEncoder().encode(JSON.stringify(body)).buffer,
   }) as Response;
 
 describe("fetchInvoicePdf / fetchInvoiceXml", () => {
@@ -397,22 +400,48 @@ describe("fetchInvoicePdf / fetchInvoiceXml", () => {
     expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/invoices/5bb7d6d6-9c74-4b5f-9d0e-7f9c1a2b3c4d/pdf`);
   });
 
-  it("H-7 — aborts and reports a friendly timeout instead of hanging forever (was the one Siigo call with no AbortController)", async () => {
-    vi.useFakeTimers();
+  // AbortSignal.timeout ignores vitest's fake clock, so these use a real 20 ms budget.
+  it("H-7 — a request that never answers becomes request_timeout", async () => {
     fetchMock.mockImplementation((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-      init.signal?.addEventListener("abort", () => {
-        const err = new Error("This operation was aborted");
-        err.name = "AbortError";
-        reject(err);
-      });
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
     }));
-    const promise = fetchInvoicePdf("INV-7751", "t", "PARTNER1");
-    const assertion = expect(promise).rejects.toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
-    await vi.advanceTimersByTimeAsync(120_000);
-    await assertion;
-    vi.useRealTimers();
+    await expect(fetchDocumentFile("INV-7751", "invoice", "pdf", "t", "PARTNER1", 20))
+      .rejects.toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+  });
+
+  it("a body that never ends becomes request_timeout", async () => {
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => Promise.resolve({
+      ok: true, status: 200,
+      arrayBuffer: () => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("timed out", "TimeoutError")));
+      }),
+    } as unknown as Response));
+    await expect(fetchDocumentFile("INV-7751", "invoice", "pdf", "t", "PARTNER1", 20))
+      .rejects.toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
   });
 });
+
+describe("fetchDocumentFile — endpoint by document kind", () => {
+  it.each(["credit_note", "partial_credit_note"] as const)("%s PDF ⇒ /v1/credit-notes/{id}/pdf", async (kind) => {
+    fetchMock.mockResolvedValue(fileRes(fileBody(btoa("PDF-DATA"))));
+    const blob = await fetchDocumentFile("NC-1", kind, "pdf", "t", "PARTNER1");
+    expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/credit-notes/NC-1/pdf`);
+    expect(await blob.text()).toBe("PDF-DATA");
+  });
+
+  it("invoice XML ⇒ /v1/invoices/{id}/xml", async () => {
+    fetchMock.mockResolvedValue(fileRes(fileBody(btoa("<Invoice/>"))));
+    await fetchDocumentFile("INV-1", "invoice", "xml", "t", "PARTNER1");
+    expect(callAt(0)[0]).toBe(`${siigoApiBaseUrl()}/v1/invoices/INV-1/xml`);
+  });
+
+  it.each(["credit_note", "partial_credit_note"] as const)("%s XML ⇒ credit_note_xml_unavailable with 0 fetch calls", async (kind) => {
+    await expect(fetchDocumentFile("NC-1", kind, "xml", "t", "PARTNER1"))
+      .rejects.toMatchObject({ name: "SiigoApiError", code: "credit_note_xml_unavailable" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 /** Task 12.4 — the server-built mirror: net `price` + tax ids, IVA added by Siigo. */
 describe("submitMirroredCreditNote", () => {
   const mirror = {

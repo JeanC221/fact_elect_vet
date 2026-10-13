@@ -1,0 +1,176 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { HISTORY_SORT_KEYS, type InvoiceHistoryQuery } from "@/schemas/invoiceHistoryQuery";
+
+const { fake } = vi.hoisted(() => ({
+  fake: {
+    log: [] as { sql: string; params?: unknown[] }[],
+    pageRows: [] as Record<string, unknown>[],
+    total: 0,
+    rejected: 0,
+    failOn: null as RegExp | null,
+    released: [] as unknown[],
+  },
+}));
+
+vi.mock("@/services/db", () => ({
+  getPool: () => ({
+    connect: async () => ({
+      query: async (sql: string, params?: unknown[]) => {
+        fake.log.push({ sql, params });
+        if (fake.failOn?.test(sql)) throw new Error("boom");
+        if (/count\(\*\) AS total/.test(sql)) return { rows: [{ total: String(fake.total), rejected: String(fake.rejected) }] };
+        if (/^SELECT invoice_id/.test(sql)) return { rows: fake.pageRows };
+        return { rows: [] };
+      },
+      release: (arg?: unknown) => fake.released.push(arg),
+    }),
+  }),
+}));
+
+const { buildHistoryListSql, escapeLike, listInvoiceHistory, listDianView, getInvoiceHistoryEntry, HISTORY_SORT_SQL, DIAN_VIEW_LIMIT } =
+  await import("./invoiceHistoryRead");
+
+const base: InvoiceHistoryQuery = { page: 1, pageSize: 15, status: "All", q: "", sort: undefined, dir: "desc" };
+const TIE = "created_at DESC, invoice_id DESC";
+
+function row(id: string, over: Record<string, unknown> = {}) {
+  return {
+    invoice_id: id,
+    invoice_number: null,
+    cufe: "c",
+    status: "Draft",
+    consultation_id: "1",
+    payment_method: "Efectivo",
+    observations: null,
+    emitted_at: new Date("2026-09-01T10:00:00Z"),
+    patient_name: null,
+    form_snapshot: null,
+    created_at: new Date("2026-09-01T10:00:00Z"),
+    stamp_requested: null,
+    document_kind: null,
+    target_invoice_id: null,
+    dian_status_raw: null,
+    dian_checked_at: null,
+    dian_errors: null,
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  fake.log = [];
+  fake.pageRows = [];
+  fake.total = 0;
+  fake.rejected = 0;
+  fake.failOn = null;
+  fake.released = [];
+});
+
+describe("buildHistoryListSql", () => {
+  it("default order is created_at DESC with the tie-break; limit/offset are parameters", () => {
+    const sql = buildHistoryListSql({ ...base, page: 3 });
+    expect(sql.pageSql).toMatch(new RegExp(`FROM invoices ORDER BY ${TIE} LIMIT \\$1 OFFSET \\$2$`));
+    expect(sql.pageParams).toEqual([15, 30]);
+    expect(sql.countSql).toBe(
+      "SELECT count(*) AS total, (SELECT count(*) FROM invoices WHERE status = 'Rejected') AS rejected FROM invoices",
+    );
+  });
+
+  it.each(HISTORY_SORT_KEYS)("sort=%s → fixed expression, both directions, always with the tie-break", (key) => {
+    for (const dir of ["asc", "desc"] as const) {
+      const { pageSql } = buildHistoryListSql({ ...base, sort: key, dir });
+      expect(pageSql).toContain(
+        ` ORDER BY ${HISTORY_SORT_SQL[key]} ${dir.toUpperCase()} NULLS LAST, ${TIE} LIMIT $1 OFFSET $2`,
+      );
+    }
+  });
+
+  it("literal SQL of the whitelist", () => {
+    expect(HISTORY_SORT_SQL.invoiceId).toBe("coalesce(invoice_number, invoice_id)");
+    expect(HISTORY_SORT_SQL.clientName).toBe("form_snapshot->>'name'");
+    expect(HISTORY_SORT_SQL.patientName).toBe("patient_name");
+    expect(HISTORY_SORT_SQL.paymentMethod).toBe("payment_method");
+    expect(HISTORY_SORT_SQL.emittedAt).toBe("emitted_at");
+    expect(HISTORY_SORT_SQL.status).toBe("status");
+    expect(HISTORY_SORT_SQL.total).toContain("(form_snapshot->>'paidAmount')::numeric");
+  });
+
+  it("no user value is concatenated: status and q travel as parameters", () => {
+    const evil = "x'; DROP TABLE invoices; --";
+    const sql = buildHistoryListSql({ ...base, status: "Rejected", q: evil, sort: "status", dir: "asc" });
+    expect(sql.pageSql).not.toContain("DROP");
+    expect(sql.pageSql).not.toContain("Rejected");
+    expect(sql.countSql).not.toContain("DROP");
+    expect(sql.filterParams).toEqual(["Rejected", `%${evil}%`]);
+    expect(sql.pageParams).toEqual(["Rejected", `%${evil}%`, 15, 0]);
+    expect(sql.pageSql).toContain("status = $1");
+    expect(sql.pageSql).toContain("invoice_id ILIKE $2 OR invoice_number ILIKE $2 OR form_snapshot->>'name' ILIKE $2 OR form_snapshot->>'identificationNumber' ILIKE $2");
+    expect(sql.pageSql).toMatch(/LIMIT \$3 OFFSET \$4$/);
+  });
+
+  it("escapes %, _ and \\ in q", () => {
+    expect(escapeLike("50%_off\\")).toBe("50\\%\\_off\\\\");
+    expect(buildHistoryListSql({ ...base, q: "a%b_c" }).filterParams).toEqual(["%a\\%b\\_c%"]);
+  });
+});
+
+describe("listInvoiceHistory", () => {
+  it("returns the page, totals and counts in a READ ONLY transaction with a timeout", async () => {
+    fake.pageRows = [row("a"), row("b")];
+    fake.total = 42;
+    fake.rejected = 3;
+    const res = await listInvoiceHistory({ ...base, page: 2 });
+    expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3 }, skipped: 0 });
+    expect(res.entries.map((e) => e.invoiceId)).toEqual(["a", "b"]);
+    expect(fake.log[0].sql).toBe("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
+    expect(fake.log[1].sql).toMatch(/^SET LOCAL statement_timeout = \d+$/);
+    expect(fake.log.at(-1)!.sql).toBe("COMMIT");
+    expect(fake.released).toEqual([undefined]);
+  });
+
+  it("an invalid row is skipped and counted; the rest comes out", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fake.pageRows = [row("ok1"), row("bad", { status: "Weird" }), row("ok2")];
+    const res = await listInvoiceHistory(base);
+    expect(res.skipped).toBe(1);
+    expect(res.entries.map((e) => e.invoiceId)).toEqual(["ok1", "ok2"]);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("bad"));
+    spy.mockRestore();
+  });
+
+  it("a query failure throws and rolls back, keeping a healthy connection", async () => {
+    fake.failOn = /^SELECT invoice_id/;
+    await expect(listInvoiceHistory(base)).rejects.toThrow("boom");
+    expect(fake.log.at(-1)!.sql).toBe("ROLLBACK");
+    expect(fake.released).toEqual([undefined]);
+  });
+
+  it("drops the connection only when ROLLBACK fails too, and releases once", async () => {
+    fake.failOn = /^(SELECT invoice_id|ROLLBACK)/;
+    await expect(listInvoiceHistory(base)).rejects.toThrow("boom");
+    expect(fake.released).toEqual([true]);
+  });
+});
+
+describe("single row, DIAN view and legacy read", () => {
+  it("getInvoiceHistoryEntry: found, missing and invalid", async () => {
+    fake.pageRows = [row("a")];
+    expect(await getInvoiceHistoryEntry("a")).toMatchObject({ found: true, entry: { invoiceId: "a" } });
+    expect(fake.log.find((l) => /WHERE invoice_id = \$1/.test(l.sql))?.params).toEqual(["a"]);
+    fake.pageRows = [];
+    expect(await getInvoiceHistoryEntry("zz")).toEqual({ found: false, reason: "not_found" });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    fake.pageRows = [row("bad", { status: "Weird" })];
+    expect(await getInvoiceHistoryEntry("bad")).toEqual({ found: false, reason: "invalid" });
+  });
+
+  it("listDianView: only Draft/Rejected, capped with `truncated`", async () => {
+    fake.pageRows = Array.from({ length: DIAN_VIEW_LIMIT + 1 }, (_, i) => row(`r${i}`));
+    const res = await listDianView();
+    expect(res.entries).toHaveLength(DIAN_VIEW_LIMIT);
+    expect(res.truncated).toBe(true);
+    expect(fake.log.find((l) => /status = 'Rejected' OR \(status = 'Draft' AND stamp_requested IS TRUE\)/.test(l.sql))?.sql).toContain(`LIMIT ${DIAN_VIEW_LIMIT + 1}`);
+    fake.pageRows = [row("a")];
+    expect((await listDianView()).truncated).toBe(false);
+  });
+
+});

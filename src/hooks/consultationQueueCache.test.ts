@@ -8,6 +8,8 @@ import {
   markPolled,
   shouldPollNow,
   diagnoseEmptyQueue,
+  readVerifiedInvoicedIds,
+  writeVerifiedInvoicedIds,
 } from "./consultationQueueCache";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -103,34 +105,31 @@ describe("buildInitialRows", () => {
 });
 
 describe("decideAfterFetch", () => {
-  const mockRows = [row({ id: "MOCK-1" })];
-
   it("returns the live rows untouched on success (nothing carried over from prev)", () => {
     const prev = [row({ id: "CON-1", total: 1 })];
     const live = [row({ id: "CON-1", total: 2 })];
-    const out = decideAfterFetch(live, prev, false, mockRows);
+    const out = decideAfterFetch(live, prev, false);
     expect(out).toBe(live);
   });
 
   it("returns empty on success with no live rows (not an error)", () => {
-    expect(decideAfterFetch([], [], false, mockRows)).toEqual([]);
+    expect(decideAfterFetch([], [], false)).toEqual([]);
   });
 
-  it("seeds mocks on network error when prev is empty", () => {
-    const out = decideAfterFetch([], [], true, mockRows);
-    expect(out).toBe(mockRows);
+  it("returns no rows on network error when prev is empty (never invented rows)", () => {
+    expect(decideAfterFetch([], [], true)).toEqual([]);
   });
 
   it("keeps prev rows on network error when prev is non-empty", () => {
     const prev = [row({ id: "CON-1", total: 1 })];
-    const out = decideAfterFetch([], prev, true, mockRows);
+    const out = decideAfterFetch([], prev, true);
     expect(out).toBe(prev);
   });
 
   it("drops prev rows absent from a successful live payload", () => {
     const prev = [row({ id: "OLD-1", total: 1 })];
     const live = [row({ id: "NEW-1" })];
-    const out = decideAfterFetch(live, prev, false, mockRows);
+    const out = decideAfterFetch(live, prev, false);
     expect(out.map((r) => r.id)).toEqual(["NEW-1"]);
   });
 });
@@ -210,5 +209,49 @@ describe("empty-queue diagnosis", () => {
 
   it("stays quiet when there is no meta (cached render, mock fallback)", () => {
     expect(diagnoseEmptyQueue(0, undefined)).toBeNull();
+  });
+});
+
+describe("13.12 — verified FACTURADO set in localStorage", () => {
+  const KEY = "fact_vet.verifiedInvoicedConsultations.v1";
+
+  it("round-trips the set", () => {
+    const store = fakeStorage();
+    writeVerifiedInvoicedIds(new Set(["101", "102"]), store);
+    expect([...(readVerifiedInvoicedIds(store) ?? [])].sort()).toEqual(["101", "102"]);
+  });
+
+  it("missing key or no storage ⇒ null (the caller keeps its in-memory set)", () => {
+    expect(readVerifiedInvoicedIds(fakeStorage())).toBeNull();
+    expect(readVerifiedInvoicedIds(null)).toBeNull();
+  });
+
+  it.each([
+    ["not JSON", "{oops"],
+    ["an object", '{"ids":["1"]}'],
+    ["a number", "42"],
+    ["null", "null"],
+    ["non-string ids", '["1", 2]'],
+    ["empty-string id", '["1", ""]'],
+  ])("corrupt key (%s) ⇒ empty set, never an exception", (_case, raw) => {
+    const store = fakeStorage();
+    store.setItem(KEY, raw);
+    expect(() => readVerifiedInvoicedIds(store)).not.toThrow();
+    expect(readVerifiedInvoicedIds(store)?.size).toBe(0);
+  });
+
+  it("a throwing storage ⇒ null on read, silent no-op on write", () => {
+    const broken = {
+      getItem: () => { throw new Error("SecurityError"); },
+      setItem: () => { throw new Error("QuotaExceededError"); },
+    } as unknown as Storage;
+    expect(readVerifiedInvoicedIds(broken)).toBeNull();
+    expect(() => writeVerifiedInvoicedIds(new Set(["1"]), broken)).not.toThrow();
+  });
+
+  it("uses a versioned key separate from the per-tab queue cache", () => {
+    const store = fakeStorage();
+    writeVerifiedInvoicedIds(new Set(["1"]), store);
+    expect(store.getItem(KEY)).toBe('["1"]');
   });
 });

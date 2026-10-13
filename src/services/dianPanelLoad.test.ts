@@ -20,11 +20,13 @@ const auditPage = (nextCursor: string | null, ids = ["1"]) =>
     nextCursor,
   });
 
+const view = (entries: unknown[] = [], truncated = false, skipped = 0) => ok({ entries, truncated, skipped });
+
 type Answers = Partial<Record<"history" | "claims" | "cn", unknown>> & { audit?: unknown[] };
-function answer({ history = ok([]), claims = ok({ claims: [], count: 0, heartbeat: HEALTHY_BEAT }), cn = ok({ claims: [], count: 0 }), audit = [auditPage(null, [])] }: Answers) {
+function answer({ history = view(), claims = ok({ claims: [], count: 0, heartbeat: HEALTHY_BEAT }), cn = ok({ claims: [], count: 0 }), audit = [auditPage(null, [])] }: Answers) {
   let page = 0;
   apiRequest.mockImplementation(async (url: string) => {
-    if (url === "/api/invoice-history") return history;
+    if (url === "/api/invoice-history?view=dian") return history;
     if (url === "/api/invoice-claims") return claims;
     if (url === "/api/credit-note-claims") return cn;
     if (url.startsWith("/api/audit-events?")) return audit[Math.min(page++, audit.length - 1)];
@@ -47,6 +49,8 @@ describe("loadDianPanel", () => {
   it("history unreadable (HTTP error, bad body or network) → null, never an empty panel", async () => {
     answer({ history: fail });
     expect(await loadDianPanel()).toBeNull();
+    answer({ history: ok([]) });
+    expect(await loadDianPanel()).toBeNull();
     answer({ history: ok({ nope: true }) });
     expect(await loadDianPanel()).toBeNull();
     apiRequest.mockRejectedValue(new TypeError("network"));
@@ -66,6 +70,18 @@ describe("loadDianPanel", () => {
     expect(data).toMatchObject({ complete: false });
     expect(data?.view.anomalies).toEqual([]);
     expect(data?.notices.map((n) => n.text)).toContain("No se pudo leer la auditoría: no se muestran las anomalías de NC.");
+  });
+
+  it("history truncated or with skipped rows → warning and NOT complete (never «nothing pending»)", async () => {
+    answer({ history: view([], true) });
+    let data = await loadDianPanel();
+    expect(data?.complete).toBe(false);
+    expect(data?.notices.map((n) => n.text).join(" ")).toContain("más documentos sin aceptar");
+
+    answer({ history: view([], false, 2) });
+    data = await loadDianPanel();
+    expect(data?.complete).toBe(false);
+    expect(data?.notices.map((n) => n.text).join(" ")).toContain("2 registro(s)");
   });
 
   it("pages the audit trail with the cursor, up to the page cap, and says when it stopped short", async () => {
