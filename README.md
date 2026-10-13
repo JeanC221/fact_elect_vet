@@ -56,7 +56,6 @@ Edit `.env.local` with your actual values:
 | `SIIGO_CLIENT_ID` | OAuth 2.0 client ID (Task 6.1) | `your-client-id` |
 | `SIIGO_CLIENT_SECRET` | OAuth 2.0 client secret (Task 6.1) | `your-client-secret` |
 | `SIIGO_API_BASE_URL` | Siigo API endpoint (`SIIGO_BASE_URL` is a legacy read-only alias; never set both to different values) | `https://api-sandbox.siigo.com` (sandbox) or `https://api.siigo.com` (production) |
-| `SIIGO_SANDBOX_MODE` | Toggle sandbox/production | `true` (sandbox) or `false` (production) |
 | `PROVET_API_KEY` | Provet Cloud API key | `your-api-key` |
 | `PROVET_CLINIC_ID` | Provet clinic identifier | `12345` |
 | `PROVET_BASE_URL` | Provet API endpoint | `https://api.provetcloud.com` |
@@ -144,7 +143,6 @@ Enforces strict TypeScript compliance. Zero `any` types allowed.
    vercel env add SIIGO_CLIENT_ID
    vercel env add SIIGO_CLIENT_SECRET
    vercel env add SIIGO_API_BASE_URL
-   vercel env add SIIGO_SANDBOX_MODE
    vercel env add PROVET_API_KEY
    vercel env add PROVET_CLINIC_ID
    vercel env add PROVET_BASE_URL
@@ -175,7 +173,6 @@ Enforces strict TypeScript compliance. Zero `any` types allowed.
 Before going live, verify:
 
 - [ ] All environment variables set in Vercel dashboard
-- [ ] `SIIGO_SANDBOX_MODE` set to `false` (production mode)
 - [ ] `SIIGO_API_BASE_URL` points to `https://api.siigo.com` (not sandbox)
 - [ ] Test login flow with real employee credentials
 - [ ] Verify Siigo API connectivity (check OAuth token retrieval)

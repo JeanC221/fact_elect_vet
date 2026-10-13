@@ -24,7 +24,6 @@ vi.stubGlobal("fetch", fetchMock);
 afterEach(() => {
   fetchMock.mockReset();
   vi.mocked(getSiigoAccessToken).mockReset();
-  delete process.env.SIIGO_SANDBOX_MODE;
 });
 
 describe("aggregateOverall", () => {
@@ -103,7 +102,6 @@ describe("checkSiigoHealth", () => {
 });
 describe("checkHealth", () => {
   const setup = () => {
-    delete process.env.SIIGO_SANDBOX_MODE;
     process.env.PROVET_BASE_URL = "https://provet.test";
     process.env.PROVET_API_KEY = "provet-key-001";
     fetchMock.mockResolvedValue(fakeRes(true));
@@ -126,7 +124,6 @@ describe("checkHealth", () => {
     expect(provetCall[1].headers).toEqual({ "x-api-key": "provet-key-001" });
   });
   it("reports Provet offline without guessing a URL when PROVET_BASE_URL is unset", async () => {
-    delete process.env.SIIGO_SANDBOX_MODE;
     delete process.env.PROVET_BASE_URL;
     process.env.PROVET_API_KEY = "provet-key-001";
     fetchMock.mockResolvedValue(fakeRes(true));
@@ -139,19 +136,21 @@ describe("checkHealth", () => {
     delete process.env.PROVET_API_KEY;
   });
   it("propagates Siigo offline to DIAN and overall", async () => {
-    delete process.env.SIIGO_SANDBOX_MODE;
     fetchMock.mockResolvedValue(fakeRes(true));
     vi.mocked(getSiigoAccessToken).mockRejectedValue(new SiigoAuthError("auth_failed", "Credenciales inválidas"));
     const report = await checkHealth();
     expect(report.overall).toBe("offline");
     expect(report.services.find((s) => s.name === "dian")?.state).toBe("offline");
   });
-  it("returns mock online report in sandbox", async () => {
+  it("checks the real services even with SIIGO_SANDBOX_MODE=true", async () => {
     process.env.SIIGO_SANDBOX_MODE = "true";
+    process.env.PROVET_BASE_URL = "https://provet.test";
+    fetchMock.mockResolvedValue(fakeRes(true));
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "tok", partnerId: "pid" });
     const report = await checkHealth();
-    expect(report.overall).toBe("online");
-    expect(report.services.every((s) => s.state === "online")).toBe(true);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith("https://provet.test", expect.anything());
+    expect(getSiigoAccessToken).toHaveBeenCalled();
+    expect(report.services.every((s) => s.latencyMs !== 12 && s.latencyMs !== 34)).toBe(true);
     delete process.env.SIIGO_SANDBOX_MODE;
   });
 });

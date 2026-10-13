@@ -7712,7 +7712,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     así. Los ids numéricos no se cotejaron (verificación por nombre/tipo en la UI). «Tarjeta Débito» → «Tarjeta Crédito»
     es deliberado: Siigo exige un medio de pago y para el negocio es solo formal. **Cerrada.**
 
-- [ ] **13.5 — Salud real también en sandbox**
+- [x] **13.5 — Salud real también en sandbox**
   - Modelo: **Sonnet**.
   - Archivos: `src/services/healthCheck.ts` (+ test).
   - Cambio: borrar `mockHealthReport`; según la respuesta a la pregunta 3, borrar o conservar `SIIGO_SANDBOX_MODE`.
