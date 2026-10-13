@@ -7924,13 +7924,19 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `chore(csp): add enforce-mode CSP measurement script`
   - Depende de: —.
 
-- [ ] **13.18 — 👤 Consola de producción en Report-Only**
+- [x] **13.18 — 👤 Consola de producción en Report-Only**
   - Modelo: **Sonnet** (docs).
   - Qué hace Jean: en producción, con DevTools abierto, visitar las mismas páginas que 13.17 y copiar cualquier línea
     «[Report Only] Refused to …».
   - Aceptación: resultado anotado (0 líneas, o la lista).
   - Commit: `docs: record production CSP report-only console check`
   - Depende de: 13.17.
+  - Hecho (2026-10-13, Jean, producción): despliegue `6f42f40` (Production, Current; merge del PR #49), DevTools →
+    Console. **Líneas «[Report Only] Refused to …»: 0.** Único mensaje relacionado con la CSP en `/`: «`upgrade-insecure-requests`
+    is ignored when delivered in a report-only policy» (aviso, no violación; desaparece en enforce). El resto de la
+    consola: `favicon.ico` 404 y un `TypeError` de código anónimo (`VM…`, atribuido a una extensión del navegador),
+    ninguno de CSP; la pestaña Issues sin avisos de CSP. Resultado comunicado por Jean; no se anotó el detalle por página ni
+    se verificó aquí la cabecera `content-security-policy-report-only` en la respuesta.
 
 - [ ] **13.19 — CSP en modo enforce**
   - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`PROJECT_STATE.md`).
