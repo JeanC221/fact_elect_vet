@@ -7938,7 +7938,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     ninguno de CSP; la pestaña Issues sin avisos de CSP. Resultado comunicado por Jean; no se anotó el detalle por página ni
     se verificó aquí la cabecera `content-security-policy-report-only` en la respuesta.
 
-- [ ] **13.19 — CSP en modo enforce**
+- [x] **13.19 — CSP en modo enforce**
   - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`PROJECT_STATE.md`).
   - Archivos: `vercel.json`, `src/test/vercelSecurityHeaders.test.ts`.
   - Cambio: `Content-Security-Policy-Report-Only` → `Content-Security-Policy`, misma política.
@@ -7946,6 +7946,9 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     revertir el commit.
   - Commit: `feat(security): enforce the content security policy`
   - Depende de: 13.17 y 13.18 con 0 violaciones.
+  - Hecho (2026-10-13): clave de `vercel.json` renombrada a `Content-Security-Policy` (política idéntica); test actualizado
+    (`CSP_KEY`, «el enforcing»). Pendiente 👤 Jean: tras el despliegue, emitir/consultar con DevTools abierto; vuelta atrás =
+    revertir el commit.
 
 - [ ] **13.20 — README reescrito**
   - Modelo: **Sonnet**.

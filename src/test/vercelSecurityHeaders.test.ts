@@ -24,8 +24,8 @@ const vercelConfig = JSON.parse(
 const rule = vercelConfig.headers[0];
 const byKey = new Map(rule.headers.map((h) => [h.key, h.value]));
 
-/** Phase 1 = report-only. Phase 2 flips this to "Content-Security-Policy". */
-const CSP_KEY = "Content-Security-Policy-Report-Only";
+/** Enforced since 13.19 (was Report-Only through 13.18). */
+const CSP_KEY = "Content-Security-Policy";
 
 describe("vercel.json security headers", () => {
   it("keeps a single catch-all rule whose source covers every path", () => {
@@ -50,7 +50,7 @@ describe("vercel.json security headers", () => {
     );
   });
 
-  it("ships exactly one CSP header, and it is the report-only one", () => {
+  it("ships exactly one CSP header, and it is the enforcing one", () => {
     const cspKeys = [...byKey.keys()].filter((k) => /content-security-policy/i.test(k));
     expect(cspKeys).toEqual([CSP_KEY]);
   });
