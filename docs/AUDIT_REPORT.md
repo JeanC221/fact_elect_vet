@@ -7242,11 +7242,17 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     `last_login_at` no nulo); el 5.º (el último creado, `recepcion3`, sin uso) sigue con la temporal sin usar. Pendiente 👤: `desactivar` ese
     usuario si no se va a usar. Medición de tiempo de login con 2^17 en producción: sin hacer.
 
-- [ ] **8.19 — 👤 Fase 4: apagar el login compartido**
+- [x] **8.19 — 👤 Fase 4: apagar el login compartido**
   - Modelo: **Sonnet**.
   - Jean: `LEGACY_SHARED_LOGIN=off` (Production y Preview) + redespliegue; prueba que el par `EMPLOYEE_*` ya no entra.
   - Commit: `docs: record shared-login shutdown`
   - Depende de: 8.18.
+  - **Resultado (2026-10-13):** Jean creó `LEGACY_SHARED_LOGIN=off` en Production y Preview (la variable no existía; ausente
+    = `on`, `sessionToken.ts`) y redesplegó. Verificado por Jean: el par compartido `EMPLOYEE_*` **ya no entra** (login
+    falla); los usuarios personales (admin y employee) **sí entran**. No verificado: 401 de una sesión compartida abierta
+    antes del apagado. Regenerar `ADMIN_/EMPLOYEE_PASSWORD_HASH` (8.17) queda **omitido**: con `off` el código ignora esos
+    hashes y 8.20 borra las variables; solo haría falta si se revierte a `on`. Rollback: borrar la variable o ponerla en
+    `on` y redesplegar. Siguiente: 8.20 tras ≥ 14 días sin incidentes.
 
 - [ ] **8.20 — Fase 5: borrar el modo compartido**
   - Modelo: **Opus** — autenticación. `/code-review high`.
