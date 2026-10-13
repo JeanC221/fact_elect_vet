@@ -8289,3 +8289,10 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `new Headers()`, que no la tiene. Ahora `clientIpKey` lee `headers.get("x-real-ip")` y un test de regresión usa el
   `HeadersAdapter` real de Next (medido: con `ipAddress()` lanza el mismo error; con el cambio, no). Lección: los dobles de
   tests de objetos de Next deben ser el objeto real. Otros usos de `ipAddress`: ninguno.
+- **(8.16/8.17, lección, 2026-10-13) La revisión de T8 no incluyó una prueba de punta a punta con el servidor real, y por eso el 500 llegó a
+  producción.** Tras el arreglo se hizo una (descartable, no está en el repo): `next build` + `next start` (producción), Postgres 16 local con TLS
+  y CA propia (`db.ts` exige `SUPABASE_DB_CA_CERT`), el SQL del repo (T3, T5, T8) con tablas mínimas de relleno para `invoices`/`*_claims`/
+  `login_rate_limits`, `scripts/usuarios.ts crear` bajo una TTY simulada, y Chromium (Playwright) contra `/login`. Medido: temporal ⇒ `/settings/password`
+  y ir a `/` sin cambiarla vuelve ahí; cambiar la contraseña (3 campos) ⇒ `/`; entrar con la nueva ⇒ `/`; la temporal vieja ⇒ «incorrectos»; contraseña
+  mala y correo desconocido ⇒ el mismo mensaje genérico; login compartido (hash 2^17) ⇒ `/`. **Candidato a microtarea:** convertir esto en un
+  script/CI repetible (hoy `Gates` solo corre `tsc`, `vitest` y `build`). Residuo: el SQL local usó tablas de relleno, no el esquema real completo de producción.
