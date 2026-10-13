@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getPool } from "@/services/db";
 import { invoiceHistoryEntrySchema, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { requireSession } from "@/services/routeGuard";
-import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryStore";
+import { HISTORY_ACTOR_NAMES_SQL, INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryStore";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // created_at ASC preserves original insertion order — matches the old
     // Blob array's append order and what the UI/tests expect.
     const result = await pool.query<InvoiceRow>(
-      `SELECT ${INVOICE_COLUMNS} FROM invoices ORDER BY created_at ASC`,
+      `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL} FROM invoices ORDER BY created_at ASC`,
     );
     const entries = result.rows.map(rowToEntry);
     const parsed = z.array(invoiceHistoryEntrySchema).safeParse(entries);

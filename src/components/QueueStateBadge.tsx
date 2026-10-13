@@ -14,7 +14,9 @@ const BADGE = "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text
 
 /** The detail line under the badge: the server's message, plus «desde HH:MM» where it gives a `since`. */
 export function queueStateDetail(queueState: QueueStateWire): string | null {
-  const base = queueState.message;
+  // T8 (8.14): with a name, «En edición por <nombre>» replaces the role-only message; without one, as before.
+  const editor = queueState.reason === "editing_elsewhere" ? queueState.editing?.name?.trim() : undefined;
+  const base = editor ? `En edición por ${editor}` : queueState.message;
   if (!base) return null;
   const time = formatQueueTime(queueState.since);
   return time ? `${base} desde ${time}` : base;

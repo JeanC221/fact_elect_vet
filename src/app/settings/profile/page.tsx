@@ -4,6 +4,8 @@ import { CheckCircle2, KeyRound, LogOut, Mail } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { logoutAction } from "@/app/actions";
 import { verifySession } from "@/services/auth";
+import { findStaffUserById } from "@/services/staffUserStore";
+import { sessionUserId } from "@/services/sessionToken";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/services/sessionCookies";
 
@@ -32,6 +34,9 @@ export default async function ProfilePage() {
   if (!payload) redirect("/login");
   // T8 (8.8): the proxy already sends an `mcp` session there; this is the second line.
   if (payload.mcp) redirect(PASSWORD_CHANGE_PATH);
+  // T8 (8.14): the person's name comes from their row; shared login or a failed read ⇒ no name line (never blocks the page).
+  const userId = sessionUserId(payload);
+  const displayName = userId ? await findStaffUserById(userId).then((u) => u?.displayName ?? null, () => null) : null;
 
   return (
     <main className="flex h-screen w-screen flex-col bg-cool-grey">
@@ -65,7 +70,10 @@ export default async function ProfilePage() {
                 <Mail className="h-3 w-3" />
                 <span className="font-medium">Operador en turno</span>
               </div>
-              <p className="mt-1 text-sm font-semibold text-slate-text">
+              {displayName && (
+                <p className="mt-1 text-sm font-semibold text-slate-text">{displayName}</p>
+              )}
+              <p className={displayName ? "text-xs text-muted" : "mt-1 text-sm font-semibold text-slate-text"}>
                 {payload.email}
               </p>
               <p className="mt-2 text-xs text-muted">

@@ -83,7 +83,15 @@ export interface InvoiceRow {
   dian_errors: string | null;
   /** Task 11.13 — absent in rows read by callers that predate it (mocks). */
   dian_status_changed_at?: Date | null;
+  /** T8 (8.14): only the history listing selects these (`HISTORY_ACTOR_NAMES_SQL`). */
+  emitted_by_name?: string | null;
+  annulled_by_name?: string | null;
 }
+
+/** T8 (8.14): `display_name` of the people behind a row, by subquery (no join: `staff_users` shares column names with `invoices`). */
+export const HISTORY_ACTOR_NAMES_SQL =
+  "(SELECT s.display_name FROM staff_users s WHERE s.id = invoices.emitted_by) AS emitted_by_name, " +
+  "(SELECT s.display_name FROM staff_users s WHERE s.id = invoices.annulled_by) AS annulled_by_name";
 
 export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
   return {
@@ -105,6 +113,8 @@ export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
     dianCheckedAt: row.dian_checked_at ?? undefined,
     dianErrors: row.dian_errors ?? undefined,
     dianStatusChangedAt: row.dian_status_changed_at ?? undefined,
+    emittedByName: row.emitted_by_name?.trim() ? row.emitted_by_name : undefined,
+    annulledByName: row.annulled_by_name?.trim() ? row.annulled_by_name : undefined,
   };
 }
 

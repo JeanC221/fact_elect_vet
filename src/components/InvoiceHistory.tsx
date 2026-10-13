@@ -44,6 +44,8 @@ const COLUMNS = [
   "Total",
   "Pago",
   "Emitida",
+  "Emitida por",
+  "Anulada por",
   "Estado DIAN",
   "PDF/XML",
 ] as const;
@@ -127,6 +129,8 @@ export function InvoiceHistory({
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={handleSort} className={TH} />
+              <th className={`${TH} font-semibold text-muted`}>Emitida por</th>
+              <th className={`${TH} font-semibold text-muted`}>Anulada por</th>
               <SortableHeader label="Estado DIAN" column="status" sort={sort} onSort={handleSort} className={TH} />
               <th className="px-3 py-2 text-left font-semibold text-muted">PDF/XML</th>
             </tr>
@@ -153,6 +157,8 @@ export function InvoiceHistory({
                   <td className="border-l border-grid-line px-3 py-2 font-medium text-slate-text">{r.total}</td>
                   <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.paymentMethod}</td>
                   <td className="border-l border-grid-line px-3 py-2 text-muted">{formatDate(r.emittedAt)}</td>
+                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.emittedByName ?? "—"}</td>
+                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">{r.annulledByName ?? "—"}</td>
                   <td className="border-l border-grid-line px-3 py-2"><StatusBadge status={r.status} />
                     {r.status === "Rejected" && r.dianErrors && (
                       <details className="mt-1">

@@ -7132,13 +7132,20 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     `name` solo describe al otro puesto; id y correo nunca salen. Compartido/previo a T8 ⇒ `name: null` (como hoy, rol).
     Mensaje de la cola sin cambios (la UI «En edición por <nombre>» es 8.14). Total **3939/3939**, `tsc` limpio.
 
-- [ ] **8.14 — UI: perfil, historial y aviso de edición**
+- [x] **8.14 — UI: perfil, historial y aviso de edición**
   - Modelo: **Sonnet** — UI.
   - Archivos: `settings/profile/page.tsx`, componente del historial, componente del aviso «en edición».
   - Cambio: nombre de la persona en el perfil (B9); columnas «Emitida por»/«Anulada por»; «En edición por <nombre>».
   - Aceptación: filas previas muestran «—»; textos en español.
   - Commit: `feat(ui): show staff names on profile, history and edit locks`
   - Depende de: 8.10, 8.13.
+  - **Resultado (2026-10-13):** Perfil: `findStaffUserById(sessionUserId)` ⇒ `display_name` sobre el correo; compartido o
+    lectura fallida ⇒ solo el correo (no bloquea la página). Historial: `GET /api/invoice-history` añade
+    `emittedByName`/`annulledByName` por **subconsulta** sobre `staff_users` (`HISTORY_ACTOR_NAMES_SQL`; un `JOIN` choca
+    en `created_at`/`status`); solo `display_name`, nunca id ni correo; columnas «Emitida por»/«Anulada por», «—» si no
+    hay nombre. Cola: el wire expone `editing.name` y `queueStateDetail` muestra «En edición por <nombre>» (sin nombre ⇒
+    el mensaje por rol de antes). **Nota:** 8.10 sigue sin hacerse ⇒ hasta entonces las rutas escriben `NULL` y todas las
+    filas muestran «—». Tests: `t8StaffNamesUi.test.ts`. Total **3944/3944**, `tsc` limpio.
 
 - [ ] **8.15 — Docs de entorno y requisitos**
   - Modelo: **Sonnet** — solo docs.

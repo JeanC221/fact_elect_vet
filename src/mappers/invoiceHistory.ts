@@ -77,6 +77,9 @@ export interface InvoiceHistoryEntry {
   dianErrors?: string;
   /** Task 11.13 — last DIAN status change written by the refresh; the panel dates a rejection's 30-day re-read with it. */
   dianStatusChangedAt?: Date;
+  /** T8 (8.14): `display_name` of who emitted / annulled it; read-only join of `GET /api/invoice-history`, never written. */
+  emittedByName?: string;
+  annulledByName?: string;
 }
 
 /** Zod schema for persisted history entries (runtime validation on load). */
@@ -98,6 +101,9 @@ export const invoiceHistoryEntrySchema = z.object({
   dianCheckedAt: z.coerce.date().optional(),
   dianErrors: maxCodePoints(DIAN_ERRORS_MAX_CHARS).optional(),
   dianStatusChangedAt: z.coerce.date().optional(),
+  /** T8 (8.14): `display_name` of who emitted / annulled it. Read-only join of `GET /api/invoice-history`; never written, never an id or email. */
+  emittedByName: z.string().trim().min(1).optional(),
+  annulledByName: z.string().trim().min(1).optional(),
 });
 
 /** Zod-validated JSON serialization of the full history array for localStorage persistence. */
@@ -128,6 +134,9 @@ export interface InvoiceHistoryRow {
   documentKind?: DocumentKind;
   dianCheckedAt?: Date;
   dianErrors?: string;
+  /** T8 (8.14): absent = shared login or a row from before T8 (the table shows «—»). */
+  emittedByName?: string;
+  annulledByName?: string;
 }
 
 /**
@@ -349,6 +358,8 @@ export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistor
     "dianCheckedAt",
     "dianErrors",
     "dianStatusChangedAt",
+    "emittedByName",
+    "annulledByName",
   ] as const;
   const cleaned: InvoiceHistoryEntry = { ...entry };
   for (const key of optional) {
@@ -451,6 +462,8 @@ export function buildInvoiceHistory(
       documentKind: e.documentKind,
       dianCheckedAt: e.dianCheckedAt,
       dianErrors: e.dianErrors,
+      emittedByName: e.emittedByName,
+      annulledByName: e.annulledByName,
     };
   });
 }
