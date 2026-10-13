@@ -7300,6 +7300,21 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Commit: `docs: close T8`
   - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
 
+- [ ] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
+  - Modelo: **Sonnet** — diagnóstico de tests. **Si la causa está en código de emisión, anulación, reconciliación o
+    sesión, el arreglo pasa a Opus** con `/code-review high`.
+  - Hecho medido: el 2026-10-13, dos `npx vitest run` completos dieron **1 fallido** (1/3.667 y 1/3.895) y todas las
+    repeticiones pasaron (≥ 12 seguidas, una con `next build` en paralelo). El nombre del test no quedó capturado.
+  - Cambio: correr la suite en bucle con `--reporter=json --outputFile` (y `--sequence.shuffle`, y bajo carga) hasta
+    capturar el fallo; explicar la carrera; arreglarla de forma determinista (temporizadores falsos o reloj inyectado).
+    **Prohibido:** reintentos, `skip`, aflojar la aserción. Sospechosos sin confirmar: tests con reloj real
+    (`siigoAuth.test.ts` usa un `AbortSignal.timeout` real de ~30 ms; `singleFlight`, `editLockStore`, `jwt`,
+    `verifySession`, `staffUserStore`).
+  - Aceptación: test identificado con la salida del fallo pegada aquí; causa explicada; ≥ 20 corridas completas en verde
+    tras el arreglo; fila en §H.
+  - Commit: `test: make <nombre> deterministic` (o `fix(...)` si la causa es de código).
+  - Depende de: —. Independiente de 8.21.
+
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
 
