@@ -726,3 +726,19 @@ export function describeLogin(admin: boolean, userId: string | null): AuditEvent
   const role = admin ? "admin" : "employee";
   return { event: "auth.login", outcome: "ok", actor_role: role, detail: { role }, actor_user_id: userId };
 }
+
+/**
+ * T8 (8.8, §13.2-H) — `staff.password_changed`: the person changed their own
+ * password at `/settings/password`. No `detail`: who is in `actor_user_id`
+ * and, like the other `staff.*` events, `related_id` (the affected user). A
+ * failed attempt is not described: the login rate limit counts it.
+ */
+export function describePasswordChanged(admin: boolean, userId: string): AuditEventInput {
+  return {
+    event: "staff.password_changed",
+    outcome: "ok",
+    actor_role: admin ? "admin" : "employee",
+    actor_user_id: userId,
+    related_id: userId,
+  };
+}

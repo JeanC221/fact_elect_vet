@@ -4,6 +4,7 @@ import { CheckCircle2, KeyRound, LogOut, Mail } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { logoutAction } from "@/app/actions";
 import { verifySession } from "@/services/auth";
+import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/services/sessionCookies";
 
 // A-3: derived from the single source of truth in sessionCookies.ts instead
@@ -29,6 +30,8 @@ export default async function ProfilePage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   const payload = token ? await verifySession(token) : null;
   if (!payload) redirect("/login");
+  // T8 (8.8): the proxy already sends an `mcp` session there; this is the second line.
+  if (payload.mcp) redirect(PASSWORD_CHANGE_PATH);
 
   return (
     <main className="flex h-screen w-screen flex-col bg-cool-grey">

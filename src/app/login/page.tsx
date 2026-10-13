@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
-import { loginFormSchema, authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
+import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValues } from "@/mappers/auth";
 import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
@@ -42,9 +42,8 @@ export default async function LoginPage() {
     // Task 8.5: counted BEFORE the password is derived (atomic, per email and per IP).
     const attempt = await reserveLoginAttempt(parsed.data.email, clientIpKey(await headers()));
     if (!attempt.allowed) {
-      const minutes = Math.ceil(attempt.retryAfterSeconds / 60);
       schedule(() => recordLoginFailure("locked_out"));
-      return { error: `Demasiados intentos fallidos. Espere ${minutes} minuto${minutes === 1 ? "" : "s"} e intente nuevamente.` };
+      return { error: lockoutMessage(attempt.retryAfterSeconds) };
     }
 
     let sessionToken: string;

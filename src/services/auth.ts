@@ -18,6 +18,7 @@ import {
 import {
   StaffUserStoreError,
   findStaffUserById,
+  invalidateStaffUser,
   lookupStaffUserByEmail,
   recordStaffLogin,
   updateStaffPasswordHash,
@@ -298,6 +299,75 @@ export async function authenticate(email: string, password: string): Promise<Aut
   const passwordHash = await rehashIfNeeded(person, password);
   const token = await signStaffSessionToken({ ...person, passwordHash });
   return { token, admin: person.role === "admin", userId: person.id.toLowerCase() };
+}
+
+/**
+ * A person's row as the password change reads it: fresh, and the session must
+ * still match it EXACTLY as `verifySession` would without its cache — active,
+ * same role, same `mcp`, same `sv` (hash + epoch). Otherwise a session already
+ * revoked by «cerrar sesiones», a reset or a deactivation, still accepted from
+ * the 60 s cache, could mint a fresh token bound to the new epoch.
+ */
+async function freshSessionUser(session: SessionPayload): Promise<StaffUser> {
+  // Never the cached row: the change must verify against the hash the table
+  // holds NOW (a reset in the last 60 s would otherwise be overwritten).
+  invalidateStaffUser(session.sub);
+  const user = await findStaffUserById(session.sub);
+  if (!user || !user.active || user.role !== session.role || user.mustChangePassword !== session.mcp) {
+    throw new AuthError("session_changed");
+  }
+  if ((await staffSessionVersion(user)) !== session.sv) throw new AuthError("session_changed");
+  return user;
+}
+
+/** A password change always concerns a person: `userId` is never `null`. */
+export type PasswordChangeResult = AuthResult & { userId: string };
+
+/**
+ * T8 (8.8, §13.2-E) — a person replaces their password (`/settings/password`).
+ * `session` is a payload `verifySession` accepted; `currentPassword` and
+ * `newPassword` passed `passwordChangeSchema` (trimmed, 15–128, different).
+ *
+ *   - Shared login (`legacy:*`) ⇒ `shared_login`: that password lives in Vercel.
+ *   - Fresh row (not the 60 s cache); gone, deactivated, another role, or a
+ *     session it no longer issues (`sv`/`mcp` differ) ⇒ `session_changed`. New password = the email ⇒ `password_equals_email`,
+ *     before any derivation.
+ *   - ONE derivation to check `currentPassword` (wrong ⇒
+ *     `invalid_current_password`; the caller's rate-limit reservation counts
+ *     it), then one to hash the new one.
+ *   - The update is conditional on that hash and on `active`: a reset or a
+ *     deactivation in between wins ⇒ `session_changed`.
+ *
+ * The token returned is bound to the new hash with `mcp = false`: this session
+ * goes on, and every other session of the person stops verifying (their `sv`
+ * carried the old hash) — at once on this instance (the write invalidates the
+ * cached row), in ≤ 60 s on the others (§13.2-C). A database failure ⇒
+ * `store_unavailable`; if it was the WRITE that timed out it may still have
+ * committed, and then this session dies too and the person logs in with the new
+ * password.
+ */
+export async function changeStaffPassword(
+  session: SessionPayload,
+  currentPassword: string,
+  newPassword: string,
+): Promise<PasswordChangeResult> {
+  if (isLegacySession(session)) throw new AuthError("shared_login");
+  try {
+    const user = await freshSessionUser(session);
+    if (newPassword.trim().toLowerCase() === user.email) throw new AuthError("password_equals_email");
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) throw new AuthError("invalid_current_password");
+    const newHash = await hashPassword(newPassword);
+    const applied = await updateStaffPasswordHash(user.id, newHash, { kind: "change", expectedHash: user.passwordHash });
+    if (!applied) throw new AuthError("session_changed");
+    const token = await signStaffSessionToken({ ...user, passwordHash: newHash, mustChangePassword: false });
+    return { token, admin: user.role === "admin", userId: user.id.toLowerCase() };
+  } catch (err) {
+    if (err instanceof StaffUserStoreError) {
+      console.error("[auth] no se pudo leer o escribir staff_users al cambiar la contraseña", err.code);
+      throw new AuthError("store_unavailable");
+    }
+    throw err;
+  }
 }
 
 /**

@@ -53,10 +53,15 @@ WHERE id = $1`;
 export const REHASH_STAFF_PASSWORD_SQL = `UPDATE staff_users SET password_hash = $2
 WHERE id = $1 AND password_hash = $3`;
 
-/** The person chose a new password (`/settings/password`, §13.2-E). */
+/**
+ * The person chose a new password (`/settings/password`, §13.2-E). Only if the
+ * hash is still the one the current password was just verified against and
+ * the person is still active: a reset (`usuarios.ts resetear`) or a
+ * deactivation in between wins, and the change is refused.
+ */
 export const CHANGE_STAFF_PASSWORD_SQL = `UPDATE staff_users
 SET password_hash = $2, password_changed_at = now(), must_change_password = false
-WHERE id = $1`;
+WHERE id = $1 AND password_hash = $3 AND active`;
 
 /** «Cerrar sesiones de X» (§13.2-C): every token of that person stops verifying. */
 export const BUMP_STAFF_SESSION_EPOCH_SQL = `UPDATE staff_users SET session_epoch = session_epoch + 1
@@ -83,8 +88,12 @@ export type { StaffUser };
 export type PasswordHashUpdate =
   /** Re-derived with the current `SCRYPT_PARAMS`; `expectedHash` = the hash the login just verified. */
   | { kind: "rehash"; expectedHash: string }
-  /** New password chosen by the person: stamps `password_changed_at`, clears `must_change_password`. */
-  | { kind: "change" };
+  /**
+   * New password chosen by the person: stamps `password_changed_at`, clears
+   * `must_change_password`. `expectedHash` = the hash the current password was
+   * verified against; the row must also still be active.
+   */
+  | { kind: "change"; expectedHash: string };
 
 /**
  * The ways a bound fires. pg and pg-pool give their own timeouts no code,
@@ -228,8 +237,8 @@ export async function recordStaffLogin(id: string): Promise<boolean> {
 }
 
 /**
- * Stores a new scrypt hash. `false` = no such user, or (rehash) the hash was
- * changed by someone else since the login read it. NOTE: the token's `sv`
+ * Stores a new scrypt hash. `false` = no such user, or the hash was changed by
+ * someone else since it was read (or, for a change, the person was deactivated). NOTE: the token's `sv`
  * includes the hash (§13.2-C), so any successful update ends this person's
  * other sessions; 8.6 reissues the current cookie.
  */
@@ -241,7 +250,7 @@ export async function updateStaffPasswordHash(id: string, newHash: string, updat
   const result =
     update.kind === "rehash"
       ? await write(id, REHASH_STAFF_PASSWORD_SQL, [id, newHash, update.expectedHash])
-      : await write(id, CHANGE_STAFF_PASSWORD_SQL, [id, newHash]);
+      : await write(id, CHANGE_STAFF_PASSWORD_SQL, [id, newHash, update.expectedHash]);
   return (result.rowCount ?? 0) > 0;
 }
 

@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 import { requireSession, requireAdmin } from "./routeGuard";
 import { clearStaffUserCache } from "@/services/staffUserStore";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
-import { STAFF_ID, staffRowResult, staffSessionToken } from "@/test/staffSession";
+import { STAFF_ID, STAFF_NEW_HASH, staffRowResult, staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
   EMPLOYEE_SESSION,
@@ -221,6 +221,28 @@ describe("T8: person sessions are checked against staff_users", () => {
         message: "No se pudo verificar la sesión. Intente de nuevo en un momento.",
       },
     });
+  });
+
+  it("8.8: a person who must change the password gets 403 password_change_required, even with no proxy", async () => {
+    for (const role of ["employee", "admin"]) {
+      clearStaffUserCache();
+      poolQuery.mockResolvedValue(staffRowResult({ role, must_change_password: true }));
+      for (const guardFn of [requireSession, requireAdmin]) {
+        const guard = await guardFn(await personRequest("/api/invoices", { role, must_change_password: true }));
+        expect(guard.ok).toBe(false);
+        if (guard.ok) return;
+        expect(guard.response.status).toBe(403);
+        await expect(guard.response.json()).resolves.toMatchObject({ error: { code: "password_change_required" } });
+      }
+    }
+  });
+
+  it("8.8: once changed, the old mcp token is 401 (its row no longer matches), the new one passes", async () => {
+    poolQuery.mockResolvedValue(staffRowResult({ password_hash: STAFF_NEW_HASH }));
+    const old = await requireSession(await personRequest("/api/products", { must_change_password: true }));
+    expect(old.ok).toBe(false);
+    if (!old.ok) expect(old.response.status).toBe(401);
+    expect((await requireSession(await personRequest("/api/products", { password_hash: STAFF_NEW_HASH }))).ok).toBe(true);
   });
 
   it("a shared (legacy) session keeps working while staff_users is down", async () => {

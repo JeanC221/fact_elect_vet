@@ -6965,7 +6965,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     **👤 Jean, antes de desplegar T8 (fase 1):** regenerar `ADMIN_PASSWORD_HASH` **y** `EMPLOYEE_PASSWORD_HASH` con
     `scripts/gen-password-hash.ts` (salen a 2^17); el `console.warn` de cada login lo recuerda mientras no se haga.
 
-- [ ] **8.8 — Cambio de contraseña obligatorio**
+- [x] **8.8 — Cambio de contraseña obligatorio**
   - Modelo: **Opus** — autenticación.
   - Archivos: `src/app/settings/password/page.tsx` (nuevo), `src/proxy.ts` (redirección `mcp`), `src/components/
     PasswordChangeForm.tsx` (nuevo) (+ tests).
@@ -6975,6 +6975,37 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     y el logout; tras cambiar, la sesión sigue viva con el `sv` nuevo y las demás sesiones de esa persona mueren.
   - Commit: `feat(auth): force a password change on first login`
   - Depende de: 8.7.
+  - **Resultado (2026-10-13):** `proxy.ts`: token con `mcp` ⇒ toda página (también las de admin y para un admin)
+    redirige a `/settings/password` y toda API responde **403 `password_change_required`**; solo pasa ese path exacto
+    (GET y los POST de sus server actions: el cambio y el logout). **También en `routeGuard`** (lo pidió la revisión de
+    8.6): `resolveRouteAccess` lo aplica después del 401 y antes del rol (`PASSWORD_CHANGE_REQUIRED`,
+    `PASSWORD_CHANGE_PATH` en `routeAuthz.ts`, un solo literal para las dos capas); `settings` y `settings/profile`
+    redirigen además desde el servidor. `passwordChangeSchema` (`mappers/auth.ts`): `trim` como el login, mínimo **15
+    caracteres (code points)**, máximo 128 en las mismas unidades que `loginFormSchema` (lo que se fija siempre se puede
+    teclear en el login), confirmación igual, distinta de la actual. `changeStaffPassword` (`auth.ts`): `legacy:*` ⇒
+    `shared_login`; fila **fresca** (invalida la caché) que debe seguir emitiendo esa sesión (activa, rol, `mcp` y
+    `sv` iguales) o `session_changed`; nueva = email ⇒ `password_equals_email`, ambos **antes de derivar**; una derivación
+    para la actual (`invalid_current_password`), otra para la nueva; token nuevo con `mcp = false`. Página: mismo
+    limitador del login (`reserveLoginAttempt` con el email de la sesión) **antes** de derivar; clave errónea queda
+    contada, el resto devuelve el intento; éxito ⇒ `success`, cookie de sesión y de rol reemitidas, `redirect("/")`,
+    `staff.password_changed` (`actor_user_id` = `related_id` = la persona, sin `detail`) con `after()`. Sesión
+    compartida ⇒ texto explicativo, sin formulario. Enlace «Cambiar contraseña» en Configuración.
+    **Desvío:** `CHANGE_STAFF_PASSWORD_SQL` pasa a ser condicional (`AND password_hash = $3 AND active`): un `resetear` o
+    `desactivar` entre la lectura y la escritura gana y el cambio responde `session_changed`, en vez de pisarlo.
+    **Aceptación (tests):** proxy: 6 páginas ⇒ 307 a `/settings/password` y 5 API ⇒ 403 `password_change_required` para
+    empleado y admin; el path exacto pasa (GET/POST), `/settings/passwords` y `/settings/password/x` no. `routeGuard`
+    sin proxy: `requireSession`/`requireAdmin` ⇒ 403 con `mcp`. Tras cambiar (almacén real sobre tabla falsa): el token
+    nuevo verifica con `mcp = false` y el de otro equipo ⇒ `null` al instante en esa instancia (≤ 60 s en las demás,
+    §13.2-C); el token `mcp` viejo ⇒ 401 en `routeGuard`. Página: orden limitador → cambio → `success` → cookies →
+    redirect; evento sin email ni contraseñas ni IP. Total **3876/3876**, `tsc` y `next build` limpios.
+    `/code-review high`: 8 hallazgos, 5 aplicados: #1 **la fila fresca no se comparaba con el `sv`/`mcp` de la sesión**:
+    una sesión ya revocada por `cerrar-sesiones`, aún aceptada por la caché de 60 s, podía cambiar la contraseña y
+    obtener un token con el epoch nuevo (mutación «sin comparar `sv`» ⇒ 2 tests fallan); #2 error inesperado sin log;
+    #4 formulario sin `catch`; #6 mensaje de bloqueo duplicado ⇒ `lockoutMessage()`; #7 cast ⇒ `PasswordChangeResult`.
+    Descartados: #3 la exención por path deja llegar cualquier `Next-Action` a esa ruta ⇒ es igual con los roles en
+    cualquier página; hoy ninguna server action hace trabajo privilegiado (anotado en `proxy.ts`: una que lo haga debe
+    comprobar sesión y `mcp` ella misma); #5 helper de sesión para páginas (refactor fuera de alcance); #8 doble lectura
+    de `staff_users` por envío (acción rara; la lectura fresca es la que decide).
 
 - [ ] **8.9 — Actor en los almacenes de claims e historial**
   - Modelo: **Opus** — `invoice_claims`/`credit_note_claims` y filas fiscales.

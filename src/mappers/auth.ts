@@ -30,6 +30,50 @@ export const loginFormSchema = z.object({
 });
 
 /**
+ * T8 (8.8, pregunta 4): shortest password a person may choose — NIST SP
+ * 800-63B-4 §3.1.1.2 for a single-factor password. Counted in characters
+ * (code points), not UTF-16 units: an emoji is one character.
+ */
+export const PASSWORD_MIN_LENGTH = 15;
+
+/** Form values of `/settings/password`. */
+export interface PasswordChangeFormValues {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+/**
+ * T8 (8.8, §13.2-E) — the password-change form (client + server shared).
+ * Same normalization as `loginFormSchema` (`trim`), so the password stored is
+ * exactly the one the login will compare. The maximum stays in UTF-16 units,
+ * as in the login: a longer one could be set but never typed into the login.
+ * «≠ email» needs the row, so `changeStaffPassword` checks it.
+ */
+export const passwordChangeSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .trim()
+      .min(1, "Escriba su contraseña actual")
+      .max(PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
+    newPassword: z
+      .string()
+      .trim()
+      .refine((p) => [...p].length >= PASSWORD_MIN_LENGTH, `La contraseña nueva debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`)
+      .refine((p) => p.length <= PASSWORD_MAX_LENGTH, `La contraseña nueva no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
+    confirmPassword: z.string().trim(),
+  })
+  .refine((v) => v.confirmPassword === v.newPassword, {
+    path: ["confirmPassword"],
+    message: "Las contraseñas no coinciden",
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    path: ["newPassword"],
+    message: "La contraseña nueva debe ser distinta de la actual",
+  });
+
+/**
  * Spanish user-facing messages per auth error code (no raw traces to UI).
  * T8 (8.7): an unknown email, a deactivated person and a wrong password all
  * answer `invalid_credentials` — the message never says which one it was.
@@ -43,8 +87,21 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
     "No se pudo verificar el acceso en este momento. Intente nuevamente en unos minutos.",
   rate_limited:
     "Demasiados intentos fallidos. Espere unos segundos e intente nuevamente.",
+  // T8 (8.8) — `/settings/password`.
+  invalid_current_password: "La contraseña actual no es correcta.",
+  password_equals_email: "La contraseña nueva no puede ser su correo.",
+  session_changed:
+    "Su cuenta cambió mientras tanto (contraseña restablecida o acceso desactivado). Inicie sesión de nuevo.",
+  shared_login:
+    "Esta sesión usa la contraseña compartida del puesto; esa contraseña la cambia el administrador en Vercel.",
   default: "No se pudo iniciar sesión. Intente nuevamente.",
 };
+
+/** «Locked out» answer of the login rate limit (login and `/settings/password`). */
+export function lockoutMessage(retryAfterSeconds: number): string {
+  const minutes = Math.ceil(retryAfterSeconds / 60);
+  return `Demasiados intentos fallidos. Espere ${minutes} minuto${minutes === 1 ? "" : "s"} e intente nuevamente.`;
+}
 
 /** Translate any auth failure code into a Spanish user-facing message. */
 export function authErrorToSpanish(code: string): string {

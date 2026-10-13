@@ -343,3 +343,67 @@ describe("proxy — T8: optimistic, no database", () => {
     expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
   });
 });
+
+/**
+ * T8 (8.8, §13.2-C/E) — a person who must change the password (`mcp`): every
+ * page goes to `/settings/password` and every API answers 403
+ * `password_change_required`, admin routes and admins included. Only the
+ * change page itself (and the server actions that post to it: the change and
+ * the logout) is let through.
+ */
+describe("proxy — T8 (8.8): forced password change", () => {
+  async function mcpRequest(path: string, method = "GET", row: Record<string, unknown> = {}) {
+    const token = await staffSessionToken({ must_change_password: true, ...row });
+    const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${token}` });
+    return new NextRequest(new URL(`https://app.local${path}`), { method, headers });
+  }
+
+  it.each(["/", "/settings", "/settings/profile", "/settings/credentials", "/settings/password/x", "/settings/passwords"])(
+    "redirects the page %s to /settings/password",
+    async (path) => {
+      for (const role of ["employee", "admin"]) {
+        const res = await proxy(await mcpRequest(path, "GET", { role }));
+        expect(res.status).toBe(307);
+        expect(res.headers.get("location")).toBe("https://app.local/settings/password");
+      }
+    },
+  );
+
+  it.each([
+    ["/api/products", "GET"],
+    ["/api/invoices", "POST"],
+    ["/api/invoice-claims", "GET"],
+    ["/api/emission-mode", "PUT"],
+    ["/api/settings/password", "POST"],
+  ])("answers %s %s with 403 password_change_required", async (path, method) => {
+    for (const role of ["employee", "admin"]) {
+      const res = await proxy(await mcpRequest(path, method, { role }));
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toEqual({
+        error: { code: "password_change_required", message: "Debe cambiar su contraseña antes de continuar." },
+      });
+    }
+  });
+
+  it("lets the change page through, GET and the server actions' POST", async () => {
+    for (const method of ["GET", "POST"]) {
+      expect((await proxy(await mcpRequest("/settings/password", method))).status).toBe(200);
+    }
+  });
+
+  it("a session without mcp is not redirected, and may open the change page too", async () => {
+    const plain = async (path: string) => {
+      const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken()}` });
+      return proxy(new NextRequest(new URL(`https://app.local${path}`), { headers }));
+    };
+    expect((await plain("/")).status).toBe(200);
+    expect((await plain("/api/products")).status).toBe(200);
+    expect((await plain("/settings/password")).status).toBe(200);
+  });
+
+  it("no session at all on the change page ⇒ /login, as everywhere", async () => {
+    const res = await proxy(anonymousRequest("/settings/password"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});

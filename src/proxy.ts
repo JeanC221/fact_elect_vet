@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySessionOptimistic } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
-import { ACCESS_DENIED, denialBody } from "@/mappers/routeAuthz";
+import { ACCESS_DENIED, PASSWORD_CHANGE_PATH, PASSWORD_CHANGE_REQUIRED, denialBody } from "@/mappers/routeAuthz";
 import { bearerToken } from "@/services/cronAuth";
 
 /**
@@ -135,6 +135,19 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   if (!valid) {
     if (isApiRoute) return NextResponse.json(denialBody(ACCESS_DENIED.unauthorized), { status: ACCESS_DENIED.unauthorized.status });
     return NextResponse.redirect(new URL("/login", req.url));
+  }
+  // T8 (8.8, §13.2-C): a person who must change the password reaches only
+  // the change page (its server actions — the change and the logout — post to
+  // that same path). Before the admin rule: an `mcp` admin is sent there too.
+  // The handler guards refuse the APIs again (`resolveRouteAccess`). NOTE:
+  // Next dispatches a server action by its `Next-Action` id, not by path, so
+  // any action can be posted here — as any action can already be posted to
+  // any page a role reaches. A server action that does privileged work must
+  // check the session (and `mcp`) itself; today none does (all mutations are
+  // route handlers behind `routeGuard`).
+  if (valid.mcp && req.nextUrl.pathname !== PASSWORD_CHANGE_PATH) {
+    if (isApiRoute) return NextResponse.json(denialBody(PASSWORD_CHANGE_REQUIRED), { status: PASSWORD_CHANGE_REQUIRED.status });
+    return NextResponse.redirect(new URL(PASSWORD_CHANGE_PATH, req.url));
   }
   const needsAdmin = requiresAdmin(req.nextUrl.pathname, req.method);
   if (needsAdmin && !valid.admin) {

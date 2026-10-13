@@ -22,7 +22,7 @@ export type AccessRequirement = "session" | "admin";
 /** A refusal: the HTTP status plus the stable code/message pair the UI maps. */
 export interface AccessDenial {
   readonly status: 401 | 403 | 503;
-  readonly code: "unauthorized" | "forbidden" | "session_store_unavailable";
+  readonly code: "unauthorized" | "forbidden" | "password_change_required" | "session_store_unavailable";
   readonly message: string;
 }
 
@@ -55,12 +55,32 @@ export const SESSION_STORE_UNAVAILABLE = {
   message: "No se pudo verificar la sesión. Intente de nuevo en un momento.",
 } as const satisfies AccessDenial;
 
+/**
+ * T8 (8.8, §13.2-C/E): the session is valid but its person must choose a new
+ * password first (`mcp`). Every API answers this until they do — in the proxy
+ * AND in the handler guards, so a proxy bypass does not lift it. Pages are
+ * redirected to `PASSWORD_CHANGE_PATH` instead.
+ */
+export const PASSWORD_CHANGE_REQUIRED = {
+  status: 403,
+  code: "password_change_required",
+  message: "Debe cambiar su contraseña antes de continuar.",
+} as const satisfies AccessDenial;
+
+/**
+ * The one page (and server-action target) an `mcp` session may reach, besides
+ * the logout action it posts from there. Exact path, never a prefix.
+ */
+export const PASSWORD_CHANGE_PATH = "/settings/password";
+
 /** Discriminated result: narrow on `ok` before using either branch. */
 export type AccessDecision = { ok: true } | ({ ok: false } & AccessDenial);
 
-/** The only part of a session payload this decision depends on. */
+/** The only parts of a session payload this decision depends on. */
 export interface RoleBearingPayload {
   readonly admin: boolean;
+  /** Must change password (8.8). */
+  readonly mcp: boolean;
 }
 
 /**
@@ -73,6 +93,8 @@ export function resolveRouteAccess(
   requirement: AccessRequirement,
 ): AccessDecision {
   if (!payload) return { ok: false, ...ACCESS_DENIED.unauthorized };
+  // Before the role: an admin who must change the password reaches nothing either.
+  if (payload.mcp !== false) return { ok: false, ...PASSWORD_CHANGE_REQUIRED };
   if (requirement === "admin" && payload.admin !== true) {
     return { ok: false, ...ACCESS_DENIED.forbidden };
   }

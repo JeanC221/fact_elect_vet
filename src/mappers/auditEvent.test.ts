@@ -18,6 +18,7 @@ import {
   describeEditTakeover,
   describeHistoryRepair,
   describeLogin,
+  describePasswordChanged,
   HISTORY_REPAIR_REFUSALS,
   CATALOG_MAPPING_REFUSALS,
   EMISSION_MODE_REFUSALS,
@@ -588,6 +589,15 @@ describe("describeLogin (task 3.9)", () => {
   it("T8 (8.7): a person's login carries their staff_users id, lowercased", () => {
     const id = "0B9F8C1E-2D3A-4B5C-8D6E-7F8091A2B3C4";
     expect(sanitizeAuditEvent(describeLogin(false, id))?.actor_user_id).toBe(id.toLowerCase());
+  });
+});
+
+describe("describePasswordChanged (T8, 8.8)", () => {
+  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → staff.password_changed by and about that person, no detail", (admin, role) => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    expect(sanitizeAuditEvent(describePasswordChanged(admin, id))).toMatchObject({
+      event: "staff.password_changed", outcome: "ok", actor_role: role, actor_user_id: id, related_id: id, detail: null, code: null,
+    });
   });
 });
 
