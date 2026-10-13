@@ -7237,6 +7237,10 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     Medición en preview: tiempo de login con 2^17.
   - Commit: `docs: record T8 user provisioning`
   - Depende de: 8.17.
+  - **Avance (2026-10-13):** 5 usuarios creados por Jean con `usuarios.ts crear` (1 `admin`, 4 `employee`; correos `nombre@38plus.com`,
+    §13.5). Verificado de solo lectura en producción: **4 de 5** cambiaron la contraseña y entraron (`must_change_password = false`,
+    `last_login_at` no nulo); el 5.º (el último creado, `recepcion3`, sin uso) sigue con la temporal sin usar. Pendiente 👤: `desactivar` ese
+    usuario si no se va a usar. Medición de tiempo de login con 2^17 en producción: sin hacer.
 
 - [ ] **8.19 — 👤 Fase 4: apagar el login compartido**
   - Modelo: **Sonnet**.
