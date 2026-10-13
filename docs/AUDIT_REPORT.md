@@ -7233,7 +7233,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
       login compartido (`LEGACY_SHARED_LOGIN=off`) y el código los ignora; solo harían falta si se revierte a `on`.
       No se abrió el log del run para ver la línea `relrowsecurity`.
 
-- [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
+- [x] **8.18 — 👤 Fase 2 y 3: usuarios y verificación** — 5 de 5 activos y con contraseña propia
   - Modelo: **Sonnet**.
   - Jean: `usuarios.ts crear` por persona; entrega las temporales en persona; cada una entra y cambia; Jean corre la
     consulta de verificación (sin correos en la salida: id, nombre, rol, `last_login_at`, `must_change_password`).
@@ -7244,6 +7244,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     §13.5). Verificado de solo lectura en producción: **4 de 5** cambiaron la contraseña y entraron (`must_change_password = false`,
     `last_login_at` no nulo); el 5.º (el último creado, `recepcion3`, sin uso) sigue con la temporal sin usar. Pendiente 👤: `desactivar` ese
     usuario si no se va a usar. Medición de tiempo de login con 2^17 en producción: sin hacer.
+  - **Cierre (2026-10-13):** verificado de solo lectura en producción: **5 de 5** con `must_change_password = false` y `last_login_at` no nulo (`recepcion3` también entró: Jean decidió usarla, no se desactiva). Medición del tiempo de login con 2^17 en producción: sin hacer (no bloquea).
 
 - [x] **8.19 — 👤 Fase 4: apagar el login compartido**
   - Modelo: **Sonnet**.
@@ -7290,7 +7291,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - **Aplazado:** estrechar `actorUserId: string | null` a `string` en los stores (invoiceClaims, creditNoteClaims,
       invoiceHistoryStore, editLockStore…). `null` sigue siendo real para cron/sistema y filas previas a T8; separar
       ambos casos toca ~10 firmas ⇒ fuera del alcance de 8.20.
-    - **Pendiente 👤 Jean:** borrar `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `EMPLOYEE_EMAIL`, `EMPLOYEE_PASSWORD_HASH` y
+    - ~~**Pendiente 👤 Jean:**~~ **Hecho (Jean, 2026-10-13, «ya borré eso y funciona todo bien»; no verificado desde aquí: Vercel no deja leer las variables):** borrar `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `EMPLOYEE_EMAIL`, `EMPLOYEE_PASSWORD_HASH` y
       `LEGACY_SHARED_LOGIN` en Vercel (Production y Preview) tras desplegar. Riesgo abierto: **1 solo `admin`** en
       `staff_users` (la pregunta 2 asumía 2); la emergencia depende de `usuarios.ts` con `DATABASE_URL`.
 
