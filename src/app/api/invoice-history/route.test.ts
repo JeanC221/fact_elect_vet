@@ -30,7 +30,7 @@ vi.mock("@/services/db", () => ({
 }));
 
 import * as route from "./route";
-import { DIAN_VIEW_LIMIT, DIAN_VIEW_SQL, LEGACY_HISTORY_SQL } from "@/services/invoiceHistoryRead";
+import { DIAN_VIEW_LIMIT, DIAN_VIEW_SQL } from "@/services/invoiceHistoryRead";
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
@@ -112,63 +112,28 @@ describe("GET /api/invoice-history — session", () => {
   });
 });
 
-describe("GET /api/invoice-history — transition contract (no parameters)", () => {
-  it("returns an empty array when no rows exist yet", async () => {
-    const res = await GET(authed("http://localhost/api/invoice-history"));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([]);
-  });
-
-  it("returns the whole history as an array, with the legacy SQL (created_at ASC)", async () => {
+describe("GET /api/invoice-history — no parameters (13.15)", () => {
+  it("returns the first page with the defaults, never the whole table", async () => {
     fake.rows = [rowOf(entryA), rowOf(entryB)];
+    fake.total = 2;
     const res = await GET(authed("http://localhost/api/invoice-history"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([entryA, entryB]);
-    expect(dataQueries().map((q) => q.sql)).toEqual([LEGACY_HISTORY_SQL]);
+    expect(await res.json()).toEqual({
+      entries: [entryA, entryB], total: 2, page: 1, pageSize: 15, counts: { rejected: 0 }, skipped: 0,
+    });
+    expect(dataQueries().find((q) => /LIMIT/.test(q.sql))?.params).toEqual([15, 0]);
   });
 
-  it("the legacy SELECT reads the T11 columns, oldest first, with no LIMIT (literal check, not the constant)", () => {
-    for (const col of ["stamp_requested", "document_kind", "target_invoice_id", "dian_status_raw", "dian_checked_at", "dian_errors", "dian_status_changed_at"]) {
-      expect(LEGACY_HISTORY_SQL).toContain(col);
-    }
-    expect(LEGACY_HISTORY_SQL).toMatch(/ FROM invoices ORDER BY created_at ASC$/);
-  });
-
-  it("an invalid row is dropped; the rest still comes out (D4)", async () => {
-    fake.rows = [rowOf(entryA, { status: "Bogus" }), rowOf(entryB)];
-    const res = await GET(authed("http://localhost/api/invoice-history"));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([entryB]);
-  });
-
-  it("a T11 row returns stamp requested, kind, target and the DIAN fields", async () => {
-    fake.rows = [
-      rowOf(entryB, {
-        stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-7751",
-        dian_status_raw: "Rejected", dian_checked_at: new Date("2026-10-05T00:00:00.000Z"), dian_errors: "Regla FAK24",
-      }),
-    ];
-    const res = await GET(authed("http://localhost/api/invoice-history"));
-    expect(await res.json()).toEqual([
-      {
-        ...entryB,
-        stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-7751",
-        dianStatusRaw: "Rejected", dianCheckedAt: "2026-10-05T00:00:00.000Z", dianErrors: "Regla FAK24",
-      },
-    ]);
-  });
-
-  it("an unknown parameter alone keeps the transition contract", async () => {
-    fake.rows = [rowOf(entryA)];
+  it("an unknown parameter alone also gives the first page", async () => {
     const res = await GET(authed("http://localhost/api/invoice-history?_=123"));
-    expect(await res.json()).toEqual([entryA]);
+    expect(await res.json()).toMatchObject({ page: 1, pageSize: 15, entries: [] });
   });
 
-  it("a database failure ⇒ 503 with the same `[]` body as before (never 200)", async () => {
+  it("a database failure ⇒ 503 database_unavailable, never `[]`", async () => {
     fake.fail = true;
     const res = await GET(authed("http://localhost/api/invoice-history"));
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual([]);
+    expect((await res.json()).error.code).toBe("database_unavailable");
   });
 });
 

@@ -7894,12 +7894,16 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `skipped > 0` ⇒ aviso + `complete: false` (cierra el riesgo (a) aceptado en 13.11).
   - Depende de: 13.11.
 
-- [ ] **13.15 — Retirar el contrato de transición**
+- [x] **13.15 — Retirar el contrato de transición**
   - Modelo: **Sonnet**.
   - Archivos: `src/app/api/invoice-history/route.ts` (+ test).
   - Cambio: sin parámetros ⇒ primera página por defecto (no la tabla entera). Grep: ningún llamador sin parámetros.
   - Aceptación: test; grep `"/api/invoice-history"` sin `?` = 0 en `src/` salvo la fila única.
   - Commit: `refactor(api): drop unbounded invoice history response`
+  - Hecho: sin parámetros (o solo desconocidos) ⇒ primera página con los valores por defecto (`page=1`, `pageSize=15`,
+    `All`, más reciente primero); `listAllInvoiceHistory`, `LEGACY_HISTORY_SQL` y el `503` con `[]` eliminados (ahora
+    `503 database_unavailable` en todos los casos). Grep `"/api/invoice-history"` sin `?` en `src/`: solo rutas hijas
+    (`/repair`, `/{invoiceId}`) y comentarios. Cierra el riesgo (b) de 13.11 (lectura completa con `statement_timeout`).
   - Depende de: 13.13 y 13.14 **desplegadas** (un despliegue después).
 
 - [ ] **13.16 — 👤 Verificación en producción del historial paginado**

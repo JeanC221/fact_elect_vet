@@ -237,11 +237,3 @@ export async function listDianView(): Promise<{ entries: InvoiceHistoryEntry[]; 
   const { entries, skipped } = validateHistoryRows(rows.slice(0, DIAN_VIEW_LIMIT));
   return { entries, truncated: rows.length > DIAN_VIEW_LIMIT, skipped };
 }
-
-export const LEGACY_HISTORY_SQL = `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL} FROM invoices ORDER BY created_at ASC`;
-
-/** Transition read (no parameters): the whole history, oldest first, validated per row. Retired by 13.15. */
-export async function listAllInvoiceHistory(): Promise<{ entries: InvoiceHistoryEntry[]; skipped: number }> {
-  const rows = await readOnly(async (client) => (await client.query<InvoiceRow>(LEGACY_HISTORY_SQL)).rows);
-  return validateHistoryRows(rows);
-}

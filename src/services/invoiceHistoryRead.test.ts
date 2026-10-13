@@ -27,7 +27,7 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
-const { buildHistoryListSql, escapeLike, listInvoiceHistory, listDianView, getInvoiceHistoryEntry, listAllInvoiceHistory, HISTORY_SORT_SQL, DIAN_VIEW_LIMIT } =
+const { buildHistoryListSql, escapeLike, listInvoiceHistory, listDianView, getInvoiceHistoryEntry, HISTORY_SORT_SQL, DIAN_VIEW_LIMIT } =
   await import("./invoiceHistoryRead");
 
 const base: InvoiceHistoryQuery = { page: 1, pageSize: 15, status: "All", q: "", sort: undefined, dir: "desc" };
@@ -173,12 +173,4 @@ describe("single row, DIAN view and legacy read", () => {
     expect((await listDianView()).truncated).toBe(false);
   });
 
-  it("listAllInvoiceHistory keeps created_at ASC and validates per row", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    fake.pageRows = [row("a"), row("bad", { status: "Weird" })];
-    const res = await listAllInvoiceHistory();
-    expect(res).toMatchObject({ skipped: 1 });
-    expect(res.entries).toHaveLength(1);
-    expect(fake.log.find((l) => /ORDER BY created_at ASC/.test(l.sql))).toBeTruthy();
-  });
 });
