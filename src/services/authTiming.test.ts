@@ -58,18 +58,9 @@ describe("authenticate — constant work regardless of whether the email exists 
     db.fail = null;
     clearStaffUserCache();
     process.env.JWT_SECRET = "test-secret-key-0123456789";
-    process.env.EMPLOYEE_EMAIL = "recepcion@vet.com";
-    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_SCRYPT_HASH;
-    process.env.ADMIN_EMAIL = "admin@vet.com";
-    process.env.ADMIN_PASSWORD_HASH = ADMIN_SCRYPT_HASH;
   });
   afterEach(() => {
-    delete process.env.JWT_SECRET;
-    delete process.env.EMPLOYEE_EMAIL;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
-    delete process.env.LEGACY_SHARED_LOGIN;
+    for (const key of ["JWT_SECRET", "ADMIN_EMAIL", "ADMIN_PASSWORD_HASH"]) delete process.env[key];
   });
 
   it("derives exactly once for an email that does NOT exist", async () => {
@@ -80,25 +71,11 @@ describe("authenticate — constant work regardless of whether the email exists 
   });
 
   it("derives exactly once for an email that DOES exist", async () => {
-    await expect(authenticate("admin@vet.com", "whatever123")).rejects.toMatchObject({
+    db.rows = [staffRow()];
+    await expect(authenticate("ana@clinica.co", "whatever123")).rejects.toMatchObject({
       code: "invalid_credentials",
     });
     expect(verifyPasswordSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("derives exactly once for the receptionist address too", async () => {
-    await expect(authenticate("recepcion@vet.com", "whatever123")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
-    expect(verifyPasswordSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not check the password against BOTH stored hashes when one matches", async () => {
-    // Deriving twice would be the mirror-image leak: a known address would cost
-    // double the work of an unknown one.
-    await expect(authenticate("admin@vet.com", "whatever123")).rejects.toBeTruthy();
-    expect(verifyPasswordSpy).toHaveBeenCalledTimes(1);
-    expect(verifyPasswordSpy).toHaveBeenCalledWith("whatever123", ADMIN_SCRYPT_HASH);
   });
 
   // ── T8 (8.7): every branch of the per-person login ────────────────────────
@@ -111,7 +88,7 @@ describe("authenticate — constant work regardless of whether the email exists 
   const { N, r, p } = SCRYPT_PARAMS;
   const decoyShape = new RegExp(`^scrypt\\.${N}\\.${r}\\.${p}\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$`);
 
-  it("unknown email (not in the table, not shared) ⇒ one derivation against a decoy at the CURRENT parameters", async () => {
+  it("unknown email (not in the table) ⇒ one derivation against a decoy at the CURRENT parameters", async () => {
     await expect(authenticate("nadie@clinica.co", "whatever123")).rejects.toMatchObject({ code: "invalid_credentials" });
     const stored = derivedAgainst();
     expect(stored).toMatch(decoyShape);
@@ -146,8 +123,8 @@ describe("authenticate — constant work regardless of whether the email exists 
     expect(derivedAgainst()).toBe(staffRow().password_hash);
   });
 
-  it("shared email with LEGACY_SHARED_LOGIN=off ⇒ one derivation, against the decoy", async () => {
-    process.env.LEGACY_SHARED_LOGIN = "off";
+  it("8.20: an old shared env email, its variables still set ⇒ one derivation, against the decoy", async () => {
+    Object.assign(process.env, { ADMIN_EMAIL: "admin@vet.com", ADMIN_PASSWORD_HASH: ADMIN_SCRYPT_HASH });
     verifyPasswordSpy.mockResolvedValue(true); // even the right password: the pair is not a candidate
     await expect(authenticate("admin@vet.com", "whatever123")).rejects.toMatchObject({ code: "invalid_credentials" });
     expect(derivedAgainst()).toMatch(decoyShape);

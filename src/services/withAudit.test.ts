@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 import type { AuditDescriber } from "@/mappers/auditEvent";
 
 const hooks = vi.hoisted(() => ({ afterAvailable: false, tasks: [] as (() => Promise<unknown>)[] }));
@@ -81,7 +81,7 @@ describe("withAudit", () => {
     expect(writeAuditEvent).toHaveBeenCalledTimes(1);
     expect(writeAuditEvent).toHaveBeenCalledWith({
       event: "invoice.emit", outcome: "ok", http_status: 200, consultation_id: "C-1", code: "Accepted",
-      actor_role: "admin", vercel_id: "iad1::abc", actor_user_id: null,
+      actor_role: "admin", vercel_id: "iad1::abc", actor_user_id: FIXTURE_STAFF_IDS.admin,
     });
   });
 
@@ -91,20 +91,17 @@ describe("withAudit", () => {
     expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actor_role: "employee", vercel_id: null }));
   });
 
-  it("T8 (8.12): a person's session writes their staff id; the shared login writes NULL", async () => {
+  it("T8 (8.12): a person's session writes their staff id", async () => {
     await withAudit(describeEcho, async () => NextResponse.json({}))(post(`${SESSION_COOKIE_NAME}=${await staffSessionToken()}`));
     await settle();
     expect(writeAuditEvent).toHaveBeenLastCalledWith(expect.objectContaining({ actor_role: "employee", actor_user_id: STAFF_ID }));
-    await withAudit(describeEcho, async () => NextResponse.json({}))(post(adminCookie));
-    await vi.waitFor(() => expect(writeAuditEvent).toHaveBeenCalledTimes(2));
-    expect(writeAuditEvent).toHaveBeenLastCalledWith(expect.objectContaining({ actor_role: "admin", actor_user_id: null }));
   });
 
   it("T8 (8.12): the actor is the session's, whatever the describer returns", async () => {
     const forged: AuditDescriber = () => ({ event: "invoice.emit", outcome: "ok", actor_role: "admin", actor_user_id: "11111111-1111-4111-8111-111111111111" } as never);
     await withAudit(forged, async () => NextResponse.json({}))(post(employeeCookie));
     await settle();
-    expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actor_role: "employee", actor_user_id: null }));
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actor_role: "employee", actor_user_id: FIXTURE_STAFF_IDS.employee }));
   });
 
   it("the role is the session's as the request began: one that expires mid-request still gets its event", async () => {

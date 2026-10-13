@@ -61,6 +61,7 @@ import {
   issueSessionCookie,
   requestWithCookie,
   EMPLOYEE_SESSION,
+  FIXTURE_STAFF_IDS,
   sessionRequest,
   anonymousRequest,
 } from "@/test/sessionRequest";
@@ -243,7 +244,7 @@ describe("PUT /api/emission-mode — config audit events", () => {
     expect(await res.json()).toEqual(validConfig);
     expect(await auditedEvents()).toEqual([{
       event: "config.emission_mode", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
-      detail: { mode: "production" }, vercel_id: null, actor_user_id: null,
+      detail: { mode: "production" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
   });
 

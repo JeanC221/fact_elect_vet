@@ -6,6 +6,7 @@ import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
+  FIXTURE_STAFF_IDS,
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
@@ -2451,7 +2452,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     expect(await auditedEvents()).toEqual([{
       event: "invoice.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
       consultation_id: CONSULTATION_ID, document_id: "INV-A1", amount_cents: paidCents,
-      detail: { number: "777", persisted: true }, vercel_id: null, actor_user_id: null,
+      detail: { number: "777", persisted: true }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
     expect(paidCents).toBeGreaterThan(0);
     expect(audit.events[0].inTransaction).toBe(false);
@@ -2551,8 +2552,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
 
 /**
  * Task 8.10 — the actor on the claim (`attempt_by`) and the history row
- * (`emitted_by`) is the SESSION's staff member, never a field of the body; a
- * shared (`legacy:*`) login writes `NULL`.
+ * (`emitted_by`) is the SESSION's staff member, never a field of the body.
  */
 describe("POST /api/invoices — task 8.10: the session's staff member on the claim and the row", () => {
   const stamped = { id: "INV-ACT", number: 42, cufe: "CUFE-ACT", status: "Accepted" as const, observations: undefined };
@@ -2586,15 +2586,6 @@ describe("POST /api/invoices — task 8.10: the session's staff member on the cl
     expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
     expect(JSON.stringify(queryMock.mock.calls)).not.toContain(FORGED);
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
-  });
-
-  it("the shared login (`legacy:*`) → `NULL` on both, even with an `emittedBy` in the body", async () => {
-    const res = await POST(makeRequest({ ...validBody, emittedBy: FORGED }));
-
-    expect(res.status).toBe(200);
-    expect(claimParams()).toEqual([[CONSULTATION_ID, expect.any(String), null]]);
-    expect(db.invoices.get("INV-ACT")?.[13]).toBeNull();
-    expect(JSON.stringify(queryMock.mock.calls)).not.toContain(FORGED);
   });
 
   it("the row reconciled after an ambiguous POST carries the session's id too", async () => {

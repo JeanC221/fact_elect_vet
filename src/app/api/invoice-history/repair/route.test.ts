@@ -67,6 +67,7 @@ import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
   EMPLOYEE_SESSION,
+  FIXTURE_STAFF_IDS,
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
@@ -205,7 +206,7 @@ describe("POST /api/invoice-history/repair — history.repair events", () => {
     expect((await post({ documentId: "INV-1" })).status).toBe(200);
     expect(await auditedEvents()).toEqual([{
       event: "history.repair", outcome: "ok", actor_role: "admin", http_status: 200, code: "repaired",
-      document_id: "INV-1", consultation_id: "c-1", detail: { kind: "annulment" }, vercel_id: null, actor_user_id: null,
+      document_id: "INV-1", consultation_id: "c-1", detail: { kind: "annulment" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
   });
 

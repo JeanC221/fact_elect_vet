@@ -5,11 +5,9 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
  *
  * Replaces the unsalted, single-round SHA-256 that `auth.ts` used, and that A-2
  * documented as a false claim of irreversibility: it is fast, has no per-install
- * salt, and a leaked `ADMIN_PASSWORD_HASH` / `EMPLOYEE_PASSWORD_HASH` is
- * crackable offline against a dictionary — a real risk for the kind of password
- * a small clinic picks. Anyone with read access to the Vercel environment
- * (dashboard, `vercel env pull`, a Preview scope shared too widely) has that
- * hash.
+ * salt, and a leaked hash (then the shared per-role credentials in the Vercel
+ * environment; since T8, a `staff_users` row) is crackable offline against a
+ * dictionary — a real risk for the kind of password a small clinic picks.
  *
  * ## Stored format
  *
@@ -52,10 +50,9 @@ import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
  * `verifyPassword` returns false for a legacy hash rather than accepting it.
  * A dual-format verifier would leave the weak path alive behind a fallback that
  * nobody ever comes back to remove, and would make "the owner forgot to
- * regenerate" invisible. `describeStoredHash` exists so the caller can say so
- * loudly instead — and, after a real hour lost to it, can name WHICH paste
- * accident broke the value. This ships alongside A-3, which already forces one credential
- * regeneration and one redeploy — so it costs the owner nothing extra.
+ * regenerate" invisible. (Until 8.20 `describeStoredHash` diagnosed a broken
+ * shared env value; with every hash now written by `scripts/usuarios.ts` into
+ * `staff_users`, there is no pasted value left to diagnose.)
  */
 
 /**
@@ -109,92 +106,6 @@ export async function hashPassword(password: string): Promise<string> {
 export function decoyPasswordHash(): string {
   const { N, r, p, keylen } = SCRYPT_PARAMS;
   return [PREFIX, N, r, p, toB64Url(randomBytes(SALT_BYTES)), toB64Url(randomBytes(keylen))].join(SEP);
-}
-
-/** What is wrong with a stored credential, if anything. */
-export type StoredHashDiagnosis =
-  | { kind: "ok"; reason: "" }
-  | { kind: "empty" | "legacy_sha256" | "dollar_format" | "quoted" | "whitespace" | "malformed"; reason: string };
-
-/**
- * Diagnose a stored credential WITHOUT the password.
- *
- * This exists because of a real hour lost: a stored value broken by
- * dotenv-expand produced "el correo o la contraseña son incorrectos", which
- * sent the operator hunting for a typo in a password that was perfectly
- * correct. A credential that cannot possibly verify is a DEPLOYMENT fault, and
- * the system has to say so — "fail loudly, never silently" applies to
- * configuration exactly as it applies to fiscal data.
- *
- * The caller logs `reason` server-side and shows the user a generic
- * configuration message; the reason names the likely cause, because in practice
- * the cause is always one of a handful of paste accidents.
- */
-export function describeStoredHash(stored: string): StoredHashDiagnosis {
-  if (stored.length === 0) {
-    return { kind: "empty", reason: "la variable está vacía o no está definida" };
-  }
-  if (stored !== stored.trim()) {
-    return {
-      kind: "whitespace",
-      reason: "el valor lleva espacios o un salto de línea al principio o al final — recórtelo al pegarlo",
-    };
-  }
-  const quoted =
-    (stored.startsWith('"') && stored.endsWith('"')) ||
-    (stored.startsWith("'") && stored.endsWith("'"));
-  if (quoted) {
-    return {
-      kind: "quoted",
-      reason:
-        "el valor llegó con sus comillas incluidas — al pegarlo en Vercel va SIN comillas, esas son del archivo .env",
-    };
-  }
-  if (stored.startsWith(`${PREFIX}$`)) {
-    return {
-      kind: "dollar_format",
-      reason:
-        "es el formato anterior con separador `$`, que dotenv-expand destruye al leer .env.local — " +
-        "regenere el hash con scripts/gen-password-hash.ts (ahora usa `.`)",
-    };
-  }
-  if (!stored.startsWith(`${PREFIX}${SEP}`)) {
-    // Starts with the prefix but carries no separator at all: this is a scrypt
-    // value that something ATE, not an old SHA-256 — a SHA-256 never begins
-    // with "scrypt". Saying "looks like the legacy format" here would be a
-    // confidently wrong diagnosis, which is worse than none.
-    if (stored.startsWith(PREFIX)) {
-      return {
-        kind: "malformed",
-        reason:
-          "empieza por `scrypt` pero no tiene separadores — el valor fue destruido al leerse, " +
-          "típicamente por expansión de variables en un archivo .env; regenérelo y péguelo tal cual",
-      };
-    }
-    return {
-      kind: "legacy_sha256",
-      reason:
-        "no empieza por `scrypt.` — parece el SHA-256 sin sal anterior a D1; regenérelo con scripts/gen-password-hash.ts",
-    };
-  }
-  const parts = stored.split(SEP);
-  if (parts.length !== 6) {
-    return {
-      kind: "malformed",
-      reason: `se esperaban 6 segmentos separados por "." y llegaron ${parts.length} — el valor está truncado o le faltan separadores`,
-    };
-  }
-  const [, rawN, rawR, rawP, rawSalt, rawDerived] = parts;
-  for (const [name, raw] of [["N", rawN], ["r", rawR], ["p", rawP]] as const) {
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n < 1) {
-      return { kind: "malformed", reason: `el parámetro ${name} no es un entero válido` };
-    }
-  }
-  if (rawSalt.length === 0 || rawDerived.length === 0) {
-    return { kind: "malformed", reason: "la sal o la derivada están vacías" };
-  }
-  return { kind: "ok", reason: "" };
 }
 
 /** A stored hash split into its parts, or null if it is not the `scrypt.` format. */

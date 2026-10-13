@@ -14,8 +14,8 @@ export interface LoginFormValues {
 /**
  * T8 (8.7, pregunta 4): longest password anyone may set. Also bounds what a
  * login sends to scrypt. The 10-character MINIMUM applies where a password is
- * chosen (8.8), not here: the shared env passwords still log in until phase 4
- * and may be shorter.
+ * chosen (8.8), not here: a stored password may predate a policy change, and
+ * the login must not tell «too short» apart from «wrong».
  */
 export const PASSWORD_MAX_LENGTH = 128;
 
@@ -94,8 +94,6 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   password_equals_email: "La contraseña nueva no puede ser su correo.",
   session_changed:
     "Su cuenta cambió mientras tanto (contraseña restablecida o acceso desactivado). Inicie sesión de nuevo.",
-  shared_login:
-    "Esta sesión usa la contraseña compartida del puesto; esa contraseña la cambia el administrador en Vercel.",
   default: "No se pudo iniciar sesión. Intente nuevamente.",
 };
 

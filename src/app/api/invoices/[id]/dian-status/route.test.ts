@@ -14,7 +14,7 @@ import { getSiigoAccessToken } from "@/services/siigoAuth";
 import { DIAN_CHECK_BUDGET_MS } from "@/services/httpTimeout";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { STAFF_ID, staffSessionToken } from "@/test/staffSession";
-import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 /** Task 11.12 — `POST /api/invoices/[id]/dian-status`: the HTTP side; the lease and the pass are `dianManualCheck`'s. */
 
@@ -46,10 +46,10 @@ describe("POST /api/invoices/[id]/dian-status — access and input", () => {
   it.each([["employee", () => employee], ["admin", () => admin]] as const)("%s session → checks as that role", async (role, cookie) => {
     vi.mocked(checkDianDocument).mockResolvedValue({ result: "checked", summary: summary(), entry: null });
     expect((await call("A", cookie())).status).toBe(200);
-    expect(vi.mocked(checkDianDocument).mock.calls[0][0]).toEqual({ documentId: "A", actor: role, actorUserId: null });
+    expect(vi.mocked(checkDianDocument).mock.calls[0][0]).toEqual({ documentId: "A", actor: role, actorUserId: FIXTURE_STAFF_IDS[role] });
   });
 
-  it("T8 (8.12): a person's session carries its staff id; the shared login has none", async () => {
+  it("T8 (8.12): a person's session carries its staff id", async () => {
     vi.mocked(checkDianDocument).mockResolvedValue({ result: "checked", summary: summary(), entry: null });
     expect((await call("A", `${SESSION_COOKIE_NAME}=${await staffSessionToken()}`)).status).toBe(200);
     expect(vi.mocked(checkDianDocument).mock.calls[0][0]).toEqual({ documentId: "A", actor: "employee", actorUserId: STAFF_ID });

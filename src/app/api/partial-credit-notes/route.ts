@@ -100,7 +100,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
-  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  // Task 8.10 — the actor comes from the session, never from the body.
   const actorUserId = sessionUserId(guard.payload);
 
   let parsed: z.infer<typeof requestSchema>;

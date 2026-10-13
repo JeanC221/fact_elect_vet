@@ -7264,6 +7264,35 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` vacío; `credentialFingerprint` por rol eliminado.
   - Commit: `refactor(auth): remove the shared credential login`
   - Depende de: 8.19 + ≥ 14 días sin incidentes.
+  - **Resultado (2026-10-13) — código hecho, falta 👤:** la ventana de 14 días **se saltó por decisión de Jean** (mismo
+    día que 8.19). Motivo aceptado: el rollback por `LEGACY_SHARED_LOGIN=on` ya estaba degradado (hashes env a 2^14,
+    8.17 omitido ⇒ reabría el oráculo de tiempo) y ambos rollbacks exigen redespliegue; ahora el rollback es
+    `git revert` de este commit + redespliegue.
+    - `sessionToken.ts`: fuera `credentialFingerprint`, `signLegacySessionToken`, `isLegacySession`,
+      `isLegacySharedLoginEnabled`, `LEGACY_SUBJECTS`; `verifySessionOptimistic` solo acepta `sub` uuid ⇒ un token
+      `legacy:*` aún firmado muere en proxy, guard y DAL aunque las variables sigan en Vercel. `sessionUserId` ⇒ `string`.
+    - `auth.ts`: login solo contra `staff_users` (fila activa o decoy, una derivación); fuera `sharedPairs`,
+      `shared_login`; `AuthResult.userId: string`. `jwt.ts`, `routeGuard.ts`: solo comentarios.
+    - Páginas: `/settings/password` sin rama compartida; `/settings/profile` explica cambiar contraseña /
+      `usuarios.ts cerrar-sesiones` en vez de rotar hashes en Vercel; login agenda `recordLogin` siempre.
+    - Código muerto borrado: `describeStoredHash` (diagnóstico del hash env), `scripts/gen-password-hash.ts` y su test.
+      `.env.example`, README (tabla de env, runbook de rotación, troubleshooting) y `01_PROJECT_REQUIREMENTS.md` sin
+      el login compartido.
+    - Tests: el fixture `src/test/sessionRequest.ts` firma tokens de **persona** (2 ids fijos por rol);
+      `src/test/setup.ts` (vitest `setupFiles`) sirve esas 2 filas a `findStaffUserById`, el resto pasa al store real.
+      Regresiones nuevas: token `legacy:*` bien firmado ⇒ rechazado en `sessionToken`, `verifySession` (sin leer BD),
+      `routeGuard` (401) y `proxy` (401 / `/login`), con las variables viejas presentes y el switch ausente u `on`;
+      par env ya no inicia sesión; hash env roto ya no bloquea a nadie.
+    - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` **vacío en código de producción**; quedan coincidencias
+      solo en tests (regresiones que fijan esas variables a propósito) y en el nombre del fixture `EMPLOYEE_SESSION`
+      (25 archivos; renombrarlo no aporta). `credentialFingerprint` eliminado. `tsc` limpio, **3895/3895**.
+      `/code-review high`: aplicados todos los hallazgos salvo uno (abajo).
+    - **Aplazado:** estrechar `actorUserId: string | null` a `string` en los stores (invoiceClaims, creditNoteClaims,
+      invoiceHistoryStore, editLockStore…). `null` sigue siendo real para cron/sistema y filas previas a T8; separar
+      ambos casos toca ~10 firmas ⇒ fuera del alcance de 8.20.
+    - **Pendiente 👤 Jean:** borrar `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `EMPLOYEE_EMAIL`, `EMPLOYEE_PASSWORD_HASH` y
+      `LEGACY_SHARED_LOGIN` en Vercel (Production y Preview) tras desplegar. Riesgo abierto: **1 solo `admin`** en
+      `staff_users` (la pregunta 2 asumía 2); la emergencia depende de `usuarios.ts` con `DATABASE_URL`.
 
 - [ ] **8.21 — Cierre de T8 (§13.6)**
   - Modelo: **Sonnet** — solo docs, contra el código.

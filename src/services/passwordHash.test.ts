@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   SCRYPT_PARAMS,
   decoyPasswordHash,
-  describeStoredHash,
   hashPassword,
   needsRehash,
   verifyPassword,
@@ -26,10 +25,6 @@ import {
  * format changed, and precisely the kind of thing a reader trusts instead of
  * reading the code. `$` was abandoned because dotenv-expand eats it out of
  * `.env.local`; the full reasoning lives in `passwordHash.ts`.
- *
- * The `$` values further down are NOT stale: they are v1 fixtures, and
- * `describeStoredHash` has to keep recognising them so a credential that was
- * never regenerated gets diagnosed instead of reported as a wrong password.
  */
 // Every derivation now runs at 2^17 (~0.4 s, 128 MiB); the salting test alone
 // does four. The default 5 s is too tight for a slow shared runner.
@@ -134,64 +129,6 @@ describe("passwordHash (D1)", { timeout: 20_000 }, () => {
     expect(await verifyPassword("Adm1n#2026", legacy)).toBe(false);
   });
 
-  it("names the legacy SHA-256 format so the caller can fail loudly about it", async () => {
-    expect(describeStoredHash("iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc").kind).toBe("legacy_sha256");
-    expect(describeStoredHash(await hashPassword("whatever")).kind).toBe("ok");
-  });
-
-  /**
-   * The diagnosis layer. Every one of these shapes used to collapse into a
-   * bare "wrong password", which is what actually cost an hour: the password
-   * was right and the STORED VALUE was broken, in two different environments,
-   * for two different reasons.
-   */
-  describe("describeStoredHash — tells apart a broken credential from a wrong password", () => {
-    it("flags the v1 `$` format, which dotenv-expand silently eats", () => {
-      // SYNTHETIC. Until 2026-09-18 this fixture was a REAL v1 hash of a real
-      // staff password, pasted straight out of the incident and committed to a
-      // public repo. The password behind it has since been changed and the hash
-      // is dead, but a real scrypt hash in version control is attackable offline
-      // and people reuse variants of a password. The diagnosis under test only
-      // looks at the `scrypt$` prefix, so the bytes never had to be real.
-      // Do not replace this with a value produced from an actual password.
-      const v1 = "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-      expect(describeStoredHash(v1).kind).toBe("dollar_format");
-    });
-
-    it("flags a value that arrived with its surrounding quotes attached", () => {
-      // Copy-pasting a whole .env.local line into the Vercel dashboard.
-      const quoted = '"scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk"';
-      expect(describeStoredHash(quoted).kind).toBe("quoted");
-      expect(describeStoredHash("'scrypt.16384.8.1.aa.bb'").kind).toBe("quoted");
-    });
-
-    it("flags a value mangled by variable expansion (too few parts)", () => {
-      // The shape `.env.local` actually produced: 6 parts collapsed into 1,
-      // because dotenv-expand swallowed every `$…` segment. SYNTHETIC bytes —
-      // the literal string used here until 2026-09-18 was the real mangled
-      // value, whose tail was 30 of the 43 characters of a real derived key.
-      expect(describeStoredHash("scrypt6384-CCCCCCCCCCCCCCCCCCCCCCCCCCCCCC").kind).toBe("malformed");
-    });
-
-    it("flags leading/trailing whitespace, which a paste can carry invisibly", () => {
-      const ok = "scrypt.16384.8.1.2CLDICXih17SFiibj6a0zg.65r_r8q4j9CNMmz9-o6Dr3C491edqDpq9NZ5LBxoHXk";
-      expect(describeStoredHash(` ${ok}`).kind).toBe("whitespace");
-      expect(describeStoredHash(`${ok}\n`).kind).toBe("whitespace");
-    });
-
-    it("says ok for a value this module itself produced", async () => {
-      expect(describeStoredHash(await hashPassword("Adm1n#2026")).kind).toBe("ok");
-    });
-
-    it("carries a human-readable reason on every problem, for the server log", () => {
-      for (const bad of ["", "iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc", "scrypt$1$2$3$4$5", "scrypt.a.b.c.d.e"]) {
-        const d = describeStoredHash(bad);
-        expect(d.kind).not.toBe("ok");
-        expect(d.reason.length).toBeGreaterThan(10);
-      }
-    });
-  });
-
   it("rejects malformed stored values rather than throwing", async () => {
     for (const bad of ["", "scrypt.", "scrypt.a.b.c.d.e", "scrypt.16384.8.1.onlyfour", "....."]) {
       expect(await verifyPassword("Adm1n#2026", bad)).toBe(false);
@@ -202,7 +139,7 @@ describe("passwordHash (D1)", { timeout: 20_000 }, () => {
 describe("decoyPasswordHash (T8, 8.7)", { timeout: 20_000 }, () => {
   it("is a well-formed hash at the CURRENT parameters, so it costs one full derivation", () => {
     const decoy = decoyPasswordHash();
-    expect(describeStoredHash(decoy).kind).toBe("ok");
+    expect(decoy.split(".")).toHaveLength(6);
     expect(needsRehash(decoy)).toBe(false);
     const [, N, r, p] = decoy.split(".");
     expect([Number(N), Number(r), Number(p)]).toEqual([SCRYPT_PARAMS.N, SCRYPT_PARAMS.r, SCRYPT_PARAMS.p]);

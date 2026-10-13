@@ -109,7 +109,7 @@ export interface AcquireEditLockInput {
   deviceId: string;
   /** From the JWT, never from the client (§9.2-C). */
   role: CredentialRole;
-  /** `sessionUserId(session)`: the person's id, `null` for the shared login (role only, as before). */
+  /** `sessionUserId(session)`: the person's id. */
   userId?: string | null;
   takeover: boolean;
 }

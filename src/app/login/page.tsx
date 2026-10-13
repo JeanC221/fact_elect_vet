@@ -48,7 +48,7 @@ export default async function LoginPage() {
 
     let sessionToken: string;
     let isAdmin: boolean;
-    let userId: string | null;
+    let userId: string;
     try {
       const result = await authenticate(parsed.data.email, parsed.data.password);
       sessionToken = result.token;
@@ -59,11 +59,9 @@ export default async function LoginPage() {
         // The reservation already counts this failure.
         schedule(() => recordLoginFailure("invalid_credentials"));
       } else if (error instanceof AuthError) {
-        // A deployment fault or `staff_users` unreadable, not a wrong
-        // password: it must not lock anyone out. (Only a fingerprint that
-        // cannot be derived comes after a derivation — and after a CORRECT
-        // password, so it is no free guess.) An unexpected error keeps the
-        // count (a derivation may have run).
+        // A deployment fault or `staff_users` unreadable: both answered
+        // before any derivation, so it must not lock anyone out. An
+        // unexpected error keeps the count (a derivation may have run).
         await releaseLoginAttempt(attempt.reservation, "not_checked");
       }
       if (error instanceof AuthError) return { error: authErrorToSpanish(error.code) };
@@ -77,8 +75,7 @@ export default async function LoginPage() {
     const vercelId = (await headers()).get("x-vercel-id");
     schedule(() => writeAuditEvent({ ...describeLogin(isAdmin, userId), vercel_id: vercelId }));
     // T8 (8.7): `last_login_at`, after answering (never throws).
-    const personId = userId;
-    if (personId !== null) schedule(() => recordLogin(personId));
+    schedule(() => recordLogin(userId));
     redirect("/");
   }
 

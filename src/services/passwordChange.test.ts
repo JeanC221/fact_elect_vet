@@ -49,7 +49,6 @@ vi.mock("@/services/passwordHash", async (importOriginal) => {
 
 const { AuthError, changeStaffPassword, verifySession } = await import("@/services/auth");
 const { CHANGE_STAFF_PASSWORD_SQL, clearStaffUserCache } = await import("@/services/staffUserStore");
-const { signLegacySessionToken } = await import("@/services/sessionToken");
 const { STAFF_HASH, STAFF_ID, STAFF_NEW_HASH, staffRow, staffSessionToken } = await import("@/test/staffSession");
 
 const CURRENT = "temporal-de-jean-1234";
@@ -66,11 +65,10 @@ beforeEach(() => {
   table.writes = [];
   clearStaffUserCache();
   process.env.JWT_SECRET = "test-secret-key-0123456789";
-  process.env.EMPLOYEE_PASSWORD_HASH = "employee-hash";
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const key of ["JWT_SECRET", "EMPLOYEE_PASSWORD_HASH"]) delete process.env[key];
+  delete process.env.JWT_SECRET;
 });
 
 /** The session `verifySession` accepted for the current row. */
@@ -188,14 +186,6 @@ describe("changeStaffPassword — refusals", () => {
     const s = await session();
     table.row = staffRow({ must_change_password: false });
     expect(await codeOf(changeStaffPassword(s, CURRENT, NEW))).toBe("session_changed");
-  });
-
-  it("a shared-login session ⇒ shared_login, no database", async () => {
-    const legacy = await verifySession((await signLegacySessionToken("employee", "recepcion@clinica.co")) as string);
-    expect(legacy).not.toBeNull();
-    table.reads = 0;
-    expect(await codeOf(changeStaffPassword(legacy!, CURRENT, NEW))).toBe("shared_login");
-    expect(table.reads).toBe(0);
   });
 
   it("staff_users unreadable ⇒ store_unavailable, no derivation", async () => {
