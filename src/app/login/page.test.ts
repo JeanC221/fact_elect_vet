@@ -8,13 +8,13 @@ import type { ReactElement } from "react";
  * anything derived from it, and answers exactly the same if the writer fails.
  */
 
-const { query, afterTasks, afterMode, authenticate, readState, writeState, cookieSet, redirect } = vi.hoisted(() => ({
+const { query, afterTasks, afterMode, authenticate, reserve, release, cookieSet, redirect } = vi.hoisted(() => ({
   query: vi.fn(),
   afterTasks: [] as Array<() => unknown>,
   afterMode: { throws: false },
   authenticate: vi.fn(),
-  readState: vi.fn(),
-  writeState: vi.fn(),
+  reserve: vi.fn(),
+  release: vi.fn(),
   cookieSet: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;${url}` });
@@ -35,7 +35,7 @@ vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-vercel-id": "cle1::abc-123", "user-agent": "UA-Secret/1.0", "x-forwarded-for": "203.0.113.9" }),
 }));
 vi.mock("next/navigation", () => ({ redirect }));
-vi.mock("@/services/loginRateLimitStore", () => ({ readRateLimitState: readState, writeRateLimitState: writeState }));
+vi.mock("@/services/loginRateLimitStore", () => ({ reserveLoginAttempt: reserve, releaseLoginAttempt: release }));
 vi.mock("@/services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/auth")>()),
   authenticate,
@@ -45,7 +45,6 @@ vi.mock("@/services/auth", async (importOriginal) => ({
 import LoginPage from "./page";
 import { AuthError } from "@/services/auth";
 import { authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
-import { EMPTY_STATE } from "@/mappers/loginRateLimit";
 import { LOGIN_FAILED_WINDOW_MS, resetLoginFailureAggregator } from "@/services/auditLog";
 
 type Action = (values: LoginFormValues) => Promise<{ error: string | null }>;
@@ -91,7 +90,9 @@ async function runAfterTasks(): Promise<void> {
   while (afterTasks.length) await afterTasks.shift()!();
 }
 
-const lockedState = { attempts: [], lockedUntil: Date.now() + 10 * 60_000 };
+const RESERVATION = { reservedAt: 1, keys: [] };
+const granted = { allowed: true, reservation: RESERVATION };
+const lockedOut = { allowed: false, retryAfterSeconds: 10 * 60 };
 
 beforeEach(() => {
   query.mockReset();
@@ -99,10 +100,10 @@ beforeEach(() => {
   afterTasks.length = 0;
   afterMode.throws = false;
   authenticate.mockReset();
-  readState.mockReset();
-  readState.mockResolvedValue(EMPTY_STATE);
-  writeState.mockReset();
-  writeState.mockResolvedValue(undefined);
+  reserve.mockReset();
+  reserve.mockResolvedValue(granted);
+  release.mockReset();
+  release.mockResolvedValue(undefined);
   cookieSet.mockReset();
   redirect.mockClear();
   resetLoginFailureAggregator();
@@ -151,9 +152,9 @@ describe("loginAction — auth.login (task 3.9)", () => {
   it("keeps the order of the login: rate-limit reset, then cookies, then redirect", async () => {
     authenticate.mockResolvedValue({ token: "t", admin: false });
     await submit();
-    expect(writeState).toHaveBeenCalledWith(EMAIL, EMPTY_STATE);
+    expect(release).toHaveBeenCalledWith(RESERVATION, "success");
     expect(cookieSet).toHaveBeenCalledTimes(2);
-    expect(writeState.mock.invocationCallOrder[0]).toBeLessThan(cookieSet.mock.invocationCallOrder[0]);
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(cookieSet.mock.invocationCallOrder[0]);
     expect(cookieSet.mock.invocationCallOrder[1]).toBeLessThan(redirect.mock.invocationCallOrder[0]);
   });
 });
@@ -163,7 +164,8 @@ describe("loginAction — aggregated auth.login_failed (task 3.9)", () => {
     vi.useFakeTimers();
     authenticate.mockRejectedValue(new AuthError("invalid_credentials"));
     expect(await submit()).toEqual({ error: authErrorToSpanish("invalid_credentials") });
-    expect(writeState).toHaveBeenCalledTimes(1); // the rate-limit failure is still recorded
+    expect(reserve).toHaveBeenCalledTimes(1); // the reservation IS the recorded failure
+    expect(release).not.toHaveBeenCalled();
     await runAfterTasks();
     expect(query).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);
@@ -187,7 +189,7 @@ describe("loginAction — aggregated auth.login_failed (task 3.9)", () => {
 
   it("locked out → same answer, no password check; the row says locked_out", async () => {
     vi.useFakeTimers();
-    readState.mockResolvedValue(lockedState);
+    reserve.mockResolvedValue(lockedOut);
     const res = (await submit()) as { error: string };
     expect(res.error).toMatch(/^Demasiados intentos fallidos\. Espere 10 minutos/);
     expect(authenticate).not.toHaveBeenCalled();
@@ -254,7 +256,7 @@ describe("loginAction — the writer never changes the login (task 3.9)", () => 
       const ok = await submit();
       authenticate.mockRejectedValueOnce(new AuthError("invalid_credentials"));
       const bad = await submit();
-      readState.mockResolvedValueOnce(lockedState);
+      reserve.mockResolvedValueOnce(lockedOut);
       const locked = await submit();
       await runAfterTasks();
       return [ok, bad, locked];
@@ -270,5 +272,39 @@ describe("loginAction — the writer never changes the login (task 3.9)", () => 
     expect(cookieSet).toHaveBeenCalledTimes(4);
     // The broken writer was really exercised: auth.login and the aggregated failures.
     if (!afterMode.throws) expect(insertedParams().map((p) => p[0])).toEqual(["auth.login", "auth.login_failed"]);
+  });
+});
+
+describe("loginAction — rate-limit reservation (task 8.5)", () => {
+  it("reserves before the password check, keyed by the email and the IP (x-forwarded-for is never trusted)", async () => {
+    authenticate.mockRejectedValue(new AuthError("invalid_credentials"));
+    await submit();
+    expect(reserve).toHaveBeenCalledWith(EMAIL, null);
+    expect(reserve.mock.invocationCallOrder[0]).toBeLessThan(authenticate.mock.invocationCallOrder[0]);
+  });
+
+  it("a deployment fault gives the attempt back; an unexpected error keeps it", async () => {
+    authenticate.mockRejectedValueOnce(new AuthError("missing_credentials"));
+    await submit();
+    expect(release).toHaveBeenCalledWith(RESERVATION, "not_checked");
+    release.mockClear();
+    authenticate.mockRejectedValueOnce(new Error("boom"));
+    expect(await submit()).toEqual({ error: authErrorToSpanish("default") });
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("storage down (fail-open, reservation null) → the login still works", async () => {
+    reserve.mockResolvedValue({ allowed: true, reservation: null });
+    authenticate.mockResolvedValue({ token: "t", admin: false });
+    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
+    expect(release).toHaveBeenCalledWith(null, "success");
+  });
+
+  it("locked out by any key → «Espere N minutos» rounded up, no password check", async () => {
+    reserve.mockResolvedValue({ allowed: false, retryAfterSeconds: 61 });
+    expect(((await submit()) as { error: string }).error).toMatch(/Espere 2 minutos/);
+    reserve.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    expect(((await submit()) as { error: string }).error).toMatch(/Espere 1 minuto e/);
+    expect(authenticate).not.toHaveBeenCalled();
   });
 });

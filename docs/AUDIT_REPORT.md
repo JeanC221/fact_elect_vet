@@ -6833,7 +6833,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     `staff.password_changed` queda para el cambio por la propia persona (8.8). #8 descartado: el SQL del script va por
     email, en transacción con su auditoría; el del almacén va por id y sin auditoría (otro llamador, otro contrato).
 
-- [ ] **8.5 — Rate limit por email e IP, atómico, con purga**
+- [x] **8.5 — Rate limit por email e IP, atómico, con purga**
   - Modelo: **Opus** — autenticación.
   - Archivos: `src/mappers/loginRateLimit.ts`, `src/services/loginRateLimitStore.ts` (+ tests), `src/services/clientIp.ts`
     (nuevo, ≤ 30 líneas).
@@ -6843,6 +6843,39 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     viejas y no las bloqueadas; sin IP ⇒ solo email.
   - Commit: `fix(auth): make login throttling atomic per email and per IP`
   - Depende de: 8.1.
+  - **Resultado (2026-10-13):** `reserveLoginAttempt(email, ip)` / `releaseLoginAttempt(reserva, "success" |
+    "not_checked")` sustituyen a `read/writeRateLimitState`. Una transacción (`statement_timeout` y `lock_timeout` 2 s,
+    un solo viaje): **purga** (≤ 100 filas con `updated_at` > 1 h y sin bloqueo vigente, `FOR UPDATE SKIP LOCKED`, más
+    antiguas primero, nunca las propias) ⇒ **bloquea** IP y luego email con un upsert `ON CONFLICT (email_hash) DO
+    UPDATE` (crea la fila si falta y la bloquea; si la purga la borró entre medias, Postgres reintenta el insert) ⇒ el
+    mapper puro `decideAttempt` cuenta el intento **antes** de scrypt en todas las claves, o bloquea si **cualquiera**
+    está bloqueada (sin contar nada). El 5.º intento (30.º por IP) pasa y bloquea el siguiente. Éxito: fila de email a
+    cero (como antes) y en la de IP solo se quita este intento; `missing_credentials` devuelve el intento en las dos;
+    un error inesperado lo conserva (pudo haber derivación). `releaseAttempt` recalcula un bloqueo que contó el intento
+    devuelto (28 fallos + A + typo de B que bloquea + éxito de A ⇒ 29 ⇒ sin bloqueo). Claves `HMAC(JWT_SECRET,
+    "rl:<kind>:" + valor)` en `email_hash` (PK intacta, nota de §13.2-A). `clientIp.ts`: solo `x-real-ip` (nunca
+    `x-forwarded-for`); IPv6 agrupada por /64; IPv4-mapeada (cualquier grafía) ⇒ IPv4; inválida ⇒ sin límite por IP.
+    **Fallo:** abierto ante error inmediato (como antes); **cerrado** ante timeout (`55P03`, `57014`, espera del pool):
+    un atacante los provoca inundando una clave y cada uno sería una adivinanza gratis ⇒ «Espere 1 minuto», nada contado.
+    **Medido** contra Postgres 16.14 local con la tabla de producción (columnas leídas del catálogo vía MCP, solo
+    lectura: `attempts jsonb NOT NULL DEFAULT '[]'`, `locked_until bigint`, `kind`, `updated_at`; fase 0 ya aplicada) +
+    la parte de `SQL_T8_identidad.sql` sobre la tabla: 10 concurrentes al mismo email ⇒ **5/5 rondas, exactamente 5**
+    llegan a scrypt; 40 de una IP con emails distintos ⇒ **30**; email bloqueado no bloquea otro email de la misma IP;
+    sin IP 40/40 y 0 filas `ip`; purga: 150 viejas ⇒ 50 tras un login (100), 0 tras el segundo; la retenida por otra
+    transacción, la bloqueada y la de 59 min se quedan; reserva con fila retenida 5 s ⇒ bloqueado en **2.003 ms**; 200
+    concurrentes cruzados (7 emails × 5 IP) ⇒ **0 errores** (sin interbloqueos). Tests: contrato SQL simulado con
+    bloqueos de fila reales (26; mutación «sin bloqueo» ⇒ fallan los de 10 y 40 concurrentes), mapper, `clientIp`,
+    página. **Efecto del despliegue:** las filas viejas (`sha256` hex) ya no se leen ⇒ los contadores vigentes vuelven
+    a 0 y la purga las borra en ≥ 1 h; rotar `JWT_SECRET` también los reinicia. `scripts/migrate-blob-to-postgres.ts`
+    (único uso, ya corrido) escribe el formato viejo: no volver a correrlo.
+    `/code-review high`: 10 hallazgos, 6 aplicados: #1 timeouts provocables ⇒ fail-closed; #3 `releaseAttempt` dejaba
+    un bloqueo con < máx. intentos (F8 en la IP de la clínica); #5 purga antes de bloquear las filas propias; #6 los
+    dos `SET LOCAL` en un viaje; #7 IPv4-mapeada en otras grafías caía en un /64 compartido; #10 sin alias
+    `MAX_ATTEMPTS…` y `policy` obligatoria en `recordFailure` (un llamador no puede aplicar 5/IP por omisión).
+    Descartados: #2 (`attempts` tiene DEFAULT en producción, leído del catálogo); #4 el éxito borra intentos en vuelo
+    del mismo email (comportamiento previo, ≤ 5 más por éxito, documentado en el código); #8 script de migración
+    (nota arriba); #9 reutilizar `inTransaction` de `claimReconciliationStore.ts` metería el módulo de reconciliación
+    de Siigo en el login y no fija los timeouts.
 
 - [ ] **8.6 — Token v2 y `verifySession()`**
   - Modelo: **Opus** — sesión y autorización.
@@ -7132,6 +7165,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
 | 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
 | 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
+| 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -7422,7 +7456,8 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   CONFLICT` por hash de **cualquier** email que falle el login: un anónimo con correos distintos crea filas sin límite
   y nada las borra (`recordSuccess` solo reescribe la del email correcto). Preexistente, fuera de T3 (T3 acota solo su
   propia tabla, §7.2-A5). **ABIERTO** → T8 (rate limit por email **e** IP) o purga de filas con `locked_until`
-  vencido. Opus (autenticación). **Planificado en 8.5** (§13).
+  vencido. Opus (autenticación). **CERRADO en 8.5** (§13.3): purga de ≤ 100 filas inactivas > 1 h por login + límite
+  por IP.
 - **(T3 plan) El DDL de 5 de las 6 tablas no está en el repo** (`invoices`, `invoice_claims`, `catalog_mapping`,
   `credentials_config`, `login_rate_limits`; solo `credit_note_claims` tiene SQL). El respaldo de 3.13 lo captura;
   versionarlo en `docs/` sigue **ABIERTO** (Sonnet, solo docs, a partir de `pg_dump --schema-only`).
@@ -7989,3 +8024,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(8.1, abierto, bajo) Reconstrucción local ≠ `pg_dump`.** El esquema de prueba de 8.1 salió del catálogo (columnas,
   restricciones, índices), no de un volcado: no incluye privilegios exactos ni versión 17. El volcado real lo tiene el
   artefacto de `backup.yml` (cifrado con `age`); 8.18 lo puede usar para probar en preview.
+- **(8.5, abierto, bajo) Un timeout del almacén bloquea 1 minuto a quien comparta la clave inundada.** Fail-closed ante
+  `lock_timeout`/`statement_timeout`/espera del pool (§13.3, 8.5): si un atacante inunda la fila de IP de la clínica
+  necesitaría estar detrás de su NAT; inundando un email solo bloquea a esa persona (que ya quedaría bloqueada a los 5
+  fallos); con el pool de una instancia saturado, esa instancia responde «Espere 1 minuto» a todos. Sin medir en Vercel.
