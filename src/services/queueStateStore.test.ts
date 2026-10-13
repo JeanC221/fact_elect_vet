@@ -101,6 +101,8 @@ describe("readQueueState — one statement", () => {
   });
 
   it("runs in a read-only transaction bounded on the server by what is left of the 5 s", async () => {
+    // 8.23 — `runCross` subtracts the elapsed real ms from the bound; a frozen clock keeps it exact.
+    vi.useFakeTimers({ toFake: ["Date"] });
     answer();
     await readQueueState(["1"], DEVICE, fixedDeadline(60_000));
     expect(clientLog.sql).toEqual([
