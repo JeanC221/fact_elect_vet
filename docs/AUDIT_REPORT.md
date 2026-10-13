@@ -7300,7 +7300,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Commit: `docs: close T8`
   - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
 
-- [ ] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
+- [x] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
   - Modelo: **Sonnet** — diagnóstico de tests. **Si la causa está en código de emisión, anulación, reconciliación o
     sesión, el arreglo pasa a Opus** con `/code-review high`.
   - Hecho medido: el 2026-10-13, dos `npx vitest run` completos dieron **1 fallido** (1/3.667 y 1/3.895) y todas las
@@ -7314,6 +7314,25 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     tras el arreglo; fila en §H.
   - Commit: `test: make <nombre> deterministic` (o `fix(...)` si la causa es de código).
   - Depende de: —. Independiente de 8.21.
+  - **Hecho (2026-10-13), causa solo en tests; sin cambio de código de producción (se queda en Sonnet):**
+    - Método: bucle de `vitest run --reporter=json` (alternando `--sequence.shuffle`); fallo capturado, luego repetición del
+      archivo con shuffle y bajo carga de CPU para reproducir y comprobar.
+    - **Test A** — `src/app/api/consultations/route.test.ts` › *2.15 … changing PROVET_SYNC_WINDOW_DAYS never serves the other
+      window's data*. Salida: `AssertionError: expected { provetConsultations: 1, …(3) } to deeply equal { provetConsultations: 1,
+      …(3) }` (`route.test.ts:316`). Causa: los `beforeEach` de 6.10 y 5.5 fijan `buildQueueFromProvet.mockReturnValue(filas)`
+      y 5.5 también `readQueueState`; `vi.clearAllMocks()` no borra implementaciones, así que el test de 2.15 (que asume «sin
+      filas», `serverNow: null`) fallaba si corría después de ellos. Solo con shuffle (~50 % de las corridas del archivo);
+      6.10 sufría lo mismo con `readQueueState` (1/30 tras el primer arreglo). Arreglo: `mockReset()` de ambos en el
+      `beforeEach` global (vuelve a la implementación de fábrica). Tras el arreglo: 0/60 con shuffle.
+    - **Test B** (el flake sin shuffle) — `src/services/queueStateStore.test.ts` › *readQueueState — one statement runs in a
+      read-only transaction bounded on the server by what is left of the 5 s* (`queueStateStore.test.ts:106`, corrida completa
+      17 de 20). Causa: `runCross` calcula `SET LOCAL statement_timeout = timeoutMs − (Date.now() − startedAt)` con reloj
+      real; si el reloj cruza 1 ms bajo carga, sale `4999` en vez de `5000`. Reproducido: 3/40 bajo carga de CPU. Arreglo:
+      `vi.useFakeTimers({ toFake: ["Date"] })` en ese test (el `afterEach` ya restaura). Tras el arreglo: 0/40 bajo carga.
+    - Sospechosos del enunciado (`siigoAuth`, `singleFlight`, `editLockStore`, `jwt`, `verifySession`, `staffUserStore`): no
+      fallaron en ninguna de ~60 corridas completas.
+    - Aceptación: **20/20 corridas completas en verde (3895/3895; 10 con `--sequence.shuffle`)** con ambos arreglos.
+    - Commits: `eced759` (A) y el de B (`test: make queueStateStore statement_timeout test deterministic`).
 
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
@@ -8355,3 +8374,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   y ir a `/` sin cambiarla vuelve ahí; cambiar la contraseña (3 campos) ⇒ `/`; entrar con la nueva ⇒ `/`; la temporal vieja ⇒ «incorrectos»; contraseña
   mala y correo desconocido ⇒ el mismo mensaje genérico; login compartido (hash 2^17) ⇒ `/`. **Candidato a microtarea:** convertir esto en un
   script/CI repetible (hoy `Gates` solo corre `tsc`, `vitest` y `build`). Residuo: el SQL local usó tablas de relleno, no el esquema real completo de producción.
+- **(8.23, lección, 2026-10-13, CERRADO) Mocks que se filtran entre tests.** `vi.clearAllMocks()` conserva las implementaciones fijadas
+  con `mockReturnValue`/`mockResolvedValue`; un `describe` que las cambia sin restaurarlas contamina a los siguientes y solo se nota con
+  `--sequence.shuffle`. Y un test que compara un valor derivado de `Date.now()` real con igualdad exacta es intermitente bajo carga
+  (`queueStateStore`). Candidato: correr la suite con `--sequence.shuffle` en `Gates`. No revisado: otros archivos con el mismo patrón
+  (10 corridas con shuffle completas en verde, pero no es una auditoría).
