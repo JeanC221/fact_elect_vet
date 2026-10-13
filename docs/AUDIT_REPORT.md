@@ -7306,6 +7306,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 2 | No | **Sin acceso de emergencia por `ADMIN_*`:** el par de env vive solo durante la transición (`LEGACY_SHARED_LOGIN`) y se borra en 8.20. La emergencia se cubre con dos admins en la tabla + el script de 8.4 |
 | 3 | «Como crees que es mejor» | **Decisión de Claude: solo script en T8; 8.22 (panel) aplazado.** Con ≤ 4 usuarios las altas, bajas y reseteos son raros, y un panel que crea credenciales desde la web es superficie de ataque nueva (Opus + revisión). Se reabre si un reseteo de contraseña llega a depender de Jean más de lo tolerable o si la dueña lo pide |
 | 4 | Dale | **Mínimo 15 caracteres** (frase de 3–4 palabras), máximo 128 |
+| 1 (ajuste, 2026-10-13) | La dueña entra pero no va a administrar nada: «con mi admin o como empleada» | **La dueña NO usa el usuario de Jean** (rompería la identidad por persona, objetivo de T8). **Usuario propio con rol `recepcion`** (mínimo privilegio); si algún día necesita ver o cambiar Ajustes, Jean le sube el rol con el script (efecto ≤ 60 s). **Un solo `admin` (Jean)**; la recuperación de acceso la cubre el script con `DATABASE_URL`, que no depende de ninguna cuenta. Cuentas totales: 1 admin + dueña + 1–2 recepcionistas |
 | 5–7 | Sin respuesta | **Por defecto:** rate limit email 5/15 min e IP 30/15 min; «cerrar sesión» solo en ese equipo; cambio de rol con sesión abierta permitido (efecto ≤ 60 s) |
 
 ---
