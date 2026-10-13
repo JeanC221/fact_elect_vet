@@ -4,7 +4,7 @@ import { SRC, reachableFrom } from "@/test/importGraph";
 
 /**
  * T13 / 13.1: nothing under `src/mocks` may be reachable from a production
- * entry point. The exceptions are known leftovers that 13.2 and 13.3 empty.
+ * entry point. The exception is a known leftover that 13.3 empties.
  */
 const ENTRIES = [
   "app/page.tsx",
@@ -13,7 +13,7 @@ const ENTRIES = [
   "hooks/useConsultationQueue.ts",
 ];
 
-const KNOWN_EXCEPTIONS = new Set(["app/page.tsx", "app/settings/mapping/page.tsx"]);
+const KNOWN_EXCEPTIONS = new Set(["app/settings/mapping/page.tsx"]);
 
 const MOCKS_DIR = resolve(SRC, "mocks");
 
@@ -28,7 +28,7 @@ describe("no mocks in the production bundle", () => {
     });
   }
 
-  it("lists exceptions that still exist (13.2 and 13.3 empty this list)", () => {
+  it("lists exceptions that still exist (13.3 empties this list)", () => {
     const stale = [...KNOWN_EXCEPTIONS].filter(
       (entry) => ![...reachableFrom(resolve(SRC, entry))].some((f) => f.startsWith(MOCKS_DIR)),
     );

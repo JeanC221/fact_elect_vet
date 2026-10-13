@@ -15,9 +15,7 @@ import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type Cr
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import {
   buildInvoicePayloadFromQuickEdit,
-  buildPaymentOptions,
-  buildQuickEditDetail,
-  type QuickEditDetail,
+  buildQuickEditDetailFromQueueRow,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 import {
@@ -44,7 +42,6 @@ import { translateSiigoError, retryWithBackoff, SERVER_RETRIED_CODES, type Trans
 import { apiRequest } from "@/services/apiClient";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
 import { useConsultationQueue } from "@/hooks/useConsultationQueue";
@@ -195,29 +192,8 @@ export default function HomePage() {
 
   const selectedDetail = useMemo(() => {
     if (!selectedId) return null;
-    const detail = buildQuickEditDetail(mockConsultations, mockClients, mockPatients, selectedId, options.mapping);
-    if (detail) return detail;
     const row = rows.find((r) => r.id === selectedId);
-    if (!row) return null;
-    const fallback: QuickEditDetail = {
-      id: row.id,
-      clientName: row.clientName,
-      identificationType: row.identificationType,
-      identificationNumber: row.identificationNumber,
-      email: row.email,
-      phone: row.phone,
-      patientName: row.patientName,
-      paymentMethod: "",
-      paymentMethodOptions: buildPaymentOptions(options.mapping),
-      total: row.total,
-      items: row.items,
-      createdAt: row.createdAt,
-      totalMismatch: row.totalMismatch,
-      fullyReversed: row.fullyReversed,
-      hasCreditNote: row.hasCreditNote,
-      customer: row.customer,
-    };
-    return fallback;
+    return row ? buildQuickEditDetailFromQueueRow(row, options.mapping) : null;
   }, [selectedId, rows, options.mapping]);
 
   // 10.10 — the lines the mapper would refuse (UnmappedItemError), shown in the drawer before submit.
@@ -401,7 +377,7 @@ export default function HomePage() {
     }
     setIsSubmitting(true); setTranslatedError(null); setRetryAttempt(0);
     try {
-      const payload = buildInvoicePayloadFromQuickEdit(mockConsultations, mockClients, mockPatients, selectedId, values, options, selectedDetail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
+      const payload = buildInvoicePayloadFromQuickEdit([], [], [], selectedId, values, options, selectedDetail ?? undefined, { enforceTotalMatch: !values.netConfirmed });
       if (!payload) throw new Error("No se pudo construir el payload de factura.");
       // C-11 / D. Provet's own header total for this consultation, sent so the
       // server can check it against the lines without a Provet round-trip.

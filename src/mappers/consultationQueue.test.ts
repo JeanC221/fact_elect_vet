@@ -4,12 +4,14 @@ import {
   buildInvoicePayloadFromQuickEdit,
   buildPaymentOptions,
   buildQuickEditDetail,
+  buildQuickEditDetailFromQueueRow,
   detectFullReversal,
   detectTotalMismatch,
   formatCOP,
   formatDate,
   quickEditFormSchema,
   sumQuickEditItems,
+  type ConsultationQueueRow,
   type QueueCustomer,
   type QuickEditDetail,
   type QuickEditFormValues,
@@ -762,5 +764,50 @@ describe("task 9.6 — Person/Company and names from Provet's own fields (§11.2
     expect(row.customer).toEqual({ firstName: "María José", lastName: "Pérez Gómez", organizationName: "", customerType: "0", street: "", city: "" });
     const p = emit(detail(row.clientName, row.customer), values(row.clientName));
     expect(p.customer.name).toEqual(["María José", "Pérez Gómez"]);
+  });
+});
+
+describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from queue rows only)", () => {
+  // A real Provet row whose id collides with the old mock fixture "CON-001".
+  const rowItems = [{ code: "40", name: "Consulta general", quantity: 1, lineTotal: 80000 }];
+  const row: ConsultationQueueRow = {
+    id: "CON-001", clientId: "77", clientName: "Cliente Real", clientDoc: "CC 99887766",
+    customer: { firstName: "Cliente", lastName: "Real", organizationName: "", customerType: null, street: "Calle 1 # 2-3", city: "Barranquilla" },
+    identificationType: "CC", identificationNumber: "99887766", email: "real@cliente.co", phone: "3001112233",
+    items: rowItems, patientName: "Luna", total: 80000, paymentMethod: "Efectivo",
+    provetStatus: "closed", createdAt: new Date("2026-10-13T12:00:00Z"),
+    totalMismatch: null, fullyReversed: false, hasCreditNote: false,
+  };
+
+  it("takes every field from the queue row, never from a mock with the same id", () => {
+    const detail = buildQuickEditDetailFromQueueRow(row, testMapping);
+    expect(detail).toEqual({
+      id: "CON-001", clientName: "Cliente Real", identificationType: "CC", identificationNumber: "99887766",
+      email: "real@cliente.co", phone: "3001112233", patientName: "Luna",
+      paymentMethod: "", paymentMethodOptions: buildPaymentOptions(testMapping),
+      total: 80000, items: rowItems, createdAt: row.createdAt,
+      totalMismatch: null, fullyReversed: false, hasCreditNote: false, customer: row.customer,
+    });
+  });
+
+  it("carries the C-11/C-16/C-18 guards from the row", () => {
+    const mismatch = detectTotalMismatch(115, rowItems);
+    expect(buildQuickEditDetailFromQueueRow({ ...row, total: 115, totalMismatch: mismatch }).totalMismatch).toEqual(mismatch);
+    expect(buildQuickEditDetailFromQueueRow({ ...row, fullyReversed: true }).fullyReversed).toBe(true);
+    expect(buildQuickEditDetailFromQueueRow({ ...row, hasCreditNote: true }).hasCreditNote).toBe(true);
+    expect(buildQuickEditDetailFromQueueRow(row).paymentMethodOptions).toEqual([]);
+  });
+
+  it("the payload built with no mock arrays comes from the row's detail", () => {
+    const detail = buildQuickEditDetailFromQueueRow(row, testMapping);
+    const values = { ...validFormValues, name: "Cliente Real", identificationNumber: "99887766", email: "real@cliente.co", paidAmount: 80000 };
+    const payload = buildInvoicePayloadFromQuickEdit([], [], [], "CON-001", values, emitOpts, detail);
+    expect(payload).toBeDefined();
+    expect(payload!.items).toHaveLength(1);
+    expect(payload!.items[0]).toMatchObject({ code: "40", quantity: 1 });
+    expect(payload!.items[0].description).toContain("Consulta general");
+    expect(payload!.customer.identification).toBe("99887766");
+    // The mock CON-001 total (95.200) would have come from mockConsultations.
+    expect(payload!.payments.reduce((s, p) => s + p.value, 0)).toBe(80000);
   });
 });

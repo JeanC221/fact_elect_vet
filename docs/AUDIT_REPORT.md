@@ -7651,7 +7651,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `fix(queue): drop mock fallback rows from the production bundle`
   - Depende de: —.
 
-- [ ] **13.2 — Drawer y payload sin mocks**
+- [x] **13.2 — Drawer y payload sin mocks**
   - Modelo: **Opus** — toca la construcción del payload de emisión. `/code-review high`.
   - Archivos: `src/app/page.tsx`, `src/test/noMocksInProduction.test.ts`.
   - Cambio: `buildQuickEditDetail([], [], [], …)` y `buildInvoicePayloadFromQuickEdit([], [], [], …)`; quitar el import.
@@ -7659,6 +7659,22 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     de emisión de `page`/mappers sin cambios; `page.tsx` fuera de la lista de excepciones.
   - Commit: `refactor(dashboard): build drawer and payload from queue rows only`
   - Depende de: 13.1 (test de grafo).
+  - **Resultado (2026-10-13):** `page.tsx` ya no importa `@/mocks/provet`: el detalle del drawer sale solo de la fila
+    de la cola y el payload se arma con `buildInvoicePayloadFromQuickEdit([], [], [], …)` (firma sin cambios). Test de
+    grafo: `page.tsx` fuera de las excepciones (queda `settings/mapping/page.tsx` ⇒ 13.3). **Desvío (3 archivos de
+    código en vez de 1):** `buildQuickEditDetail([], …)` siempre devolvía `undefined` ⇒ en lugar de pasarle `[]` se
+    quitó la llamada, y el objeto que `page.tsx` armaba en línea pasó a `buildQuickEditDetailFromQueueRow(row, mapping)`
+    en `consultationQueue.ts` (mismos 16 campos, comportamiento idéntico) para poder probarlo sin renderizar la página.
+    Tests nuevos (+3, `consultationQueue.test.ts`): una fila con id `CON-001` (el del mock) da el detalle de la fila
+    campo por campo; arrastra las guardas C-11/C-16/C-18; el payload con arreglos vacíos sale de esa fila (total
+    80.000, no los 95.200 del mock). Comentarios «page.tsx's demo mode» corregidos. **Medido:** chunk del panel
+    100.436 B → **97.878 B** (−2.558 B); `grep -rl "CLI-001\|María García López" .next/static` ⇒ **0** archivos
+    («Transferencia Bancaria» sigue en el chunk de Ajustes ⇒ 13.3). Gates: `tsc` 0 · **3.902 tests + 1 skip / 145
+    archivos** · `next build` exit 0.
+    `/code-review high`: 7 hallazgos. Aplicados: #1 (solo comentarios; la lógica ⇒ §H), #5 (aserción trivial
+    eliminada). Descartados: #2 quitar los arreglos de la firma (14.3-B lo excluye explícitamente ⇒ §H); #3
+    `buildQuickEditDetail`/`buildConsultationQueue` sin llamador de producción (⇒ §H); #4 `paymentMethod: ""` y #7
+    recálculo por sondeo: comportamiento previo idéntico, fuera de alcance; #6 `hasCreditNote` opcional (⇒ §H).
 
 - [ ] **13.3 — Ajustes → Mapeo sin medios de pago inventados**
   - Modelo: **Sonnet** — Ajustes, no emisión; el mapeo se valida en el servidor. Revisión `/code-review` recomendada
@@ -8900,3 +8916,10 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `--sequence.shuffle`. Y un test que compara un valor derivado de `Date.now()` real con igualdad exacta es intermitente bajo carga
   (`queueStateStore`). Candidato: correr la suite con `--sequence.shuffle` en `Gates`. No revisado: otros archivos con el mismo patrón
   (10 corridas con shuffle completas en verde, pero no es una auditoría).
+- **(13.2, abierto, bajo) Rama mock muerta en `buildInvoicePayloadFromQuickEdit`.** Desde 13.2 el único llamador de
+  producción pasa `[], [], []`: la rama `consultation && client` (y el `hasCreditNote = consultation ? false : …`, que
+  se salta C-18 si alguien vuelve a pasar consultas reales) solo la ejercen tests. `buildQuickEditDetail` y
+  `buildConsultationQueue` quedan sin llamador de producción, y `QuickEditDetail.hasCreditNote` sigue opcional por
+  ellos. Destino: refactor que quite los tres arreglos de la firma, haga `detail` obligatorio y `hasCreditNote`
+  requerido, migrando los tests con fixtures (Opus: toca el payload de emisión). Hoy sin efecto: nada de producción
+  entra por esa rama.
