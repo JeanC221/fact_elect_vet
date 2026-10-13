@@ -7778,6 +7778,10 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     factura no existe ⇒ microtarea nueva que oculta ese botón.
   - Commit: `docs: record T13 Siigo download measurements`
   - Depende de: 13.6 (el script reutiliza `fetchDocumentFile`).
+  - **Script listo (2026-10-13), medición PENDIENTE de Jean:** `scripts/medir-t13-descargas.ts` usa `fetch` directo (no
+    `fetchDocumentFile`: éste bloquea el XML de NC y no expone status/Content-Type). ≤ 7 peticiones. Uso:
+    `npx tsx --env-file=.env.local scripts/medir-t13-descargas.ts [INVOICE_ID] [CREDIT_NOTE_ID]`. Pegar la tabla aquí y
+    marcar `[x]`.
 
 - [ ] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
