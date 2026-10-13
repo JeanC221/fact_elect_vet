@@ -17,11 +17,15 @@ export const HISTORY_SEARCH_MAX_LENGTH = 100;
 
 /** An absent or blank query-string value counts as "not sent". */
 const blankToUndefined = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+/** Digits only: `Number()` would also take "1.5e1", "0x0F" or " 15 ". */
+const digits = (v: unknown) => (typeof v === "string" && !/^\d{1,6}$/.test(v) ? Number.NaN : v);
+/** 5.000 pages × 15 = 75.000 rows, ~4 years of the §4 premise; deeper OFFSETs only cost a scan. */
+export const HISTORY_MAX_PAGE = 5_000;
 
 export const invoiceHistoryQuerySchema = z.object({
-  page: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(100_000).default(1)),
+  page: z.preprocess((v) => digits(blankToUndefined(v)), z.coerce.number().int().min(1).max(HISTORY_MAX_PAGE).default(1)),
   pageSize: z.preprocess(
-    blankToUndefined,
+    (v) => digits(blankToUndefined(v)),
     z.coerce
       .number()
       .refine((n): n is (typeof HISTORY_PAGE_SIZES)[number] => (HISTORY_PAGE_SIZES as readonly number[]).includes(n))

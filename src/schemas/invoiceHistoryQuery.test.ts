@@ -13,7 +13,7 @@ describe("parseInvoiceHistoryQuery", () => {
     expect(r.success && r.data).toEqual({ page: 3, pageSize: 50, status: "Rejected", q: "ana", sort: "total", dir: "asc" });
   });
 
-  it.each(["page=0", "page=-1", "page=1.5", "page=x", "pageSize=20", "pageSize=0", "status=Pending", "sort=created_at", "sort=1;DROP TABLE invoices", "dir=up", `q=${"a".repeat(101)}`])(
+  it.each(["page=0", "page=-1", "page=1.5", "page=x", "page=5001", "pageSize=1.5e1", "pageSize=0x0F", "page=1e2", "pageSize=20", "pageSize=0", "status=Pending", "sort=created_at", "sort=1;DROP TABLE invoices", "dir=up", `q=${"a".repeat(101)}`])(
     "rejects %s",
     (qs) => {
       expect(parse(qs).success).toBe(false);

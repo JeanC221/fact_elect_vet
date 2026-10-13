@@ -89,14 +89,16 @@ describe.skipIf(!url)("invoiceHistoryRead on Postgres", () => {
     const res = await listInvoiceHistory({ ...q, pageSize: 50 });
     expect(res.skipped).toBe(1);
     expect(res.entries).toHaveLength(39);
-    expect(await getInvoiceHistoryEntry("inv_01")).toBeUndefined();
-    expect((await getInvoiceHistoryEntry("inv_02"))?.invoiceId).toBe("inv_02");
+    expect(await getInvoiceHistoryEntry("inv_01")).toEqual({ found: false, reason: "invalid" });
+    expect(await getInvoiceHistoryEntry("nope")).toEqual({ found: false, reason: "not_found" });
+    expect(await getInvoiceHistoryEntry("inv_02")).toMatchObject({ found: true });
     await pool!.query(`UPDATE t1310.invoices SET status = 'Draft' WHERE invoice_id = 'inv_01'`);
   });
 
-  it("DIAN view returns only Draft/Rejected", async () => {
+  it("DIAN view returns Rejected and stamped Drafts only", async () => {
+    await pool!.query(`UPDATE t1310.invoices SET stamp_requested = true WHERE invoice_id IN ('inv_01', 'inv_10')`);
     const v = await listDianView();
-    expect(v.entries.every((e) => e.status === "Draft" || e.status === "Rejected")).toBe(true);
+    expect(v.entries.map((e) => e.invoiceId).sort()).toEqual(["inv_01", "inv_10", "inv_20", "inv_30", "inv_40"]);
     expect(v.truncated).toBe(false);
   });
 });

@@ -121,7 +121,7 @@ describe("listInvoiceHistory", () => {
     const res = await listInvoiceHistory({ ...base, page: 2 });
     expect(res).toMatchObject({ total: 42, page: 2, pageSize: 15, counts: { rejected: 3 }, skipped: 0 });
     expect(res.entries.map((e) => e.invoiceId)).toEqual(["a", "b"]);
-    expect(fake.log[0].sql).toBe("BEGIN READ ONLY");
+    expect(fake.log[0].sql).toBe("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
     expect(fake.log[1].sql).toMatch(/^SET LOCAL statement_timeout = \d+$/);
     expect(fake.log.at(-1)!.sql).toBe("COMMIT");
     expect(fake.released).toEqual([undefined]);
@@ -137,10 +137,16 @@ describe("listInvoiceHistory", () => {
     spy.mockRestore();
   });
 
-  it("a database failure throws, rolls back and drops the connection", async () => {
+  it("a query failure throws and rolls back, keeping a healthy connection", async () => {
     fake.failOn = /^SELECT invoice_id/;
     await expect(listInvoiceHistory(base)).rejects.toThrow("boom");
     expect(fake.log.at(-1)!.sql).toBe("ROLLBACK");
+    expect(fake.released).toEqual([undefined]);
+  });
+
+  it("drops the connection only when ROLLBACK fails too, and releases once", async () => {
+    fake.failOn = /^(SELECT invoice_id|ROLLBACK)/;
+    await expect(listInvoiceHistory(base)).rejects.toThrow("boom");
     expect(fake.released).toEqual([true]);
   });
 });
@@ -148,13 +154,13 @@ describe("listInvoiceHistory", () => {
 describe("single row, DIAN view and legacy read", () => {
   it("getInvoiceHistoryEntry: found, missing and invalid", async () => {
     fake.pageRows = [row("a")];
-    expect((await getInvoiceHistoryEntry("a"))?.invoiceId).toBe("a");
+    expect(await getInvoiceHistoryEntry("a")).toMatchObject({ found: true, entry: { invoiceId: "a" } });
     expect(fake.log.find((l) => /WHERE invoice_id = \$1/.test(l.sql))?.params).toEqual(["a"]);
     fake.pageRows = [];
-    expect(await getInvoiceHistoryEntry("zz")).toBeUndefined();
+    expect(await getInvoiceHistoryEntry("zz")).toEqual({ found: false, reason: "not_found" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fake.pageRows = [row("bad", { status: "Weird" })];
-    expect(await getInvoiceHistoryEntry("bad")).toBeUndefined();
+    expect(await getInvoiceHistoryEntry("bad")).toEqual({ found: false, reason: "invalid" });
   });
 
   it("listDianView: only Draft/Rejected, capped with `truncated`", async () => {
@@ -162,7 +168,7 @@ describe("single row, DIAN view and legacy read", () => {
     const res = await listDianView();
     expect(res.entries).toHaveLength(DIAN_VIEW_LIMIT);
     expect(res.truncated).toBe(true);
-    expect(fake.log.find((l) => /status IN \('Draft', 'Rejected'\)/.test(l.sql))?.sql).toContain(`LIMIT ${DIAN_VIEW_LIMIT + 1}`);
+    expect(fake.log.find((l) => /status = 'Rejected' OR \(status = 'Draft' AND stamp_requested IS TRUE\)/.test(l.sql))?.sql).toContain(`LIMIT ${DIAN_VIEW_LIMIT + 1}`);
     fake.pageRows = [row("a")];
     expect((await listDianView()).truncated).toBe(false);
   });

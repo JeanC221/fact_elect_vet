@@ -151,22 +151,31 @@ export function validateHistoryRows(rows: InvoiceRow[]): { entries: InvoiceHisto
   return { entries, skipped };
 }
 
-/** Runs `body` in a `READ ONLY` transaction with `statement_timeout`. */
+/**
+ * Runs `body` in a `READ ONLY` `REPEATABLE READ` transaction (one snapshot for
+ * the count and the page) with `statement_timeout`. The connection is dropped
+ * only when it may be broken (the ROLLBACK itself fails), not on a query error.
+ */
 async function readOnly<T>(body: (client: Queryable) => Promise<T>): Promise<T> {
   const client = await getPool().connect();
+  let result: T;
   try {
-    await client.query("BEGIN READ ONLY");
+    await client.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
     await client.query(`SET LOCAL statement_timeout = ${HISTORY_READ_TIMEOUT_MS}`);
-    const result = await body(client);
+    result = await body(client);
     await client.query("COMMIT");
-    client.release();
-    return result;
   } catch (err) {
-    // The connection may be broken: drop it instead of returning it to the pool.
-    await client.query("ROLLBACK").catch(() => undefined);
-    client.release(true);
+    let broken = false;
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      broken = true;
+    }
+    client.release(broken || undefined);
     throw err;
   }
+  client.release();
+  return result;
 }
 
 export interface InvoiceHistoryPage {
@@ -196,8 +205,12 @@ export async function listInvoiceHistory(query: InvoiceHistoryQuery): Promise<In
   };
 }
 
-/** One row by id, validated like the list; `undefined` if it does not exist or fails validation (logged). */
-export async function getInvoiceHistoryEntry(invoiceId: string): Promise<InvoiceHistoryEntry | undefined> {
+export type InvoiceHistoryLookup =
+  | { found: true; entry: InvoiceHistoryEntry }
+  | { found: false; reason: "not_found" | "invalid" };
+
+/** One row by id, validated like the list. `invalid` (the row exists but fails validation, logged) is distinct from `not_found`. */
+export async function getInvoiceHistoryEntry(invoiceId: string): Promise<InvoiceHistoryLookup> {
   const rows = await readOnly(
     async (client) =>
       (
@@ -207,14 +220,16 @@ export async function getInvoiceHistoryEntry(invoiceId: string): Promise<Invoice
         )
       ).rows,
   );
-  return validateHistoryRows(rows).entries[0];
+  if (!rows[0]) return { found: false, reason: "not_found" };
+  const entry = validateHistoryRows(rows).entries[0];
+  return entry ? { found: true, entry } : { found: false, reason: "invalid" };
 }
 
 export const DIAN_VIEW_SQL =
-  `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL} FROM invoices WHERE status IN ('Draft', 'Rejected') ` +
+  `SELECT ${INVOICE_COLUMNS}, ${HISTORY_ACTOR_NAMES_SQL} FROM invoices WHERE (status = 'Rejected' OR (status = 'Draft' AND stamp_requested IS TRUE)) ` +
   `ORDER BY ${TIE_BREAK} LIMIT ${DIAN_VIEW_LIMIT + 1}`;
 
-/** `view=dian`: only `Draft`/`Rejected` rows, capped at `DIAN_VIEW_LIMIT`. */
+/** `view=dian`: `Rejected` rows and `Draft` rows that asked for a stamp (the ones the DIAN panel can show; a Draft without it never waits on the DIAN), capped at `DIAN_VIEW_LIMIT`. */
 export async function listDianView(): Promise<{ entries: InvoiceHistoryEntry[]; truncated: boolean; skipped: number }> {
   const rows = await readOnly(async (client) => (await client.query<InvoiceRow>(DIAN_VIEW_SQL)).rows);
   const { entries, skipped } = validateHistoryRows(rows.slice(0, DIAN_VIEW_LIMIT));
