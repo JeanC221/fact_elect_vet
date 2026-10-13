@@ -122,6 +122,11 @@ describe("proxy — the method exception does not leak to the other admin-only r
     expect((await request("/api/invoice-history/repair", "POST", EMPLOYEE)).status).toBe(403);
     expect((await request("/api/invoice-history/repair", "POST", ADMIN)).status).toBe(200);
     expect((await request("/api/invoice-history", "GET", EMPLOYEE)).status).toBe(200);
+    // 13.11 — the single-entry read is session-only like the list.
+    expect((await request("/api/invoice-history/0f3a9c2e-1b4d-4e8f-9a7b-6c5d4e3f2a1b", "GET", EMPLOYEE)).status).toBe(200);
+    // Prefixes match whole segments: an id that starts with "repair" is not the repair route.
+    expect((await request("/api/invoice-history/repair-77", "GET", EMPLOYEE)).status).toBe(200);
+    expect((await request("/api/invoice-history/repair/", "POST", EMPLOYEE)).status).toBe(403);
   });
 
   it("keeps /api/audit-events (3.10) admin-only on every method, query string included", async () => {

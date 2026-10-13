@@ -221,8 +221,10 @@ export async function getInvoiceHistoryEntry(invoiceId: string): Promise<Invoice
       ).rows,
   );
   if (!rows[0]) return { found: false, reason: "not_found" };
-  const entry = validateHistoryRows(rows).entries[0];
-  return entry ? { found: true, entry } : { found: false, reason: "invalid" };
+  const parsed = invoiceHistoryEntrySchema.safeParse(rowToEntry(rows[0]));
+  if (parsed.success) return { found: true, entry: parsed.data };
+  console.error(`[history] fila ${invoiceId} inválida; no se entrega para operar sobre ella.`);
+  return { found: false, reason: "invalid" };
 }
 
 export const DIAN_VIEW_SQL =

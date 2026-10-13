@@ -116,11 +116,16 @@ function isMachineRequest(req: NextRequest): boolean {
   );
 }
 
-/** True when this path+method pair is reserved to the admin role. */
+/**
+ * True when this path+method pair is reserved to the admin role. A prefix
+ * matches whole segments only (13.11): `/api/invoice-history/repair` must not
+ * swallow the session-only `/api/invoice-history/{invoiceId}` of an id that
+ * merely starts with "repair".
+ */
 function requiresAdmin(pathname: string, method: string): boolean {
   return ADMIN_ONLY_RULES.some(
     (rule) =>
-      pathname.startsWith(rule.prefix) &&
+      (pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`)) &&
       !(rule.sessionOnlyMethods?.includes(method) ?? false),
   );
 }

@@ -7815,7 +7815,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `feat(history): paginated, row-validated history read`
   - Depende de: —.
 
-- [ ] **13.11 — Ruta `GET /api/invoice-history` paginada y fila única**
+- [x] **13.11 — Ruta `GET /api/invoice-history` paginada y fila única**
   - Modelo: **Opus** — la fila única alimenta el payload de la NC parcial (13.13). `/code-review high`.
   - Archivos: `src/app/api/invoice-history/route.ts`, `src/app/api/invoice-history/[invoiceId]/route.ts` (nuevo)
     (+ tests); `src/proxy.ts` solo si hace falta regla (hoy el prefijo es de sesión, `proxy.ts:90`).
@@ -7823,6 +7823,17 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Aceptación: 400 con parámetros inválidos; 503 si la BD falla (nunca `[]` con 200); `[invoiceId]` 404 si no existe;
     `requireSession` en ambas.
   - Commit: `feat(api): paginate invoice history and add single-entry read`
+  - Hecho: con cualquiera de `page|pageSize|status|q|sort|dir` (aunque vaya vacío) ⇒ página; `view=dian` ⇒
+    `{entries, truncated, skipped}` (combinado con parámetros de página o con otro valor ⇒ 400); sin ninguno (los
+    desconocidos se ignoran) ⇒ arreglo de transición validado por fila, con el mismo `[]` + 503 de antes. 400
+    `invalid_query` nombra los campos; 503 `database_unavailable` en página, vista y fila única. Fila única: `{entry}`;
+    404 `invoice_not_found`; **500 `history_entry_invalid`** si la fila existe pero no valida (no se entrega para armar
+    un payload). Su id solo llega a un parámetro SQL ⇒ esquema propio (1–128 caracteres), no el de descarga de Siigo.
+    `proxy.ts`: los prefijos de `ADMIN_ONLY_RULES` casan por **segmento** (`/repair` ya no captura `/repair-77`).
+    `/code-review high`: aplicados esos dos más tests con SQL literal y helper 503 compartido. **Aceptados** (riesgo
+    de transición, acotado por 13.15): (a) el arreglo sin parámetros descarta filas inválidas sin avisar ⇒ **13.14 debe
+    tratar `skipped > 0` como `complete: false`**; (b) la lectura completa corre ahora con `statement_timeout` de 5 s
+    (6 filas hoy; 13.15 la retira).
   - Depende de: 13.10.
 
 - [ ] **13.12 — Filtro de respaldo de la cola sin historial**
