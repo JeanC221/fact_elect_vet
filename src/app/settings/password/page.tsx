@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Info, LogOut } from "lucide-react";
+import { ArrowLeft, LogOut } from "lucide-react";
 import { PasswordChangeForm } from "@/components/PasswordChangeForm";
 import { logoutAction } from "@/app/actions";
 import { authErrorToSpanish, lockoutMessage, passwordChangeSchema, type PasswordChangeFormValues } from "@/mappers/auth";
 import { describePasswordChanged } from "@/mappers/auditEvent";
-import { AuthError, StaffUserStoreError, changeStaffPassword, sessionUserId, verifySession } from "@/services/auth";
+import { AuthError, StaffUserStoreError, changeStaffPassword, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
 import { writeAuditEvent } from "@/services/auditLog";
@@ -26,13 +26,12 @@ async function currentSession() {
  * T8 (8.8, §13.2-E) — `/settings/password`: a person replaces their password.
  * The only page an `mcp` session reaches (`proxy.ts` redirects every other
  * page here and every API answers 403 `password_change_required`); also open
- * to anyone who wants to change it. A shared-login session (`legacy:*`) sees
- * why it cannot. No NavBar: with `mcp` its links lead back here.
+ * to anyone who wants to change it. No NavBar: with `mcp` its links lead back
+ * here.
  */
 export default async function PasswordPage() {
   const session = await currentSession();
   if (!session) redirect("/login");
-  const isPerson = sessionUserId(session) !== null;
 
   async function changePasswordAction(values: PasswordChangeFormValues): Promise<{ error: string | null }> {
     "use server";
@@ -47,7 +46,6 @@ export default async function PasswordPage() {
       throw err;
     }
     if (!current) redirect("/login");
-    if (sessionUserId(current) === null) return { error: authErrorToSpanish("shared_login") };
 
     // §13.2-E: the login's limiter (same email key), counted before the
     // current password is derived — the change page is no free guessing oracle.
@@ -97,14 +95,7 @@ export default async function PasswordPage() {
           </p>
         </header>
 
-        {isPerson ? (
-          <PasswordChangeForm email={session.email} action={changePasswordAction} />
-        ) : (
-          <p className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey p-3 text-xs text-muted">
-            <Info className="mt-0.5 h-3 w-3 shrink-0" />
-            {authErrorToSpanish("shared_login")}
-          </p>
-        )}
+        <PasswordChangeForm email={session.email} action={changePasswordAction} />
 
         <form action={logoutAction}>
           <button

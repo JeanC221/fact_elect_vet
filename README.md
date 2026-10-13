@@ -50,11 +50,6 @@ Edit `.env.local` with your actual values:
 | Variable | Purpose | Example |
 |----------|---------|---------|
 | `JWT_SECRET` | HMAC-SHA256 signing key for session tokens | `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` |
-| `EMPLOYEE_EMAIL` | Receptionist login email | `recepcion@vetclinic.com` |
-| `EMPLOYEE_PASSWORD_HASH` | Legacy shared login: scrypt hash (`scrypt.N.r.p.salt.key`; the old SHA-256 is rejected) | `read -rs "?Password: " PW && printf '%s' "$PW" \| npx tsx scripts/gen-password-hash.ts; unset PW` |
-| `ADMIN_EMAIL` | Administrator login email (separate account) | `admin@vetclinic.com` |
-| `ADMIN_PASSWORD_HASH` | Legacy shared login (admin): same scrypt format as above | same command |
-| `LEGACY_SHARED_LOGIN` | Shared-login switch. Only the literal `off` disables it (shared login and its live sessions); unset = on. Takes effect on redeploy | `off` |
 | `SIIGO_PARTNER_ID` | Siigo API partner identifier | `your-partner-id` |
 | `SIIGO_USERNAME` | Siigo API username | `api-user@company.com` |
 | `SIIGO_ACCESS_KEY` | Siigo API access key | `your-access-key` |
@@ -81,7 +76,7 @@ npx tsx scripts/usuarios.ts listar
 
 - `crear`/`resetear` print a temporary password once; the person must change it at first login (minimum 10, maximum 128 characters; every page redirects to `/settings/password` until then).
 - Passwords are hashed with scrypt N=2^17; changes to a person (reset, deactivate, revoke) take effect in ≤ 60 s (per-instance cache).
-- **Rollout:** deploy with `LEGACY_SHARED_LOGIN` unset (shared login still works) → create every person → once all have signed in, set `LEGACY_SHARED_LOGIN=off` and redeploy.
+- Accounts in `staff_users` are the only login (the shared per-role login was removed in T8 8.20; its env vars are no longer read).
 
 ### 3. Run Development Server
 
@@ -143,8 +138,6 @@ Enforces strict TypeScript compliance. Zero `any` types allowed.
 3. **Set Environment Variables:**
    ```bash
    vercel env add JWT_SECRET
-   vercel env add EMPLOYEE_EMAIL
-   vercel env add EMPLOYEE_PASSWORD_HASH
    vercel env add SIIGO_PARTNER_ID
    vercel env add SIIGO_USERNAME
    vercel env add SIIGO_ACCESS_KEY
@@ -205,18 +198,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 Update `JWT_SECRET` in Vercel env vars. All active sessions will be invalidated.
 
-**Employee Password:**
-```bash
-node -e "console.log(require('crypto').createHash('sha256').update('NEW_PASSWORD').digest('base64url'))"
-```
-Update `EMPLOYEE_PASSWORD_HASH` in Vercel env vars.
-
-**Admin Password:**
-```bash
-node -e "console.log(require('crypto').createHash('sha256').update('NEW_ADMIN_PASSWORD').digest('base64url'))"
-```
-Update `ADMIN_PASSWORD_HASH` in Vercel env vars. This is independent from the
-receptionist password — rotate it separately.
+**A person's password / lost device:** each person changes their own password at
+`/settings/password` (closes their other sessions). An admin resets it or revokes
+sessions with `npx tsx scripts/usuarios.ts resetear|cerrar-sesiones --email <correo>`
+(effective in ≤ 60 s). No Vercel env var is involved.
 
 **Siigo/Provet API Keys:**
 Regenerate in respective dashboards and update env vars. No downtime required.
@@ -224,8 +209,8 @@ Regenerate in respective dashboards and update env vars. No downtime required.
 ### Common Issues
 
 **Issue:** "Invalid credentials" on login
-- **Cause:** `EMPLOYEE_PASSWORD_HASH` mismatch
-- **Fix:** Regenerate hash with the exact password (case-sensitive)
+- **Cause:** wrong password, unknown email, or a deactivated account (all answer the same on purpose)
+- **Fix:** check the account with `npx tsx scripts/usuarios.ts listar`; reset it with `usuarios.ts resetear`
 
 **Issue:** Siigo API returns `requests_limit` (429)
 - **Cause:** Exceeded 100 req/min (production) or 10 req/min (sandbox)

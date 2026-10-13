@@ -65,6 +65,7 @@ import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
   EMPLOYEE_SESSION,
+  FIXTURE_STAFF_IDS,
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
@@ -180,12 +181,7 @@ describe("acquire / renew / takeover", () => {
 
   it("an empty body is a plain heartbeat (no takeover)", async () => {
     await post({ rawBody: "" });
-    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith({ consultationId: "c1", deviceId: A, role: "employee", userId: null, takeover: false });
-  });
-
-  it("a shared login writes no person (userId null); the holder's name is exposed, its id never", async () => {
-    await post({ device: A });
-    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null }));
+    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith({ consultationId: "c1", deviceId: A, role: "employee", userId: FIXTURE_STAFF_IDS.employee, takeover: false });
   });
 
   it.each([

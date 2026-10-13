@@ -103,7 +103,7 @@ describe("passwordChangeSchema (T8, 8.8)", () => {
   });
 
   it("every 8.8 error code has its own Spanish message", () => {
-    for (const code of ["invalid_current_password", "password_equals_email", "session_changed", "shared_login"]) {
+    for (const code of ["invalid_current_password", "password_equals_email", "session_changed"]) {
       expect(authErrorToSpanish(code)).not.toBe(authErrorToSpanish("default"));
     }
   });

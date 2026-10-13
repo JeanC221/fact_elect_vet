@@ -55,7 +55,7 @@ async function auditedEvents() {
 
 import { GET, DELETE } from "./route";
 import { listOpenCreditNoteClaims, releaseCreditNoteClaimAsAdmin } from "@/services/creditNoteClaims";
-import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, ADMIN_SESSION, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 let admin: string;
 let employee: string;
@@ -154,7 +154,7 @@ describe("DELETE /api/credit-note-claims — task 3.6: credit_note_claim.admin_r
     await del();
     expect(await auditedEvents()).toEqual([{
       event: "credit_note_claim.admin_release", outcome: "ok", http_status: 200, code: "released", related_id: "60",
-      consultation_id: "7", document_id: "NC-S-2", detail: { previousStatus: "rejected" }, actor_role: "admin", vercel_id: null, actor_user_id: null,
+      consultation_id: "7", document_id: "NC-S-2", detail: { previousStatus: "rejected" }, actor_role: "admin", vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
   });
 

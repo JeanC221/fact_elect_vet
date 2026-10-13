@@ -157,19 +157,21 @@ describe("loginAction — auth.login (task 3.9)", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and nothing else", async (admin, role) => {
-    authenticate.mockResolvedValue({ token: "t", admin, userId: null });
+  it.each([[true, "admin"], [false, "employee"]] as const)("admin=%s → after the answer, 1 auth.login with role %s and the person's last_login_at", async (admin, role) => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    authenticate.mockResolvedValue({ token: "t", admin, userId: id });
     expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
     // Nothing is written before the response is sent.
     expect(query).not.toHaveBeenCalled();
-    expect(afterTasks).toHaveLength(1);
+    expect(afterTasks).toHaveLength(2);
     await runAfterTasks();
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
     const params = insertedParams()[0];
     expect(params.slice(0, 9)).toEqual(["auth.login", "ok", role, null, null, null, null, null, null]);
     expect(JSON.parse(params[9] as string)).toEqual({ role });
     expect(params[10]).toBe("cle1::abc-123");
-    expect(params[11]).toBeNull(); // shared login: no person
+    expect(params[11]).toBe(id);
+    expect(query.mock.calls[1][0]).toMatchObject({ text: RECORD_STAFF_LOGIN_SQL, values: [id] });
     expectNoEmail();
     const text = JSON.stringify(query.mock.calls);
     for (const leaked of ["UA-Secret", "203.0.113.9"]) expect(text).not.toContain(leaked);

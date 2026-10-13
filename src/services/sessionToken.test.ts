@@ -3,22 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { poolQuery } = vi.hoisted(() => ({ poolQuery: vi.fn() }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ query: poolQuery }) }));
 
-import {
-  LEGACY_SUBJECTS,
-  credentialFingerprint,
-  isLegacySharedLoginEnabled,
-  sessionUserId,
-  signLegacySessionToken,
-  staffSessionVersion,
-  verifySessionOptimistic,
-} from "@/services/sessionToken";
-import { signSessionToken, verifySignedToken } from "@/services/jwt";
+import { sessionUserId, staffSessionVersion, verifySessionOptimistic } from "@/services/sessionToken";
+import { signSessionToken } from "@/services/jwt";
 import { STAFF_HASH, STAFF_ID, STAFF_NEW_HASH, staffSessionToken } from "@/test/staffSession";
 
 /**
  * T8 (8.6, §13.2-C) — the checks that need no I/O: the proxy's optimistic
- * verification, the shared-login switch and how `sv` is derived. The pool is
- * mocked only to prove nothing here ever touches it.
+ * verification and how `sv` is derived. The pool is mocked only to prove
+ * nothing here ever touches it.
  */
 
 const ENV_KEYS = ["JWT_SECRET", "ADMIN_PASSWORD_HASH", "EMPLOYEE_PASSWORD_HASH", "LEGACY_SHARED_LOGIN"] as const;
@@ -27,72 +19,23 @@ beforeEach(() => {
   poolQuery.mockReset();
   poolQuery.mockRejectedValue(new Error("the optimistic check must not query"));
   process.env.JWT_SECRET = "test-secret-key-0123456789";
-  process.env.ADMIN_PASSWORD_HASH = "admin-hash";
-  process.env.EMPLOYEE_PASSWORD_HASH = "employee-hash";
-  delete process.env.LEGACY_SHARED_LOGIN;
 });
 afterEach(() => {
   for (const key of ENV_KEYS) delete process.env[key];
   expect(poolQuery).not.toHaveBeenCalled();
 });
 
-describe("isLegacySharedLoginEnabled", () => {
-  it("is on when the variable is absent (phase 1 default: nobody locked out)", () => {
-    expect(isLegacySharedLoginEnabled()).toBe(true);
-  });
-
-  it.each(["off", "OFF", " Off "])("is off for %j", (value) => {
-    process.env.LEGACY_SHARED_LOGIN = value;
-    expect(isLegacySharedLoginEnabled()).toBe(false);
-  });
-
-  it.each(["on", "", "0", "false", "of"])("stays on for anything but off (%j)", (value) => {
-    process.env.LEGACY_SHARED_LOGIN = value;
-    expect(isLegacySharedLoginEnabled()).toBe(true);
-  });
-});
-
-describe("verifySessionOptimistic — shared (legacy) tokens", () => {
-  it("accepts a fresh legacy token for each role, with sub legacy:<role>", async () => {
-    for (const role of ["admin", "employee"] as const) {
-      const payload = await verifySessionOptimistic((await signLegacySessionToken(role, `${role}@vet.com`))!);
-      expect(payload).toMatchObject({ sub: LEGACY_SUBJECTS[role], role, admin: role === "admin", mcp: false });
-    }
-  });
-
-  it("keeps A-3: its sv is the credential fingerprint, and rotating the hash kills it", async () => {
-    const token = (await signLegacySessionToken("employee", "r@vet.com"))!;
-    expect((await verifySignedToken(token))?.sv).toBe(await credentialFingerprint("employee"));
-    process.env.EMPLOYEE_PASSWORD_HASH = "rotated";
+describe("verifySessionOptimistic — shared-login tokens (8.20: removed)", () => {
+  // A `legacy:*` token issued before 8.20 is still correctly SIGNED for up to a
+  // TTL. Removing the shared login must kill it whatever the environment still
+  // holds — including the old variables left behind, or the switch absent
+  // (which used to mean «on»).
+  it.each(["admin", "employee"] as const)("rejects a correctly signed legacy:%s token", async (role) => {
+    Object.assign(process.env, { ADMIN_PASSWORD_HASH: "admin-hash", EMPLOYEE_PASSWORD_HASH: "employee-hash" });
+    const token = await signSessionToken({ sub: `legacy:${role}`, role, sv: "fingerprint", mcp: false, email: `${role}@vet.com` });
     expect(await verifySessionOptimistic(token)).toBeNull();
-  });
-
-  it("fails closed when the role's hash is gone", async () => {
-    const token = (await signLegacySessionToken("admin", "a@vet.com"))!;
-    delete process.env.ADMIN_PASSWORD_HASH;
+    process.env.LEGACY_SHARED_LOGIN = "on";
     expect(await verifySessionOptimistic(token)).toBeNull();
-  });
-
-  it("is REJECTED once LEGACY_SHARED_LOGIN=off (phase 4)", async () => {
-    const token = (await signLegacySessionToken("admin", "a@vet.com"))!;
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    expect(await verifySessionOptimistic(token)).toBeNull();
-  });
-
-  it("rejects legacy:employee carrying role admin, even with the admin fingerprint", async () => {
-    const forged = await signSessionToken({
-      sub: LEGACY_SUBJECTS.employee,
-      role: "admin",
-      sv: (await credentialFingerprint("admin"))!,
-      mcp: false,
-      email: "x@vet.com",
-    });
-    expect(await verifySessionOptimistic(forged)).toBeNull();
-  });
-
-  it("signLegacySessionToken returns null without that role's hash", async () => {
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    expect(await signLegacySessionToken("employee", "r@vet.com")).toBeNull();
   });
 });
 
@@ -104,11 +47,6 @@ describe("verifySessionOptimistic — person tokens", () => {
 
   it("carries mcp for the proxy (8.8)", async () => {
     expect((await verifySessionOptimistic(await staffSessionToken({ must_change_password: true })))?.mcp).toBe(true);
-  });
-
-  it("still works with the shared login off", async () => {
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    expect(await verifySessionOptimistic(await staffSessionToken())).not.toBeNull();
   });
 
   it.each(["legacy:owner", "not-a-uuid", STAFF_ID.toUpperCase(), `${STAFF_ID} `])("rejects sub %j", async (sub) => {
@@ -149,9 +87,7 @@ describe("staffSessionVersion (sv of a person)", () => {
 });
 
 describe("sessionUserId", () => {
-  it("is the staff id for a person and null for a shared session", () => {
+  it("is the staff id of the person", () => {
     expect(sessionUserId({ sub: STAFF_ID })).toBe(STAFF_ID);
-    expect(sessionUserId({ sub: LEGACY_SUBJECTS.admin })).toBeNull();
-    expect(sessionUserId({ sub: LEGACY_SUBJECTS.employee })).toBeNull();
   });
 });

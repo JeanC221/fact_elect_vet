@@ -219,6 +219,7 @@ import {
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
+  FIXTURE_STAFF_IDS,
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
@@ -332,7 +333,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       const [sql, params] = txQueryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
       expect(sql).toContain("AND invoice_id = $2");
-      expect(params).toEqual([CONSULTATION_ID, validCreditNote.invoice, null]);
+      expect(params).toEqual([CONSULTATION_ID, validCreditNote.invoice, FIXTURE_STAFF_IDS.admin]);
     });
 
     it("returns 409 annulment_invoice_mismatch when payload.invoice is not the consultation's invoice — Siigo is never called and the claim is untouched", async () => {
@@ -1272,7 +1273,7 @@ describe("POST /api/credit-notes — task 3.4: audit event after the response", 
     expect(await auditedEvents()).toEqual([{
       event: "annulment.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
       consultation_id: CONSULTATION_ID, related_id: "INV-1", document_id: "NC-1",
-      detail: { persisted: true, annulledOriginal: true }, vercel_id: null, actor_user_id: null,
+      detail: { persisted: true, annulledOriginal: true }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
     expect(audit.events[0].inTransaction).toBe(false);
     expect(invoicesTable.get("INV-1")?.status).toBe("Annulled");
@@ -1378,9 +1379,8 @@ describe("POST /api/credit-notes — task 3.4: audit event after the response", 
 /**
  * Task 8.10 — the actor of an annulment is the SESSION's staff member: the
  * claim's `attempt_by`, the credit note's `emitted_by` and the original's
- * `annulled_by`; a shared (`legacy:*`) login writes `NULL`. The body cannot
- * name one: the schema is `.strict()`, so a request carrying it is refused
- * before anything is read or claimed.
+ * `annulled_by`. The body cannot name one: the schema is `.strict()`, so a
+ * request carrying it is refused before anything is read or claimed.
  */
 describe("POST /api/credit-notes — task 8.10: the session's staff member on the claim and the rows", () => {
   const accepted = { id: "NC-ACT", cufe: "CUFE-NC-ACT", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } };
@@ -1432,15 +1432,6 @@ describe("POST /api/credit-notes — task 8.10: the session's staff member on th
     expect(res.status).toBe(200);
     expect(txParams("INSERT INTO invoices").map((p) => p[13])).toEqual([STAFF_ID]);
     expect(txParams("UPDATE invoices SET status = 'Annulled'").map((p) => p[2])).toEqual([STAFF_ID]);
-  });
-
-  it("the shared login (`legacy:*`) → `NULL` on the claim and both rows", async () => {
-    const res = await POST(postCreditNote(annulRequest));
-
-    expect(res.status).toBe(200);
-    expect(txParams("attempt_by = $3")).toEqual([[CONSULTATION_ID, "INV-1", null]]);
-    expect(txParams("INSERT INTO invoices").map((p) => p[13])).toEqual([null]);
-    expect(txParams("UPDATE invoices SET status = 'Annulled'").map((p) => p[2])).toEqual([null]);
   });
 
   it("a body naming an actor (`emittedBy`/`actorUserId`) → 400, nothing claimed, nothing sent", async () => {

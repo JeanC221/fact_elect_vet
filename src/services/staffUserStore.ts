@@ -187,8 +187,8 @@ export async function findStaffUserById(id: string): Promise<StaffUser | null> {
 
 /**
  * What the login finds for an email (8.7). `unusable` = a row exists but fails
- * `staffUserRowSchema` (logged): for the login it is NOT «no such person» —
- * treating it as absent would hand that email to the shared env pair.
+ * `staffUserRowSchema` (logged). The login answers both like «no such
+ * person» (the decoy); the distinction is kept for the log line.
  */
 export type StaffEmailLookup =
   | { kind: "found"; user: StaffUser }

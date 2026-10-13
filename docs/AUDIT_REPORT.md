@@ -7210,7 +7210,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     Tests: `verifySession.test.ts` (+3), `passwordChange.test.ts` (+1), `loginRateLimitStore.test.ts` (+2).
     Total **3959/3959**, `tsc` limpio.
 
-- [ ] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
+- [x] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
   - Modelo: **Sonnet** — guía la sesión y registra; Jean ejecuta.
   - Jean: aplica `SQL_T8_identidad.sql`, corre V1–Vn, confirma `LEGACY_SHARED_LOGIN` ausente u `on`, despliega.
     **Antes de desplegar (8.16):** regenerar `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
@@ -7228,21 +7228,35 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - **Pendiente 👤 Jean (secretos, no automatizable aquí):** regenerar `ADMIN_PASSWORD_HASH` y
       `EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` (2^17) en Vercel (Production y Preview); confirmar
       `LEGACY_SHARED_LOGIN` ausente u `on`; desplegar 8.16; verificar login con el par actual.
-    - **Pendiente:** respaldo nocturno verde tras el despliegue (RLS, 13.1-E).
+    - **Cierre (2026-10-13):** respaldo nocturno **#22 verde** (2:41 AM Bogotá, 39 s, `main` en `67618eb`, tras el
+      despliegue; #21 y anteriores también verdes). Hashes `ADMIN_/EMPLOYEE_PASSWORD_HASH`: **omitidos**, 8.19 apagó el
+      login compartido (`LEGACY_SHARED_LOGIN=off`) y el código los ignora; solo harían falta si se revierte a `on`.
+      No se abrió el log del run para ver la línea `relrowsecurity`.
 
-- [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
+- [x] **8.18 — 👤 Fase 2 y 3: usuarios y verificación** — 5 de 5 activos y con contraseña propia
   - Modelo: **Sonnet**.
   - Jean: `usuarios.ts crear` por persona; entrega las temporales en persona; cada una entra y cambia; Jean corre la
     consulta de verificación (sin correos en la salida: id, nombre, rol, `last_login_at`, `must_change_password`).
     Medición en preview: tiempo de login con 2^17.
   - Commit: `docs: record T8 user provisioning`
   - Depende de: 8.17.
+  - **Avance (2026-10-13):** 5 usuarios creados por Jean con `usuarios.ts crear` (1 `admin`, 4 `employee`; correos `nombre@38plus.com`,
+    §13.5). Verificado de solo lectura en producción: **4 de 5** cambiaron la contraseña y entraron (`must_change_password = false`,
+    `last_login_at` no nulo); el 5.º (el último creado, `recepcion3`, sin uso) sigue con la temporal sin usar. Pendiente 👤: `desactivar` ese
+    usuario si no se va a usar. Medición de tiempo de login con 2^17 en producción: sin hacer.
+  - **Cierre (2026-10-13):** verificado de solo lectura en producción: **5 de 5** con `must_change_password = false` y `last_login_at` no nulo (`recepcion3` también entró: Jean decidió usarla, no se desactiva). Medición del tiempo de login con 2^17 en producción: sin hacer (no bloquea).
 
-- [ ] **8.19 — 👤 Fase 4: apagar el login compartido**
+- [x] **8.19 — 👤 Fase 4: apagar el login compartido**
   - Modelo: **Sonnet**.
   - Jean: `LEGACY_SHARED_LOGIN=off` (Production y Preview) + redespliegue; prueba que el par `EMPLOYEE_*` ya no entra.
   - Commit: `docs: record shared-login shutdown`
   - Depende de: 8.18.
+  - **Resultado (2026-10-13):** Jean creó `LEGACY_SHARED_LOGIN=off` en Production y Preview (la variable no existía; ausente
+    = `on`, `sessionToken.ts`) y redesplegó. Verificado por Jean: el par compartido `EMPLOYEE_*` **ya no entra** (login
+    falla); los usuarios personales (admin y employee) **sí entran**. No verificado: 401 de una sesión compartida abierta
+    antes del apagado. Regenerar `ADMIN_/EMPLOYEE_PASSWORD_HASH` (8.17) queda **omitido**: con `off` el código ignora esos
+    hashes y 8.20 borra las variables; solo haría falta si se revierte a `on`. Rollback: borrar la variable o ponerla en
+    `on` y redesplegar. Siguiente: 8.20 tras ≥ 14 días sin incidentes.
 
 - [ ] **8.20 — Fase 5: borrar el modo compartido**
   - Modelo: **Opus** — autenticación. `/code-review high`.
@@ -7251,11 +7265,55 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` vacío; `credentialFingerprint` por rol eliminado.
   - Commit: `refactor(auth): remove the shared credential login`
   - Depende de: 8.19 + ≥ 14 días sin incidentes.
+  - **Resultado (2026-10-13) — código hecho, falta 👤:** la ventana de 14 días **se saltó por decisión de Jean** (mismo
+    día que 8.19). Motivo aceptado: el rollback por `LEGACY_SHARED_LOGIN=on` ya estaba degradado (hashes env a 2^14,
+    8.17 omitido ⇒ reabría el oráculo de tiempo) y ambos rollbacks exigen redespliegue; ahora el rollback es
+    `git revert` de este commit + redespliegue.
+    - `sessionToken.ts`: fuera `credentialFingerprint`, `signLegacySessionToken`, `isLegacySession`,
+      `isLegacySharedLoginEnabled`, `LEGACY_SUBJECTS`; `verifySessionOptimistic` solo acepta `sub` uuid ⇒ un token
+      `legacy:*` aún firmado muere en proxy, guard y DAL aunque las variables sigan en Vercel. `sessionUserId` ⇒ `string`.
+    - `auth.ts`: login solo contra `staff_users` (fila activa o decoy, una derivación); fuera `sharedPairs`,
+      `shared_login`; `AuthResult.userId: string`. `jwt.ts`, `routeGuard.ts`: solo comentarios.
+    - Páginas: `/settings/password` sin rama compartida; `/settings/profile` explica cambiar contraseña /
+      `usuarios.ts cerrar-sesiones` en vez de rotar hashes en Vercel; login agenda `recordLogin` siempre.
+    - Código muerto borrado: `describeStoredHash` (diagnóstico del hash env), `scripts/gen-password-hash.ts` y su test.
+      `.env.example`, README (tabla de env, runbook de rotación, troubleshooting) y `01_PROJECT_REQUIREMENTS.md` sin
+      el login compartido.
+    - Tests: el fixture `src/test/sessionRequest.ts` firma tokens de **persona** (2 ids fijos por rol);
+      `src/test/setup.ts` (vitest `setupFiles`) sirve esas 2 filas a `findStaffUserById`, el resto pasa al store real.
+      Regresiones nuevas: token `legacy:*` bien firmado ⇒ rechazado en `sessionToken`, `verifySession` (sin leer BD),
+      `routeGuard` (401) y `proxy` (401 / `/login`), con las variables viejas presentes y el switch ausente u `on`;
+      par env ya no inicia sesión; hash env roto ya no bloquea a nadie.
+    - Aceptación: `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src` **vacío en código de producción**; quedan coincidencias
+      solo en tests (regresiones que fijan esas variables a propósito) y en el nombre del fixture `EMPLOYEE_SESSION`
+      (25 archivos; renombrarlo no aporta). `credentialFingerprint` eliminado. `tsc` limpio, **3895/3895**.
+      `/code-review high`: aplicados todos los hallazgos salvo uno (abajo).
+    - **Aplazado:** estrechar `actorUserId: string | null` a `string` en los stores (invoiceClaims, creditNoteClaims,
+      invoiceHistoryStore, editLockStore…). `null` sigue siendo real para cron/sistema y filas previas a T8; separar
+      ambos casos toca ~10 firmas ⇒ fuera del alcance de 8.20.
+    - ~~**Pendiente 👤 Jean:**~~ **Hecho (Jean, 2026-10-13, «ya borré eso y funciona todo bien»; no verificado desde aquí: Vercel no deja leer las variables):** borrar `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `EMPLOYEE_EMAIL`, `EMPLOYEE_PASSWORD_HASH` y
+      `LEGACY_SHARED_LOGIN` en Vercel (Production y Preview) tras desplegar. Riesgo abierto: **1 solo `admin`** en
+      `staff_users` (la pregunta 2 asumía 2); la emergencia depende de `usuarios.ts` con `DATABASE_URL`.
 
 - [ ] **8.21 — Cierre de T8 (§13.6)**
   - Modelo: **Sonnet** — solo docs, contra el código.
   - Commit: `docs: close T8`
   - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
+
+- [ ] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
+  - Modelo: **Sonnet** — diagnóstico de tests. **Si la causa está en código de emisión, anulación, reconciliación o
+    sesión, el arreglo pasa a Opus** con `/code-review high`.
+  - Hecho medido: el 2026-10-13, dos `npx vitest run` completos dieron **1 fallido** (1/3.667 y 1/3.895) y todas las
+    repeticiones pasaron (≥ 12 seguidas, una con `next build` en paralelo). El nombre del test no quedó capturado.
+  - Cambio: correr la suite en bucle con `--reporter=json --outputFile` (y `--sequence.shuffle`, y bajo carga) hasta
+    capturar el fallo; explicar la carrera; arreglarla de forma determinista (temporizadores falsos o reloj inyectado).
+    **Prohibido:** reintentos, `skip`, aflojar la aserción. Sospechosos sin confirmar: tests con reloj real
+    (`siigoAuth.test.ts` usa un `AbortSignal.timeout` real de ~30 ms; `singleFlight`, `editLockStore`, `jwt`,
+    `verifySession`, `staffUserStore`).
+  - Aceptación: test identificado con la salida del fallo pegada aquí; causa explicada; ≥ 20 corridas completas en verde
+    tras el arreglo; fila en §H.
+  - Commit: `test: make <nombre> deterministic` (o `fix(...)` si la causa es de código).
+  - Depende de: —. Independiente de 8.21.
 
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.

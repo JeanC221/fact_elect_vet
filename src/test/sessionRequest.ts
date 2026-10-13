@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
-import { signLegacySessionToken } from "@/services/sessionToken";
+import { staffUserRowSchema, type StaffUser } from "@/schemas/staffUser";
+import { signStaffSessionToken } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { staffRow } from "@/test/staffSession";
 
 /**
  * Shared test fixture for building a `NextRequest` that carries (or omits) a
@@ -12,7 +14,8 @@ import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
  * because D0 adds a session guard to 13 route handlers, and duplicating the
  * signing harness across 11 test files would violate .clinerules ZERO
  * DUPLICATION. The harness itself is the one already proven in
- * `proxy.test.ts` — a signed JWT in a `cookie` header, nothing mocked.
+ * `proxy.test.ts` — a signed JWT in a `cookie` header; only the fixture rows are
+ * served from memory (below).
  *
  * Known `ts-prune` false positive: consumed only by `*.test.ts` files, so a
  * production-only reachability scan reports it as dead code. It is not.
@@ -34,39 +37,41 @@ export const ADMIN_SESSION = { email: "admin@clinica.co", admin: true };
 const TEST_ORIGIN = "https://app.local";
 
 /**
- * Test-only password hashes. Never real: they only have to exist, because A-3
- * binds a session token to the credential it was issued under.
+ * T8 (8.20): the fixture sessions are PERSON tokens (`sub` = `staff_users.id`)
+ * of two fixed fixture people, one per role. `verifySession` checks every
+ * person token against their row, so `src/test/setup.ts` (vitest
+ * `setupFiles`) answers `findStaffUserById` for exactly these two ids from
+ * `fixtureStaffUser` — the ~25 handler test files need no `staff_users` mock,
+ * and every other id still goes through the real store.
  */
-export const TEST_ADMIN_PASSWORD_HASH = "test-admin-password-hash-not-real";
-export const TEST_EMPLOYEE_PASSWORD_HASH = "test-employee-password-hash-not-real";
+export const FIXTURE_STAFF_IDS = Object.freeze({
+  admin: "a11ce000-0000-4000-8000-0000000000ad",
+  employee: "e3910e00-0000-4000-8000-0000000000e1",
+});
 
-/**
- * A-3 / T8 (8.6): the fixture sessions are SHARED-login tokens (`sub` =
- * `legacy:<role>`), whose `sv` fingerprints the env credential they were
- * issued under; the guards reject them if that credential is missing or has
- * been rotated (fail-closed). So a fixture that mints a GENUINELY valid session
- * has to mint one against a credential that exists. They verify with no
- * database read (the shared login is on unless `LEGACY_SHARED_LOGIN=off`), so
- * the ~13 handler test files need no `staff_users` mock.
- *
- * `??=` so a test that sets its own hashes keeps them.
- */
-function ensureTestCredentials(): void {
-  process.env.ADMIN_PASSWORD_HASH ??= TEST_ADMIN_PASSWORD_HASH;
-  process.env.EMPLOYEE_PASSWORD_HASH ??= TEST_EMPLOYEE_PASSWORD_HASH;
+const FIXTURE_USERS: ReadonlyMap<string, StaffUser> = new Map(
+  ([[FIXTURE_STAFF_IDS.admin, ADMIN_SESSION.email, "admin"], [FIXTURE_STAFF_IDS.employee, EMPLOYEE_SESSION.email, "employee"]] as const).map(
+    ([id, email, role]) => [id, Object.freeze(staffUserRowSchema.parse(staffRow({ id, email, role, display_name: `Fixture ${role}` })))],
+  ),
+);
+
+/** The fixture person behind `id`, or `undefined` for any other id. */
+export function fixtureStaffUser(id: string): StaffUser | undefined {
+  return FIXTURE_USERS.get(typeof id === "string" ? id.toLowerCase() : id);
 }
 
-/** Sign a shared-login session token for the fixture's role. */
+/** Sign a person session token for the fixture person of the session's role. */
 async function signTestSession(session: { email: string; admin: boolean }): Promise<string> {
-  ensureTestCredentials();
-  const token = await signLegacySessionToken(session.admin ? "admin" : "employee", session.email);
-  if (token === null) {
+  const user = fixtureStaffUser(FIXTURE_STAFF_IDS[session.admin ? "admin" : "employee"])!;
+  try {
+    // The token's email is the caller's (display only; nothing authorizes on it).
+    return await signStaffSessionToken({ ...user, email: session.email });
+  } catch (err) {
     throw new Error(
-      "sessionRequest no pudo derivar el fingerprint de credencial: ¿se fijó " +
-        "process.env.JWT_SECRET = TEST_JWT_SECRET en beforeAll?",
+      "sessionRequest no pudo firmar la sesión: ¿se fijó process.env.JWT_SECRET = TEST_JWT_SECRET en beforeAll?",
+      { cause: err },
     );
   }
-  return token;
 }
 
 interface RequestInitOptions {

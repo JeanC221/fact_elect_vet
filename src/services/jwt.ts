@@ -13,18 +13,17 @@ import { SESSION_TTL_SECONDS } from "@/services/sessionCookies";
  */
 const ALG = "HS256";
 
-/** The two roles a session can carry (`staff_users.role`, and the two env credential sets). */
+/** The two roles a session can carry (`staff_users.role`). */
 export type SessionRole = "admin" | "employee";
 
 /**
  * T8 (8.6, §13.2-C) — the claims a v2 session token signs:
- *   - `sub`: `staff_users.id`, or `"legacy:admin"`/`"legacy:employee"` for the
- *     shared env credentials while `LEGACY_SHARED_LOGIN` is on.
+ *   - `sub`: `staff_users.id` (8.20: the only kind of session).
  *   - `role`: the role the token was issued with. The proxy routes on it; the
  *     DAL (`verifySession`) re-checks it against the row.
- *   - `sv`: session version. For a person, `HMAC(JWT_SECRET, "user:" + id +
- *     ":" + password_hash + ":" + session_epoch)`; for a legacy token, the A-3
- *     credential fingerprint. Computed by `sessionToken.ts`, never here.
+ *   - `sv`: session version, `HMAC(JWT_SECRET, "user:" + id + ":" +
+ *     password_hash + ":" + session_epoch)`. Computed by `sessionToken.ts`,
+ *     never here.
  *   - `mcp`: must change password (`staff_users.must_change_password`).
  *   - `email`: display only; nothing authorizes on it.
  */
@@ -47,7 +46,7 @@ export interface SessionPayload extends SessionClaims {
   exp: number;
 }
 
-/** Longest `sub` accepted: a uuid is 36, `legacy:employee` is 15. */
+/** Longest `sub` accepted: a uuid is 36 (`sessionToken.ts` then requires one). */
 const MAX_SUB_LENGTH = 64;
 
 /**
@@ -104,10 +103,10 @@ export function base64url(bytes: Uint8Array): string {
 /**
  * HMAC-SHA256 a message under JWT_SECRET, base64url-encoded.
  *
- * Exposed so the credential layer (`auth.ts`) can derive the A-3 credential
- * fingerprint without importing the signing key or re-implementing HMAC. This
- * file still reads NO credential env var — the caller supplies the message,
- * and JWT_SECRET remains the only secret this module knows.
+ * Exposed so `sessionToken.ts` can derive a person's `sv` without importing
+ * the signing key or re-implementing HMAC. This file reads NO credential — the
+ * caller supplies the message, and JWT_SECRET remains the only secret this
+ * module knows.
  */
 export async function hmacBase64Url(message: string): Promise<string> {
   const sig = await crypto.subtle.sign("HMAC", await hmacKey(), new TextEncoder().encode(message));
@@ -154,7 +153,7 @@ export async function signSessionToken(claims: SessionClaims): Promise<string> {
  * null on any failure.
  *
  * NOT the session check. It does not know whether `sv` still matches the
- * credential (legacy) or the `staff_users` row (person): `sessionToken.ts`
+ * `staff_users` row: `sessionToken.ts`
  * (`verifySessionOptimistic`, no I/O, for the proxy) and `auth.ts`
  * (`verifySession`, the DAL) own those rules.
  *

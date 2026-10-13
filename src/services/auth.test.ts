@@ -32,15 +32,8 @@ vi.mock("@/services/db", () => ({
   }),
 }));
 
-import {
-  AuthError,
-  authenticate,
-  credentialFingerprint,
-  recordLogin,
-  verifySession,
-} from "@/services/auth";
+import { AuthError, authenticate, recordLogin, verifySession } from "@/services/auth";
 import { signSessionToken, verifySignedToken } from "@/services/jwt";
-import { LEGACY_SUBJECTS } from "@/services/sessionToken";
 import { hashPassword, needsRehash, verifyPassword } from "@/services/passwordHash";
 import { clearStaffUserCache, REHASH_STAFF_PASSWORD_SQL, RECORD_STAFF_LOGIN_SQL } from "@/services/staffUserStore";
 import { STAFF_ID, staffRow } from "@/test/staffSession";
@@ -55,19 +48,12 @@ beforeEach(() => {
 });
 
 /**
- * Multi-role authentication: a SEPARATE admin account (ADMIN_EMAIL +
- * ADMIN_PASSWORD_HASH) and receptionist account (EMPLOYEE_EMAIL +
- * EMPLOYEE_PASSWORD_HASH). Only a hash of each password lives in the
- * environment — never the plaintext.
- *
- * D1 (2026-09-17): those hashes are now salted scrypt, not the unsalted
- * single-round SHA-256 that A-2 documented as crackable offline. The vectors
- * below are real hashes of the two test passwords, frozen so the suite exercises
- * the same stored format production will hold:
+ * Real scrypt hashes, frozen so the suite exercises the stored format
+ * production holds. Both at the pre-8.2 cost (N = 2^14), so a row holding one
+ * is due a rehash:
  *   "Adm1n#2026" -> ADMIN_SCRYPT_HASH
  *   "S3gura#123" -> EMPLOYEE_SCRYPT_HASH
- * Their pre-D1 SHA-256 equivalents are kept as LEGACY_* to prove the old format
- * is refused rather than quietly honoured.
+ * LEGACY_ADMIN_SHA256 is the pre-D1 SHA-256 of "Adm1n#2026": never accepted.
  */
 const ADMIN_SCRYPT_HASH =
   "scrypt.16384.8.1.3J0Eb9fjvJjCDl-_y17rLw.UCgIE4eGYZoZ_Flx255wVFWOZLBp1-6k_uEOkST86Po";
@@ -75,315 +61,60 @@ const EMPLOYEE_SCRYPT_HASH =
   "scrypt.16384.8.1.QVdYV9aeRD4EfcHDavXZPQ.eMzVfxSepX5ikAfXznPYQ_rsQUdeu-nYKyIsXxIeUr8";
 const LEGACY_ADMIN_SHA256 = "iL6Yk8-LKL5_uoAvc09ZYGMWJ_zi_1Hyzr74hhObOLc";
 
-describe("authenticate (multi-role: admin + receptionist)", () => {
+/** The variables of the removed shared login, as a deployment may still hold them. */
+const SHARED_ENV = {
+  ADMIN_EMAIL: "admin@vet.com",
+  ADMIN_PASSWORD_HASH: ADMIN_SCRYPT_HASH,
+  EMPLOYEE_EMAIL: "recepcion@vet.com",
+  EMPLOYEE_PASSWORD_HASH: EMPLOYEE_SCRYPT_HASH,
+} as const;
+
+/**
+ * T8 (8.20) — the shared env login is gone. A deployment that still carries
+ * its variables (Jean deletes them from Vercel after this ships), with the
+ * switch absent — which used to mean «on» — must neither log anyone in with
+ * them nor accept a `legacy:*` token, and a broken value there must no longer
+ * block anybody.
+ */
+describe("the shared env login (removed in 8.20)", () => {
   beforeEach(() => {
     process.env.JWT_SECRET = "test-secret-key-0123456789";
-    process.env.EMPLOYEE_EMAIL = "recepcion@vet.com";
-    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_SCRYPT_HASH;
-    process.env.ADMIN_EMAIL = "admin@vet.com";
-    process.env.ADMIN_PASSWORD_HASH = ADMIN_SCRYPT_HASH;
+    Object.assign(process.env, SHARED_ENV);
+    delete process.env.LEGACY_SHARED_LOGIN;
   });
   afterEach(() => {
-    delete process.env.JWT_SECRET;
-    delete process.env.EMPLOYEE_EMAIL;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
+    for (const key of ["JWT_SECRET", "LEGACY_SHARED_LOGIN", ...Object.keys(SHARED_ENV)]) delete process.env[key];
+    vi.restoreAllMocks();
   });
 
-  it("logs in the administrator with admin=true", async () => {
-    const { token, admin } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(admin).toBe(true);
-    const payload = await verifySession(token);
-    expect(payload?.admin).toBe(true);
-    expect(payload?.email).toBe("admin@vet.com");
+  it("an env pair no longer logs in: invalid_credentials, like any unknown email", async () => {
+    for (const [email, password] of [["admin@vet.com", "Adm1n#2026"], ["recepcion@vet.com", "S3gura#123"]]) {
+      await expect(authenticate(email, password)).rejects.toMatchObject({ code: "invalid_credentials" });
+    }
+    process.env.LEGACY_SHARED_LOGIN = "on";
+    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
   });
 
-  it("logs in the receptionist with admin=false", async () => {
-    const { token, admin } = await authenticate("recepcion@vet.com", "S3gura#123");
-    expect(admin).toBe(false);
-    const payload = await verifySession(token);
-    expect(payload?.admin).toBe(false);
-    expect(payload?.email).toBe("recepcion@vet.com");
-  });
-
-  it("accepts the admin email regardless of case + surrounding whitespace", async () => {
-    const { admin } = await authenticate("  Admin@VET.com ", "Adm1n#2026");
-    expect(admin).toBe(true);
-  });
-
-  it("rejects the administrator account with the wrong password", async () => {
-    await expect(authenticate("admin@vet.com", "wrongpass")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
-  });
-
-  it("rejects the receptionist account with the wrong password", async () => {
-    await expect(authenticate("recepcion@vet.com", "wrongpass")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
-  });
-
-  it("does not let the receptionist password unlock the admin account", async () => {
-    await expect(authenticate("admin@vet.com", "S3gura#123")).rejects.toBeInstanceOf(AuthError);
-  });
-
-  it("falls back to invalid_credentials when only the receptionist set is configured", async () => {
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
-  });
-
-  it("answers invalid_credentials (not a deployment fault) when no shared set is configured", async () => {
-    // T8 (8.7): with people in `staff_users`, no env pair is the normal state
-    // after phase 5, not a misconfiguration.
-    delete process.env.EMPLOYEE_EMAIL;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
-    await expect(authenticate("a@b.com", "password123")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
-  });
-
-  it("returns no user id for a shared login (T8, 8.7)", async () => {
-    expect((await authenticate("admin@vet.com", "Adm1n#2026")).userId).toBeNull();
-  });
-
-  it("throws missing_credentials when JWT_SECRET is unset", async () => {
-    delete process.env.JWT_SECRET;
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({
-      code: "missing_credentials",
-    });
-  });
-
-  // ---- D1: the stored hash format ----
-
-  it("REFUSES a pre-D1 SHA-256 hash loudly, as a configuration fault", async () => {
-    // Not `invalid_credentials`: the password is right, the DEPLOYMENT is
-    // wrong. Reporting a wrong password here would send the owner hunting for a
-    // typo instead of regenerating the hash, and would leave the weak format
-    // working by accident if a fallback ever crept in.
+  it("a broken env hash blocks nobody (it is not read)", async () => {
     process.env.ADMIN_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({
-      code: "missing_credentials",
-    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const PASSWORD = "una frase larga de prueba";
+    db.rows.push(staffRow({ password_hash: await hashPassword(PASSWORD) }));
+    expect((await authenticate("ana@clinica.co", PASSWORD)).userId).toBe(STAFF_ID);
+    expect(error).not.toHaveBeenCalled();
   });
 
-  it("refuses a legacy hash on the OTHER role too, before anyone tries to log in with it", async () => {
-    // A half-migrated environment is caught on the first login attempt by
-    // EITHER account, not only by the account whose hash was forgotten.
-    process.env.EMPLOYEE_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({
-      code: "missing_credentials",
-    });
-  });
-
-  it("rejects an unknown email with invalid_credentials", async () => {
-    // Timing note, not asserted here because a timing assertion would be flaky:
-    // `authenticate` performs exactly one scrypt derivation whether or not the
-    // email matched, so an unknown address cannot be distinguished from a known
-    // one by response time. See the comment in `authenticate`.
-    await expect(authenticate("desconocido@vet.com", "Adm1n#2026")).rejects.toMatchObject({
-      code: "invalid_credentials",
-    });
+  it.each(["admin", "employee"] as const)("a correctly signed legacy:%s token is refused, with no database read", async (role) => {
+    const token = await signSessionToken({ sub: `legacy:${role}`, role, sv: "fingerprint", mcp: false, email: `${role}@vet.com` });
+    expect(await verifySignedToken(token)).not.toBeNull(); // the signature is fine
+    expect(await verifySession(token)).toBeNull(); // the session is not
+    expect(db.calls).toHaveLength(0);
   });
 });
 
-/**
- * A-3 — credential fingerprint (`cv` claim).
- *
- * The fingerprint is HMAC-SHA256(JWT_SECRET, "<role>:" + <PASSWORD_HASH>),
- * base64url. It is what binds a session token to the credential it was issued
- * under, so rotating a PASSWORD_HASH in Vercel kills the tokens signed under
- * the old one — see `docs/DISENO_A3_REVOCACION.md` §3.
- *
- * Keyed with JWT_SECRET, NOT a bare sha256: the JWT payload is base64url, not
- * encrypted, so a bare digest of the password hash would publish an
- * offline-crackable artifact in the cookie that outlives the session's expiry.
- */
-describe("credentialFingerprint (A-3)", () => {
-  beforeEach(() => {
-    process.env.JWT_SECRET = "test-secret-key-0123456789";
-    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_SCRYPT_HASH;
-    process.env.ADMIN_PASSWORD_HASH = ADMIN_SCRYPT_HASH;
-  });
-  afterEach(() => {
-    delete process.env.JWT_SECRET;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_PASSWORD_HASH;
-  });
-
-  it("is stable across calls for the same role and hash", async () => {
-    const a = await credentialFingerprint("admin");
-    const b = await credentialFingerprint("admin");
-    expect(a).toBeTruthy();
-    expect(a).toBe(b);
-  });
-
-  it("changes when that role's password hash is rotated", async () => {
-    const before = await credentialFingerprint("admin");
-    process.env.ADMIN_PASSWORD_HASH = "a-completely-different-password-hash-value";
-    const after = await credentialFingerprint("admin");
-    expect(after).not.toBe(before);
-  });
-
-  it("does not change when the OTHER role's hash is rotated", async () => {
-    const before = await credentialFingerprint("employee");
-    process.env.ADMIN_PASSWORD_HASH = "a-completely-different-password-hash-value";
-    const after = await credentialFingerprint("employee");
-    expect(after).toBe(before);
-  });
-
-  it("differs between roles even when both share the same password hash", async () => {
-    // Plausible in a small clinic: the owner sets the same password for both
-    // accounts. Without the role prefix in the HMAC message the two
-    // fingerprints would be identical.
-    process.env.ADMIN_PASSWORD_HASH = "identical-hash-for-both-accounts";
-    process.env.EMPLOYEE_PASSWORD_HASH = "identical-hash-for-both-accounts";
-    expect(await credentialFingerprint("admin")).not.toBe(
-      await credentialFingerprint("employee"),
-    );
-  });
-
-  it("is keyed by JWT_SECRET, so rotating the secret changes it", async () => {
-    const before = await credentialFingerprint("admin");
-    process.env.JWT_SECRET = "an-entirely-different-jwt-secret-value";
-    const after = await credentialFingerprint("admin");
-    expect(after).not.toBe(before);
-  });
-
-  it("never returns the raw password hash, nor embeds it", async () => {
-    const hash = process.env.ADMIN_PASSWORD_HASH!;
-    const fingerprint = await credentialFingerprint("admin");
-    expect(fingerprint).not.toBe(hash);
-    expect(fingerprint).not.toContain(hash);
-  });
-
-  it("returns null when that role's password hash is absent (fail-closed input)", async () => {
-    delete process.env.ADMIN_PASSWORD_HASH;
-    expect(await credentialFingerprint("admin")).toBeNull();
-  });
-});
-
-/**
- * A-3 — `verifySession`, the real session check.
- *
- * This is what `proxy.ts`, `routeGuard.ts` and the pages call. It layers the
- * credential-revocation rule on top of `verifySignedToken` (signature + exp),
- * which on its own would happily accept a token issued under a password that
- * has since been rotated.
- */
-describe("verifySession — credential revocation (A-3)", () => {
-  const ADMIN_HASH = ADMIN_SCRYPT_HASH;
-  const EMPLOYEE_HASH = EMPLOYEE_SCRYPT_HASH;
-
-  beforeEach(() => {
-    process.env.JWT_SECRET = "test-secret-key-0123456789";
-    process.env.EMPLOYEE_EMAIL = "recepcion@vet.com";
-    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_HASH;
-    process.env.ADMIN_EMAIL = "admin@vet.com";
-    process.env.ADMIN_PASSWORD_HASH = ADMIN_HASH;
-  });
-  afterEach(() => {
-    delete process.env.JWT_SECRET;
-    delete process.env.EMPLOYEE_EMAIL;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
-  });
-
-  it("accepts a freshly issued admin session", async () => {
-    const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    const payload = await verifySession(token);
-    expect(payload?.email).toBe("admin@vet.com");
-    expect(payload?.admin).toBe(true);
-  });
-
-  it("accepts a freshly issued receptionist session", async () => {
-    const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
-    expect((await verifySession(token))?.admin).toBe(false);
-  });
-
-  it("KILLS a live admin session once ADMIN_PASSWORD_HASH is rotated", async () => {
-    // The whole point of A-3. Today this token would survive the rotation for
-    // the rest of its 8h TTL, with the new password already live.
-    const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySession(token)).not.toBeNull();
-    process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySession(token)).toBeNull();
-  });
-
-  it("KILLS a live receptionist session once EMPLOYEE_PASSWORD_HASH is rotated", async () => {
-    const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
-    process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySession(token)).toBeNull();
-  });
-
-  it("does NOT log the admin out when only the receptionist password is rotated", async () => {
-    // Per-role granularity, free. A single global epoch row would have logged
-    // the owner out alongside her staff.
-    const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySession(token)).not.toBeNull();
-  });
-
-  it("does NOT log the receptionist out when only the admin password is rotated", async () => {
-    const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
-    process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySession(token)).not.toBeNull();
-  });
-
-  it("rejects a legacy token whose sv is not the current credential fingerprint", async () => {
-    // Sessions live at the moment this ships. One forced re-login, by design:
-    // grandfathering a missing claim is a bypass with a deadline on it.
-    const legacy = await signSessionToken({
-      sub: LEGACY_SUBJECTS.admin,
-      role: "admin",
-      sv: "-",
-      mcp: false,
-      email: "admin@vet.com",
-    });
-    expect(await verifySignedToken(legacy)).not.toBeNull(); // signature is fine
-    expect(await verifySession(legacy)).toBeNull(); // but the session is not
-  });
-
-  it("fails CLOSED when the role's password hash is missing from the environment", async () => {
-    // Decision §5.1. A deploy that loses the variable cannot let live sessions
-    // keep verifying against a credential that no longer exists — and nobody
-    // could log in in that state anyway, so this surfaces the breakage instead
-    // of masking it for whoever was already inside.
-    const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    delete process.env.ADMIN_PASSWORD_HASH;
-    expect(await verifySession(token)).toBeNull();
-  });
-
-  it("rejects a token whose cv was forged to match the OTHER role's credential", async () => {
-    // An attacker who somehow learns the employee fingerprint cannot replay it
-    // as an admin token: the role that selects the expected fingerprint comes
-    // from the signed payload, and re-signing requires JWT_SECRET.
-    const employeeCv = await credentialFingerprint("employee");
-    const forged = await signSessionToken({
-      sub: LEGACY_SUBJECTS.admin,
-      role: "admin",
-      sv: employeeCv!,
-      mcp: false,
-      email: "admin@vet.com",
-    });
-    expect(await verifySession(forged)).toBeNull();
-  });
-
-  it("still rejects a tampered token", async () => {
-    const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySession(`${token.slice(0, -3)}AAA`)).toBeNull();
-  });
-});
 /**
  * T8 (8.7, §13.2-D.4-5) — a person of `staff_users` logs in with their own
- * credentials; the shared env pairs only cover emails that are not in the
- * table, and only while `LEGACY_SHARED_LOGIN` is on.
+ * credentials (8.20: the only login).
  */
 describe("authenticate — staff_users (T8, 8.7)", () => {
   const PASSWORD = "una frase larga de prueba";
@@ -395,18 +126,9 @@ describe("authenticate — staff_users (T8, 8.7)", () => {
 
   beforeEach(() => {
     process.env.JWT_SECRET = "test-secret-key-0123456789";
-    process.env.EMPLOYEE_EMAIL = "recepcion@vet.com";
-    process.env.EMPLOYEE_PASSWORD_HASH = EMPLOYEE_SCRYPT_HASH;
-    process.env.ADMIN_EMAIL = "admin@vet.com";
-    process.env.ADMIN_PASSWORD_HASH = ADMIN_SCRYPT_HASH;
   });
   afterEach(() => {
     delete process.env.JWT_SECRET;
-    delete process.env.EMPLOYEE_EMAIL;
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    delete process.env.ADMIN_EMAIL;
-    delete process.env.ADMIN_PASSWORD_HASH;
-    delete process.env.LEGACY_SHARED_LOGIN;
     vi.restoreAllMocks();
   });
 
@@ -464,55 +186,46 @@ describe("authenticate — staff_users (T8, 8.7)", () => {
     expect(db.calls.filter((c) => !c.text.startsWith("SELECT"))).toHaveLength(0);
   });
 
-  it("the table wins over a shared env pair with the same email", async () => {
-    person({ email: "admin@vet.com", role: "employee" });
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
-    const result = await authenticate("admin@vet.com", PASSWORD);
-    expect(result).toMatchObject({ userId: STAFF_ID, admin: false });
-  });
-
-  it("deactivation wins too: a deactivated row does not fall back to the env pair", async () => {
-    person({ email: "admin@vet.com", active: false });
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
-  });
-
-  it("LEGACY_SHARED_LOGIN=off: the env pairs stop logging in, people still do", async () => {
-    process.env.LEGACY_SHARED_LOGIN = "off";
+  it("an unknown email ⇒ invalid_credentials, after the same one derivation", async () => {
     person();
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
-    await expect(authenticate("recepcion@vet.com", "S3gura#123")).rejects.toMatchObject({ code: "invalid_credentials" });
-    expect((await authenticate("ana@clinica.co", PASSWORD)).userId).toBe(STAFF_ID);
+    await expect(authenticate("nadie@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "invalid_credentials" });
   });
 
-  it("LEGACY_SHARED_LOGIN=off ignores a broken env hash (no deployment fault for nobody)", async () => {
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    process.env.ADMIN_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
-  });
-
-  it("a broken env hash blocks EVERY login while the shared login is on (no per-email oracle), none once off", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    process.env.EMPLOYEE_PASSWORD_HASH = LEGACY_ADMIN_SHA256;
+  it("does not let one person's password unlock another's account", async () => {
     person();
-    for (const email of ["ana@clinica.co", "nadie@clinica.co", "recepcion@vet.com", "admin@vet.com"]) {
-      await expect(authenticate(email, PASSWORD)).rejects.toMatchObject({ code: "missing_credentials" });
-    }
-    expect(db.calls).toHaveLength(0); // decided before reading staff_users
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    expect((await authenticate("ana@clinica.co", PASSWORD)).userId).toBe(STAFF_ID);
+    db.rows.push(staffRow({ id: "1b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4", email: "admin@clinica.co", role: "admin", password_hash: ADMIN_SCRYPT_HASH }));
+    await expect(authenticate("admin@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "invalid_credentials" });
   });
 
-  it("a row that fails the schema is NOT «no such person»: no fallback to the shared pair", async () => {
+  it("a row holding a pre-D1 SHA-256 hash never verifies, even with the right password", async () => {
+    person({ password_hash: LEGACY_ADMIN_SHA256 });
+    await expect(authenticate("ana@clinica.co", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+  });
+
+  it("JWT_SECRET unset ⇒ missing_credentials, before reading staff_users", async () => {
+    delete process.env.JWT_SECRET;
+    person();
+    await expect(authenticate("ana@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "missing_credentials" });
+    expect(db.calls).toHaveLength(0);
+  });
+
+  it("a tampered token is refused", async () => {
+    person();
+    const { token } = await authenticate("ana@clinica.co", PASSWORD);
+    expect(await verifySession(`${token.slice(0, -3)}AAA`)).toBeNull();
+  });
+
+  it("a row that fails the schema ⇒ invalid_credentials, even with the right password", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    person({ email: "admin@vet.com", display_name: "Ana " });
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "invalid_credentials" });
+    person({ display_name: "Ana " });
+    await expect(authenticate("ana@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "invalid_credentials" });
   });
 
-  it("staff_users unreadable ⇒ store_unavailable, for a person AND for a shared email", async () => {
+  it("staff_users unreadable ⇒ store_unavailable, for a person AND for an unknown email", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     db.fail = new Error("connect ECONNREFUSED");
     await expect(authenticate("ana@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "store_unavailable" });
-    await expect(authenticate("admin@vet.com", "Adm1n#2026")).rejects.toMatchObject({ code: "store_unavailable" });
+    await expect(authenticate("nadie@clinica.co", PASSWORD)).rejects.toMatchObject({ code: "store_unavailable" });
     expect(new AuthError("store_unavailable").message).toMatch(/No se pudo verificar el acceso/);
   });
 

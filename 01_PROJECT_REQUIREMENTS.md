@@ -82,7 +82,7 @@ Given the handling of personal data (Tax ID/Cedula, emails, physical addresses) 
    - Temporary passwords (created/reset by `scripts/usuarios.ts`) force a password change at first login; until then every page redirects and every API answers 403 `password_change_required`.
    - Session revocation per person (reset, deactivate, revoke-sessions, password change) propagates in ≤ 60 s.
    - Invoices and annulments record who performed them (`display_name` shown in history; never email or id).
-   - The legacy shared login (`ADMIN_*`/`EMPLOYEE_*`) stays available only while `LEGACY_SHARED_LOGIN` is not `off`; it is switched off after all staff have accounts.
+   - Per-person accounts are the only login: the legacy shared per-role login was removed in T8 (8.20).
 4. **API Integration Standards (Siigo & Provet):**
    - Mandatory `Partner-Id` header in all requests to Siigo (between 3 and 100 valid alphanumeric characters).
    - `Idempotency-Key` header (alphanumeric, max 30 characters) on `POST /v1/invoices` endpoints to prevent duplicate invoice generation.

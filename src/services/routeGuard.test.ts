@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
 import { requireSession, requireAdmin } from "./routeGuard";
 import { clearStaffUserCache } from "@/services/staffUserStore";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { signSessionToken } from "@/services/jwt";
 import { STAFF_ID, STAFF_NEW_HASH, staffRowResult, staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
@@ -126,36 +127,15 @@ describe("routeGuard — the guard is independent of the request, not of the coo
 });
 
 /**
- * A-3 at the handler layer. The point of D0 is that a proxy bypass
- * (CVE-2025-29927 was one HTTP header) must still hit a guard before
- * `POST /api/invoices` stamps a DIAN document. Credential revocation has to
- * hold on that path too, not only at the boundary — otherwise a rotated
- * password still buys a bypassed request a valid session.
+ * The point of D0 is that a proxy bypass (CVE-2025-29927 was one HTTP header)
+ * must still hit a guard before `POST /api/invoices` stamps a DIAN document.
+ * Removing the shared login (8.20) has to hold on that path too: a `legacy:*`
+ * token issued before it is still correctly signed for up to a TTL.
  */
-describe("A-3: credential revocation holds with no proxy in the picture", () => {
-  it("refuses an employee session whose password was rotated after issue", async () => {
-    const req = await sessionRequest("/api/products", EMPLOYEE_SESSION);
-    expect((await requireSession(req)).ok).toBe(true);
-
-    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
-    const guard = await requireSession(req);
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-
-    expect(guard.ok).toBe(false);
-    if (!guard.ok) expect(guard.response.status).toBe(401);
-  });
-
-  it("refuses an admin session whose password was rotated after issue", async () => {
-    const req = await sessionRequest("/api/invoice-claims", ADMIN_SESSION);
-    process.env.ADMIN_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
-    const guard = await requireAdmin(req);
-    delete process.env.ADMIN_PASSWORD_HASH;
-    expect(guard.ok).toBe(false);
-  });
-
-  it("fails closed when the credential is missing from the environment entirely", async () => {
-    const req = await sessionRequest("/api/products", EMPLOYEE_SESSION);
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
+describe("8.20: a shared-login token gets no session with no proxy in the picture", () => {
+  it.each(["admin", "employee"] as const)("legacy:%s → 401, even correctly signed", async (role) => {
+    const token = await signSessionToken({ sub: `legacy:${role}`, role, sv: "fingerprint", mcp: false, email: `${role}@vet.com` });
+    const req = new NextRequest(new URL("https://app.local/api/products"), { headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` } });
     const guard = await requireSession(req);
     expect(guard.ok).toBe(false);
     if (!guard.ok) expect(guard.response.status).toBe(401);
@@ -174,7 +154,6 @@ describe("T8: person sessions are checked against staff_users", () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.LEGACY_SHARED_LOGIN;
   });
 
   async function personRequest(path: string, row: Record<string, unknown> = {}): Promise<NextRequest> {
@@ -243,19 +222,5 @@ describe("T8: person sessions are checked against staff_users", () => {
     expect(old.ok).toBe(false);
     if (!old.ok) expect(old.response.status).toBe(401);
     expect((await requireSession(await personRequest("/api/products", { password_hash: STAFF_NEW_HASH }))).ok).toBe(true);
-  });
-
-  it("a shared (legacy) session keeps working while staff_users is down", async () => {
-    poolQuery.mockRejectedValue(new Error("connect ECONNREFUSED"));
-    expect((await requireSession(await sessionRequest("/api/products", EMPLOYEE_SESSION))).ok).toBe(true);
-    expect(poolQuery).not.toHaveBeenCalled();
-  });
-
-  it("a shared (legacy) session is refused with LEGACY_SHARED_LOGIN=off", async () => {
-    const req = await sessionRequest("/api/products", ADMIN_SESSION);
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    const guard = await requireSession(req);
-    expect(guard.ok).toBe(false);
-    if (!guard.ok) expect(guard.response.status).toBe(401);
   });
 });

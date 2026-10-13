@@ -145,7 +145,7 @@ import {
   CreditNoteClaimConflictError,
   CreditNoteExceedsInvoiceError,
 } from "@/services/creditNoteClaims";
-import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { TEST_JWT_SECRET, EMPLOYEE_SESSION, FIXTURE_STAFF_IDS, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 import { STAFF_ID, staffRow, staffSessionToken } from "@/test/staffSession";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
@@ -229,7 +229,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect((await res.json()).id).toBe("NC-S-1");
       expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
         provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
-        idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000, actorUserId: null,
+        idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000, actorUserId: FIXTURE_STAFF_IDS.employee,
       });
       expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
       expect(closeCreditNoteClaim).toHaveBeenCalledWith(
@@ -1008,7 +1008,7 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     expect(await auditedEvents()).toEqual([{
       event: "partial_credit_note.emit", outcome: "ok", actor_role: "employee", http_status: 200, code: "Draft",
       consultation_id: "7", related_id: "60", document_id: "NC-S-1", amount_cents: 10000,
-      detail: { persisted: true }, vercel_id: null, actor_user_id: null,
+      detail: { persisted: true }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.employee,
     }]);
     expect(audit.events[0].inTransaction).toBe(false);
   });
@@ -1095,8 +1095,8 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
 
 /**
  * Task 8.10 — the actor of a partial credit note is the SESSION's staff
- * member: the claim's `attempt_by` and the row's `emitted_by`; a shared
- * (`legacy:*`) login writes `NULL`. A body naming one is ignored.
+ * member: the claim's `attempt_by` and the row's `emitted_by`. A body naming
+ * one is ignored.
  */
 describe("POST /api/partial-credit-notes — task 8.10: the session's staff member on the claim and the row", () => {
   const FORGED = "11111111-2222-4333-8444-555555555555";
@@ -1118,13 +1118,5 @@ describe("POST /api/partial-credit-notes — task 8.10: the session's staff memb
     expect(rowEmittedBy()).toEqual([STAFF_ID]);
     expect(JSON.stringify([vi.mocked(acquireCreditNoteClaim).mock.calls, dbQuery.mock.calls])).not.toContain(FORGED);
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
-  });
-
-  it("the shared login (`legacy:*`) → `NULL` on both, even with an `emittedBy` in the body", async () => {
-    const res = await POST(post({ ...body(), emittedBy: FORGED }));
-
-    expect(res.status).toBe(200);
-    expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }));
-    expect(rowEmittedBy()).toEqual([null]);
   });
 });

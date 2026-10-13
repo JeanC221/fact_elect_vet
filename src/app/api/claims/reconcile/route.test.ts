@@ -29,6 +29,7 @@ import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
   EMPLOYEE_SESSION,
+  FIXTURE_STAFF_IDS,
   issueSessionCookie,
 } from "@/test/sessionRequest";
 
@@ -129,7 +130,7 @@ describe("POST /api/claims/reconcile — who gets in", () => {
     const res = await POST(post({ cookie: adminCookie }));
     expect(res.status).toBe(200);
     expect(svc.runClaimReconciliation).toHaveBeenCalledWith(
-      { trigger: "admin", actorUserId: null, maxSiigoRequests: 12, dianRefresh: expect.any(Function) },
+      { trigger: "admin", actorUserId: FIXTURE_STAFF_IDS.admin, maxSiigoRequests: 12, dianRefresh: expect.any(Function) },
       expect.objectContaining({ getSiigo: expect.any(Function), deadline: expect.any(Object) }),
     );
     await expect(res.json()).resolves.toMatchObject({ trigger: "admin", throttled: false });
@@ -195,7 +196,7 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
   it("asks for the slot under its own trigger", async () => {
     await POST(post(bearer(SECRET)));
     await POST(post({ cookie: adminCookie }));
-    expect(slot.claimReconcileSlot.mock.calls).toEqual([["cron", undefined, null], ["admin", undefined, null]]);
+    expect(slot.claimReconcileSlot.mock.calls).toEqual([["cron", undefined, null], ["admin", undefined, FIXTURE_STAFF_IDS.admin]]);
   });
 
   it("slot taken (a pass less than 2 minutes ago) → 200 throttled, no Siigo, no pass (cron and admin alike)", async () => {
@@ -236,7 +237,7 @@ describe("POST /api/claims/reconcile — response and throttle", () => {
     const res = await POST(post({ cookie: adminCookie }));
     await expect(res.json()).resolves.toMatchObject({ trigger: "admin", dian: DIAN });
     expect(dianSvc.runDianRefresh).toHaveBeenCalledWith(
-      { trigger: "admin", actorUserId: null, maxSiigoRequests: 8 },
+      { trigger: "admin", actorUserId: FIXTURE_STAFF_IDS.admin, maxSiigoRequests: 8 },
       expect.objectContaining({ getSiigo: shared, deadline: expect.any(Object) }),
     );
   });

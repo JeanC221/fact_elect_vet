@@ -34,9 +34,8 @@ export default async function ProfilePage() {
   if (!payload) redirect("/login");
   // T8 (8.8): the proxy already sends an `mcp` session there; this is the second line.
   if (payload.mcp) redirect(PASSWORD_CHANGE_PATH);
-  // T8 (8.14): the person's name comes from their row; shared login or a failed read ⇒ no name line (never blocks the page).
-  const userId = sessionUserId(payload);
-  const displayName = userId ? await findStaffUserById(userId).then((u) => u?.displayName ?? null, () => null) : null;
+  // T8 (8.14): the person's name comes from their row; a failed read ⇒ no name line (never blocks the page).
+  const displayName = await findStaffUserById(sessionUserId(payload)).then((u) => u?.displayName ?? null, () => null);
 
   return (
     <main className="flex h-screen w-screen flex-col bg-cool-grey">
@@ -92,17 +91,10 @@ export default async function ProfilePage() {
             </form>
 
             {/*
-              A-3, decisión §8.3 del diseño: TEXTO, no un botón.
-              "Cerrar todas las sesiones" como acción dentro de la app exigiría
-              estado persistido y una lectura a Postgres en la frontera de
-              autorización, en cada request. Y no resolvería el incidente real:
-              el personal comparte credencial por rol, así que si se pierde un
-              equipo con sesión abierta lo comprometido es la contraseña, no la
-              sesión — matar sesiones sin rotar deja al atacante con una
-              contraseña que funciona. Rotar el hash y redesplegar SÍ revoca
-              todas las sesiones de ese rol, al instante y sin tocar al otro
-              rol. Este bloque explica ese procedimiento en vez de ofrecer un
-              botón más débil que lo aparenta.
+              T8 (8.20): ya no hay credencial compartida por rol que rotar en
+              Vercel. Cambiar la contraseña cierra las demás sesiones de la
+              persona (§13.2-E); si se extravía un equipo, el administrador
+              las cierra con `usuarios.ts cerrar-sesiones` (≤ 60 s, §13.2-C).
             */}
             <div className="rounded-md border border-grid-line bg-cool-grey p-3">
               <div className="flex items-center gap-2 text-xs text-muted">
@@ -111,13 +103,10 @@ export default async function ProfilePage() {
               </div>
               <p className="mt-1 text-xs text-muted">
                 Este botón cierra únicamente <strong>este</strong> dispositivo. Para
-                expulsar a todos los dispositivos de un rol —por ejemplo si se
-                extravía un equipo— hay que rotar la contraseña de ese rol en
-                Vercel (<code className="font-mono">ADMIN_PASSWORD_HASH</code> o{" "}
-                <code className="font-mono">EMPLOYEE_PASSWORD_HASH</code>) y{" "}
-                <strong>redesplegar</strong>. Al redesplegar, todas las sesiones
-                de ese rol quedan revocadas de inmediato; el otro rol no se ve
-                afectado. Sin redesplegar, el cambio no surte efecto.
+                cerrar sus sesiones en los demás equipos, cambie su contraseña en{" "}
+                <strong>Configuración → Cambiar contraseña</strong>. Si se extravía
+                un equipo, pida al administrador que cierre sus sesiones: dejan de
+                funcionar en menos de un minuto.
               </p>
             </div>
           </div>

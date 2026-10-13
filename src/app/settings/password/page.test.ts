@@ -50,7 +50,6 @@ type Action = (values: PasswordChangeFormValues) => Promise<{ error: string | nu
 
 const ID = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
 const PERSON = { sub: ID, role: "employee", admin: false, mcp: true, email: "ana@clinica.co", sv: "x", iat: 0, exp: 0 };
-const LEGACY = { ...PERSON, sub: "legacy:employee", mcp: false };
 const VALUES = { currentPassword: "temporal-1", newPassword: "una frase larga y mía", confirmPassword: "una frase larga y mía" };
 const RESERVATION = { reservedAt: 1, keys: [] };
 
@@ -125,16 +124,6 @@ describe("PasswordPage — render", () => {
     expect(find(await PasswordPage(), (el) => el.props.href === "/settings")).not.toBeNull();
   });
 
-  it("a shared-login session gets the explanation, not the form", async () => {
-    verifySession.mockResolvedValue(LEGACY);
-    const page = await PasswordPage();
-    expect(find(page, isForm)).toBeNull();
-    const message = authErrorToSpanish("shared_login");
-    const hasMessage = (el: ReactElement<Record<string, unknown>>) =>
-      ([] as unknown[]).concat(el.props.children).includes(message);
-    expect(find(page, hasMessage)).not.toBeNull();
-  });
-
   it("staff_users unreadable ⇒ the error propagates to error.tsx (neither /login nor the form)", async () => {
     verifySession.mockRejectedValue(new StaffUserStoreError("timeout", "x"));
     await expect(PasswordPage()).rejects.toBeInstanceOf(StaffUserStoreError);
@@ -189,16 +178,6 @@ describe("changePasswordAction — refusals", () => {
     const action = await changeAction();
     verifySession.mockRejectedValue(new StaffUserStoreError("timeout", "x"));
     expect(await action(VALUES)).toEqual({ error: authErrorToSpanish("store_unavailable") });
-  });
-
-  it("a shared-login session ⇒ shared_login, no limiter, no change", async () => {
-    verifySession.mockResolvedValue(LEGACY);
-    const action = find(await PasswordPage(), isForm);
-    expect(action).toBeNull(); // not even rendered…
-    verifySession.mockResolvedValueOnce(PERSON).mockResolvedValue(LEGACY);
-    // …and refused if the action is posted anyway.
-    expect(await (await changeAction())(VALUES)).toEqual({ error: authErrorToSpanish("shared_login") });
-    expect(reserve).not.toHaveBeenCalled();
   });
 
   it("locked out by the login limiter ⇒ its message, the current password is never checked", async () => {

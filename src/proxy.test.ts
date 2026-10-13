@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { resolve } from "node:path";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { signSessionToken } from "@/services/jwt";
 import { SRC, reachableFrom } from "@/test/importGraph";
 import { staffSessionToken } from "@/test/staffSession";
 import {
@@ -36,12 +37,8 @@ beforeAll(() => {
 });
 
 /**
- * A-3: this file used to sign its own tokens with a local two-line harness,
- * predating `@/test/sessionRequest`. Once a valid session had to carry a `cv`
- * claim bound to a real credential, that harness started minting tokens the
- * proxy correctly refuses — and patching it in place would have duplicated the
- * fingerprint logic the shared fixture already owns (.clinerules ZERO
- * DUPLICATION). It now delegates, which is where it should have been.
+ * Sessions come from the shared fixture `@/test/sessionRequest` (.clinerules
+ * ZERO DUPLICATION): person tokens of its two fixture people.
  */
 async function request(
   path: string,
@@ -258,38 +255,15 @@ describe("proxy — unchanged baseline behaviour", () => {
 });
 
 /**
- * A-3 at the boundary. The design claims the credential check reaches BOTH
- * defense layers without a single call-site change, because every consumer
- * imports `verifySessionToken` from `@/services/auth`. These tests are what
- * make that claim falsifiable at this layer; `routeGuard.test.ts` does the same
- * for the handler layer.
+ * 8.20 at the boundary: a `legacy:*` token issued by the removed shared login
+ * is still correctly signed for up to a TTL; the proxy must refuse it.
  */
-describe("proxy — A-3: rotating a password revokes live sessions", () => {
-  it("refuses a session whose role credential was rotated after it was issued", async () => {
-    const req = await sessionRequest("/api/products", EMPLOYEE, { method: "GET" });
-    expect((await proxy(req)).status).toBe(200);
-
-    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
-    const after = await proxy(req);
-    // `delete`, never `= undefined`: assigning undefined to process.env stores
-    // the literal string "undefined", which would look like a configured hash.
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-
-    expect(after.status).toBe(401);
-  });
-
-  it("does not touch the admin's session when only the employee password rotates", async () => {
-    const req = await sessionRequest("/api/invoice-claims", ADMIN, { method: "GET" });
-    process.env.EMPLOYEE_PASSWORD_HASH = "rotated-by-the-owner-in-vercel";
-    const res = await proxy(req);
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    expect(res.status).toBe(200);
-  });
-
-  it("redirects a page request to /login when the credential is gone (fail-closed)", async () => {
-    const req = await sessionRequest("/", EMPLOYEE, { method: "GET" });
-    delete process.env.EMPLOYEE_PASSWORD_HASH;
-    const res = await proxy(req);
+describe("proxy — 8.20: a shared-login token is refused", () => {
+  it("API 401, page to /login, even correctly signed", async () => {
+    const token = await signSessionToken({ sub: "legacy:admin", role: "admin", sv: "fingerprint", mcp: false, email: "admin@vet.com" });
+    const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${token}` });
+    expect((await proxy(new NextRequest(new URL("https://app.local/api/products"), { headers }))).status).toBe(401);
+    const res = await proxy(new NextRequest(new URL("https://app.local/"), { headers }));
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
   });
@@ -302,10 +276,6 @@ describe("proxy — A-3: rotating a password revokes live sessions", () => {
  * never turns the proxy into a 401 for the whole clinic.
  */
 describe("proxy — T8: optimistic, no database", () => {
-  afterEach(() => {
-    delete process.env.LEGACY_SHARED_LOGIN;
-  });
-
   async function personRequest(path: string, method: string, row: Record<string, unknown> = {}) {
     const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken(row)}` });
     return new NextRequest(new URL(`https://app.local${path}`), { method, headers });
@@ -326,21 +296,6 @@ describe("proxy — T8: optimistic, no database", () => {
   it("routes on the token's role: a person employee gets 403 on an admin route", async () => {
     expect((await proxy(await personRequest("/api/invoice-claims", "GET"))).status).toBe(403);
     expect((await proxy(await personRequest("/api/invoice-claims", "GET", { role: "admin" }))).status).toBe(200);
-  });
-
-  it("refuses a shared session once LEGACY_SHARED_LOGIN=off: API 401, page to /login", async () => {
-    const api = await sessionRequest("/api/products", EMPLOYEE, { method: "GET" });
-    const page = await sessionRequest("/", EMPLOYEE, { method: "GET" });
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    expect((await proxy(api)).status).toBe(401);
-    const res = await proxy(page);
-    expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe("https://app.local/login");
-  });
-
-  it("a person's session is unaffected by the shared-login switch", async () => {
-    process.env.LEGACY_SHARED_LOGIN = "off";
-    expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
   });
 });
 

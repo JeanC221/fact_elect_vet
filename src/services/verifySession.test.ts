@@ -4,7 +4,7 @@ const { poolQuery } = vi.hoisted(() => ({ poolQuery: vi.fn() }));
 vi.mock("@/services/db", () => ({ getPool: () => ({ query: poolQuery }) }));
 
 import { StaffUserStoreError, verifySession } from "@/services/auth";
-import { signLegacySessionToken } from "@/services/sessionToken";
+import { signSessionToken } from "@/services/jwt";
 import { bumpStaffSessionEpoch, clearStaffUserCache, STAFF_USER_CACHE_TTL_MS } from "@/services/staffUserStore";
 import { STAFF_ID, STAFF_NEW_HASH, staffRowResult, staffSessionToken } from "@/test/staffSession";
 
@@ -24,14 +24,11 @@ beforeEach(() => {
   poolQuery.mockReset();
   clearStaffUserCache();
   process.env.JWT_SECRET = "test-secret-key-0123456789";
-  process.env.ADMIN_PASSWORD_HASH = "admin-hash";
-  process.env.EMPLOYEE_PASSWORD_HASH = "employee-hash";
-  delete process.env.LEGACY_SHARED_LOGIN;
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  for (const key of ["JWT_SECRET", "ADMIN_PASSWORD_HASH", "EMPLOYEE_PASSWORD_HASH", "LEGACY_SHARED_LOGIN"]) {
+  for (const key of ["JWT_SECRET"]) {
     delete process.env[key];
   }
 });
@@ -163,18 +160,11 @@ describe("verifySession — person sessions", () => {
   });
 });
 
-describe("verifySession — shared (legacy) sessions", () => {
-  it("are checked without reading staff_users (the database may be down)", async () => {
-    poolQuery.mockRejectedValue(new Error("must not be called"));
-    const payload = await verifySession((await signLegacySessionToken("admin", "admin@vet.com"))!);
-    expect(payload).toMatchObject({ sub: "legacy:admin", admin: true });
-    expect(poolQuery).not.toHaveBeenCalled();
-  });
-
-  it("are refused with LEGACY_SHARED_LOGIN=off", async () => {
-    const token = (await signLegacySessionToken("employee", "r@vet.com"))!;
-    process.env.LEGACY_SHARED_LOGIN = "off";
+describe("verifySession — tokens that are not a person's", () => {
+  it("a correctly signed legacy:* token (the shared login, removed in 8.20) is refused without reading staff_users", async () => {
+    const token = await signSessionToken({ sub: "legacy:admin", role: "admin", sv: "fingerprint", mcp: false, email: "admin@vet.com" });
     expect(await verifySession(token)).toBeNull();
+    expect(poolQuery).not.toHaveBeenCalled();
   });
 
   it("garbage never reaches the database", async () => {
