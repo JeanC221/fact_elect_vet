@@ -33,3 +33,11 @@ describe("DIAN status check route maxDuration", () => {
     expect(DIAN_CHECK_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
   });
 });
+
+describe("document download route maxDuration", () => {
+  it("pins maxDuration = 60 and the download budget fits inside it (task 13.7)", async () => {
+    const mod = await import("./invoices/[id]/[format]/route");
+    expect(mod.maxDuration).toBe(60);
+    expect(mod.DOWNLOAD_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
+  });
+});

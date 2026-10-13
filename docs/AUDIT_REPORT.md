@@ -7738,7 +7738,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `AbortSignal.timeout` no obedece a `vi.useFakeTimers` (igual que `httpTimeout.test.ts`). Gates: `tsc` 0 · 3.914
     tests / 146 archivos.
 
-- [ ] **13.7 — Ruta de descarga: tipo desde la BD, `maxDuration`, token con deadline**
+- [x] **13.7 — Ruta de descarga: tipo desde la BD, `maxDuration`, token con deadline**
   - Modelo: **Sonnet**.
   - Archivos: `src/app/api/invoices/[id]/[format]/route.ts` (+ test).
   - Cambio: 14.3-C (servidor). `SELECT document_kind FROM invoices WHERE invoice_id = $1`; 404 si no existe;
@@ -7747,6 +7747,12 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `maxDuration` añadido a `src/app/api/maxDuration.test.ts`.
   - Commit: `fix(api): resolve download endpoint from the stored document kind`
   - Depende de: 13.6.
+  - **Hecho (2026-10-13):** la ruta lee `document_kind` de la BD (404 `invoice_not_found` sin llamar a Siigo; error de BD ⇒
+    503 `database_unavailable` sin llamar a Siigo) y llama a `fetchDocumentFile` con ese tipo. `maxDuration = 60`;
+    `createDeadline(55_000)` (`DOWNLOAD_BUDGET_MS`) se pasa a `getSiigoAccessToken` y acota el `timeoutMs` de la descarga
+    (`min(30 s, restante)`). **Decisión:** una fila sin `document_kind` (anterior al seguimiento) se trata como factura
+    (comportamiento previo). `fetchInvoicePdf/Xml` quedan sin uso en producción (solo su test). Un XML de NC devuelve
+    `credit_note_xml_unavailable` (502) tras pedir token; el botón se deshabilita en 13.8.
 
 - [ ] **13.8 — UI de descargas y anulación por tipo de documento**
   - Modelo: **Sonnet**.
