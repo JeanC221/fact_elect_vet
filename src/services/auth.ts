@@ -16,6 +16,7 @@ import {
   verifySessionOptimistic,
 } from "@/services/sessionToken";
 import {
+  STAFF_USER_CACHE_TTL_MS,
   StaffUserStoreError,
   findStaffUserById,
   invalidateStaffUser,
@@ -122,12 +123,30 @@ export async function verifySession(token: string): Promise<SessionPayload | nul
   const payload = await verifySessionOptimistic(token);
   if (!payload) return null;
   if (isLegacySession(payload)) return payload;
+  if (await matchesStaffRow(payload)) return payload;
+  // 8.16: a token issued less than a TTL ago may carry a change (password,
+  // reset, rehash) made on ANOTHER instance after this one cached the row; the
+  // stale row would refuse a valid session for up to 60 s. Such a token gets
+  // one fresh read before it is refused. An older token cannot postdate any
+  // cached row (a row is cached ≤ TTL from when its read started), so a
+  // revoked old token never reaches the database here.
+  if (!mayPostdateCachedRow(payload)) return null;
+  invalidateStaffUser(payload.sub);
+  return (await matchesStaffRow(payload)) ? payload : null;
+}
+
+/** The person's row (60 s cache) still issues this token. */
+async function matchesStaffRow(payload: SessionPayload): Promise<boolean> {
   const user = await findStaffUserById(payload.sub);
-  if (!user || !user.active) return null;
-  if (user.role !== payload.role) return null;
-  if (user.mustChangePassword !== payload.mcp) return null;
-  if ((await staffSessionVersion(user)) !== payload.sv) return null;
-  return payload;
+  if (!user || !user.active) return false;
+  if (user.role !== payload.role) return false;
+  if (user.mustChangePassword !== payload.mcp) return false;
+  return (await staffSessionVersion(user)) === payload.sv;
+}
+
+/** `iat` is in whole seconds (floored): the token was signed before `(iat + 1) s`. */
+function mayPostdateCachedRow(payload: SessionPayload): boolean {
+  return (payload.iat + 1) * 1000 > Date.now() - STAFF_USER_CACHE_TTL_MS;
 }
 
 /** Case-insensitive, trimmed email comparison. */
@@ -170,6 +189,7 @@ interface SharedPair {
  * shared login is on, a broken env hash therefore blocks every login until it
  * is fixed or `LEGACY_SHARED_LOGIN=off`.
  */
+let belowPolicyWarned = false;
 function sharedPairs(): SharedPair[] {
   if (!isLegacySharedLoginEnabled()) return [];
   const adminEmail = process.env.ADMIN_EMAIL;
@@ -210,14 +230,17 @@ function sharedPairs(): SharedPair[] {
 
   // T8 (8.2): an env credential cannot be re-derived at runtime, so a hash
   // below SCRYPT_PARAMS stays below it until the operator regenerates it. Say
-  // so on every login instead of letting the upgrade silently never happen.
+  // so (once per instance) instead of letting the upgrade silently never happen.
   // The decoy derives at SCRYPT_PARAMS: a cheaper env hash answers faster than
   // an unknown email, so response time tells the shared addresses apart.
   const belowPolicy = ([
     ["ADMIN_PASSWORD_HASH", adminHash],
     ["EMPLOYEE_PASSWORD_HASH", employeeHash],
   ] as const).filter(([, stored]) => !!stored && needsRehash(stored));
-  if (belowPolicy.length > 0) {
+  // Once per instance (8.16): the env does not change without a redeploy, and
+  // anonymous attempts must not be able to flood the log with it.
+  if (belowPolicy.length > 0 && !belowPolicyWarned) {
+    belowPolicyWarned = true;
     console.warn(
       `${belowPolicy.map(([name]) => name).join(" y ")} con parámetros scrypt anteriores a los vigentes. ` +
         `Siguen verificando, pero regenere las credenciales con scripts/gen-password-hash.ts y redespliegue: ` +
@@ -335,8 +358,9 @@ export type PasswordChangeResult = AuthResult & { userId: string };
  *   - ONE derivation to check `currentPassword` (wrong ⇒
  *     `invalid_current_password`; the caller's rate-limit reservation counts
  *     it), then one to hash the new one.
- *   - The update is conditional on that hash and on `active`: a reset or a
- *     deactivation in between wins ⇒ `session_changed`.
+ *   - The update is conditional on that hash, on `active` and on the epoch: a
+ *     reset, a deactivation or «cerrar sesiones» in between wins ⇒
+ *     `session_changed`.
  *
  * The token returned is bound to the new hash with `mcp = false`: this session
  * goes on, and every other session of the person stops verifying (their `sv`
@@ -357,7 +381,11 @@ export async function changeStaffPassword(
     if (newPassword.trim().toLowerCase() === user.email) throw new AuthError("password_equals_email");
     if (!(await verifyPassword(currentPassword, user.passwordHash))) throw new AuthError("invalid_current_password");
     const newHash = await hashPassword(newPassword);
-    const applied = await updateStaffPasswordHash(user.id, newHash, { kind: "change", expectedHash: user.passwordHash });
+    const applied = await updateStaffPasswordHash(user.id, newHash, {
+      kind: "change",
+      expectedHash: user.passwordHash,
+      expectedEpoch: user.sessionEpoch,
+    });
     if (!applied) throw new AuthError("session_changed");
     const token = await signStaffSessionToken({ ...user, passwordHash: newHash, mustChangePassword: false });
     return { token, admin: user.role === "admin", userId: user.id.toLowerCase() };

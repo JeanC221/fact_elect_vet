@@ -7182,15 +7182,40 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     orden de despliegue). `01_PROJECT_REQUIREMENTS.md §2`: directiva 3 de identidad (la de APIs pasa a 4).
     `DISENO_A3_REVOCACION.md`: adenda bajo §6. `PROJECT_STATE.md`: entrada T8/8.15. Solo docs; sin tests de código.
 
-- [ ] **8.16 — Cierre de código (antes de desplegar)**
+- [x] **8.16 — Cierre de código (antes de desplegar)**
   - Modelo: **Opus** — revisión de seguridad de todo T8.
   - Cambio: `/code-review high` sobre el diff acumulado 8.2–8.14 + `/security-review`; arreglar lo bloqueante.
   - Commit: `fix(auth): address T8 security review` (si hay cambios).
   - Depende de: 8.2–8.15.
+  - **Resultado (2026-10-13):** diff `a94070c..55d4f71`. `/security-review`: **0 vulnerabilidades** nuevas con
+    confianza > 80 % (22 rutas con `requireSession`/`requireAdmin`; `mcp` bloqueado en proxy y DAL; actor siempre de la
+    sesión; SQL parametrizado; solo `display_name` sale al cliente; IP solo de `x-real-ip`). `/code-review high`:
+    10 hallazgos, **4 aplicados**:
+    1. **`verifySession` y la caché de 60 s:** otra instancia con la fila vieja rechazaba la sesión recién emitida
+       tras cambio de contraseña/reset/rehash (401 hasta 60 s). Ahora, si el token es posterior a lo que la caché pudo
+       leer (`(iat+1)·1000 > now − TTL`), una relectura antes de rechazar; un token más viejo que el TTL nunca relee
+       (un token revocado viejo no llega a la base).
+    2. **`CHANGE_STAFF_PASSWORD_SQL` + `AND session_epoch = $4`:** «cerrar sesiones» durante las dos derivaciones ya
+       no deja cambiar la contraseña a la sesión revocada.
+    3. **Limitador fail-open en timeouts de pg:** `isTimeout` de `loginRateLimitStore` no reconocía
+       `Connection terminated due to connection timeout` ni `Query read timeout` ⇒ intento sin contar. Misma lista que
+       `staffUserStore` ⇒ falla cerrado.
+    4. **`console.warn` de hash env bajo política:** una vez por instancia, no por intento anónimo.
+    **Descartados:** decoy a 2^17 vs. hashes env a 2^14 revela los correos compartidos por tiempo ⇒ operativo:
+    **regenerar `ADMIN_/EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` en 8.17** (añadido abajo); coste 2^17 como
+    DoS ⇒ riesgo aceptado §13.4 (medición en 8.18); rehash cierra otras sesiones ⇒ por diseño (`sv` = hash + epoch,
+    cambio de parámetros raro); páginas de ajustes sin `catch` de `StaffUserStoreError` ⇒ `error.tsx` es el diseño
+    (§13.1: ni cerrar sesión ni dejar pasar); `inTransaction` duplicado ⇒ refactor fuera de alcance; límite del cambio
+    de contraseña con el `email` del token ⇒ el correo no es editable (`usuarios.ts` no lo cambia), teórico.
+    Tests: `verifySession.test.ts` (+3), `passwordChange.test.ts` (+1), `loginRateLimitStore.test.ts` (+2).
+    Total **3959/3959**, `tsc` limpio.
 
 - [ ] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
   - Modelo: **Sonnet** — guía la sesión y registra; Jean ejecuta.
   - Jean: aplica `SQL_T8_identidad.sql`, corre V1–Vn, confirma `LEGACY_SHARED_LOGIN` ausente u `on`, despliega.
+    **Antes de desplegar (8.16):** regenerar `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
+    `npx tsx scripts/gen-password-hash.ts` (parámetros 2^17): con hashes a 2^14 el tiempo de respuesta delata los
+    correos compartidos frente al decoy.
     El respaldo nocturno de esa noche debe salir verde (RLS, 13.1-E).
   - Commit: `docs: record T8 schema rollout`
   - Depende de: 8.1, 8.16.

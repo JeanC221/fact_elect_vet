@@ -268,7 +268,7 @@ describe("database failures are typed errors, never null", () => {
     poolQuery.mockRejectedValue(new Error("boom"));
     await expect(findStaffUserByEmail("ana@clinica.co")).rejects.toBeInstanceOf(StaffUserStoreError);
     await expect(recordStaffLogin(ID)).rejects.toBeInstanceOf(StaffUserStoreError);
-    await expect(updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH })).rejects.toBeInstanceOf(StaffUserStoreError);
+    await expect(updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH, expectedEpoch: 0 })).rejects.toBeInstanceOf(StaffUserStoreError);
     await expect(bumpStaffSessionEpoch(ID)).rejects.toBeInstanceOf(StaffUserStoreError);
   });
 });
@@ -379,10 +379,10 @@ describe("writes", () => {
 
   it("change stamps password_changed_at and clears must_change_password", async () => {
     poolQuery.mockResolvedValueOnce({ rows: [], rowCount: 1 });
-    expect(await updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH })).toBe(true);
-    expect(calls()[0]).toEqual([CHANGE_STAFF_PASSWORD_SQL, [ID, NEW_HASH, HASH]]);
+    expect(await updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH, expectedEpoch: 0 })).toBe(true);
+    expect(calls()[0]).toEqual([CHANGE_STAFF_PASSWORD_SQL, [ID, NEW_HASH, HASH, 0]]);
     // 8.8: a reset or a deactivation in between wins.
-    expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/WHERE id = \$1 AND password_hash = \$3 AND active$/);
+    expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/WHERE id = \$1 AND password_hash = \$3 AND active AND session_epoch = \$4$/);
     expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/password_changed_at = now\(\)/);
     expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/must_change_password = false/);
   });
@@ -400,7 +400,7 @@ describe("writes", () => {
 
   it.each([
     ["recordStaffLogin", () => recordStaffLogin(ID)],
-    ["updateStaffPasswordHash", () => updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH })],
+    ["updateStaffPasswordHash", () => updateStaffPasswordHash(ID, NEW_HASH, { kind: "change", expectedHash: HASH, expectedEpoch: 0 })],
     ["bumpStaffSessionEpoch", () => bumpStaffSessionEpoch(ID)],
   ])("%s invalidates the cached row, even when it fails", async (_name, writeFn) => {
     poolQuery
@@ -421,7 +421,7 @@ describe("writes", () => {
     await expect(recordStaffLogin("legacy:admin")).rejects.toBeInstanceOf(RangeError);
     await expect(bumpStaffSessionEpoch("")).rejects.toBeInstanceOf(RangeError);
     for (const bad of ["", "texto plano", "scrypt.0.8.1.c2FsdA.a2V5", `scrypt.1.1.1.${"a".repeat(600)}.b`]) {
-      await expect(updateStaffPasswordHash(ID, bad, { kind: "change", expectedHash: HASH })).rejects.toBeInstanceOf(RangeError);
+      await expect(updateStaffPasswordHash(ID, bad, { kind: "change", expectedHash: HASH, expectedEpoch: 0 })).rejects.toBeInstanceOf(RangeError);
     }
     expect(poolQuery).not.toHaveBeenCalled();
   });

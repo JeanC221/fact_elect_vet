@@ -84,7 +84,7 @@ describe("verifySession — person sessions", () => {
     expect(await verifySession(token)).not.toBeNull();
     poolQuery.mockResolvedValueOnce({ rows: [{ session_epoch: 1 }], rowCount: 1 });
     expect(await bumpStaffSessionEpoch(STAFF_ID)).toBe(1);
-    poolQuery.mockResolvedValueOnce(staffRowResult({ session_epoch: 1 }));
+    poolQuery.mockResolvedValue(staffRowResult({ session_epoch: 1 }));
     expect(await verifySession(token)).toBeNull(); // the write invalidated the cached row
   });
 
@@ -107,11 +107,41 @@ describe("verifySession — person sessions", () => {
 
   it("refuses a token for a person who does not exist (or whose row is corrupt)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    poolQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    poolQuery.mockResolvedValue({ rows: [], rowCount: 0 });
     expect(await verifySession(await staffSessionToken())).toBeNull();
     clearStaffUserCache();
-    poolQuery.mockResolvedValueOnce(staffRowResult({ role: "owner" }));
+    poolQuery.mockResolvedValue(staffRowResult({ role: "owner" }));
     expect(await verifySession(await staffSessionToken())).toBeNull();
+  });
+
+  it("8.16: a token issued AFTER the cached row (change on another instance) gets one fresh read and verifies", async () => {
+    // This instance cached the row before the password change…
+    poolQuery.mockResolvedValue(staffRowResult({ must_change_password: true }));
+    expect(await verifySession(await staffSessionToken({ must_change_password: true }))).not.toBeNull();
+    // …another instance changed it and issued this token.
+    advance(10_000);
+    poolQuery.mockResolvedValue(staffRowResult({ password_hash: STAFF_NEW_HASH }));
+    const fresh = await staffSessionToken({ password_hash: STAFF_NEW_HASH });
+    expect(await verifySession(fresh)).not.toBeNull();
+    expect(poolQuery).toHaveBeenCalledTimes(2);
+    // The re-read replaced the cached row: next request is a hit.
+    expect(await verifySession(fresh)).not.toBeNull();
+    expect(poolQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("8.16: a recent token the fresh row still refuses ⇒ null after exactly one re-read", async () => {
+    poolQuery.mockResolvedValue(staffRowResult({ session_epoch: 1 }));
+    expect(await verifySession(await staffSessionToken())).toBeNull();
+    expect(poolQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("8.16: a token older than the cache TTL is refused from the cached row, without a re-read", async () => {
+    const old = await staffSessionToken();
+    advance(STAFF_USER_CACHE_TTL_MS + 1_000);
+    poolQuery.mockResolvedValue(staffRowResult({ session_epoch: 1 }));
+    expect(await verifySession(old)).toBeNull();
+    expect(await verifySession(old)).toBeNull();
+    expect(poolQuery).toHaveBeenCalledTimes(1);
   });
 
   it("a DATABASE FAILURE throws StaffUserStoreError — not null (401), not a pass", async () => {

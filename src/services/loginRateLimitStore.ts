@@ -150,16 +150,23 @@ async function inTransaction<T>(work: (query: Query) => Promise<T>): Promise<T> 
 }
 
 /**
- * pg-pool gives its wait for a pooled client no code, only this exact message
- * (pg-pool `index.js`); `55P03` = `lock_timeout`, `57014` = `statement_timeout`.
+ * pg and pg-pool give their own timeouts no code, only these exact messages
+ * (pg-pool `index.js`: waiting for a pooled client, opening a new connection;
+ * pg `lib/client.js`: a query read timeout — 8.16, the same list as
+ * `staffUserStore.ts`: a missing one failed OPEN). `55P03` = `lock_timeout`,
+ * `57014` = `statement_timeout`.
  */
-const POOL_WAIT_TIMEOUT_MESSAGE = "timeout exceeded when trying to connect";
+const CLIENT_TIMEOUT_MESSAGES = new Set([
+  "timeout exceeded when trying to connect",
+  "Connection terminated due to connection timeout",
+  "Query read timeout",
+]);
 const TIMEOUT_SQLSTATES = new Set(["55P03", "57014"]);
 
 function isTimeout(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   const code = (err as { code?: unknown }).code;
-  return err.message === POOL_WAIT_TIMEOUT_MESSAGE || (typeof code === "string" && TIMEOUT_SQLSTATES.has(code));
+  return CLIENT_TIMEOUT_MESSAGES.has(err.message) || (typeof code === "string" && TIMEOUT_SQLSTATES.has(code));
 }
 
 /** Never the error message: pg's `detail` can quote a key. */

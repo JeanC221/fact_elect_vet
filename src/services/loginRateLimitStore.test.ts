@@ -307,6 +307,15 @@ describe("fail-open / fail-closed", () => {
     expect(await reserveLoginAttempt(EMAIL, IP, T0)).toEqual({ allowed: true, reservation: null });
   });
 
+  it.each(["Connection terminated due to connection timeout", "Query read timeout"])(
+    "8.16: pg's own timeout %j → blocked for a minute (fail closed, not open)",
+    async (message) => {
+      db.connectError = new Error(message);
+      expect(await reserveLoginAttempt(EMAIL, IP, T0)).toEqual({ allowed: false, retryAfterSeconds: 60 });
+      expect(logged()).toContain("failing closed");
+    },
+  );
+
   it("no JWT_SECRET → allowed without reservation, no query", async () => {
     delete process.env.JWT_SECRET;
     expect(await reserveLoginAttempt(EMAIL, IP, T0)).toEqual({ allowed: true, reservation: null });

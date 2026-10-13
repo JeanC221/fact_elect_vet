@@ -31,9 +31,11 @@ vi.mock("@/services/db", () => ({
       }
       if (table.failWrites) throw table.failWrites;
       table.writes.push(values);
-      const [id, newHash, expectedHash] = values;
+      const [id, newHash, expectedHash, expectedEpoch] = values;
       const r = table.row;
-      if (!r || r.id !== id || r.password_hash !== expectedHash || r.active !== true) return { rows: [], rowCount: 0 };
+      if (!r || r.id !== id || r.password_hash !== expectedHash || r.active !== true || r.session_epoch !== expectedEpoch) {
+        return { rows: [], rowCount: 0 };
+      }
       table.row = { ...r, password_hash: newHash, must_change_password: false, password_changed_at: new Date() };
       return { rows: [], rowCount: 1 };
     },
@@ -92,7 +94,7 @@ describe("changeStaffPassword — success", () => {
   it("stores the new hash conditionally and returns a token with mcp = false that verifies", async () => {
     const result = await changeStaffPassword(await session(), CURRENT, NEW);
     expect(result).toMatchObject({ admin: false, userId: STAFF_ID });
-    expect(table.writes).toEqual([[STAFF_ID, STAFF_NEW_HASH, STAFF_HASH]]);
+    expect(table.writes).toEqual([[STAFF_ID, STAFF_NEW_HASH, STAFF_HASH, 0]]);
     expect(hashPasswordSpy).toHaveBeenCalledWith(NEW);
     expect(verifyPasswordSpy).toHaveBeenCalledTimes(1);
     expect(verifyPasswordSpy).toHaveBeenCalledWith(CURRENT, STAFF_HASH);
@@ -132,8 +134,18 @@ describe("changeStaffPassword — success", () => {
     expect(await codeOf(changeStaffPassword(s, CURRENT, NEW))).toBe("session_changed");
   });
 
+  it("8.16: «cerrar sesiones» during the derivations wins ⇒ session_changed, password unchanged", async () => {
+    const s = await session();
+    hashPasswordSpy.mockImplementationOnce(async () => {
+      table.row = { ...table.row, session_epoch: 1 };
+      return STAFF_NEW_HASH;
+    });
+    expect(await codeOf(changeStaffPassword(s, CURRENT, NEW))).toBe("session_changed");
+    expect(table.row?.password_hash).toBe(STAFF_HASH);
+  });
+
   it("CHANGE_STAFF_PASSWORD_SQL is the statement used", () => {
-    expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/AND password_hash = \$3 AND active/);
+    expect(CHANGE_STAFF_PASSWORD_SQL).toMatch(/AND password_hash = \$3 AND active AND session_epoch = \$4/);
   });
 });
 
