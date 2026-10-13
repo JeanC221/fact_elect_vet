@@ -51,9 +51,10 @@ Edit `.env.local` with your actual values:
 |----------|---------|---------|
 | `JWT_SECRET` | HMAC-SHA256 signing key for session tokens | `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` |
 | `EMPLOYEE_EMAIL` | Receptionist login email | `recepcion@vetclinic.com` |
-| `EMPLOYEE_PASSWORD_HASH` | sha256(password) in base64url | `node -e "console.log(require('crypto').createHash('sha256').update('YOUR_PASSWORD').digest('base64url'))"` |
+| `EMPLOYEE_PASSWORD_HASH` | Legacy shared login: scrypt hash (`scrypt.N.r.p.salt.key`; the old SHA-256 is rejected) | `read -rs "?Password: " PW && printf '%s' "$PW" \| npx tsx scripts/gen-password-hash.ts; unset PW` |
 | `ADMIN_EMAIL` | Administrator login email (separate account) | `admin@vetclinic.com` |
-| `ADMIN_PASSWORD_HASH` | sha256(admin password) in base64url | `node -e "console.log(require('crypto').createHash('sha256').update('YOUR_ADMIN_PASSWORD').digest('base64url'))"` |
+| `ADMIN_PASSWORD_HASH` | Legacy shared login (admin): same scrypt format as above | same command |
+| `LEGACY_SHARED_LOGIN` | Shared-login switch. Only the literal `off` disables it (shared login and its live sessions); unset = on. Takes effect on redeploy | `off` |
 | `SIIGO_PARTNER_ID` | Siigo API partner identifier | `your-partner-id` |
 | `SIIGO_USERNAME` | Siigo API username | `api-user@company.com` |
 | `SIIGO_ACCESS_KEY` | Siigo API access key | `your-access-key` |
@@ -67,6 +68,20 @@ Edit `.env.local` with your actual values:
 | `PROVET_BASE_URL` | Provet API endpoint (must include the tenant's `provet_id`; no safe default exists) | `https://provetcloud.com/12345/api/0.1` (EU) or `https://us.provetcloud.com/12345/api/0.1` (US) |
 | `PROVET_SYNC_WINDOW_DAYS` | Days back to sync via `modified__gte` (avoids silent truncation once the clinic has >1000 recent records) | `5` (default if unset; was 30 before task 2.16) |
 | `NEXT_PUBLIC_QUEUE_POLL_MS` | Consultation queue auto-refresh interval in ms — each refresh triggers 6 Provet calls in parallel. Rate-limit weight per call is `ceil(page_size/endpoint_default)`, currently unconfirmed per endpoint (needs production credentials, see Provet REST API Schema) | `20000` (default if unset; raise if real limits are tight) |
+
+### Per-person accounts (T8)
+
+Staff sign in with their own account (`staff_users` table; schema in `docs/SQL_T8_identidad.sql`). There is no web panel: Jean manages accounts from his machine with `scripts/usuarios.ts` (needs `DATABASE_URL` and `SUPABASE_DB_CA_CERT`; output must be a terminal).
+
+```bash
+npx tsx scripts/usuarios.ts crear --email ana@clinica.co --nombre "Ana Pérez" --rol recepcion
+npx tsx scripts/usuarios.ts resetear|desactivar|reactivar|cerrar-sesiones --email ana@clinica.co
+npx tsx scripts/usuarios.ts listar
+```
+
+- `crear`/`resetear` print a temporary password once; the person must change it at first login (minimum 15, maximum 128 characters; every page redirects to `/settings/password` until then).
+- Passwords are hashed with scrypt N=2^17; changes to a person (reset, deactivate, revoke) take effect in ≤ 60 s (per-instance cache).
+- **Rollout:** deploy with `LEGACY_SHARED_LOGIN` unset (shared login still works) → create every person → once all have signed in, set `LEGACY_SHARED_LOGIN=off` and redeploy.
 
 ### 3. Run Development Server
 

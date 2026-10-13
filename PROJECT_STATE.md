@@ -1620,6 +1620,14 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### T8 — identidad por persona: documentación de entorno (2026-10-13, microtarea 8.15)
+- `.env.example` documenta `LEGACY_SHARED_LOGIN` (solo el literal `off` apaga el login compartido; ausente ⇒ encendido;
+  rige tras redesplegar). `README.md` corrige las variables `*_PASSWORD_HASH` (scrypt, ya no SHA-256) y añade
+  «Per-person accounts». `01_PROJECT_REQUIREMENTS.md §2` añade la directiva de identidad.
+  `docs/DISENO_A3_REVOCACION.md`: adenda — la condición de §6 se cumple; epoch cacheado 60 s implementado.
+- **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
+  ausente → `usuarios.ts crear` por persona → todas entran y cambian la temporal → `LEGACY_SHARED_LOGIN=off` + redespliegue.
+
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
 
 La entrega de A-3 + D1 llegó a producción, pero no a la primera. Se documenta

@@ -270,6 +270,18 @@ coste amortizado casi nulo), **nunca** la lectura por request — y **no** en
 `credentials_config`, por §1. Se documenta aquí para no rediseñarlo desde cero
 si esa condición se confirma.
 
+### Adenda (T8, 2026-10-13) — la condición se cumple
+
+T8 introduce cuentas por persona (`staff_users`): ya no hay «dos identidades» (razón 4) y la revocación por
+persona sin redespliegue es un requisito real (despedir/desactivar a alguien no puede esperar a rotar un hash
+compartido). La condición de arriba queda satisfecha para el modo por persona y se implementó **la variante
+que este diseño dejó escrita**: `staffUserStore.findById` con **caché por instancia de 60 s**
+(`STAFF_USER_CACHE_TTL_MS`), nunca lectura por request, y **fuera de `credentials_config`** (el epoch vive en
+`staff_users.session_epoch`). Toda escritura propia invalida la caché local; las demás instancias ven el
+cambio en ≤ 60 s. `scripts/usuarios.ts` (`cerrar-sesiones`, `desactivar`, `resetear`) es el «botón»: sin panel web.
+Para el login compartido heredado (`LEGACY_SHARED_LOGIN` no `off`) sigue valiendo el `cv` de §3: rotar el
+`PASSWORD_HASH` del rol y redesplegar.
+
 ### Lo que reemplaza al botón
 
 Una nota operativa en `/settings/profile` (o donde Jean prefiera) explicando el

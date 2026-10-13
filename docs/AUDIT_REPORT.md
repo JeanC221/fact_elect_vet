@@ -7170,12 +7170,17 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     el mensaje por rol de antes). **Nota:** 8.10 sigue sin hacerse ⇒ hasta entonces las rutas escriben `NULL` y todas las
     filas muestran «—». Tests: `t8StaffNamesUi.test.ts`. Total **3944/3944**, `tsc` limpio.
 
-- [ ] **8.15 — Docs de entorno y requisitos**
+- [x] **8.15 — Docs de entorno y requisitos**
   - Modelo: **Sonnet** — solo docs.
   - Archivos: `.env.example`, `README.md`, `01_PROJECT_REQUIREMENTS.md §2`, `docs/DISENO_A3_REVOCACION.md` (adenda:
     la condición de §6 se cumple; epoch cacheado 60 s implementado), `PROJECT_STATE.md`.
   - Commit: `docs(auth): document per-person login and the shared-login switch`
   - Depende de: 8.8.
+  - **Resultado (2026-10-13):** `.env.example`: `LEGACY_SHARED_LOGIN` (solo `off` apaga; ausente ⇒ on; rige tras
+    redesplegar) y los `*_HASH` marcados como login heredado. `README.md`: filas de hash corregidas (scrypt, no
+    SHA-256), fila del interruptor y sección «Per-person accounts» (comandos de `usuarios.ts`, cambio obligatorio,
+    orden de despliegue). `01_PROJECT_REQUIREMENTS.md §2`: directiva 3 de identidad (la de APIs pasa a 4).
+    `DISENO_A3_REVOCACION.md`: adenda bajo §6. `PROJECT_STATE.md`: entrada T8/8.15. Solo docs; sin tests de código.
 
 - [ ] **8.16 — Cierre de código (antes de desplegar)**
   - Modelo: **Opus** — revisión de seguridad de todo T8.

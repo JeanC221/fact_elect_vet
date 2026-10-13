@@ -76,7 +76,14 @@ Given the handling of personal data (Tax ID/Cedula, emails, physical addresses) 
    - Enforced HTTPS protocol.
    - JWT session tokens stored in cookies with `HttpOnly`, `SameSite=Strict`, and `Secure` flags.
    - Defense mechanisms against XSS, CSRF, and Clickjacking vulnerabilities.
-3. **API Integration Standards (Siigo & Provet):**
+3. **Staff Identity & Authentication (T8):**
+   - One account per person (`staff_users`); no shared credentials once rollout ends. Roles: `admin`, `employee`.
+   - Passwords stored only as scrypt hashes (N=2^17, r=8, p=1, per-credential salt). Minimum 15, maximum 128 characters.
+   - Temporary passwords (created/reset by `scripts/usuarios.ts`) force a password change at first login; until then every page redirects and every API answers 403 `password_change_required`.
+   - Session revocation per person (reset, deactivate, revoke-sessions, password change) propagates in ≤ 60 s.
+   - Invoices and annulments record who performed them (`display_name` shown in history; never email or id).
+   - The legacy shared login (`ADMIN_*`/`EMPLOYEE_*`) stays available only while `LEGACY_SHARED_LOGIN` is not `off`; it is switched off after all staff have accounts.
+4. **API Integration Standards (Siigo & Provet):**
    - Mandatory `Partner-Id` header in all requests to Siigo (between 3 and 100 valid alphanumeric characters).
    - `Idempotency-Key` header (alphanumeric, max 30 characters) on `POST /v1/invoices` endpoints to prevent duplicate invoice generation.
    - Automatic JWT Token renewal (`POST /auth`) prior to expiration (24h validity).
