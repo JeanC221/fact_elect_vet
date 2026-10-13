@@ -1,5 +1,4 @@
 import { isIP } from "node:net";
-import { ipAddress } from "@vercel/functions";
 
 /**
  * Task 8.5 (§13.2-D.2) — the client IP the login throttles on, or `null` (no
@@ -12,7 +11,11 @@ import { ipAddress } from "@vercel/functions";
  * spelling) → its IPv4.
  */
 export function clientIpKey(headers: Headers): string | null {
-  const raw = ipAddress(headers)?.trim().toLowerCase();
+  // Not `ipAddress()` from @vercel/functions: it takes any object with an own
+  // `headers` property for a Request and reads `.headers.get`. Next's
+  // `await headers()` (HeadersAdapter) has such a property — an internal plain
+  // object — so the login threw "get is not a function" in production (T8).
+  const raw = headers.get("x-real-ip")?.trim().toLowerCase();
   if (!raw) return null;
   if (isIP(raw) === 4) return raw;
   if (isIP(raw) !== 6) return null;
