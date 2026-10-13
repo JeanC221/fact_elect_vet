@@ -7883,12 +7883,15 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     al `GET` sin parámetros (transición).
   - Depende de: 13.11, 13.12.
 
-- [ ] **13.14 — Panel «Estado DIAN» con la vista acotada**
+- [x] **13.14 — Panel «Estado DIAN» con la vista acotada**
   - Modelo: **Sonnet**.
   - Archivos: `src/services/dianPanelLoad.ts` (+ test).
   - Cambio: `?view=dian`; `truncated` ⇒ `complete: false` + aviso.
   - Aceptación: tests del panel sin cambios en `buildDianPanel`; con `truncated` el panel no dice «nada pendiente».
   - Commit: `refactor(dian-panel): read only non-accepted documents`
+  - Hecho: `loadDianPanel` pide `?view=dian` y valida `{entries, truncated, skipped}` en el propio servicio
+    (`buildDianPanel` y `parseHistoryBody` intactos; el arreglo plano ya no se acepta ⇒ `null`). `truncated` o
+    `skipped > 0` ⇒ aviso + `complete: false` (cierra el riesgo (a) aceptado en 13.11).
   - Depende de: 13.11.
 
 - [ ] **13.15 — Retirar el contrato de transición**
