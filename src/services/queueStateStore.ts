@@ -19,7 +19,8 @@ import type { QueueClaimInput, QueueHistoryInput, QueueLockInput } from "@/mappe
 export const QUEUE_STATE_TIMEOUT_MS = 5_000;
 
 /**
- * `editing_by` never leaves the server: only `mine` (compared in SQL) does.
+ * `editing_by` and `editing_user_id` never leave the server: only `mine` (compared in SQL) and
+ * the OTHER workstation's `display_name` (`editing_name`, T8) do — never an id or an email.
  * `$2` may be NULL (a GET without `X-Device-Id`) → `mine` is false, never NULL.
  * An expired lock is filtered here and 5.3 checks `until` again against `serverNow`.
  */
@@ -29,7 +30,8 @@ export const QUEUE_STATE_SQL = `SELECT q.id,
        c.status, c.invoice_id, c.last_error, c.attempt_started_at,
        h.has_rows, h.claim_row_status, h.claim_row_stamp_requested,
        l.editing_role, l.editing_since, l.editing_until,
-       COALESCE(l.editing_by = $2, false) AS mine
+       COALESCE(l.editing_by = $2, false) AS mine,
+       CASE WHEN COALESCE(l.editing_by = $2, false) THEN NULL ELSE u.display_name END AS editing_name
 FROM unnest($1::text[]) AS q(id)
 LEFT JOIN invoice_claims c ON c.consultation_id = q.id
 LEFT JOIN LATERAL (
@@ -38,7 +40,8 @@ LEFT JOIN LATERAL (
          bool_and(i.stamp_requested) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_stamp_requested
   FROM invoices i WHERE i.consultation_id = q.id
 ) h ON true
-LEFT JOIN consultation_edit_locks l ON l.consultation_id = q.id AND l.editing_until > now()`;
+LEFT JOIN consultation_edit_locks l ON l.consultation_id = q.id AND l.editing_until > now()
+LEFT JOIN staff_users u ON u.id = l.editing_user_id`;
 
 export type QueueStateReadErrorCode = "budget_exhausted" | "timeout" | "query_failed" | "invalid_row";
 
@@ -81,6 +84,7 @@ interface RawRow {
   editing_since: Date | string | null;
   editing_until: Date | string | null;
   mine: boolean;
+  editing_name?: string | null;
 }
 
 function invalid(message: string): QueueStateReadError {
@@ -121,6 +125,7 @@ function toRow(raw: RawRow): QueueStateRow {
       since: toDate(raw.editing_since, "Inicio del bloqueo"),
       until: toDate(raw.editing_until, "Vencimiento del bloqueo"),
       mine: raw.mine === true,
+      name: typeof raw.editing_name === "string" ? raw.editing_name : null,
     };
   }
 

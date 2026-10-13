@@ -586,7 +586,7 @@ describe("GET /api/consultations — 5.5 (per-row billing state from claims, his
     const { json } = await getQueue({ "X-Device-Id": DEVICE });
     expect(json.rows[0].queueState).toEqual({
       state: "PENDIENTE", reason: null, message: null,
-      editing: { mine: true, role: "employee", until: "2026-10-05T15:01:00.000Z" },
+      editing: { mine: true, role: "employee", until: "2026-10-05T15:01:00.000Z", name: null },
     });
     expect(json.rows[1].queueState).toMatchObject({ state: "EN_EDICION", reason: "editing_elsewhere", since: "2026-10-05T14:59:00.000Z" });
     expect(JSON.stringify(json)).not.toContain(DEVICE);

@@ -62,6 +62,8 @@ export interface QueueLockInput {
   until: Date;
   /** `editing_by` = the caller's `X-Device-Id`, compared by the server (§9.2-C). */
   mine: boolean;
+  /** `display_name` of the OTHER workstation's person; `null` for the shared login, a pre-T8 lock or our own. */
+  name?: string | null;
 }
 
 export interface QueueStateInput {
@@ -84,7 +86,7 @@ export interface QueueRowState {
   creditNoteId?: string;
   since?: Date;
   /** Only present where the lock counts (rows 1–3 and 13). The holder's id never leaves the server. */
-  editing?: { mine: boolean; role: CredentialRole; until: Date };
+  editing?: { mine: boolean; role: CredentialRole; until: Date; name: string | null };
 }
 
 /** «Facturar» enabled; EN_EDICION is enabled with a warning (§9.2-E). */
@@ -116,7 +118,7 @@ function withInvoice(row: QueueRowState, invoiceId: string | null): QueueRowStat
 /** Rows 1–3 and 13: a billable row, unless another workstation holds a live lock. */
 function billable(base: QueueRowState, lock: QueueLockInput | null, now: Date): QueueRowState {
   if (!lock || lock.until.getTime() <= now.getTime()) return base;
-  const editing = { mine: lock.mine, role: lock.role, until: lock.until };
+  const editing = { mine: lock.mine, role: lock.role, until: lock.until, name: lock.mine ? null : (lock.name ?? null) };
   if (lock.mine) return { ...base, editing };
   // The warning wins over row 13's «puede refacturarse»; `creditNoteId` still says it was annulled.
   return {

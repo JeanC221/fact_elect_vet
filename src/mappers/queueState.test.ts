@@ -47,9 +47,16 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       reason: "editing_elsewhere",
       message: "Abierta en otro puesto (admin)",
       since: OTHER.since,
-      editing: { mine: false, role: "admin", until: OTHER.until },
+      editing: { mine: false, role: "admin", until: OTHER.until, name: null },
     });
     expect(queueRowState(input({ lock: OTHER })).message).toBe("Abierta en otro puesto (recepción)");
+  });
+
+  it("T8: another workstation's lock carries the person's name; our own never does", () => {
+    const named = queueRowState(input({ lock: { ...OTHER, name: "Ana Pérez" } }));
+    expect(named.editing).toMatchObject({ mine: false, name: "Ana Pérez" });
+    const own = queueRowState(input({ lock: { ...MINE, name: "Ana Pérez" } }));
+    expect(own.editing).toMatchObject({ mine: true, name: null });
   });
 
   it("3 · own live lock → PENDIENTE with editing.mine", () => {
@@ -57,7 +64,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       state: "PENDIENTE",
       reason: null,
       message: null,
-      editing: { mine: true, role: "employee", until: MINE.until },
+      editing: { mine: true, role: "employee", until: MINE.until, name: null },
     });
   });
 
@@ -236,7 +243,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
       message: "Abierta en otro puesto (recepción)",
       creditNoteId: "nc-7",
       since: OTHER.since,
-      editing: { mine: false, role: "employee", until: OTHER.until },
+      editing: { mine: false, role: "employee", until: OTHER.until, name: null },
     });
     expect(queueRowState(input({ claim: annulled, lock: MINE }))).toMatchObject({
       state: "PENDIENTE",

@@ -11,7 +11,8 @@ import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
  *
  * Postgres' clock decides validity (`now()`), the same one the queue cross
  * (5.4) filters with. `editing_by` (the workstation id) never leaves this
- * module: a holder is described by role and times only.
+ * module: a holder is described by role, times and, for a named person
+ * (T8, `editing_user_id`), their `display_name` — never their id or email.
  */
 
 /** §9.2-E / Jean's answer 3: a lock lives 90 s unless renewed. */
@@ -28,11 +29,12 @@ export const EDIT_LOCK_TIMEOUT_MS = 5_000;
  * refused us. A row that does not exist yet is not locked: a concurrent first
  * insert is settled by the upsert's `ON CONFLICT`, and the holder read below.
  */
-export const LOCK_EDIT_LOCK_ROW_SQL = `SELECT editing_by = $2 AS mine, editing_until > now() AS live,
-       editing_role, editing_since, editing_until
-FROM consultation_edit_locks
-WHERE consultation_id = $1
-FOR UPDATE`;
+export const LOCK_EDIT_LOCK_ROW_SQL = `SELECT l.editing_by = $2 AS mine, l.editing_until > now() AS live,
+       l.editing_role, l.editing_since, l.editing_until, u.display_name AS editing_name
+FROM consultation_edit_locks l
+LEFT JOIN staff_users u ON u.id = l.editing_user_id
+WHERE l.consultation_id = $1
+FOR UPDATE OF l`;
 
 /**
  * Acquire, renew or take over in ONE statement. The upsert only overwrites a
@@ -53,11 +55,12 @@ export const ACQUIRE_EDIT_LOCK_SQL = `WITH pruned AS (
     FOR UPDATE SKIP LOCKED
   )
 )
-INSERT INTO consultation_edit_locks AS l (consultation_id, editing_by, editing_role, editing_until)
-VALUES ($1, $2, $3, now() + make_interval(secs => $4))
+INSERT INTO consultation_edit_locks AS l (consultation_id, editing_by, editing_role, editing_until, editing_user_id)
+VALUES ($1, $2, $3, now() + make_interval(secs => $4), $6::uuid)
 ON CONFLICT (consultation_id) DO UPDATE
   SET editing_by = EXCLUDED.editing_by,
       editing_role = EXCLUDED.editing_role,
+      editing_user_id = EXCLUDED.editing_user_id,
       editing_since = CASE WHEN l.editing_by = EXCLUDED.editing_by AND l.editing_until > now()
                            THEN l.editing_since ELSE now() END,
       editing_until = EXCLUDED.editing_until
@@ -68,9 +71,10 @@ RETURNING l.editing_since, l.editing_until`;
  * Only when the upsert refused a row the first statement did not see (a
  * concurrent first insert): the refused upsert keeps it locked until COMMIT.
  */
-export const READ_EDIT_LOCK_HOLDER_SQL = `SELECT editing_role, editing_since, editing_until
-FROM consultation_edit_locks
-WHERE consultation_id = $1 AND editing_until > now()`;
+export const READ_EDIT_LOCK_HOLDER_SQL = `SELECT l.editing_role, l.editing_since, l.editing_until, u.display_name AS editing_name
+FROM consultation_edit_locks l
+LEFT JOIN staff_users u ON u.id = l.editing_user_id
+WHERE l.consultation_id = $1 AND l.editing_until > now()`;
 
 /** Only our own lock: another workstation's `DELETE` never removes it. */
 export const RELEASE_EDIT_LOCK_SQL = `DELETE FROM consultation_edit_locks
@@ -90,6 +94,8 @@ export class EditLockError extends Error {
 
 export interface EditLockHolder {
   role: CredentialRole;
+  /** `display_name` of the person holding it; `null` for the shared login or a lock from before T8. */
+  name: string | null;
   since: Date;
   until: Date;
 }
@@ -103,6 +109,8 @@ export interface AcquireEditLockInput {
   deviceId: string;
   /** From the JWT, never from the client (§9.2-C). */
   role: CredentialRole;
+  /** `sessionUserId(session)`: the person's id, `null` for the shared login (role only, as before). */
+  userId?: string | null;
   takeover: boolean;
 }
 
@@ -203,6 +211,7 @@ interface CurrentRow {
   editing_role: unknown;
   editing_since: unknown;
   editing_until: unknown;
+  editing_name: unknown;
 }
 
 interface AcquiredRow {
@@ -214,6 +223,7 @@ interface HolderRow {
   editing_role: unknown;
   editing_since: unknown;
   editing_until: unknown;
+  editing_name: unknown;
 }
 
 /**
@@ -228,6 +238,7 @@ export async function acquireEditLock(input: AcquireEditLockInput): Promise<Acqu
     const current = (await query<CurrentRow>(LOCK_EDIT_LOCK_ROW_SQL, [input.consultationId, input.deviceId])).rows[0];
     const acquired = await query<AcquiredRow>(ACQUIRE_EDIT_LOCK_SQL, [
       input.consultationId, input.deviceId, input.role, EDIT_LOCK_TTL_SECONDS, input.takeover === true,
+      input.userId ?? null,
     ]);
     if (acquired.rows.length > 0) {
       const row = acquired.rows[0];
@@ -248,6 +259,7 @@ export async function acquireEditLock(input: AcquireEditLockInput): Promise<Acqu
       held: false,
       holder: {
         role: row.editing_role,
+        name: typeof row.editing_name === "string" ? row.editing_name : null,
         since: toDate(row.editing_since, "Inicio"),
         until: toDate(row.editing_until, "Vencimiento"),
       },

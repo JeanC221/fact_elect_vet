@@ -80,12 +80,26 @@ describe("acquireEditLock", () => {
     });
     expect(queryMock).toHaveBeenCalledTimes(2);
     expect(queryMock).toHaveBeenNthCalledWith(1, LOCK_EDIT_LOCK_ROW_SQL, ["c1", A]);
-    expect(queryMock).toHaveBeenNthCalledWith(2, ACQUIRE_EDIT_LOCK_SQL, ["c1", A, "employee", EDIT_LOCK_TTL_SECONDS, true]);
+    expect(queryMock).toHaveBeenNthCalledWith(2, ACQUIRE_EDIT_LOCK_SQL, ["c1", A, "employee", EDIT_LOCK_TTL_SECONDS, true, null]);
     expect(clientLog.sql[0]).toBe("BEGIN");
     expect(clientLog.sql.filter((q) => q.startsWith("SET LOCAL statement_timeout = "))).toHaveLength(2);
     expect(clientLog.sql.at(-1)).toBe("COMMIT");
     expect(clientLog.released).toEqual([undefined]);
     expect(poolQuery).not.toHaveBeenCalled();
+  });
+
+  it("T8: a person's id goes in $6; the shared login writes NULL", async () => {
+    const ID = "11111111-1111-4111-8111-111111111111";
+    queryMock.mockResolvedValueOnce(NO_ROW).mockResolvedValueOnce(ACQUIRED);
+    await acquireEditLock(input({ userId: ID }));
+    expect(queryMock).toHaveBeenNthCalledWith(2, ACQUIRE_EDIT_LOCK_SQL, ["c1", A, "employee", EDIT_LOCK_TTL_SECONDS, false, ID]);
+    expect(ACQUIRE_EDIT_LOCK_SQL).toContain("editing_user_id = EXCLUDED.editing_user_id");
+  });
+
+  it("T8: a refused acquisition names the holder by display_name, never by id", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [current({ editing_name: "Ana Pérez" })] }).mockResolvedValueOnce(NO_ROW);
+    const result = await acquireEditLock(input());
+    expect(result).toEqual({ held: false, holder: { role: "admin", name: "Ana Pérez", since: SINCE, until: UNTIL } });
   });
 
   it("each statement gets only what is left of the bound, never 0 (which would disable it)", async () => {
@@ -104,7 +118,7 @@ describe("acquireEditLock", () => {
   it("refused: the locked row is the holder — role and times, never its id; no extra read", async () => {
     queryMock.mockResolvedValueOnce({ rows: [current({ editing_since: SINCE.toISOString() })] }).mockResolvedValueOnce(NO_ROW);
     const result = await acquireEditLock(input());
-    expect(result).toEqual({ held: false, holder: { role: "admin", since: SINCE, until: UNTIL } });
+    expect(result).toEqual({ held: false, holder: { role: "admin", name: null, since: SINCE, until: UNTIL } });
     expect(JSON.stringify(result)).not.toContain("editing_by");
     expect(queryMock).toHaveBeenCalledTimes(2);
   });
@@ -114,7 +128,7 @@ describe("acquireEditLock", () => {
       .mockResolvedValueOnce(NO_ROW)
       .mockResolvedValueOnce(NO_ROW)
       .mockResolvedValueOnce({ rows: [{ editing_role: "employee", editing_since: SINCE, editing_until: UNTIL }] });
-    expect(await acquireEditLock(input())).toEqual({ held: false, holder: { role: "employee", since: SINCE, until: UNTIL } });
+    expect(await acquireEditLock(input())).toEqual({ held: false, holder: { role: "employee", name: null, since: SINCE, until: UNTIL } });
     expect(queryMock).toHaveBeenNthCalledWith(3, READ_EDIT_LOCK_HOLDER_SQL, ["c1"]);
   });
 
@@ -211,7 +225,7 @@ describe("SQL shape (§9.2-E)", () => {
   });
 
   it("the first statement locks the current row", () => {
-    expect(LOCK_EDIT_LOCK_ROW_SQL).toMatch(/WHERE consultation_id = \$1\s+FOR UPDATE$/);
+    expect(LOCK_EDIT_LOCK_ROW_SQL).toMatch(/WHERE l\.consultation_id = \$1\s+FOR UPDATE OF l$/);
   });
 
   it("never touches invoice_claims or invoices", () => {

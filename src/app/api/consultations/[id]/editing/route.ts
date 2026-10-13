@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { withAudit } from "@/services/withAudit";
 import {
   acquireEditLock,
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
  *
  * - `POST` `{ takeover?: boolean }` — acquire or renew (heartbeat); `takeover`
  *   displaces another workstation's live lock. Always 200 on a database
- *   answer: `held: false` names the holder (role and times, never its id).
+ *   answer: `held: false` names the holder (role, name and times, never its id or email).
  * - `DELETE`, or `POST ?release=1` for `navigator.sendBeacon` — release only
  *   this workstation's lock.
  *
@@ -55,7 +56,7 @@ async function resolveTarget(
   req: NextRequest,
   props: Params,
   allowQueryDeviceId: boolean,
-): Promise<{ ok: true; target: Target; admin: boolean } | { ok: false; response: NextResponse }> {
+): Promise<{ ok: true; target: Target; admin: boolean; userId: string | null } | { ok: false; response: NextResponse }> {
   const guard = await requireSession(req);
   if (!guard.ok) return guard;
   const { id } = await props.params;
@@ -68,7 +69,7 @@ async function resolveTarget(
   if (deviceId === null || !DEVICE_ID_PATTERN.test(deviceId)) {
     return { ok: false, response: refuse(400, "invalid_device_id", "Identificador de puesto ausente o inválido.") };
   }
-  return { ok: true, target: { consultationId: parsedId.data, deviceId }, admin: guard.payload.admin };
+  return { ok: true, target: { consultationId: parsedId.data, deviceId }, admin: guard.payload.admin, userId: sessionUserId(guard.payload) };
 }
 
 /**
@@ -105,7 +106,7 @@ async function acquireOrRelease(req: NextRequest, props: Params): Promise<NextRe
   const isRelease = req.nextUrl.searchParams.get("release") === "1";
   const resolved = await resolveTarget(req, props, isRelease);
   if (!resolved.ok) return resolved.response;
-  const { target, admin } = resolved;
+  const { target, admin, userId } = resolved;
   if (isRelease) return release(target);
 
   let body: z.infer<typeof takeoverBodySchema>;
@@ -121,6 +122,7 @@ async function acquireOrRelease(req: NextRequest, props: Params): Promise<NextRe
     const result = await acquireEditLock({
       ...target,
       role: admin ? "admin" : "employee",
+      userId,
       takeover: body.takeover === true,
     });
     const timing = { ttlSeconds: EDIT_LOCK_TTL_SECONDS, heartbeatSeconds: EDIT_LOCK_HEARTBEAT_SECONDS };
@@ -139,6 +141,7 @@ async function acquireOrRelease(req: NextRequest, props: Params): Promise<NextRe
       consultationId: target.consultationId,
       holder: {
         role: result.holder.role,
+        name: result.holder.name,
         since: result.holder.since.toISOString(),
         until: result.holder.until.toISOString(),
       },

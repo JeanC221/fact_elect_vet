@@ -29,7 +29,7 @@ vi.mock("@/services/editLockStore", async (importOriginal) => {
       const prev = store.rows.get(i.consultationId);
       const live = prev && prev.until > now ? prev : undefined;
       if (live && live.by !== i.deviceId && !i.takeover) {
-        return { held: false, holder: { role: live.role, since: live.since, until: live.until } };
+        return { held: false, holder: { role: live.role, name: null, since: live.since, until: live.until } };
       }
       const since = live && live.by === i.deviceId ? live.since : now;
       const until = new Date(now.getTime() + real.EDIT_LOCK_TTL_SECONDS * 1000);
@@ -142,7 +142,7 @@ describe("acquire / renew / takeover", () => {
     expect(second.body).toEqual({
       held: false,
       consultationId: "c1",
-      holder: { role: "employee", since: "2026-10-06T15:00:00.000Z", until: "2026-10-06T15:01:30.000Z" },
+      holder: { role: "employee", name: null, since: "2026-10-06T15:00:00.000Z", until: "2026-10-06T15:01:30.000Z" },
       ttlSeconds: 90,
       heartbeatSeconds: 30,
     });
@@ -180,7 +180,12 @@ describe("acquire / renew / takeover", () => {
 
   it("an empty body is a plain heartbeat (no takeover)", async () => {
     await post({ rawBody: "" });
-    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith({ consultationId: "c1", deviceId: A, role: "employee", takeover: false });
+    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith({ consultationId: "c1", deviceId: A, role: "employee", userId: null, takeover: false });
+  });
+
+  it("a shared login writes no person (userId null); the holder's name is exposed, its id never", async () => {
+    await post({ device: A });
+    expect(vi.mocked(acquireEditLock)).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null }));
   });
 
   it.each([

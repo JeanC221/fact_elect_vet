@@ -7118,13 +7118,19 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     compartido ⇒ `NULL`, describidor falsificado ⇒ ignorado, cron ⇒ `NULL`, admin persona ⇒ id en slot/pasada/DIAN,
     `actorName` en el listado. Total **3934/3934**, `tsc` limpio.
 
-- [ ] **8.13 — `editing_user_id` en el bloqueo blando**
+- [x] **8.13 — `editing_user_id` en el bloqueo blando**
   - Modelo: **Sonnet** — el bloqueo es aviso, no control fiscal (§9.2-C).
   - Archivos: `editLockStore.ts`, `queueStateStore.ts`, `consultations/[id]/editing/route.ts` (+ tests).
   - Cambio: escribir `editing_user_id`; la cola expone `editing.name` del otro puesto (nunca su id ni su correo).
   - Aceptación: dos usuarios ⇒ cada uno ve el nombre del otro; modo compartido ⇒ como hoy (rol).
   - Commit: `feat(queue): show who is editing a consultation`
   - Depende de: 8.6, 8.1.
+  - **Resultado (2026-10-13):** `acquireEditLock` recibe `userId` (`sessionUserId`: `legacy:*` ⇒ `NULL`) y el upsert escribe
+    `editing_user_id` (`$6::uuid`; se sobrescribe también al renovar/tomar). El titular que rechaza una toma
+    (`holder.name`) y la cola (`editing.name`) salen de `LEFT JOIN staff_users` ⇒ `display_name`; `FOR UPDATE OF l`
+    para no bloquear `staff_users`. En la cola el SQL devuelve `NULL` si el bloqueo es **propio** (`mine`), así que
+    `name` solo describe al otro puesto; id y correo nunca salen. Compartido/previo a T8 ⇒ `name: null` (como hoy, rol).
+    Mensaje de la cola sin cambios (la UI «En edición por <nombre>» es 8.14). Total **3939/3939**, `tsc` limpio.
 
 - [ ] **8.14 — UI: perfil, historial y aviso de edición**
   - Modelo: **Sonnet** — UI.

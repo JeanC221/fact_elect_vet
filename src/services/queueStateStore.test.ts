@@ -283,12 +283,23 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
       other: { editing_role: "admin", editing_since: since, editing_until: until, mine: false, editing_by: "f".repeat(32) },
     });
     const snap = await readQueueState(["own", "other"], DEVICE, createDeadline(60_000));
-    expect(snap.rows.get("own")!.lock).toEqual({ role: "employee", since, until, mine: true });
-    expect(snap.rows.get("other")!.lock).toEqual({ role: "admin", since, until, mine: false });
+    expect(snap.rows.get("own")!.lock).toEqual({ role: "employee", since, until, mine: true, name: null });
+    expect(snap.rows.get("other")!.lock).toEqual({ role: "admin", since, until, mine: false, name: null });
     expect(JSON.stringify([...snap.rows.values()])).not.toContain("f".repeat(32));
     const state = (id: string) => queueRowState({ ...snap.rows.get(id)!, now: snap.serverNow!, minAgeMinutes: 15 }).state;
     expect(state("own")).toBe("PENDIENTE");
     expect(state("other")).toBe("EN_EDICION");
+  });
+
+  it("T8: the other workstation's display_name reaches the lock; the SQL hides our own", async () => {
+    const since = new Date("2026-10-05T14:59:00.000Z");
+    const until = new Date("2026-10-05T15:00:30.000Z");
+    answer({ other: { editing_role: "admin", editing_since: since, editing_until: until, mine: false, editing_name: "Ana Pérez" } });
+    const snap = await readQueueState(["other"], DEVICE, createDeadline(60_000));
+    expect(snap.rows.get("other")!.lock).toMatchObject({ mine: false, name: "Ana Pérez" });
+    expect(QUEUE_STATE_SQL).toContain("LEFT JOIN staff_users u ON u.id = l.editing_user_id");
+    expect(QUEUE_STATE_SQL).toMatch(/CASE WHEN COALESCE\(l\.editing_by = \$2, false\) THEN NULL ELSE u\.display_name END AS editing_name/);
+    expect(QUEUE_STATE_SQL).not.toMatch(/SELECT[^]*editing_user_id[^]*FROM unnest/);
   });
 
   it("a NULL `mine` (no device id) reads as false", async () => {
