@@ -7219,6 +7219,16 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     El respaldo nocturno de esa noche debe salir verde (RLS, 13.1-E).
   - Commit: `docs: record T8 schema rollout`
   - Depende de: 8.1, 8.16.
+  - **Avance (2026-10-13) — parcial, 8.17 sigue abierta:**
+    - **Fase 0 SQL: hecho.** `SQL_T8_identidad.sql` ya estaba aplicado en producción (proyecto `fact-elect-vet`, PG 17.6;
+      aplicado por pasos en 8.1). No se re-corrió; V1–V7 de solo lectura vía MCP, todos como lo esperado:
+      V1 12 columnas; V2 PK 1 / UNIQUE 1 / CHECK 5; V3 RLS `true`, 0 políticas, `anon` y `authenticated` `false`,
+      `backup_reader` `true`; V4 6 columnas de actor uuid nullable; V5 5 FK (`n` en `consultation_edit_locks`, `a` en
+      las 4 fiscales); V6 PK `(email_hash)`, `email = 2`; V7 `staff_users` = 0, 2 índices, 2 triggers.
+    - **Pendiente 👤 Jean (secretos, no automatizable aquí):** regenerar `ADMIN_PASSWORD_HASH` y
+      `EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` (2^17) en Vercel (Production y Preview); confirmar
+      `LEGACY_SHARED_LOGIN` ausente u `on`; desplegar 8.16; verificar login con el par actual.
+    - **Pendiente:** respaldo nocturno verde tras el despliegue (RLS, 13.1-E).
 
 - [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
   - Modelo: **Sonnet**.
