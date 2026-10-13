@@ -7803,7 +7803,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     - XML de factura: **no ocultar el botón** con esta evidencia; en sandbox no se puede probar. Queda abierto hasta
       medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
 
-- [ ] **13.10 — Lectura paginada del historial en el servidor**
+- [x] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
   - Archivos: `src/services/invoiceHistoryRead.ts` (nuevo: `INVOICE_COLUMNS`, `rowToEntry`, lectura paginada, fila
     única, vista DIAN), `src/services/invoiceHistoryStore.ts` (re-exporta lo movido), `src/schemas/invoiceHistoryQuery.ts`
