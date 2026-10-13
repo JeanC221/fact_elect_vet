@@ -7694,7 +7694,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     **Medido:** `grep -rl "Transferencia Bancaria\|CLI-001" .next/static` ⇒ **0** archivos. Gates: `tsc` 0 · **3.908
     tests / 146 archivos** · `next build` exit 0. `/code-review` (recomendado por B6): no ejecutado.
 
-- [ ] **13.4 — 👤 Verificar los ids de medios de pago de producción**
+- [x] **13.4 — 👤 Verificar los ids de medios de pago de producción**
   - Modelo: **Sonnet** (solo docs).
   - Qué hace Jean: Ajustes → Mapeo → «Sincronizar catálogos» en producción y comparar los ids `10948`, `5636`, `8466`,
     `11100` con la lista que devuelve Siigo (nombre y tipo). Claude anota el resultado aquí.
@@ -7708,8 +7708,9 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     un nombre si el id guardado está en el catálogo sincronizado (si no, queda «Sin mapear»), así que los 4 ids
     existen y activos con ese nombre y tipo. **No verificado:** los ids numéricos (`10948`, `5636`, `8466`, `11100`) —
     la UI no los muestra— ni que fueran estos cuatro. **Abierto:** «Tarjeta Débito» usa el medio «Tarjeta Crédito»;
-    confirmar que el tenant no tiene un medio de débito propio. Sigue `[ ]` hasta cotejar los ids (p. ej.
-    `catalog_mapping.payments` en la BD) o aceptarlo así.
+    confirmar que el tenant no tiene un medio de débito propio. **Decisión de Jean (2026-10-13):** se acepta
+    así. Los ids numéricos no se cotejaron (verificación por nombre/tipo en la UI). «Tarjeta Débito» → «Tarjeta Crédito»
+    es deliberado: Siigo exige un medio de pago y para el negocio es solo formal. **Cerrada.**
 
 - [ ] **13.5 — Salud real también en sandbox**
   - Modelo: **Sonnet**.
