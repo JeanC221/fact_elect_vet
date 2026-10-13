@@ -6,7 +6,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
-import { InvoiceHistory } from "@/components/InvoiceHistory";
+import { InvoiceHistory, isCreditNoteKind } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
 import { CreditNoteQueuePanel } from "@/components/CreditNoteQueuePanel";
@@ -249,11 +249,13 @@ export default function HomePage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const readableName = history.find((e) => e.invoiceId === invoiceId)?.invoiceNumber ?? invoiceId;
-      a.download = `factura-${readableName}.${format}`;
+      const entry = history.find((e) => e.invoiceId === invoiceId);
+      const readableName = entry?.invoiceNumber ?? invoiceId;
+      const isCreditNote = isCreditNoteKind(entry?.documentKind);
+      a.download = `${isCreditNote ? "nota-credito" : "factura"}-${readableName}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast(`${format.toUpperCase()} de la factura ${readableName} descargado con éxito.`);
+      showToast(`${format.toUpperCase()} de la ${isCreditNote ? "nota crédito" : "factura"} ${readableName} descargado con éxito.`);
     } catch (error) {
       showToast(translateSiigoError(error).message);
     } finally {
@@ -281,6 +283,7 @@ export default function HomePage() {
 
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
+    if (row && isCreditNoteKind(row.documentKind)) { showToast("Una nota crédito no se puede anular."); return; }
     if (!row || row.status !== "Accepted") { showToast("Solo se pueden anular facturas aceptadas por la DIAN."); return; }
     if (!row.cufe) { showToast("La factura no tiene CUFE; no se puede emitir nota crédito."); return; }
     setAnnulTarget(row); setAnnulError(null);

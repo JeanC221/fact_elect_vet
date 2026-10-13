@@ -64,6 +64,11 @@ interface InvoiceHistoryProps {
   now?: Date;
 }
 
+/** Credit notes (full or partial) have no XML endpoint and cannot be annulled again (13.8). */
+export function isCreditNoteKind(kind: InvoiceHistoryRow["documentKind"]): boolean {
+  return kind === "credit_note" || kind === "partial_credit_note";
+}
+
 export function InvoiceHistory({
   entries,
   rows,
@@ -181,7 +186,7 @@ export function InvoiceHistory({
                       <button type="button" disabled={busyDownload?.invoiceId === r.invoiceId} onClick={() => onDownload?.(r.invoiceId, "pdf")} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-50" aria-label="Descargar PDF" title="Descargar PDF">
                         {busyDownload?.invoiceId === r.invoiceId && busyDownload.format === "pdf" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
                       </button>
-                      <button type="button" disabled={busyDownload?.invoiceId === r.invoiceId || r.status !== "Accepted"} onClick={() => onDownload?.(r.invoiceId, "xml")} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-50" aria-label="Descargar XML" title={r.status === "Accepted" ? "Descargar XML" : "XML disponible solo tras ser aceptada por la DIAN"}>
+                      <button type="button" disabled={busyDownload?.invoiceId === r.invoiceId || r.status !== "Accepted" || isCreditNoteKind(r.documentKind)} onClick={() => onDownload?.(r.invoiceId, "xml")} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-50" aria-label="Descargar XML" title={isCreditNoteKind(r.documentKind) ? "El XML de la nota crédito no está disponible" : r.status === "Accepted" ? "Descargar XML" : "XML disponible solo tras ser aceptada por la DIAN"}>
                         {busyDownload?.invoiceId === r.invoiceId && busyDownload.format === "xml" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Code className="h-3.5 w-3.5" aria-hidden="true" />}
                       </button>
                       {onCheckDian && canCheckDian(r) && (
@@ -189,7 +194,7 @@ export function InvoiceHistory({
                           {busyDianCheck === r.invoiceId ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
                         </button>
                       )}
-                      {r.status === "Accepted" && onAnnul && (
+                      {r.status === "Accepted" && !isCreditNoteKind(r.documentKind) && onAnnul && (
                         <button type="button" onClick={() => onAnnul(r.invoiceId)} className="rounded-md border border-grid-line p-1 text-muted hover:bg-cool-grey hover:text-status-rejected-text" aria-label="Anular factura" title="Anular factura">
                           <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>

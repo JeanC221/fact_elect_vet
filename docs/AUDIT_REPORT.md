@@ -7754,13 +7754,18 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (comportamiento previo). `fetchInvoicePdf/Xml` quedan sin uso en producción (solo su test). Un XML de NC devuelve
     `credit_note_xml_unavailable` (502) tras pedir token; el botón se deshabilita en 13.8.
 
-- [ ] **13.8 — UI de descargas y anulación por tipo de documento**
+- [x] **13.8 — UI de descargas y anulación por tipo de documento**
   - Modelo: **Sonnet**.
   - Archivos: `src/components/InvoiceHistory.tsx`, `src/app/page.tsx` (`handleDownload`) (+ tests).
   - Cambio: 14.3-C (UI): XML deshabilitado en NC, nombre `nota-credito-…`, «Anular» solo en facturas (B10).
   - Aceptación: tests de render por `documentKind`; ninguna fila de NC muestra «Anular».
   - Commit: `fix(history): per-document-kind download and annul actions`
   - Depende de: 13.7.
+  - **Hecho (2026-10-13):** `isCreditNoteKind` (exportado de `InvoiceHistory.tsx`): en NC total/parcial el botón XML
+    queda deshabilitado (título «El XML de la nota crédito no está disponible») y «Anular factura» no se renderiza;
+    filas sin `documentKind` se tratan como factura. `handleDownload` nombra `nota-credito-…` y el aviso dice «nota
+    crédito»; `handleAnnul` rechaza NC (defensa extra). Tests: 4 casos de render por `documentKind`. Gates: `tsc` 0 ·
+    3.925 tests / 146 archivos.
 
 - [ ] **13.9 — 👤 Medir descargas reales en sandbox**
   - Modelo: **Sonnet** (script de medición + docs).

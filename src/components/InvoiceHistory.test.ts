@@ -71,3 +71,20 @@ describe("history DIAN helpers (11.11)", () => {
     expect(ago(-60_000)).toBe("hace menos de 1 min");
   });
 });
+
+describe("InvoiceHistory — actions per document kind (13.8)", () => {
+  const onAnnul = () => {};
+  const accepted = (id: string, kind?: InvoiceHistoryEntry["documentKind"]) => entry(id, { status: "Accepted", cufe: "abc", documentKind: kind });
+  const xmlButton = (r: string) => r.slice(r.lastIndexOf("<button", r.indexOf('aria-label="Descargar XML"')), r.indexOf('aria-label="Descargar XML"'));
+
+  it.each(["credit_note", "partial_credit_note"] as const)("%s: no «Anular» and XML disabled", (kind) => {
+    const r = tr(html([accepted("N", kind)], { onAnnul, onDownload: () => {} }), "N");
+    expect(r).not.toContain("Anular factura");
+    expect(xmlButton(r)).toContain('disabled=""');
+  });
+  it.each([undefined, "invoice"] as const)("invoice (kind %s): «Anular» shown and XML enabled", (kind) => {
+    const r = tr(html([accepted("F", kind)], { onAnnul, onDownload: () => {} }), "F");
+    expect(r).toContain("Anular factura");
+    expect(xmlButton(r)).not.toContain('disabled=""');
+  });
+});
