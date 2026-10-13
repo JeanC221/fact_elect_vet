@@ -94,6 +94,11 @@ beforeEach(() => {
   queueReadCache.clear();
   resetQueueReconcileThrottle();
   afterQueue.tasks.length = 0;
+  // 8.23 — `vi.clearAllMocks()` keeps implementations: 6.10 and 5.5 set `buildQueueFromProvet` /
+  // `readQueueState` to return rows, which leaked into any test that ran after them (2.15 and 6.10 assume
+  // the defaults) under shuffle. `mockReset` goes back to the factory implementation.
+  vi.mocked(buildQueueFromProvet).mockReset(); // `() => []`
+  vi.mocked(readQueueState).mockReset(); // no claim, no history, no lock
 });
 
 function authed(url: string) {
