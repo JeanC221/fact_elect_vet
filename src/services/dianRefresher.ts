@@ -28,7 +28,10 @@ export const MIN_DOC_BUDGET_MS = 20_000;
 export const DIAN_WRITE_RESERVE_MS = 5_000;
 
 /** Who started it: a pass (actor `system`, or `admin` from the panel) or, task 11.12, a row's button (the session's role). */
-type DianRefreshCaller = { trigger: ReconcileTrigger } | { trigger: "manual"; actor: "admin" | "employee" };
+/** T8 (8.12): `actorUserId` = the person behind an `admin`/`manual` run (the audit actor); `null`/absent = `system` or the shared login. */
+type DianRefreshCaller =
+  | { trigger: ReconcileTrigger; actorUserId?: string | null }
+  | { trigger: "manual"; actor: "admin" | "employee"; actorUserId?: string | null };
 
 export type DianRefreshOptions = DianRefreshCaller & {
   /** What the claims left of the pass's cap; ≤ 0 → nothing is leased and Siigo is not called. */
@@ -146,6 +149,7 @@ function audit(caller: DianRefreshCaller, lease: DianLease, outcome: Outcome): P
     event: "dian.refresh",
     outcome: outcome.transition && !outcome.anomaly ? "ok" : "uncertain",
     actor_role: caller.trigger === "manual" ? caller.actor : caller.trigger === "admin" ? "admin" : "system",
+    actor_user_id: caller.actorUserId ?? null,
     code: outcome.code,
     document_id: lease.invoiceId,
     detail: { previousStatus: lease.status, statusRaw: outcome.statusRaw ?? undefined, trigger, kind: lease.kind },

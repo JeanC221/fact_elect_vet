@@ -1270,7 +1270,7 @@ describe("POST /api/credit-notes — task 3.4: audit event after the response", 
     expect(await auditedEvents()).toEqual([{
       event: "annulment.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
       consultation_id: CONSULTATION_ID, related_id: "INV-1", document_id: "NC-1",
-      detail: { persisted: true, annulledOriginal: true }, vercel_id: null,
+      detail: { persisted: true, annulledOriginal: true }, vercel_id: null, actor_user_id: null,
     }]);
     expect(audit.events[0].inTransaction).toBe(false);
     expect(invoicesTable.get("INV-1")?.status).toBe("Annulled");

@@ -44,31 +44,34 @@ const RECENT_START_SQL = `SELECT EXISTS (
     )
 ) AS recent`;
 
-const INSERT_START_SQL = `INSERT INTO audit_events (event, outcome, actor_role, detail)
-  VALUES ($1, $2, $3, $4::jsonb)`;
+const INSERT_START_SQL = `INSERT INTO audit_events (event, outcome, actor_role, detail, actor_user_id)
+  VALUES ($1, $2, $3, $4::jsonb, $5)`;
 
 /** The start row, through the same allow-list as `writeAuditEvent` (§7.2-A1). */
-function startRow(trigger: Exclude<ReconcileTrigger, "queue">): unknown[] {
+function startRow(trigger: Exclude<ReconcileTrigger, "queue">, actorUserId: string | null): unknown[] {
   const e = sanitizeAuditEvent({
     event: "ops.reconcile_start",
     outcome: "ok",
     actor_role: trigger === "admin" ? "admin" : "system",
     detail: { trigger },
+    actor_user_id: actorUserId,
   });
   if (!e || e.detail === null) throw new Error("ops.reconcile_start no pasa la lista blanca de auditoría.");
-  return [e.event, e.outcome, e.actor_role, JSON.stringify(e.detail)];
+  return [e.event, e.outcome, e.actor_role, JSON.stringify(e.detail), e.actor_user_id];
 }
 
 /**
  * True = this caller got the slot and may run a pass (its `ops.reconcile_start`
  * is committed). False = another cron/admin pass started less than 2 minutes
- * ago. Throws on a database failure.
+ * ago. Throws on a database failure. T8 (8.12): `actorUserId` is the admin
+ * who pressed «Reconciliar ahora»; the cron (`system`) has none.
  */
 export async function claimReconcileSlot(
   trigger: Exclude<ReconcileTrigger, "queue">,
   windowMs: number = RECONCILE_THROTTLE_MS,
+  actorUserId: string | null = null,
 ): Promise<boolean> {
-  const row = startRow(trigger);
+  const row = startRow(trigger, actorUserId);
   return inTransaction(async (client) => {
     await client.query(`SET LOCAL statement_timeout = ${RECONCILE_SLOT_TIMEOUT_MS}`);
     await client.query("SELECT pg_advisory_xact_lock($1)", [RECONCILE_SLOT_LOCK_KEY]);

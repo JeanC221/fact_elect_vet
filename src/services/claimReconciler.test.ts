@@ -371,6 +371,16 @@ describe("runClaimReconciliation — pending with its document in Siigo", () => 
     expect(events("claim.reconcile")[0]).toMatchObject({ actor_role: "admin", detail: expect.objectContaining({ trigger: "admin" }) });
     expect(events("ops.reconcile_run")[0]).toMatchObject({ actor_role: "admin" });
   });
+
+  it("T8 (8.12): the admin's id is the actor of every event of the pass; a system pass has none", async () => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    await run({ trigger: "admin", actorUserId: id });
+    expect(events("claim.reconcile")[0]).toMatchObject({ actor_user_id: id });
+    expect(events("ops.reconcile_run")[0]).toMatchObject({ actor_user_id: id });
+    vi.mocked(writeAuditEvent).mockClear();
+    await run();
+    expect(events("ops.reconcile_run")[0]).toMatchObject({ actor_role: "system", actor_user_id: null });
+  });
 });
 
 describe("runClaimReconciliation — one listing for several markers", () => {

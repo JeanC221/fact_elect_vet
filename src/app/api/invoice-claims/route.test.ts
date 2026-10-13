@@ -280,7 +280,7 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     expect(await res.json()).toMatchObject({ previousStatus: "unknown", previousInvoiceId: "INV-3" });
     expect(await auditedEvents()).toEqual([{
       event: "claim.admin_release", outcome: "ok", http_status: 200, code: "released", consultation_id: CONSULTATION_ID,
-      document_id: "INV-3", detail: { previousStatus: "unknown" }, actor_role: "admin", vercel_id: null,
+      document_id: "INV-3", detail: { previousStatus: "unknown" }, actor_role: "admin", vercel_id: null, actor_user_id: null,
     }]);
   });
 

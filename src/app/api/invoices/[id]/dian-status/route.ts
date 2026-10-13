@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { sessionUserId } from "@/services/auth";
 import { requireSession } from "@/services/routeGuard";
 import { invoiceIdSchema } from "@/schemas/siigoDocumentId";
 import { checkDianDocument, type NotApplicableReason } from "@/services/dianManualCheck";
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   let check;
   try {
     check = await checkDianDocument(
-      { documentId: parsedId.data, actor: guard.payload.admin ? "admin" : "employee" },
+      { documentId: parsedId.data, actor: guard.payload.admin ? "admin" : "employee", actorUserId: sessionUserId(guard.payload) },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );
   } catch (err) {

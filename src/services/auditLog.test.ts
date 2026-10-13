@@ -127,7 +127,7 @@ describe("listAuditEvents (task 3.10)", () => {
   const row = (id: string) => ({
     id, occurred_at: new Date("2026-10-04T10:00:00-05:00"), event: "invoice.emit", outcome: "ok", actor_role: "employee",
     http_status: 200, code: "Accepted", consultation_id: "C-1", document_id: "D-1", related_id: null,
-    amount_cents: "9007199254740", detail: null, vercel_id: "x",
+    amount_cents: "9007199254740", detail: null, vercel_id: "x", actor_name: null,
   });
 
   it("caps the page at 200 whatever the caller asks, and reads one extra row for the cursor", async () => {
@@ -145,6 +145,14 @@ describe("listAuditEvents (task 3.10)", () => {
     expect(nextCursor).toBeNull();
     expect(events[0]).toMatchObject({ id: "5", occurredAt: "2026-10-04T15:00:00.000Z", amountCents: 9007199254740 });
     expect(events[0]).not.toHaveProperty("vercelId");
+  });
+
+  it("T8 (8.12): joins the actor's display name only; the id and the email never leave", async () => {
+    query.mockResolvedValue({ rows: [{ ...row("5"), actor_name: "Ana Pérez", actor_user_id: "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4" }] });
+    const { events } = await listAuditEvents({ limit: 1 });
+    expect(query.mock.calls[2][0]).toContain("LEFT JOIN staff_users u ON u.id = a.actor_user_id");
+    expect(events[0].actorName).toBe("Ana Pérez");
+    expect(JSON.stringify(events)).not.toMatch(/0b9f8c1e|actor_user_id|email/);
   });
 
   it("lets a DB failure throw (the route turns it into 503), never an empty page", async () => {

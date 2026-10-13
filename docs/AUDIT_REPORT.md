@@ -7096,7 +7096,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     anulación rechazada antes de reparar); #2 mover el cierre de anulación a una función del store ⇒ refactor sin
     cambio de comportamiento, fuera de alcance.
 
-- [ ] **8.12 — `actor_user_id` en la auditoría**
+- [x] **8.12 — `actor_user_id` en la auditoría**
   - Modelo: **Sonnet** — columna ya creada; fontanería con tests, sin estado fiscal.
   - Archivos: `mappers/auditEvent.ts`, `services/auditLog.ts`, `services/withAudit.ts` (+ tests; los llamadores
     `claimReconciler.ts`, `reconcileThrottle.ts`, `dianRefresher.ts` solo añaden el campo).
@@ -7105,6 +7105,18 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Aceptación: evento con sesión ⇒ id; cron ⇒ `NULL`; `auth.login_failed` sigue sin id.
   - Commit: `feat(audit): record the acting staff member`
   - Depende de: 8.6.
+  - **Resultado (2026-10-13):** `withAudit` resuelve rol **e** id de la sesión (`sessionUserId`: `legacy:*` ⇒ `NULL`) y
+    escribe `actor_user_id` en todo evento descrito; lo que el describidor ponga se **sobrescribe** (el actor es el de la
+    sesión). `auth.login`/`staff.password_changed` ya lo llevaban (8.7/8.8); `auth.login_failed` sigue anónimo y sin id;
+    los `staff.*` no necesitan lista blanca nueva (solo `staff.user_created` tiene `detail`; el resto, ninguno).
+    Llamadores: `claimReconciler` (opción `actorUserId` ⇒ `claim.reconcile`, `history.repair`, `ops.reconcile_run`),
+    `reconcileThrottle.claimReconcileSlot(trigger, windowMs, actorUserId)` (`ops.reconcile_start`), `dianRefresher`
+    (`actorUserId` en el llamador `admin`/`manual`; `dianManualCheck` y `dian-status/route.ts` lo pasan). La ruta
+    `claims/reconcile` lo pasa solo con sesión de persona admin; cron y pasada de la cola ⇒ `NULL`.
+    `GET /api/audit-events`: `LEFT JOIN staff_users` ⇒ `actorName` (`display_name`; nunca id ni correo; `NULL` para
+    compartido, sistema y filas previas); columnas calificadas con alias `a`. **Aceptación (tests):** persona ⇒ id,
+    compartido ⇒ `NULL`, describidor falsificado ⇒ ignorado, cron ⇒ `NULL`, admin persona ⇒ id en slot/pasada/DIAN,
+    `actorName` en el listado. Total **3934/3934**, `tsc` limpio.
 
 - [ ] **8.13 — `editing_user_id` en el bloqueo blando**
   - Modelo: **Sonnet** — el bloqueo es aviso, no control fiscal (§9.2-C).

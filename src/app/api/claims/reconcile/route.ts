@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { sessionUserId } from "@/services/auth";
 import { requireAdmin } from "@/services/routeGuard";
 import { bearerToken, verifyCronSecret } from "@/services/cronAuth";
 import { readSiigoRequestCap, runClaimReconciliation, type ReconcileRunSummary } from "@/services/claimReconciler";
@@ -35,17 +36,17 @@ export const maxDuration = 300;
 const errorResponse = (status: number, code: string, message: string) =>
   NextResponse.json({ error: { code, message } }, { status });
 
-type Caller = { ok: true; trigger: Exclude<ReconcileTrigger, "queue"> } | { ok: false; response: NextResponse };
+type Caller = { ok: true; trigger: Exclude<ReconcileTrigger, "queue">; actorUserId: string | null } | { ok: false; response: NextResponse };
 
 async function authenticate(req: NextRequest): Promise<Caller> {
   const token = bearerToken(req.headers);
   if (token !== null) {
     const auth = verifyCronSecret(token);
     if (!auth.ok) return { ok: false, response: errorResponse(auth.status, auth.code, auth.message) };
-    return { ok: true, trigger: "cron" };
+    return { ok: true, trigger: "cron", actorUserId: null };
   }
   const guard = await requireAdmin(req);
-  return guard.ok ? { ok: true, trigger: "admin" } : guard;
+  return guard.ok ? { ok: true, trigger: "admin", actorUserId: sessionUserId(guard.payload) } : guard;
 }
 
 /** Counts and codes only (§8.2-E): never consultation ids, document ids or amounts. */
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!caller.ok) return caller.response;
 
   try {
-    if (!(await claimReconcileSlot(caller.trigger))) {
+    if (!(await claimReconcileSlot(caller.trigger, undefined, caller.actorUserId))) {
       return NextResponse.json({ throttled: true, trigger: caller.trigger });
     }
   } catch (err) {
@@ -92,8 +93,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const summary = await runClaimReconciliation(
       {
         trigger,
+        actorUserId: caller.actorUserId,
         maxSiigoRequests: await readSiigoRequestCap(),
-        dianRefresh: ({ maxSiigoRequests, getSiigo }) => runDianRefresh({ trigger, maxSiigoRequests }, { getSiigo, deadline }),
+        dianRefresh: ({ maxSiigoRequests, getSiigo }) =>
+          runDianRefresh({ trigger, actorUserId: caller.actorUserId, maxSiigoRequests }, { getSiigo, deadline }),
       },
       { getSiigo: () => getSiigoAccessToken(undefined, deadline), deadline },
     );

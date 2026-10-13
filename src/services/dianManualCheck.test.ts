@@ -100,6 +100,7 @@ describe("checkDianDocument — the lease", () => {
     expect(pass.options[0]).toEqual({
       trigger: "manual",
       actor: "employee",
+      actorUserId: null,
       maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS,
       maxDocs: 1,
       rateLimitWait: true,

@@ -132,6 +132,8 @@ export interface AuditEventRow {
   relatedId: string | null;
   amountCents: number | null;
   detail: Record<string, unknown> | null;
+  /** T8 (8.12): `display_name` of the staff member who acted; `null` = shared login, system or a row before T8. Never their id or email. */
+  actorName: string | null;
 }
 
 /** As node-postgres returns it: bigint as text, timestamptz as Date. */
@@ -148,6 +150,7 @@ interface AuditEventDbRow {
   related_id: string | null;
   amount_cents: string | null;
   detail: Record<string, unknown> | null;
+  actor_name: string | null;
 }
 
 /**
@@ -169,15 +172,17 @@ export async function listAuditEvents(
     params.push(value);
     where.push(sql(`$${params.length}`));
   };
-  if (filters.since) add((n) => `occurred_at >= ${n}`, filters.since);
-  if (filters.eventPrefix) add((n) => `starts_with(event, ${n})`, filters.eventPrefix);
-  if (filters.consultationId) add((n) => `consultation_id = ${n}`, filters.consultationId);
-  if (filters.beforeId) add((n) => `id < ${n}::bigint`, filters.beforeId);
+  if (filters.since) add((n) => `a.occurred_at >= ${n}`, filters.since);
+  if (filters.eventPrefix) add((n) => `starts_with(a.event, ${n})`, filters.eventPrefix);
+  if (filters.consultationId) add((n) => `a.consultation_id = ${n}`, filters.consultationId);
+  if (filters.beforeId) add((n) => `a.id < ${n}::bigint`, filters.beforeId);
   params.push(limit + 1);
-  const sql = `SELECT id, occurred_at, event, outcome, actor_role, http_status, code, consultation_id,
-  document_id, related_id, amount_cents, detail
-  FROM audit_events${where.length ? `\n  WHERE ${where.join(" AND ")}` : ""}
-  ORDER BY id DESC
+  // T8 (8.12): the actor's name, by join (no FK on `actor_user_id`: the table is insert-only). Only `display_name` leaves.
+  const sql = `SELECT a.id, a.occurred_at, a.event, a.outcome, a.actor_role, a.http_status, a.code, a.consultation_id,
+  a.document_id, a.related_id, a.amount_cents, a.detail, u.display_name AS actor_name
+  FROM audit_events a
+  LEFT JOIN staff_users u ON u.id = a.actor_user_id${where.length ? `\n  WHERE ${where.join(" AND ")}` : ""}
+  ORDER BY a.id DESC
   LIMIT $${params.length}`;
   const client = await getPool().connect();
   let rows: AuditEventDbRow[];
@@ -207,6 +212,7 @@ export async function listAuditEvents(
       relatedId: r.related_id,
       amountCents: r.amount_cents === null ? null : Number(r.amount_cents),
       detail: r.detail,
+      actorName: r.actor_name,
     }),
   );
   return { events: page, nextCursor: rows.length > limit ? page[page.length - 1].id : null };

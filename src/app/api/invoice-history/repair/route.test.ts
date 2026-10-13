@@ -205,7 +205,7 @@ describe("POST /api/invoice-history/repair — history.repair events", () => {
     expect((await post({ documentId: "INV-1" })).status).toBe(200);
     expect(await auditedEvents()).toEqual([{
       event: "history.repair", outcome: "ok", actor_role: "admin", http_status: 200, code: "repaired",
-      document_id: "INV-1", consultation_id: "c-1", detail: { kind: "annulment" }, vercel_id: null,
+      document_id: "INV-1", consultation_id: "c-1", detail: { kind: "annulment" }, vercel_id: null, actor_user_id: null,
     }]);
   });
 

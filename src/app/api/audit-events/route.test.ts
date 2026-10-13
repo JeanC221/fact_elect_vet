@@ -48,6 +48,7 @@ function dbRow(id: number, extra: Record<string, unknown> = {}) {
     amount_cents: "150000",
     detail: { previousStatus: "unknown" },
     vercel_id: "iad1::abc",
+    actor_name: "Ana Pérez",
     ...extra,
   };
 }
@@ -93,13 +94,14 @@ describe("GET /api/audit-events — access", () => {
       relatedId: null,
       amountCents: 150000,
       detail: { previousStatus: "unknown" },
+      actorName: "Ana Pérez",
     });
     expect(JSON.stringify(body)).not.toContain("vercel");
     expect(queryMock.mock.calls.map(([q]) => String(q).split(/\s/)[0])).toEqual(["BEGIN", "SET", "SELECT", "COMMIT"]);
     expect(queryMock.mock.calls[1][0]).toBe("SET LOCAL statement_timeout = 5000");
     expect(releaseMock).toHaveBeenCalledWith();
     const [sql, params] = selectCall();
-    expect(sql).toMatch(/ORDER BY id DESC\s+LIMIT \$1$/);
+    expect(sql).toMatch(/ORDER BY a\.id DESC\s+LIMIT \$1$/);
     expect(sql).not.toMatch(/WHERE/);
     expect(params).toEqual([51]);
   });
@@ -113,7 +115,7 @@ describe("GET /api/audit-events — filters", () => {
     expect(res.status).toBe(200);
     const [sql, params] = selectCall();
     expect(sql).toContain(
-      "WHERE occurred_at >= $1 AND starts_with(event, $2) AND consultation_id = $3 AND id < $4::bigint",
+      "WHERE a.occurred_at >= $1 AND starts_with(a.event, $2) AND a.consultation_id = $3 AND a.id < $4::bigint",
     );
     expect(sql).toMatch(/LIMIT \$5$/);
     expect(params).toEqual([new Date("2026-10-01T05:00:00Z"), "claim", "C-77", "120", 201]);

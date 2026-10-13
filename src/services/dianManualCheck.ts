@@ -32,6 +32,8 @@ export type ManualDianCheckResult =
 export interface ManualDianCheckInput {
   documentId: string;
   actor: "admin" | "employee";
+  /** T8 (8.12): the session's `staff_users.id`; `null` = shared login. */
+  actorUserId?: string | null;
 }
 
 /** A row the button may read: unsettled, of a known kind, stamp requested unless forced ($2), not read in the window ($3). */
@@ -107,7 +109,7 @@ export async function checkDianDocument(
 ): Promise<ManualDianCheckResult> {
   let leased: "not_tried" | DianLease | null = "not_tried";
   const summary = await runDianRefresh(
-    { trigger: "manual", actor: input.actor, maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS, maxDocs: 1, rateLimitWait: true },
+    { trigger: "manual", actor: input.actor, actorUserId: input.actorUserId ?? null, maxSiigoRequests: MANUAL_DIAN_MAX_REQUESTS, maxDocs: 1, rateLimitWait: true },
     {
       ...deps,
       lease: async () => {

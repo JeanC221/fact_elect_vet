@@ -124,6 +124,8 @@ export async function readSiigoRequestCap(): Promise<number> {
 
 export interface ReconcileRunOptions {
   trigger: ReconcileTrigger;
+  /** T8 (8.12): the admin behind a `trigger: "admin"` pass, written as the audit actor; `system` passes have none. */
+  actorUserId?: string | null;
   maxSiigoRequests: number;
   /** Claims leased in this pass (≤ `MAX_LEASE`); the queue trigger uses 1 (§8.2-G). */
   maxClaims?: number;
@@ -189,6 +191,7 @@ export interface ReconcileRunSummary {
 
 interface Pass {
   trigger: ReconcileTrigger;
+  actorUserId: string | null;
   cap: number;
   minClaimBudgetMs: number;
   settings: DecisionOptions;
@@ -476,6 +479,7 @@ async function finish(pass: Pass, claim: ReconcileCandidate, scanned: Scanned, d
     event: "claim.reconcile",
     outcome: applied.persisted && OK_CODES.has(applied.code) ? "ok" : "uncertain",
     actor_role: pass.trigger === "admin" ? "admin" : "system",
+    actor_user_id: pass.actorUserId,
     code: applied.code,
     consultation_id: identity.consultationId,
     document_id: documentId,
@@ -612,6 +616,7 @@ async function repairHistoryOrphans(pass: Pass, max: number): Promise<void> {
       event: "history.repair",
       outcome: audit.outcome,
       actor_role: pass.trigger === "admin" ? "admin" : "system",
+      actor_user_id: pass.actorUserId,
       code: audit.code,
       consultation_id: consultationId,
       document_id: orphan.documentId,
@@ -657,6 +662,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
   }
   const pass: Pass = {
     trigger: options.trigger,
+    actorUserId: options.actorUserId ?? null,
     cap,
     minClaimBudgetMs,
     settings: options.settings ?? reconcileSettings(),
@@ -698,6 +704,7 @@ export async function runClaimReconciliation(options: ReconcileRunOptions, deps:
       event: "ops.reconcile_run",
       outcome: pass.stop === "database_unavailable" ? "failed" : pass.stop === "siigo_error" || pass.stop === "siigo_auth" ? "uncertain" : "ok",
       actor_role: pass.trigger === "admin" ? "admin" : "system",
+      actor_user_id: pass.actorUserId,
       code: pass.stop,
       detail: {
         trigger: pass.trigger,

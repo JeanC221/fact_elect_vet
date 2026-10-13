@@ -298,7 +298,7 @@ describe("PUT /api/catalog-mapping — config audit events", () => {
     const events = await auditedEvents();
     expect(events).toEqual([{
       event: "config.catalog_mapping", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
-      detail: { versionFrom: 1, versionTo: 2 }, vercel_id: null,
+      detail: { versionFrom: 1, versionTo: 2 }, vercel_id: null, actor_user_id: null,
     }]);
     expect(JSON.stringify(events)).not.toMatch(/SERV-CG-01|PROD-001|Efectivo|10948|2372|2379|62"/);
   });

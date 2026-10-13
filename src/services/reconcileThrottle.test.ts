@@ -52,18 +52,24 @@ describe("claimReconcileSlot", () => {
       "SET LOCAL statement_timeout = 5000",
       "SELECT pg_advisory_xact_lock($1)",
       "SELECT EXISTS (",
-      "INSERT INTO audit_events (event, outcome, actor_role, detail)",
+      "INSERT INTO audit_events (event, outcome, actor_role, detail, actor_user_id)",
       "COMMIT",
     ]);
     expect(db.calls[2].params).toEqual([RECONCILE_SLOT_LOCK_KEY]);
     expect(db.calls[3].params).toEqual([RECONCILE_THROTTLE_MS / 1000]);
-    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "system", JSON.stringify({ trigger: "cron" })]);
+    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "system", JSON.stringify({ trigger: "cron" }), null]);
     expect(db.released).toEqual([undefined]);
   });
 
   it("the admin's slot is written with actor admin", async () => {
     await claimReconcileSlot("admin");
-    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "admin", JSON.stringify({ trigger: "admin" })]);
+    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "admin", JSON.stringify({ trigger: "admin" }), null]);
+  });
+
+  it("T8 (8.12): the admin's id is the slot row's actor; a malformed one is dropped, never stored", async () => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    await claimReconcileSlot("admin", RECONCILE_THROTTLE_MS, id);
+    expect(db.calls[4].params).toEqual(["ops.reconcile_start", "ok", "admin", JSON.stringify({ trigger: "admin" }), id]);
   });
 
   it("taken slot: no INSERT, COMMIT, returns false", async () => {

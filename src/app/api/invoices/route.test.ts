@@ -2445,7 +2445,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     expect(await auditedEvents()).toEqual([{
       event: "invoice.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
       consultation_id: CONSULTATION_ID, document_id: "INV-A1", amount_cents: paidCents,
-      detail: { number: "777", persisted: true }, vercel_id: null,
+      detail: { number: "777", persisted: true }, vercel_id: null, actor_user_id: null,
     }]);
     expect(paidCents).toBeGreaterThan(0);
     expect(audit.events[0].inTransaction).toBe(false);

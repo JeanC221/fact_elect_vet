@@ -193,7 +193,18 @@ describe("runDianRefresh — one read per document", () => {
   it("the admin trigger writes as admin", async () => {
     fake.leases = [lease("A")];
     await run({ trigger: "admin" });
-    expect(audits()[0]).toMatchObject({ actor_role: "admin", detail: expect.objectContaining({ trigger: "admin" }) });
+    expect(audits()[0]).toMatchObject({ actor_role: "admin", actor_user_id: null, detail: expect.objectContaining({ trigger: "admin" }) });
+  });
+
+  it("T8 (8.12): the person behind an admin pass or a manual check is the event's actor", async () => {
+    const id = "0b9f8c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";
+    fake.leases = [lease("A")];
+    await runDianRefresh({ trigger: "admin", actorUserId: id, maxSiigoRequests: 12 }, { getSiigo, deadline });
+    expect(audits()[0]).toMatchObject({ actor_role: "admin", actor_user_id: id });
+    vi.mocked(writeAuditEvent).mockClear();
+    fake.leases = [lease("A")];
+    await runDianRefresh({ trigger: "manual", actor: "employee", actorUserId: id, maxSiigoRequests: 12 }, { getSiigo, deadline });
+    expect(audits()[0]).toMatchObject({ actor_role: "employee", actor_user_id: id });
   });
 
   it("11.12 — the manual trigger writes as the session's role, and the dian.refresh event keeps `manual`", async () => {

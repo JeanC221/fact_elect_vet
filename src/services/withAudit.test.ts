@@ -16,10 +16,16 @@ vi.mock("next/server", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/db", async () => {
+  const { staffRowResult } = await import("@/test/staffSession");
+  return { getPool: () => ({ query: async () => staffRowResult() }) };
+});
 vi.mock("@/services/auditLog", () => ({ writeAuditEvent: vi.fn(async () => undefined) }));
 
 import { after } from "next/server";
 import { writeAuditEvent } from "@/services/auditLog";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { STAFF_ID, staffSessionToken } from "@/test/staffSession";
 import { withAudit } from "./withAudit";
 
 let adminCookie: string;
@@ -75,7 +81,7 @@ describe("withAudit", () => {
     expect(writeAuditEvent).toHaveBeenCalledTimes(1);
     expect(writeAuditEvent).toHaveBeenCalledWith({
       event: "invoice.emit", outcome: "ok", http_status: 200, consultation_id: "C-1", code: "Accepted",
-      actor_role: "admin", vercel_id: "iad1::abc",
+      actor_role: "admin", vercel_id: "iad1::abc", actor_user_id: null,
     });
   });
 
@@ -83,6 +89,22 @@ describe("withAudit", () => {
     await withAudit(describeEcho, async () => NextResponse.json({}))(post(employeeCookie));
     await settle();
     expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actor_role: "employee", vercel_id: null }));
+  });
+
+  it("T8 (8.12): a person's session writes their staff id; the shared login writes NULL", async () => {
+    await withAudit(describeEcho, async () => NextResponse.json({}))(post(`${SESSION_COOKIE_NAME}=${await staffSessionToken()}`));
+    await settle();
+    expect(writeAuditEvent).toHaveBeenLastCalledWith(expect.objectContaining({ actor_role: "employee", actor_user_id: STAFF_ID }));
+    await withAudit(describeEcho, async () => NextResponse.json({}))(post(adminCookie));
+    await vi.waitFor(() => expect(writeAuditEvent).toHaveBeenCalledTimes(2));
+    expect(writeAuditEvent).toHaveBeenLastCalledWith(expect.objectContaining({ actor_role: "admin", actor_user_id: null }));
+  });
+
+  it("T8 (8.12): the actor is the session's, whatever the describer returns", async () => {
+    const forged: AuditDescriber = () => ({ event: "invoice.emit", outcome: "ok", actor_role: "admin", actor_user_id: "11111111-1111-4111-8111-111111111111" } as never);
+    await withAudit(forged, async () => NextResponse.json({}))(post(employeeCookie));
+    await settle();
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actor_role: "employee", actor_user_id: null }));
   });
 
   it("the role is the session's as the request began: one that expires mid-request still gets its event", async () => {

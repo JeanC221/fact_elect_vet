@@ -154,7 +154,7 @@ describe("DELETE /api/credit-note-claims — task 3.6: credit_note_claim.admin_r
     await del();
     expect(await auditedEvents()).toEqual([{
       event: "credit_note_claim.admin_release", outcome: "ok", http_status: 200, code: "released", related_id: "60",
-      consultation_id: "7", document_id: "NC-S-2", detail: { previousStatus: "rejected" }, actor_role: "admin", vercel_id: null,
+      consultation_id: "7", document_id: "NC-S-2", detail: { previousStatus: "rejected" }, actor_role: "admin", vercel_id: null, actor_user_id: null,
     }]);
   });
 

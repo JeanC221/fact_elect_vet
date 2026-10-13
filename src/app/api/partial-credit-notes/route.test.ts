@@ -999,7 +999,7 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     expect(await auditedEvents()).toEqual([{
       event: "partial_credit_note.emit", outcome: "ok", actor_role: "employee", http_status: 200, code: "Draft",
       consultation_id: "7", related_id: "60", document_id: "NC-S-1", amount_cents: 10000,
-      detail: { persisted: true }, vercel_id: null,
+      detail: { persisted: true }, vercel_id: null, actor_user_id: null,
     }]);
     expect(audit.events[0].inTransaction).toBe(false);
   });
