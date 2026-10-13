@@ -8282,3 +8282,10 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `lock_timeout`/`statement_timeout`/espera del pool (§13.3, 8.5): si un atacante inunda la fila de IP de la clínica
   necesitaría estar detrás de su NAT; inundando un email solo bloquea a esa persona (que ya quedaría bloqueada a los 5
   fallos); con el pool de una instancia saturado, esa instancia responde «Espere 1 minuto» a todos. Sin medir en Vercel.
+- **(8.5/8.7, producción 2026-10-13, CORREGIDO) Todo login daba 500: `TypeError: a.get is not a function`.** `clientIpKey` llamaba a
+  `ipAddress(await headers())` de `@vercel/functions@3.9.11`, que toma cualquier objeto con propiedad `headers` por un `Request`
+  y lee `.headers.get`. El `ReadonlyHeaders` de Next (`HeadersAdapter`) tiene una propiedad `headers` interna (un objeto plano
+  con `Proxy`), sin `get` ⇒ la excepción rompía el login **compartido y el de cada persona**. Los tests pasaban porque usaban
+  `new Headers()`, que no la tiene. Ahora `clientIpKey` lee `headers.get("x-real-ip")` y un test de regresión usa el
+  `HeadersAdapter` real de Next (medido: con `ipAddress()` lanza el mismo error; con el cambio, no). Lección: los dobles de
+  tests de objetos de Next deben ser el objeto real. Otros usos de `ipAddress`: ninguno.

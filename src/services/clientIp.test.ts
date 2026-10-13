@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { HeadersAdapter } from "next/dist/server/web/spec-extension/adapters/headers";
 import { clientIpKey } from "./clientIp";
 
 const key = (headers: Record<string, string>) => clientIpKey(new Headers(headers));
@@ -6,6 +7,11 @@ const key = (headers: Record<string, string>) => clientIpKey(new Headers(headers
 describe("clientIpKey (task 8.5, §13.2-D.2)", () => {
   it("IPv4 from x-real-ip", () => {
     expect(key({ "x-real-ip": " 203.0.113.9 " })).toBe("203.0.113.9");
+  });
+
+  it("works with the object `await headers()` returns in Next (regression: production login 500)", () => {
+    const fromNext = HeadersAdapter.seal(new HeadersAdapter({ "x-real-ip": "203.0.113.9" }));
+    expect(clientIpKey(fromNext as unknown as Headers)).toBe("203.0.113.9");
   });
 
   it("never x-forwarded-for: the client writes it", () => {
