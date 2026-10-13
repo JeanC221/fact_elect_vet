@@ -7950,7 +7950,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (`CSP_KEY`, «el enforcing»). Pendiente 👤 Jean: tras el despliegue, emitir/consultar con DevTools abierto; vuelta atrás =
     revertir el commit.
 
-- [ ] **13.20 — README reescrito**
+- [x] **13.20 — README reescrito**
   - Modelo: **Sonnet**.
   - Archivos: `README.md`, `.env.example` (añadir las que lee el código y faltan; quitar las que no), `src/test/
     readmeEnv.test.ts` (nuevo).
@@ -7959,6 +7959,14 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `scripts/`; ningún archivo citado falta en el repo (test o grep anotado).
   - Commit: `docs: rewrite README against the current code`
   - Depende de: 13.5 (variables), 13.19 (estado de la CSP).
+  - Hecho (2026-10-13): README reescrito desde el código (versiones de `package.json`/`node_modules`, Node 24.x, tabla de
+    variables con su lector, scripts, estructura real, cuentas, workflows, respaldo, CSP enforce). Se quitaron las variables
+    sin lector (`SIIGO_CLIENT_ID/SECRET`, `PROVET_CLINIC_ID`, `SIIGO_SANDBOX_MODE` en el README) y la fila duplicada de
+    `PROVET_BASE_URL`. `.env.example`: añadida `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (la leía el código y faltaba). Test nuevo
+    `src/test/readmeEnv.test.ts` (7): variable del README ⇒ lector; variable leída ⇒ README (exclusiones explícitas:
+    `NODE_ENV`, `VITEST`, `SIIGO_SANDBOX_MODE`, `VERIFY_*`); README ↔ `.env.example`; cada `npm run`, `npx tsx scripts/…` y
+    archivo citado existe. Gates: `tsc` 0 · **4.028 tests / 152 archivos (1 omitido)**; `next build` no se ejecutó (solo
+    docs y un test). Pendiente 👤 Jean: ninguno.
 
 - [ ] **13.21 — Cierre de T13**
   - Modelo: **Sonnet** (docs).

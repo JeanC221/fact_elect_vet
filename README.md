@@ -1,278 +1,168 @@
 # Provet Cloud ↔ Siigo Nube Integrator
 
-Internal web application that automates DIAN-approved electronic invoicing for a Colombian veterinary clinic, bridging **Provet Cloud** (Practice Management System) with **Siigo Nube** (ERP/Accounting).
+Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `PROJECT_STATE.md`.
 
 ---
 
-## Tech Stack
+## Stack
 
-- **Framework:** Next.js 16.3.4 + React 19.3.0 (App Router, Server Components)
-- **Language:** TypeScript 5.5 (strict mode)
-- **Validation:** Zod 3.23 (runtime schema validation)
-- **Styling:** Tailwind CSS 3.4 (clinical UI palette)
-- **Forms:** React Hook Form 7.52 + @hookform/resolvers
-- **Icons:** Lucide React 0.427
-- **Testing:** Vitest 2.0 (unit + integration tests)
-- **Deployment:** Vercel (serverless, edge-runtime middleware)
+Versions are the ones in `package.json` / `package-lock.json`.
 
----
-
-## Prerequisites
-
-- **Node.js:** 18.17+ (LTS recommended)
-- **npm:** 9.0+ (or pnpm/yarn)
-- **Accounts:**
-  - Provet Cloud (veterinary PMS)
-  - Siigo Nube (Colombian ERP with DIAN electronic invoicing)
+| Piece | Version |
+|---|---|
+| Next.js (App Router) + React | 16.3.4 + 19.3.0 |
+| TypeScript (strict) | 5.9 (`^5.5.4`) |
+| Zod | 3.25 (`^3.23.8`) |
+| Tailwind CSS | 3.4 |
+| React Hook Form | 7.87 |
+| Postgres driver (`pg`, direct, no PostgREST) | 8.23 |
+| Tests | Vitest 4.1.11 |
+| Runtime | Node.js **24.x** (`engines` in `package.json`, same as CI) |
+| Hosting | Vercel, region `cle1` (`vercel.json`) |
+| Database | Postgres on Supabase |
 
 ---
 
-## Quick Start
-
-### 1. Clone & Install
+## Getting started
 
 ```bash
-git clone https://github.com/your-org/fact_vet.git
-cd fact_vet
 npm install
+cp .env.example .env.local   # then fill it in (table below)
+npm run dev                  # http://localhost:3000
 ```
 
-### 2. Environment Configuration
+There is no shared login: every person signs in with their own account (see [Accounts](#accounts)). Create the first one with `scripts/usuarios.ts` before opening the app.
 
-Copy the example environment file and fill in your credentials:
+### Environment variables
 
-```bash
-cp .env.example .env.local
-```
+`.env.example` has the same list with comments. `src/test/readmeEnv.test.ts` fails if this table and the code (`src/`, `scripts/`) disagree.
 
-Edit `.env.local` with your actual values:
+| Variable | Required | Read by | Purpose |
+|---|---|---|---|
+| `JWT_SECRET` | yes | `src/services/jwt.ts`, `auth.ts` | HMAC-SHA256 key for the session token (≥ 16 characters) |
+| `DATABASE_URL` | yes | `src/services/db.ts` | Postgres connection string (Supabase) |
+| `SUPABASE_DB_CA_CERT` | prod | `src/services/db.ts`, `scripts/usuarios.ts` | CA certificate (PEM) for strict TLS to the database |
+| `SIIGO_USERNAME` | yes | `src/services/siigoAuth.ts` | Siigo API user |
+| `SIIGO_ACCESS_KEY` | yes | `src/services/siigoAuth.ts` | Siigo API access key |
+| `SIIGO_PARTNER_ID` | yes | `src/services/siigoAuth.ts` | `Partner-Id` header sent on every Siigo request (3–100 alphanumeric characters) |
+| `SIIGO_API_BASE_URL` | no | `src/services/siigoConfig.ts` | Siigo endpoint; default `https://api.siigo.com` (sandbox: `https://api-sandbox.siigo.com`) |
+| `SIIGO_BASE_URL` | no | `src/services/siigoConfig.ts` | Legacy read-only alias of the above; never set both to different values (the app then fails without sending requests) |
+| `SIIGO_RECONCILE_DELAY_MS` | no | `src/app/api/invoices/route.ts`, `credit-notes/route.ts` | Wait before reconciling with Siigo after an ambiguous emission; default `2000` |
+| `PROVET_BASE_URL` | yes | `src/services/provetApi.ts`, `healthCheck.ts` | Tenant URL including the `provet_id`, e.g. `https://provetcloud.com/12345/api/0.1`; there is no safe default |
+| `PROVET_TOKEN_URL` | yes | `src/services/provetAuth.ts` | OAuth2 token endpoint of Provet |
+| `PROVET_CLIENT_ID` | yes | `src/services/provetAuth.ts` | OAuth2 client id |
+| `PROVET_CLIENT_SECRET` | yes | `src/services/provetAuth.ts` | OAuth2 client secret |
+| `PROVET_API_KEY` | yes | `src/services/healthCheck.ts` | Sent as `x-api-key` by the Provet health probe |
+| `PROVET_SYNC_WINDOW_DAYS` | no | `src/services/provetApi.ts` | Days back (`modified__gte`) the queue syncs; default `5`. An unbilled consultation older than the window leaves the queue |
+| `NEXT_PUBLIC_QUEUE_POLL_MS` | no | `src/hooks/useConsultationQueue.ts` | Queue refresh interval in ms (exposed to the browser; nothing sensitive); default `20000` |
+| `CRON_SECRET` | prod | `src/services/cronAuth.ts`, `src/proxy.ts` | Bearer secret for `POST /api/claims/reconcile` (≥ 32 characters; same value as the GitHub secret). Without it the endpoint answers 503 |
+| `RECONCILE_AUTO_RELEASE` | no | `src/services/claimReconciler.ts` | `on` enables automatic release of claims with proven absence; anything else = off |
+| `RECONCILE_MIN_AGE_MINUTES` | no | `src/mappers/claimReconciliation.ts` | Minimum age of a `pending` claim to be a reconciliation candidate; default 15, minimum 10 |
+| `CREDIT_NOTE_ALERT_BUSINESS_DAYS` | no | `src/mappers/creditNoteQueue.ts` | Business days after which a credit-note-queue item is `overdue`; positive integer, default `3` |
+| `BLOB_READ_WRITE_TOKEN` | no | `scripts/migrate-blob-to-postgres.ts` | Legacy: only for `npm run migrate:blob-to-postgres` |
 
-| Variable | Purpose | Example |
-|----------|---------|---------|
-| `JWT_SECRET` | HMAC-SHA256 signing key for session tokens | `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"` |
-| `SIIGO_PARTNER_ID` | Siigo API partner identifier | `your-partner-id` |
-| `SIIGO_USERNAME` | Siigo API username | `api-user@company.com` |
-| `SIIGO_ACCESS_KEY` | Siigo API access key | `your-access-key` |
-| `SIIGO_CLIENT_ID` | OAuth 2.0 client ID (Task 6.1) | `your-client-id` |
-| `SIIGO_CLIENT_SECRET` | OAuth 2.0 client secret (Task 6.1) | `your-client-secret` |
-| `SIIGO_API_BASE_URL` | Siigo API endpoint (`SIIGO_BASE_URL` is a legacy read-only alias; never set both to different values) | `https://api-sandbox.siigo.com` (sandbox) or `https://api.siigo.com` (production) |
-| `PROVET_API_KEY` | Provet Cloud API key | `your-api-key` |
-| `PROVET_CLINIC_ID` | Provet clinic identifier | `12345` |
-| `PROVET_BASE_URL` | Provet API endpoint | `https://api.provetcloud.com` |
-| `PROVET_BASE_URL` | Provet API endpoint (must include the tenant's `provet_id`; no safe default exists) | `https://provetcloud.com/12345/api/0.1` (EU) or `https://us.provetcloud.com/12345/api/0.1` (US) |
-| `PROVET_SYNC_WINDOW_DAYS` | Days back to sync via `modified__gte` (avoids silent truncation once the clinic has >1000 recent records) | `5` (default if unset; was 30 before task 2.16) |
-| `NEXT_PUBLIC_QUEUE_POLL_MS` | Consultation queue auto-refresh interval in ms — each refresh triggers 6 Provet calls in parallel. Rate-limit weight per call is `ceil(page_size/endpoint_default)`, currently unconfirmed per endpoint (needs production credentials, see Provet REST API Schema) | `20000` (default if unset; raise if real limits are tight) |
+`NODE_ENV` is set by Next.js; do not declare it.
 
-### Per-person accounts (T8)
+### Accounts
 
-Staff sign in with their own account (`staff_users` table; schema in `docs/SQL_T8_identidad.sql`). There is no web panel: Jean manages accounts from his machine with `scripts/usuarios.ts` (needs `DATABASE_URL` and `SUPABASE_DB_CA_CERT`; output must be a terminal).
+Staff accounts live in the `staff_users` table (`docs/SQL_T8_identidad.sql`). There is no web panel; an administrator manages them from their machine with `scripts/usuarios.ts` (needs `DATABASE_URL` and `SUPABASE_DB_CA_CERT`; output must be a terminal). Roles: `admin`, `employee` (`recepcion` is an alias).
 
 ```bash
 npx tsx scripts/usuarios.ts crear --email ana@clinica.co --nombre "Ana Pérez" --rol recepcion
-npx tsx scripts/usuarios.ts resetear|desactivar|reactivar|cerrar-sesiones --email ana@clinica.co
+npx tsx scripts/usuarios.ts resetear --email ana@clinica.co
+npx tsx scripts/usuarios.ts desactivar --email ana@clinica.co
+npx tsx scripts/usuarios.ts reactivar --email ana@clinica.co
+npx tsx scripts/usuarios.ts cerrar-sesiones --email ana@clinica.co
 npx tsx scripts/usuarios.ts listar
 ```
 
-- `crear`/`resetear` print a temporary password once; the person must change it at first login (minimum 10, maximum 128 characters; every page redirects to `/settings/password` until then).
-- Passwords are hashed with scrypt N=2^17; changes to a person (reset, deactivate, revoke) take effect in ≤ 60 s (per-instance cache).
-- Accounts in `staff_users` are the only login (the shared per-role login was removed in T8 8.20; its env vars are no longer read).
-
-### 3. Run Development Server
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
+- `crear` / `resetear` print a temporary password once; the person must change it at first login (10–128 characters). Until then every page redirects to `/settings/password`.
+- Passwords are hashed with scrypt N=2^17. Resets, deactivations and revocations take effect in ≤ 60 s (per-instance cache).
 
 ---
 
-## Development Workflow
+## Scripts
 
-### Available Scripts
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build |
+| `npm test` | `vitest run` |
+| `npm run lint` | `tsc --noEmit` |
+| `npm run typecheck` | Same as `lint` |
+| `npm run migrate:blob-to-postgres` | One-off migration from the old Vercel Blob storage (needs `BLOB_READ_WRITE_TOKEN`) |
 
-| Command | Purpose |
-|---------|---------|
-| `npm run dev` | Start development server (hot reload) |
-| `npm run build` | Create production build |
-| `npm start` | Start production server |
-| `npm run test` | Run Vitest test suite |
-| `npm run lint` | TypeScript type checking (zero errors) |
-| `npm run typecheck` | Alias for `lint` |
+CI (`.github/workflows/ci.yml`) runs three gates on every push/PR to `main`: `npx tsc --noEmit`, `npx vitest run`, `env -u NODE_ENV npx next build`. Run the same three before every commit.
 
-### Testing
-
-```bash
-npm run test
-```
-
-Runs all unit and integration tests with Vitest. Target: **100% pass rate**.
-
-### Type Safety
-
-```bash
-npm run lint
-```
-
-Enforces strict TypeScript compliance. Zero `any` types allowed.
+The other files in `scripts/` (`medir-*.ts`, `probar-*.ts`, `verificar-*.ts`, `smoke-h11.ts`, `buscar-cedula-provet.ts`) are manual measurement/verification tools against real or sandbox APIs. Read the header of each before running it; the `probar-*` ones refuse to run unless `SIIGO_SANDBOX_MODE=true` and a sandbox user are set.
 
 ---
 
-## Deployment to Vercel
-
-### Option A: Vercel CLI (Recommended)
-
-1. **Install Vercel CLI:**
-   ```bash
-   npm install -g vercel
-   ```
-
-2. **Login & Link Project:**
-   ```bash
-   vercel login
-   vercel link
-   ```
-
-3. **Set Environment Variables:**
-   ```bash
-   vercel env add JWT_SECRET
-   vercel env add SIIGO_PARTNER_ID
-   vercel env add SIIGO_USERNAME
-   vercel env add SIIGO_ACCESS_KEY
-   vercel env add SIIGO_CLIENT_ID
-   vercel env add SIIGO_CLIENT_SECRET
-   vercel env add SIIGO_API_BASE_URL
-   vercel env add PROVET_API_KEY
-   vercel env add PROVET_CLINIC_ID
-   vercel env add PROVET_BASE_URL
-   ```
-
-4. **Deploy:**
-   ```bash
-   vercel --prod
-   ```
-
-### Option B: Vercel Dashboard (Git Integration)
-
-1. Push code to GitHub/GitLab/Bitbucket
-2. Import project at [vercel.com/new](https://vercel.com/new)
-3. Configure environment variables in project settings
-4. Deploy (automatic on every push to `main`)
-
-### Custom Domain
-
-1. Go to Vercel Dashboard → Project → Settings → Domains
-2. Add your domain (e.g., `invoicing.vetclinic.com`)
-3. Configure DNS records (A/CNAME) as instructed
-
----
-
-## Production Checklist
-
-Before going live, verify:
-
-- [ ] All environment variables set in Vercel dashboard
-- [ ] `SIIGO_API_BASE_URL` points to `https://api.siigo.com` (not sandbox)
-- [ ] Test login flow with real employee credentials
-- [ ] Verify Siigo API connectivity (check OAuth token retrieval)
-- [ ] Issue a test invoice in production (validate DIAN acceptance)
-- [ ] Confirm PDF/XML downloads work
-- [ ] Test credit note emission (annulment flow)
-- [ ] Verify cookie security flags (`HttpOnly`, `Secure`, `SameSite=Strict`)
-- [ ] Check HTTPS enforcement (redirect HTTP → HTTPS)
-- [ ] Review security headers (HSTS, X-Frame-Options, CSP)
-
----
-
-## Maintenance & Troubleshooting
-
-### Credential Rotation
-
-**JWT Secret:**
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-```
-Update `JWT_SECRET` in Vercel env vars. All active sessions will be invalidated.
-
-**A person's password / lost device:** each person changes their own password at
-`/settings/password` (closes their other sessions). An admin resets it or revokes
-sessions with `npx tsx scripts/usuarios.ts resetear|cerrar-sesiones --email <correo>`
-(effective in ≤ 60 s). No Vercel env var is involved.
-
-**Siigo/Provet API Keys:**
-Regenerate in respective dashboards and update env vars. No downtime required.
-
-### Common Issues
-
-**Issue:** "Invalid credentials" on login
-- **Cause:** wrong password, unknown email, or a deactivated account (all answer the same on purpose)
-- **Fix:** check the account with `npx tsx scripts/usuarios.ts listar`; reset it with `usuarios.ts resetear`
-
-**Issue:** Siigo API returns `requests_limit` (429)
-- **Cause:** Exceeded 100 req/min (production) or 10 req/min (sandbox)
-- **Fix:** System automatically retries with exponential backoff. Wait 1-2 minutes.
-
-**Issue:** Invoice stuck in "Draft" status
-- **Cause:** Siigo/DIAN service unavailable (503)
-- **Fix:** Check Siigo status page. System saves as draft for manual retry.
-
-**Issue:** PDF/XML download fails
-- **Cause:** Invoice not yet stamped by DIAN
-- **Fix:** Wait for DIAN acceptance (check status badge), then retry download.
-
-### Monitoring Logs
-
-- **Vercel Dashboard:** Real-time logs for all serverless functions
-- **Browser Console:** Client-side errors (check Network tab for API calls)
-- **Siigo Dashboard:** API request history and error details
-
----
-
-## Security Notes
-
-- **Zero Hardcoded Secrets:** All credentials stored in environment variables
-- **HTTPS Enforcement:** Mandatory for production (automatic on Vercel)
-- **JWT Expiration:** 24-hour session tokens (configurable in `src/services/auth.ts`)
-- **Cookie Security:** `HttpOnly`, `Secure`, `SameSite=Strict` flags prevent XSS/CSRF
-- **DIAN Compliance:** All invoices comply with Colombian electronic invoicing regulations (Resolution 948)
-- **Rate Limiting:** Siigo API enforces 100 req/min (production) / 10 req/min (sandbox)
-
----
-
-## Project Structure
+## Project structure
 
 ```
-fact_vet/
-├── src/
-│   ├── app/              # Next.js App Router pages
-│   │   ├── login/        # Authentication page
-│   │   ├── settings/     # Catalog mapping & credentials
-│   │   └── page.tsx      # Main dashboard
-│   ├── components/       # Reusable UI components
-│   ├── mappers/          # Pure data transformation functions
-│   ├── services/         # API clients (Provet, Siigo, Auth)
-│   └── middleware.ts     # Edge runtime auth guard
-├── .env.example          # Environment variable template
-├── vercel.json           # Vercel deployment config
-├── next.config.js        # Next.js configuration
-├── tailwind.config.ts    # Tailwind CSS configuration
-└── package.json          # Dependencies & scripts
+src/
+├── app/            # App Router pages and API routes (api/invoices, credit-notes, consultations, invoice-history, claims/reconcile, health, …)
+│   ├── settings/   # credentials, mapping, password, profile
+│   └── login/
+├── components/     # UI (queue, history, drawers, panels, forms)
+├── hooks/          # client hooks (queue polling/cache, edit lock, history pages)
+├── mappers/        # pure transformations and rules (Provet → Siigo payloads, queue state, authz)
+├── schemas/        # Zod schemas shared by client and server
+├── services/       # server side: Provet/Siigo clients, db stores, auth, reconciliation
+├── mocks/          # test fixtures; kept out of the production bundle (src/test/noMocksInProduction.test.ts)
+├── test/           # cross-cutting tests (CSP headers, mocks, backup workflow, this README)
+└── proxy.ts        # route guard (Next 16 `proxy`, Node.js runtime)
+scripts/            # operator and measurement tools (run with `npx tsx`)
+docs/               # SQL_*.sql (schema), AUDIT_REPORT.md, RESTAURACION_T3.md, design notes
+.github/workflows/  # ci.yml, backup.yml, reconcile-claims.yml
+vercel.json         # region and security headers
 ```
+
+Authentication: `src/proxy.ts` verifies the signed session cookie on every non-public route; admin-only routes need the `admin` role in the token.
+
+---
+
+## Operations
+
+### Scheduled jobs (GitHub Actions)
+
+| Workflow | Schedule | What it does | Needs |
+|---|---|---|---|
+| `reconcile-claims.yml` | hourly at :23 | `POST /api/claims/reconcile` on production | secret `CRON_SECRET`, variable `APP_BASE_URL` |
+| `backup.yml` | 02:17 America/Bogotá (+ a keep-alive read at 14:43) | `pg_dump` of `public` as the read-only `backup_reader` role, test restore into a throwaway Postgres 17, `age` encryption, uploaded as an artifact | secrets `BACKUP_DATABASE_URL`, `SUPABASE_DB_CA_CERT`; variable `BACKUP_AGE_RECIPIENT` |
+
+Restoring a backup: `docs/RESTAURACION_T3.md` (needs the private `age` key, which is not in GitHub, Vercel or the repo). Role setup: `docs/SQL_T3_rol_respaldo.sql`.
+
+### Database
+
+Schema lives in `docs/SQL_*.sql` (applied by hand in Supabase; there is no migration runner).
+
+### Deployment
+
+Vercel with Git integration: set the variables above in the project settings and push to `main`. Security headers (HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and an enforced `Content-Security-Policy`) come from `vercel.json` and are asserted by `src/test/vercelSecurityHeaders.test.ts`. A bad CSP leaves pages blank: after changing it, load the app with DevTools open and issue/query normally; roll back by reverting the commit.
+
+### Credential rotation
+
+- `JWT_SECRET`: replace it in Vercel; all sessions are invalidated.
+- A person's password or lost device: they change it at `/settings/password`; an administrator runs `usuarios.ts resetear` or `cerrar-sesiones`.
+- Siigo / Provet keys: regenerate them in the provider, then update the variables in Vercel.
+
+### Common problems
+
+| Symptom | Cause / fix |
+|---|---|
+| Login says "invalid credentials" | Wrong password, unknown email or deactivated account (answered identically on purpose). Check with `usuarios.ts listar` |
+| `/api/claims/reconcile` answers 503 | `CRON_SECRET` unset or shorter than 32 characters |
+| Siigo answers 429 | Rate limit; the client waits and retries within a bounded budget (`src/services/siigoApi.ts`) |
+| PDF/XML download fails | The document is not yet accepted by the DIAN; retry after the status changes |
+| The app fails before sending to Siigo | `SIIGO_API_BASE_URL` and `SIIGO_BASE_URL` set to different values |
+
+Logs: Vercel dashboard (functions) and browser DevTools (client).
 
 ---
 
 ## License
 
-Internal use only — proprietary software for veterinary clinic operations.
-
----
-
-## Support
-
-For technical issues or questions, contact the development team or refer to:
-- [Next.js Documentation](https://nextjs.org/docs)
-- [Siigo Nube API Docs](https://developers.siigo.com)
-- [Provet Cloud API Docs](https://developers.provetcloud.com)
-- [DIAN Electronic Invoicing](https://www.dian.gov.co/FacturaElectronica)
-
+Internal use only — proprietary software.
