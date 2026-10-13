@@ -7210,7 +7210,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     Tests: `verifySession.test.ts` (+3), `passwordChange.test.ts` (+1), `loginRateLimitStore.test.ts` (+2).
     Total **3959/3959**, `tsc` limpio.
 
-- [ ] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
+- [x] **8.17 — 👤 Fase 0 y 1: SQL + despliegue en modo compartido**
   - Modelo: **Sonnet** — guía la sesión y registra; Jean ejecuta.
   - Jean: aplica `SQL_T8_identidad.sql`, corre V1–Vn, confirma `LEGACY_SHARED_LOGIN` ausente u `on`, despliega.
     **Antes de desplegar (8.16):** regenerar `ADMIN_PASSWORD_HASH` y `EMPLOYEE_PASSWORD_HASH` con
@@ -7228,7 +7228,10 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - **Pendiente 👤 Jean (secretos, no automatizable aquí):** regenerar `ADMIN_PASSWORD_HASH` y
       `EMPLOYEE_PASSWORD_HASH` con `gen-password-hash.ts` (2^17) en Vercel (Production y Preview); confirmar
       `LEGACY_SHARED_LOGIN` ausente u `on`; desplegar 8.16; verificar login con el par actual.
-    - **Pendiente:** respaldo nocturno verde tras el despliegue (RLS, 13.1-E).
+    - **Cierre (2026-10-13):** respaldo nocturno **#22 verde** (2:41 AM Bogotá, 39 s, `main` en `67618eb`, tras el
+      despliegue; #21 y anteriores también verdes). Hashes `ADMIN_/EMPLOYEE_PASSWORD_HASH`: **omitidos**, 8.19 apagó el
+      login compartido (`LEGACY_SHARED_LOGIN=off`) y el código los ignora; solo harían falta si se revierte a `on`.
+      No se abrió el log del run para ver la línea `relrowsecurity`.
 
 - [ ] **8.18 — 👤 Fase 2 y 3: usuarios y verificación**
   - Modelo: **Sonnet**.
