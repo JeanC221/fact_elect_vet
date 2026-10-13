@@ -387,7 +387,8 @@ async function apply(pass: Pass, claim: ReconcileCandidate, decision: ClaimDecis
         try {
           const closed = await inTransaction(async (client) => {
             const result = await closeFoundInvoice(client, identity, action.invoiceId);
-            if (result.outcome === "ok") await insertHistoryRow(client, entry, null); // task 8.11: the claim's attempt_by
+            // Task 8.11: the document is the attempt owner's; the system only confirmed it.
+            if (result.outcome === "ok") await insertHistoryRow(client, entry, result.attemptBy);
             return result.outcome;
           });
           return closed === "ok" ? { code, persisted: true } : CHANGED;
@@ -404,10 +405,12 @@ async function apply(pass: Pass, claim: ReconcileCandidate, decision: ClaimDecis
         const creditNote = scanned.creditNote;
         if (!creditNote || creditNote.id !== action.creditNoteId) throw new Error(`Nota crédito ausente para ${action.creditNoteId}.`);
         const closed = await inTransaction(async (client) => {
-          if (!(await lockClaimIdentity(client, identity))) return false;
+          const locked = await lockClaimIdentity(client, identity);
+          if (!locked) return false;
           if (!(await closeAnnulmentClaim(identity.consultationId, action, client))) return false;
           // Same rows as `recordAnnulment`: the credit note's, and the original → `Annulled` only if `Accepted` (11.9a).
-          await writeAnnulmentRows(client, { consultationId: identity.consultationId, invoiceId: action.invoiceId }, creditNote, claim.attemptStartedAt, null); // task 8.11: the claim's attempt_by
+          // Task 8.11: both carry the annulment's owner (`attempt_by` of the locked `annulling` attempt).
+          await writeAnnulmentRows(client, { consultationId: identity.consultationId, invoiceId: action.invoiceId }, creditNote, claim.attemptStartedAt, locked.attemptBy);
           return true;
         });
         return closed ? { code, persisted: true } : CHANGED;

@@ -7060,13 +7060,41 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
   - Commit: `feat(invoices): stamp the emitting staff member on fiscal rows`
   - Depende de: 8.6, 8.9.
 
-- [ ] **8.11 — Reconciliación y reparación copian `attempt_by`**
+- [x] **8.11 — Reconciliación y reparación copian `attempt_by`**
   - Modelo: **Opus** — reconciliación.
   - Archivos: `claimReconciliationStore.ts`, `invoiceHistoryRepair.ts` (+ tests).
   - Cambio: §13.2-F, fila de T6. Sin cambio de decisión ni de tope de peticiones.
   - Aceptación: claim `pending` con `attempt_by` reconciliado ⇒ fila con `emitted_by` = ese id; sin `attempt_by` ⇒ `NULL`.
   - Commit: `feat(reconcile): carry the attempt owner onto reconciled rows`
   - Depende de: 8.9.
+  - **Resultado (2026-10-13):** `attempt_by` se lee **bajo el bloqueo del claim**, en la misma transacción que la fila.
+    Reconciliación: `closeFoundInvoice` devuelve `attemptBy` con `RETURNING attempt_by` del mismo `UPDATE` guardado
+    por identidad (sigue siendo atómico si el cliente no está en transacción) ⇒ `insertHistoryRow(…, attemptBy)`;
+    `lockClaimIdentity` expone `attemptBy` ⇒ el cierre de `annulling` pasa el anulador a `writeAnnulmentRows` (NC
+    `emitted_by`; original `annulled_by` solo si `Accepted`, regla 11.9a sin cambios; NC no aceptada ⇒ su fila igual
+    lleva al anulador, que la aceptación tardía copia luego al original). Reparación: `claimStillConfirms` devuelve
+    `attempt_by` del claim re-bloqueado (`invoice_claims` o `credit_note_claims`) ⇒ `emitted_by` de la fila y
+    `annulled_by` del original; `already_present` conserva el suyo. Ninguna decisión, estado ni tope de peticiones
+    cambia. Llamadores con `null` que quedan: solo las rutas (**8.10**) y `scripts/verificar-lock-nc.ts`.
+    **Desvío:** `releaseAnnulmentIfProven` (`annulling` → `emitted` por ausencia probada) ahora pone
+    `attempt_by = NULL`, igual que `releaseAnnulmentClaim` (8.9 a): sin esto, un claim `emitted` quedaba a nombre del
+    anulador y una reparación posterior de la factura lo habría copiado a `emitted_by`. Con eso, todo camino a
+    `emitted` deja el emisor o `NULL`, nunca al anulador.
+    **Aceptación (tests):** fakes que leen el SQL (columna seleccionada / `RETURNING` / `attempt_by = NULL` en el
+    `SET`): reconciliado con `attempt_by` ⇒ `emitted_by` = ese id; sin él ⇒ `NULL`; anulación ⇒ anulador en NC y
+    original (el original conserva su `emitted_by`); NC `Rejected`/`Draft` ⇒ solo la NC; parcial ⇒ `emitted_by` de
+    `credit_note_claims`; valor leído bajo el re-bloqueo, no antes; check/ausencia/ambigua no tocan `attempt_by`.
+    **9/9 mutaciones** (cada `null` en lugar del actor, cada columna fuera del `SELECT`/`RETURNING`, sin
+    `attempt_by = NULL`) ⇒ tests fallan. **Postgres 16 real** (tablas mínimas + `ALTER` literales de T6/T11/T8,
+    stores reales, Siigo simulado): **5/5** (reconciliado con/sin actor, anulación reconciliada con FK reales,
+    liberación por ausencia ⇒ `attempt_by NULL`, reparación de factura/NC total/NC parcial). Total **3926/3926**,
+    `tsc` y `next build` limpios.
+    `/code-review high`: 4 hallazgos, 2 aplicados (condición redundante en `closeFoundInvoice`; test de la rama NC
+    no aceptada). Descartados: #1 una factura huérfana cuyo claim pasó por una anulación liberada se repara con
+    `emitted_by NULL` aunque el emisor se supo ⇒ límite aceptado en 8.9 (`attempt_by` = solo el intento vigente);
+    arreglarlo exige otra columna (cambio de esquema, fuera de alcance; caso raro: emisión con `persisted: false` +
+    anulación rechazada antes de reparar); #2 mover el cierre de anulación a una función del store ⇒ refactor sin
+    cambio de comportamiento, fuera de alcance.
 
 - [ ] **8.12 — `actor_user_id` en la auditoría**
   - Modelo: **Sonnet** — columna ya creada; fontanería con tests, sin estado fiscal.

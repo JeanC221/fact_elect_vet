@@ -21,6 +21,8 @@ const { fake } = vi.hoisted(() => {
     candidates: [] as unknown[],
     leaseError: null as Error | null,
     changed: new Set<string>(),
+    /** Task 8.11 — `attempt_by` of each claim (absent = `NULL`). */
+    attemptBy: new Map<string, string>(),
     failInsert: false,
     partials: [] as string[],
     mode: "production" as string | Error,
@@ -92,9 +94,11 @@ vi.mock("@/services/claimReconciliationStore", () => {
     closeFoundInvoice: vi.fn(async (_client: unknown, i: ClaimIdentity, invoiceId: string) => {
       if (changed(i)) return { outcome: "claim_changed" };
       fake.claims.set(i.consultationId, { status: "emitted", invoiceId });
-      return { outcome: "ok" };
+      return { outcome: "ok", attemptBy: fake.attemptBy.get(i.consultationId) ?? null };
     }),
-    lockClaimIdentity: vi.fn(async (_client: unknown, i: ClaimIdentity) => (changed(i) ? null : { absentCount: 0, absentGapElapsed: false, attemptStartReliable: true, lastError: null })),
+    lockClaimIdentity: vi.fn(async (_client: unknown, i: ClaimIdentity) =>
+      changed(i) ? null : { absentCount: 0, absentGapElapsed: false, attemptStartReliable: true, lastError: null, attemptBy: fake.attemptBy.get(i.consultationId) ?? null },
+    ),
     recordCheck: vi.fn(async (i: ClaimIdentity) => (changed(i) ? { outcome: "claim_changed" } : { outcome: "ok" })),
     recordAbsent: vi.fn(async (i: ClaimIdentity) => (changed(i) ? { outcome: "claim_changed" } : { outcome: "ok", absentCount: 1, firstAbsentAt: new Date() })),
     markAmbiguous: vi.fn(async (i: ClaimIdentity) => {
@@ -200,7 +204,7 @@ import {
 import { writeAuditEvent } from "@/services/auditLog";
 import * as store from "@/services/claimReconciliationStore";
 import { closeAnnulmentClaim } from "@/services/invoiceClaims";
-import { writeAnnulmentRows } from "@/services/invoiceHistoryStore";
+import { insertHistoryRow, writeAnnulmentRows } from "@/services/invoiceHistoryStore";
 import { listHistoryOrphans, repairHistoryOrphan } from "@/services/invoiceHistoryRepair";
 import { SiigoApiError } from "@/services/siigoApi";
 
@@ -245,6 +249,7 @@ beforeEach(() => {
   fake.candidates = [];
   fake.leaseError = null;
   fake.changed = new Set();
+  fake.attemptBy = new Map();
   fake.failInsert = false;
   fake.partials = [];
   fake.mode = "production";
@@ -268,6 +273,7 @@ beforeEach(() => {
   getSiigo.mockClear();
   getSiigo.mockImplementation(async () => ({ accessToken: "tok", partnerId: "P1" }));
   vi.mocked(writeAuditEvent).mockClear();
+  vi.mocked(insertHistoryRow).mockClear();
   for (const fn of [store.leaseCandidates, store.recordCheck, store.recordAbsent, store.markAmbiguous, store.releaseIfProven, store.releaseAnnulmentIfProven, store.closeFoundInvoice, store.inTransaction]) {
     vi.mocked(fn).mockClear();
   }
@@ -577,6 +583,46 @@ describe("runClaimReconciliation — Siigo quota and failures", () => {
   it("an invalid cap throws before anything", async () => {
     await expect(run({ maxSiigoRequests: 0 })).rejects.toBeInstanceOf(RangeError);
     expect(store.leaseCandidates).not.toHaveBeenCalled();
+  });
+});
+
+/** Task 8.11 — the reconciled row carries the attempt owner (the system only confirmed the document). */
+describe("runClaimReconciliation — attempt owner (task 8.11)", () => {
+  it("pending claim with attempt_by, reconciled → the history row's emitted_by is that id", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    fake.attemptBy.set("C1", "u-1");
+    await run();
+    expect(insertHistoryRow).toHaveBeenCalledTimes(1);
+    expect(insertHistoryRow).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ invoiceId: "INV-1", consultationId: "C1" }), "u-1");
+  });
+
+  it("pending claim without attempt_by → emitted_by NULL", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[listed("INV-1", "KEYC1")]];
+    fake.invoiceDetails.set("INV-1", invoiceBody("INV-1"));
+    await run();
+    expect(insertHistoryRow).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ invoiceId: "INV-1" }), null);
+  });
+
+  it("annulling claim → the credit note's rows carry the annulment's owner from the locked claim", async () => {
+    fake.candidates = [candidate("ANN", { status: "annulling", invoiceId: "INV-9", claimedAt: new Date(NOW.getTime() - 30 * DAY) })];
+    fake.creditNotePages = [[{ id: "NC-1", invoice: { id: "INV-9" } }]];
+    fake.creditNoteDetails.set("NC-1", { id: "NC-1", invoice: { id: "INV-9" }, stamp: { status: "Accepted", cufe: "CUDE" } });
+    fake.attemptBy.set("ANN", "u-annul");
+    await run();
+    expect(writeAnnulmentRows).toHaveBeenCalledWith(expect.anything(), { consultationId: "ANN", invoiceId: "INV-9" }, expect.objectContaining({ id: "NC-1" }), expect.any(Date), "u-annul");
+  });
+
+  it("credit note not accepted by the DIAN (claim stays annulling) → its row still carries the annulment's owner", async () => {
+    fake.candidates = [candidate("ANN", { status: "annulling", invoiceId: "INV-9", claimedAt: new Date(NOW.getTime() - 30 * DAY) })];
+    fake.creditNotePages = [[{ id: "NC-1", invoice: { id: "INV-9" } }]];
+    fake.creditNoteDetails.set("NC-1", { id: "NC-1", invoice: { id: "INV-9" }, stamp: { status: "Rejected", cufe: "CUDE" } });
+    fake.attemptBy.set("ANN", "u-annul");
+    await run();
+    expect(closeAnnulmentClaim).toHaveBeenCalledWith("ANN", expect.objectContaining({ creditNoteStatus: "Rejected" }), expect.anything());
+    expect(writeAnnulmentRows).toHaveBeenCalledWith(expect.anything(), { consultationId: "ANN", invoiceId: "INV-9" }, expect.objectContaining({ id: "NC-1" }), expect.any(Date), "u-annul");
   });
 });
 

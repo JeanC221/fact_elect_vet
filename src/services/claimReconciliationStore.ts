@@ -134,6 +134,12 @@ export interface LockedClaim {
   absentGapElapsed: boolean;
   attemptStartReliable: boolean;
   lastError: string | null;
+  /**
+   * Task 8.11 — `attempt_by` of the locked attempt: whoever started it (the
+   * emission's owner on `pending`/`unknown`, the annulment's on `annulling`),
+   * `null` for a shared login or the system. The rows a close writes carry it.
+   */
+  attemptBy: string | null;
 }
 
 interface LockedRow {
@@ -145,6 +151,7 @@ interface LockedRow {
   reconcile_absent_count: number;
   absent_gap_elapsed: boolean | null;
   attempt_reliable: boolean;
+  attempt_by: string | null;
 }
 
 /**
@@ -162,7 +169,7 @@ export async function lockClaimIdentity(
   const result = await client.query<LockedRow>(
     `SELECT status, idempotency_key, invoice_id, ${ATTEMPT_US("")}::text AS attempt_us, last_error,
        reconcile_absent_count, reconcile_first_absent_at <= now() - $2::int * interval '1 minute' AS absent_gap_elapsed,
-       ${RELIABLE_START("")} AS attempt_reliable
+       ${RELIABLE_START("")} AS attempt_reliable, attempt_by
      FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE`,
     [identity.consultationId, gap],
   );
@@ -181,6 +188,7 @@ export async function lockClaimIdentity(
     absentGapElapsed: row.absent_gap_elapsed === true,
     attemptStartReliable: row.attempt_reliable === true,
     lastError: row.last_error,
+    attemptBy: row.attempt_by ?? null,
   };
 }
 
@@ -280,22 +288,26 @@ export async function recordAbsent(identity: ClaimIdentity): Promise<AbsentOutco
  * §8.2-D «1 coincidencia + detalle OK» — `pending`/`unknown` → `emitted` on the
  * document Siigo holds, inside the CALLER's transaction (6.7 inserts the
  * history row in the same one). Never `markClaimEmitted`: it has no guard (§H 4.2).
+ * Task 8.11 — `attemptBy` is the closed attempt's `attempt_by`, read by the
+ * same guarded `UPDATE` (`RETURNING`): the history row's `emitted_by`.
  */
 export async function closeFoundInvoice(
   client: Queryable,
   identity: ClaimIdentity,
   invoiceId: string,
-): Promise<{ outcome: "ok" } | ClaimChanged> {
+): Promise<{ outcome: "ok"; attemptBy: string | null } | ClaimChanged> {
   requireStatus(identity, EMISSION, "closeFoundInvoice");
   if (!invoiceId.trim()) throw new Error(`closeFoundInvoice sin id de factura (${identity.consultationId}).`);
   if (!(await lockClaimIdentity(client, identity))) return CHANGED;
-  const updated = await client.query(
+  const updated = await client.query<{ attempt_by: string | null }>(
     `UPDATE invoice_claims
      SET status = 'emitted', invoice_id = $6, resolved_at = now(), last_error = NULL, ${RESET_EVIDENCE}
-     WHERE ${IDENTITY_WHERE}`,
+     WHERE ${IDENTITY_WHERE}
+     RETURNING attempt_by`,
     [...identityParams(identity), invoiceId],
   );
-  return updated.rowCount ? { outcome: "ok" } : CHANGED;
+  const row = updated.rows[0];
+  return row ? { outcome: "ok", attemptBy: row.attempt_by ?? null } : CHANGED;
 }
 
 export interface ReleaseOptions {
@@ -344,14 +356,16 @@ export async function releaseIfProven(identity: ClaimIdentity, options: ReleaseO
 /**
  * §8.2-D «`annulling` sin motivo, 0 probado» with auto-release on — back to
  * `emitted`: no credit note exists, the invoice is still alive (same end
- * state as `releaseAnnulmentClaim` after a 4xx).
+ * state as `releaseAnnulmentClaim` after a 4xx, `attempt_by` cleared included:
+ * the annulment overwrote the emission's owner, and an `emitted` claim never
+ * names someone who did not emit the invoice — task 8.11).
  */
 export async function releaseAnnulmentIfProven(identity: ClaimIdentity, options: ReleaseOptions): Promise<ReleaseOutcome> {
   requireStatus(identity, ["annulling"], "releaseAnnulmentIfProven");
   return releaseOrRecordAbsent(
     identity,
     options,
-    `UPDATE invoice_claims SET status = 'emitted', resolved_at = now(), last_error = NULL, ${RESET_EVIDENCE}`,
+    `UPDATE invoice_claims SET status = 'emitted', resolved_at = now(), last_error = NULL, attempt_by = NULL, ${RESET_EVIDENCE}`,
   );
 }
 

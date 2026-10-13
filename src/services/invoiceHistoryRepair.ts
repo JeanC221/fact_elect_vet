@@ -288,22 +288,29 @@ async function readFromSiigo(target: Target, deps: RepairDeps): Promise<Prepared
   return { kind: "annulment", originalInvoiceId: reversed, response: flat };
 }
 
-/** Re-lock the claim and check it is still the one that was read. */
-async function claimStillConfirms(client: PoolClient, target: Target): Promise<boolean> {
+/**
+ * Re-lock the claim and check it is still the one that was read; `null` =
+ * it moved. Task 8.11 — returns the locked claim's `attempt_by`: whoever asked
+ * for the document (the system only confirms it). An `emitted` claim names the
+ * emitter, or `null` once an annulment was released (`releaseAnnulmentClaim`,
+ * `releaseAnnulmentIfProven`); an `annulled` one names the annulment's owner.
+ */
+async function claimStillConfirms(client: PoolClient, target: Target): Promise<{ attemptBy: string | null } | null> {
   if (target.kind === "partial_credit_note") {
-    const locked = await client.query<{ status: string; siigo_credit_note_id: string | null }>(
-      "SELECT status, siigo_credit_note_id FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE",
+    const locked = await client.query<{ status: string; siigo_credit_note_id: string | null; attempt_by: string | null }>(
+      "SELECT status, siigo_credit_note_id, attempt_by FROM credit_note_claims WHERE provet_credit_note_id = $1 FOR UPDATE",
       [target.provetCreditNoteId],
     );
     const row = locked.rows[0];
-    return row?.status === "resolved" && row.siigo_credit_note_id === target.documentId;
+    return row?.status === "resolved" && row.siigo_credit_note_id === target.documentId ? { attemptBy: row.attempt_by ?? null } : null;
   }
-  const locked = await client.query<{ status: string; invoice_id: string | null }>(
-    "SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE",
+  const locked = await client.query<{ status: string; invoice_id: string | null; attempt_by: string | null }>(
+    "SELECT status, invoice_id, attempt_by FROM invoice_claims WHERE consultation_id = $1 FOR UPDATE",
     [target.consultationId],
   );
   const row = locked.rows[0];
-  return row?.status === (target.kind === "invoice" ? "emitted" : "annulled") && row.invoice_id === target.documentId;
+  const confirms = row?.status === (target.kind === "invoice" ? "emitted" : "annulled") && row.invoice_id === target.documentId;
+  return confirms ? { attemptBy: row.attempt_by ?? null } : null;
 }
 
 class Abort extends Error {
@@ -318,7 +325,8 @@ async function writeRow(target: Target, prepared: Prepared): Promise<RepairOutco
   let broken = false;
   try {
     await client.query("BEGIN");
-    if (!(await claimStillConfirms(client, target))) throw new Abort({ outcome: "claim_changed" });
+    const claim = await claimStillConfirms(client, target);
+    if (!claim) throw new Abort({ outcome: "claim_changed" });
 
     let entry: InvoiceHistoryEntry;
     let annulledOriginal: InvoiceHistoryEntry | null = null;
@@ -371,7 +379,7 @@ async function writeRow(target: Target, prepared: Prepared): Promise<RepairOutco
       throw new Error(`Combinación de reparación imposible: ${target.kind}/${prepared.kind}`);
     }
 
-    const written = await insertHistoryRow(client, entry, null); // task 8.11: the claim's attempt_by
+    const written = await insertHistoryRow(client, entry, claim.attemptBy);
     if (!written.inserted) {
       // Written by someone else since the first check (the route, another repair).
       await client.query("ROLLBACK");
@@ -380,7 +388,7 @@ async function writeRow(target: Target, prepared: Prepared): Promise<RepairOutco
     let originalChanged = false;
     if (annulOriginal) {
       // Same rule and statement as `recordAnnulment` (rule of `buildAnnulmentHistory`).
-      originalChanged = await markOriginalAnnulled(client, annulOriginal.invoiceId, annulOriginal.observations, null); // task 8.11: the claim's attempt_by
+      originalChanged = await markOriginalAnnulled(client, annulOriginal.invoiceId, annulOriginal.observations, claim.attemptBy);
     }
     await client.query("COMMIT");
     return {

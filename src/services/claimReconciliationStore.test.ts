@@ -20,6 +20,8 @@ interface Row {
   checked_us: number | null;
   absent_count: number;
   first_absent_us: number | null;
+  /** Task 8.11 — who started the attempt; `null` = shared login / system. */
+  attempt_by: string | null;
 }
 
 const MIN = 60_000_000;
@@ -75,6 +77,7 @@ const { db, queryMock, releaseMock } = vi.hoisted(() => {
     if (/reconcile_absent_count = LEAST\(reconcile_absent_count \+ 1, 32767\)/.test(set)) next.absent_count = Math.min(r.absent_count + 1, 32767);
     if (/reconcile_first_absent_at = NULL/.test(set)) next.first_absent_us = null;
     if (/reconcile_first_absent_at = COALESCE\(reconcile_first_absent_at, now\(\)\)/.test(set)) next.first_absent_us = r.first_absent_us ?? db.nowUs;
+    if (/attempt_by = NULL/.test(set)) next.attempt_by = null;
     return next;
   }
 
@@ -138,6 +141,7 @@ const { db, queryMock, releaseMock } = vi.hoisted(() => {
             reconcile_absent_count: r.absent_count,
             absent_gap_elapsed: r.first_absent_us === null ? null : r.first_absent_us <= db.nowUs - gap * MIN,
             attempt_reliable: reliable(r),
+            ...(/\battempt_by\b/.test(text) ? { attempt_by: r.attempt_by } : {}),
           },
         ],
       };
@@ -149,8 +153,15 @@ const { db, queryMock, releaseMock } = vi.hoisted(() => {
       if (!r || !whereHolds(text, r, params)) return { rowCount: 0, rows: [] };
       const next = applySet(text, r, params);
       db.rows.set(id, next);
+      const returning = text.slice(text.indexOf("RETURNING"));
       const rows = /RETURNING/.test(text)
-        ? [{ reconcile_absent_count: next.absent_count, reconcile_first_absent_at: toDate(next.first_absent_us) }]
+        ? [
+            {
+              reconcile_absent_count: next.absent_count,
+              reconcile_first_absent_at: toDate(next.first_absent_us),
+              ...(/\battempt_by\b/.test(returning) ? { attempt_by: next.attempt_by } : {}),
+            },
+          ]
         : [];
       return { rowCount: 1, rows };
     }
@@ -202,6 +213,7 @@ function seed(id: string, row: Partial<Row> & { status: string }) {
     checked_us: null,
     absent_count: 0,
     first_absent_us: null,
+    attempt_by: null,
     ...row,
   });
 }
@@ -540,7 +552,7 @@ describe("closeFoundInvoice", () => {
   it.each(["pending", "unknown"] as const)("%s → emitted on the found invoice, evidence wiped", async (status) => {
     seed("c", { status, last_error: status === "unknown" ? "timeout" : null, absent_count: 1, first_absent_us: NOW - MIN });
     const identity = await identityOf("c");
-    expect(await closeFoundInvoice(txClient, identity, "INV-77")).toEqual({ outcome: "ok" });
+    expect(await closeFoundInvoice(txClient, identity, "INV-77")).toEqual({ outcome: "ok", attemptBy: null });
     expect(db.rows.get("c")).toMatchObject({
       status: "emitted",
       invoice_id: "INV-77",
@@ -686,6 +698,70 @@ describe("releaseAnnulmentIfProven", () => {
   it("refuses an emission identity", async () => {
     const identity: ClaimIdentity = { consultationId: "c", status: "pending", idempotencyKey: "K", invoiceId: null, attemptStartedUs: "1" };
     await expect(releaseAnnulmentIfProven(identity, { absentGapMin: 10 })).rejects.toThrow(/no aplica/);
+  });
+});
+
+/**
+ * Task 8.11 — the attempt's owner travels from the locked claim to the rows a
+ * close writes; a release back to `emitted` never leaves the annulment's owner
+ * on a claim that now stands for the emission.
+ */
+describe("attempt owner (task 8.11)", () => {
+  it("closeFoundInvoice returns the closed attempt's attempt_by from its own guarded UPDATE", async () => {
+    seed("c", { status: "pending", attempt_by: "u-1" });
+    const identity = await identityOf("c");
+    expect(await closeFoundInvoice(txClient, identity, "INV-1")).toEqual({ outcome: "ok", attemptBy: "u-1" });
+    expect(db.rows.get("c")!.attempt_by).toBe("u-1");
+  });
+
+  it("closeFoundInvoice: attempt_by NULL → attemptBy null", async () => {
+    seed("c", { status: "unknown", last_error: "timeout" });
+    const identity = await identityOf("c");
+    expect(await closeFoundInvoice(txClient, identity, "INV-1")).toEqual({ outcome: "ok", attemptBy: null });
+  });
+
+  it("closeFoundInvoice reads attempt_by in the same statement that closes the claim", async () => {
+    seed("c", { status: "pending", attempt_by: "u-1" });
+    const identity = await identityOf("c");
+    queryMock.mockClear();
+    await closeFoundInvoice(txClient, identity, "INV-1");
+    const update = queryMock.mock.calls.map(([sql]) => String(sql)).find((sql) => sql.trim().startsWith("UPDATE invoice_claims"))!;
+    expect(update).toMatch(/SET status = 'emitted'[\s\S]*WHERE[\s\S]*RETURNING attempt_by\s*$/);
+  });
+
+  it("lockClaimIdentity reports attempt_by of the locked row (the annulment's owner on annulling)", async () => {
+    seed("a", { status: "annulling", invoice_id: "INV-A", claimed_us: NOW - 90 * 24 * 60 * MIN, attempt_by: "u-annul" });
+    const identity = await identityOf("a");
+    expect(await lockClaimIdentity(txClient, identity)).toMatchObject({ attemptBy: "u-annul" });
+    db.rows.get("a")!.attempt_by = null;
+    expect(await lockClaimIdentity(txClient, identity)).toMatchObject({ attemptBy: null });
+  });
+
+  it("releaseAnnulmentIfProven → emitted with attempt_by cleared (the annulment's owner did not emit the invoice)", async () => {
+    seed("a", { status: "annulling", invoice_id: "INV-A", claimed_us: NOW - 90 * 24 * 60 * MIN, attempt_by: "u-annul" });
+    const identity = await identityOf("a");
+    await recordAbsent(identity);
+    advance(11);
+    expect(await releaseAnnulmentIfProven(identity, { absentGapMin: 10 })).toEqual({ outcome: "released" });
+    expect(db.rows.get("a")).toMatchObject({ status: "emitted", invoice_id: "INV-A", attempt_by: null });
+  });
+
+  it("releaseAnnulmentIfProven not proven → stays annulling, attempt_by kept", async () => {
+    seed("a", { status: "annulling", invoice_id: "INV-A", claimed_us: NOW - 90 * 24 * 60 * MIN, attempt_by: "u-annul" });
+    const identity = await identityOf("a");
+    expect((await releaseAnnulmentIfProven(identity, { absentGapMin: 10 })).outcome).toBe("not_proven");
+    expect(db.rows.get("a")).toMatchObject({ status: "annulling", attempt_by: "u-annul" });
+  });
+
+  it("check, absent and ambiguous writes never touch attempt_by", async () => {
+    seed("c", { status: "pending", attempt_by: "u-1" });
+    const identity = await identityOf("c");
+    await recordCheck(identity);
+    await recordAbsent(identity);
+    await markAmbiguous(identity, 2);
+    expect(db.rows.get("c")).toMatchObject({ status: "unknown", attempt_by: "u-1" });
+    const writes = queryMock.mock.calls.map(([sql]) => String(sql)).filter((sql) => sql.trim().startsWith("UPDATE invoice_claims"));
+    for (const sql of writes) expect(sql.slice(sql.indexOf("SET"), sql.indexOf("WHERE"))).not.toContain("attempt_by");
   });
 });
 
