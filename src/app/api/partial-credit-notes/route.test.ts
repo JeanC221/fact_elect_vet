@@ -39,8 +39,14 @@ vi.mock("@/services/creditNoteClaims", async () => {
 const { invoicesTable, dbState, dbQuery } = vi.hoisted(() => {
   const invoicesTable = new Map<string, Record<string, unknown>>();
   // Task 10.23 — `catalog_mapping.items` as the item guard reads it (`null` = no row).
-  const dbState = { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null, mappingItems: null as unknown };
-  const dbQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
+  // Task 8.10 — `staff`: the `staff_users` row behind a person session (`null` = none).
+  const dbState = { failOn: [] as string[], snapshot: null as Map<string, Record<string, unknown>> | null, mappingItems: null as unknown, staff: null as null | Record<string, unknown> };
+  const dbQuery = vi.fn(async (sql: string | { text: string }, params: unknown[] = []) => {
+    // `staffUserStore` passes a config object (`query_timeout`).
+    if (typeof sql !== "string") {
+      if (sql.text.includes("FROM staff_users")) return dbState.staff ? { rowCount: 1, rows: [dbState.staff] } : { rowCount: 0, rows: [] };
+      throw new Error(`Unexpected SQL in test: ${sql.text}`);
+    }
     const q = sql.trim();
     if (dbState.failOn.some((f) => q.includes(f))) throw new Error(`simulated DB failure on: ${q.slice(0, 40)}`);
     if (q === "BEGIN") dbState.snapshot = new Map(invoicesTable);
@@ -140,6 +146,8 @@ import {
   CreditNoteExceedsInvoiceError,
 } from "@/services/creditNoteClaims";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
+import { STAFF_ID, staffRow, staffSessionToken } from "@/test/staffSession";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const B = "https://provet.example/api/0.1";
 const ORIGINAL = provetInvoiceRawSchema.parse({ id: 50, url: `${B}/invoice/50/`, status: 3, consultation: `${B}/consultation/7/`, total_with_vat: 300, credit_note: false });
@@ -201,6 +209,7 @@ beforeEach(() => {
   dbState.failOn = [];
   dbState.snapshot = null;
   dbState.mappingItems = SAVED_ITEMS;
+  dbState.staff = null;
 });
 
 /**
@@ -1081,5 +1090,41 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     await POST(post(body({ ...validPayload(), observations: "nota del staff" })));
 
     expect(JSON.stringify(await auditedEvents())).not.toMatch(/Toby|Tarjeta|CUFE|nota/);
+  });
+});
+
+/**
+ * Task 8.10 — the actor of a partial credit note is the SESSION's staff
+ * member: the claim's `attempt_by` and the row's `emitted_by`; a shared
+ * (`legacy:*`) login writes `NULL`. A body naming one is ignored.
+ */
+describe("POST /api/partial-credit-notes — task 8.10: the session's staff member on the claim and the row", () => {
+  const FORGED = "11111111-2222-4333-8444-555555555555";
+  const rowEmittedBy = () => dbQuery.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO invoices")).map(([, params]) => (params as unknown[])[13]);
+
+  async function asPerson(requestBody: unknown) {
+    dbState.staff = staffRow();
+    const personCookie = `${SESSION_COOKIE_NAME}=${await staffSessionToken()}`;
+    return POST(requestWithCookie("http://localhost/api/partial-credit-notes", personCookie, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Idempotency-Key": "IDEMNC123" }, body: JSON.stringify(requestBody),
+    }));
+  }
+
+  it("a person session → `attempt_by` and `emitted_by` = the session's id; a forged `emittedBy` in the body is ignored", async () => {
+    const res = await asPerson({ ...body(), emittedBy: FORGED, actorUserId: FORGED });
+
+    expect(res.status).toBe(200);
+    expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: STAFF_ID }));
+    expect(rowEmittedBy()).toEqual([STAFF_ID]);
+    expect(JSON.stringify([vi.mocked(acquireCreditNoteClaim).mock.calls, dbQuery.mock.calls])).not.toContain(FORGED);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
+  });
+
+  it("the shared login (`legacy:*`) → `NULL` on both, even with an `emittedBy` in the body", async () => {
+    const res = await POST(post({ ...body(), emittedBy: FORGED }));
+
+    expect(res.status).toBe(200);
+    expect(acquireCreditNoteClaim).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }));
+    expect(rowEmittedBy()).toEqual([null]);
   });
 });

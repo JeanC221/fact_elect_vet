@@ -9,6 +9,8 @@ import {
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
+import { STAFF_ID, staffRow, staffSessionToken } from "@/test/staffSession";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 /**
  * D0 added a session guard to every route handler, so these tests now send a
@@ -22,11 +24,6 @@ beforeAll(async () => {
   process.env.JWT_SECRET = TEST_JWT_SECRET;
   sessionCookie = await issueSessionCookie(ADMIN_SESSION);
 });
-
-/** Authenticated request builder — same signature as the plain `new Request`. */
-function authed(url: string, init: RequestInit = {}) {
-  return requestWithCookie(url, sessionCookie, init);
-}
 
 /**
  * The mock fixture's line carries `price` (VAT-exclusive). The mapper never
@@ -74,8 +71,16 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     connectFails: false,
     snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
     log: [] as string[],
+    /** Task 8.10 — the `staff_users` row behind a person session; `null` = no such user. */
+    staff: null as null | Record<string, unknown>,
   };
-  const queryMock = vi.fn(async (sql: string, params: unknown[] = []) => {
+  const queryMock = vi.fn(async (sqlOrConfig: string | { text: string; values?: unknown[] }, params: unknown[] = []) => {
+    // Task 8.10 — `staffUserStore` passes a config object (`query_timeout`).
+    if (typeof sqlOrConfig !== "string") {
+      if (sqlOrConfig.text.includes("FROM staff_users")) return db.staff ? { rowCount: 1, rows: [db.staff] } : { rowCount: 0, rows: [] };
+      throw new Error(`Unexpected SQL in test: ${sqlOrConfig.text}`);
+    }
+    const sql = sqlOrConfig;
     const id = String(params[0] ?? "");
     const head = sql.trim().split(/\s+/).slice(0, 3).join(" ");
     db.log.push(head);
@@ -277,6 +282,7 @@ function resetDb() {
   db.connectFails = false;
   db.snapshot = null;
   db.log = [];
+  db.staff = null;
 }
 
 /** Task 10.25 — the id of `provetInvoice`'s ordinary invoice. */
@@ -305,11 +311,11 @@ async function drawerRows(ids: ReadonlyArray<string | null | undefined>) {
   }));
 }
 
-function makeRequest(body: unknown, idempotencyKey?: string): NextRequest {
+function makeRequest(body: unknown, idempotencyKey?: string, cookie = sessionCookie): NextRequest {
   sentItems = (body as { payload?: { items?: typeof sentItems } } | null)?.payload?.items ?? [];
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
-  return authed("http://localhost/api/invoices", { method: "POST", headers, body: JSON.stringify(body) });
+  return requestWithCookie("http://localhost/api/invoices", cookie, { method: "POST", headers, body: JSON.stringify(body) });
 }
 
 /** Task 2.5 — every pre-claim call receives the request deadline. */
@@ -2540,5 +2546,64 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     await vi.waitFor(() => expect(audit.events).toHaveLength(1));
     audit.release();
     await auditedEvents();
+  });
+});
+
+/**
+ * Task 8.10 — the actor on the claim (`attempt_by`) and the history row
+ * (`emitted_by`) is the SESSION's staff member, never a field of the body; a
+ * shared (`legacy:*`) login writes `NULL`.
+ */
+describe("POST /api/invoices — task 8.10: the session's staff member on the claim and the row", () => {
+  const stamped = { id: "INV-ACT", number: 42, cufe: "CUFE-ACT", status: "Accepted" as const, observations: undefined };
+  const FORGED = "11111111-2222-4333-8444-555555555555";
+  const claimParams = () => queryMock.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO invoice_claims")).map(([, params]) => params);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+
+  async function asPerson(body: unknown) {
+    db.staff = staffRow({ role: "admin" });
+    return POST(makeRequest(body, undefined, `${SESSION_COOKIE_NAME}=${await staffSessionToken({ role: "admin" })}`));
+  }
+
+  it("a person session → `attempt_by` and `emitted_by` = the session's id; a forged `emittedBy` in the body is ignored", async () => {
+    const res = await asPerson({ ...validBody, emittedBy: FORGED, actorUserId: FORGED });
+
+    expect(res.status).toBe(200);
+    expect(claimParams()).toEqual([[CONSULTATION_ID, expect.any(String), STAFF_ID]]);
+    expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
+    expect(JSON.stringify(queryMock.mock.calls)).not.toContain(FORGED);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
+  });
+
+  it("the shared login (`legacy:*`) → `NULL` on both, even with an `emittedBy` in the body", async () => {
+    const res = await POST(makeRequest({ ...validBody, emittedBy: FORGED }));
+
+    expect(res.status).toBe(200);
+    expect(claimParams()).toEqual([[CONSULTATION_ID, expect.any(String), null]]);
+    expect(db.invoices.get("INV-ACT")?.[13]).toBeNull();
+    expect(JSON.stringify(queryMock.mock.calls)).not.toContain(FORGED);
+  });
+
+  it("the row reconciled after an ambiguous POST carries the session's id too", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure."));
+    vi.mocked(reconcileInvoice).mockResolvedValue(stamped);
+
+    const res = await asPerson(validBody);
+
+    expect(res.status).toBe(200);
+    expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
   });
 });

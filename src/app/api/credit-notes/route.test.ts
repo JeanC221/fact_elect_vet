@@ -222,6 +222,8 @@ import {
   issueSessionCookie,
   requestWithCookie,
 } from "@/test/sessionRequest";
+import { STAFF_ID, staffRowResult, staffSessionToken } from "@/test/staffSession";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 let sessionCookie: string;
 beforeAll(async () => {
@@ -1370,5 +1372,83 @@ describe("POST /api/credit-notes — task 3.4: audit event after the response", 
     await vi.waitFor(() => expect(audit.events).toHaveLength(1));
     audit.release();
     await auditedEvents();
+  });
+});
+
+/**
+ * Task 8.10 — the actor of an annulment is the SESSION's staff member: the
+ * claim's `attempt_by`, the credit note's `emitted_by` and the original's
+ * `annulled_by`; a shared (`legacy:*`) login writes `NULL`. The body cannot
+ * name one: the schema is `.strict()`, so a request carrying it is refused
+ * before anything is read or claimed.
+ */
+describe("POST /api/credit-notes — task 8.10: the session's staff member on the claim and the rows", () => {
+  const accepted = { id: "NC-ACT", cufe: "CUFE-NC-ACT", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } };
+  const FORGED = "11111111-2222-4333-8444-555555555555";
+  const txParams = (match: string) => txQueryMock.mock.calls.filter(([sql]) => String(sql).includes(match)).map(([, params]) => params as unknown[]);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryMock.mockReset();
+    txQueryMock.mockReset();
+    txDefault();
+    // `staffUserStore` passes a config object (`query_timeout`); everything else is the claim fallback.
+    queryMock.mockImplementation(async (sql: unknown) =>
+      typeof sql === "object" && sql !== null && String((sql as { text: string }).text).includes("FROM staff_users")
+        ? staffRowResult({ role: "admin" })
+        : { rowCount: 1, rows: [] });
+    catalogQueryMock.mockReset();
+    catalogConfigured();
+    vi.mocked(fetchInvoiceSource).mockReset();
+    vi.mocked(fetchInvoiceSource).mockResolvedValue(sourceInvoice());
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(submitMirroredCreditNote).mockResolvedValue(accepted);
+  });
+
+  async function asPerson(body: unknown) {
+    const cookie = `${SESSION_COOKIE_NAME}=${await staffSessionToken({ role: "admin" })}`;
+    return POST(requestWithCookie("http://localhost/api/credit-notes", cookie, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Idempotency-Key": "IDEM-NC-ACT" }, body: JSON.stringify(body),
+    }));
+  }
+
+  it("a person session → `attempt_by`, the credit note's `emitted_by` and the original's `annulled_by` = the session's id", async () => {
+    const res = await asPerson(annulRequest);
+
+    expect(res.status).toBe(200);
+    expect(txParams("attempt_by = $3")).toEqual([[CONSULTATION_ID, "INV-1", STAFF_ID]]);
+    expect(txParams("INSERT INTO invoices").map((p) => p[13])).toEqual([STAFF_ID]);
+    expect(txParams("UPDATE invoices SET status = 'Annulled'").map((p) => p[2])).toEqual([STAFF_ID]);
+    expect(invoicesTable.get("INV-1")?.status).toBe("Annulled");
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
+  });
+
+  it("the credit note reconciled after an ambiguous POST carries the session's id too", async () => {
+    vi.mocked(submitMirroredCreditNote).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure."));
+    vi.mocked(reconcileCreditNote).mockResolvedValue(accepted);
+
+    const res = await asPerson(annulRequest);
+
+    expect(res.status).toBe(200);
+    expect(txParams("INSERT INTO invoices").map((p) => p[13])).toEqual([STAFF_ID]);
+    expect(txParams("UPDATE invoices SET status = 'Annulled'").map((p) => p[2])).toEqual([STAFF_ID]);
+  });
+
+  it("the shared login (`legacy:*`) → `NULL` on the claim and both rows", async () => {
+    const res = await POST(postCreditNote(annulRequest));
+
+    expect(res.status).toBe(200);
+    expect(txParams("attempt_by = $3")).toEqual([[CONSULTATION_ID, "INV-1", null]]);
+    expect(txParams("INSERT INTO invoices").map((p) => p[13])).toEqual([null]);
+    expect(txParams("UPDATE invoices SET status = 'Annulled'").map((p) => p[2])).toEqual([null]);
+  });
+
+  it("a body naming an actor (`emittedBy`/`actorUserId`) → 400, nothing claimed, nothing sent", async () => {
+    for (const forged of [{ emittedBy: FORGED }, { actorUserId: FORGED }]) {
+      const res = await asPerson({ ...annulRequest, ...forged });
+      expect(res.status).toBe(400);
+    }
+    expect(txQueryMock).not.toHaveBeenCalled();
+    expect(submitMirroredCreditNote).not.toHaveBeenCalled();
   });
 });

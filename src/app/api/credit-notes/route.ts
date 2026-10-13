@@ -35,6 +35,7 @@ import { toStampRead } from "@/services/siigoDianStatus";
 import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { withAudit } from "@/services/withAudit";
 import { describeAnnulmentEmit } from "@/mappers/auditEvent";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
@@ -175,6 +176,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
   let consultationId: string | null = null;
   let claimHeld = false;
   // Set once the claim's fate (release / mark-annulled / deliberately left
@@ -256,7 +259,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
      */
     const annulled = async (response: SiigoCreditNoteResponse) => {
       claimResolved = true;
-      const history = await recordAnnulment({ consultationId: id, invoiceId, response, actorUserId: null }); // task 8.10: the session's staff member
+      const history = await recordAnnulment({ consultationId: id, invoiceId, response, actorUserId });
       return NextResponse.json({ ...response, history });
     };
 
@@ -273,7 +276,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // invoice this consultation emitted, so the POST and the reconciliation
     // below (both keyed on `payload.invoice`, which 12.4 builds from the
     // `invoiceId` it read) always target the claimed invoice.
-    await acquireAnnulmentClaim(consultationId, invoiceId, null); // task 8.10: the session's staff member
+    await acquireAnnulmentClaim(consultationId, invoiceId, actorUserId);
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of
     // the POST, never out of the reconciliation reserve.

@@ -21,6 +21,7 @@ import {
   releaseCreditNoteClaim,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 import { withAudit } from "@/services/withAudit";
 import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
@@ -99,6 +100,8 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
 
   let parsed: z.infer<typeof requestSchema>;
   try {
@@ -201,7 +204,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       idempotencyKey,
       amountCents: analysis.totalCents,
       invoiceTotalCents,
-      actorUserId: null, // task 8.10: the session's staff member
+      actorUserId,
     });
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
@@ -239,7 +242,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       consultationId: analysis.consultationId,
       siigoInvoiceId: payload.invoice,
       response,
-      actorUserId: null, // task 8.10: the session's staff member
+      actorUserId,
     });
     return NextResponse.json({ ...response, provetCreditNoteId, history });
   } catch (err) {

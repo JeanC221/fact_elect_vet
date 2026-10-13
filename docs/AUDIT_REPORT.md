@@ -7052,13 +7052,36 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     copia desfasada (sin las columnas de T6) y corre con claims nuevos; #7 duplicación entre fakes de dos archivos
     de test, patrón del repo (cada test lleva su fake).
 
-- [ ] **8.10 — Rutas fiscales pasan el actor**
+- [x] **8.10 — Rutas fiscales pasan el actor**
   - Modelo: **Opus** — rutas de emisión y anulación.
   - Archivos: `invoices/route.ts`, `credit-notes/route.ts`, `partial-credit-notes/route.ts` (+ tests).
   - Cambio: el id sale de `guard.payload` (8.6), nunca del cuerpo; `legacy:*` ⇒ `null`.
   - Aceptación: un cuerpo con `emittedBy` falso se ignora (test); la fila de historial lleva el id de la sesión.
   - Commit: `feat(invoices): stamp the emitting staff member on fiscal rows`
   - Depende de: 8.6, 8.9.
+  - **Resultado (2026-10-13):** cada ruta calcula `actorUserId = sessionUserId(guard.payload)` una vez, justo tras
+    `requireSession`, y lo pasa a los 6 sitios que llevaban `null`: `acquireInvoiceClaim` + `recordInvoiceEmission`
+    (factura, también la reconciliada tras un POST ambiguo: comparten el cierre `emitted`), `acquireAnnulmentClaim` +
+    `recordAnnulment` (anulación, también la reconciliada), `acquireCreditNoteClaim` + `recordPartialCreditNote` (NC
+    parcial). Ningún esquema de petición gana campo de actor. Cuerpo con `emittedBy`/`actorUserId`: factura y NC
+    parcial ⇒ Zod lo descarta (200, se usa la sesión); anulación ⇒ **400** (`creditNoteRequestSchema` ya es
+    `.strict()`), sin claim ni POST. Llamador con `null` que queda: solo `scripts/verificar-lock-nc.ts`.
+    **Aceptación (tests):** sesión de persona (fixture `staffSession`; los fakes de BD responden la lectura de
+    `staff_users`, que llega como objeto `{ text, values, query_timeout }`) ⇒ `attempt_by` (parámetro del claim) y
+    `emitted_by` (`$14` del `INSERT INTO invoices`) = `STAFF_ID`; anulación ⇒ además `annulled_by` (`$3`) del original;
+    caminos reconciliados ⇒ igual; `legacy:*` ⇒ `NULL` en todos; el id falso del cuerpo no aparece en ninguna sentencia;
+    el evento de auditoría lleva el mismo `actor_user_id`. **6/6 mutaciones** (cada sitio de vuelta a `null`) ⇒ tests
+    fallan. Total **3953/3953**, `tsc` y `next build` limpios. Intermitente ajeno al cambio:
+    `queueStateStore.test.ts` («bounded on the server by what is left of the 5 s», test de tiempo) falló 2 de 6
+    corridas completas bajo carga; pasa aislado.
+    `/code-review high`: 7 hallazgos, 2 aplicados (#3 test del camino reconciliado de la anulación; #6 `asPerson`
+    reutiliza `makeRequest` con cookie opcional en vez de copiar la derivación de `sentItems`). Descartados: #1 un
+    claim que pasó por una anulación liberada pierde al emisor ⇒ límite aceptado en 8.9/8.11 (`attempt_by` = solo el
+    intento vigente); #2 la NC parcial verifica el argumento, no el parámetro SQL ⇒ el SQL de `attempt_by` lo fijan
+    los tests de `creditNoteClaims` (8.9); #4 el 400 de la anulación prueba `.strict()` ⇒ es el contrato vigente de
+    esa ruta, y es más estricto que «se ignora»; #5 que `requireSession` devuelva `userId` ⇒ refactor de 6 rutas
+    (incluye las de 8.12), fuera de alcance; #7 `withAudit` vuelve a verificar la sesión ⇒ diseño de 8.12 (caché de
+    60 s de 8.3), fuera de alcance.
 
 - [x] **8.11 — Reconciliación y reparación copian `attempt_by`**
   - Modelo: **Opus** — reconciliación.

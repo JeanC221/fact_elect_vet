@@ -34,6 +34,7 @@ import {
   AmbiguousConsultationInvoiceError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
@@ -409,6 +410,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // Task 8.10 — the actor comes from the session, never from the body; `legacy:*` ⇒ `null`.
+  const actorUserId = sessionUserId(guard.payload);
   let consultationId: string | null = null;
   let claimHeld = false;
   // Task 6.3 — set only where Siigo refused the POST itself (a provable 4xx).
@@ -608,7 +611,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           snapshot,
           paymentMethod,
           stampRequested: payload.stamp.send,
-          actorUserId: null, // task 8.10: the session's staff member
+          actorUserId,
         }),
       });
 
@@ -624,7 +627,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    await acquireInvoiceClaim(consultationId, emissionKey, null); // task 8.10: the session's staff member
+    await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
     claimHeld = true;
 
     const rateLimitWaits = { count: 0 };
