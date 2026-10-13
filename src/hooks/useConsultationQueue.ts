@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
-import { buildConsultationQueue } from "@/mappers/consultationQueue";
-import { mockClients, mockConsultations, mockPatients } from "@/mocks/provet";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { getDeviceId } from "./deviceIdStorage";
@@ -20,17 +18,10 @@ import {
   writeQueueCache,
 } from "./consultationQueueCache";
 
-/** Static mock rows — the only fallback, seeded solely on a network error. */
-const MOCK_ROWS: ConsultationQueueRow[] = buildConsultationQueue(
-  mockConsultations,
-  mockClients,
-  mockPatients,
-);
-
 const FETCH_ERROR: TranslatedError = {
   code: "provet_refresh_failed",
   message:
-    "No se pudieron consultar las atenciones en Provet. Mostrando datos de respaldo.",
+    "No se pudieron consultar las atenciones en Provet.",
   severity: "warning",
   quickAction: "none",
   retryable: false,
@@ -85,7 +76,7 @@ export interface UseConsultationQueueResult {
   fetchError: TranslatedError | null;
   /** Days of history behind the queue (server `meta`); null until the first live fetch. Display only. */
   syncWindowDays: number | null;
-  /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cache/mock rows are not verified). */
+  /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cached rows are not verified). */
   queueStateStatus: QueueStateStatus | null;
   handleRefresh: () => Promise<RefreshResult>;
   clearFetchError: () => void;
@@ -137,7 +128,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       } catch {
         isNetworkError = true; // TypeError: offline / CORS / DNS
       }
-      const next = decideAfterFetch(liveRows, rowsRef.current, isNetworkError, MOCK_ROWS);
+      const next = decideAfterFetch(liveRows, rowsRef.current, isNetworkError);
       rowsRef.current = next;
       setRows(next);
       if (!isNetworkError) {
@@ -156,7 +147,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
           });
         }
       } else {
-        // Cached or mock rows: their queueState is not the server's current word.
+        // Cached rows: their queueState is not the server's current word.
         setQueueStateStatus("unavailable");
         setFetchError({ ...FETCH_ERROR, message: serverMessage ?? FETCH_ERROR.message });
       }

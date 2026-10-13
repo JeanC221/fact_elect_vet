@@ -77,21 +77,19 @@ export function buildInitialRows(cached: ConsultationQueueRow[] | null): Consult
 }
 
 /**
- * Pure fallback decision (directive: only seed mocks on an explicit network
- * error). A network error = a thrown fetch OR a non-2xx HTTP status.
+ * Pure fallback decision. A network error = a thrown fetch OR a non-2xx HTTP status.
  * - success → the fresh live rows, as they are (nothing carried over from prev).
  * - success with empty live rows → [] (genuinely no consultations, not error).
- * - network error + prev empty → seed mocks so the dashboard remains usable.
+ * - network error + prev empty → [] (never invented rows; the caller shows the notice).
  * - network error + prev non-empty → keep prev (never wipe shown data).
  */
 export function decideAfterFetch(
   liveRows: ConsultationQueueRow[],
   prevRows: ConsultationQueueRow[],
   isNetworkError: boolean,
-  mockRows: ConsultationQueueRow[],
 ): ConsultationQueueRow[] {
   if (!isNetworkError) return liveRows;
-  return prevRows.length > 0 ? prevRows : mockRows;
+  return prevRows;
 }
 
 /**
@@ -200,7 +198,7 @@ export interface QueueNotice {
  *     there and something downstream filtered it out.
  *
  * Returns null when there is nothing to explain (rows present, or no meta
- * because the render came from cache or the mock fallback).
+ * because the render came from cache).
  */
 export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined): QueueNotice | null {
   if (rowCount > 0 || !meta) return null;

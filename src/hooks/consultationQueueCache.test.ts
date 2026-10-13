@@ -103,34 +103,31 @@ describe("buildInitialRows", () => {
 });
 
 describe("decideAfterFetch", () => {
-  const mockRows = [row({ id: "MOCK-1" })];
-
   it("returns the live rows untouched on success (nothing carried over from prev)", () => {
     const prev = [row({ id: "CON-1", total: 1 })];
     const live = [row({ id: "CON-1", total: 2 })];
-    const out = decideAfterFetch(live, prev, false, mockRows);
+    const out = decideAfterFetch(live, prev, false);
     expect(out).toBe(live);
   });
 
   it("returns empty on success with no live rows (not an error)", () => {
-    expect(decideAfterFetch([], [], false, mockRows)).toEqual([]);
+    expect(decideAfterFetch([], [], false)).toEqual([]);
   });
 
-  it("seeds mocks on network error when prev is empty", () => {
-    const out = decideAfterFetch([], [], true, mockRows);
-    expect(out).toBe(mockRows);
+  it("returns no rows on network error when prev is empty (never invented rows)", () => {
+    expect(decideAfterFetch([], [], true)).toEqual([]);
   });
 
   it("keeps prev rows on network error when prev is non-empty", () => {
     const prev = [row({ id: "CON-1", total: 1 })];
-    const out = decideAfterFetch([], prev, true, mockRows);
+    const out = decideAfterFetch([], prev, true);
     expect(out).toBe(prev);
   });
 
   it("drops prev rows absent from a successful live payload", () => {
     const prev = [row({ id: "OLD-1", total: 1 })];
     const live = [row({ id: "NEW-1" })];
-    const out = decideAfterFetch(live, prev, false, mockRows);
+    const out = decideAfterFetch(live, prev, false);
     expect(out.map((r) => r.id)).toEqual(["NEW-1"]);
   });
 });

@@ -7637,7 +7637,7 @@ Orden = numeración salvo lo indicado. 👤 = requiere a Jean. Cada commit deja 
 se ofrece para facturar o qué entra en un documento de emisión/NC** (13.2, 13.11, 13.12), con `/code-review high`
 antes del push (§0.6). Ninguna microtarea toca esquema de BD.
 
-- [ ] **13.1 — Cola sin mocks**
+- [x] **13.1 — Cola sin mocks**
   - Modelo: **Sonnet** — UI/hook, sin efecto en la emisión (el servidor ya rechaza ids mock).
   - Archivos: `src/hooks/useConsultationQueue.ts`, `src/hooks/consultationQueueCache.ts` (+ tests),
     `src/test/noMocksInProduction.test.ts` (nuevo, con `importGraph`).
@@ -7645,6 +7645,9 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `settings/mapping/page.tsx`) que 13.2 y 13.3 vacían.
   - Aceptación: error de red sin caché ⇒ `rows = []` + aviso sin «respaldo»; con caché ⇒ conserva la caché (como hoy);
     test de grafo en verde; tamaño del chunk del panel antes/después anotado aquí.
+  - Hecho: chunk del panel 100.527 B → 100.436 B (−91 B; «datos de respaldo» ya no está). `María García` sigue en el
+    chunk porque `page.tsx` aún importa los mocks (13.2). Test de grafo: `page.tsx` y `settings/mapping/page.tsx`
+    quedan como excepciones (`it.skip`) hasta 13.2/13.3.
   - Commit: `fix(queue): drop mock fallback rows from the production bundle`
   - Depende de: —.
 
