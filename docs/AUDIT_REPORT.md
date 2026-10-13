@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → **T8 → T13 → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → **T13 → T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -7258,7 +7258,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     hashes y 8.20 borra las variables; solo haría falta si se revierte a `on`. Rollback: borrar la variable o ponerla en
     `on` y redesplegar. Siguiente: 8.20 tras ≥ 14 días sin incidentes.
 
-- [ ] **8.20 — Fase 5: borrar el modo compartido**
+- [x] **8.20 — Fase 5: borrar el modo compartido**
   - Modelo: **Opus** — autenticación. `/code-review high`.
   - Archivos: `auth.ts`, `jwt.ts`, `routeGuard.ts` (+ tests). **👤** Jean borra `EMPLOYEE_*` (y `ADMIN_*` según
     la pregunta 2) en Vercel.
@@ -7295,10 +7295,11 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
       `LEGACY_SHARED_LOGIN` en Vercel (Production y Preview) tras desplegar. Riesgo abierto: **1 solo `admin`** en
       `staff_users` (la pregunta 2 asumía 2); la emergencia depende de `usuarios.ts` con `DATABASE_URL`.
 
-- [ ] **8.21 — Cierre de T8 (§13.6)**
+- [x] **8.21 — Cierre de T8 (§13.6)**
   - Modelo: **Sonnet** — solo docs, contra el código.
   - Commit: `docs: close T8`
   - Depende de: 8.20 (o 8.19 si Jean aplaza 8.20).
+  - **Hecho (2026-10-13):** §13.6 escrito contra el código; `tsc` 0, 3.895/3.895 (144 archivos); `grep` de `EMPLOYEE_\|LEGACY_SHARED_LOGIN` sin código de producción.
 
 - [x] **8.23 — Test intermitente de `vitest`** (añadida 2026-10-13 a pedido de Jean)
   - Modelo: **Sonnet** — diagnóstico de tests. **Si la causa está en código de emisión, anulación, reconciliación o
@@ -7389,6 +7390,50 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 1 (cuentas finales, 2026-10-13) | La dueña es Andrea; las recepcionistas no tienen nombre conocido: «identifícalas por sesión o PC» | **Usuarios:** `jean@38plus.com` (`admin`), `andrea@38plus.com` (`recepcion`), y **uno por PC de recepción**: `recepcion1@38plus.com`, `recepcion2@38plus.com` (`recepcion`). Decisión de Jean: se identifica el **puesto**, no la persona; el historial dirá «recepcion1», no quién estaba sentada. Si dos personas comparten un PC, comparten ese usuario (límite aceptado). Si hay un solo PC de recepción, una sola cuenta. 👤 En 8.18 Jean confirma cuántos PCs hay y cuál es 1 y cuál 2 |
 | 1 (cantidad, 2026-10-13) | «Mínimo 3 empleados, el de Andrea y el mío; no importa si no se usan» | **Sin tope de usuarios** en el código ni en la tabla `staff_users` (se midió en `usuarios.ts`, `SQL_T8_identidad.sql`, `staffUserStore.ts`). **5 cuentas:** `jean` (`admin`), `andrea`, `recepcion1`, `recepcion2`, `recepcion3` (`recepcion`). Las de recepción sin uso se crean y se **desactivan** de inmediato (`desactivar`): sin credencial viva hasta que se necesiten (`reactivar` + `resetear`) |
 | 5–7 | Sin respuesta | **Por defecto:** rate limit email 5/15 min e IP 30/15 min; «cerrar sesión» solo en ese equipo; cambio de rol con sesión abierta permitido (efecto ≤ 60 s) |
+
+### 13.6 Cierre de T8 (2026-10-13, tras 8.20 y 8.23)
+
+Comprobado contra el código (no contra este informe). `tsc` 0, **3.895 tests (144 archivos)** en verde, corrida hecha en 8.21. `next build` no se corrió en esta microtarea (solo docs).
+
+**Objetivo de §13 (cada persona con su usuario; la BD dice quién emitió/anuló/acreditó; la auditoría nombra a la persona; límite de login por email **e** IP):**
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| Tabla `staff_users` + scrypt 2^17 (OWASP) con rehash | ✅ | `docs/SQL_T8_identidad.sql`; `passwordHash.ts:68` (`N: 131072`); `staffUserStore.ts` |
+| Alta, reseteo, baja, reactivación y cierre de sesiones | ✅ solo script | `scripts/usuarios.ts` (la temporal solo a TTY, solo el hash a la BD). Panel web (8.22) **aplazado** (pregunta 3) |
+| Login por persona, mismo mensaje y una derivación por intento | ✅ | `auth.ts` (solo `staff_users`: fila activa o señuelo); `login/page.tsx` |
+| Rate limit por email (5/15 min) **e** IP (30/15 min), atómico, con purga | ✅ | `mappers/loginRateLimit.ts:16-17`; `loginRateLimitStore.ts` (`FOR UPDATE` IP→email, purga con `SKIP LOCKED`); `clientIp.ts` (`x-real-ip`) |
+| Sesión por persona y revocación individual | ✅ | `sessionToken.ts` (token v2 `sub` uuid, `sv` = HMAC(id, hash, epoch), sin I/O para el proxy); `verifySession` con caché de 60 s; `usuarios.ts cerrar-sesiones` sube `session_epoch` |
+| Cambio de contraseña obligatorio con la temporal | ✅ | `proxy.ts` (`mcp` solo deja pasar a `/settings/password`); `staffUserStore.ts` |
+| Actor en las tablas fiscales | ✅ | `invoiceClaims.ts`, `creditNoteClaims.ts`, `invoiceHistoryStore.ts`, `claimReconciler.ts` y `invoiceHistoryRepair.ts` (`attempt_by`/`emitted_by`/`annulled_by`) |
+| Actor en la auditoría | ✅ | `withAudit.ts:128` (`actor_user_id`) |
+| Persona en el bloqueo de edición | ✅ | `editLockStore.ts` (`editing_user_id`) |
+| Login compartido eliminado | ✅ | `grep -rn "EMPLOYEE_\|LEGACY_SHARED_LOGIN" src`: **0 coincidencias en código de producción**; solo tests (regresiones que fijan esas variables a propósito) y el nombre del fixture `EMPLOYEE_SESSION`. `credentialFingerprint` y `gen-password-hash.ts` ya no existen (solo los cita `scripts/parche-docs-2026-09-18.py`, un parche histórico) |
+
+**Defectos B1–B9 (§13.1):**
+
+| # | Estado | Cerrado por / residuo |
+|---|---|---|
+| B1 (F8) | ✅ | 8.5 (límite por email e IP) + 8.7 (usuario por persona): fallos de una persona no bloquean a las demás |
+| B2 | ✅ | 8.5: reserva atómica en una transacción antes de scrypt (probado con 10 concurrentes ⇒ exactamente 5) |
+| B3 | ✅ | 8.5: purga de ≤ 100 filas inactivas > 1 h por login |
+| B4 | ✅ | 8.5 (IP, 30/15 min). Con NAT de la clínica el tope es deliberadamente alto (§13.4) |
+| B5 | ✅ | 8.9–8.11: la anulación (D4) y la NC parcial dejan el actor. Filas **anteriores a T8** quedan en `NULL` para siempre |
+| B6 | ✅ | 8.12 (`actor_user_id`). `actor_role` sigue siendo el rol; reconciliador, throttle y pasada DIAN siguen `system`/`admin` por diseño |
+| B7 | ✅ | 8.13–8.14 (`editing_user_id`, el aviso nombra a la persona) |
+| B8 | ✅ | 8.3/8.6: `session_epoch` persistido + caché 60 s; adenda en `DISENO_A3_REVOCACION.md`. Revocación con retraso de hasta 60 s por instancia (§13.4) |
+| B9 | ✅ | 8.14: el perfil muestra a la persona y explica cómo cambiar la contraseña |
+
+**Migración en 5 fases (§13.2):** 0 SQL (8.17) · 1 despliegue en modo compartido (8.17) · 2–3 usuarios y verificación (8.18: **5 de 5** activos, todos cambiaron la temporal) · 4 apagado (`LEGACY_SHARED_LOGIN=off`, 8.19) · 5 borrado (8.20). Los 14 días entre 8.19 y 8.20 **se saltaron por decisión de Jean** (mismo día).
+
+**T8 completa en código y producción. Abiertos (cada uno en §H o §13.4 con su destino):**
+1. 👤 **Vercel:** las 5 variables (`ADMIN_*`, `EMPLOYEE_*`, `LEGACY_SHARED_LOGIN`) las borró Jean («ya borré eso y funciona todo bien»); **no verificado desde aquí** (Vercel no deja leer los valores). El código ya las ignora: un `legacy:*` firmado muere en proxy, guard y DAL.
+2. **Un solo `admin`** (Jean) en `staff_users`: si olvida su contraseña, solo el script con `DATABASE_URL` la recupera (la pregunta 2 asumía dos).
+3. **Sin medir:** latencia y memoria de scrypt 2^17 en la función de Vercel (128 MiB por login concurrente; plan B 2^16/p=2) y 401 de una sesión compartida abierta antes del apagado.
+4. **Aplazado (8.20):** estrechar `actorUserId: string | null` a `string` en los stores (~10 firmas). `null` sigue siendo real para cron/sistema y filas previas.
+5. **Sin script repetible de punta a punta:** la prueba con servidor real (8.16/8.17, lección en §H) fue descartable; `Gates` solo corre `tsc`, `vitest` y `build`. Candidato a microtarea.
+6. **Registro §R incompleto:** las filas de 8.2 y 8.8–8.20 no se escribieron en su momento; el resultado de cada una está en su entrada de §13.3. Esta microtarea no las reconstruye.
+7. **Opcional:** 8.22 (panel de usuarios) sigue aplazada; se reabre si los reseteos pesan sobre Jean o la dueña lo pide.
 
 ---
 
@@ -7498,6 +7543,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
 | 8.6 | (este commit) | 3.782 | 2026-10-13 | Token v2 `{ sub, role, sv, mcp, email }` (v1 ⇒ relogin forzado). `sessionToken.ts` (sin I/O, lo usa el proxy): `sv` de persona = HMAC(id, hash, epoch), `legacy:*` con el `cv` de A-3 y `LEGACY_SHARED_LOGIN` (solo `off` apaga). `verifySession` (DAL, `auth.ts`): fila de `staff_users` (caché 60 s) ⇒ activo, rol, `sv`, `mcp`; BD caída ⇒ 503 `session_store_unavailable` en `routeGuard`, el proxy deja pasar. `/code-review high`: 9 hallazgos, 4 aplicados. Gates: 142 archivos / 3.782 tests, `tsc` 0, build exit 0 |
 | 8.7 | (este commit) | 3.819 | 2026-10-13 | Login por persona: `staff_users` primero (activa ⇒ su hash; desactivada o fila inutilizable ⇒ señuelo, gana sobre el par de env), luego el par de env con `LEGACY_SHARED_LOGIN` encendido; 1 derivación por intento en todas las ramas, mismo mensaje. Señuelo `decoyPasswordHash()` a 2^17 sin derivar, memoizado. Tabla caída ⇒ `store_unavailable` sin derivar. Rehash tras éxito; `last_login_at` con `after()`; `auth.login` con `actor_user_id`. `/code-review high`: 8 hallazgos, 5 aplicados. 👤 regenerar los dos hashes de env a 2^17 antes de desplegar. Gates: 142 archivos / 3.819 tests, `tsc` 0, build exit 0 |
+| 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
 
 ## H. Hallazgos durante la ejecución
 

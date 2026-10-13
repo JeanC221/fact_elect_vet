@@ -1628,6 +1628,9 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 - **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
   ausente → `usuarios.ts crear` por persona → todas entran y cambian la temporal → `LEGACY_SHARED_LOGIN=off` + redespliegue.
 
+### T8 — cerrada (2026-10-13, microtarea 8.21)
+- Identidad por persona en producción: `staff_users`, login por email e IP, actor en tablas fiscales, auditoría y bloqueo de edición; login compartido borrado del código (8.20). Cierre y abiertos (un solo `admin`, scrypt 2^17 sin medir en Vercel, variables de Vercel sin verificar desde aquí) en `docs/AUDIT_REPORT.md §13.6`. Gates: `tsc` 0, 3.895 tests.
+
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
 
 La entrega de A-3 + D1 llegó a producción, pero no a la primera. Se documenta
