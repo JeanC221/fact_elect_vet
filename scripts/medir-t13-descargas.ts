@@ -18,8 +18,9 @@
  * RATE LIMIT (sandbox 10/min): POST /auth 1 + listados ≤ 2 + descargas 4 = ≤ 7.
  * Sin reintentos salvo un 429 con `Retry-After` ≤ 30 s (una vez).
  *
- * Uso, desde la raíz, con `.env.local` de SANDBOX:
- *   npx tsx --env-file=.env.local scripts/medir-t13-descargas.ts [INVOICE_ID] [CREDIT_NOTE_ID]
+ * Uso, desde la raíz, con `.env.local` de SANDBOX (lo normal: SIN argumentos):
+ *   npx tsx --env-file=.env.local scripts/medir-t13-descargas.ts
+ * Opcional, con ids reales (sin corchetes): ... medir-t13-descargas.ts <id-factura> <id-nota-credito>
  * Sin argumentos toma el primer id del listado de facturas y de notas crédito
  * (`GET /v1/invoices?page_size=1`, `GET /v1/credit-notes?page_size=1`). Si no hay
  * NC en sandbox, emita una con el flujo de anulación y vuelva a correrlo.
@@ -150,6 +151,11 @@ async function main(): Promise<void> {
   const headers = { "Partner-Id": partnerId, Authorization: `Bearer ${token}` };
 
   const [argInvoice, argNote] = process.argv.slice(2);
+  for (const arg of [argInvoice, argNote]) {
+    if (arg !== undefined && !/^[\w-]{8,}$/.test(arg)) {
+      throw new Error(`Argumento inválido «${arg}»: pase ids reales de Siigo o no pase argumentos (los corchetes del uso indican «opcional»).`);
+    }
+  }
   const invoiceId = argInvoice ?? (await firstId("/v1/invoices?page_size=1", headers));
   const noteId = argNote ?? (await firstId("/v1/credit-notes?page_size=1", headers));
 
