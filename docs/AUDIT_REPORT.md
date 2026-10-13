@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → **T13 (§14, 21 microtareas) → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8, abiertos: 13.16 👤, 13.17) → **T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -7968,11 +7968,15 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     archivo citado existe. Gates: `tsc` 0 · **4.028 tests / 152 archivos (1 omitido)**; `next build` no se ejecutó (solo
     docs y un test). Pendiente 👤 Jean: ninguno.
 
-- [ ] **13.21 — Cierre de T13**
+- [x] **13.21 — Cierre de T13**
   - Modelo: **Sonnet** (docs).
-  - Cambio: §14.6 contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5).
+  - Cambio: cierre contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5). **Desvío:** el
+    cierre está en **§14.8**, no en §14.6 (§14.6 ya son las preguntas a Jean, como §13.6 era el cierre de T8).
   - Commit: `docs: close T13`
   - Depende de: todas.
+  - **Hecho (2026-10-13):** §14.8, §H (3 abiertos) y `PROJECT_STATE.md` (P-5 y cierre). **Cerrada con excepciones:** 13.16
+    (👤) y 13.17 sin hacer; ver §14.8. Gates: `tsc` 0 · **4.028 tests + 5 omitidos / 152 archivos (151 pasan, 1 omitido)**;
+    `next build` no se corrió (solo docs).
 
 ### 14.5 Riesgos y abiertos
 
@@ -8037,6 +8041,51 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   especificación también la pide): no son el historial.
 - **Validación Zod de los stores de claims** (pregunta 4) y estrechar `actorUserId` (§13.6-4).
 - P-1, 3.14/3.15, `Partner-Id`/URL en Vercel y demás abiertos 👤 de tareas cerradas.
+
+### 14.8 Cierre de T13 (2026-10-13, microtarea 13.21)
+
+Comprobado contra el código (no contra este informe). `tsc` 0 · **4.028 tests pasan, 5 omitidos (152 archivos)**. `next build`
+no se corrió en esta microtarea (solo docs); la última medición de bundle es la de 13.3.
+
+**Objetivo de §14 / §2 (a–f):**
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| (a) Mocks fuera del bundle | ✅ | `noMocksInProduction.test.ts` (4 entradas, lista de excepciones vacía); `grep -rl "CLI-001\|María García López\|Transferencia Bancaria" .next/static` = 0 (medido en 13.2/13.3) |
+| (b) Historial paginado en el servidor | ✅ | `invoiceHistoryRead.ts:131-134` (`ORDER BY … LIMIT/OFFSET`, lista blanca); `invoice-history/route.ts` (sin parámetros ⇒ primera página); `useInvoiceHistoryPage.ts`; vista DIAN acotada `invoiceHistoryRead.ts:78,232-238` |
+| (c) PDF/XML de NC por su endpoint y con `fetchWithTimeout` | ✅ PDF · ⚪ XML | `siigoApi.ts:289-323` (`/v1/credit-notes/{id}/pdf`, 30 s que cubren el cuerpo); XML de NC ⇒ `credit_note_xml_unavailable` sin petición (`:294-298`; medido 400 en sandbox, 13.9) |
+| (d) README contra el código | ✅ | `README.md` + `readmeEnv.test.ts` (13.20) |
+| (e) Zod por fila del historial | ✅ | `invoiceHistoryRead.ts:139-151` (`validateHistoryRows`: fila inválida ⇒ `skipped`, no 503 de toda la lista) |
+| (f) CSP en enforce | ✅ con excepción | `vercel.json:30` (`Content-Security-Policy`); **medida en el navegador de producción (13.18), no con el script local 13.17** |
+
+**Defectos B1–B10 (§14.2):**
+
+| # | Estado | Cerrado por / evidencia |
+|---|---|---|
+| B1 Fixtures en bundle y pantalla | ✅ | 13.1: `useConsultationQueue.ts` ya no importa mocks; error de red sin caché ⇒ `rows = []` (`consultationQueueCache.ts:86`) |
+| B2 Drawer/payload buscan en mocks | ✅ | 13.2: `page.tsx:123` (`buildQuickEditDetailFromQueueRow`), `:312` (arreglos `[]`). Rama muerta residual ⇒ §H (13.2) |
+| B3 NC descargada por endpoint de facturas | ✅ | 13.6/13.7: `siigoApi.ts:309` (`credit-notes` según el tipo); la ruta lee `document_kind` de la BD (`[format]/route.ts:57-72`); id ajeno ⇒ 404 sin llamar a Siigo |
+| B4 Descarga sin presupuesto | ✅ | `fetchWithTimeout` 30 s con cuerpo (`siigoApi.ts:279,313`); `maxDuration = 60` y deadline de 55 s para token y descarga (`[format]/route.ts:13-15,78-85`). **Residual medido (13.9):** un PDF de factura tardó 19,4 s en una corrida ⇒ 30 s sobra poco |
+| B5 Historial entero cada 20 s | ✅ en código · ⚠️ sin medir en producción | 13.10–13.15; el contador DIAN sale de `counts.rejected` (`useInvoiceHistoryPage.ts:58`). **13.16 (👤) sin hacer** ⇒ la respuesta < 50 kB no está medida |
+| B6 Semilla de pagos con ids del fixture | ✅ | 13.3: `settings/mapping/page.tsx:14-15,40` (catálogo Zod; ausente ⇒ `[]`, tabla deshabilitada, `payments` guardados intactos). 13.4: los 4 medios existen por nombre y tipo (ids numéricos no cotejados) |
+| B7 Salud inventada en sandbox | ✅ | 13.5: `mockHealthReport` borrado; `healthCheck.test.ts:145` fija que `SIIGO_SANDBOX_MODE=true` sigue llamando al servicio real. La variable ya no la lee la app (solo scripts `probar-*`; `readmeEnv.test.ts:23`) |
+| B8 README desalineado | ✅ | 13.20 |
+| B9 CSP Report-Only sin colector | ✅ con excepción | Sin colector (decisión 14.3-D). 13.18: 0 líneas «[Report Only] Refused to …» en producción; 13.19: enforce. **13.17 no se hizo:** el script local con Chromium no existe (`scripts/medir-csp.ts` ausente, `playwright-core` no está en `package.json`) ⇒ la política se activó con la medición de Jean en producción, que el diseño (14.3-D) pedía **además** de la local. Nadie re-midió el análisis de nonces de Next 14 contra 16.3.4; `'unsafe-inline'` se mantiene |
+| B10 «Anular» en filas de NC | ✅ | 13.8: `InvoiceHistory.tsx:72,192,200`; `page.tsx:183` |
+
+**T13 cerrada con excepciones. Lo que no está:**
+1. 👤 **13.16:** abrir el historial en producción, cambiar página/tamaño/orden, buscar por nombre y por número, y anotar el
+   tamaño de la respuesta del sondeo (< 50 kB). Sin esto B5 es «cierto en código, no observado».
+2. **13.17 sin hacer** (ver B9). Si se quiere la medición local de CSP, es una microtarea suelta; la política ya está
+   en enforce y Jean confirmó el uso normal tras el despliegue (13.19).
+3. **XML:** de NC no hay endpoint que responda (13.9) ⇒ botón deshabilitado, «Descárguelo desde Siigo Nube». De **factura**:
+   400 `invalid_document` en sandbox; no se ocultó el botón. Falta medir una factura aceptada por la DIAN (GET de solo
+   lectura en producción, decisión de Jean).
+4. **Tiempo de las descargas:** 30 s por petición con picos medidos de 19,4 s para un PDF de sandbox.
+5. 👤 **Vercel:** borrar `SIIGO_SANDBOX_MODE` cuando quiera (el código ya no la lee en la app).
+6. **Fuera de alcance, sin cambio:** guard de servidor para B9 de T5 (historial sin claim), Zod de los stores de claims, índice
+   duplicado de `invoices.consultation_id`, T7 y la decisión de hosting (§14.7).
+7. `/code-review` de 13.3 y 13.10 «recomendado»: 13.3 no se ejecutó; 13.10 se revisó en `f2be43f`.
 
 ---
 
@@ -9031,6 +9080,12 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `--sequence.shuffle`. Y un test que compara un valor derivado de `Date.now()` real con igualdad exacta es intermitente bajo carga
   (`queueStateStore`). Candidato: correr la suite con `--sequence.shuffle` en `Gates`. No revisado: otros archivos con el mismo patrón
   (10 corridas con shuffle completas en verde, pero no es una auditoría).
+- **(13.21, abierto) T13 se cerró sin 13.16 ni 13.17.** El tamaño de la respuesta del sondeo del historial en producción
+  y la medición local de la CSP no se hicieron (§14.8). Destino: 13.16 👤 Jean; 13.17 microtarea suelta opcional.
+- **(13.9/13.21, abierto) XML de factura sin evidencia positiva.** En sandbox ambos XML dan 400; el botón sigue activo para
+  facturas `Accepted`. Se resuelve midiendo una factura aceptada por la DIAN en producción (lectura).
+- **(13.21, abierto, bajo) El análisis de nonces de la CSP es de Next 14.2.35 y el proyecto está en 16.3.4.** No se
+  re-midió (13.17); `'unsafe-inline'` en `script-src` se mantiene. Revisar si se quiere endurecer la política.
 - **(13.2, abierto, bajo) Rama mock muerta en `buildInvoicePayloadFromQuickEdit`.** Desde 13.2 el único llamador de
   producción pasa `[], [], []`: la rama `consultation && client` (y el `hasCreditNote = consultation ? false : …`, que
   se salta C-18 si alguien vuelve a pasar consultas reales) solo la ejercen tests. `buildQuickEditDetail` y
