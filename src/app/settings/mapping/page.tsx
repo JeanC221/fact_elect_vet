@@ -9,10 +9,10 @@ import { PaymentMapping } from "@/components/PaymentMapping";
 import {
   buildItemMappingRows,
   buildPaymentMappingRows,
-  defaultPaymentMapping,
   fallbackCodeOf,
   parseCatalogMapping,
-  reconcileMapping,
+  parsePaymentTypesCache,
+  reconcileKeepingPayments,
   serializeCatalogMapping,
   catalogMappingSchema,
   mergeCatalogWithQueueItems,
@@ -25,7 +25,6 @@ import {
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
-import { mockSiigoPaymentTypes } from "@/mocks/siigo";
 import { readProducts } from "@/hooks/emissionOptionsStorage";
 import { SIIGO_PRODUCTS_KEY, SIIGO_PAYMENT_TYPES_KEY, SIIGO_DOCUMENT_TYPES_KEY, SIIGO_SELLERS_KEY, FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { EmissionSettings } from "@/components/EmissionSettings";
@@ -35,6 +34,12 @@ import { apiRequest } from "@/services/apiClient";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
+
+/** 13.3: `[]` when the device has no (valid) catalog — never a fixture. */
+function readPaymentTypesCache(): SiigoPaymentType[] {
+  try { return parsePaymentTypesCache(window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY)); }
+  catch { return []; }
+}
 
 // H-17: la lista vive en `@/mappers/paymentMethods`, con su procedencia y su
 // test. Estuvo aquí como array literal hasta el 2026-09-22, y por eso nadie
@@ -51,7 +56,7 @@ export default function MappingPage() {
   const [catalogAvailable, setCatalogAvailable] = useState<boolean | null>(null);
   const provetMethods = PROVET_PAYMENT_METHODS as string[];
 
-  const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: defaultPaymentMapping(provetMethods, mockSiigoPaymentTypes), version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
+  const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: [], version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -60,7 +65,7 @@ export default function MappingPage() {
   // 10.11: no mock seed — the saved snapshot is taken from this list, and a
   // fixture code in it would let the server guard accept a code Siigo lacks.
   const [siigoProducts, setSiigoProducts] = useState<SiigoProduct[]>([]);
-  const [siigoPaymentTypes, setSiigoPaymentTypes] = useState<SiigoPaymentType[]>(mockSiigoPaymentTypes);
+  const [siigoPaymentTypes, setSiigoPaymentTypes] = useState<SiigoPaymentType[]>([]);
   const [siigoDocumentTypes, setSiigoDocumentTypes] = useState<SiigoDocumentTypeCatalogEntry[]>([]);
   const [siigoSellers, setSiigoSellers] = useState<SiigoSeller[]>([]);
   const [fallbackItemCode, setFallbackItemCode] = useState<string>("");
@@ -68,13 +73,9 @@ export default function MappingPage() {
 
   useEffect(() => {
     const liveProducts = readProducts();
-    let livePaymentTypes = mockSiigoPaymentTypes;
     let liveDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
     let liveSellers: SiigoSeller[] = [];
-    try {
-      const rawPaymentTypes = window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY);
-      if (rawPaymentTypes) livePaymentTypes = JSON.parse(rawPaymentTypes) as SiigoPaymentType[];
-    } catch { /* corrupt -> mocks */ }
+    const livePaymentTypes = readPaymentTypesCache();
     try {
       const rawDocTypes = window.localStorage.getItem(SIIGO_DOCUMENT_TYPES_KEY);
       if (rawDocTypes) liveDocumentTypes = JSON.parse(rawDocTypes) as SiigoDocumentTypeCatalogEntry[];
@@ -166,13 +167,9 @@ export default function MappingPage() {
         setProvetItems(items);
         setCatalogAvailable(catalog !== null);
         const currentProducts = readProducts();
-        let currentPaymentTypes = mockSiigoPaymentTypes;
         let currentDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
         let currentSellers: SiigoSeller[] = [];
-        try {
-          const rawPaymentTypes = window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY);
-          if (rawPaymentTypes) currentPaymentTypes = JSON.parse(rawPaymentTypes) as SiigoPaymentType[];
-        } catch { /* corrupt -> mocks */ }
+        const currentPaymentTypes = readPaymentTypesCache();
         try {
           const rawDocTypes = window.localStorage.getItem(SIIGO_DOCUMENT_TYPES_KEY);
           if (rawDocTypes) currentDocumentTypes = JSON.parse(rawDocTypes) as SiigoDocumentTypeCatalogEntry[];
@@ -193,7 +190,7 @@ export default function MappingPage() {
           try {
             const parsed = parseCatalogMapping(stored);
             const toReconcile = catalog ? items : preserveSavedCodes(items, parsed.items);
-            setMapping((m) => reconcileMapping({ ...parsed, payments: m.payments }, toReconcile, currentProducts, provetMethods, currentPaymentTypes, currentDocumentTypes, currentSellers));
+            setMapping((m) => reconcileKeepingPayments({ ...parsed, payments: m.payments }, toReconcile, currentProducts, provetMethods, currentPaymentTypes, currentDocumentTypes, currentSellers));
           } catch { /* corrupt blob → keep current */ }
         }
       } catch { /* unexpected error → item list stays empty; user can still sync catalogs */ }
@@ -301,7 +298,7 @@ export default function MappingPage() {
         body: "{}",
       });
       if (!ok || !data?.paymentTypes || !data?.products || !data?.documentTypes || !data?.sellers) { setToast(data?.error?.message ?? "Error al sincronizar"); setTimeout(() => setToast(null), 2500); return; }
-      const next = reconcileMapping(mapping, itemsToReconcile(mapping.items), data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
+      const next = reconcileKeepingPayments(mapping, itemsToReconcile(mapping.items), data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
       setMapping(next);
       setDirty(true);
       setSiigoProducts(data.products);
@@ -453,7 +450,7 @@ export default function MappingPage() {
           </div>
         </div>
         <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} />
-        <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} />
+        <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} disabled={siigoPaymentTypes.length === 0} />
       </div>
       {toast && (
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-status-accepted-border bg-status-accepted-bg px-3 py-2 text-sm font-semibold text-status-accepted-text">

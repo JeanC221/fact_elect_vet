@@ -7676,7 +7676,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `buildQuickEditDetail`/`buildConsultationQueue` sin llamador de producción (⇒ §H); #4 `paymentMethod: ""` y #7
     recálculo por sondeo: comportamiento previo idéntico, fuera de alcance; #6 `hasCreditNote` opcional (⇒ §H).
 
-- [ ] **13.3 — Ajustes → Mapeo sin medios de pago inventados**
+- [x] **13.3 — Ajustes → Mapeo sin medios de pago inventados**
   - Modelo: **Sonnet** — Ajustes, no emisión; el mapeo se valida en el servidor. Revisión `/code-review` recomendada
     por B6.
   - Archivos: `src/app/settings/mapping/page.tsx` (+ test), `src/test/noMocksInProduction.test.ts`.
@@ -7685,6 +7685,14 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `payments`; con catálogo, igual que hoy. Lista de excepciones vacía ⇒ grep del bundle (14.3-B) = 0.
   - Commit: `fix(settings): never seed payment mapping from fixtures`
   - Depende de: 13.1.
+  - **Resultado (2026-10-13):** `settings/mapping/page.tsx` ya no importa `@/mocks/siigo`: `payments` arranca `[]`, el
+    catálogo de pagos sale de `parsePaymentTypesCache` (Zod; ausente/corrupto ⇒ `[]`) y la tabla queda deshabilitada con
+    aviso cuando está vacío. `reconcileKeepingPayments` (carga y «Sincronizar») conserva los `payments` guardados si no hay
+    catálogo, en vez de anularlos. **Desvío (3 archivos de código extra: `catalogMapping.ts`, `PaymentMapping.tsx`, test
+    nuevo):** el esquema del `PUT` exige `payments`, así que «no lleva `payments`» se cumple como «lleva los del servidor
+    sin tocar» (sin cambiar la ruta); nunca ids del fixture. Lista de excepciones de `noMocksInProduction` vacía.
+    **Medido:** `grep -rl "Transferencia Bancaria\|CLI-001" .next/static` ⇒ **0** archivos. Gates: `tsc` 0 · **3.908
+    tests / 146 archivos** · `next build` exit 0. `/code-review` (recomendado por B6): no ejecutado.
 
 - [ ] **13.4 — 👤 Verificar los ids de medios de pago de producción**
   - Modelo: **Sonnet** (solo docs).

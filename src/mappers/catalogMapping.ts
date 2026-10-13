@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CITY_KEYS, FISCAL_RESPONSIBILITY_CODES } from "@/mappers/customerFiscalCatalog";
 import type { Consultation } from "@/schemas/provet";
-import type { SiigoProduct, SiigoPaymentType, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
+import { siigoPaymentTypeSchema, type SiigoProduct, type SiigoPaymentType, type SiigoDocumentTypeCatalogEntry, type SiigoSeller } from "@/schemas/siigo";
 
 export const itemMappingSchema = z.object({
   provetCode: z.string().trim().min(1),
@@ -441,6 +441,39 @@ export function reconcileMapping(
     updatedAt: new Date().toISOString(),
   };
 }
+/**
+ * 13.3 — the cached Siigo payment-type catalog, or `[]` when it is absent or
+ * does not validate. Never a fixture: an empty catalog disables the payment
+ * table in Ajustes instead of offering ids nobody read from Siigo.
+ */
+export function parsePaymentTypesCache(raw: string | null): SiigoPaymentType[] {
+  if (!raw) return [];
+  try {
+    const parsed = z.array(siigoPaymentTypeSchema).safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `reconcileMapping`, except that without a payment-type catalog the saved
+ * `payments` are carried over untouched: reconciling against `[]` would null
+ * every id, and the next "Guardar" would persist that.
+ */
+export function reconcileKeepingPayments(
+  mapping: CatalogMapping,
+  provetItems: ProvetItemRef[],
+  siigoProducts: SiigoProduct[],
+  provetMethods: string[],
+  siigoPaymentTypes: SiigoPaymentType[],
+  siigoDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [],
+  siigoSellers: SiigoSeller[] = [],
+): CatalogMapping {
+  const next = reconcileMapping(mapping, provetItems, siigoProducts, provetMethods, siigoPaymentTypes, siigoDocumentTypes, siigoSellers);
+  return siigoPaymentTypes.length === 0 ? { ...next, payments: mapping.payments } : next;
+}
+
 /** Zod-validated JSON serialization for localStorage persistence. */
 export function serializeCatalogMapping(mapping: CatalogMapping): string {
   return JSON.stringify(catalogMappingSchema.parse(mapping));
