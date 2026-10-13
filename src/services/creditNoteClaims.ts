@@ -164,6 +164,11 @@ export interface AcquireCreditNoteClaimInput {
   amountCents: number;
   /** Total of the invoice in whole cents, independently derived by the caller from Provet. */
   invoiceTotalCents: number;
+  /**
+   * Task 8.9 — the staff member who starts this attempt (`attempt_by`), `null`
+   * for a shared login or the system. Required: a missing actor is a choice.
+   */
+  actorUserId: string | null;
 }
 
 async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
@@ -208,16 +213,17 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
 
     const inserted = await client.query<{ provet_credit_note_id: string }>(
       `INSERT INTO credit_note_claims
-         (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents)
-       VALUES ($1, $2, $3, 'pending', $4, $5, $6)
+         (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents, attempt_by)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)
        ON CONFLICT (provet_credit_note_id) DO UPDATE
          SET status = 'pending', original_consultation_id = EXCLUDED.original_consultation_id,
              siigo_invoice_id = EXCLUDED.siigo_invoice_id, dian_reason = EXCLUDED.dian_reason,
              idempotency_key = EXCLUDED.idempotency_key, amount_cents = EXCLUDED.amount_cents,
+             attempt_by = EXCLUDED.attempt_by,
              siigo_credit_note_id = NULL, claimed_at = now(), resolved_at = NULL, last_error = NULL
          WHERE credit_note_claims.status = 'annulled'
        RETURNING provet_credit_note_id`,
-      [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents],
+      [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents, input.actorUserId],
     );
     if (!inserted.rowCount) throw new CreditNoteClaimConflictError(null, input.provetCreditNoteId);
     await client.query("COMMIT");

@@ -123,16 +123,19 @@ export class InvalidHistoryEntryError extends Error {
  * fields are dropped first (D4). Task 11.6 — `stamp_requested`, `document_kind`
  * and `target_invoice_id` come from the entry (absent → NULL); the `dian_*`
  * columns are never written here, only by the DIAN status refresh.
+ * Task 8.9 — `emittedBy`: the staff member who asked for the document
+ * (`emitted_by`), `null` when unknown; an existing row keeps its own.
  */
 export async function insertHistoryRow(
   client: Queryable,
   entry: InvoiceHistoryEntry,
+  emittedBy: string | null,
 ): Promise<{ entry: InvoiceHistoryEntry; inserted: boolean }> {
   const clean = sanitizeEntryForStore(entry);
   if (!clean) throw new InvalidHistoryEntryError(entry.invoiceId);
   const result = await client.query(
-    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, stamp_requested, document_kind, target_invoice_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, stamp_requested, document_kind, target_invoice_id, emitted_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
      ON CONFLICT (invoice_id) DO NOTHING`,
     [
       clean.invoiceId,
@@ -148,6 +151,7 @@ export async function insertHistoryRow(
       clean.stampRequested ?? null,
       clean.documentKind ?? null,
       clean.targetInvoiceId ?? null,
+      emittedBy,
     ],
   );
   if (result.rowCount) return { entry: clean, inserted: true };
@@ -228,6 +232,8 @@ export interface RecordInvoiceEmissionInput {
   /** Task 11.6 — `payload.stamp.send` of the POST that created the invoice. */
   stampRequested: boolean;
   emittedAt?: Date;
+  /** Task 8.9 — the session's staff member (`emitted_by`); `null` for a shared login. */
+  actorUserId: string | null;
 }
 
 /** Invoice emission: `markClaimEmitted` + the invoice's row. */
@@ -242,7 +248,7 @@ export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): 
     response.id,
     async (client) => {
       warnClaimUnchanged("factura", response.id, await markClaimEmitted(consultationId, response.id, client));
-      entry = (await insertHistoryRow(client, entry)).entry;
+      entry = (await insertHistoryRow(client, entry, input.actorUserId)).entry;
     },
     () => markClaimEmitted(consultationId, response.id),
   );
@@ -256,31 +262,42 @@ export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): 
  * original → `Annulled` only if the credit note came back `Accepted`
  * (`buildAnnulmentHistory`, task 11.9a). Shared by `recordAnnulment` and the orphan-claim
  * reconciler (task 6.7). `onBuilt` sees the rows before the first write.
+ * Task 8.9 — `actorUserId` is the credit note's `emitted_by` and, when the
+ * original is annulled here, its `annulled_by`.
  */
 export async function writeAnnulmentRows(
   client: Queryable,
   target: { consultationId: string; invoiceId: string },
   response: AnnulmentResponse,
   emittedAt: Date,
+  actorUserId: string | null,
   onBuilt?: (built: ReturnType<typeof buildAnnulmentHistory>) => void,
 ): Promise<{ entry: InvoiceHistoryEntry; originalAnnulled: boolean }> {
   const original = await readHistoryRow(client, target.invoiceId, true);
   const built = buildAnnulmentHistory(target, original, response, emittedAt);
   onBuilt?.(built);
-  const entry = (await insertHistoryRow(client, storable(built.creditNoteEntry))).entry;
+  const entry = (await insertHistoryRow(client, storable(built.creditNoteEntry), actorUserId)).entry;
   let originalAnnulled = false;
   if (built.annulledOriginal) {
-    originalAnnulled = await markOriginalAnnulled(client, target.invoiceId, built.annulledOriginal.observations ?? null);
+    originalAnnulled = await markOriginalAnnulled(client, target.invoiceId, built.annulledOriginal.observations ?? null, actorUserId);
   }
   return { entry, originalAnnulled };
 }
 
-/** The original invoice → `Annulled` (a row already `Annulled` is left alone). Also task 11.9's late acceptance. */
-export async function markOriginalAnnulled(client: Queryable, invoiceId: string, observations: string | null): Promise<boolean> {
+/**
+ * The original invoice → `Annulled` (a row already `Annulled` is left alone). Also task 11.9's late acceptance.
+ * Task 8.9 — `annulledBy` (`annulled_by`) is written in the same statement.
+ */
+export async function markOriginalAnnulled(
+  client: Queryable,
+  invoiceId: string,
+  observations: string | null,
+  annulledBy: string | null,
+): Promise<boolean> {
   const updated = await client.query(
-    `UPDATE invoices SET status = 'Annulled', observations = $2
+    `UPDATE invoices SET status = 'Annulled', observations = $2, annulled_by = $3
      WHERE invoice_id = $1 AND status <> 'Annulled'`,
-    [invoiceId, observations],
+    [invoiceId, observations, annulledBy],
   );
   return Boolean(updated.rowCount);
 }
@@ -291,6 +308,8 @@ export interface RecordAnnulmentInput {
   invoiceId: string;
   response: AnnulmentResponse;
   emittedAt?: Date;
+  /** Task 8.9 — the session's staff member (credit note `emitted_by`, original `annulled_by`); `null` for a shared login. */
+  actorUserId: string | null;
 }
 
 /**
@@ -315,7 +334,7 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
     response.id,
     async (client) => {
       warnClaimUnchanged("anulación", response.id, await closeAnnulmentClaim(consultationId, closeClaim, client));
-      const written = await writeAnnulmentRows(client, target, response, emittedAt, (b) => {
+      const written = await writeAnnulmentRows(client, target, response, emittedAt, input.actorUserId, (b) => {
         // Kept if a later statement fails: the caller still gets the original's display fields.
         built = b;
         entry = storable(b.creditNoteEntry);
@@ -336,6 +355,8 @@ export interface RecordPartialCreditNoteInput {
   siigoInvoiceId: string;
   response: PartialCreditNoteResponse;
   emittedAt?: Date;
+  /** Task 8.9 — the session's staff member (`emitted_by`); `null` for a shared login. */
+  actorUserId: string | null;
 }
 
 /**
@@ -357,7 +378,7 @@ export async function recordPartialCreditNote(input: RecordPartialCreditNoteInpu
       const original = await readHistoryRow(client, siigoInvoiceId, false);
       // Kept if the INSERT fails: the caller still gets the original's display fields.
       entry = storable(buildPartialCreditNoteEntry(response, target, original, emittedAt));
-      entry = (await insertHistoryRow(client, entry)).entry;
+      entry = (await insertHistoryRow(client, entry, input.actorUserId)).entry;
     },
     () => closeCreditNoteClaim(provetCreditNoteId, closeClaim),
   );

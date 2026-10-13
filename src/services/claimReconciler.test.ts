@@ -590,7 +590,7 @@ describe("runClaimReconciliation — annulling", () => {
     fake.creditNoteDetails.set("NC-1", { id: "NC-1", invoice: { id: "INV-9" }, stamp: { status: "Accepted", cufe: "CUDE" } });
     const summary = await run();
     expect(closeAnnulmentClaim).toHaveBeenCalledWith("ANN", expect.objectContaining({ creditNoteId: "NC-1", invoiceId: "INV-9", creditNoteStatus: "Accepted" }), expect.anything());
-    expect(writeAnnulmentRows).toHaveBeenCalledWith(expect.anything(), { consultationId: "ANN", invoiceId: "INV-9" }, expect.objectContaining({ id: "NC-1" }), expect.any(Date));
+    expect(writeAnnulmentRows).toHaveBeenCalledWith(expect.anything(), { consultationId: "ANN", invoiceId: "INV-9" }, expect.objectContaining({ id: "NC-1" }), expect.any(Date), null);
     expect(fake.claims.get("ANN")).toEqual({ status: "annulled", invoiceId: "NC-1" });
     expect(fake.tx).toEqual(["BEGIN", "COMMIT"]);
     expect(summary.results[0]).toMatchObject({ code: "annulled", persisted: true, documentId: "NC-1" });

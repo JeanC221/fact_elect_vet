@@ -220,7 +220,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect((await res.json()).id).toBe("NC-S-1");
       expect(acquireCreditNoteClaim).toHaveBeenCalledWith({
         provetCreditNoteId: "60", consultationId: "7", siigoInvoiceId: "GUID-50", dianReason: 1,
-        idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000,
+        idempotencyKey: "IDEMNC123", amountCents: 10000, invoiceTotalCents: 30000, actorUserId: null,
       });
       expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
       expect(closeCreditNoteClaim).toHaveBeenCalledWith(

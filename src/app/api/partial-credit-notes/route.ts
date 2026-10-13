@@ -201,6 +201,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       idempotencyKey,
       amountCents: analysis.totalCents,
       invoiceTotalCents,
+      actorUserId: null, // task 8.10: the session's staff member
     });
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
@@ -238,6 +239,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       consultationId: analysis.consultationId,
       siigoInvoiceId: payload.invoice,
       response,
+      actorUserId: null, // task 8.10: the session's staff member
     });
     return NextResponse.json({ ...response, provetCreditNoteId, history });
   } catch (err) {

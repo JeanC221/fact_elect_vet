@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
-import { INVOICE_COLUMNS, insertHistoryRow, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryStore";
+import { INVOICE_COLUMNS, insertHistoryRow, markOriginalAnnulled, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryStore";
 import { fetchInvoiceSource } from "@/services/invoiceReconciliation";
 import { fetchCreditNoteDetail } from "@/services/creditNoteReconciliation";
 import { SiigoApiError } from "@/services/siigoApi";
@@ -371,7 +371,7 @@ async function writeRow(target: Target, prepared: Prepared): Promise<RepairOutco
       throw new Error(`Combinación de reparación imposible: ${target.kind}/${prepared.kind}`);
     }
 
-    const written = await insertHistoryRow(client, entry);
+    const written = await insertHistoryRow(client, entry, null); // task 8.11: the claim's attempt_by
     if (!written.inserted) {
       // Written by someone else since the first check (the route, another repair).
       await client.query("ROLLBACK");
@@ -380,12 +380,7 @@ async function writeRow(target: Target, prepared: Prepared): Promise<RepairOutco
     let originalChanged = false;
     if (annulOriginal) {
       // Same rule and statement as `recordAnnulment` (rule of `buildAnnulmentHistory`).
-      const updated = await client.query(
-        `UPDATE invoices SET status = 'Annulled', observations = $2
-         WHERE invoice_id = $1 AND status <> 'Annulled'`,
-        [annulOriginal.invoiceId, annulOriginal.observations],
-      );
-      originalChanged = Boolean(updated.rowCount);
+      originalChanged = await markOriginalAnnulled(client, annulOriginal.invoiceId, annulOriginal.observations, null); // task 8.11: the claim's attempt_by
     }
     await client.query("COMMIT");
     return {

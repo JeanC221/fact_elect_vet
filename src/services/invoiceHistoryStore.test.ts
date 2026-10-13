@@ -118,6 +118,7 @@ const { fake } = vi.hoisted(() => {
       if (/AND status <> 'Annulled'/.test(s) && row.status === "Annulled") return { rowCount: 0, rows: [] };
       row.status = "Annulled";
       row.observations = params[1];
+      if (/annulled_by = \$3/.test(s)) row.annulled_by = params[2];
       return { rowCount: 1, rows: [] };
     }
     throw new Error(`SQL no simulado: ${s}`);
@@ -150,6 +151,7 @@ vi.mock("@/services/db", () => ({
 
 import {
   insertHistoryRow,
+  markOriginalAnnulled,
   recordAnnulment,
   recordInvoiceEmission,
   recordPartialCreditNote,
@@ -182,7 +184,7 @@ const SNAPSHOT = {
 } as never;
 
 const emission = (over: Record<string, unknown> = {}) =>
-  recordInvoiceEmission({
+  recordInvoiceEmission({ actorUserId: null,
     consultationId: "C1",
     response: RESPONSE,
     payload: PAYLOAD,
@@ -327,7 +329,7 @@ describe("recordInvoiceEmission", () => {
 
 describe("recordAnnulment", () => {
   const annul = (status = "Accepted") =>
-    recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
+    recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
 
   beforeEach(() => fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" }));
 
@@ -372,7 +374,7 @@ describe("recordAnnulment", () => {
 
   it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); original untouched (11.9a)", async (status) => {
     fake.db.invoices.set("INV-1", originalRow());
-    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
     expect(result.persisted).toBe(true);
     const claim = fake.db.invoiceClaims.get("C1")!;
     expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
@@ -438,7 +440,7 @@ describe("recordAnnulment", () => {
 
 describe("recordPartialCreditNote", () => {
   const partial = (status = "Accepted") =>
-    recordPartialCreditNote({
+    recordPartialCreditNote({ actorUserId: null,
       provetCreditNoteId: "77",
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
@@ -527,7 +529,7 @@ describe("insertHistoryRow", () => {
 
   it("conflict → returns the stored row (sanitized), not the one built", async () => {
     fake.db.invoices.set("INV-1", originalRow({ cufe: "CUFE-ORIG", form_snapshot: { name: "" } }));
-    const result = await insertHistoryRow(client, entry);
+    const result = await insertHistoryRow(client, entry, null);
     expect(result.inserted).toBe(false);
     expect(result.entry).toMatchObject({ cufe: "CUFE-ORIG" });
     expect(result.entry.formSnapshot).toBeUndefined();
@@ -535,7 +537,7 @@ describe("insertHistoryRow", () => {
 
   it("conflict with an invalid stored row → the stored row is left untouched and it is logged", async () => {
     fake.db.invoices.set("INV-1", originalRow({ cufe: "CUFE-ORIG", consultation_id: "" }));
-    const result = await insertHistoryRow(client, entry);
+    const result = await insertHistoryRow(client, entry, null);
     expect(result.inserted).toBe(false);
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ cufe: "CUFE-ORIG" });
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("no es válida"));
@@ -544,7 +546,7 @@ describe("insertHistoryRow", () => {
   it("a required field invalid → throws (the transaction rolls back), nothing written", async () => {
     const client = { query: vi.fn() } as never;
     await expect(
-      insertHistoryRow(client, { invoiceId: "X", cufe: "", status: "Accepted", consultationId: "", paymentMethod: "", emittedAt: AT }),
+      insertHistoryRow(client, { invoiceId: "X", cufe: "", status: "Accepted", consultationId: "", paymentMethod: "", emittedAt: AT }, null),
     ).rejects.toBeInstanceOf(InvalidHistoryEntryError);
     expect((client as { query: ReturnType<typeof vi.fn> }).query).not.toHaveBeenCalled();
   });
@@ -579,7 +581,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
   it("full annulment → the NC row is true + credit_note + the annulled invoice; the original keeps its own", async () => {
     fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
     fake.db.invoices.set("INV-1", originalRow({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null }));
-    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status: "Draft" }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status: "Draft" }, emittedAt: AT });
     expect(t11("NC-1")).toEqual({ stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-1" });
     expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
     expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
@@ -587,14 +589,14 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
 
   it("full annulment, database down → the answered entry still carries them", async () => {
     fake.poolDown = true;
-    const result = await recordAnnulment({ consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", status: "Draft" }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", status: "Draft" }, emittedAt: AT });
     expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
   });
 
   it("partial credit note → true + partial_credit_note + the credited invoice", async () => {
     fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null });
     fake.db.invoices.set("INV-1", originalRow());
-    const result = await recordPartialCreditNote({
+    const result = await recordPartialCreditNote({ actorUserId: null,
       provetCreditNoteId: "77",
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
@@ -611,19 +613,19 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     ["Rejected", "Accepted", false],
   ] as const)("writeAnnulmentRows (T6 reconciler's path) — NC %s → original %s (11.9a)", async (status, originalStatus, annulled) => {
     fake.db.invoices.set("INV-1", originalRow());
-    const result = await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status }, AT);
+    const result = await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status }, AT, null);
     expect(fake.db.invoices.get("NC-R")).toMatchObject({ status });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: originalStatus });
     expect(result.originalAnnulled).toBe(annulled);
   });
 
   it("writeAnnulmentRows (also the orphan-claim reconciler) → the credit note is always stamp_requested true", async () => {
-    await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status: "Accepted" }, AT);
+    await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status: "Accepted" }, AT, null);
     expect(t11("NC-R")).toEqual({ stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-1" });
   });
 
   it("an entry without the T11 fields (invoice from the repair / reconciler) → all three NULL", async () => {
-    await insertHistoryRow(client, { invoiceId: "INV-9", cufe: "", status: "Draft", consultationId: "C9", paymentMethod: "", emittedAt: AT });
+    await insertHistoryRow(client, { invoiceId: "INV-9", cufe: "", status: "Draft", consultationId: "C9", paymentMethod: "", emittedAt: AT }, null);
     expect(t11("INV-9")).toEqual({ stamp_requested: null, document_kind: null, target_invoice_id: null });
   });
 
@@ -631,7 +633,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     await insertHistoryRow(client, {
       invoiceId: "INV-8", cufe: "", status: "Draft", consultationId: "C8", paymentMethod: "", emittedAt: AT,
       documentKind: "receipt" as never,
-    });
+    }, null);
     expect(t11("INV-8")).toMatchObject({ document_kind: null });
   });
 
@@ -640,7 +642,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     const result = await insertHistoryRow(client, {
       invoiceId: "INV-1", cufe: "", status: "Draft", consultationId: "C1", paymentMethod: "", emittedAt: AT,
       stampRequested: true, documentKind: "credit_note", targetInvoiceId: "X",
-    });
+    }, null);
     expect(result.inserted).toBe(false);
     expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
     expect(result.entry).toMatchObject({ stampRequested: false, documentKind: "invoice" });
@@ -651,7 +653,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     await insertHistoryRow(client, {
       invoiceId: "INV-7", cufe: "", status: "Draft", consultationId: "C7", paymentMethod: "", emittedAt: AT,
       dianStatusRaw: "Rejected", dianErrors: "x", dianCheckedAt: AT,
-    });
+    }, null);
     const row = fake.db.invoices.get("INV-7")!;
     expect(Object.keys(row).filter((k) => k.startsWith("dian_"))).toEqual([]);
   });
@@ -680,5 +682,103 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
       stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-0",
       dianStatusRaw: "Rejected", dianCheckedAt: checked, dianErrors: "Regla FAK24", dianStatusChangedAt: checked,
     });
+  });
+});
+
+describe("task 8.9 — emitted_by / annulled_by", () => {
+  const STAFF_A = "11111111-1111-4111-8111-111111111111";
+  const STAFF_B = "22222222-2222-4222-8222-222222222222";
+  const client = { query: async (sql: string, params?: unknown[]) => fake.run("client", sql, params) } as never;
+
+  it("emission: emitted_by bound to the actor, in the INSERT inside the claim's transaction", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    const result = await emission({ actorUserId: STAFF_A });
+    expect(result.persisted).toBe(true);
+    expect(fake.log).toEqual(["client: BEGIN", "client: UPDATE invoice_claims SET", "client: INSERT INTO invoices", "client: COMMIT"]);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ emitted_by: STAFF_A });
+  });
+
+  it("emission by a shared login → emitted_by NULL", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    await emission({ actorUserId: null });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ emitted_by: null });
+  });
+
+  it("emission whose INSERT fails → ROLLBACK: no row, so no emitted_by anywhere (the claim falls back alone)", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    fake.failClient = [/INSERT INTO invoices/];
+    const result = await emission({ actorUserId: STAFF_A });
+    expect(result.persisted).toBe(false);
+    expect(fake.db.invoices.size).toBe(0);
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "emitted", invoice_id: "INV-1" });
+  });
+
+  it("a repeated INSERT (DO NOTHING) never rewrites the stored emitted_by", async () => {
+    fake.db.invoices.set("INV-1", originalRow({ emitted_by: STAFF_A }));
+    const result = await insertHistoryRow(client, { invoiceId: "INV-1", cufe: "", status: "Draft", consultationId: "C1", paymentMethod: "", emittedAt: AT }, STAFF_B);
+    expect(result.inserted).toBe(false);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ emitted_by: STAFF_A });
+  });
+
+  it("full annulment, Accepted: the credit note's emitted_by and the original's annulled_by, in the same transaction", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
+    fake.db.invoices.set("INV-1", originalRow({ emitted_by: STAFF_A }));
+    await recordAnnulment({ actorUserId: STAFF_B, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status: "Accepted" }, emittedAt: AT });
+    expect(fake.log).toEqual([
+      "client: BEGIN",
+      "client: UPDATE invoice_claims SET",
+      "client: SELECT invoice_id, invoice_number,",
+      "client: INSERT INTO invoices",
+      "client: UPDATE invoices SET",
+      "client: COMMIT",
+    ]);
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ emitted_by: STAFF_B });
+    // The original keeps who emitted it; annulled_by is who annulled it.
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", emitted_by: STAFF_A, annulled_by: STAFF_B });
+  });
+
+  it.each(["Draft", "Rejected"])("full annulment, %s: the credit note carries emitted_by, the original gets no annulled_by", async (status) => {
+    fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
+    fake.db.invoices.set("INV-1", originalRow());
+    await recordAnnulment({ actorUserId: STAFF_B, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ emitted_by: STAFF_B });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
+    expect(fake.db.invoices.get("INV-1")).not.toHaveProperty("annulled_by");
+  });
+
+  it("markOriginalAnnulled: annulled_by in the same guarded UPDATE; an already Annulled row keeps its own", async () => {
+    const calls: [string, unknown[]][] = [];
+    const spy = { query: async (sql: string, params: unknown[] = []) => (calls.push([sql, params]), fake.run("client", sql, params)) } as never;
+    fake.db.invoices.set("INV-1", originalRow());
+    expect(await markOriginalAnnulled(spy, "INV-1", "obs", STAFF_A)).toBe(true);
+    expect(calls[0][0]).toMatch(/SET status = 'Annulled', observations = \$2, annulled_by = \$3\s+WHERE invoice_id = \$1 AND status <> 'Annulled'/);
+    expect(calls[0][1]).toEqual(["INV-1", "obs", STAFF_A]);
+    expect(await markOriginalAnnulled(spy, "INV-1", "obs", STAFF_B)).toBe(false);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ annulled_by: STAFF_A });
+  });
+
+  it("partial credit note: emitted_by is the actor, inside the claim's transaction; the original is untouched", async () => {
+    fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null });
+    fake.db.invoices.set("INV-1", originalRow({ emitted_by: STAFF_A }));
+    const result = await recordPartialCreditNote({
+      actorUserId: STAFF_B,
+      provetCreditNoteId: "77",
+      consultationId: "C1",
+      siigoInvoiceId: "INV-1",
+      response: { id: "NC-P1", cufe: "CUDE-P", status: "Accepted" },
+      emittedAt: AT,
+    });
+    expect(result.persisted).toBe(true);
+    expect(fake.log[0]).toBe("client: BEGIN");
+    expect(fake.log.at(-1)).toBe("client: COMMIT");
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({ emitted_by: STAFF_B });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ emitted_by: STAFF_A, status: "Accepted" });
+  });
+
+  it("writeAnnulmentRows (reconciler) with null → NULL on both columns", async () => {
+    fake.db.invoices.set("INV-1", originalRow());
+    await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status: "Accepted" }, AT, null);
+    expect(fake.db.invoices.get("NC-R")).toMatchObject({ emitted_by: null });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", annulled_by: null });
   });
 });

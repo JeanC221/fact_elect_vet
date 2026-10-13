@@ -78,8 +78,17 @@ async function inTransaction(
   if (outcome !== "accepted") return written;
   if (kind === "partial_credit_note") return partial === "resolved" ? written : claimUnchanged;
   if (targetInvoiceId === null) return claimUnchanged;
-  await markOriginalAnnulled(client, targetInvoiceId, annulledOriginalObservations(noteId));
+  await markOriginalAnnulled(client, targetInvoiceId, annulledOriginalObservations(noteId), await creditNoteEmitter(client, noteId));
   return annulling !== null && (await markClaimAnnulled(annulling, noteId, client)) ? written : claimUnchanged;
+}
+
+/**
+ * Task 8.9 — whoever asked for the credit note (its row's `emitted_by`) is who
+ * annulled the original, even when the DIAN accepts it later; `null` if unknown.
+ */
+async function creditNoteEmitter(client: PoolClient, noteId: string): Promise<string | null> {
+  const row = await client.query<{ emitted_by: string | null }>("SELECT emitted_by FROM invoices WHERE invoice_id = $1", [noteId]);
+  return row.rows[0]?.emitted_by ?? null;
 }
 
 /**

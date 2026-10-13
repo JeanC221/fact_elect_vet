@@ -256,7 +256,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
      */
     const annulled = async (response: SiigoCreditNoteResponse) => {
       claimResolved = true;
-      const history = await recordAnnulment({ consultationId: id, invoiceId, response });
+      const history = await recordAnnulment({ consultationId: id, invoiceId, response, actorUserId: null }); // task 8.10: the session's staff member
       return NextResponse.json({ ...response, history });
     };
 
@@ -273,7 +273,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // invoice this consultation emitted, so the POST and the reconciliation
     // below (both keyed on `payload.invoice`, which 12.4 builds from the
     // `invoiceId` it read) always target the claimed invoice.
-    await acquireAnnulmentClaim(consultationId, invoiceId);
+    await acquireAnnulmentClaim(consultationId, invoiceId, null); // task 8.10: the session's staff member
     claimHeld = true;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of
     // the POST, never out of the reconciliation reserve.

@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * The lock order and the SQL itself ran on Postgres 16 (docs/AUDIT_REPORT.md §10.3, 11.9).
  */
 
-interface Doc { status: string; kind: string; cufe: string; raw: string | null; observations: string | null }
+interface Doc { status: string; kind: string; cufe: string; raw: string | null; observations: string | null; emitted_by?: string | null; annulled_by?: string | null }
 interface InvoiceClaim { consultation_id: string; status: string; invoice_id: string | null; last_error: string | null }
 interface NoteClaim { provet: string; consultation: string; invoice: string; status: string; note: string | null; amount: number; last_error: string | null }
 interface State { docs: Map<string, Doc>; claims: InvoiceClaim[]; notes: NoteClaim[] }
@@ -83,6 +83,7 @@ const { db, query, release } = vi.hoisted(() => {
       const d = s.docs.get(String(p(1)));
       if (!d || (/status <> 'Annulled'/.test(t) && d.status === "Annulled")) return { rowCount: 0, rows: [] };
       Object.assign(d, { status: "Annulled", observations: p(2) });
+      if (/annulled_by = \$3/.test(t)) d.annulled_by = p(3) as string | null;
       return { rowCount: 1, rows: [] };
     }
     if (t.startsWith("UPDATE invoices SET dian_status_raw = $3")) {
@@ -93,6 +94,10 @@ const { db, query, release } = vi.hoisted(() => {
       if (to) d.status = to[1];
       if (/cufe = \$5/.test(t)) d.cufe = String(p(5));
       return { rowCount: 1, rows: [] };
+    }
+    if (t === "SELECT emitted_by FROM invoices WHERE invoice_id = $1") {
+      const d = s.docs.get(String(p(1)));
+      return d ? { rowCount: 1, rows: [{ emitted_by: d.emitted_by ?? null }] } : { rowCount: 0, rows: [] };
     }
     throw new Error(`Unexpected SQL in test: ${t}`);
   });
@@ -140,8 +145,21 @@ describe("full credit note (`credit_note`) accepted after the POST", () => {
     expect(db.state.claims[0]).toMatchObject({ status: "annulled", invoice_id: "NC1", last_error: null });
     expect(db.state.docs.get("F1")).toMatchObject({ status: "Annulled", observations: "Anulada vía nota crédito NC1" });
     expect(db.state.docs.get("NC1")).toMatchObject({ status: "Accepted", cufe: "CUDE-1", raw: "Accepted" });
-    expect(db.log).toEqual(["BEGIN", "SELECT consultation_id, status,", "UPDATE invoices SET", "UPDATE invoices SET", "UPDATE invoice_claims SET", "COMMIT"]);
+    expect(db.log).toEqual(["BEGIN", "SELECT consultation_id, status,", "UPDATE invoices SET", "SELECT emitted_by FROM", "UPDATE invoices SET", "UPDATE invoice_claims SET", "COMMIT"]);
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("task 8.9 — the original's annulled_by is the credit note's emitted_by (who asked for it), not the refresher", async () => {
+    const STAFF = "22222222-2222-4222-8222-222222222222";
+    db.state.docs.get("NC1")!.emitted_by = STAFF;
+    db.state.docs.get("F1")!.emitted_by = "11111111-1111-4111-8111-111111111111";
+    await applyCreditNoteStampRead(full(), accepted);
+    expect(db.state.docs.get("F1")).toMatchObject({ status: "Annulled", annulled_by: STAFF, emitted_by: "11111111-1111-4111-8111-111111111111" });
+  });
+
+  it("task 8.9 — a credit note without emitted_by (shared login, pre-T8) → annulled_by NULL", async () => {
+    await applyCreditNoteStampRead(full(), accepted);
+    expect(db.state.docs.get("F1")).toMatchObject({ status: "Annulled", annulled_by: null });
   });
 
   it("from Rejected (corrected and resent in Siigo Nube) → same close", async () => {

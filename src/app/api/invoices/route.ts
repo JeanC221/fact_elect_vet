@@ -608,6 +608,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           snapshot,
           paymentMethod,
           stampRequested: payload.stamp.send,
+          actorUserId: null, // task 8.10: the session's staff member
         }),
       });
 
@@ -623,7 +624,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    await acquireInvoiceClaim(consultationId, emissionKey);
+    await acquireInvoiceClaim(consultationId, emissionKey, null); // task 8.10: the session's staff member
     claimHeld = true;
 
     const rateLimitWaits = { count: 0 };

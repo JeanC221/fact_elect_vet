@@ -330,7 +330,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       const [sql, params] = txQueryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
       expect(sql).toContain("AND invoice_id = $2");
-      expect(params).toEqual([CONSULTATION_ID, validCreditNote.invoice]);
+      expect(params).toEqual([CONSULTATION_ID, validCreditNote.invoice, null]);
     });
 
     it("returns 409 annulment_invoice_mismatch when payload.invoice is not the consultation's invoice — Siigo is never called and the claim is untouched", async () => {

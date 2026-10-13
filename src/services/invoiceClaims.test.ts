@@ -27,6 +27,8 @@ interface FakeRow {
   invoice_id: string | null;
   claimed_at: Date;
   last_error: string | null;
+  /** Task 8.9 — absent on seeded rows that predate it. */
+  attempt_by?: string | null;
 }
 
 const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(() => {
@@ -74,15 +76,22 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       // falls through to the unconditional-overwrite branch below — exactly
       // what real Postgres would do with an unconditional DO UPDATE.
       const conflictGuard = sql.match(/WHERE\s+invoice_claims\.status\s*=\s*'(\w+)'/);
+      // Task 8.9 — derived from the SQL text: the column's VALUES slot on insert;
+      // on the conflict path only `attempt_by = EXCLUDED.attempt_by` overwrites it.
+      const cols = (sql.match(/invoice_claims\s*\(([^)]*)\)/)?.[1] ?? "").split(",").map((c) => c.trim());
+      const values = (sql.match(/VALUES\s*\(([^)]*)\)/)?.[1] ?? "").split(",").map((v) => v.trim());
+      const slot = values[cols.indexOf("attempt_by")]?.match(/^\$(\d+)$/)?.[1];
+      const inserted = slot ? (params[Number(slot) - 1] as string | null) : null;
       if (!current) {
-        claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null });
+        claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: inserted });
         return { rowCount: 1, rows: [{ consultation_id: id }] };
       }
       if (conflictGuard && current.status !== conflictGuard[1]) {
         return { rowCount: 0, rows: [] };
       }
       // No guard matched (mutant), or guard matched and current satisfies it.
-      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null });
+      const attemptBy = /attempt_by = EXCLUDED\.attempt_by/.test(sql) ? inserted : (current.attempt_by ?? null);
+      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: attemptBy });
       return { rowCount: 1, rows: [{ consultation_id: id }] };
     }
 
@@ -106,6 +115,8 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (/(SET|,)\s*invoice_id\s*=\s*\$2/.test(sql)) updated.invoice_id = String(params[1] ?? "");
       if (sql.includes("last_error = $2")) updated.last_error = String(params[1] ?? "");
       if (sql.includes("last_error = NULL")) updated.last_error = null;
+      if (/attempt_by = \$3/.test(sql)) updated.attempt_by = params[2] as string | null;
+      if (/attempt_by = NULL/.test(sql)) updated.attempt_by = null;
       claims.set(id, updated);
       return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id }] : [] };
     }
@@ -186,14 +197,14 @@ beforeEach(() => {
 
 describe("acquireInvoiceClaim", () => {
   it("sends the conditional upsert with the annulled-only WHERE guard", async () => {
-    await acquireInvoiceClaim(ID, "IDEM-1");
+    await acquireInvoiceClaim(ID, "IDEM-1", null);
     const [sql] = queryMock.mock.calls[0];
     expect(sql).toContain("ON CONFLICT (consultation_id) DO UPDATE");
     expect(sql).toContain("WHERE invoice_claims.status = 'annulled'");
   });
 
   it("succeeds on a fresh consultation with no prior claim", async () => {
-    await expect(acquireInvoiceClaim(ID, "IDEM-1")).resolves.toBeUndefined();
+    await expect(acquireInvoiceClaim(ID, "IDEM-1", null)).resolves.toBeUndefined();
     expect(claims.get(ID)?.status).toBe("pending");
   });
 
@@ -201,7 +212,7 @@ describe("acquireInvoiceClaim", () => {
     "refuses to steal a claim currently '%s'",
     async (status) => {
       seed(ID, { status });
-      await expect(acquireInvoiceClaim(ID, "IDEM-2")).rejects.toBeInstanceOf(ConsultationAlreadyClaimedError);
+      await expect(acquireInvoiceClaim(ID, "IDEM-2", null)).rejects.toBeInstanceOf(ConsultationAlreadyClaimedError);
       // The losing device must not have overwritten the row it lost the race for.
       expect(claims.get(ID)?.status).toBe(status);
     },
@@ -209,7 +220,7 @@ describe("acquireInvoiceClaim", () => {
 
   it("re-claims a consultation whose previous invoice was annulled", async () => {
     seed(ID, { status: "annulled", invoice_id: "INV-OLD" });
-    await expect(acquireInvoiceClaim(ID, "IDEM-3")).resolves.toBeUndefined();
+    await expect(acquireInvoiceClaim(ID, "IDEM-3", null)).resolves.toBeUndefined();
     const row = claims.get(ID);
     expect(row?.status).toBe("pending");
     expect(row?.invoice_id).toBeNull();
@@ -217,7 +228,7 @@ describe("acquireInvoiceClaim", () => {
 
   // Task 6.5 — a re-claim is a new attempt for the reconciler (§8.2-B).
   it("the re-claim starts a new attempt: attempt_started_at with claimed_at, reconciliation evidence wiped", async () => {
-    await acquireInvoiceClaim(ID, "IDEM-1");
+    await acquireInvoiceClaim(ID, "IDEM-1", null);
     const [sql] = queryMock.mock.calls[0];
     const doUpdate = String(sql).slice(String(sql).indexOf("DO UPDATE"));
     expect(doUpdate).toContain("claimed_at = now()");
@@ -230,7 +241,7 @@ describe("acquireInvoiceClaim", () => {
   it("carries the losing claim on ConsultationAlreadyClaimedError for the 409 message", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     try {
-      await acquireInvoiceClaim(ID, "IDEM-4");
+      await acquireInvoiceClaim(ID, "IDEM-4", null);
       expect.unreachable("expected acquireInvoiceClaim to throw");
     } catch (err) {
       expect(err).toBeInstanceOf(ConsultationAlreadyClaimedError);
@@ -245,7 +256,7 @@ describe("acquireInvoiceClaim", () => {
 describe("acquireAnnulmentClaim", () => {
   it("sends the UPDATE with the emitted-only WHERE guard", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID, "INV-1");
+    await acquireAnnulmentClaim(ID, "INV-1", null);
     const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toContain("SET status = 'annulling'");
     expect(sql).toContain("AND status = 'emitted'");
@@ -254,7 +265,7 @@ describe("acquireAnnulmentClaim", () => {
   // Task 6.5 — the annulment's start is its own (not claimed_at = the emission).
   it("starts a new attempt in the same UPDATE: attempt_started_at = now(), evidence wiped, claimed_at untouched", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID, "INV-1");
+    await acquireAnnulmentClaim(ID, "INV-1", null);
     const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toContain("attempt_started_at = now()");
     expect(sql).toContain("reconcile_checked_at = NULL");
@@ -267,7 +278,7 @@ describe("acquireAnnulmentClaim", () => {
   // C-19 — shared mutex with the partial credit-note flow.
   it("takes the invoice_claims row lock (FOR UPDATE) inside a transaction BEFORE the UPDATE", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID, "INV-1");
+    await acquireAnnulmentClaim(ID, "INV-1", null);
     const sqls = queryMock.mock.calls.map(([q]) => String(q).trim());
     const lockAt = sqls.findIndex((q) => /^SELECT status, invoice_id FROM invoice_claims WHERE consultation_id = \$1 FOR UPDATE$/.test(q));
     const updateAt = sqls.findIndex((q) => q.startsWith("UPDATE invoice_claims"));
@@ -283,7 +294,7 @@ describe("acquireAnnulmentClaim", () => {
     async (ncStatus) => {
       seed(ID, { status: "emitted", invoice_id: "INV-1" });
       creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-1", status: ncStatus });
-      const err = await acquireAnnulmentClaim(ID, "INV-1").catch((e) => e);
+      const err = await acquireAnnulmentClaim(ID, "INV-1", null).catch((e) => e);
       expect(err).toBeInstanceOf(AnnulmentBlockedByCreditNoteError);
       expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
       expect((err as Error).message).toMatch(/NC-60/);
@@ -297,13 +308,13 @@ describe("acquireAnnulmentClaim", () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     creditNoteClaims.set("NC-61", { siigo_invoice_id: "INV-1", status: "annulled" });
     creditNoteClaims.set("NC-62", { siigo_invoice_id: "INV-OLD", status: "resolved" });
-    await expect(acquireAnnulmentClaim(ID, "INV-1")).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toBeUndefined();
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
   it("transitions emitted -> annulling", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await expect(acquireAnnulmentClaim(ID, "INV-1")).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toBeUndefined();
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
@@ -311,27 +322,27 @@ describe("acquireAnnulmentClaim", () => {
     "refuses to start an annulment when the claim is '%s'",
     async (status) => {
       seed(ID, { status });
-      await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+      await expect(acquireAnnulmentClaim(ID, "INV-1", null)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
       expect(claims.get(ID)?.status).toBe(status);
     },
   );
 
   it("refuses when there is no claim at all", async () => {
-    await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
   });
 
   // Task 12.2 (D1) — the claim is bound to the invoice being credited.
   it("binds the invoice in the SAME UPDATE statement (no read-then-decide)", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await acquireAnnulmentClaim(ID, "INV-1");
+    await acquireAnnulmentClaim(ID, "INV-1", null);
     const [sql, params] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
     expect(sql).toMatch(/WHERE consultation_id = \$1 AND status = 'emitted' AND invoice_id = \$2/);
-    expect(params).toEqual([ID, "INV-1"]);
+    expect(params).toEqual([ID, "INV-1", null]);
   });
 
   it("refuses with AnnulmentInvoiceMismatchError when the invoice is not the one this consultation's claim emitted", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-A" });
-    const err = await acquireAnnulmentClaim(ID, "INV-B").catch((e) => e);
+    const err = await acquireAnnulmentClaim(ID, "INV-B", null).catch((e) => e);
     expect(err).toBeInstanceOf(AnnulmentInvoiceMismatchError);
     expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
     expect((err as AnnulmentInvoiceMismatchError).claim?.invoiceId).toBe("INV-A");
@@ -343,7 +354,7 @@ describe("acquireAnnulmentClaim", () => {
   it("a mismatch wins over the partial-credit-note check (that check is about the claim's own invoice)", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-A" });
     creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-A", status: "resolved" });
-    await expect(acquireAnnulmentClaim(ID, "INV-B")).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    await expect(acquireAnnulmentClaim(ID, "INV-B", null)).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
     expect(queryMock.mock.calls.some(([q]) => String(q).includes("FROM credit_note_claims"))).toBe(false);
   });
 
@@ -352,19 +363,19 @@ describe("acquireAnnulmentClaim", () => {
     seed(ID, { status: "emitted", invoice_id: "INV-A" });
     queryMock.mockImplementationOnce(async () => ({ rowCount: 0, rows: [] })); // BEGIN
     queryMock.mockImplementationOnce(async () => ({ rowCount: 1, rows: [{ status: "emitted", invoice_id: "INV-B" }] }));
-    await expect(acquireAnnulmentClaim(ID, "INV-B")).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    await expect(acquireAnnulmentClaim(ID, "INV-B", null)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
     expect(claims.get(ID)?.status).toBe("emitted");
   });
 
   it("an emitted claim without an invoice id never matches — fails closed", async () => {
     seed(ID, { status: "emitted", invoice_id: null });
-    await expect(acquireAnnulmentClaim(ID, "INV-1")).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
     expect(claims.get(ID)?.status).toBe("emitted");
   });
 
   it("a non-emitted claim keeps the plain AnnulmentNotAllowedError even when the invoice also differs", async () => {
     seed(ID, { status: "annulling", invoice_id: "INV-A" });
-    const err = await acquireAnnulmentClaim(ID, "INV-B").catch((e) => e);
+    const err = await acquireAnnulmentClaim(ID, "INV-B", null).catch((e) => e);
     expect(err).toBeInstanceOf(AnnulmentNotAllowedError);
     expect(err).not.toBeInstanceOf(AnnulmentInvoiceMismatchError);
   });
@@ -525,13 +536,13 @@ describe("closeAnnulmentClaim (task 4.9)", () => {
     seed(ID, { status: "annulling", invoice_id: "INV-1" });
     await closeAnnulmentClaim(ID, { creditNoteId: "NC-9", invoiceId: "INV-1", creditNoteStatus: "Rejected" });
 
-    const emission = await acquireInvoiceClaim(ID, "IDEM-RETRY").catch((e: unknown) => e);
+    const emission = await acquireInvoiceClaim(ID, "IDEM-RETRY", null).catch((e: unknown) => e);
     expect(emission).toBeInstanceOf(ConsultationAlreadyClaimedError);
     const emissionMsg = claimConflictMessage((emission as ConsultationAlreadyClaimedError).claim);
     expect(emissionMsg).toContain("La DIAN rechazó la nota crédito NC-9");
     expect(emissionMsg).toContain("No se emitió una segunda factura");
 
-    const annulment = await acquireAnnulmentClaim(ID, "INV-1").catch((e: unknown) => e);
+    const annulment = await acquireAnnulmentClaim(ID, "INV-1", null).catch((e: unknown) => e);
     expect(annulment).toBeInstanceOf(AnnulmentNotAllowedError);
     expect(annulmentConflictMessage((annulment as AnnulmentNotAllowedError).claim)).toContain("Corríjala y reenvíela en Siigo Nube");
 
@@ -738,5 +749,86 @@ describe("annulmentConflictMessage", () => {
   it("falls back to the same default message for an unrecognized status (corrupt row)", () => {
     const corrupt = { ...base, status: "not-a-real-status" as InvoiceClaimStatus };
     expect(annulmentConflictMessage(corrupt)).toBe(annulmentConflictMessage({ ...base, status: "emitted" }));
+  });
+});
+
+describe("task 8.9 — attempt_by", () => {
+  const STAFF_A = "11111111-1111-4111-8111-111111111111";
+  const STAFF_B = "22222222-2222-4222-8222-222222222222";
+
+  it("acquireInvoiceClaim writes it in the same upsert that takes the claim, as $3", async () => {
+    await acquireInvoiceClaim(ID, "IDEM-1", STAFF_A);
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toMatch(/\(consultation_id, status, idempotency_key, attempt_by\)\s*VALUES \(\$1, 'pending', \$2, \$3\)/);
+    expect(params).toEqual([ID, "IDEM-1", STAFF_A]);
+    expect(claims.get(ID)).toMatchObject({ status: "pending", attempt_by: STAFF_A });
+  });
+
+  it("null (shared login / system) is written as NULL", async () => {
+    await acquireInvoiceClaim(ID, "IDEM-1", null);
+    expect(claims.get(ID)?.attempt_by).toBeNull();
+  });
+
+  it("re-claim after an annulment overwrites attempt_by (a new attempt)", async () => {
+    seed(ID, { status: "annulled", invoice_id: "NC-1", attempt_by: STAFF_A });
+    await acquireInvoiceClaim(ID, "IDEM-2", STAFF_B);
+    expect(claims.get(ID)).toMatchObject({ status: "pending", attempt_by: STAFF_B });
+  });
+
+  it("re-claim after an annulment by a shared login clears the previous owner", async () => {
+    seed(ID, { status: "annulled", invoice_id: "NC-1", attempt_by: STAFF_A });
+    await acquireInvoiceClaim(ID, "IDEM-2", null);
+    expect(claims.get(ID)?.attempt_by).toBeNull();
+  });
+
+  it.each(["pending", "emitted", "unknown", "annulling"] as const)("a lost emission claim (%s) keeps the holder's attempt_by", async (status) => {
+    seed(ID, { status, invoice_id: "INV-1", attempt_by: STAFF_A });
+    await expect(acquireInvoiceClaim(ID, "IDEM-2", STAFF_B)).rejects.toBeInstanceOf(ConsultationAlreadyClaimedError);
+    expect(claims.get(ID)).toMatchObject({ status, attempt_by: STAFF_A });
+  });
+
+  it("acquireAnnulmentClaim writes it in the guarded UPDATE itself (same statement, same WHERE)", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1", attempt_by: STAFF_A });
+    await acquireAnnulmentClaim(ID, "INV-1", STAFF_B);
+    const [sql, params] = queryMock.mock.calls.find(([q]) => String(q).includes("SET status = 'annulling'"))!;
+    expect(sql).toContain("attempt_by = $3");
+    expect(sql).toMatch(/WHERE consultation_id = \$1 AND status = 'emitted' AND invoice_id = \$2\s+RETURNING/);
+    expect(params).toEqual([ID, "INV-1", STAFF_B]);
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", attempt_by: STAFF_B });
+  });
+
+  it.each([
+    ["annulling", "INV-1"],
+    ["pending", null],
+    ["unknown", "INV-1"],
+  ] as const)("a refused annulment (%s) keeps attempt_by", async (status, invoiceId) => {
+    seed(ID, { status, invoice_id: invoiceId, attempt_by: STAFF_A });
+    await expect(acquireAnnulmentClaim(ID, "INV-1", STAFF_B)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    expect(claims.get(ID)?.attempt_by).toBe(STAFF_A);
+  });
+
+  it("an annulment against another invoice keeps attempt_by", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1", attempt_by: STAFF_A });
+    await expect(acquireAnnulmentClaim(ID, "INV-B", STAFF_B)).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", attempt_by: STAFF_A });
+  });
+
+  it("a released annulment (Siigo created nothing) clears attempt_by: an emitted claim never names the annuller", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1", attempt_by: STAFF_A });
+    await acquireAnnulmentClaim(ID, "INV-1", STAFF_B);
+    await releaseAnnulmentClaim(ID);
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1", attempt_by: null });
+  });
+
+  it("the closing transitions never touch attempt_by: the claim keeps who started the attempt", async () => {
+    await acquireInvoiceClaim(ID, "IDEM-1", STAFF_A);
+    await markClaimEmitted(ID, "INV-1");
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", attempt_by: STAFF_A });
+    await acquireAnnulmentClaim(ID, "INV-1", STAFF_B);
+    await markClaimAnnulled(ID, "NC-1");
+    expect(claims.get(ID)).toMatchObject({ status: "annulled", attempt_by: STAFF_B });
+    const writes = queryMock.mock.calls.map(([q]) => String(q)).filter((q) => /^\s*(UPDATE|INSERT)/.test(q));
+    expect(writes.filter((q) => q.includes("attempt_by"))).toHaveLength(2);
   });
 });

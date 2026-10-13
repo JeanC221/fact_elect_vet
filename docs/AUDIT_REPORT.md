@@ -7007,7 +7007,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     comprobar sesión y `mcp` ella misma); #5 helper de sesión para páginas (refactor fuera de alcance); #8 doble lectura
     de `staff_users` por envío (acción rara; la lectura fresca es la que decide).
 
-- [ ] **8.9 — Actor en los almacenes de claims e historial**
+- [x] **8.9 — Actor en los almacenes de claims e historial**
   - Modelo: **Opus** — `invoice_claims`/`credit_note_claims` y filas fiscales.
   - Archivos: `invoiceClaims.ts`, `creditNoteClaims.ts`, `invoiceHistoryStore.ts` (+ tests).
   - Cambio: parámetro `actorUserId: string | null` (obligatorio en la firma, `null` explícito para el sistema) en
@@ -7017,6 +7017,40 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     sobrescribe `attempt_by`; snapshot de tests de estados sin cambios.
   - Commit: `feat(claims): record which staff member started each attempt`
   - Depende de: 8.1.
+  - **Resultado (2026-10-13):** `actorUserId: string | null` obligatorio en las 7 funciones. Claims: `attempt_by` en
+    la **misma sentencia** que toma el claim (`INSERT … ON CONFLICT` con `attempt_by = EXCLUDED.attempt_by` en el
+    `DO UPDATE` de `acquireInvoiceClaim`/`acquireCreditNoteClaim`; `attempt_by = $3` en el `UPDATE` guardado de
+    `acquireAnnulmentClaim`); `WHERE`, `RETURNING` y estados intactos. Historial: `insertHistoryRow(client, entry,
+    emittedBy)` escribe `emitted_by` en el `INSERT` (`DO NOTHING` ⇒ una fila existente conserva el suyo);
+    `markOriginalAnnulled(…, annulledBy)` escribe `annulled_by` en el mismo `UPDATE … AND status <> 'Annulled'`;
+    `writeAnnulmentRows` recibe el actor (NC `emitted_by` + original `annulled_by`). Todo dentro de la transacción de
+    `writeInTransaction`: un fallo ⇒ `ROLLBACK` y ninguna columna de actor queda escrita.
+    Llamadores con `null` explícito hasta su tarea: rutas (**8.10**), `claimReconciler.ts` e `invoiceHistoryRepair.ts`
+    (**8.11**), `scripts/verificar-lock-nc.ts`.
+    **Desvíos (de `/code-review high`):** (a) `releaseAnnulmentClaim` pone `attempt_by = NULL`: la anulación sobrescribió
+    al emisor y, si Siigo no creó nada, un claim `emitted` no puede quedar a nombre de quien no emitió la factura;
+    (b) aceptación tardía de la DIAN (`dianCreditNoteStore.ts`, 11.9): `annulled_by` = `emitted_by` de la fila de la
+    NC (quien la pidió), no `NULL` — ninguna tarea cubría ese camino; (c) la reparación usa `markOriginalAnnulled` en
+    vez de su copia del `UPDATE` (un solo sitio para `annulled_by` en 8.11).
+    **Para 8.11:** `attempt_by` describe **solo el intento vigente** del claim: un claim `annulled`/`annulling` lleva
+    al anulador, no al emisor. Reparar la **factura** desde un claim que pasó por anulación no debe copiar
+    `attempt_by` a `emitted_by` (⇒ `NULL`). Riesgo aceptado: un id de sesión que ya no exista en `staff_users` hace
+    fallar la FK ⇒ en el claim, la emisión no empieza (lado seguro); en la fila, `persisted: false` y la fila queda
+    para la reparación (D3, sin documento perdido). `staff_users` no se borra (solo `desactivar`).
+    **Aceptación (tests):** fakes que leen el SQL (columna, ranura de `VALUES`, `EXCLUDED.attempt_by`, `= $3`):
+    `attempt_by` en la misma sentencia y parámetro; re-claim tras `annulled` sobrescribe (también a `NULL`); claim
+    perdido o anulación rechazada/de otra factura no lo tocan; las transiciones de cierre no lo escriben; `emitted_by`
+    en el `INSERT` dentro de `BEGIN…COMMIT`; fallo ⇒ ninguna fila; `annulled_by` solo con NC `Accepted`.
+    Mutaciones «sin `attempt_by = EXCLUDED.attempt_by`» y «sin `attempt_by = $3`» ⇒ tests fallan. Tests de estados
+    sin cambios salvo 4 aserciones que fijaban la lista exacta de parámetros. **Postgres 16 real** (tablas mínimas +
+    los `ALTER` literales de `SQL_T8_identidad.sql`, stores reales): **14/14** (emisión → anulación → re-claim, NC
+    parcial, re-claim tras `annulled`, liberación, FK `23503` con id inexistente). Total **3908/3908**, `tsc` y
+    `next build` limpios.
+    `/code-review high`: 7 hallazgos, 3 aplicados (a–c arriba). Descartados: #4 reconciliador con `null` ⇒ es **8.11**
+    (orden 8.10 → 8.11 sin despliegue entre medias); #5 `COALESCE` en conflicto ⇒ cambiaría `DO NOTHING` por
+    `DO UPDATE` y el `rowCount` del que depende `already_present` de la reparación; #6 `scripts/smoke-h11.ts` ya era una
+    copia desfasada (sin las columnas de T6) y corre con claims nuevos; #7 duplicación entre fakes de dos archivos
+    de test, patrón del repo (cada test lleva su fake).
 
 - [ ] **8.10 — Rutas fiscales pasan el actor**
   - Modelo: **Opus** — rutas de emisión y anulación.
