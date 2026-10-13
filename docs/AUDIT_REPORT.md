@@ -7721,7 +7721,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `fix(health): check real services in sandbox mode`
   - Depende de: pregunta 3 (por defecto se aplica).
 
-- [ ] **13.6 — Descarga: endpoint por tipo y presupuesto**
+- [x] **13.6 — Descarga: endpoint por tipo y presupuesto**
   - Modelo: **Sonnet** — lectura, sin claims.
   - Archivos: `src/services/siigoApi.ts` (+ test).
   - Cambio: `fetchDocumentFile(id, kind, format, token, partnerId, timeoutMs)` con `fetchWithTimeout` (30 s) que
@@ -7731,6 +7731,12 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     ⇒ 0 llamadas a `fetch`; `setTimeout` + `AbortController` desaparecen del archivo.
   - Commit: `fix(siigo): download credit-note PDFs from their endpoint with a bounded timeout`
   - Depende de: —.
+  - **Hecho (2026-10-13):** `fetchDocumentFile` reemplaza a `fetchInvoiceFile`; `fetchInvoicePdf/Xml` quedan como
+    envoltorios de factura (la ruta no cambia hasta 13.7). `fetchWithTimeout` 30 s cubre la lectura del cuerpo
+    (`arrayBuffer`). `setTimeout`/`AbortController` ya no están en la descarga (queda `setTimeout` solo en `sleep`, el
+    backoff de reintentos, ajeno). **Desvío:** el test de timeout usa un `timeoutMs` real de 20 ms, no reloj falso:
+    `AbortSignal.timeout` no obedece a `vi.useFakeTimers` (igual que `httpTimeout.test.ts`). Gates: `tsc` 0 · 3.914
+    tests / 146 archivos.
 
 - [ ] **13.7 — Ruta de descarga: tipo desde la BD, `maxDuration`, token con deadline**
   - Modelo: **Sonnet**.

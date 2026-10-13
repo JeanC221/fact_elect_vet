@@ -5,7 +5,7 @@ import {
   siigoCreditNoteResponseSchema, siigoCreditNoteSchema, siigoMirroredCreditNoteSchema,
   type SiigoCreditNotePayload, type SiigoCreditNoteResponse,
 } from "@/mappers/creditNote";
-import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/httpTimeout";
+import { fetchWithTimeout, HttpTimeoutError, isTimeoutError, type Deadline } from "@/services/httpTimeout";
 import { siigoApiBaseUrl } from "@/services/siigoConfig";
 import { rateLimitWaitMs } from "@/services/siigoRateLimit";
 
@@ -270,51 +270,77 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
-async function fetchInvoiceFile(
-  invoiceId: string, format: "pdf" | "xml", accessToken: string, partnerId: string,
+/** Document kinds that have a downloadable representation (`invoices.document_kind`). */
+export type SiigoDocumentKind = "invoice" | "credit_note" | "partial_credit_note";
+
+export type SiigoFileFormat = "pdf" | "xml";
+
+/** Budget of one download: covers the request AND reading the body. */
+export const SIIGO_DOWNLOAD_TIMEOUT_MS = 30_000;
+
+const MIME: Record<SiigoFileFormat, string> = { pdf: "application/pdf", xml: "application/xml" };
+
+/**
+ * Download a document file from Siigo. Credit notes live under
+ * `/v1/credit-notes/{id}/pdf`; their XML is not exposed (no request is made).
+ * The timeout signal stays armed while the body streams, so a cut-off body
+ * also maps to `request_timeout`.
+ */
+export async function fetchDocumentFile(
+  id: string, kind: SiigoDocumentKind, format: SiigoFileFormat,
+  accessToken: string, partnerId: string, timeoutMs: number = SIIGO_DOWNLOAD_TIMEOUT_MS,
 ): Promise<Blob> {
-  const baseUrl = siigoApiBaseUrl();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SIIGO_POST_TIMEOUT_MS);
+  const isNote = kind !== "invoice";
+  if (isNote && format === "xml") {
+    throw new SiigoApiError(
+      "credit_note_xml_unavailable",
+      "El XML de la nota crédito no está disponible por API. Descárguelo desde Siigo Nube.",
+    );
+  }
+  const timeoutError = () =>
+    new SiigoApiError(
+      "request_timeout",
+      `Siigo no respondió en ${Math.ceil(timeoutMs / 1000)}s al descargar el ${format.toUpperCase()}.`,
+    );
+  // Percent-encode the id even though callers are expected to validate it
+  // first (see the route handler's invoiceIdSchema). This is the actual URL
+  // sink: a raw `/` or `?` here would silently retarget the request at a
+  // different Siigo resource. For a well-formed id this encoding is a no-op.
+  const resource = isNote ? "credit-notes" : "invoices";
+  const url = `${siigoApiBaseUrl()}/v1/${resource}/${encodeURIComponent(id)}/${format}`;
   let res: Response;
   try {
-    // Percent-encode the id even though callers are expected to validate it
-    // first (see the route handler's invoiceIdSchema). This is the actual URL
-    // sink, and it is reachable from any future caller: a raw `/` or `?` here
-    // would silently retarget the request at a different Siigo resource. For
-    // a well-formed id this encoding is a no-op.
-    res = await fetch(`${baseUrl}/v1/invoices/${encodeURIComponent(invoiceId)}/${format}`, {
+    res = await fetchWithTimeout(url, {
       method: "GET",
       headers: { "Partner-Id": partnerId, Authorization: `Bearer ${accessToken}` },
-      signal: controller.signal,
-    });
+    }, timeoutMs);
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw new SiigoApiError(
-        "request_timeout",
-        `Siigo no respondió en ${SIIGO_POST_TIMEOUT_MS / 1000}s al descargar el ${format.toUpperCase()}.`,
-      );
-    }
+    if (err instanceof HttpTimeoutError) throw timeoutError();
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) throw await toSiigoError(res);
+  let bytes: ArrayBuffer;
   try {
-    const parsed = siigoFileResponseSchema.safeParse(await res.clone().json());
-    if (parsed.success) return base64ToBlob(parsed.data.base64, format === "pdf" ? "application/pdf" : "application/xml");
+    bytes = await res.arrayBuffer();
+  } catch (err) {
+    if (isTimeoutError(err) || (err instanceof Error && err.name === "AbortError")) throw timeoutError();
+    throw new SiigoApiError("service_unavailable", "Network failure while reading the Siigo response.");
+  }
+  try {
+    const parsed = siigoFileResponseSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
+    if (parsed.success) return base64ToBlob(parsed.data.base64, MIME[format]);
   } catch {
     // Non-JSON body — fall through to the raw binary branch.
   }
-  return res.blob();
+  return new Blob([bytes], { type: MIME[format] });
 }
 
 /** Download the DIAN-stamped PDF representation of an invoice. */
 export function fetchInvoicePdf(invoiceId: string, accessToken: string, partnerId: string): Promise<Blob> {
-  return fetchInvoiceFile(invoiceId, "pdf", accessToken, partnerId);
+  return fetchDocumentFile(invoiceId, "invoice", "pdf", accessToken, partnerId);
 }
 
 /** Download the DIAN XML (UBL) representation of an invoice. */
 export function fetchInvoiceXml(invoiceId: string, accessToken: string, partnerId: string): Promise<Blob> {
-  return fetchInvoiceFile(invoiceId, "xml", accessToken, partnerId);
+  return fetchDocumentFile(invoiceId, "invoice", "xml", accessToken, partnerId);
 }
