@@ -7947,7 +7947,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `feat(security): enforce the content security policy`
   - Depende de: 13.17 y 13.18 con 0 violaciones.
   - Hecho (2026-10-13): clave de `vercel.json` renombrada a `Content-Security-Policy` (política idéntica); test actualizado
-    (`CSP_KEY`, «el enforcing»). Pendiente 👤 Jean: tras el despliegue, emitir/consultar con DevTools abierto; vuelta atrás =
+    (`CSP_KEY`, «el enforcing»). 👤 Jean confirmó (2026-10-13) la verificación tras el despliegue; sin pendientes. Vuelta atrás =
     revertir el commit.
 
 - [x] **13.20 — README reescrito**
