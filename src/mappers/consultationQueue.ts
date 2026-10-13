@@ -223,7 +223,7 @@ export const formatCOP = (value: number): string =>
  * same day boundary, as the one already fixed in `provetToSiigo.ts`.
  *
  * Display only. Sorting and filtering operate on the underlying `Date`
- * (`tableSort.ts` compares `getTime()`; `filterInvoiceHistory` never reads a
+ * (`tableSort.ts` compares `getTime()`; the history filter never reads a
  * date), so shifting the rendered day does not move any row.
  */
 export const formatDate = (value: Date): string =>

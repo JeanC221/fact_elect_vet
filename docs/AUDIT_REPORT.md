@@ -7862,7 +7862,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `unavailable` vienen del mismo sondeo de Provet); (d) el guard de servidor para B9 sigue fuera de alcance (14.7).
   - Depende de: 13.11 (deja de depender del historial completo).
 
-- [ ] **13.13 — Historial paginado en la UI**
+- [x] **13.13 — Historial paginado en la UI**
   - Modelo: **Sonnet** — UI.
   - Archivos: `src/hooks/useInvoiceHistoryPage.ts` (nuevo), `src/components/InvoiceHistory.tsx`, `src/app/page.tsx`
     (+ tests).
@@ -7872,6 +7872,15 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     espera de 300 ms; NC parcial con la original fuera de la página ⇒ payload correcto (test); `InvoiceHistory` sin
     `filterInvoiceHistory`/`paginateHistory` en el cliente.
   - Commit: `feat(history): server-side pagination in the dashboard`
+  - Hecho: `useInvoiceHistoryPage` (página, tamaño, estado, orden y búsqueda con espera de 300 ms; cualquier cambio salvo
+    la página vuelve a la 1; una respuesta vieja no pisa a una nueva; si la página deja de existir salta a la última) +
+    `mappers/invoiceHistoryPage.ts` (URL, contrato, fila original de la NC parcial). Sondeo de 20 s = la página visible;
+    pausa mientras se emite o anula. Contador DIAN = `counts.rejected`. Tras emitir, anular o emitir NC se vuelve a leer
+    la página (ya no se espeja la fila en el estado); «Consultar DIAN» sustituye la fila en su sitio. NC parcial: lee
+    `GET /api/invoice-history/{id}` y solo 404 ⇒ `OriginalInvoiceNotInHistoryError`; 503/500/cuerpo inválido ⇒ error, sin
+    armar el payload. `fact_vet.invoiceHistory` se borra al cargar. Error de lectura ⇒ aviso, nunca «Sin facturas
+    emitidas». `filterInvoiceHistory` y `paginateHistory` eliminadas. Pendiente 13.14: `dianPanelLoad.ts` sigue llamando
+    al `GET` sin parámetros (transición).
   - Depende de: 13.11, 13.12.
 
 - [ ] **13.14 — Panel «Estado DIAN» con la vista acotada**

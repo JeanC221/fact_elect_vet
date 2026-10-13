@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { z } from "zod";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
@@ -22,16 +21,8 @@ import {
   buildInvoiceHistory,
   buildAnnulmentHistory,
   annulmentToastMessage,
-  applyAnnulmentToHistory,
-  buildPartialCreditNoteEntry,
-  toInvoiceHistoryEntry,
-  serializeInvoiceHistory,
-  parseInvoiceHistory,
   parseHistoryResult,
-  countDianRejected,
   historyNotPersistedMessage,
-  invoiceHistoryEntrySchema,
-  type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
 } from "@/mappers/invoiceHistory";
 import { type AnnulmentReason } from "@/mappers/creditNote";
@@ -45,17 +36,17 @@ import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
 import { useConsultationQueue } from "@/hooks/useConsultationQueue";
+import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
+import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history";
 
 const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }];
-const HISTORY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, clearFetchError, handleRefresh } = useConsultationQueue();
-  const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
@@ -74,6 +65,9 @@ export default function HomePage() {
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
   const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
+  // Task 13.13 — one server page, not the whole table; polling pauses while a document is being issued or annulled.
+  const historyPage = useInvoiceHistoryPage({ paused: isSubmitting || isAnnulling });
+  const history = historyPage.entries;
   const options = useEmissionOptions();
   // C-19 — partial credit-note queue.
   const [cnQueue, setCnQueue] = useState<CreditNoteQueueResponse | null>(null);
@@ -115,76 +109,9 @@ export default function HomePage() {
     void loadCreditNoteQueue();
   }, [loadCreditNoteQueue]);
 
-  const fetchHistoryFromServer = useCallback(async (): Promise<InvoiceHistoryEntry[] | null> => {
-    try {
-      const { ok, data } = await apiRequest("/api/invoice-history", { cache: "no-store" });
-      if (!ok) return null;
-      return z.array(invoiceHistoryEntrySchema).parse(data);
-    } catch {
-      return null;
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const server = await fetchHistoryFromServer();
-      if (cancelled) return;
-      if (server) {
-        setHistory(server);
-        try { window.localStorage.setItem(HISTORY_STORAGE_KEY, serializeInvoiceHistory(server)); }
-        catch { /* storage full/unavailable — server copy is already the state */ }
-        return;
-      }
-      const stored = window.localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (!stored) return;
-      try { setHistory(parseInvoiceHistory(stored)); }
-      catch { /* corrupt blob → keep empty */ }
-    })();
-    return () => { cancelled = true; };
-  }, [fetchHistoryFromServer]);
-
-  const refreshHistoryIfIdle = useCallback(async () => {
-    if (isSubmitting || isAnnulling) return;
-    const server = await fetchHistoryFromServer();
-    if (!server) return;
-    setHistory(server);
-    try { window.localStorage.setItem(HISTORY_STORAGE_KEY, serializeInvoiceHistory(server)); }
-    catch { /* storage full/unavailable */ }
-  }, [fetchHistoryFromServer, isSubmitting, isAnnulling]);
-
-  useEffect(() => {
-    const POLL_MS = 20_000;
-    const interval = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      void refreshHistoryIfIdle();
-    }, POLL_MS);
-    return () => clearInterval(interval);
-  }, [refreshHistoryIfIdle]);
-
-  useEffect(() => {
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") void refreshHistoryIfIdle();
-    };
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
-    return () => {
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
-    };
-  }, [refreshHistoryIfIdle]);
-
-  // Task 4.5 — the server writes the history (4.3/4.4); this only mirrors the
-  // row it returned into local state + the localStorage cache. An entry with the
-  // same invoiceId replaces the existing one (a poll may have loaded it first).
-  const updateHistory = useCallback((updater: (prev: InvoiceHistoryEntry[]) => InvoiceHistoryEntry[]) => {
-    setHistory((prev) => {
-      const next = updater(prev);
-      try { window.localStorage.setItem(HISTORY_STORAGE_KEY, serializeInvoiceHistory(next)); }
-      catch { /* localStorage unavailable/full — history still updates in memory */ }
-      return next;
-    });
-  }, []);
+  // Task 4.5 / 13.13 — the server writes the history (4.3/4.4); after a write the
+  // current page is read again instead of mirroring rows into local state.
+  const reloadHistory = historyPage.reload;
 
   const warnHistoryNotPersisted = useCallback((documentLabel: string) => {
     setHistoryWarning({ code: "history_not_persisted", message: historyNotPersistedMessage(documentLabel), severity: "warning", quickAction: "none", retryable: false });
@@ -273,7 +200,7 @@ export default function HomePage() {
       const { ok, data } = await apiRequest<{ error?: { message?: string } }>(`/api/invoices/${encodeURIComponent(invoiceId)}/dian-status`, { method: "POST" });
       const parsed = ok ? parseDianCheckResponse(data) : null;
       if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento."); return; }
-      updateHistory((prev) => applyDianCheckToHistory(prev, parsed.entry));
+      historyPage.patchEntries((prev) => applyDianCheckToHistory(prev, parsed.entry));
       showToast(dianCheckToastMessage(label, parsed));
     } catch {
       showToast("Error de red al consultar el estado DIAN. Reintente en un momento.");
@@ -281,7 +208,7 @@ export default function HomePage() {
       // Another row's check may have started meanwhile: clear only this one's.
       setBusyDianCheck((current) => (current === invoiceId ? null : current));
     }
-  }, [history, showToast, updateHistory]);
+  }, [history, showToast, historyPage.patchEntries]);
 
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
@@ -325,13 +252,13 @@ export default function HomePage() {
         new Date(),
       );
       const creditNoteStatus = (server?.entry ?? local.creditNoteEntry).status;
-      updateHistory((prev) => applyAnnulmentToHistory(prev, server, local).history);
+      void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
       showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
-  }, [annulTarget, showToast, updateHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);
+  }, [annulTarget, showToast, reloadHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);
 
   // C-19 — emit a PARTIAL credit note mirrored from Provet. One attempt, no
   // automatic retry: an ambiguous failure leaves the claim `unknown` on the
@@ -340,8 +267,10 @@ export default function HomePage() {
     if (!cnTarget) return;
     setCnSubmitting(true); setCnError(null);
     try {
+      // 13.13 — the original invoice may sit outside the loaded page: read that one row.
+      const original = await loadOriginalInvoiceEntries(cnTarget.siigoInvoiceId, (url) => apiRequest(url, { cache: "no-store" }));
       const payload = buildPartialPayloadFromQueueItem(cnTarget, {
-        history,
+        history: original,
         mapping: options.mapping,
         siigoProducts: options.siigoProducts,
         documentTypeId: await readCreditNoteDocumentTypeId(),
@@ -359,9 +288,7 @@ export default function HomePage() {
         return;
       }
       const server = parseHistoryResult(data);
-      const entry = server?.entry
-        ?? buildPartialCreditNoteEntry(data as { id: string; cufe?: string; status?: string }, cnTarget, history.find((e) => e.invoiceId === cnTarget.siigoInvoiceId), new Date());
-      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== entry.invoiceId), entry]);
+      void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${data.id}`);
       setCnTarget(null);
       showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);
@@ -371,7 +298,7 @@ export default function HomePage() {
     } finally {
       setCnSubmitting(false);
     }
-  }, [cnTarget, history, options, updateHistory, warnHistoryNotPersisted, showToast, loadCreditNoteQueue]);
+  }, [cnTarget, options, reloadHistory, warnHistoryNotPersisted, showToast, loadCreditNoteQueue]);
 
   const handleSubmit = useCallback(async (values: QuickEditFormValues) => {
     if (!selectedId) return;
@@ -411,8 +338,7 @@ export default function HomePage() {
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
         return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
       }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setRetryAttempt(n) });
-      const newEntry = server?.entry ?? toInvoiceHistoryEntry(response, selectedId, new Date(), values.paymentMethod, values, selectedDetail?.patientName);
-      updateHistory((prev) => [...prev.filter((e) => e.invoiceId !== newEntry.invoiceId), newEntry]);
+      void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
       // C-19 — a consultation with a partial credit note just got its
       // invoice: its credit note may now be ready to emit.
@@ -434,12 +360,12 @@ export default function HomePage() {
       const te = translateSiigoError(error);
       setTranslatedError(te);
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
-  }, [selectedId, selectedDetail, options, showToast, updateHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
+  }, [selectedId, selectedDetail, options, showToast, reloadHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
 
-  const dianRejected = countDianRejected(history);
+  const dianRejected = historyPage.rejectedCount;
 
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
@@ -464,7 +390,7 @@ export default function HomePage() {
           <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
           </>
         ) : (
-          <InvoiceHistory entries={history} rows={rows} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
+          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} loadError={historyPage.error} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />

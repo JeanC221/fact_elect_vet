@@ -1,41 +1,25 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Ban, Code, Eye, FileText, Loader2, RefreshCw } from "lucide-react";
 import { StatusBadge } from "./StatusBadge";
 import { HistoryFilterBar } from "./HistoryFilterBar";
 import { SortableHeader } from "./SortableHeader";
-import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
-import {
-  PAGE_SIZE_OPTIONS,
-  Pagination,
-  type PageSizeOption,
-} from "./Pagination";
+import type { SortState } from "@/mappers/tableSort";
+import { Pagination } from "./Pagination";
 import {
   buildInvoiceHistory,
   canCheckDian,
   formatDianCheckedAgo,
-  filterInvoiceHistory,
-  paginateHistory,
   type HistoryStatusFilter,
   type InvoiceHistoryEntry,
   type InvoiceHistoryRow,
 } from "@/mappers/invoiceHistory";
+import type { HistoryPageSize, HistorySortColumn } from "@/mappers/invoiceHistoryPage";
 import {
   formatDate,
   type ConsultationQueueRow,
 } from "@/mappers/consultationQueue";
-
-type SortColumn = "invoiceId" | "clientName" | "patientName" | "total" | "paymentMethod" | "emittedAt" | "status";
-const SORT_EXTRACT: Record<SortColumn, (r: InvoiceHistoryRow) => string | number | Date> = {
-  invoiceId: (r) => r.invoiceNumber ?? r.invoiceId,
-  clientName: (r) => r.clientName,
-  patientName: (r) => r.patientName,
-  total: (r) => r.total,
-  paymentMethod: (r) => r.paymentMethod,
-  emittedAt: (r) => r.emittedAt,
-  status: (r) => r.status,
-};
 
 const COLUMNS = [
   "Factura",
@@ -50,9 +34,29 @@ const COLUMNS = [
   "PDF/XML",
 ] as const;
 
+type SortColumn = HistorySortColumn;
+
 interface InvoiceHistoryProps {
+  /** The page the server answered (task 13.13): filter, order and slice happen in SQL. */
   entries: InvoiceHistoryEntry[];
   rows: ConsultationQueueRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  status: HistoryStatusFilter;
+  /** What the search box shows; the hook debounces it before it reaches the server. */
+  search: string;
+  sort: SortState<SortColumn> | null;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: HistoryPageSize) => void;
+  onStatusChange: (status: HistoryStatusFilter) => void;
+  onSearchChange: (value: string) => void;
+  onSort: (column: SortColumn) => void;
+  isLoading?: boolean;
+  /** Read failure: shown instead of «Sin facturas», which would be a false "nothing issued". */
+  loadError?: string | null;
+  /** Rows the server dropped as invalid. */
+  notice?: string | null;
   busyDownload?: { invoiceId: string; format: "pdf" | "xml" } | null;
   onDownload?: (invoiceId: string, format: "pdf" | "xml") => void;
   onAnnul?: (invoiceId: string) => void;
@@ -72,6 +76,20 @@ export function isCreditNoteKind(kind: InvoiceHistoryRow["documentKind"]): boole
 export function InvoiceHistory({
   entries,
   rows,
+  total,
+  page,
+  pageSize,
+  status,
+  search,
+  sort,
+  onPageChange,
+  onPageSizeChange,
+  onStatusChange,
+  onSearchChange,
+  onSort,
+  isLoading = false,
+  loadError = null,
+  notice = null,
   busyDownload = null,
   onDownload,
   onAnnul,
@@ -80,37 +98,18 @@ export function InvoiceHistory({
   busyDianCheck = null,
   now,
 }: InvoiceHistoryProps) {
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<HistoryStatusFilter>("All");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
-  const [sort, setSort] = useState<SortState<SortColumn> | null>(null);
+  const slice = useMemo(() => buildInvoiceHistory(entries, rows), [entries, rows]);
 
-  const historyRows = useMemo(() => buildInvoiceHistory(entries, rows), [
-    entries,
-    rows,
-  ]);
-  const filtered = useMemo(
-    () => filterInvoiceHistory(historyRows, { search, status }),
-    [historyRows, search, status],
-  );
-  const sorted = useMemo(
-    () => sortRows(filtered, sort, (r, col) => SORT_EXTRACT[col](r)),
-    [filtered, sort],
-  );
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const { slice } = paginateHistory(sorted, safePage, pageSize);
-
-  const handlePageSize = (size: number) => {
-    setPageSize(size as PageSizeOption);
-    setPage(1);
-  };
-  const handleSort = (column: SortColumn) => { setSort((s) => nextSortState(s, column)); setPage(1); };
   const TH = "border-r border-grid-line px-3 py-2 text-left";
 
-  const emptyMsg =
-    historyRows.length === 0 ? "Sin facturas emitidas." : "Sin resultados para la búsqueda.";
+  const filtering = status !== "All" || search.trim() !== "";
+  const emptyMsg = loadError
+    ? loadError
+    : isLoading
+      ? "Cargando historial…"
+      : filtering
+        ? "Sin resultados para la búsqueda."
+        : "Sin facturas emitidas.";
 
   return (
     <section className="flex h-[calc(100vh-120px)] flex-col rounded-md border border-grid-line bg-pure-white">
@@ -120,23 +119,27 @@ export function InvoiceHistory({
       <HistoryFilterBar
         search={search}
         status={status}
-        resultCount={sorted.length}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
-        onStatusChange={(s) => { setStatus(s); setPage(1); }}
+        resultCount={total}
+        onSearchChange={onSearchChange}
+        onStatusChange={onStatusChange}
       />
+      {loadError && slice.length > 0 && (
+        <p role="alert" className="border-b border-grid-line px-3 py-1 text-xs text-status-rejected-text">{loadError}</p>
+      )}
+      {notice && <p role="status" className="border-b border-grid-line px-3 py-1 text-xs text-muted">{notice}</p>}
       <div className="scrollbar-thin flex-1 overflow-y-auto">
         <table className="w-full table-fixed border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-pure-white">
             <tr className="border-b border-grid-line">
-              <SortableHeader label="Factura" column="invoiceId" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Factura" column="invoiceId" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={TH} />
               <th className={`${TH} font-semibold text-muted`}>Emitida por</th>
               <th className={`${TH} font-semibold text-muted`}>Anulada por</th>
-              <SortableHeader label="Estado DIAN" column="status" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Estado DIAN" column="status" sort={sort} onSort={onSort} className={TH} />
               <th className="px-3 py-2 text-left font-semibold text-muted">PDF/XML</th>
             </tr>
           </thead>
@@ -207,7 +210,7 @@ export function InvoiceHistory({
           </tbody>
         </table>
       </div>
-      <Pagination page={safePage} pageSize={pageSize} total={sorted.length} onPageChange={setPage} onPageSizeChange={handlePageSize} />
+      <Pagination page={page} pageSize={pageSize} total={total} onPageChange={onPageChange} onPageSizeChange={(n) => onPageSizeChange(n as HistoryPageSize)} />
     </section>
   );
 }
