@@ -7702,6 +7702,14 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     nueva de `catalog_mapping`.
   - Commit: `docs: record production payment-type ids check`
   - Depende de: — (puede hacerse ya; idealmente antes de facturar en producción).
+  - **Resultado parcial (2026-10-13, captura de Jean de Ajustes → Mapeo, producción):** 4/4 mapeados, todos «Mapeado»
+    (ninguno «Inactivo en Siigo»): Efectivo → «Efectivo» (cash); Transferencia → «Transferencia Bancaria» (transfer);
+    Tarjeta Crédito → «Tarjeta Crédito» (card); Tarjeta Débito → «Tarjeta Crédito» (card). El `<select>` solo muestra
+    un nombre si el id guardado está en el catálogo sincronizado (si no, queda «Sin mapear»), así que los 4 ids
+    existen y activos con ese nombre y tipo. **No verificado:** los ids numéricos (`10948`, `5636`, `8466`, `11100`) —
+    la UI no los muestra— ni que fueran estos cuatro. **Abierto:** «Tarjeta Débito» usa el medio «Tarjeta Crédito»;
+    confirmar que el tenant no tiene un medio de débito propio. Sigue `[ ]` hasta cotejar los ids (p. ej.
+    `catalog_mapping.payments` en la BD) o aceptarlo así.
 
 - [ ] **13.5 — Salud real también en sandbox**
   - Modelo: **Sonnet**.
