@@ -79,7 +79,7 @@ npx tsx scripts/usuarios.ts resetear|desactivar|reactivar|cerrar-sesiones --emai
 npx tsx scripts/usuarios.ts listar
 ```
 
-- `crear`/`resetear` print a temporary password once; the person must change it at first login (minimum 15, maximum 128 characters; every page redirects to `/settings/password` until then).
+- `crear`/`resetear` print a temporary password once; the person must change it at first login (minimum 10, maximum 128 characters; every page redirects to `/settings/password` until then).
 - Passwords are hashed with scrypt N=2^17; changes to a person (reset, deactivate, revoke) take effect in ≤ 60 s (per-instance cache).
 - **Rollout:** deploy with `LEGACY_SHARED_LOGIN` unset (shared login still works) → create every person → once all have signed in, set `LEGACY_SHARED_LOGIN=off` and redeploy.
 

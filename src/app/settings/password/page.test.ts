@@ -173,7 +173,7 @@ describe("changePasswordAction — success", () => {
 describe("changePasswordAction — refusals", () => {
   it("an invalid form answers its first message without touching the limiter", async () => {
     expect(await submit({ ...VALUES, newPassword: "corta", confirmPassword: "corta" })).toEqual({
-      error: "La contraseña nueva debe tener al menos 15 caracteres",
+      error: "La contraseña nueva debe tener al menos 10 caracteres",
     });
     expect(reserve).not.toHaveBeenCalled();
   });

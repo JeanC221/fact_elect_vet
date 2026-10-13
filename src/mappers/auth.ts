@@ -13,7 +13,7 @@ export interface LoginFormValues {
 
 /**
  * T8 (8.7, pregunta 4): longest password anyone may set. Also bounds what a
- * login sends to scrypt. The 15-character MINIMUM applies where a password is
+ * login sends to scrypt. The 10-character MINIMUM applies where a password is
  * chosen (8.8), not here: the shared env passwords still log in until phase 4
  * and may be shorter.
  */
@@ -30,11 +30,13 @@ export const loginFormSchema = z.object({
 });
 
 /**
- * T8 (8.8, pregunta 4): shortest password a person may choose — NIST SP
- * 800-63B-4 §3.1.1.2 for a single-factor password. Counted in characters
- * (code points), not UTF-16 units: an emoji is one character.
+ * T8 (8.8, pregunta 4): shortest password a person may choose. Jean lowered it
+ * from 15 to 10 on 2026-10-13 (internal tool, five accounts, per-email and
+ * per-IP limits, scrypt 2^17); NIST SP 800-63B-4 §3.1.1.2 asks 15 for a
+ * single-factor password, so this is a documented deviation. Counted in
+ * characters (code points), not UTF-16 units: an emoji is one character.
  */
-export const PASSWORD_MIN_LENGTH = 15;
+export const PASSWORD_MIN_LENGTH = 10;
 
 /** Form values of `/settings/password`. */
 export interface PasswordChangeFormValues {

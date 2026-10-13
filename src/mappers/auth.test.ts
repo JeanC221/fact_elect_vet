@@ -65,15 +65,15 @@ describe("passwordChangeSchema (T8, 8.8)", () => {
     return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
   };
 
-  it("minimum 15 characters (pregunta 4): 14 refused, 15 accepted", () => {
-    expect(PASSWORD_MIN_LENGTH).toBe(15);
-    expect(errorsOf(values("a".repeat(14)))).toEqual(["newPassword: La contraseña nueva debe tener al menos 15 caracteres"]);
-    expect(errorsOf(values("a".repeat(15)))).toEqual([]);
+  it("minimum 10 characters (pregunta 4, lowered from 15 on 2026-10-13): 9 refused, 10 accepted", () => {
+    expect(PASSWORD_MIN_LENGTH).toBe(10);
+    expect(errorsOf(values("a".repeat(9)))).toEqual(["newPassword: La contraseña nueva debe tener al menos 10 caracteres"]);
+    expect(errorsOf(values("a".repeat(10)))).toEqual([]);
   });
 
-  it("counts characters, not UTF-16 units: 14 emoji are still too short", () => {
-    expect(errorsOf(values("🐶".repeat(14)))).toHaveLength(1);
-    expect(errorsOf(values("🐶".repeat(15)))).toEqual([]);
+  it("counts characters, not UTF-16 units: 9 emoji are still too short", () => {
+    expect(errorsOf(values("🐶".repeat(9)))).toHaveLength(1);
+    expect(errorsOf(values("🐶".repeat(10)))).toEqual([]);
   });
 
   it("maximum 128 in the same units as the login, so what is set can be typed into the login", () => {
@@ -89,7 +89,7 @@ describe("passwordChangeSchema (T8, 8.8)", () => {
     expect(parsed.newPassword).toBe("una frase bastante larga");
     expect(parsed.currentPassword).toBe(CURRENT);
     expect(loginFormSchema.parse({ email: "a@b.co", password: "  una frase bastante larga  " }).password).toBe(parsed.newPassword);
-    // Spaces only around it do not reach 15.
+    // Spaces only around it do not reach 10.
     expect(errorsOf(values("   corta   ".padEnd(20, " ")))).toHaveLength(1);
   });
 
