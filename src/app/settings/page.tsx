@@ -10,7 +10,7 @@ import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
-import { verifySessionToken } from "@/services/auth";
+import { verifySession } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const linkBase =
@@ -26,7 +26,7 @@ const linkBase =
  */
 export default async function SettingsPage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  const payload = token ? await verifySessionToken(token) : null;
+  const payload = token ? await verifySession(token) : null;
   if (!payload) redirect("/login");
   const isAdmin = payload.admin === true;
 

@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import type { NextRequest } from "next/server";
-import { verifySessionToken } from "@/services/auth";
+import { StaffUserStoreError, verifySession } from "@/services/auth";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { writeAuditEvent } from "@/services/auditLog";
 import type { AuditActorRole, AuditDescriber } from "@/mappers/auditEvent";
@@ -78,10 +78,16 @@ function queryOf(req: NextRequest): Record<string, string> {
 async function actorRole(req: NextRequest): Promise<AuditActorRole> {
   try {
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-    const session = token ? await verifySessionToken(token) : null;
+    const session = token ? await verifySession(token) : null;
     if (!session) return "anonymous";
     return session.admin ? "admin" : "employee";
-  } catch {
+  } catch (err) {
+    // T8 (8.6): started together with the route, so it shares the guard's
+    // `staff_users` read; if that read failed the guard answered 503 and
+    // nothing happened. Logged anyway, so a dropped event is never silent.
+    if (err instanceof StaffUserStoreError) {
+      console.error("[audit] sesión no verificable (staff_users); evento omitido", { code: err.code });
+    }
     return "anonymous";
   }
 }

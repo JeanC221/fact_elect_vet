@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
-import { credentialFingerprint } from "@/services/auth";
-import { signSessionToken } from "@/services/jwt";
+import { signLegacySessionToken } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 /**
@@ -19,7 +18,7 @@ import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
  * production-only reachability scan reports it as dead code. It is not.
  *
  * Callers must set `process.env.JWT_SECRET = TEST_JWT_SECRET` in `beforeAll`,
- * because `signSessionToken` reads the secret at call time.
+ * because signing reads the secret at call time.
  */
 
 /** Test-only signing secret. Never a real key; ≥16 chars per `jwt.getSecret`. */
@@ -42,34 +41,32 @@ export const TEST_ADMIN_PASSWORD_HASH = "test-admin-password-hash-not-real";
 export const TEST_EMPLOYEE_PASSWORD_HASH = "test-employee-password-hash-not-real";
 
 /**
- * A-3: a session token now carries a `cv` claim fingerprinting the credential
- * it was issued under, and `verifySessionToken` rejects it if that credential
- * is missing or has been rotated (fail-closed). So a fixture that mints a
- * GENUINELY valid session has to mint one against a credential that exists —
- * signing a bare payload the way this file used to now produces a token every
- * guard correctly refuses.
+ * A-3 / T8 (8.6): the fixture sessions are SHARED-login tokens (`sub` =
+ * `legacy:<role>`), whose `sv` fingerprints the env credential they were
+ * issued under; the guards reject them if that credential is missing or has
+ * been rotated (fail-closed). So a fixture that mints a GENUINELY valid session
+ * has to mint one against a credential that exists. They verify with no
+ * database read (the shared login is on unless `LEGACY_SHARED_LOGIN=off`), so
+ * the ~13 handler test files need no `staff_users` mock.
  *
- * `??=` so a test that sets its own hashes keeps them; this only fills the gap
- * for the ~13 files that just want "a valid employee/admin session" and have no
- * interest in credential rotation. The assignment is confined to the moment a
- * caller actually asks for a session cookie.
+ * `??=` so a test that sets its own hashes keeps them.
  */
 function ensureTestCredentials(): void {
   process.env.ADMIN_PASSWORD_HASH ??= TEST_ADMIN_PASSWORD_HASH;
   process.env.EMPLOYEE_PASSWORD_HASH ??= TEST_EMPLOYEE_PASSWORD_HASH;
 }
 
-/** Sign a session token carrying the `cv` claim its role requires. */
+/** Sign a shared-login session token for the fixture's role. */
 async function signTestSession(session: { email: string; admin: boolean }): Promise<string> {
   ensureTestCredentials();
-  const cv = await credentialFingerprint(session.admin ? "admin" : "employee");
-  if (cv === null) {
+  const token = await signLegacySessionToken(session.admin ? "admin" : "employee", session.email);
+  if (token === null) {
     throw new Error(
       "sessionRequest no pudo derivar el fingerprint de credencial: ¿se fijó " +
         "process.env.JWT_SECRET = TEST_JWT_SECRET en beforeAll?",
     );
   }
-  return signSessionToken({ ...session, cv });
+  return token;
 }
 
 interface RequestInitOptions {

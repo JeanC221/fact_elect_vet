@@ -6877,7 +6877,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     (nota arriba); #9 reutilizar `inTransaction` de `claimReconciliationStore.ts` metería el módulo de reconciliación
     de Siigo en el login y no fija los timeouts.
 
-- [ ] **8.6 — Token v2 y `verifySession()`**
+- [x] **8.6 — Token v2 y `verifySession()`**
   - Modelo: **Opus** — sesión y autorización.
   - Archivos: `src/services/jwt.ts`, `src/services/auth.ts`, `src/services/routeGuard.ts` (+ tests; `proxy.ts` solo
     cambia el import si hace falta).
@@ -6888,6 +6888,39 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     el modo apagado.
   - Commit: `feat(auth): bind sessions to individual staff users`
   - Depende de: 8.3.
+  - **Resultado (2026-10-13):** token v2 `{ sub, role, sv, mcp, email, iat, exp }` (`jwt.ts`: forma estricta;
+    `admin` se **deriva** de `role` al decodificar, nunca se lee del token; un token v1 `{ email, admin, cv }` no
+    pasa ⇒ **un relogin forzado al desplegar**, como A-3). **Desvío de archivos:** lo que no hace I/O vive en
+    `src/services/sessionToken.ts` (nuevo): `credentialFingerprint` (movida desde `auth.ts`, re-exportada),
+    `isLegacySharedLoginEnabled` (`LEGACY_SHARED_LOGIN`: solo `off` lo apaga, ausente = encendido), `staffSessionVersion`
+    (`HMAC("user:" + id + ":" + hash + ":" + epoch)`), `signStaffSessionToken`, `signLegacySessionToken`,
+    `sessionUserId` (`legacy:*` ⇒ `null`, para 8.10/8.12) y `verifySessionOptimistic`. Motivo: `auth.ts` lee
+    `staff_users` (pg) y el proxy no debe importar un cliente de BD (13.1-D); un test del grafo de imports lo fija
+    (mutación «proxy importa `auth.ts`» ⇒ falla). `auth.ts`: `verifySession` (DAL) = optimista + fila por `sub`
+    (caché 60 s de 8.3) ⇒ `active`, `role`, `sv` y `mcp` iguales al token; error de BD ⇒ `StaffUserStoreError` sube
+    (nunca `null`). Token compartido: `sub` `legacy:<rol>` + `sv` = el `cv` de A-3, sin leer la BD, rechazado con el
+    modo apagado; `authenticate` sigue con el par de env (8.7 añade la tabla) y con el modo apagado responde
+    `invalid_credentials` tras la misma derivación. `routeGuard`: `StaffUserStoreError` ⇒ **503
+    `session_store_unavailable`** (`routeAuthz.SESSION_STORE_UNAVAILABLE`); `proxy.ts`: `verifySessionOptimistic`.
+    Consumidores: `withAudit` (error de BD ⇒ log + sin evento: comparte la lectura del guard, que ya respondió 503),
+    `settings` y `settings/profile` (error de BD ⇒ `error.tsx`, «Intentar de nuevo»), `login` (error de BD ⇒ muestra
+    el formulario; otro error se propaga). Fixture `src/test/staffSession.ts` (fila + token de persona);
+    `sessionRequest.ts` firma tokens `legacy:*` (los ~13 archivos de rutas no necesitan mock de BD).
+    **Aceptación (tests, almacén real sobre pool falso y reloj falso):** desactivado ⇒ pasa a 59.999 ms (caché) y
+    `null` a los 60.000 ms; contraseña cambiada ⇒ token viejo `null`; `cerrar-sesiones` en la misma instancia ⇒
+    `null` al instante; admin degradado ⇒ `requireAdmin` 401 (y empleado promovido ⇒ 401, relogin); BD caída ⇒ 503
+    en `routeGuard` y el proxy deja pasar (200); `legacy:*` con `off` ⇒ 401 en proxy y guard. Test 2.15
+    (`queueReadCache.test.ts`): `ttlFlight` se alcanza ahora vía `staffUserStore`; ese camino se salta
+    (`reachableFrom(…, skip)`), cualquier otro sigue fallando.
+    `/code-review high`: 9 hallazgos, 4 aplicados: #4 `withAudit` omitía el evento sin log; #5 el test 2.15 había
+    perdido `ttlFlight` (restaurado con el salto acotado); #6 patrón uuid duplicado ⇒ `STAFF_ID_PATTERN` único en
+    `schemas/staffUser.ts` (su import de tipo pasa a `jwt.ts` para no arrastrar `auth.ts` al proxy); #9 el login
+    tragaba cualquier error. Descartados: #1 páginas de ajustes sin `catch` (caen en `error.tsx`, que ya ofrece
+    reintentar: ni 401 ni éxito); #2 `mcp` no se impone en rutas ⇒ es **8.8** (nadie recibe un token de persona antes
+    de 8.7); **para 8.8: imponerlo también en `routeGuard`, no solo en el proxy**; #3 el rehash silencioso cambia el
+    `sv` y cierra las otras sesiones de esa persona ⇒ es el diseño de §13.2-C (8.3 nota a), ocurre una vez por subida
+    de parámetros; #7 HMAC por verificación (µs; cachearlo añade estado); #8 email del token sin comparar con la fila
+    (solo se muestra; no hay comando que cambie un email; 8.14 mostrará `display_name` de la fila).
 
 - [ ] **8.7 — Login por persona**
   - Modelo: **Opus** — autenticación.
@@ -7166,6 +7199,7 @@ vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales d
 | 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
 | 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
 | 8.5 | (este commit) | 3.716 | 2026-10-13 | Rate limit atómico por email (5/15 min) **e** IP (30/15 min): reserva en una transacción con `FOR UPDATE` (IP→email) antes de scrypt, purga ≤ 100 filas > 1 h con `SKIP LOCKED`, claves HMAC, `clientIp.ts` (`x-real-ip`, IPv6 /64). Fail-open ante error inmediato, fail-closed ante timeout. Postgres 16 local: 10 concurrentes ⇒ 5 (5/5), IP ⇒ 30, purga, 0 interbloqueos en 200. `/code-review high`: 10 hallazgos, 6 aplicados. Gates: 140 archivos / 3.716 tests, `tsc` 0, build exit 0 |
+| 8.6 | (este commit) | 3.782 | 2026-10-13 | Token v2 `{ sub, role, sv, mcp, email }` (v1 ⇒ relogin forzado). `sessionToken.ts` (sin I/O, lo usa el proxy): `sv` de persona = HMAC(id, hash, epoch), `legacy:*` con el `cv` de A-3 y `LEGACY_SHARED_LOGIN` (solo `off` apaga). `verifySession` (DAL, `auth.ts`): fila de `staff_users` (caché 60 s) ⇒ activo, rol, `sv`, `mcp`; BD caída ⇒ 503 `session_store_unavailable` en `routeGuard`, el proxy deja pasar. `/code-review high`: 9 hallazgos, 4 aplicados. Gates: 142 archivos / 3.782 tests, `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

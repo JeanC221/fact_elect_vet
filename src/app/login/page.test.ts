@@ -39,7 +39,7 @@ vi.mock("@/services/loginRateLimitStore", () => ({ reserveLoginAttempt: reserve,
 vi.mock("@/services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/auth")>()),
   authenticate,
-  verifySessionToken: async () => null,
+  verifySession: async () => null,
 }));
 
 import LoginPage from "./page";

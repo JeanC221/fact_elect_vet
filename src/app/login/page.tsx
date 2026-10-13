@@ -2,7 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/LoginForm";
 import { loginFormSchema, authErrorToSpanish, type LoginFormValues } from "@/mappers/auth";
-import { AuthError, authenticate, verifySessionToken } from "@/services/auth";
+import { AuthError, StaffUserStoreError, authenticate, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
 import { clientIpKey } from "@/services/clientIp";
 import { describeLogin } from "@/mappers/auditEvent";
@@ -16,7 +16,15 @@ import {
 
 export default async function LoginPage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  if (token && (await verifySessionToken(token))) {
+  // A session that cannot be checked right now (staff_users down) is not sent
+  // to "/": the form shows instead. Any other error is a bug and propagates.
+  const signedIn = token
+    ? await verifySession(token).catch((err: unknown) => {
+        if (err instanceof StaffUserStoreError) return null;
+        throw err;
+      })
+    : null;
+  if (signedIn) {
     redirect("/");
   }
 

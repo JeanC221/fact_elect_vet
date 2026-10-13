@@ -4,6 +4,7 @@ import { ttlFlight } from "@/services/ttlFlight";
 import {
   PASSWORD_HASH_PATTERN,
   STAFF_EMAIL_MAX_LENGTH,
+  STAFF_ID_PATTERN,
   charLength,
   normalizeStaffEmail,
   staffUserRowSchema,
@@ -33,8 +34,6 @@ export const STAFF_USER_CACHE_TTL_MS = 60_000;
  * the wait for a connection.
  */
 export const STAFF_USER_QUERY_TIMEOUT_MS = 5_000;
-
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const COLUMNS = `id, email, display_name, role, password_hash, active, must_change_password, session_epoch,
        created_at, updated_at, password_changed_at, last_login_at`;
@@ -129,7 +128,7 @@ function parseRow(row: unknown): StaffUser | null {
   if (parsed.success) return Object.freeze(parsed.data);
   const id = (row as { id?: unknown } | null)?.id;
   console.error("[staff-users] fila inválida; se trata como inexistente", {
-    id: typeof id === "string" && UUID_PATTERN.test(id) ? id : "desconocido",
+    id: typeof id === "string" && STAFF_ID_PATTERN.test(id) ? id : "desconocido",
     campos: [...new Set(parsed.error.issues.map((i) => i.path.join(".") || "(fila)"))],
   });
   return null;
@@ -166,7 +165,7 @@ export function clearStaffUserCache(): void {
  * cached).
  */
 export async function findStaffUserById(id: string): Promise<StaffUser | null> {
-  if (typeof id !== "string" || !UUID_PATTERN.test(id)) return null;
+  if (typeof id !== "string" || !STAFF_ID_PATTERN.test(id)) return null;
   const key = cacheKey(id);
   return byId.run(key, async () => {
     const result = await run(FIND_STAFF_USER_BY_ID_SQL, [key]);
@@ -191,7 +190,7 @@ export async function findStaffUserByEmail(email: string): Promise<StaffUser | n
 // ── Writes ─────────────────────────────────────────────────────────────────
 
 function checkId(id: string): void {
-  if (typeof id !== "string" || !UUID_PATTERN.test(id)) throw new RangeError("Identificador de usuario inválido.");
+  if (typeof id !== "string" || !STAFF_ID_PATTERN.test(id)) throw new RangeError("Identificador de usuario inválido.");
 }
 
 /** Runs a write and forgets the id afterwards, even if it failed (it may have been applied). */

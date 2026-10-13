@@ -21,8 +21,8 @@ export type AccessRequirement = "session" | "admin";
 
 /** A refusal: the HTTP status plus the stable code/message pair the UI maps. */
 export interface AccessDenial {
-  readonly status: 401 | 403;
-  readonly code: "unauthorized" | "forbidden";
+  readonly status: 401 | 403 | 503;
+  readonly code: "unauthorized" | "forbidden" | "session_store_unavailable";
   readonly message: string;
 }
 
@@ -43,6 +43,17 @@ export const ACCESS_DENIED = {
     message: "Se requiere rol de administrador.",
   },
 } as const satisfies Record<string, AccessDenial>;
+
+/**
+ * T8 (8.6, §13.2-C): the session could not be checked against `staff_users`
+ * (database down or slow). Neither 401 — it would log the whole clinic out —
+ * nor a pass. Only the handler guards produce it; the proxy does no I/O.
+ */
+export const SESSION_STORE_UNAVAILABLE = {
+  status: 503,
+  code: "session_store_unavailable",
+  message: "No se pudo verificar la sesión. Intente de nuevo en un momento.",
+} as const satisfies AccessDenial;
 
 /** Discriminated result: narrow on `ok` before using either branch. */
 export type AccessDecision = { ok: true } | ({ ok: false } & AccessDenial);

@@ -17,6 +17,13 @@ const EMISSION_ROUTES = [
 ];
 const OTHER_ROUTES = allApiRoutes().filter((r) => r !== QUEUE_ROUTE);
 const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts"].map((p) => resolve(SRC, p));
+/**
+ * T8 (8.6): every route now reaches `ttlFlight.ts` through the 60 s
+ * `staff_users` cache (`routeGuard` → `verifySession` → `staffUserStore`),
+ * which holds no Provet data. That one path is skipped; any other way of
+ * reaching the primitive still fails.
+ */
+const ALLOWED_TTL_USERS = ["services/staffUserStore.ts"].map((p) => resolve(SRC, p));
 
 describe("queueReadCache — only the queue route uses it (2.15)", () => {
   it("every emission route is among the routes checked", () => {
@@ -24,7 +31,7 @@ describe("queueReadCache — only the queue route uses it (2.15)", () => {
   });
 
   it.each(OTHER_ROUTES)("%s does not import the queue cache, even transitively", (route) => {
-    const reached = reachableFrom(resolve(SRC, route));
+    const reached = reachableFrom(resolve(SRC, route), ALLOWED_TTL_USERS);
     expect(reached.size).toBeGreaterThan(1); // the walker really followed imports
     for (const mod of CACHE_MODULES) expect(reached.has(mod)).toBe(false);
   });

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { CheckCircle2, KeyRound, LogOut, Mail } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { logoutAction } from "@/app/actions";
-import { verifySessionToken } from "@/services/auth";
+import { verifySession } from "@/services/auth";
 import { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/services/sessionCookies";
 
 // A-3: derived from the single source of truth in sessionCookies.ts instead
@@ -27,7 +27,7 @@ function formatExpiry(exp: number): string {
  */
 export default async function ProfilePage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  const payload = token ? await verifySessionToken(token) : null;
+  const payload = token ? await verifySession(token) : null;
   if (!payload) redirect("/login");
 
   return (

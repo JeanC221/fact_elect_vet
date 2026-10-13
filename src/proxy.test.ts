@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { resolve } from "node:path";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
+import { SRC, reachableFrom } from "@/test/importGraph";
+import { staffSessionToken } from "@/test/staffSession";
 import {
   TEST_JWT_SECRET,
   anonymousRequest,
@@ -288,5 +292,54 @@ describe("proxy — A-3: rotating a password revokes live sessions", () => {
     const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+});
+
+/**
+ * T8 (8.6, §13.2-C) — the proxy is the OPTIMISTIC check: signature, expiry and
+ * the token's role, no I/O (Next.js auth guide). A person's row is checked by
+ * `verifySession` in the route guards and server pages, so a database outage
+ * never turns the proxy into a 401 for the whole clinic.
+ */
+describe("proxy — T8: optimistic, no database", () => {
+  afterEach(() => {
+    delete process.env.LEGACY_SHARED_LOGIN;
+  });
+
+  async function personRequest(path: string, method: string, row: Record<string, unknown> = {}) {
+    const headers = new Headers({ cookie: `${SESSION_COOKIE_NAME}=${await staffSessionToken(row)}` });
+    return new NextRequest(new URL(`https://app.local${path}`), { method, headers });
+  }
+
+  it("does not import the database client or the staff_users store, even transitively", () => {
+    const reached = reachableFrom(resolve(SRC, "proxy.ts"));
+    expect(reached.size).toBeGreaterThan(1);
+    for (const mod of ["services/db.ts", "services/staffUserStore.ts", "services/auth.ts"]) {
+      expect(reached.has(resolve(SRC, mod))).toBe(false);
+    }
+  });
+
+  it("lets a person's token through with no database at all (the guard checks the row)", async () => {
+    expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
+  });
+
+  it("routes on the token's role: a person employee gets 403 on an admin route", async () => {
+    expect((await proxy(await personRequest("/api/invoice-claims", "GET"))).status).toBe(403);
+    expect((await proxy(await personRequest("/api/invoice-claims", "GET", { role: "admin" }))).status).toBe(200);
+  });
+
+  it("refuses a shared session once LEGACY_SHARED_LOGIN=off: API 401, page to /login", async () => {
+    const api = await sessionRequest("/api/products", EMPLOYEE, { method: "GET" });
+    const page = await sessionRequest("/", EMPLOYEE, { method: "GET" });
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    expect((await proxy(api)).status).toBe(401);
+    const res = await proxy(page);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://app.local/login");
+  });
+
+  it("a person's session is unaffected by the shared-login switch", async () => {
+    process.env.LEGACY_SHARED_LOGIN = "off";
+    expect((await proxy(await personRequest("/api/products", "GET"))).status).toBe(200);
   });
 });

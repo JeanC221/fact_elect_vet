@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { CredentialRole } from "@/services/auth";
+import type { SessionRole as CredentialRole } from "@/services/jwt";
 
 /**
  * Task 8.3 — one `staff_users` row as `pg` returns it (`docs/SQL_T8_identidad.sql`).
@@ -10,6 +10,13 @@ import type { CredentialRole } from "@/services/auth";
 /** `Record<…>` makes tsc fail when a role is added to `CredentialRole` and not here. */
 const ROLES: Record<CredentialRole, true> = { admin: true, employee: true };
 const ROLE_VALUES = Object.keys(ROLES) as [CredentialRole, ...CredentialRole[]];
+
+/**
+ * A `staff_users.id` in any case (`uuid` input is case-insensitive in
+ * Postgres). Tokens carry it lowercase (`signStaffSessionToken`), and the proxy
+ * additionally requires that; the store lowercases before querying.
+ */
+export const STAFF_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Same shape as the table's CHECK: lowercase, no whitespace, exactly one `@`. */
 export const STAFF_EMAIL_PATTERN = /^[^@\s]+@[^@\s]+$/;

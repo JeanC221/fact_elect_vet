@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { verifySessionToken } from "@/services/auth";
+import { verifySessionOptimistic } from "@/services/sessionToken";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 import { ACCESS_DENIED, denialBody } from "@/mappers/routeAuthz";
 import { bearerToken } from "@/services/cronAuth";
@@ -128,7 +128,9 @@ function requiresAdmin(pathname: string, method: string): boolean {
 export async function proxy(req: NextRequest): Promise<NextResponse> {
   if (isMachineRequest(req)) return NextResponse.next();
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const valid = token ? await verifySessionToken(token) : null;
+  // T8 (8.6): optimistic, no I/O (Next.js auth guide). The person's row is
+  // checked by `verifySession` in every route guard and server page.
+  const valid = token ? await verifySessionOptimistic(token) : null;
   const isApiRoute = req.nextUrl.pathname.startsWith("/api/");
   if (!valid) {
     if (isApiRoute) return NextResponse.json(denialBody(ACCESS_DENIED.unauthorized), { status: ACCESS_DENIED.unauthorized.status });

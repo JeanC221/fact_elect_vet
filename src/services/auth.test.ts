@@ -3,9 +3,10 @@ import {
   AuthError,
   authenticate,
   credentialFingerprint,
-  verifySessionToken,
+  verifySession,
 } from "@/services/auth";
 import { signSessionToken, verifySignedToken } from "@/services/jwt";
+import { LEGACY_SUBJECTS } from "@/services/sessionToken";
 
 /**
  * Multi-role authentication: a SEPARATE admin account (ADMIN_EMAIL +
@@ -47,7 +48,7 @@ describe("authenticate (multi-role: admin + receptionist)", () => {
   it("logs in the administrator with admin=true", async () => {
     const { token, admin } = await authenticate("admin@vet.com", "Adm1n#2026");
     expect(admin).toBe(true);
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.admin).toBe(true);
     expect(payload?.email).toBe("admin@vet.com");
   });
@@ -55,7 +56,7 @@ describe("authenticate (multi-role: admin + receptionist)", () => {
   it("logs in the receptionist with admin=false", async () => {
     const { token, admin } = await authenticate("recepcion@vet.com", "S3gura#123");
     expect(admin).toBe(false);
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.admin).toBe(false);
     expect(payload?.email).toBe("recepcion@vet.com");
   });
@@ -216,14 +217,14 @@ describe("credentialFingerprint (A-3)", () => {
 });
 
 /**
- * A-3 — `verifySessionToken`, the real session check.
+ * A-3 — `verifySession`, the real session check.
  *
  * This is what `proxy.ts`, `routeGuard.ts` and the pages call. It layers the
  * credential-revocation rule on top of `verifySignedToken` (signature + exp),
  * which on its own would happily accept a token issued under a password that
  * has since been rotated.
  */
-describe("verifySessionToken — credential revocation (A-3)", () => {
+describe("verifySession — credential revocation (A-3)", () => {
   const ADMIN_HASH = ADMIN_SCRYPT_HASH;
   const EMPLOYEE_HASH = EMPLOYEE_SCRYPT_HASH;
 
@@ -244,29 +245,29 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
 
   it("accepts a freshly issued admin session", async () => {
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    const payload = await verifySessionToken(token);
+    const payload = await verifySession(token);
     expect(payload?.email).toBe("admin@vet.com");
     expect(payload?.admin).toBe(true);
   });
 
   it("accepts a freshly issued receptionist session", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
-    expect((await verifySessionToken(token))?.admin).toBe(false);
+    expect((await verifySession(token))?.admin).toBe(false);
   });
 
   it("KILLS a live admin session once ADMIN_PASSWORD_HASH is rotated", async () => {
     // The whole point of A-3. Today this token would survive the rotation for
     // the rest of its 8h TTL, with the new password already live.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
     process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("KILLS a live receptionist session once EMPLOYEE_PASSWORD_HASH is rotated", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
     process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("does NOT log the admin out when only the receptionist password is rotated", async () => {
@@ -274,21 +275,27 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // the owner out alongside her staff.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
     process.env.EMPLOYEE_PASSWORD_HASH = "a-freshly-rotated-employee-password-hash";
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
   });
 
   it("does NOT log the receptionist out when only the admin password is rotated", async () => {
     const { token } = await authenticate("recepcion@vet.com", "S3gura#123");
     process.env.ADMIN_PASSWORD_HASH = "a-freshly-rotated-admin-password-hash";
-    expect(await verifySessionToken(token)).not.toBeNull();
+    expect(await verifySession(token)).not.toBeNull();
   });
 
-  it("rejects a pre-A-3 token that carries no cv claim at all", async () => {
+  it("rejects a legacy token whose sv is not the current credential fingerprint", async () => {
     // Sessions live at the moment this ships. One forced re-login, by design:
     // grandfathering a missing claim is a bypass with a deadline on it.
-    const legacy = await signSessionToken({ email: "admin@vet.com", admin: true });
+    const legacy = await signSessionToken({
+      sub: LEGACY_SUBJECTS.admin,
+      role: "admin",
+      sv: "-",
+      mcp: false,
+      email: "admin@vet.com",
+    });
     expect(await verifySignedToken(legacy)).not.toBeNull(); // signature is fine
-    expect(await verifySessionToken(legacy)).toBeNull(); // but the session is not
+    expect(await verifySession(legacy)).toBeNull(); // but the session is not
   });
 
   it("fails CLOSED when the role's password hash is missing from the environment", async () => {
@@ -298,7 +305,7 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // of masking it for whoever was already inside.
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
     delete process.env.ADMIN_PASSWORD_HASH;
-    expect(await verifySessionToken(token)).toBeNull();
+    expect(await verifySession(token)).toBeNull();
   });
 
   it("rejects a token whose cv was forged to match the OTHER role's credential", async () => {
@@ -307,15 +314,17 @@ describe("verifySessionToken — credential revocation (A-3)", () => {
     // from the signed payload, and re-signing requires JWT_SECRET.
     const employeeCv = await credentialFingerprint("employee");
     const forged = await signSessionToken({
+      sub: LEGACY_SUBJECTS.admin,
+      role: "admin",
+      sv: employeeCv!,
+      mcp: false,
       email: "admin@vet.com",
-      admin: true,
-      cv: employeeCv!,
     });
-    expect(await verifySessionToken(forged)).toBeNull();
+    expect(await verifySession(forged)).toBeNull();
   });
 
   it("still rejects a tampered token", async () => {
     const { token } = await authenticate("admin@vet.com", "Adm1n#2026");
-    expect(await verifySessionToken(`${token.slice(0, -3)}AAA`)).toBeNull();
+    expect(await verifySession(`${token.slice(0, -3)}AAA`)).toBeNull();
   });
 });
