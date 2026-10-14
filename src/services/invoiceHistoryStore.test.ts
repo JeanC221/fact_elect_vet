@@ -28,6 +28,8 @@ const { fake } = vi.hoisted(() => {
     snapshot: null as Db | null,
     releases: [] as unknown[],
     lockedForUpdate: [] as string[],
+    /** M.2a — each invoice claim's attempt identity (never written by these functions). */
+    attempts: new Map<string, { key: string; us: string }>(),
   };
   const clone = (d: Db): Db => ({
     invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
@@ -61,10 +63,21 @@ const { fake } = vi.hoisted(() => {
       const row = fake.db.invoiceClaims.get(String(params[0]));
       const guard = s.match(/AND status = '(\w+)'/)?.[1];
       if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
+      // M.2a — the emission fence, read from the SQL text.
+      const attempt = fake.attempts.get(String(params[0]));
+      if (/idempotency_key = \$2/.test(s) && attempt?.key !== params[1]) return { rowCount: 0, rows: [] };
+      if (/= \$3::bigint/.test(s) && attempt?.us !== params[2]) return { rowCount: 0, rows: [] };
+      if (
+        /AND \(status = 'pending' OR \(status = 'emitted' AND invoice_id = \$4\)\)/.test(s) &&
+        !(row.status === "pending" || (row.status === "emitted" && row.invoice_id === params[3]))
+      ) {
+        return { rowCount: 0, rows: [] };
+      }
       const set = s.match(/SET status = '(\w+)'/)?.[1];
       if (set) {
         row.status = set;
-        row.invoice_id = String(params[1]);
+        const slot = Number(s.match(/invoice_id = \$(\d)/)?.[1] ?? 2);
+        row.invoice_id = String(params[slot - 1]);
       } else if (s.includes("last_error = $2")) {
         // Task 4.9 — `markAnnulmentUnconfirmed`: status and invoice_id untouched.
         row.last_error = String(params[1]);
@@ -183,9 +196,11 @@ const SNAPSHOT = {
   patientName: "Firulais",
 } as never;
 
+const ATTEMPT = { consultationId: "C1", idempotencyKey: "K1", attemptStartedUs: "1700000000000001" };
+
 const emission = (over: Record<string, unknown> = {}) =>
   recordInvoiceEmission({ actorUserId: null,
-    consultationId: "C1",
+    attempt: ATTEMPT,
     response: RESPONSE,
     payload: PAYLOAD,
     snapshot: SNAPSHOT,
@@ -223,6 +238,8 @@ beforeEach(() => {
   fake.snapshot = null;
   fake.releases.length = 0;
   fake.lockedForUpdate.length = 0;
+  fake.attempts.clear();
+  fake.attempts.set("C1", { key: ATTEMPT.idempotencyKey, us: ATTEMPT.attemptStartedUs });
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -263,6 +280,23 @@ describe("recordInvoiceEmission", () => {
     expect(fake.db.invoices.size).toBe(0);
   });
 
+  it("COMMIT applied but reported as failed → the fallback re-pins the same invoice: no false fence miss", async () => {
+    const original = fake.run;
+    fake.run = (where, sql, params) => {
+      if (sql.trim() === "COMMIT") {
+        original(where, sql, params);
+        throw new Error("connection lost after COMMIT");
+      }
+      return original(where, sql, params);
+    };
+    try {
+      await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+    } finally {
+      fake.run = original;
+    }
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "emitted", invoice_id: "INV-1" });
+  });
+
   it("COMMIT fails → ROLLBACK + fallback; persisted: false", async () => {
     fake.failClient = [/^COMMIT$/];
     const result = await emission();
@@ -296,8 +330,55 @@ describe("recordInvoiceEmission", () => {
     fake.db.invoiceClaims.clear();
     const result = await emission();
     expect(result.persisted).toBe(true);
+    expect(result.fenceMiss).toBe(true);
     expect(fake.db.invoices.has("INV-1")).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("no cambió"));
+  });
+
+  it("the claim was updated → fenceMiss: false", async () => {
+    await expect(emission()).resolves.toMatchObject({ persisted: true, fenceMiss: false });
+  });
+
+  // M.2a (§16.3-A) — an admin released the claim mid-flight and another attempt (same key or not) took it.
+  it.each([
+    ["another key", { key: "K2", us: "1700000000000009" }],
+    ["same key, later attempt", { key: "K1", us: "1700000000000009" }],
+  ])("fence miss (%s) → the other attempt's claim is untouched, the row is still written, fenceMiss: true", async (_l, other) => {
+    fake.attempts.set("C1", other);
+    const result = await emission();
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "pending", invoice_id: null });
+    expect(fake.db.invoices.has("INV-1")).toBe(true);
+    expect(result).toMatchObject({ persisted: true, fenceMiss: true });
+  });
+
+  it("fence miss inside the transaction, then the INSERT fails → the fallback's own miss decides: fenceMiss: true", async () => {
+    fake.attempts.set("C1", { key: "K2", us: "1" });
+    fake.failClient = [/INSERT INTO invoices/];
+    await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: true });
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "pending", invoice_id: null });
+  });
+
+  it("claim pinned inside the rolled-back transaction, fallback fails (database down) → fenceMiss: false (not proven)", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const original = fake.run;
+    let pinned = false;
+    fake.run = (where, sql, params) => {
+      if (where === "pool") throw new Error("ECONNREFUSED");
+      if (sql.includes("UPDATE invoice_claims")) pinned = true;
+      return original(where, sql, params);
+    };
+    try {
+      await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+    } finally {
+      fake.run = original;
+    }
+    expect(pinned).toBe(true);
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("pending");
+  });
+
+  it("database down entirely → fenceMiss: false (the write never completed)", async () => {
+    fake.poolDown = true;
+    await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
   });
 
   it("existing row with the same invoice_id → DO NOTHING: cufe/status never rewritten, the stored row is returned", async () => {

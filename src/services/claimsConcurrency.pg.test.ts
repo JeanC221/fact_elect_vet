@@ -7,9 +7,10 @@ import { Pool } from "pg";
  * (`TEST_PG_URL=postgres://… npx vitest run claimsConcurrency.pg`); skipped
  * otherwise. Creates and drops its own tables in a throwaway schema.
  *
- * S1/S1b/S5/S6 (+ E11) pin the mutex that holds today. S2–S4 are `it.fails`:
- * each asserts the FENCED behaviour and fails today because the post-Siigo
- * writes filter only by `consultation_id` (E8). M.2a turns them into `it`.
+ * S1/S1b/S5/S6 (+ E11) pin the mutex. S2–S4 (M.2a) pin the fence on the
+ * emission's post-Siigo writes (E8): an attempt whose claim an admin released
+ * mid-flight never pins, marks or deletes the claim another request took —
+ * not even when that request is its own retry with the same key (§H M.1-1).
  */
 const url = process.env.TEST_PG_URL;
 const SCHEMA = "tm1_claims";
@@ -215,47 +216,117 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
 
   /**
    * S2–S4 — admin «Desbloquear» on attempt A while it is still in flight, then
-   * device B takes the claim. Each asserts that A's late write leaves B's claim
-   * alone; today it does not (E8, §16.1). `it.fails` until M.2a fences them.
+   * B takes the claim; A's late write must leave B's claim alone (E8, §16.1).
+   * `same` = B is A's own retry with the same `X-Idempotency-Key` (§H M.1-1):
+   * only `attempt_started_at` tells them apart.
    *
-   * `it.fails` passes on ANY throw, so the setup is pinned by its own plain
-   * `it` below: if it breaks, that test goes red instead of S2–S4 staying
-   * green for the wrong reason. A's attempt is backdated 7 min so the setup
-   * still releases once M.3 refuses to unblock attempts under 6 min.
+   * A's attempt is backdated 7 min so the setup still releases once M.3
+   * refuses to unblock attempts under 6 min.
    */
-  async function adminUnblockMidFlight(cid: string): Promise<void> {
-    await acquireInvoiceClaim(cid, "k-A", null);
-    await pool!.query(
+  /** Backdates the attempt; returns its identity µs as stored now (what its acquire would have returned 7 min ago). */
+  async function backdate7min(cid: string): Promise<string> {
+    const r = await pool!.query<{ us: string }>(
       `UPDATE invoice_claims SET claimed_at = now() - interval '7 minutes', attempt_started_at = now() - interval '7 minutes'
-       WHERE consultation_id = $1`,
+       WHERE consultation_id = $1
+       RETURNING (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS us`,
       [cid],
     );
-    const released = await releaseClaimAsAdmin(cid);
-    if (released.outcome !== "released" || released.previous.status !== "pending") throw new Error(`setup: ${JSON.stringify(released)}`);
-    await acquireInvoiceClaim(cid, "k-B", null);
+    return r.rows[0].us;
   }
 
-  it("S2–S4 setup — after the admin unblock, B holds a fresh pending claim", async () => {
-    await adminUnblockMidFlight("s2s4-setup");
-    expect(await claimRow("s2s4-setup")).toEqual({ status: "pending", idempotency_key: "k-B", invoice_id: null });
+  async function adminUnblockMidFlight(cid: string, keyB: string) {
+    const acquired = await acquireInvoiceClaim(cid, "kA", null);
+    const a = { ...acquired, attemptStartedUs: await backdate7min(cid) };
+    const released = await releaseClaimAsAdmin(cid);
+    if (released.outcome !== "released" || released.previous.status !== "pending") throw new Error(`setup: ${JSON.stringify(released)}`);
+    const b = await acquireInvoiceClaim(cid, keyB, null);
+    return { a, b };
+  }
+
+  it("S2–S4 control — without the admin unblock, A's identity does close its own claim", async () => {
+    const acquired = await acquireInvoiceClaim("s2s4-control", "kA", null);
+    expect(await markClaimEmitted({ ...acquired, attemptStartedUs: await backdate7min("s2s4-control") }, "INV-A")).toBe(true);
   });
 
-  it.fails("S2 — A's late success does not pin its invoice onto B's claim (open until M.2a)", async () => {
-    await adminUnblockMidFlight("s2");
-    await markClaimEmitted("s2", "INV-A");
-    expect(await claimRow("s2")).toEqual({ status: "pending", idempotency_key: "k-B", invoice_id: null });
+  it("S2–S4 setup — after the admin unblock, B holds a fresh pending claim with its own identity", async () => {
+    const { a, b } = await adminUnblockMidFlight("s2s4-setup", "kA");
+    expect(await claimRow("s2s4-setup")).toEqual({ status: "pending", idempotency_key: "kA", invoice_id: null });
+    expect(b.attemptStartedUs).not.toBe(a.attemptStartedUs);
+    expect(b).toMatchObject({ consultationId: "s2s4-setup", idempotencyKey: "kA" });
   });
 
-  it.fails("S3 — A's late proven 4xx does not delete B's live claim (open until M.2a)", async () => {
-    await adminUnblockMidFlight("s3");
-    await releaseInvoiceClaim("s3");
-    expect(await claimRow("s3")).toEqual({ status: "pending", idempotency_key: "k-B", invoice_id: null });
+  it("the identity is exact: acquire's µs is the stored attempt_started_at, and the fence accepts it", async () => {
+    const a = await acquireInvoiceClaim("fence-exact", "kX", null);
+    const stored = await pool!.query<{ us: string }>(
+      "SELECT (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS us FROM invoice_claims WHERE consultation_id = 'fence-exact'",
+    );
+    expect(a.attemptStartedUs).toBe(stored.rows[0].us);
+    expect(await markClaimEmitted(a, "INV-X")).toBe(true);
+    expect(await claimRow("fence-exact")).toEqual({ status: "emitted", idempotency_key: "kX", invoice_id: "INV-X" });
   });
 
-  it.fails("S4 — A's late timeout does not turn B's emitted claim into unknown (open until M.2a)", async () => {
-    await adminUnblockMidFlight("s4");
-    await markClaimEmitted("s4", "INV-B");
-    await markClaimUnknown("s4", "timeout de A");
-    expect(await claimRow("s4")).toEqual({ status: "emitted", idempotency_key: "k-B", invoice_id: "INV-B" });
+  it("the fence refuses a write one microsecond off", async () => {
+    const a = await acquireInvoiceClaim("fence-us", "kY", null);
+    const off = { ...a, attemptStartedUs: String(BigInt(a.attemptStartedUs) + BigInt(1)) };
+    expect(await markClaimUnknown(off, "x")).toBe(false);
+    expect(await releaseInvoiceClaim(off)).toBe(false);
+    expect(await markClaimEmitted(off, "INV-Y")).toBe(false);
+    expect(await claimRow("fence-us")).toEqual({ status: "pending", idempotency_key: "kY", invoice_id: null });
+  });
+
+  describe.each([
+    ["another device (new key)", "kB"],
+    ["A's own retry (same key)", "kA"],
+  ])("B = %s", (_label, keyB) => {
+    it("S2 — A's late success does not pin its invoice onto B's claim", async () => {
+      const cid = `s2-${keyB}`;
+      const { a } = await adminUnblockMidFlight(cid, keyB);
+      expect(await markClaimEmitted(a, "INV-A")).toBe(false);
+      expect(await claimRow(cid)).toEqual({ status: "pending", idempotency_key: keyB, invoice_id: null });
+    });
+
+    it("S3 — A's late proven 4xx does not delete B's live claim", async () => {
+      const cid = `s3-${keyB}`;
+      const { a } = await adminUnblockMidFlight(cid, keyB);
+      expect(await releaseInvoiceClaim(a)).toBe(false);
+      expect(await claimRow(cid)).toEqual({ status: "pending", idempotency_key: keyB, invoice_id: null });
+    });
+
+    it("S4 — A's late timeout does not turn B's emitted claim into unknown", async () => {
+      const cid = `s4-${keyB}`;
+      const { a, b } = await adminUnblockMidFlight(cid, keyB);
+      expect(await markClaimEmitted(b, "INV-B")).toBe(true);
+      expect(await markClaimUnknown(a, "timeout de A")).toBe(false);
+      expect(await claimRow(cid)).toEqual({ status: "emitted", idempotency_key: keyB, invoice_id: "INV-B" });
+    });
+
+    it("S4b — A's late timeout does not wedge B's in-flight claim as unknown", async () => {
+      const cid = `s4b-${keyB}`;
+      const { a, b } = await adminUnblockMidFlight(cid, keyB);
+      expect(await markClaimUnknown(a, "timeout de A")).toBe(false);
+      expect(await releaseInvoiceClaim(b)).toBe(true);
+      expect(await claimRow(cid)).toBeNull();
+    });
+  });
+
+  it("once emitted, the attempt's own late unknown/release miss; re-pinning the same invoice matches, another does not", async () => {
+    const a = await acquireInvoiceClaim("fence-once", "kZ", null);
+    expect(await markClaimEmitted(a, "INV-Z")).toBe(true);
+    expect(await markClaimUnknown(a, "tarde")).toBe(false);
+    expect(await releaseInvoiceClaim(a)).toBe(false);
+    expect(await markClaimEmitted(a, "INV-Z")).toBe(true);
+    expect(await markClaimEmitted(a, "INV-OTRA")).toBe(false);
+    expect(await claimRow("fence-once")).toEqual({ status: "emitted", idempotency_key: "kZ", invoice_id: "INV-Z" });
+  });
+
+  it("a re-claim after an annulment is a new attempt: the previous emission's identity no longer matches", async () => {
+    const old = await acquireInvoiceClaim("fence-reclaim", "kR", null);
+    await pool!.query(
+      "UPDATE invoice_claims SET status = 'annulled', attempt_started_at = attempt_started_at - interval '1 hour' WHERE consultation_id = 'fence-reclaim'",
+    );
+    const fresh = await acquireInvoiceClaim("fence-reclaim", "kR", null);
+    expect(fresh.attemptStartedUs).not.toBe(old.attemptStartedUs);
+    expect(await markClaimEmitted({ ...old, attemptStartedUs: String(BigInt(old.attemptStartedUs) - BigInt(3_600_000_000)) }, "INV-OLD")).toBe(false);
+    expect(await markClaimEmitted(fresh, "INV-NEW")).toBe(true);
   });
 });

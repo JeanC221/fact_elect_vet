@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
 import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryRead";
-import { closeAnnulmentClaim, markClaimEmitted } from "@/services/invoiceClaims";
+import { closeAnnulmentClaim, markClaimEmitted, type EmissionAttempt } from "@/services/invoiceClaims";
 import { closeCreditNoteClaim } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
@@ -177,7 +177,8 @@ function warnClaimUnchanged(label: string, documentId: string, updated: boolean)
 }
 
 export interface RecordInvoiceEmissionInput {
-  consultationId: string;
+  /** M.2a — the attempt that sent the document: `markClaimEmitted` is fenced on it. */
+  attempt: EmissionAttempt;
   response: SiigoInvoiceResponse;
   payload: Pick<SiigoInvoicePayload, "payments" | "customer">;
   snapshot?: HistorySnapshot;
@@ -189,23 +190,41 @@ export interface RecordInvoiceEmissionInput {
   actorUserId: string | null;
 }
 
+export interface EmissionWriteResult extends HistoryWriteResult {
+  /**
+   * M.2a — the claim is no longer this attempt's (`markClaimEmitted` matched no
+   * row on its last completed run): an admin released it mid-flight and another
+   * request may hold it. The row is written anyway (§6.2-D); the caller records
+   * `claim.fence_miss`. `false` when the claim was updated or its write never
+   * completed (database down: not proven either way).
+   */
+  fenceMiss: boolean;
+}
+
 /** Invoice emission: `markClaimEmitted` + the invoice's row. */
-export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<HistoryWriteResult> {
-  const { consultationId, response } = input;
+export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<EmissionWriteResult> {
+  const { attempt, response } = input;
   let entry = storable({
-    ...buildEmissionEntry(response, consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
+    ...buildEmissionEntry(response, attempt.consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
     stampRequested: input.stampRequested,
   });
+  let claimUpdated: boolean | null = null;
   const persisted = await writeInTransaction(
     "factura",
     response.id,
     async (client) => {
-      warnClaimUnchanged("factura", response.id, await markClaimEmitted(consultationId, response.id, client));
+      claimUpdated = await markClaimEmitted(attempt, response.id, client);
+      warnClaimUnchanged("factura", response.id, claimUpdated);
       entry = (await insertHistoryRow(client, entry, input.actorUserId)).entry;
     },
-    () => markClaimEmitted(consultationId, response.id),
+    async () => {
+      // The transaction rolled back: only the fallback's own answer counts.
+      claimUpdated = null;
+      claimUpdated = await markClaimEmitted(attempt, response.id);
+      return claimUpdated;
+    },
   );
-  return { persisted, entry };
+  return { persisted, entry, fenceMiss: claimUpdated === false };
 }
 
 /**

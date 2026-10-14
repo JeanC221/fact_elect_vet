@@ -55,7 +55,19 @@ const mockPartnerId = "PARTNER-LIVE";
  * so pg is always mocked in this project.)
  */
 const { queryMock, claims, db } = vi.hoisted(() => {
-  const claims = new Map<string, { status: string; invoice_id: string | null; claimed_at: Date; last_error: string | null }>();
+  const claims = new Map<
+    string,
+    { status: string; invoice_id: string | null; claimed_at: Date; last_error: string | null; idempotency_key?: string; attempt_us?: string }
+  >();
+  // M.2a — each claim gets its own `attempt_started_at` µs, as its own `now()` would.
+  let clock = 1_700_000_000_000_000;
+  /** M.2a — the emission fence (pending + key + µs), read from the SQL text. */
+  const fenced = (sql: string, params: unknown[], row: { status: string; invoice_id: string | null; idempotency_key?: string; attempt_us?: string }) =>
+    (!/AND status = 'pending'/.test(sql) || row.status === "pending") &&
+    (!/AND \(status = 'pending' OR \(status = 'emitted' AND invoice_id = \$4\)\)/.test(sql) ||
+      row.status === "pending" || (row.status === "emitted" && row.invoice_id === params[3])) &&
+    (!/idempotency_key = \$2/.test(sql) || row.idempotency_key === params[1]) &&
+    (!/= \$3::bigint/.test(sql) || row.attempt_us === params[2]);
   /**
    * Task 4.3 — the rest of the database the route now touches: the
    * `invoices` table (UNIQUE invoice_id), `catalog_mapping.payments`, and a
@@ -119,8 +131,9 @@ const { queryMock, claims, db } = vi.hoisted(() => {
       // anything else wins the conflict and blocks the caller.
       const current = claims.get(id);
       if (current && current.status !== "annulled") return { rowCount: 0, rows: [] };
-      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null });
-      return { rowCount: 1, rows: [{ consultation_id: id }] };
+      const us = String((clock += 1));
+      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, idempotency_key: String(params[1]), attempt_us: us });
+      return { rowCount: 1, rows: [{ attempt_us: us }] };
     }
     if (sql.includes("SELECT consultation_id, status")) {
       const row = claims.get(id);
@@ -129,17 +142,21 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     }
     if (sql.includes("status = 'emitted'")) {
       const row = claims.get(id);
-      if (row) claims.set(id, { ...row, status: "emitted", invoice_id: String(params[1] ?? "") });
-      return { rowCount: row ? 1 : 0, rows: [] };
+      const hit = Boolean(row && fenced(sql, params, row));
+      if (row && hit) claims.set(id, { ...row, status: "emitted", invoice_id: String(params[3] ?? "") });
+      return { rowCount: hit ? 1 : 0, rows: [] };
     }
     if (sql.includes("status = 'unknown'")) {
       const row = claims.get(id);
-      if (row) claims.set(id, { ...row, status: "unknown", last_error: String(params[1] ?? "") });
-      return { rowCount: row ? 1 : 0, rows: [] };
+      const hit = Boolean(row && fenced(sql, params, row));
+      if (row && hit) claims.set(id, { ...row, status: "unknown", last_error: String(params[3] ?? "") });
+      return { rowCount: hit ? 1 : 0, rows: [] };
     }
     if (sql.includes("DELETE FROM invoice_claims")) {
-      const existed = claims.delete(id);
-      return { rowCount: existed ? 1 : 0, rows: [] };
+      const row = claims.get(id);
+      const hit = Boolean(row && fenced(sql, params, row));
+      if (hit) claims.delete(id);
+      return { rowCount: hit ? 1 : 0, rows: [] };
     }
     throw new Error(`Unexpected SQL in test: ${sql}`);
   });
@@ -2561,6 +2578,137 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     await vi.waitFor(() => expect(audit.events).toHaveLength(1));
     audit.release();
     await auditedEvents();
+  });
+});
+
+/**
+ * M.2a (§16.3-A, E8) — an admin «Desbloquear» while this request was talking to
+ * Siigo, and another request (B) took the consultation. Every later claim write
+ * of this request is fenced on its own attempt: B's claim is never pinned,
+ * marked or deleted, and the miss is recorded as `claim.fence_miss`.
+ */
+describe("POST /api/invoices — M.2a: post-Siigo claim writes fenced on the attempt", () => {
+  const stamped = { id: "INV-A", number: 9, cufe: "CUFE-A", status: "Accepted" as const, observations: undefined };
+  const B_CLAIM = { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_us: "1" };
+  /** Admin released A's claim and B took it, while A's POST was in flight; `sameKey` = B is A's own retry (§H M.1-1). */
+  const takeOverDuringPost = (sameKey: boolean) => {
+    claims.set(CONSULTATION_ID, { ...B_CLAIM, idempotency_key: sameKey ? "IDEMKEYAAA" : "IDEMKEYBBB" });
+  };
+  const fenceMisses = async () => (await auditedEvents()).filter((e) => e.event === "claim.fence_miss");
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  afterEach(() => errorSpy.mockRestore());
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("the claim writes carry the attempt's key and µs, as acquired", async () => {
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    await POST(makeRequest(validBody, "IDEMKEYAAA"));
+    const [, acquired] = queryMock.mock.calls.find(([sql]) => String(sql).includes("INSERT INTO invoice_claims"))!;
+    const [, pinned] = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"))!;
+    expect((pinned as unknown[]).slice(0, 3)).toEqual([CONSULTATION_ID, "IDEMKEYAAA", claims.get(CONSULTATION_ID)?.attempt_us]);
+    expect((acquired as unknown[])[1]).toBe("IDEMKEYAAA");
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it.each([false, true])("Siigo OK after the takeover (same key: %s) → 200 with the document, row written, B's claim untouched, fence miss recorded", async (sameKey) => {
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      takeOverDuringPost(sameKey);
+      return stamped;
+    });
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json).toEqual({ ...stamped, history: { persisted: true, entry: expect.objectContaining({ invoiceId: "INV-A" }) } });
+    expect(json.history).not.toHaveProperty("fenceMiss");
+    expect(db.invoices.has("INV-A")).toBe(true);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", invoice_id: null, attempt_us: "1" });
+    expect(await fenceMisses()).toEqual([
+      expect.objectContaining({
+        event: "claim.fence_miss", outcome: "uncertain", actor_role: "admin", code: "emitted",
+        consultation_id: CONSULTATION_ID, document_id: "INV-A", actor_user_id: FIXTURE_STAFF_IDS.admin,
+      }),
+    ]);
+  });
+
+  it("a reconciled success (response lost) after the takeover is fenced too", async () => {
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      takeOverDuringPost(false);
+      throw new SiigoApiError("default", "Siigo request failed with HTTP 500.", 500);
+    });
+    vi.mocked(reconcileInvoice).mockResolvedValue(stamped as never);
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
+
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", invoice_id: null });
+    expect(await fenceMisses()).toEqual([expect.objectContaining({ code: "emitted", document_id: "INV-A" })]);
+  });
+
+  it("A times out after the takeover → B's claim is not marked unknown; fence miss `unknown`", async () => {
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      takeOverDuringPost(true);
+      throw new SiigoApiError("request_timeout", "Siigo no respondió en 120s.");
+    });
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
+
+    expect(res.status).toBe(502);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", last_error: null });
+    expect(await fenceMisses()).toEqual([expect.objectContaining({ outcome: "uncertain", code: "unknown", document_id: null })]);
+  });
+
+  it("A's proven 4xx after the takeover → B's live claim is not deleted; nothing was created, so no incident is recorded", async () => {
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      takeOverDuringPost(false);
+      throw new SiigoApiError("invalid_identification", "NIT invalido", 400);
+    });
+
+    const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
+
+    expect(res.status).toBe(400);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "pending", idempotency_key: "IDEMKEYBBB" });
+    expect(await fenceMisses()).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
+  });
+
+  it("no takeover: timeout → this attempt's claim `unknown`, no fence miss", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("request_timeout", "Siigo no respondió en 120s."));
+    await POST(makeRequest(validBody, "IDEMKEYAAA"));
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("unknown");
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it("no takeover: proven 4xx → this attempt's claim released, no fence miss", async () => {
+    vi.mocked(submitInvoice).mockRejectedValue(new SiigoApiError("invalid_identification", "NIT invalido", 400));
+    await POST(makeRequest(validBody, "IDEMKEYAAA"));
+    expect(claims.has(CONSULTATION_ID)).toBe(false);
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it("a fence miss whose audit write fails still answers 200 with the document", async () => {
+    audit.mode = "throws";
+    vi.mocked(submitInvoice).mockImplementation(async () => {
+      takeOverDuringPost(false);
+      return stamped;
+    });
+    const res = await POST(makeRequest(validBody, "IDEMKEYAAA"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).id).toBe("INV-A");
+    await auditedEvents().catch(() => undefined);
   });
 });
 
