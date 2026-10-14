@@ -174,6 +174,18 @@ describe("GET /api/credit-note-queue — task 2.9: no whole /invoice/ download",
     expect(largeItems).toEqual(smallItems);
   });
 
+  it("corte C — pre-app credit notes out of the window cost no /invoicerow/ id: rows only for consultation 7", async () => {
+    // 5,000 historical invoices → 25 old credit notes of consultations this app never invoiced.
+    const calls = fakeTenant([ORIGINAL, OTHER, NC], { history: 5_000 });
+    const items = (await (await get()).json()).items;
+    expect(items.map((i: { provetCreditNoteId: string }) => i.provetCreditNoteId)).toEqual(["60"]);
+    expect(rowCalls(calls)).toHaveLength(1);
+    expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60"]);
+    // Ordinaries only for the consultations still analysed, not the 25 old ones.
+    const asked = invoiceCalls(calls).flatMap((u) => u.searchParams.get("consultation__in")?.split(",") ?? []);
+    expect(asked).toEqual(["7"]);
+  });
+
   it("a Provet that ignores every filter → same items (the fetchers filter client-side)", async () => {
     fakeTenant([ORIGINAL, OTHER, NC], { history: 50 });
     const honored = (await (await get()).json()).items;

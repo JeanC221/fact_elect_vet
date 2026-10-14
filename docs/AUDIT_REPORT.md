@@ -196,6 +196,16 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
     esta caché; `POST /api/invoices` relee de Provet las filas de la factura en cada petición y rechaza un payload cuyas
     líneas difieran (10.25). **No medido:** que toda edición de filas cambie `modified` de la factura; una que deje la
     cabecera idéntica se ve vieja ≤ 10 min en la cola (y la emisión la rechaza).
+  - **Tras #53 sigue el 429 — causa principal encontrada (2026-10-14):** `GET /api/credit-note-queue` (en cada carga del
+    Dashboard) leía las filas de **todas** las NC con `original_consultation` (~208) y de sus facturas originales: ~400
+    facturas ≈ 100 llamadas serie a `/invoicerow/`, sin caché ni presupuesto; ella sola agota los 100/min. **Arreglo
+    (rama):** `creditNoteConsultationToAnalyse` (mapper) aplica ANTES de leer Provet las exclusiones que no necesitan
+    filas (NC `resolved`, factura `annulled`, NC previa a la app y fuera de ventana); `buildCreditNoteQueue` usa el mismo
+    predicado. Se conservan TODAS las NC de una consulta que sigue en análisis (`findFullReversal` las suma). Test de ruta:
+    con 5.000 facturas históricas, `/invoicerow/` solo pide `50,60`.
+  - **⚠️ Dato de prueba que choca con producción:** el panel muestra «NC Provet #18 · Consulta #12 · Reversión total →
+    Anular» contra la factura `81e0f6c3…`, que es una emisión **sandbox**; la consulta 12 y la NC 18 de producción
+    coinciden por id con esa fila. **No pulsar Anular.** Se resuelve con la limpieza C-08c.
   - **Otro tramo serie que crece:** `fetchCreditNotes` (sin ventana, 208 NC = 5 páginas) corre en paralelo con
     `consultation__in` y hoy no domina; crece ~linealmente con las NC de la clínica.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
