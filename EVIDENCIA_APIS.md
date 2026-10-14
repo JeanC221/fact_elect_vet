@@ -972,6 +972,14 @@ atendida.
   `provetAuth.ts`), y las notas crédito se leen de Provet y se emiten en Siigo. **No pedir escritura**
   (mínimo privilegio). Cuando 5904 esté listo, repetir `scripts/verificar-permisos-provet.ts` y la
   parte Provet de `scripts/medir-t9.ts` contra producción.
+- **Actualización 2026-10-14 — PRODUCCIÓN 5904 MEDIDA (clase A, Jean, solo GET):** `PROVET_BASE_URL`
+  `https://provetcloud.com/5904/api/0.1` + token de `https://provetcloud.com/5904/oauth2/token/`.
+  `scripts/verificar-permisos-provet.ts`: **200 en los 9** — `/item/` 2358, `/medicine/` 575, `/procedure/` 892,
+  `/supply/` 274, `/food/` 249, `/laboratoryanalysis/` 324, `/laboratoryanalysispanel/` 44,
+  `/settings/department/` 1, `/consultation/` 15759. `scripts/verificar-lock-date.ts`: departamento 1,
+  `financial_period_lock_date` = **`null`** en lista y detalle (ahora sí es el tenant real). `automatic_financial_period_lock_*`
+  siguen sin inspeccionar (el script no imprime su valor). El sandbox `awstest.provetcloud.com/5904` da 404 incluso sin
+  token: ya no sirve. Pendiente: la parte Provet de `scripts/medir-t9.ts` contra producción (sesión de corte).
 - **Mide ACCESO, no consumo.** Ningún archivo de `src/` llama a los siete
   endpoints de catálogo (verificado por `grep` el 2026-09-17). El permiso está
   concedido y el consumidor no existe. Ver el ítem de backlog correspondiente.
