@@ -28,6 +28,7 @@ vi.mock("@/services/queueStateStore", async () => ({
 import { GET } from "./route";
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
+import { invoiceRowCache } from "@/services/invoiceRowCache";
 import { queueReadCache } from "@/services/queueReadCache";
 import { TEST_JWT_SECRET, ADMIN_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
@@ -148,6 +149,7 @@ beforeAll(async () => {
 /** Cold read: each call is a fresh fake tenant, never the 2.15 cache. */
 const get = async () => {
   queueReadCache.clear();
+  invoiceRowCache.clear();
   const res = await GET(requestWithCookie("http://localhost/api/consultations", cookie));
   return { status: res.status, json: await res.json() };
 };

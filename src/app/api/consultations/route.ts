@@ -7,7 +7,6 @@ import {
   fetchPatientsByIds,
   fetchQueueInvoices,
   fetchPhoneNumbersByClients,
-  fetchInvoiceRowsForInvoices,
   syncWindowDays,
   ProvetApiError,
 } from "@/services/provetApi";
@@ -15,6 +14,7 @@ import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
 import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
 import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
+import { invoiceRowCache } from "@/services/invoiceRowCache";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import { translateSiigoError } from "@/services/errorTranslator";
 import { SiigoApiError } from "@/services/siigoApi";
@@ -230,12 +230,10 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
   // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
   // though this one step is no longer concurrent with the rest.
   // Corte C (2026-10-14): on production 5904 that step is ~38 pages, so it
-  // now runs as batches of 20 invoices, 4 at a time (`INVOICE_ROW_PLAN`).
-  const invoiceRows = await fetchInvoiceRowsForInvoices(
-    invoices.map((inv) => inv.id),
-    token,
-    deadline,
-  );
+  // runs as batches of 20 invoices, 4 at a time (`INVOICE_ROW_PLAN`), and goes
+  // through `invoiceRowCache`: only new or changed invoices are re-read (the
+  // full read every 30 s ended in 429 against /invoicerow/'s 100/min).
+  const invoiceRows = await invoiceRowCache.rowsFor(invoices, token, deadline);
   const rows = buildQueueFromProvet(
     consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
   );

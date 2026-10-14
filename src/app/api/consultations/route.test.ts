@@ -74,6 +74,7 @@ import {
 import { buildQueueFromProvet } from "@/mappers/provetToQueue";
 import { readQueueState, QueueStateReadError, type QueueStateRow } from "@/services/queueStateStore";
 
+import { invoiceRowCache } from "@/services/invoiceRowCache";
 import { queueReadCache, QUEUE_CACHE_TTL_MS } from "@/services/queueReadCache";
 import {
   TEST_JWT_SECRET,
@@ -92,6 +93,7 @@ beforeAll(async () => {
 // Task 6.10 — so does the per-instance reconciliation slot.
 beforeEach(() => {
   queueReadCache.clear();
+  invoiceRowCache.clear();
   resetQueueReconcileThrottle();
   afterQueue.tasks.length = 0;
   // 8.23 — `vi.clearAllMocks()` keeps implementations: 6.10 and 5.5 set `buildQueueFromProvet` /
@@ -135,7 +137,7 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
     const res = await GET(authed("http://localhost/api/consultations"));
     expect(res.status).toBe(200);
     expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
-    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["11", "48"], "tok-123", expect.anything());
+    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith(["11", "48"], "tok-123", expect.anything(), expect.any(Function));
   });
 
   it("2.10 — /invoice/ is scoped to the window: fetchQueueInvoices gets the window's consultation ids", async () => {
@@ -163,11 +165,11 @@ describe("GET /api/consultations — H-1 (fetchInvoiceRowsForInvoices wiring)", 
     expect(fetchPhoneNumbersByClients).toHaveBeenCalledWith(["1", "4"], "tok-123", expect.anything());
   });
 
-  it("passes an empty id array through when there are no invoices this poll, rather than skipping the call or fetching unfiltered", async () => {
+  it("corte C — no invoices this poll → no /invoicerow/ read at all (never an unfiltered one)", async () => {
     vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
     const res = await GET(authed("http://localhost/api/consultations"));
     expect(res.status).toBe(200);
-    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledWith([], "tok-123", expect.anything());
+    expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
   });
 
   it("fails loudly (502) when the invoice__in batch exceeds H-1's safety ceiling, instead of swallowing the error", async () => {
@@ -287,7 +289,6 @@ describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)"
     }
     expect(fetchConsultations).toHaveBeenCalledTimes(1);
     expect(fetchQueueInvoices).toHaveBeenCalledTimes(1);
-    expect(fetchInvoiceRowsForInvoices).toHaveBeenCalledTimes(1);
     // A hit touches neither Provet nor its token endpoint.
     expect(getProvetAccessToken).toHaveBeenCalledTimes(1);
     vi.setSystemTime(t0 + 31_000);

@@ -101,6 +101,8 @@ export const provetInvoiceRawSchema = z
     original_consultation: rel.nullable().catch(null),
     client: rel.nullable().catch(null),
     invoice_number: txt.nullable().catch(null),
+    /** Corte C — part of the invoice-row cache fingerprint (`invoiceRowCache.ts`). */
+    modified: z.string().nullish().catch(null),
   })
   .passthrough();
 

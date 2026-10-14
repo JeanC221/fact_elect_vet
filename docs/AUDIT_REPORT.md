@@ -184,6 +184,18 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
     (reintento ≤ 10 s, luego `requests_limit`). Antes no se veía porque la lectura serie no cabía 2 veces por minuto.
     Siguiente paso si aparece 429 en logs: filas bajo demanda (cajón/emisión) o TTL mayor solo para filas; decisión de
     Jean (cambia lo que la lista muestra: `totalMismatch`/`fullyReversed` en la fila).
+  - **Confirmado en producción (2026-10-14, tras el merge de #52):** la cola responde **502 `requests_limit`**
+    («Provet /invoicerow/ falló (HTTP 429)»). El riesgo 🟠 de arriba era el bloqueo real: sin el techo de tiempo, cada
+    sondeo relee las ~40 páginas y agota los 100/min de `/invoicerow/`.
+  - **Segundo arreglo (rama, pendiente de «mergea»):** `invoiceRowCache.ts`, caché por instancia de las filas **por
+    factura**, solo para la cola (guarda de importaciones en `queueReadCache.test.ts`). Se relee una factura solo si es
+    nueva, si cambió su cabecera (`modified`, `status`, `total`, `total_vat`, `total_with_vat`) o si su entrada tiene
+    ≥ **10 min**; los lotes que terminan se guardan aunque otro lote falle (bajo 429 el siguiente sondeo pide solo lo que
+    falta). Régimen: ~40 llamadas a `/invoicerow/` en el primer sondeo de cada instancia, luego solo facturas nuevas o
+    cambiadas + una relectura por factura cada 10 min (~4/min). **Por qué es seguro para la DIAN:** la emisión no lee
+    esta caché; `POST /api/invoices` relee de Provet las filas de la factura en cada petición y rechaza un payload cuyas
+    líneas difieran (10.25). **No medido:** que toda edición de filas cambie `modified` de la factura; una que deje la
+    cabecera idéntica se ve vieja ≤ 10 min en la cola (y la emisión la rechaza).
   - **Otro tramo serie que crece:** `fetchCreditNotes` (sin ventana, 208 NC = 5 páginas) corre en paralelo con
     `consultation__in` y hoy no domina; crece ~linealmente con las NC de la clínica.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos

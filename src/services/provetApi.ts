@@ -388,6 +388,13 @@ interface BatchPlan {
   /** Batches in flight at once (default 1 = serial). */
   concurrency: number;
 }
+
+/**
+ * Called once per batch that completed, with the ids it asked for and the
+ * records it got (before `keep`). Lets a caller keep the batches that DID
+ * finish when the read as a whole fails (e.g. a 429 in another batch).
+ */
+export type BatchListener<T> = (ids: string[], records: T[]) => void;
 const SERIAL_PLAN: BatchPlan = { batchSize: ID_BATCH_SIZE, concurrency: 1 };
 
 /**
@@ -426,6 +433,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
   deadline?: Deadline,
   keep?: (record: z.infer<S>, wanted: Set<string>) => boolean,
   plan: BatchPlan = SERIAL_PLAN,
+  onBatch?: BatchListener<z.infer<S>>,
 ): Promise<z.infer<S>[]> {
   const uniqueIds = Array.from(
     new Set(ids.map((id) => (id ?? "").trim()).filter((id) => id.length > 0)),
@@ -458,6 +466,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
         undefined,
         deadline,
       );
+      onBatch?.(batches[index], results[index]);
     }
   };
   const workers = Array.from({ length: Math.min(plan.concurrency, batches.length) }, () =>
@@ -503,6 +512,7 @@ export async function fetchInvoiceRowsForInvoices(
   invoiceIds: string[],
   token: string,
   deadline?: Deadline,
+  onBatch?: BatchListener<z.infer<typeof provetInvoiceRowRawSchema>>,
 ): Promise<z.infer<typeof provetInvoiceRowRawSchema>[]> {
   return fetchByIds(
     "/invoicerow/",
@@ -514,6 +524,7 @@ export async function fetchInvoiceRowsForInvoices(
     deadline,
     undefined,
     INVOICE_ROW_PLAN,
+    onBatch,
   );
 }
 

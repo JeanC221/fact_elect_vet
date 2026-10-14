@@ -139,6 +139,7 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | C-06 | 2026-10-14 | 🤖 Claude | ✅ «mergea» de Jean → PR #51 mergeado a `main` (despliegue automático a producción) |
 | C-07 | 2026-10-14 | 👤 Jean | ⚠️ Preview **comparte** la base de Production. Acción pendiente **antes de C-11**: borrar `SIIGO_USERNAME` y `SIIGO_ACCESS_KEY` del entorno Preview en Vercel |
 | Bloqueo 🔴 cola (AUDIT §2) | 2026-10-14 | 🤖 Claude | Arreglo en la rama (lotes paralelos de `/invoicerow/` + mensaje de presupuesto). Simulación 38,2 s → 18,1 s a 1 s/página. **Pendiente:** «mergea» de Jean, desplegar y confirmar en Vercel → Logs la línea JSON de la cola (`totalMs` < 60.000, sin 429) con Provet 5904 |
+| Bloqueo 🔴 cola, 2.ª parte | 2026-10-14 | 👤 Jean + 🤖 Claude | Tras #52 la cola da **502 `requests_limit`** (429 en `/invoicerow/`). Arreglo: caché de filas por factura (`invoiceRowCache.ts`). Pendiente: «mergea», desplegar y confirmar que la cola carga y que la línea JSON del log no trae 429 |
 | C-05b | | | |
 | C-08a | | | |
 | C-08b | | | |
