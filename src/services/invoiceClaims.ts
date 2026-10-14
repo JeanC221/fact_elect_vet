@@ -146,6 +146,38 @@ const EMISSION_ATTEMPT_FENCE = `consultation_id = $1 AND idempotency_key = $2 AN
 
 const attemptParams = (a: EmissionAttempt) => [a.consultationId, a.idempotencyKey, a.attemptStartedUs];
 
+/**
+ * M.2b (§16.3-A) — one annulment attempt, as `acquireAnnulmentClaim` took it.
+ * The key is not part of it: an annulment keeps the emission's
+ * `idempotency_key` and only moves `attempt_started_at` (task 6.5), so the µs
+ * alone tell this attempt from a later one on the same consultation.
+ */
+export interface AnnulmentAttempt {
+  consultationId: string;
+  /** `attempt_started_at` in µs since the epoch, as Postgres computed it. */
+  attemptStartedUs: string;
+}
+
+/**
+ * Who closes an `annulling` claim: the route, fenced on its own attempt, or a
+ * caller that already holds its own proof (the DIAN pass and the reconciler
+ * lock the row and check the attempt first) — a bare consultation id.
+ */
+export type AnnulmentTarget = string | AnnulmentAttempt;
+
+/**
+ * WHERE + values of a write on an `annulling` claim: `$1` = the consultation,
+ * then the caller's `params` (`$2`…), then — with an attempt — its µs.
+ * `ownStatus` widens the status test for the attempt's own idempotent re-run.
+ */
+function annulmentWhere(target: AnnulmentTarget, params: unknown[], ownStatus = "status = 'annulling'"): { where: string; values: unknown[] } {
+  if (typeof target === "string") return { where: "consultation_id = $1 AND status = 'annulling'", values: [target, ...params] };
+  return {
+    where: `consultation_id = $1 AND ${ATTEMPT_US} = $${params.length + 2}::bigint AND ${ownStatus}`,
+    values: [target.consultationId, ...params, target.attemptStartedUs],
+  };
+}
+
 /** Read the current claim for a consultation, or null if none is held. */
 export async function getInvoiceClaim(consultationId: string): Promise<InvoiceClaim | null> {
   const result = await getPool().query<InvoiceClaimRow>(
@@ -251,14 +283,14 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
  * Task 8.9 — `actorUserId` replaces `attempt_by` (the emission's) with whoever
  * starts the annulment: as in `acquireInvoiceClaim`.
  */
-export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string, actorUserId: string | null): Promise<void> {
+export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string, actorUserId: string | null): Promise<AnnulmentAttempt> {
   // C-19 — shared mutex with the partial credit-note flow
   // (`creditNoteClaims.ts`, module header). The row lock comes first, so the
   // credit-note check below runs on a snapshot taken AFTER any concurrent
   // partial claim committed. Task 12.2 added one guard to C-10's UPDATE:
   // `AND invoice_id = $2`, the claim's binding to the invoice being credited.
   const client = await getPool().connect();
-  let updated = false;
+  let attemptStartedUs: string | null = null;
   try {
     await client.query("BEGIN");
     const locked = await client.query<{ status: string; invoice_id: string | null }>(
@@ -291,18 +323,19 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
     }
     // Task 6.5 — the annulment is a new attempt: its start is `now()`, not
     // `claimed_at` (the emission, maybe months ago), and no evidence carries over.
-    const result = await client.query<{ consultation_id: string }>(
+    // M.2b — `RETURNING` the attempt's µs: every write after Siigo answers is fenced on it.
+    const result = await client.query<{ attempt_us: string }>(
       `UPDATE invoice_claims
      SET status = 'annulling', resolved_at = NULL, last_error = NULL,
          attempt_started_at = now(), reconcile_checked_at = NULL,
          reconcile_absent_count = 0, reconcile_first_absent_at = NULL,
          attempt_by = $3
      WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2
-     RETURNING consultation_id`,
+     RETURNING ${ATTEMPT_US}::text AS attempt_us`,
       [consultationId, siigoInvoiceId, actorUserId],
     );
     await client.query("COMMIT");
-    updated = Boolean(result.rowCount);
+    if (result.rowCount) attemptStartedUs = String(result.rows[0].attempt_us);
   } catch (err) {
     try {
       await client.query("ROLLBACK");
@@ -313,7 +346,7 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
   } finally {
     client.release();
   }
-  if (updated) return;
+  if (attemptStartedUs !== null) return { consultationId, attemptStartedUs };
   const existing = await getInvoiceClaim(consultationId).catch(() => null);
   throw new AnnulmentNotAllowedError(existing, consultationId);
 }
@@ -357,13 +390,17 @@ export class AnnulmentInvoiceMismatchError extends AnnulmentNotAllowedError {
  * emission's owner was overwritten by `acquireAnnulmentClaim`, and an `emitted`
  * claim must never name someone who did not emit the invoice.
  */
-export async function releaseAnnulmentClaim(consultationId: string): Promise<void> {
-  await getPool().query(
+export async function releaseAnnulmentClaim(attempt: AnnulmentAttempt): Promise<boolean> {
+  // M.2b — only this attempt's own `annulling`: reverting another request's
+  // to `emitted` while its credit note is in flight would let a third one annul again.
+  const { where, values } = annulmentWhere(attempt, []);
+  const result = await getPool().query(
     `UPDATE invoice_claims
      SET status = 'emitted', resolved_at = now(), last_error = NULL, attempt_by = NULL
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId],
+     WHERE ${where}`,
+    values,
   );
+  return Boolean(result.rowCount);
 }
 
 /**
@@ -417,14 +454,18 @@ export async function releaseInvoiceClaim(attempt: EmissionAttempt): Promise<boo
  * the admin claims view. The full audit trail lives in `invoices`, which
  * retains both the annulled invoice and the credit note.
  * `client` and the return value: as in `markClaimEmitted`.
+ * M.2b — with an `AnnulmentAttempt`, fenced on it, and idempotent for it like
+ * `markClaimEmitted` (the same credit note pinned again matches: a COMMIT that
+ * applied but failed, then the fallback). A bare id: unfenced, `annulling` only.
  */
-export async function markClaimAnnulled(consultationId: string, creditNoteId: string, client?: Queryable): Promise<boolean> {
+export async function markClaimAnnulled(target: AnnulmentTarget, creditNoteId: string, client?: Queryable): Promise<boolean> {
+  const { where, values } = annulmentWhere(target, [creditNoteId], "(status = 'annulling' OR (status = 'annulled' AND invoice_id = $2))");
   const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'annulled', resolved_at = now(), last_error = NULL,
          invoice_id = $2
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId, creditNoteId],
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
@@ -469,17 +510,20 @@ export function dianStatusLabel(creditNoteStatus: string | undefined): string {
  * `last_error`. `client` and the return value: as in `markClaimEmitted`.
  */
 export async function markAnnulmentUnconfirmed(
-  consultationId: string,
+  target: AnnulmentTarget,
   creditNoteId: string,
   invoiceId: string,
   creditNoteStatus: string | undefined,
   client?: Queryable,
 ): Promise<boolean> {
+  // M.2b — fenced as `markClaimAnnulled`. Already idempotent: it leaves the claim
+  // `annulling` and the attempt's µs untouched, so a second run matches again.
+  const { where, values } = annulmentWhere(target, [annulmentUnconfirmedMessage(creditNoteId, invoiceId, creditNoteStatus).slice(0, 500)]);
   const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET resolved_at = now(), last_error = $2
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId, annulmentUnconfirmedMessage(creditNoteId, invoiceId, creditNoteStatus).slice(0, 500)],
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
@@ -490,14 +534,15 @@ export async function markAnnulmentUnconfirmed(
  * otherwise. Returns whether a claim row was updated.
  */
 export async function closeAnnulmentClaim(
-  consultationId: string,
+  target: AnnulmentTarget,
   creditNote: { creditNoteId: string; invoiceId: string; creditNoteStatus: string | undefined },
   client?: Queryable,
 ): Promise<boolean> {
   const { creditNoteId, invoiceId, creditNoteStatus } = creditNote;
-  if (creditNoteVoidsInvoice(creditNoteStatus)) return markClaimAnnulled(consultationId, creditNoteId, client);
+  if (creditNoteVoidsInvoice(creditNoteStatus)) return markClaimAnnulled(target, creditNoteId, client);
+  const consultationId = typeof target === "string" ? target : target.consultationId;
   console.error("[claims] nota crédito no aceptada por la DIAN; el claim sigue en anulación:", consultationId, creditNoteId, creditNoteStatus);
-  return markAnnulmentUnconfirmed(consultationId, creditNoteId, invoiceId, creditNoteStatus, client);
+  return markAnnulmentUnconfirmed(target, creditNoteId, invoiceId, creditNoteStatus, client);
 }
 
 /**

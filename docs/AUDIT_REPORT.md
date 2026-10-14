@@ -8429,12 +8429,39 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     sin incidente); #1/#2 → §H M.2a-1, #5 → §H M.2a-2; #6/#7 descartados (misma regla de rol que `withAudit`; `claimed`
     existe por el narrowing de TS en closures). Gates: 154 archivos (152 + 2 `.pg` saltados) / **4.111 tests**
     (4.084 + 27 saltados sin `TEST_PG_URL`; con ella, los 27 en verde), `tsc` 0, build exit 0.
-- [ ] **M.2b — Anulación y NC parcial cercadas por intento** — Modelo: **Opus** (+ `/code-review high`)
+- [x] **M.2b — Anulación y NC parcial cercadas por intento** — Modelo: **Opus** (+ `/code-review high`)
   - Archivos: `src/services/invoiceClaims.ts` (anulación), `src/services/creditNoteClaims.ts`,
     `src/app/api/credit-notes/route.ts`, `src/app/api/partial-credit-notes/route.ts` (las rutas cuentan como el mismo
     cambio; si pasa de 3 archivos de código, partir en M.2b-1 anulación / M.2b-2 parcial).
   - Cambio: §16.3-A (anulación por `attempt_started_at` µs; parcial por `idempotency_key`).
   - Aceptación: casos S2–S4 equivalentes para anulación y parcial en M.1, verdes; gates.
+  - **Hecho (2026-10-14, `HASH_M2B`, sin mergear).** 3 archivos de código + las 2 rutas (no se partió):
+    `invoiceHistoryStore.ts` entra porque `recordAnnulment`/`recordPartialCreditNote` cierran el claim. **Parcial: clave
+    + µs de `claimed_at`, no solo la clave** (§H M.1-1: el reintento reusa la clave; `credit_note_claims` no tiene
+    `attempt_started_at` y `claimed_at` toma `now()` en cada adquisición, sin DDL). Anulación: solo µs de
+    `attempt_started_at` (la anulación conserva el `idempotency_key` de la emisión). `acquireAnnulmentClaim` devuelve
+    `AnnulmentAttempt`, `acquireCreditNoteClaim` devuelve `CreditNoteAttempt` (`RETURNING … µs`).
+    `releaseAnnulmentClaim`, `closeCreditNoteClaim`/`markCreditNoteResolved`, `markCreditNoteUnknown` y
+    `releaseCreditNoteClaim` exigen el intento y devuelven si tocaron la fila. `markClaimAnnulled`,
+    `markAnnulmentUnconfirmed` y `closeAnnulmentClaim` aceptan `AnnulmentTarget = string | AnnulmentAttempt`: con
+    intento, cercadas; con id suelto, sin cerca (pase DIAN `dianCreditNoteStore.ts` y reconciliador, que ya bloquean
+    la fila y comprueban su propia identidad — no se tocaron). Idempotentes para su propio intento (COMMIT ambiguo →
+    fallback): `annulled` con la misma NC; parcial en el mismo estado y documento. `recordAnnulment` y
+    `recordPartialCreditNote` reciben el intento y devuelven `fenceMiss` (helper `fencedClose`, compartido con la
+    emisión de M.2a). Ruta de anulación: miss tras NC devuelta ⇒ 200 + `claim.fence_miss` (`code` `annulment`); miss
+    al liberar (4xx o reconciliación que prueba ausencia) ⇒ solo `console.error`. Ruta parcial: miss ⇒ 200 +
+    `credit_note_claim.fence_miss` (`code` `closed`, `related_id` = id Provet = marca `NC Provet #id`); `unknown` ⇒
+    mismo evento sin documento; liberación ⇒ solo log. Sin cambio de esquema ni de `auditEvent.ts`.
+    Postgres 16.14 local: suite M.1 **43 tests** (+21: S2/S2b/S3 de anulación sobre re-facturación + nueva anulación;
+    S2 ×3 estados DIAN, S3, S4, S4b de parcial con B = otro puesto **y** B = reintento con la misma clave; µs exacto,
+    1 µs ⇒ miss, re-cierre idempotente; id suelto sigue cerrando). Mutaciones: sin cerca ⇒ 15 fallos; parcial solo
+    clave ⇒ 6 fallos (las variantes «misma clave»); sin rama idempotente ⇒ 6 fallos. `/code-review high`: 6
+    hallazgos, 1 aplicado (un miss probado dentro de la transacción ya no se pierde si el fallback falla: el µs no
+    vuelve, el miss es permanente; afecta también a la emisión); #2/#3/#4 → §H M.2b-1/2/3; #5 descartado (el µs va
+    al final a propósito para que la variante sin cerca conserve `$2`; documentado); #6 descartado (`related_id`
+    localiza la NC en Siigo). §H M.2a-2 **sigue abierto**: unificar `ATTEMPT_US` tocaba `claimReconciliationStore.ts`
+    (4.º archivo). Gates: 154 archivos (152 + 2 `.pg` saltados) / **4.164 tests** (4.116 + 48 saltados sin
+    `TEST_PG_URL`; con ella, los 4.164 en verde), `tsc` 0, build exit 0.
 - [ ] **M.3 — Desbloqueo de admin no toca intentos vivos** — Modelo: **Opus** (+ `/code-review high`)
   - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/app/api/invoice-claims/route.ts`,
     `src/app/api/credit-note-claims/route.ts` (+ texto en el panel si el código nuevo necesita su mensaje).
@@ -8497,7 +8524,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
-| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión cercada (M.2a): el intento viejo ya no pisa ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). Abierto hasta M.2b/M.3. **Hasta entonces: no usar «Desbloquear» en un claim de menos de 10 min** (instrucción a Jean/admin). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
+| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). Abierto hasta M.3. **Hasta entonces: no usar «Desbloquear» en un claim de menos de 10 min** (instrucción a Jean/admin). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
 | R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
@@ -8648,6 +8675,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
 | M.1 | `49cb647` | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
+| M.2b | `HASH_M2B` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9543,7 +9571,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   ellos. Destino: refactor que quite los tres arreglos de la firma, haga `detail` obligatorio y `hasCreditNote`
   requerido, migrando los tests con fixtures (Opus: toca el payload de emisión). Hoy sin efecto: nada de producción
   entra por esa rama.
-- **(M.1-1, abierto, 🔴 para M.2a) La cerca de §16.3-A por `idempotency_key` no separa un intento de su reintento.**
+- **(M.1-1, cerrado en M.2a + M.2b) La cerca de §16.3-A por `idempotency_key` no separa un intento de su reintento.**
   `page.tsx:323-327` genera `idemKey` una vez y `retryWithBackoff` (`errorTranslator.ts:524-542`) reenvía el mismo
   `X-Idempotency-Key` en cada reintento; igual en la anulación (`page.tsx:236-239`). Secuencia: A (clave K) en vuelo,
   el navegador da A por fallido y reintenta A' (también K) tras un «Desbloquear» del admin ⇒ A' toma el claim; las
@@ -9571,4 +9599,21 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   (cerca de M.2a) y en `claimReconciliationStore.ts:55` (identidad del reconciliador); `EmissionAttempt` ≈
   `Pick<ClaimIdentity, …>`. Si una cambia (redondeo, columna), la ruta y el reconciliador dejan de coincidir.
   Destino: exportar una sola desde `invoiceClaims.ts` al hacer M.2b (que ya toca el mismo módulo). Fuente:
-  `/code-review high` de M.2a (#5).
+  `/code-review high` de M.2a (#5). **M.2b no lo hizo:** habría sido el 4.º archivo de código (`claimReconciliationStore.ts`);
+  M.2b añadió un tercer sitio, `CLAIMED_US` en `creditNoteClaims.ts` (otra columna, misma fórmula). Destino nuevo: M.3
+  (toca `invoiceClaims.ts` y ya lee la edad del intento) o microtarea suelta.
+- **(M.2b-1, abierto, bajo) Falso `fence_miss` si el pase DIAN mueve el claim entre un COMMIT ambiguo y el fallback.**
+  La rama idempotente de `closeCreditNoteClaim` exige el mismo estado y documento; `markAnnulmentUnconfirmed`, seguir en
+  `annulling`. Si el COMMIT se aplicó pero el cliente vio error y, antes del fallback (ms), el pase DIAN pasó la NC parcial
+  `unknown` → `resolved`/`rejected` o la anulación `annulling` → `annulled`, el fallback no casa y se registra un
+  incidente falso. Dirección fail-loud, sin daño de datos (no se reescribe nada). Arreglo posible: tratar como propio
+  cualquier estado con el mismo `siigo_credit_note_id`/`invoice_id` sin reescribirlo. Fuente: `/code-review high` de M.2b (#2).
+- **(M.2b-2, abierto, bajo) `AnnulmentTarget = string | AnnulmentAttempt` deja la variante sin cerca a un id de
+  distancia.** Un llamador nuevo que pase `attempt.consultationId` compila y cierra el `annulling` vigente, sea de quien
+  sea (E8). Hoy solo el pase DIAN (`dianCreditNoteStore.ts`) y el reconciliador (`claimReconciler.ts`) usan el id
+  suelto, ambos tras bloquear la fila y comprobar su identidad; la ruta no puede (`recordAnnulment` exige el intento).
+  Arreglo: funciones sin cerca con nombre explícito (`…Locked`) o que esos llamadores pasen su identidad bloqueada.
+  Toca 2 archivos fuera del alcance de M.2b. Fuente: `/code-review high` de M.2b (#3).
+- **(M.2b-3, abierto, bajo) `recordFenceMiss` está copiado en las 3 rutas de emisión** (`invoices`, `credit-notes`,
+  `partial-credit-notes`), con diferencias (evento, `related_id`). Un cambio en la forma del evento o en el rol del actor
+  se hace tres veces. Destino: helper en `withAudit.ts`/`auditLog.ts`. Fuente: `/code-review high` de M.2b (#4).

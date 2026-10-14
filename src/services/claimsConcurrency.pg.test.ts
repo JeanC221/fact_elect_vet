@@ -11,6 +11,7 @@ import { Pool } from "pg";
  * emission's post-Siigo writes (E8): an attempt whose claim an admin released
  * mid-flight never pins, marks or deletes the claim another request took —
  * not even when that request is its own retry with the same key (§H M.1-1).
+ * M.2b — the same for the annulment (C-10) and the partial credit note (C-19).
  */
 const url = process.env.TEST_PG_URL;
 const SCHEMA = "tm1_claims";
@@ -25,12 +26,22 @@ const {
   markClaimUnknown,
   releaseInvoiceClaim,
   releaseClaimAsAdmin,
+  closeAnnulmentClaim,
+  releaseAnnulmentClaim,
   ConsultationAlreadyClaimedError,
   AnnulmentNotAllowedError,
   AnnulmentBlockedByCreditNoteError,
 } = await import("./invoiceClaims");
-const { acquireCreditNoteClaim, CreditNoteClaimConflictError, CreditNoteExceedsInvoiceError, CreditNotePreconditionError } =
-  await import("./creditNoteClaims");
+const {
+  acquireCreditNoteClaim,
+  closeCreditNoteClaim,
+  markCreditNoteUnknown,
+  releaseCreditNoteClaim,
+  releaseCreditNoteClaimAsAdmin,
+  CreditNoteClaimConflictError,
+  CreditNoteExceedsInvoiceError,
+  CreditNotePreconditionError,
+} = await import("./creditNoteClaims");
 
 type Settled<T> = PromiseSettledResult<T>;
 const won = <T>(rs: Settled<T>[]) => rs.filter((r) => r.status === "fulfilled").length;
@@ -138,7 +149,7 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
         acquireCreditNoteClaim(partial(cid, `pcn-${cid}`, 3_000)),
         acquireAnnulmentClaim(cid, inv, null),
       ]);
-      expect(won([a1, p, a2])).toBe(1);
+      expect(won<unknown>([a1, p, a2])).toBe(1);
       const partials = await pool!.query<{ status: string }>(
         "SELECT status FROM credit_note_claims WHERE siigo_invoice_id = $1",
         [inv],
@@ -328,5 +339,180 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
     expect(fresh.attemptStartedUs).not.toBe(old.attemptStartedUs);
     expect(await markClaimEmitted({ ...old, attemptStartedUs: String(BigInt(old.attemptStartedUs) - BigInt(3_600_000_000)) }, "INV-OLD")).toBe(false);
     expect(await markClaimEmitted(fresh, "INV-NEW")).toBe(true);
+  });
+  /**
+   * M.2b — annulment. A annuls INV-1; an admin releases its `annulling` claim
+   * mid-flight (no reason yet ⇒ releasable); the consultation is re-billed
+   * (INV-2) and B annuls it. A's late writes must leave B's annulment alone:
+   * closing it would void INV-2 with A's credit note, reverting it would let a
+   * third request annul INV-2 again while B's credit note is in flight.
+   */
+  async function annulmentUnblockedMidFlight(cid: string) {
+    await seedEmitted(cid, "INV-1");
+    await acquireAnnulmentClaim(cid, "INV-1", null);
+    const r = await pool!.query<{ us: string }>(
+      `UPDATE invoice_claims SET attempt_started_at = now() - interval '7 minutes' WHERE consultation_id = $1
+       RETURNING (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS us`,
+      [cid],
+    );
+    const a = { consultationId: cid, attemptStartedUs: r.rows[0].us };
+    const released = await releaseClaimAsAdmin(cid);
+    if (released.outcome !== "released" || released.previous.status !== "annulling") throw new Error(`setup: ${JSON.stringify(released)}`);
+    expect(await markClaimEmitted(await acquireInvoiceClaim(cid, "kB", null), "INV-2")).toBe(true);
+    const b = await acquireAnnulmentClaim(cid, "INV-2", null);
+    return { a, b };
+  }
+
+  const annulmentRow = async (cid: string) =>
+    (
+      await pool!.query<{ status: string; invoice_id: string | null; last_error: string | null }>(
+        "SELECT status, invoice_id, last_error FROM invoice_claims WHERE consultation_id = $1",
+        [cid],
+      )
+    ).rows[0] ?? null;
+
+  const ncA = (status: string) => ({ creditNoteId: "NC-A", invoiceId: "INV-1", creditNoteStatus: status });
+
+  it("annulment setup — B holds a fresh annulling claim on INV-2 with its own identity", async () => {
+    const { a, b } = await annulmentUnblockedMidFlight("ann-setup");
+    expect(b.attemptStartedUs).not.toBe(a.attemptStartedUs);
+    expect(await annulmentRow("ann-setup")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+  });
+
+  it("S2 (annulment) — A's late accepted credit note does not close B's annulment", async () => {
+    const { a, b } = await annulmentUnblockedMidFlight("ann-s2");
+    expect(await closeAnnulmentClaim(a, ncA("Accepted"))).toBe(false);
+    expect(await annulmentRow("ann-s2")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+    expect(await closeAnnulmentClaim(b, { creditNoteId: "NC-B", invoiceId: "INV-2", creditNoteStatus: "Accepted" })).toBe(true);
+    expect(await annulmentRow("ann-s2")).toMatchObject({ status: "annulled", invoice_id: "NC-B" });
+  });
+
+  it("S2b (annulment) — A's late unaccepted credit note does not pin its reason on B's annulment", async () => {
+    // A reason would make B's claim non-releasable and invisible to the reconciler (`last_error IS NULL`).
+    const { a } = await annulmentUnblockedMidFlight("ann-s2b");
+    expect(await closeAnnulmentClaim(a, ncA("Rejected"))).toBe(false);
+    expect(await annulmentRow("ann-s2b")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+  });
+
+  it("S3 (annulment) — A's late proven absence does not revert B's annulment to emitted", async () => {
+    const { a, b } = await annulmentUnblockedMidFlight("ann-s3");
+    expect(await releaseAnnulmentClaim(a)).toBe(false);
+    expect(await annulmentRow("ann-s3")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+    expect(await releaseAnnulmentClaim(b)).toBe(true);
+    expect(await annulmentRow("ann-s3")).toEqual({ status: "emitted", invoice_id: "INV-2", last_error: null });
+  });
+
+  it("annulment identity: exact µs closes, one µs off misses; the attempt's own re-close is idempotent", async () => {
+    await seedEmitted("ann-fence", "INV-F");
+    const a = await acquireAnnulmentClaim("ann-fence", "INV-F", null);
+    const stored = await pool!.query<{ us: string }>(
+      "SELECT (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS us FROM invoice_claims WHERE consultation_id = 'ann-fence'",
+    );
+    expect(a).toEqual({ consultationId: "ann-fence", attemptStartedUs: stored.rows[0].us });
+    const off = { ...a, attemptStartedUs: String(BigInt(a.attemptStartedUs) + BigInt(1)) };
+    const nc = { creditNoteId: "NC-F", invoiceId: "INV-F", creditNoteStatus: "Accepted" };
+    expect(await releaseAnnulmentClaim(off)).toBe(false);
+    expect(await closeAnnulmentClaim(off, nc)).toBe(false);
+    expect(await closeAnnulmentClaim(a, nc)).toBe(true);
+    expect(await closeAnnulmentClaim(a, nc)).toBe(true);
+    expect(await closeAnnulmentClaim(a, { ...nc, creditNoteId: "NC-OTRA" })).toBe(false);
+    expect(await releaseAnnulmentClaim(a)).toBe(false);
+    expect(await annulmentRow("ann-fence")).toEqual({ status: "annulled", invoice_id: "NC-F", last_error: null });
+  });
+
+  it("annulment: a bare consultation id (DIAN pass, reconciler) still closes an annulling claim unfenced", async () => {
+    await seedEmitted("ann-bare", "INV-G");
+    await acquireAnnulmentClaim("ann-bare", "INV-G", null);
+    expect(await closeAnnulmentClaim("ann-bare", { creditNoteId: "NC-G", invoiceId: "INV-G", creditNoteStatus: "Accepted" })).toBe(true);
+    expect(await annulmentRow("ann-bare")).toMatchObject({ status: "annulled", invoice_id: "NC-G" });
+  });
+
+  /**
+   * M.2b — partial credit note. A takes Provet credit note `pcn`; an admin
+   * releases its `pending` claim mid-flight; B takes the same `pcn`. A's late
+   * writes must leave B's claim alone — also when B is A's own retry (same key).
+   */
+  const pcnRow = async (pcn: string) =>
+    (
+      await pool!.query<{ status: string; idempotency_key: string; siigo_credit_note_id: string | null }>(
+        "SELECT status, idempotency_key, siigo_credit_note_id FROM credit_note_claims WHERE provet_credit_note_id = $1",
+        [pcn],
+      )
+    ).rows[0] ?? null;
+
+  async function partialUnblockedMidFlight(cid: string, keyB: string) {
+    await seedEmitted(cid, `INV-${cid}`);
+    const pcn = `pcn-${cid}`;
+    const acquired = await acquireCreditNoteClaim({ ...partial(cid, pcn, 3_000), idempotencyKey: "kA" });
+    const r = await pool!.query<{ us: string }>(
+      `UPDATE credit_note_claims SET claimed_at = now() - interval '7 minutes' WHERE provet_credit_note_id = $1
+       RETURNING (extract(epoch FROM claimed_at) * 1000000)::bigint::text AS us`,
+      [pcn],
+    );
+    const a = { ...acquired, claimedUs: r.rows[0].us };
+    const released = await releaseCreditNoteClaimAsAdmin(pcn);
+    if (released.outcome !== "released" || released.previous.status !== "pending") throw new Error(`setup: ${JSON.stringify(released)}`);
+    const b = await acquireCreditNoteClaim({ ...partial(cid, pcn, 3_000), idempotencyKey: keyB });
+    return { pcn, a, b, close: (status: string) => ({ siigoCreditNoteId: "NC-A", siigoInvoiceId: `INV-${cid}`, creditNoteStatus: status }) };
+  }
+
+  describe.each([
+    ["another device (new key)", "kB"],
+    ["A's own retry (same key)", "kA"],
+  ])("partial credit note, B = %s", (_label, keyB) => {
+    it("setup — B holds a fresh pending claim with its own identity", async () => {
+      const { pcn, a, b } = await partialUnblockedMidFlight(`pcn-setup-${keyB}`, keyB);
+      expect(b.claimedUs).not.toBe(a.claimedUs);
+      expect(b).toMatchObject({ provetCreditNoteId: pcn, idempotencyKey: keyB });
+      expect(await pcnRow(pcn)).toEqual({ status: "pending", idempotency_key: keyB, siigo_credit_note_id: null });
+    });
+
+    it.each(["Accepted", "Rejected", "Draft"])("S2 — A's late %s credit note is not pinned onto B's claim", async (status) => {
+      const { pcn, a, close } = await partialUnblockedMidFlight(`pcn-s2-${status}-${keyB}`, keyB);
+      expect(await closeCreditNoteClaim(a, close(status))).toBe(false);
+      expect(await pcnRow(pcn)).toEqual({ status: "pending", idempotency_key: keyB, siigo_credit_note_id: null });
+    });
+
+    it("S3 — A's late proven 4xx does not delete B's live claim", async () => {
+      const { pcn, a } = await partialUnblockedMidFlight(`pcn-s3-${keyB}`, keyB);
+      expect(await releaseCreditNoteClaim(a)).toBe(false);
+      expect(await pcnRow(pcn)).toEqual({ status: "pending", idempotency_key: keyB, siigo_credit_note_id: null });
+    });
+
+    it("S4 — A's late timeout does not turn B's resolved claim into unknown", async () => {
+      const { pcn, a, b, close } = await partialUnblockedMidFlight(`pcn-s4-${keyB}`, keyB);
+      expect(await closeCreditNoteClaim(b, { ...close("Accepted"), siigoCreditNoteId: "NC-B" })).toBe(true);
+      expect(await markCreditNoteUnknown(a, "timeout de A")).toBe(false);
+      expect(await pcnRow(pcn)).toEqual({ status: "resolved", idempotency_key: keyB, siigo_credit_note_id: "NC-B" });
+    });
+
+    it("S4b — A's late timeout does not wedge B's in-flight claim as unknown", async () => {
+      const { pcn, a, b } = await partialUnblockedMidFlight(`pcn-s4b-${keyB}`, keyB);
+      expect(await markCreditNoteUnknown(a, "timeout de A")).toBe(false);
+      expect(await releaseCreditNoteClaim(b)).toBe(true);
+      expect(await pcnRow(pcn)).toBeNull();
+    });
+  });
+
+  it("partial identity: exact µs closes, one µs off misses; the attempt's own re-close is idempotent", async () => {
+    await seedEmitted("pcn-fence", "INV-pcn-fence");
+    const a = await acquireCreditNoteClaim({ ...partial("pcn-fence", "pcn-F", 3_000), idempotencyKey: "kF" });
+    const stored = await pool!.query<{ us: string }>(
+      "SELECT (extract(epoch FROM claimed_at) * 1000000)::bigint::text AS us FROM credit_note_claims WHERE provet_credit_note_id = 'pcn-F'",
+    );
+    expect(a).toEqual({ provetCreditNoteId: "pcn-F", idempotencyKey: "kF", claimedUs: stored.rows[0].us });
+    const off = { ...a, claimedUs: String(BigInt(a.claimedUs) + BigInt(1)) };
+    const close = { siigoCreditNoteId: "NC-F", siigoInvoiceId: "INV-pcn-fence", creditNoteStatus: "Rejected" };
+    expect(await markCreditNoteUnknown(off, "x")).toBe(false);
+    expect(await releaseCreditNoteClaim(off)).toBe(false);
+    expect(await closeCreditNoteClaim(off, close)).toBe(false);
+    expect(await closeCreditNoteClaim(a, close)).toBe(true);
+    expect(await closeCreditNoteClaim(a, close)).toBe(true);
+    // Not a re-run of the same close: another state or another document misses.
+    expect(await closeCreditNoteClaim(a, { ...close, creditNoteStatus: "Accepted" })).toBe(false);
+    expect(await closeCreditNoteClaim(a, { ...close, siigoCreditNoteId: "NC-OTRA" })).toBe(false);
+    expect(await markCreditNoteUnknown(a, "tarde")).toBe(false);
+    expect(await releaseCreditNoteClaim(a)).toBe(false);
+    expect(await pcnRow("pcn-F")).toEqual({ status: "rejected", idempotency_key: "kF", siigo_credit_note_id: "NC-F" });
   });
 });

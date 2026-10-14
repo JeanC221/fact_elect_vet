@@ -188,6 +188,8 @@ function post(body: unknown, key = "IDEMNC123") {
   });
 }
 const body = (payload: unknown = validPayload()) => ({ provetCreditNoteId: "60", payload });
+/** M.2b — the attempt `acquireCreditNoteClaim` returns; every later claim write is fenced on it. */
+const CN_ATTEMPT = { provetCreditNoteId: "60", idempotencyKey: "IDEMNC123", claimedUs: "1700000000000060" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -196,7 +198,9 @@ beforeEach(() => {
   vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ORIGINAL]);
   vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue(PARTIAL_ROWS);
   vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "siigo-tok", partnerId: "P" });
-  vi.mocked(acquireCreditNoteClaim).mockResolvedValue(undefined);
+  vi.mocked(acquireCreditNoteClaim).mockResolvedValue(CN_ATTEMPT);
+  vi.mocked(markCreditNoteUnknown).mockResolvedValue(true);
+  vi.mocked(releaseCreditNoteClaim).mockResolvedValue(true);
   vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "", status: "Draft", observations: undefined });
   vi.mocked(closeCreditNoteClaim).mockResolvedValue(true);
   invoicesTable.clear();
@@ -233,7 +237,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       });
       expect(vi.mocked(acquireCreditNoteClaim).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(submitCreditNote).mock.invocationCallOrder[0]);
       expect(closeCreditNoteClaim).toHaveBeenCalledWith(
-        "60",
+        CN_ATTEMPT,
         { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" },
         expect.objectContaining({ query: expect.any(Function) }),
       );
@@ -459,7 +463,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
       const res = await POST(post(body()));
       expect(res.status).toBe(400);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
       expect(markCreditNoteUnknown).not.toHaveBeenCalled();
     });
 
@@ -473,7 +477,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const json = await res.json();
       expect(res.status).toBe(502);
       expect(json.error.code).toBe("credit_note_unknown");
-      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.any(String));
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
 
@@ -547,7 +551,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json.history).toMatchObject({ persisted: false, entry: { invoiceId: "NC-S-1", paymentMethod: "Tarjeta débito" } });
       expect(dbQuery.mock.calls.map(([q]) => String(q).trim())).toContain("ROLLBACK");
       expect(vi.mocked(closeCreditNoteClaim).mock.calls).toHaveLength(2);
-      expect(vi.mocked(closeCreditNoteClaim).mock.calls[1]).toEqual(["60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" }]);
+      // The fallback runs on the pool: no client.
+      expect(vi.mocked(closeCreditNoteClaim).mock.calls[1]).toEqual([CN_ATTEMPT, { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" }, undefined]);
       expect(invoicesTable.has("NC-S-1")).toBe(false);
       expect(markCreditNoteUnknown).not.toHaveBeenCalled();
     });
@@ -568,7 +573,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(json).toMatchObject({ id: "NC-S-1", status, provetCreditNoteId: "60", history: { persisted: true } });
       expect(closeCreditNoteClaim).toHaveBeenCalledTimes(1);
       expect(vi.mocked(closeCreditNoteClaim).mock.calls[0].slice(0, 2)).toEqual([
-        "60",
+        CN_ATTEMPT,
         { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status },
       ]);
       // History rule of 12.5 untouched: the row carries the DIAN status as returned.
@@ -606,7 +611,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     it("time spent waiting on the claim's row lock comes out of the POST", async () => {
       vi.mocked(fetchCreditNotes).mockImplementationOnce(async () => { advance(150_000); return [NC(-100)]; });
-      vi.mocked(acquireCreditNoteClaim).mockImplementationOnce(async () => { advance(25_000); });
+      vi.mocked(acquireCreditNoteClaim).mockImplementationOnce(async () => { advance(25_000); return CN_ATTEMPT; });
       await POST(post(body()));
       expect(vi.mocked(submitCreditNote).mock.calls[0][4]).toBe(105_000);
     });
@@ -632,7 +637,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(504);
       expect(json.error.code).toBe("credit_note_time_budget_exhausted");
       expect(json.error.message).toContain("Se agotó el tiempo de la petición");
-      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.any(String));
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
 
@@ -651,7 +656,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       });
       const res = await POST(post(body()));
       expect(res.status).toBe(400);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
       expect(markCreditNoteUnknown).not.toHaveBeenCalled();
     });
   });
@@ -703,7 +708,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(keys()[1]).not.toBe("IDEMNCFIRST");
       expect(vi.mocked(submitCreditNote).mock.calls[1][0]).toEqual(vi.mocked(submitCreditNote).mock.calls[0][0]);
       expect(clock - start).toBe(2_000);
-      expect(closeCreditNoteClaim).toHaveBeenCalledWith("60", expect.objectContaining({ siigoCreditNoteId: "NC-AFTER-429" }), expect.anything());
+      expect(closeCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT, expect.objectContaining({ siigoCreditNoteId: "NC-AFTER-429" }), expect.anything());
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
       expect(markCreditNoteUnknown).not.toHaveBeenCalled();
     });
@@ -716,7 +721,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(429);
       expect((await res.json()).error.code).toBe("requests_limit");
       expect(new Set(keys()).size).toBe(3);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
       expect(markCreditNoteUnknown).not.toHaveBeenCalled();
     });
 
@@ -729,7 +734,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(429);
       expect(submitCreditNote).toHaveBeenCalledTimes(1);
       expect(clock - start).toBe(250_000);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
     });
 
     it("worst case stays inside the deadline: every retry's timeout fits in the time left", async () => {
@@ -748,7 +753,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(vi.mocked(submitCreditNote).mock.calls.map((c) => c[4])).toEqual([120_000, 120_000]);
       vi.mocked(submitCreditNote).mock.calls.forEach((c, i) => expect(c[4]).toBeLessThanOrEqual(remainingAtCall[i]));
       expect(clock - start).toBeLessThanOrEqual(280_000);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
     });
 
     it("a 500 after a 429 is ambiguous as always: claim `unknown`, never released", async () => {
@@ -761,7 +766,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(502);
       expect((await res.json()).error.code).toBe("credit_note_unknown");
       expect(submitCreditNote).toHaveBeenCalledTimes(2);
-      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.any(String));
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
 
@@ -780,7 +785,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(vi.mocked(submitCreditNote).mock.calls.map((c) => c[4])).toEqual([80_000, 79_000]);
       expect(res.status).toBe(504);
       expect((await res.json()).error.code).toBe("credit_note_time_budget_exhausted");
-      expect(markCreditNoteUnknown).toHaveBeenCalledWith("60", expect.any(String));
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.any(String));
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
 
@@ -792,7 +797,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(400);
       expect(submitCreditNote).toHaveBeenCalledTimes(1);
       expect(clock - start).toBe(0);
-      expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+      expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
     });
   });
 
@@ -1027,7 +1032,7 @@ describe("POST /api/partial-credit-notes — task 3.4: audit event after the res
     const res = await POST(post(body()));
 
     expect(res.status).toBe(400);
-    expect(releaseCreditNoteClaim).toHaveBeenCalledWith("60");
+    expect(releaseCreditNoteClaim).toHaveBeenCalledWith(CN_ATTEMPT);
     expect(await auditedEvents()).toEqual([
       expect.objectContaining({ outcome: "failed", http_status: 400, code: "invalid_amount", related_id: "60", consultation_id: null }),
     ]);
@@ -1118,5 +1123,63 @@ describe("POST /api/partial-credit-notes — task 8.10: the session's staff memb
     expect(rowEmittedBy()).toEqual([STAFF_ID]);
     expect(JSON.stringify([vi.mocked(acquireCreditNoteClaim).mock.calls, dbQuery.mock.calls])).not.toContain(FORGED);
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "ok", actor_user_id: STAFF_ID })]);
+  });
+});
+
+/**
+ * M.2b (§16.3-A, E8) — an admin «Desbloquear» while this partial credit note
+ * was talking to Siigo, and another request took the same Provet credit note.
+ * Every later claim write is fenced on this attempt (`creditNoteClaims.ts`,
+ * tested against the SQL there and against Postgres in `claimsConcurrency.pg`):
+ * here, a write that matched no row is still a 200 when the document exists,
+ * and is recorded as `credit_note_claim.fence_miss`.
+ */
+describe("POST /api/partial-credit-notes — M.2b: post-Siigo claim writes fenced on the attempt", () => {
+  const fenceMisses = async () => (await auditedEvents()).filter((e) => e.event === "credit_note_claim.fence_miss");
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
+
+  it("the claim is still this attempt's → no fence miss", async () => {
+    const res = await POST(post(body()));
+    expect(res.status).toBe(200);
+    expect((await res.json()).history).not.toHaveProperty("fenceMiss");
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it("Siigo returned the credit note after the takeover → 200 with the document, row written, fence miss recorded", async () => {
+    vi.mocked(closeCreditNoteClaim).mockResolvedValue(false);
+    const res = await POST(post(body()));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json).toMatchObject({ id: "NC-S-1", provetCreditNoteId: "60" });
+    expect(json.history).not.toHaveProperty("fenceMiss");
+    expect(invoicesTable.has("NC-S-1")).toBe(true);
+    expect(await fenceMisses()).toEqual([
+      expect.objectContaining({
+        event: "credit_note_claim.fence_miss", outcome: "uncertain", actor_role: "employee", code: "closed",
+        consultation_id: "7", document_id: "NC-S-1", related_id: "60", actor_user_id: FIXTURE_STAFF_IDS.employee,
+      }),
+    ]);
+  });
+
+  it("an ambiguous failure after the takeover → the other claim is not marked unknown; fence miss `unknown`", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("server_error", "boom", 500));
+    vi.mocked(markCreditNoteUnknown).mockResolvedValue(false);
+    const res = await POST(post(body()));
+    expect(res.status).toBe(502);
+    expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.any(String));
+    expect(await fenceMisses()).toEqual([expect.objectContaining({ code: "unknown", document_id: null, related_id: "60" })]);
+  });
+
+  it("a proven 4xx after the takeover → the other claim is not deleted; logged only (nothing was created)", async () => {
+    vi.mocked(submitCreditNote).mockRejectedValue(new SiigoApiError("invalid_amount", "monto inválido", 400));
+    vi.mocked(releaseCreditNoteClaim).mockResolvedValue(false);
+    const res = await POST(post(body()));
+    expect(res.status).toBe(400);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
+    expect(await fenceMisses()).toEqual([]);
   });
 });

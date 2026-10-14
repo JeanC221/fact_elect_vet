@@ -171,6 +171,35 @@ export interface AcquireCreditNoteClaimInput {
   actorUserId: string | null;
 }
 
+/**
+ * M.2b (§16.3-A, §H M.1-1) — one partial credit-note attempt, as
+ * `acquireCreditNoteClaim` took it. The writes after Siigo answers touch the
+ * claim only while it is still this attempt's: an admin «Desbloquear» mid-flight
+ * lets another request take the same Provet credit note (E8). The key alone
+ * does not tell an attempt from its retry with the same `X-Idempotency-Key`;
+ * `claimed_at` does — every acquisition sets its own `now()` — compared in µs
+ * computed by Postgres, as the emission's fence (`invoiceClaims.ts`).
+ */
+export interface CreditNoteAttempt {
+  provetCreditNoteId: string;
+  idempotencyKey: string;
+  /** `claimed_at` in µs since the epoch, as Postgres computed it. */
+  claimedUs: string;
+}
+
+const CLAIMED_US = "(extract(epoch FROM claimed_at) * 1000000)::bigint";
+
+/**
+ * WHERE + values of a post-Siigo write: `$1`–`$3` = the attempt, then the
+ * caller's `params`. `status` defaults to the attempt's in-flight state.
+ */
+function attemptWhere(a: CreditNoteAttempt, params: unknown[], status = "status = 'pending'"): { where: string; values: unknown[] } {
+  return {
+    where: `provet_credit_note_id = $1 AND idempotency_key = $2 AND ${CLAIMED_US} = $3::bigint AND ${status}`,
+    values: [a.provetCreditNoteId, a.idempotencyKey, a.claimedUs, ...params],
+  };
+}
+
 async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
   try {
     await client.query("ROLLBACK");
@@ -182,8 +211,9 @@ async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown
 /**
  * Atomically take the claim for one Provet credit note. MUST be called before
  * the Siigo request. Throws a precondition, conflict or cap error otherwise.
+ * M.2b — returns the attempt's identity: every write after Siigo answers needs it.
  */
-export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput): Promise<void> {
+export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput): Promise<CreditNoteAttempt> {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new Error("amountCents inválido");
   const client = await getPool().connect();
   try {
@@ -211,7 +241,7 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
       throw new CreditNoteExceedsInvoiceError(alreadyCreditedCents, input.amountCents, input.invoiceTotalCents);
     }
 
-    const inserted = await client.query<{ provet_credit_note_id: string }>(
+    const inserted = await client.query<{ claimed_us: string }>(
       `INSERT INTO credit_note_claims
          (provet_credit_note_id, original_consultation_id, siigo_invoice_id, status, dian_reason, idempotency_key, amount_cents, attempt_by)
        VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)
@@ -222,11 +252,12 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
              attempt_by = EXCLUDED.attempt_by,
              siigo_credit_note_id = NULL, claimed_at = now(), resolved_at = NULL, last_error = NULL
          WHERE credit_note_claims.status = 'annulled'
-       RETURNING provet_credit_note_id`,
+       RETURNING ${CLAIMED_US}::text AS claimed_us`,
       [input.provetCreditNoteId, input.consultationId, input.siigoInvoiceId, input.dianReason, input.idempotencyKey, input.amountCents, input.actorUserId],
     );
     if (!inserted.rowCount) throw new CreditNoteClaimConflictError(null, input.provetCreditNoteId);
     await client.query("COMMIT");
+    return { provetCreditNoteId: input.provetCreditNoteId, idempotencyKey: input.idempotencyKey, claimedUs: String(inserted.rows[0].claimed_us) };
   } catch (err) {
     await rollbackQuietly(client);
     throw err;
@@ -329,18 +360,36 @@ export async function markLateRejectedCreditNoteClaim(client: Queryable, siigoCr
 
 /**
  * Siigo returned the credit note — pin the claim to it. `client` = run inside
- * the caller's transaction (task 4.2). Returns whether a claim row was updated.
+ * the caller's transaction (task 4.2). Returns whether a claim row was updated;
+ * M.2b — `false` is a fence miss (the claim is no longer this attempt's), and
+ * the document exists anyway.
  */
-export async function markCreditNoteResolved(
-  provetCreditNoteId: string,
+export async function markCreditNoteResolved(attempt: CreditNoteAttempt, siigoCreditNoteId: string, client?: Queryable): Promise<boolean> {
+  return closeAs(attempt, "resolved", siigoCreditNoteId, null, client);
+}
+
+/**
+ * The close of every branch, fenced on the attempt. Idempotent for it, as
+ * `markClaimEmitted`: the same state on the same document matches again (a
+ * COMMIT that applied but failed, then the fallback — `invoiceHistoryStore.ts`).
+ */
+async function closeAs(
+  attempt: CreditNoteAttempt,
+  status: "resolved" | "rejected" | "unknown",
   siigoCreditNoteId: string,
+  lastError: string | null,
   client?: Queryable,
 ): Promise<boolean> {
+  const { where, values } = attemptWhere(
+    attempt,
+    [status, siigoCreditNoteId, lastError],
+    "(status = 'pending' OR (status = $4 AND siigo_credit_note_id = $5))",
+  );
   const result = await (client ?? getPool()).query(
     `UPDATE credit_note_claims
-     SET status = 'resolved', siigo_credit_note_id = $2, resolved_at = now(), last_error = NULL
-     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
-    [provetCreditNoteId, siigoCreditNoteId],
+     SET status = $4, siigo_credit_note_id = $5, resolved_at = now(), last_error = $6
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
@@ -371,47 +420,45 @@ export function creditNoteNotAcceptedMessage(siigoCreditNoteId: string, siigoInv
  * Task 4.10 — closes the claim once Siigo returned the credit note:
  * `Accepted` → `resolved`; `Rejected` → `rejected`; anything else → `unknown`
  * (counts for the cap, blocks — in doubt, the direction that cannot
- * over-credit). Every branch pins `siigo_credit_note_id`. Only from `pending`.
+ * over-credit). Every branch pins `siigo_credit_note_id`. Only from `pending`,
+ * and (M.2b) only while the claim is still `attempt`'s.
  */
 export async function closeCreditNoteClaim(
-  provetCreditNoteId: string,
+  attempt: CreditNoteAttempt,
   creditNote: { siigoCreditNoteId: string; siigoInvoiceId: string; creditNoteStatus: string | undefined },
   client?: Queryable,
 ): Promise<boolean> {
   const { siigoCreditNoteId, siigoInvoiceId, creditNoteStatus } = creditNote;
   const outcome = creditNoteDianOutcome(creditNoteStatus);
-  if (outcome === "accepted") return markCreditNoteResolved(provetCreditNoteId, siigoCreditNoteId, client);
-  console.error("[credit_note_claims] nota crédito no aceptada por la DIAN:", provetCreditNoteId, siigoCreditNoteId, creditNoteStatus);
-  const result = await (client ?? getPool()).query(
+  if (outcome === "accepted") return markCreditNoteResolved(attempt, siigoCreditNoteId, client);
+  console.error("[credit_note_claims] nota crédito no aceptada por la DIAN:", attempt.provetCreditNoteId, siigoCreditNoteId, creditNoteStatus);
+  const reason = creditNoteNotAcceptedMessage(siigoCreditNoteId, siigoInvoiceId, creditNoteStatus).slice(0, 500);
+  return closeAs(attempt, outcome === "rejected" ? "rejected" : "unknown", siigoCreditNoteId, reason, client);
+}
+
+/**
+ * The call failed without proving nothing was created. Keep blocking. Returns
+ * whether the claim was still this attempt's (M.2b).
+ */
+export async function markCreditNoteUnknown(attempt: CreditNoteAttempt, reason: string): Promise<boolean> {
+  const { where, values } = attemptWhere(attempt, [reason.slice(0, 500)]);
+  const result = await getPool().query(
     `UPDATE credit_note_claims
-     SET status = $2, siigo_credit_note_id = $3, resolved_at = now(), last_error = $4
-     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
-    [
-      provetCreditNoteId,
-      outcome === "rejected" ? "rejected" : "unknown",
-      siigoCreditNoteId,
-      creditNoteNotAcceptedMessage(siigoCreditNoteId, siigoInvoiceId, creditNoteStatus).slice(0, 500),
-    ],
+     SET status = 'unknown', resolved_at = now(), last_error = $4
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
 
-/** The call failed without proving nothing was created. Keep blocking. */
-export async function markCreditNoteUnknown(provetCreditNoteId: string, reason: string): Promise<void> {
-  await getPool().query(
-    `UPDATE credit_note_claims
-     SET status = 'unknown', resolved_at = now(), last_error = $2
-     WHERE provet_credit_note_id = $1 AND status = 'pending'`,
-    [provetCreditNoteId, reason.slice(0, 500)],
-  );
-}
-
-/** ONLY when Siigo provably created nothing (a 4xx that is not a duplicate). */
-export async function releaseCreditNoteClaim(provetCreditNoteId: string): Promise<void> {
-  await getPool().query(
-    "DELETE FROM credit_note_claims WHERE provet_credit_note_id = $1 AND status = 'pending'",
-    [provetCreditNoteId],
-  );
+/**
+ * ONLY when Siigo provably created nothing (a 4xx that is not a duplicate).
+ * M.2b — only this attempt's own `pending` claim: never another request's.
+ */
+export async function releaseCreditNoteClaim(attempt: CreditNoteAttempt): Promise<boolean> {
+  const { where, values } = attemptWhere(attempt, []);
+  const result = await getPool().query(`DELETE FROM credit_note_claims WHERE ${where}`, values);
+  return Boolean(result.rowCount);
 }
 
 /** Every claim, for the queue (which must know which Provet credit notes are already done). */

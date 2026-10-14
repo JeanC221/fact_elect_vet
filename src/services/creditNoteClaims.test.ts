@@ -25,6 +25,9 @@ interface CnFake {
   last_error: string | null;
   /** Task 8.9 — absent on seeded rows that predate it. */
   attempt_by?: string | null;
+  /** M.2b — the attempt identity the post-Siigo writes are fenced on. */
+  idempotency_key?: string;
+  claimed_us?: string;
 }
 
 const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() => {
@@ -35,6 +38,21 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
   const log: string[] = [];
 
   const rowOf = (id: string, r: CnFake) => ({ provet_credit_note_id: id, ...r });
+  // M.2b — each acquisition gets its own `claimed_at`, as `now()` of its own transaction would.
+  let clock = 1_700_000_000_000_000;
+  const nextUs = () => String((clock += 1));
+  /**
+   * M.2b — `idempotency_key = $2 AND <claimed_at µs> = $3::bigint`, and the
+   * idempotent arm `(status = 'pending' OR (status = $4 AND siigo_credit_note_id = $5))`,
+   * read from the SQL: a dropped clause stops being checked.
+   */
+  const OWN_ARM = /AND \(status = 'pending' OR \(status = \$4 AND siigo_credit_note_id = \$5\)\)/;
+  function fenceRefuses(sql: string, params: unknown[], row: CnFake): boolean {
+    if (/idempotency_key\s*=\s*\$2/.test(sql) && row.idempotency_key !== params[1]) return true;
+    if (/claimed_at\) \* 1000000\)::bigint\s*=\s*\$3::bigint/.test(sql) && row.claimed_us !== params[2]) return true;
+    if (OWN_ARM.test(sql)) return !(row.status === "pending" || (row.status === params[3] && row.siigo_credit_note_id === params[4]));
+    return false;
+  }
   const statusGuard = (sql: string) => sql.match(/AND\s+status\s*=\s*'(\w+)'/)?.[1] ?? null;
   const neqGuard = (sql: string) => sql.match(/status\s*<>\s*'(\w+)'/)?.[1] ?? null;
 
@@ -72,7 +90,10 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       const slot = values[cols.indexOf("attempt_by")]?.match(/^\$(\d+)$/)?.[1];
       const inserted = slot ? (params[Number(slot) - 1] as string | null) : null;
       const attemptBy = current && !/attempt_by = EXCLUDED\.attempt_by/.test(s) ? (current.attempt_by ?? null) : inserted;
+      const claimedUs = nextUs();
       cn.set(id, {
+        idempotency_key: String(params[4]),
+        claimed_us: claimedUs,
         attempt_by: attemptBy,
         original_consultation_id: String(params[1]),
         siigo_invoice_id: String(params[2]),
@@ -84,7 +105,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
         resolved_at: null,
         last_error: null,
       });
-      return { rowCount: 1, rows: [{ provet_credit_note_id: id }] };
+      return { rowCount: 1, rows: [{ provet_credit_note_id: id, claimed_us: claimedUs }] };
     }
     if (s.startsWith("UPDATE credit_note_claims")) {
       const id = String(params[0]);
@@ -92,6 +113,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       if (!current) return { rowCount: 0, rows: [] };
       const g = statusGuard(s);
       if (g && current.status !== g) return { rowCount: 0, rows: [] };
+      if (fenceRefuses(s, params, current)) return { rowCount: 0, rows: [] };
       const set = s.match(/SET status = '(\w+)'/)?.[1];
       const next = { ...current };
       if (set) next.status = set;
@@ -102,7 +124,8 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       const sid = assigned("siigo_credit_note_id");
       if (sid) next.siigo_credit_note_id = String(params[Number(sid) - 1]);
       const le = assigned("last_error");
-      if (le) next.last_error = String(params[Number(le) - 1]);
+      if (le) next.last_error = params[Number(le) - 1] === null ? null : String(params[Number(le) - 1]);
+      if (/last_error = NULL/.test(s)) next.last_error = null;
       cn.set(id, next);
       return { rowCount: 1, rows: [] };
     }
@@ -114,6 +137,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       if (g && current.status !== g) return { rowCount: 0, rows: [] };
       const n = neqGuard(s);
       if (n && current.status === n) return { rowCount: 0, rows: [] };
+      if (fenceRefuses(s, params, current)) return { rowCount: 0, rows: [] };
       if (/NOT \(status IN \('unknown', 'rejected'\) AND siigo_credit_note_id IS NOT NULL\)/.test(s) && ["unknown", "rejected"].includes(current.status) && current.siigo_credit_note_id !== null) {
         return { rowCount: 0, rows: [] };
       }
@@ -188,9 +212,14 @@ function seedCn(id: string, over: Partial<CnFake>) {
     claimed_at: new Date("2026-09-01T00:00:00Z"),
     resolved_at: null,
     last_error: null,
+    idempotency_key: "K",
+    claimed_us: "us-1",
     ...over,
   });
 }
+
+/** M.2b — the attempt a seeded claim was taken by (`seedCn`'s default identity). */
+const att = (provetCreditNoteId: string, idempotencyKey = "K", claimedUs = "us-1") => ({ provetCreditNoteId, idempotencyKey, claimedUs });
 
 beforeEach(() => {
   invoiceClaims.clear();
@@ -273,7 +302,7 @@ describe("acquireCreditNoteClaim — idempotency", () => {
 
   it("an 'annulled' claim is re-claimable (parity with invoice_claims)", async () => {
     seedCn("60", { status: "annulled", amount_cents: "10000" });
-    await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
+    await expect(acquireCreditNoteClaim(input())).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
     expect(cn.get("60")?.status).toBe("pending");
   });
 });
@@ -326,7 +355,7 @@ describe("acquireCreditNoteClaim — cumulative cap per invoice", () => {
 
   it("exactly reaching the invoice total is allowed", async () => {
     seedCn("61", { status: "resolved", amount_cents: "20000" });
-    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).resolves.toBeUndefined();
+    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
   });
 
   it.each(["pending", "unknown"])("a '%s' prior claim also counts — it may exist in Siigo", async (status) => {
@@ -336,17 +365,17 @@ describe("acquireCreditNoteClaim — cumulative cap per invoice", () => {
 
   it("credit against ANOTHER invoice does not count", async () => {
     seedCn("61", { status: "resolved", amount_cents: "25000", siigo_invoice_id: "GUID-OLD" });
-    await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
+    await expect(acquireCreditNoteClaim(input())).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
   });
 
   it("task 4.10 — a 'rejected' prior claim does not count: the DIAN credited nothing", async () => {
     seedCn("61", { status: "rejected", amount_cents: "25000" });
-    await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
+    await expect(acquireCreditNoteClaim(input())).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
   });
 
   it("an annulled prior claim does not count", async () => {
     seedCn("61", { status: "annulled", amount_cents: "25000" });
-    await expect(acquireCreditNoteClaim(input())).resolves.toBeUndefined();
+    await expect(acquireCreditNoteClaim(input())).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
   });
 
   it("rejects a non-positive or fractional amount before touching the database", async () => {
@@ -359,32 +388,77 @@ describe("acquireCreditNoteClaim — cumulative cap per invoice", () => {
 describe("resolution", () => {
   it("markCreditNoteResolved: pending → resolved with the Siigo id; never rewrites a non-pending row", async () => {
     seedCn("60", { status: "pending" });
-    await markCreditNoteResolved("60", "NC-SIIGO-1");
+    await markCreditNoteResolved(att("60"), "NC-SIIGO-1");
     expect(cn.get("60")).toMatchObject({ status: "resolved", siigo_credit_note_id: "NC-SIIGO-1" });
     seedCn("62", { status: "unknown" });
-    await markCreditNoteResolved("62", "X");
+    await markCreditNoteResolved(att("62"), "X");
     expect(cn.get("62")?.status).toBe("unknown");
   });
 
   it("markCreditNoteUnknown: pending → unknown with the reason", async () => {
     seedCn("60", { status: "pending" });
-    await markCreditNoteUnknown("60", "timeout");
+    await markCreditNoteUnknown(att("60"), "timeout");
     expect(cn.get("60")).toMatchObject({ status: "unknown", last_error: "timeout" });
   });
 
   it("releaseCreditNoteClaim deletes ONLY a pending claim", async () => {
     seedCn("60", { status: "pending" });
-    await releaseCreditNoteClaim("60");
+    await releaseCreditNoteClaim(att("60"));
     expect(cn.has("60")).toBe(false);
     seedCn("61", { status: "resolved" });
-    await releaseCreditNoteClaim("61");
+    await releaseCreditNoteClaim(att("61"));
     expect(cn.has("61")).toBe(true);
+  });
+});
+
+// M.2b (§16.3-A) — every post-Siigo write of a partial credit note is fenced on the attempt `acquireCreditNoteClaim` returned.
+describe("partial credit-note attempt fence (M.2b)", () => {
+  const doc = { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Accepted" };
+
+  it("acquireCreditNoteClaim returns the identity Postgres stored: key + claimed_at in µs", async () => {
+    const attempt = await acquireCreditNoteClaim(input());
+    expect(attempt).toEqual({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1", claimedUs: cn.get("60")?.claimed_us });
+    const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("INSERT INTO credit_note_claims"))!;
+    expect(sql).toMatch(/RETURNING \(extract\(epoch FROM claimed_at\) \* 1000000\)::bigint::text AS claimed_us/);
+  });
+
+  it("every writer filters id + key + µs, in that order, then the status", async () => {
+    seedCn("60", { status: "pending" });
+    await markCreditNoteUnknown(att("60"), "timeout");
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toMatch(
+      /WHERE provet_credit_note_id = \$1 AND idempotency_key = \$2 AND \(extract\(epoch FROM claimed_at\) \* 1000000\)::bigint = \$3::bigint AND status = 'pending'/,
+    );
+    expect(params).toEqual(["60", "K", "us-1", "timeout"]);
+  });
+
+  it.each([
+    ["another device's claim (key and µs differ)", att("60", "OTRA", "us-2")],
+    ["the attempt's own retry (same key, new µs)", att("60", "K", "us-2")],
+  ])("leaves %s alone: no close, no unknown, no delete", async (_label, stale) => {
+    seedCn("60", { status: "pending" });
+    expect(await closeCreditNoteClaim(stale, doc)).toBe(false);
+    expect(await closeCreditNoteClaim(stale, { ...doc, creditNoteStatus: "Rejected" })).toBe(false);
+    expect(await markCreditNoteUnknown(stale, "timeout")).toBe(false);
+    expect(await releaseCreditNoteClaim(stale)).toBe(false);
+    expect(cn.get("60")).toMatchObject({ status: "pending", siigo_credit_note_id: null, last_error: null });
+  });
+
+  it("the attempt's own close is idempotent; another state or document misses", async () => {
+    seedCn("60", { status: "pending" });
+    expect(await closeCreditNoteClaim(att("60"), doc)).toBe(true);
+    expect(await closeCreditNoteClaim(att("60"), doc)).toBe(true);
+    expect(await closeCreditNoteClaim(att("60"), { ...doc, creditNoteStatus: "Rejected" })).toBe(false);
+    expect(await closeCreditNoteClaim(att("60"), { ...doc, siigoCreditNoteId: "NC-OTRA" })).toBe(false);
+    expect(await markCreditNoteUnknown(att("60"), "tarde")).toBe(false);
+    expect(await releaseCreditNoteClaim(att("60"))).toBe(false);
+    expect(cn.get("60")).toMatchObject({ status: "resolved", siigo_credit_note_id: "NC-S-1", last_error: null });
   });
 });
 
 describe("task 4.10 — closeCreditNoteClaim: only a DIAN-Accepted credit note is resolved", () => {
   const close = (status: string | undefined) =>
-    closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status });
+    closeCreditNoteClaim(att("60"), { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: status });
 
   it.each([
     ["Accepted", "accepted"],
@@ -433,13 +507,13 @@ describe("task 4.10 — closeCreditNoteClaim: only a DIAN-Accepted credit note i
 
   it("Rejected: out of the cap for the next partial credit note on the same invoice", async () => {
     seedCn("61", { status: "pending", amount_cents: "25000" });
-    await closeCreditNoteClaim("61", { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
-    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).resolves.toBeUndefined();
+    await closeCreditNoteClaim(att("61"), { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
+    await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).resolves.toMatchObject({ provetCreditNoteId: "60", idempotencyKey: "IDEMNC1" });
   });
 
   it("Draft: still in the cap — in doubt, the direction that cannot over-credit", async () => {
     seedCn("61", { status: "pending", amount_cents: "25000" });
-    await closeCreditNoteClaim("61", { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
+    await closeCreditNoteClaim(att("61"), { siigoCreditNoteId: "NC-S-0", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
     await expect(acquireCreditNoteClaim(input({ amountCents: 10000, invoiceTotalCents: 30000 }))).rejects.toBeInstanceOf(CreditNoteExceedsInvoiceError);
   });
 
@@ -503,7 +577,7 @@ describe("admin", () => {
 
   it("task 11.9b — a `rejected` pinned to a Siigo document is refused: the clinic may resend it from Siigo Nube", async () => {
     seedCn("60", { status: "pending", amount_cents: "10000" });
-    await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
+    await closeCreditNoteClaim(att("60"), { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Rejected" });
     expect(cn.get("60")?.status).toBe("rejected");
     expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
     expect(cn.get("60")).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-S-1" });
@@ -521,7 +595,7 @@ describe("admin", () => {
 
   it("task 4.10 — an `unknown` pinned to a Siigo document is refused like a resolved one: the document exists", async () => {
     seedCn("60", { status: "pending", amount_cents: "10000" });
-    await closeCreditNoteClaim("60", { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
+    await closeCreditNoteClaim(att("60"), { siigoCreditNoteId: "NC-S-1", siigoInvoiceId: "GUID-50", creditNoteStatus: "Draft" });
     expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
     expect(cn.get("60")?.status).toBe("unknown");
     expect(await releaseCreditNoteClaimAsAdmin("nope")).toEqual({ outcome: "not_found" });

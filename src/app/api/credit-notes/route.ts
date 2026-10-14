@@ -29,6 +29,7 @@ import {
   AnnulmentInvoiceMismatchError,
   AnnulmentNotAllowedError,
   releaseAnnulmentClaim,
+  type AnnulmentAttempt,
 } from "@/services/invoiceClaims";
 import { recordAnnulment } from "@/services/invoiceHistoryStore";
 import { toStampRead } from "@/services/siigoDianStatus";
@@ -36,7 +37,8 @@ import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
-import { withAudit } from "@/services/withAudit";
+import { schedule, withAudit } from "@/services/withAudit";
+import { writeAuditEvent } from "@/services/auditLog";
 import { describeAnnulmentEmit } from "@/mappers/auditEvent";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 
@@ -178,8 +180,33 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   // Task 8.10 — the actor comes from the session, never from the body.
   const actorUserId = sessionUserId(guard.payload);
+  /**
+   * M.2b (§16.3-A) — this attempt's claim write matched no row: an admin
+   * released the `annulling` claim while the attempt was in flight, and the
+   * consultation may have been re-billed and be in another annulment now.
+   * Nothing is overwritten. After a credit note came back a second one may
+   * exist: `claim.fence_miss` (code `annulment`), as the emission's (M.2a).
+   * After a proven absence nothing was created: logged only.
+   */
+  const recordFenceMiss = (claimed: AnnulmentAttempt, documentId: string | null) => {
+    console.error(`[claims] la anulación de la consulta ${claimed.consultationId} ya no es de este intento; no se tocó el claim.`);
+    if (documentId === null) return;
+    schedule(() =>
+      writeAuditEvent({
+        event: "claim.fence_miss",
+        outcome: "uncertain",
+        actor_role: guard.payload.admin ? "admin" : "employee",
+        actor_user_id: actorUserId,
+        code: "annulment",
+        consultation_id: claimed.consultationId,
+        document_id: documentId,
+        vercel_id: req.headers.get("x-vercel-id"),
+      }),
+    );
+  };
   let consultationId: string | null = null;
-  let claimHeld = false;
+  // M.2b — set once the claim is taken: the identity every later claim write is fenced on.
+  let attempt: AnnulmentAttempt | null = null;
   // Set once the claim's fate (release / mark-annulled / deliberately left
   // as `annulling`) has already been decided inside the try block below, so
   // the generic outer cleanup never re-derives it from the WRONG error (e.g.
@@ -257,9 +284,11 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
      * neither a re-emission nor a second annulment of this invoice gets past
      * the claim (409 with that reason).
      */
-    const annulled = async (response: SiigoCreditNoteResponse) => {
+    // M.2b — a fence miss is still a 200 with the document: it exists. Recorded as `claim.fence_miss`.
+    const annulled = async (claimed: AnnulmentAttempt, response: SiigoCreditNoteResponse) => {
       claimResolved = true;
-      const history = await recordAnnulment({ consultationId: id, invoiceId, response, actorUserId });
+      const { fenceMiss, ...history } = await recordAnnulment({ attempt: claimed, invoiceId, response, actorUserId });
+      if (fenceMiss) recordFenceMiss(claimed, response.id);
       return NextResponse.json({ ...response, history });
     };
 
@@ -276,8 +305,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     // invoice this consultation emitted, so the POST and the reconciliation
     // below (both keyed on `payload.invoice`, which 12.4 builds from the
     // `invoiceId` it read) always target the claimed invoice.
-    await acquireAnnulmentClaim(consultationId, invoiceId, actorUserId);
-    claimHeld = true;
+    attempt = await acquireAnnulmentClaim(consultationId, invoiceId, actorUserId);
+    const claimed = attempt;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of
     // the POST, never out of the reconciliation reserve.
     const postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs() - reconcileReserveMs());
@@ -320,15 +349,15 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
         }
         throw reconcileErr;
       }
-      if (existing) return await annulled(existing);
+      if (existing) return await annulled(claimed, existing);
       // Siigo answered and confirmed the credit note genuinely does not
       // exist: safe to free the consultation for a clean retry.
-      await releaseAnnulmentClaim(consultationId);
+      if (!(await releaseAnnulmentClaim(claimed))) recordFenceMiss(claimed, null);
       claimResolved = true;
       throw first;
     }
 
-    return await annulled(response);
+    return await annulled(claimed, response);
   } catch (err) {
     // Task 12.4 — all three are raised BEFORE the claim: nothing sent, nothing locked.
     if (err instanceof MissingCreditNoteSettingError) {
@@ -372,16 +401,16 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    if (claimHeld && consultationId && !claimResolved) {
+    if (attempt && !claimResolved) {
       try {
-        if (provablyCreatedNothing(err)) {
-          await releaseAnnulmentClaim(consultationId);
-        }
+        // M.2b — fenced: an `annulling` an admin released mid-flight (and the
+        // consultation maybe re-billed and annulled again) is never reverted from here.
+        if (provablyCreatedNothing(err) && !(await releaseAnnulmentClaim(attempt))) recordFenceMiss(attempt, null);
         // Any other error reaching here is unresolved by construction (the
         // inner try/catch above already resolves every case it can reason
         // about). Leave the claim `annulling` rather than guess.
       } catch (claimErr) {
-        console.error("[claims] no se pudo actualizar el claim de anulación", consultationId, claimErr);
+        console.error("[claims] no se pudo actualizar el claim de anulación", attempt.consultationId, claimErr);
       }
     }
 
@@ -408,10 +437,10 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     }
     // Task 2.5 — only the pre-claim auth receives the deadline: budget already
     // spent, or its clamped timeout fired with the deadline gone (a timeout
-    // with time left keeps its 502). `!claimHeld` keeps a held claim from ever
+    // with time left keeps its 502). `!attempt` keeps a held claim from ever
     // being reported as "nothing was created".
     if (
-      !claimHeld &&
+      !attempt &&
       err instanceof SiigoAuthError &&
       (err.code === "request_budget_exhausted" || (err.code === "request_timeout" && deadline.expired()))
     ) {
