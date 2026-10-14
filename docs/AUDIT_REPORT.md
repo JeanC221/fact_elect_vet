@@ -8557,6 +8557,17 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 | Q5 | NC parcial incierta: **sigue manual** en M (la reconciliación automática queda fuera, §16.7) |
 | Q6 | Se muestra el `display_name` que ya tiene cada cuenta (columna `NOT NULL` desde T8); **no se renombra nada**. Si una fila no trae nombre (cuenta borrada o `attempt_by` nulo), texto genérico **«otro puesto»** |
 
+**Respuestas de Jean (2026-10-14): «deja todo en lo recomendado; el nombre de pantalla da igual, pon uno genérico».**
+
+| # | Decisión |
+|---|---|
+| Q1 | **Exigir la prueba del reconciliador** (`absentProven`) para desbloquear un `unknown`; `ambiguous` siempre manual |
+| Q2 | **Sí:** filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») |
+| Q3 | Bloqueo blando **consultivo** (el claim impide el duplicado) |
+| Q4 | **Sí:** job de GitHub Actions con Postgres para las pruebas de concurrencia |
+| Q5 | NC parcial incierta: **sigue manual** (la reconciliación automática queda fuera de M, §16.7) |
+| Q6 | **No se renombran cuentas.** Los textos muestran `display_name` tal como está; si falta o no se puede leer, el genérico **«otro puesto»** |
+
 ### 16.7 Fuera de alcance
 
 Rediseño visual (T14), notificación sonora (T7), reconciliación automática de NC parciales (Q5), cambio de hosting,
