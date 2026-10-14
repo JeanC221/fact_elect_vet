@@ -8489,6 +8489,17 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 6. **Q6 — Nombres:** el texto mostrará `display_name` de cada cuenta. ¿Son «Andrea», «Recepción 1»…, o hay que fijarlos con
    `scripts/usuarios.ts`?
 
+**Respuestas de Jean (2026-10-14): «deja todo en lo recomendado».**
+
+| # | Decisión |
+|---|---|
+| Q1 | **Exigir la prueba del reconciliador** (`absentProven`) para desbloquear un `unknown`; `ambiguous` siempre manual (admin) |
+| Q2 | **Sí:** filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») |
+| Q3 | Bloqueo blando **consultivo** (el claim es el que impide el duplicado) |
+| Q4 | **Aprobado** el job de GitHub Actions con Postgres para las pruebas de concurrencia |
+| Q5 | NC parcial incierta: **sigue manual** en M (la reconciliación automática queda fuera, §16.7) |
+| Q6 | Se muestra el `display_name` que ya tiene cada cuenta (columna `NOT NULL` desde T8); **no se renombra nada**. Si una fila no trae nombre (cuenta borrada o `attempt_by` nulo), texto genérico **«otro puesto»** |
+
 ### 16.7 Fuera de alcance
 
 Rediseño visual (T14), notificación sonora (T7), reconciliación automática de NC parciales (Q5), cambio de hosting,
