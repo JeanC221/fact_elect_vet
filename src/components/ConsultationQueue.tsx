@@ -28,6 +28,29 @@ interface ConsultationQueueProps {
   stateUnverified?: boolean;
 }
 
+/** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
+export type QueueFilter = "closed" | "pending" | "all";
+export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
+  { id: "closed", label: "Por facturar" },
+  { id: "pending", label: "En curso en Provet" },
+  { id: "all", label: "Todas" },
+];
+
+export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueFilter): ConsultationQueueRow[] {
+  return filter === "all" ? rows : rows.filter((r) => r.provetStatus === filter);
+}
+
+/** Counts over ALL rows (not the search), so every segment shows how many rows it holds and none disappears silently. */
+export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFilter, number> {
+  let closed = 0;
+  let pending = 0;
+  for (const r of rows) {
+    if (r.provetStatus === "closed") closed++;
+    else if (r.provetStatus === "pending") pending++;
+  }
+  return { closed, pending, all: rows.length };
+}
+
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
 const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | number | Date> = {
   id: (r) => r.id,
@@ -42,17 +65,21 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
   const [sort, setSort] = useState<SortState<SortColumn> | null>(null);
 
+  const counts = useMemo(() => countByQueueFilter(rows), [rows]);
+
   const filtered = useMemo(() => {
+    const scoped = filterByQueueFilter(rows, queueFilter);
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
+    if (!q) return scoped;
+    return scoped.filter((r) =>
       r.clientName.toLowerCase().includes(q) ||
       r.clientDoc.toLowerCase().includes(q) ||
       r.patientName.toLowerCase().includes(q) ||
       r.id.toLowerCase().includes(q));
-  }, [rows, search]);
+  }, [rows, queueFilter, search]);
 
   const sorted = useMemo(
     () => sortRows(filtered, sort, (r, col) => SORT_EXTRACT[col](r)),
@@ -68,7 +95,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   const TH = "border-r border-grid-line px-3 py-2 text-left";
 
   return (
-    <section className="flex h-[calc(100vh-120px)] flex-col rounded-md border border-grid-line bg-pure-white">
+    <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex items-center justify-between border-b border-grid-line px-3 py-2">
         <h2 className="text-base font-semibold text-slate-text">Cola de Consultas</h2>
         <div className="flex items-center gap-2">
@@ -105,6 +132,24 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
         </div>
       )}
 
+      <div role="tablist" aria-label="Filtro de la cola" className="flex shrink-0 items-center gap-1 border-b border-grid-line px-3 py-1.5">
+        {QUEUE_FILTER_OPTIONS.map((opt) => {
+          const active = queueFilter === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => { setQueueFilter(opt.id); setPage(1); }}
+              className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${active ? "border-clinical-blue bg-clinical-blue text-white" : "border-grid-line text-muted hover:bg-cool-grey"}`}
+            >
+              {opt.label} ({counts[opt.id]})
+            </button>
+          );
+        })}
+      </div>
+
       <div className="scrollbar-thin flex-1 overflow-y-auto">
         <table className="w-full table-fixed border-collapse text-xs">
           <thead className="sticky top-0 z-10 bg-pure-white">
@@ -130,6 +175,10 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     </span>
                   ) : search.trim() ? (
                     "Sin resultados para la búsqueda."
+                  ) : queueFilter === "closed" ? (
+                    "Sin consultas por facturar."
+                  ) : queueFilter === "pending" ? (
+                    "Sin consultas en curso en Provet."
                   ) : (
                     "Sin consultas pendientes."
                   )}

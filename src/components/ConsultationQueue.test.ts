@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, filterByQueueFilter } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -170,5 +170,39 @@ describe("13.12 — fallback filter from the last verified server state", () => 
     const r = partitionQueueRows(live, "unavailable", verified);
     expect(ids(r)).toEqual(["P", "R"]);
     expect(r.rows.every((x) => x.queueState === null)).toBe(true);
+  });
+});
+
+describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", () => {
+  const pend = (id: string): ConsultationQueueRow => ({ ...row(id), provetStatus: "pending" });
+  const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
+
+  it("counts each segment over all rows", () => {
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, all: 0 });
+  });
+
+  it("filters by Provet status; «all» hides nothing", () => {
+    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2", "C3"]);
+    expect(filterByQueueFilter(mixed, "pending").map((r) => r.id)).toEqual(["P1", "P2"]);
+    expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
+  });
+
+  it("renders «Por facturar» active by default, with the three counts visible and the in-progress rows out of the table", () => {
+    const m = html(mixed);
+    expect(m).toContain("Por facturar (3)");
+    expect(m).toContain("En curso en Provet (2)");
+    expect(m).toContain("Todas (5)");
+    expect(m).toMatch(/aria-selected="true"[^>]*>Por facturar/);
+    expect(m).toContain("3 consultas");
+    expect(m).toContain('title="C1"');
+    expect(m).not.toContain('title="P1"');
+  });
+
+  it("keeps the in-progress count visible even when nothing is ready to bill", () => {
+    const m = html([pend("P1")]);
+    expect(m).toContain("Por facturar (0)");
+    expect(m).toContain("En curso en Provet (1)");
+    expect(m).toContain("Sin consultas por facturar.");
   });
 });

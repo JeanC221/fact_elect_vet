@@ -37,6 +37,18 @@ Objetivo:
 
 ---
 
+## C-UX — Ajustes de la cola (Sonnet, una microtarea por sesión)
+
+```
+/clear
+Modelo: Sonnet. Ejecuta la microtarea C-UX.2 de docs/AUDIT_REPORT.md (fase C, bloque «C-UX»). Respeta sus reglas: solo
+layout/presentación, cero cambios en mappers fiscales, servicios o rutas API; gates (tsc, vitest, next build) y capturas
+antes/después con Playwright (Chromium ya instalado). No mergees: deja el commit en la rama y espera mi «mergea».
+```
+Luego lo mismo con C-UX.1 y C-UX.3.
+
+---
+
 ## T14 — Rediseño visual «igual pero mejor» (planificación Opus, ejecución Sonnet)
 
 ```
