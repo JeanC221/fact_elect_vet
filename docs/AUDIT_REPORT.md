@@ -166,6 +166,26 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
   endpoint); luego elegir arreglo (p. ej. filas bajo demanda al abrir/emitir y total desde la cabecera de `/invoice/`,
   lotes de `invoice__in` en paralelo, `page_size` mayor con su peso, caché por factura) sin romper `findFullReversal`,
   el gate de NC (T12) ni la regla anti-subfacturación de `firstPage`.
+  **Arreglo aplicado (2026-10-14, Claude, rama `claude/great-ride-8ekqyr`, sin desplegar):**
+  - **Logs de Vercel:** no consultables desde la sesión (conector de Vercel → **403** en runtime logs, igual que en C-01).
+    El diagnóstico queda por modelo + simulación, no por la línea `summarizePoll` real: confirmarlo tras desplegar (👤 Jean:
+    Vercel → Logs → buscar `"/invoicerow/"` y anotar `calls` y `totalMs`).
+  - **Cambio:** `/invoicerow/` se lee en **lotes de 20 facturas, 4 en paralelo** (`INVOICE_ROW_PLAN`, `provetApi.ts`);
+    el resto de `fetchByIds` sigue **en serie** (test). Mismo techo fail-loud (4.000 ids, ahora contado en ids), un lote
+    que falla tumba la lectura entera y frena los demás, filas concatenadas en orden de lote (igual que la lectura
+    serie). `findFullReversal`, gate de NC y `firstPage` sin tocar.
+  - **Mensaje engañoso corregido:** un timeout recortado por el presupuesto ahora es `request_budget_exhausted` (antes
+    «no respondió en 0.125 s»; el que se une a un vuelo ajeno no veía su `deadline` vencido y mostraba ese texto).
+  - **Simulación** (`scratchpad`, no en el repo; 125 consultas, 12 filas/factura, 208 NC, **1 s por página**):
+    antes **38,2 s** (filas 30,1 s), después **18,1 s** (filas 10,0 s); llamadas 42 → 44 (+1 página parcial por lote).
+    A 1,5 s/página el código anterior llega a ~57 s ⇒ coherente con el agotamiento observado.
+  - **Riesgo que NO resuelve (🟠):** el **peso** no baja. `/invoicerow/` (límite **100/min**) cuesta ~40 por lectura
+    completa; con `QUEUE_CACHE_TTL_MS` = 30 s son ~80/min por instancia, y dos instancias calientes pasarían de 100 ⇒ 429
+    (reintento ≤ 10 s, luego `requests_limit`). Antes no se veía porque la lectura serie no cabía 2 veces por minuto.
+    Siguiente paso si aparece 429 en logs: filas bajo demanda (cajón/emisión) o TTL mayor solo para filas; decisión de
+    Jean (cambia lo que la lista muestra: `totalMismatch`/`fullyReversed` en la fila).
+  - **Otro tramo serie que crece:** `fetchCreditNotes` (sin ventana, 208 NC = 5 páginas) corre en paralelo con
+    `consultation__in` y hoy no domina; crece ~linealmente con las NC de la clínica.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
   C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
   borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación

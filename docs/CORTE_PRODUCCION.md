@@ -138,6 +138,7 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | C-05 | 2026-10-08 | Provet (Peter) | ✅ Tenant 5904 habilitado con la misma plantilla de solo lectura del sandbox; credenciales enviadas a a.herazo.ceo@… Provet pide repetir las verificaciones del sandbox en producción → **C-05b**. `partial_refund` no se pide (la app solo lee de Provet) |
 | C-06 | 2026-10-14 | 🤖 Claude | ✅ «mergea» de Jean → PR #51 mergeado a `main` (despliegue automático a producción) |
 | C-07 | 2026-10-14 | 👤 Jean | ⚠️ Preview **comparte** la base de Production. Acción pendiente **antes de C-11**: borrar `SIIGO_USERNAME` y `SIIGO_ACCESS_KEY` del entorno Preview en Vercel |
+| Bloqueo 🔴 cola (AUDIT §2) | 2026-10-14 | 🤖 Claude | Arreglo en la rama (lotes paralelos de `/invoicerow/` + mensaje de presupuesto). Simulación 38,2 s → 18,1 s a 1 s/página. **Pendiente:** «mergea» de Jean, desplegar y confirmar en Vercel → Logs la línea JSON de la cola (`totalMs` < 60.000, sin 429) con Provet 5904 |
 | C-05b | | | |
 | C-08a | | | |
 | C-08b | | | |

@@ -190,6 +190,12 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
     } catch (err) {
       recordProvetCall(path, Date.now() - startedAt, null);
       if (err instanceof HttpTimeoutError) {
+        // Corte C — a timeout CAPPED by the deadline is the request budget
+        // running out, not Provet hanging: it used to read «no respondió en
+        // 0.125 s». Named as such, the route answers its budget message even
+        // to a request that joined another one's flight (its own deadline is
+        // not the one that ran out, so `deadline.expired()` there is false).
+        if (timeoutMs < PROVET_REQUEST_TIMEOUT_MS) throw budgetExhausted(path);
         throw new ProvetApiError(
           "request_timeout",
           `La API de Provet (${path}) no respondió en ${timeoutMs / 1000} s.`,
@@ -369,6 +375,35 @@ const ID_BATCH_SIZE = 200;
 const MAX_ID_BATCHES = 20;
 
 /**
+ * Corte C (2026-10-14, 🔴 bloqueo de la cola) — the id ceiling the batching
+ * above enforces, in IDS. `fetchByIds` keeps it whatever batch size a caller
+ * picks, so a smaller batch never lowers the fail-loud ceiling.
+ */
+const MAX_BATCHED_IDS = MAX_ID_BATCHES * ID_BATCH_SIZE;
+
+/** How a `fetchByIds` caller splits and schedules its batches. */
+interface BatchPlan {
+  /** Ids per request (default `ID_BATCH_SIZE`). */
+  batchSize: number;
+  /** Batches in flight at once (default 1 = serial). */
+  concurrency: number;
+}
+const SERIAL_PLAN: BatchPlan = { batchSize: ID_BATCH_SIZE, concurrency: 1 };
+
+/**
+ * Corte C (2026-10-14) — `/invoicerow/` only. Measured on production 5904
+ * (`EVIDENCIA_APIS.md §2.11`): ~12,5 rows per invoice, ~150 window invoices
+ * ⇒ ~1.900 rows ⇒ ~38 pages of 50 that, in ONE serial `next` chain after the
+ * rest of the fan-out (0,6–1,5 s each), spent the 60 s `QUEUE_BUDGET_MS`.
+ * 20 invoices ≈ 250 rows ≈ 5 pages per chain; 4 chains at once ⇒ ~10 page
+ * latencies for that window instead of ~38. The WEIGHT is unchanged (same
+ * pages, plus at most one partial page per batch): parallelism moves the burst
+ * inside Provet's 60-s sliding window, it does not add calls. Ceiling: still
+ * `MAX_BATCHED_IDS`, and a failed batch still fails the whole read.
+ */
+const INVOICE_ROW_PLAN: BatchPlan = { batchSize: 20, concurrency: 4 };
+
+/**
  * Task 2.11 — the one place that builds an `<filter>=<id,id,…>` read: ids
  * trimmed, blanks dropped, deduped; an EMPTY set returns `[]` without calling
  * Provet (an empty value was never measured). Task 2.17: above `ID_BATCH_SIZE`
@@ -390,32 +425,50 @@ async function fetchByIds<S extends z.ZodTypeAny>(
   token: string,
   deadline?: Deadline,
   keep?: (record: z.infer<S>, wanted: Set<string>) => boolean,
+  plan: BatchPlan = SERIAL_PLAN,
 ): Promise<z.infer<S>[]> {
   const uniqueIds = Array.from(
     new Set(ids.map((id) => (id ?? "").trim()).filter((id) => id.length > 0)),
   );
   if (uniqueIds.length === 0) return [];
-  const batchCount = Math.ceil(uniqueIds.length / ID_BATCH_SIZE);
-  if (batchCount > MAX_ID_BATCHES) {
+  if (uniqueIds.length > MAX_BATCHED_IDS) {
     throw new ProvetApiError(
       errorCode,
-      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_ID_BATCHES * ID_BATCH_SIZE} (${MAX_ID_BATCHES} lotes de ${ID_BATCH_SIZE}) — ver H-1 en PROJECT_STATE.md.`,
+      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_BATCHED_IDS} (${MAX_ID_BATCHES} lotes de ${ID_BATCH_SIZE}) — ver H-1 en PROJECT_STATE.md.`,
     );
   }
-  const records: z.infer<S>[] = [];
-  for (let i = 0; i < uniqueIds.length; i += ID_BATCH_SIZE) {
-    if (deadline && deadline.remainingMs() <= 0) throw budgetExhausted(path);
-    const batch = await firstPage(
-      path,
-      token,
-      schema,
-      false,
-      `&${filterName}=${encodeURIComponent(uniqueIds.slice(i, i + ID_BATCH_SIZE).join(","))}`,
-      undefined,
-      deadline,
-    );
-    records.push(...batch);
-  }
+  const batches: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += plan.batchSize) batches.push(uniqueIds.slice(i, i + plan.batchSize));
+  // Results land by batch index, so the concatenation is the same as the
+  // serial read whatever order the batches finish in. `next` is shared by the
+  // workers; JS runs each check-and-increment without interleaving.
+  const results: z.infer<S>[][] = new Array(batches.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < batches.length) {
+      const index = next++;
+      if (deadline && deadline.remainingMs() <= 0) throw budgetExhausted(path);
+      results[index] = await firstPage(
+        path,
+        token,
+        schema,
+        false,
+        `&${filterName}=${encodeURIComponent(batches[index].join(","))}`,
+        undefined,
+        deadline,
+      );
+    }
+  };
+  const workers = Array.from({ length: Math.min(plan.concurrency, batches.length) }, () =>
+    worker().catch((err: unknown) => {
+      // The first failure stops the other workers from starting new batches.
+      failed = true;
+      throw err;
+    }),
+  );
+  await Promise.all(workers);
+  const records = results.flat();
   if (!keep) return records;
   const wanted = new Set(uniqueIds);
   return records.filter((r) => keep(r, wanted));
@@ -459,6 +512,8 @@ export async function fetchInvoiceRowsForInvoices(
     "invoice_batch_too_large",
     token,
     deadline,
+    undefined,
+    INVOICE_ROW_PLAN,
   );
 }
 

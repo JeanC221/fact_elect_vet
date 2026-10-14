@@ -295,16 +295,17 @@ describe("fetchInvoiceRowsForInvoices — H-1", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("accepts exactly 4,000 unique ids — the ceiling is inclusive (20 batches)", async () => {
+  it("accepts exactly 4,000 unique ids — the ceiling is inclusive and counts ids, not batches", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
     const exactly4000 = Array.from({ length: 4000 }, (_, i) => String(i + 1));
     await expect(fetchInvoiceRowsForInvoices(exactly4000, "tok")).resolves.toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(20);
+    // Corte C: /invoicerow/ batches 20 invoices per request.
+    expect(fetchMock).toHaveBeenCalledTimes(200);
   });
 
-  it("exactly 200 ids stay in a single request; 1,500 ids go in 8 serial batches with the same rows as one batch", async () => {
+  it("corte C — 20 invoices stay in one request; 1,500 go in batches of 20, at most 4 in flight, rows in batch order", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([])));
-    await fetchInvoiceRowsForInvoices(Array.from({ length: 200 }, (_, i) => String(i + 1)), "tok");
+    await fetchInvoiceRowsForInvoices(Array.from({ length: 20 }, (_, i) => String(i + 1)), "tok");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     fetchMock.mockReset();
@@ -314,15 +315,24 @@ describe("fetchInvoiceRowsForInvoices — H-1", () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       inFlight++;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      await Promise.resolve();
-      inFlight--;
       const wanted = decodeURIComponent(new URL(String(input)).searchParams.get("invoice__in") ?? "").split(",");
+      // Later batches answer first: the concatenation must not depend on it.
+      await new Promise((r) => setTimeout(r, Number(wanted[0]) % 7 === 0 ? 0 : 3));
+      inFlight--;
       return fakeRes(page(wanted.map((id) => ({ url: null, invoice: id, sum_total: 1 }))));
     });
     const rows = await fetchInvoiceRowsForInvoices(ids, "tok");
-    expect(fetchMock).toHaveBeenCalledTimes(8);
-    expect(maxInFlight).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(75);
+    expect(maxInFlight).toBe(4);
     expect(rows.map((r) => String(r.invoice))).toEqual(ids);
+  });
+
+  it("corte C — a failed batch stops the others from starting new batches", async () => {
+    fetchMock.mockResolvedValueOnce(fakeRes({}, 503)).mockResolvedValue(fakeRes(page([])));
+    const ids = Array.from({ length: 1500 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok")).rejects.toMatchObject({ code: "request_failed" });
+    // The 4 first-wave batches were already in flight; none after them.
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(8);
   });
 
   it("a batch that fails fails the whole read — never partial rows", async () => {
@@ -715,6 +725,19 @@ describe("deadline (task 2.3)", () => {
     }
   });
 
+  it("corte C — a timeout capped by the deadline is request_budget_exhausted, not «no respondió en 0.125 s»", async () => {
+    fetchMock.mockImplementation(
+      (_url: unknown, init?: RequestInit) =>
+        new Promise<Response>((_res, rej) => {
+          init?.signal?.addEventListener("abort", () => rej(init.signal!.reason));
+        }),
+    );
+    const deadline = createDeadline(30);
+    const err = await fetchConsultations("tok", deadline).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("request_budget_exhausted");
+  });
+
   it("(e) maps a body that times out while being read to request_timeout", async () => {
     fetchMock.mockResolvedValue({
       ...fakeRes({}),
@@ -755,6 +778,20 @@ describe("fetchClientsByIds / fetchPatientsByIds / fetchPhoneNumbersByClients �
       expect(fetchMock).not.toHaveBeenCalled();
     });
   }
+  it("clients: 1,500 ids still go in 8 SERIAL batches of 200 (only /invoicerow/ runs batches in parallel)", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    fetchMock.mockImplementation(async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight--;
+      return fakeRes(page([]));
+    });
+    await fetchClientsByIds(Array.from({ length: 1500 }, (_, i) => String(i + 1)), "tok");
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(maxInFlight).toBe(1);
+  });
   it("phones: a phone of another client (filter ignored) is dropped", async () => {
     fetchMock.mockResolvedValue(fakeRes(page([
       { id: 1, client: "https://p/client/1/", phone_number: "300" },
