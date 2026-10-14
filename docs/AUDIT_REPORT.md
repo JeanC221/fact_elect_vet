@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo el simulacro 3.15b 👤) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -2674,7 +2674,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     Las flags de `pg_restore` de 3.15 son las del workflow (`--no-owner --no-privileges --exit-on-error` tras
     `DROP SCHEMA public CASCADE`). **No verificado:** descifrar y restaurar el artefacto con la clave privada (3.15).
 
-- [ ] **3.14 — Keep-alive y retirada del disparador temporal**
+- [x] **3.14 — Keep-alive y retirada del disparador temporal** — verificado en producción (2026-10-14)
   - Modelo: **Sonnet** — workflow.
   - Archivos: `.github/workflows/backup.yml`, `src/test/backupWorkflow.test.ts`.
   - Cambio: segundo `cron` (`'43 19 * * *'`) con un job que solo corre si
@@ -2690,8 +2690,12 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
   - **Actualización (2026-10-05):** 3.13 ya está en verde; el job `keep-alive` sigue **sin ejecutarse** (solo corre con el
     `schedule` de `43 19 * * *`; en la ejecución manual salió «skipped», como se diseñó). Abierta hasta su primera ejecución programada.
+  - **Verificado (2026-10-14, historial de Actions vía MCP de GitHub, `backup.yml`):** el cron `43 19 * * *` corre **todos los días** y el job
+    «Daily read (keeps the free database awake)» terminó en **éxito** las 6 veces desde el 2026-10-08 (runs 13, 15, 17, 19, 21 y 23: 8, 9, 10, 11, 12 y 13-oct, ~10 s
+    c/u); en cada una el job de respaldo salió «skipped», como se diseñó (comprobado en el run 23). El respaldo de las 07:4x UTC también salió en éxito (runs 12, 14, 16, 18, 20 y 22).
+    Cierra 3.14.
 
-- [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
+- [ ] **3.15 — 👤 Notificaciones y simulacro de restauración** — queda solo el simulacro (b)
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
   - Archivos: `docs/RESTAURACION_T3.md` (nuevo) + este informe.
   - Cambio: procedimiento con las flags reales de 3.13: (1) descargar el artefacto de una ejecución;
@@ -2715,6 +2719,10 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
     **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
     desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
+  - **Lo único que falta, 👤 Jean (2026-10-14):** hacer el simulacro (b) con un artefacto **reciente** (p. ej. `backup-2026-10-14`; el de 10-05 ya expiró o está por expirar según
+    la retención de 35 d) siguiendo `docs/RESTAURACION_T3.md` §1 y pegar aquí: fecha, nombre del artefacto, «CONTEOS IGUALES» y la lista de tablas sin RLS (debe salir vacía).
+    Requisitos: Docker, `age`, `psql`/`pg_restore` 17 y **`clave-respaldo.txt`** (sin ella no hay restauración posible: confirmar primero que la tiene). Tiempo estimado: ~30 min.
+    En un PC Windows, correr los comandos dentro de WSL o de un contenedor; el procedimiento usa `sha256sum` y `age` de Linux.
   - **Actualización (2026-10-05):** (a) **hecho por Jean:** `workflow_dispatch` con `simulate_failure: true` sobre `main` y
     **el correo de fallo llegó** (confirmado por Jean). (b) **Pendiente 👤:** simulacro de restauración con el artefacto
     `backup-2026-10-05` y la clave privada; registrar aquí fecha y conteos.
