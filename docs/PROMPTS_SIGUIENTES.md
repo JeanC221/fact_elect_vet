@@ -49,6 +49,62 @@ Luego lo mismo con C-UX.1 y C-UX.3.
 
 ---
 
+## M — Varios PCs a la vez (planificación: Opus; ejecución: según cada microtarea)
+
+```
+Modelo: Opus. Planificación de la fase M — seguridad y usabilidad con varios computadores abiertos a la vez en fact_elect_vet
+(Provet Cloud → Siigo Nube → DIAN). SOLO PLANIFICAR: no cambies código en esta sesión.
+
+Contexto: producción tendrá 4–5 PCs de recepción abiertos a la vez (cuentas jean, andrea, recepcion1/2/3 @38plus.com; una
+cuenta por PC, pero la misma cuenta puede abrirse en dos pestañas o PCs). Todos ven la misma cola (Provet de producción,
+~180 consultas en la ventana de 5 días), sondean cada 20 s y pueden pulsar «Facturar» sobre la misma consulta. Un documento
+duplicado ante la DIAN es un incidente fiscal: se corrige con nota crédito y deja rastro. Hay que estar 100 % seguros —con
+pruebas, no con lectura— de que dos PCs nunca emiten la misma factura ni la misma nota crédito, y que la UI explica qué pasa.
+
+Ya existe (T5 «cola autoritativa + bloqueo blando», §9; T6 reconciliación, §8; T4 historial, §6; T12 nota crédito, §5):
+`invoice_claims` / `credit_note_claims` (claim por consulta antes de llamar a Siigo), `editLockStore` (bloqueo blando
+EN_EDICION por dispositivo, `X-Device-Id`), `queueStateStore` (estado PENDIENTE / EN_EDICION / EN_PROCESO / FACTURADO / ERROR),
+idempotencia hacia Siigo, reconciliador de claims huérfanos, `queueReadCache` por instancia. NO rehacerlo: AUDITARLO contra
+escenarios multi-PC reales y planificar solo lo que falte.
+
+Qué hacer (en este orden):
+1. Leer docs/AUDIT_REPORT.md §9 (T5), §8 (T6), §5 (T12) y el código real de: src/app/api/invoices/route.ts,
+   src/app/api/credit-notes/route.ts, src/services/invoiceClaims.ts, creditNoteClaims.ts, editLockStore.ts,
+   queueStateStore.ts, claimReconciler.ts, src/hooks/useConsultationQueue.ts, useEditLock*, src/app/page.tsx y los SQL de docs/.
+   Verificar en Postgres (MCP de Supabase, SOLO lectura) restricciones únicas, índices y estados de claims.
+2. Construir una matriz de escenarios y, para cada uno, QUÉ pasa hoy (con archivo:línea) y si hay prueba que lo cubra:
+   - Dos PCs pulsan «Facturar» sobre la misma consulta en el mismo segundo / con 2–5 s de diferencia / uno ya con el
+     panel abierto 10 min.
+   - Mismo usuario en dos pestañas; reintento por doble clic; botón atrás; pestaña dormida que despierta y emite con datos
+     viejos (la cola refresca cada 20 s y la caché es por instancia de Vercel: dos PCs pueden ver listas distintas).
+   - PC A emite y su respuesta se pierde (red/timeout de 300 s): claim en `unknown`; PC B ve la consulta «pendiente» y
+     reintenta. ¿Qué evita el duplicado? (reconciliador, idempotencia, marcador en Siigo).
+   - Emisión en curso en A mientras B edita; A anula mientras B abre; dos PCs generan la nota crédito de la misma factura
+     (total o parcial); anulación y nota crédito simultáneas.
+   - Cambios de Provet entre abrir el panel y emitir (otra persona edita la factura en Provet; pasa de Finalizada a otra
+     cosa): el servidor ya relee y valida el total y el estado (PR #55); confirmar que cubre todo.
+   - Dos instancias de Vercel y caídas a mitad de emisión; expiración de bloqueos y claims; reloj de los PCs distinto.
+   - Límite de Siigo de 100 peticiones/min compartido por TODOS los PCs, y el de Provet (100/min en /invoicerow/ y otros):
+     ¿cuántos PCs aguantan sin 429? (medido: cola en frío ≈ 70 llamadas; ver docs/AUDIT_REPORT.md fase C).
+3. Probar lo que se pueda SIN tocar Siigo de producción: pruebas de concurrencia reales (Promise.all de N POST contra la
+   ruta con Postgres local TLS y Siigo/Provet falsos, como el E2E del login descrito en §H), no solo mocks. Cualquier
+   escritura en Siigo sandbox requiere autorización explícita de Jean; en producción, ninguna.
+4. Diseñar lo que falte, incluyendo la UI: qué ve el PC B cuando A está emitiendo («Emitiendo desde Recepción 2»), cuando
+   A la facturó hace segundos, cuando hay un claim en `unknown` («verificando con Siigo, no reintente»), cuando el bloqueo
+   expiró; avisos al refrescar si la fila cambió bajo el panel abierto; qué hace el botón Facturar en cada estado; mensajes
+   en español para recepción (no técnicos). Considerar sondeo más rápido de estado (liviano, sin tocar Provet) separado de
+   la lectura pesada de Provet.
+5. Desglosar en §16 de docs/AUDIT_REPORT.md como fase M: microtareas pequeñas, cada una con Modelo (Opus para claims,
+   emisión y dinero; Sonnet para UI y textos), archivos, aceptación (con prueba de concurrencia donde aplique) y commit.
+   Marcar riesgos abiertos y preguntas a Jean. Actualizar el roadmap de §2.
+
+Restricciones (las de siempre): nunca pegar secretos en el chat; Data API de Supabase apagada; Siigo de producción solo
+lectura; sin reintentos ciegos; no debilitar tests; merge a main = producción y solo con «mergea» de Jean (aprobar en un
+contexto no vale para otro); decir «no lo sé» cuando falte un dato. Jean quiere respuestas directas y tablas, sin relleno.
+```
+
+---
+
 ## T14 — Rediseño visual «igual pero mejor» (planificación Opus, ejecución Sonnet)
 
 ```

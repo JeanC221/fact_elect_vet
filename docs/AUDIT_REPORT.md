@@ -223,6 +223,12 @@ Reglas: cero cambios en mappers fiscales, servicios o rutas API; tests verdes; c
 
 Orden: C-UX.2 → C-UX.1 → C-UX.3 (independientes; ese orden da primero lo que hoy bloquea). Merge al final de las tres,
 o una a una si Jean lo prefiere.
+
+**Fase M — Varios PCs a la vez (2026-10-14, a planificar con Opus; prompt en `docs/PROMPTS_SIGUIENTES.md`).** Pedido de Jean:
+con 4–5 PCs abiertos, estar 100 % seguros de que dos PCs nunca emiten la misma factura ni nota crédito, y añadir las
+funciones/UI que falten para manejar esos casos. T5/T6 ya dan claims, bloqueo blando, estado de cola y reconciliación: la
+fase AUDITA eso contra escenarios multi-PC (con pruebas de concurrencia reales) y planifica lo que falte. Se ejecuta antes del
+primer día de uso real con varios PCs, junto con el corte.
   **Arreglo aplicado (2026-10-14, Claude, rama `claude/great-ride-8ekqyr`, sin desplegar):**
   - **Logs de Vercel:** no consultables desde la sesión (conector de Vercel → **403** en runtime logs, igual que en C-01).
     El diagnóstico queda por modelo + simulación, no por la línea `summarizePoll` real: confirmarlo tras desplegar (👤 Jean:
