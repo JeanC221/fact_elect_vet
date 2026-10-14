@@ -124,24 +124,45 @@ function readCreditNoteDate(raw: ProvetInvoiceRaw): string | null {
   return null;
 }
 
+type ClaimInputs = Pick<CreditNoteQueueInput, "invoiceClaims" | "creditNoteClaims" | "windowStart">;
+
+/**
+ * Corte C (2026-10-14) — the exclusions of the list above that need NO rows:
+ * not a credit note / no `original_consultation`, claim `resolved`, invoice
+ * `annulled`, pre-app history. `buildCreditNoteQueue` applies exactly this, and
+ * the route applies it BEFORE reading `/invoicerow/`: on production 5904 the
+ * 208 historical credit notes and their invoices were ~100 row calls per page
+ * load, over the endpoint's 100/min limit. Returns the consultation id when the
+ * credit note still needs its rows analysed, `null` when it is excluded.
+ */
+export function creditNoteConsultationToAnalyse(
+  creditNote: ProvetInvoiceRaw,
+  input: ClaimInputs,
+): string | null {
+  if (!creditNote.credit_note) return null;
+  const consultationId = extractId(creditNote.original_consultation);
+  if (!consultationId) return null;
+  const provetCreditNoteId = extractId(creditNote.url) ?? creditNote.id;
+  if (input.creditNoteClaims.find((c) => c.provetCreditNoteId === provetCreditNoteId)?.status === "resolved") return null;
+  const invoiceClaim = input.invoiceClaims.find((c) => c.consultationId === consultationId);
+  if (invoiceClaim?.status === "annulled") return null;
+  const detectedAt = readCreditNoteDate(creditNote);
+  if (!invoiceClaim && detectedAt && Date.parse(detectedAt) < input.windowStart.getTime()) return null;
+  return consultationId;
+}
+
 export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQueueItem[] {
   const claimByNc = new Map(input.creditNoteClaims.map((c) => [c.provetCreditNoteId, c]));
   const invoiceClaimByConsultation = new Map(input.invoiceClaims.map((c) => [c.consultationId, c]));
   const items: CreditNoteQueueItem[] = [];
 
   for (const creditNote of input.invoices) {
-    if (!creditNote.credit_note) continue;
-    const consultationId = extractId(creditNote.original_consultation);
+    const consultationId = creditNoteConsultationToAnalyse(creditNote, input);
     if (!consultationId) continue;
     const provetCreditNoteId = extractId(creditNote.url) ?? creditNote.id;
     const claim = claimByNc.get(provetCreditNoteId);
-    if (claim?.status === "resolved") continue;
-
     const invoiceClaim = invoiceClaimByConsultation.get(consultationId);
-    if (invoiceClaim?.status === "annulled") continue;
-
     const detectedAt = readCreditNoteDate(creditNote);
-    if (!invoiceClaim && detectedAt && Date.parse(detectedAt) < input.windowStart.getTime()) continue;
 
     const ordinary = input.invoices.filter((i) => !i.credit_note && extractId(i.consultation) === consultationId);
     const analysis = analyzeProvetCreditNote({

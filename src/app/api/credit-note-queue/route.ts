@@ -4,7 +4,7 @@ import { getPool } from "@/services/db";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
-import { alertBusinessDays, buildCreditNoteQueue, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
+import { alertBusinessDays, buildCreditNoteQueue, creditNoteConsultationToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
 
@@ -53,14 +53,24 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   try {
     const token = await getProvetAccessToken();
-    const creditNotes = (await fetchCreditNotes(token)).filter((i) => extractId(i.original_consultation));
-    const consultations = Array.from(new Set(creditNotes.map((i) => extractId(i.original_consultation)!)));
+    const now = new Date();
+    const windowStart = new Date(now.getTime() - syncWindowDays() * 24 * 60 * 60 * 1000);
+    const allCreditNotes = (await fetchCreditNotes(token)).filter((i) => extractId(i.original_consultation));
+    // Corte C — only consultations with a credit note the queue can still list
+    // (same predicate as `buildCreditNoteQueue`); EVERY credit note of those
+    // consultations is kept, since `findFullReversal` sums them all.
+    const consultations = Array.from(new Set(
+      allCreditNotes
+        .map((i) => creditNoteConsultationToAnalyse(i, { invoiceClaims, creditNoteClaims, windowStart }))
+        .filter((id): id is string => id !== null),
+    ));
+    const wanted = new Set(consultations);
+    const creditNotes = allCreditNotes.filter((i) => wanted.has(extractId(i.original_consultation)!));
     const ordinaries = (await fetchInvoicesForConsultations(consultations, token)).filter((i) => !i.credit_note);
     const invoices = [...creditNotes, ...ordinaries];
     const rows = invoices.length
       ? await fetchInvoiceRowsForInvoices(invoices.map((i) => extractId(i.url) ?? i.id), token)
       : [];
-    const now = new Date();
     const threshold = alertBusinessDays();
     const items = buildCreditNoteQueue({
       invoices,
@@ -68,7 +78,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       invoiceClaims,
       creditNoteClaims,
       now,
-      windowStart: new Date(now.getTime() - syncWindowDays() * 24 * 60 * 60 * 1000),
+      windowStart,
       alertBusinessDays: threshold,
     });
     return NextResponse.json({
