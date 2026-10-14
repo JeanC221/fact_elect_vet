@@ -151,6 +151,12 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
 - **C — Corte a producción** (esta semana; **Opus**: DIAN, dinero, credenciales). No existe aún un checklist de corte: la
   sesión lo escribe primero y luego guía a Jean paso a paso. Cierra con la primera emisión real los pendientes de T9
   (ciudad), T10 (redondeo, 429) y T11 (P-1).
+  **Avance (2026-10-14):** el `PROVET_BASE_URL` de sandbox (`awstest.provetcloud.com/5904`) da 404 incluso sin token
+  (tenant inexistente). Con `https://provetcloud.com/5904/api/0.1` y las credenciales locales de Jean,
+  `scripts/verificar-permisos-provet.ts` (solo GET) da **200 en los 9 endpoints** (`/consultation/` count=15759: tenant real
+  de la clínica). Provet a producción en Vercel: 👤 Jean. **Regla hasta el corte de Siigo: nadie emite** (una emisión
+  sandbox sobre una consulta real la dejaría marcada como facturada). `partial_refund` sigue sin verificar (POST; se pide
+  a Peter por escrito).
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
   C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
   borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación
