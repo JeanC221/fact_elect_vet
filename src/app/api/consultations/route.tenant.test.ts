@@ -188,6 +188,19 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
     expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60", "80", "90"]);
   });
 
+  it("corte C: a Draft ordinary invoice costs no /invoicerow/ id and its consultation is not billable", async () => {
+    const { calls, invoices } = fakeTenant({ history: 50 });
+    const i80 = invoices.findIndex((i) => i.id === "80");
+    invoices[i80] = { ...invoices[i80], status: "0" };
+    const { status, json } = await get();
+    expect(status).toBe(200);
+    expect(rowCalls(calls)[0].searchParams.get("invoice__in")!.split(",").sort()).toEqual(["50", "60", "90"]);
+    const byId = new Map((json.rows as { id: string; provetStatus: string }[]).map((r) => [r.id, r.provetStatus]));
+    expect(byId.get("9")).toBe("pending");
+    expect(byId.get("7")).toBe("closed");
+    expect(byId.get("11")).toBe("pending");
+  });
+
   it("N = 50 vs N = 5.000 invoices outside the window → same calls, same rows", async () => {
     const small = fakeTenant({ history: 50 });
     const a = await get();

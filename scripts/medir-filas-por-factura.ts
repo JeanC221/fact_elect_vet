@@ -157,7 +157,7 @@ async function main(): Promise<void> {
   L();
 
   if (!stopped) {
-    for (const t of (process.env.MUESTREO === "1" ? top.slice(0, 3) : [])) {
+    for (const t of top.slice(0, 3)) {
       console.error(`Muestreando filas de la factura ${t.id}…`);
       try {
         const p1 = await getJson(`${base}/invoicerow/?page=1&page_size=50&invoice__in=${t.id}`, token);

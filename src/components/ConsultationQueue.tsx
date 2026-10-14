@@ -213,7 +213,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       {row.provetStatus === "pending" && (
                         <span className="inline-flex items-center gap-0.5 text-2xs text-muted">
                           <Clock className="h-3 w-3" aria-hidden="true" />
-                          Pendiente Provet
+                          Sin finalizar en Provet
                         </span>
                       )}
                     </div>
@@ -234,9 +234,11 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       // because nothing here is testable without jsdom.
                       // fullyReversed keeps hard-blocking: there is nothing
                       // to review or confirm, by design.
-                      disabled={disableActions || row.fullyReversed || (row.queueState != null && !canBillState(row.queueState.state))}
+                      disabled={disableActions || row.fullyReversed || row.provetStatus === "pending" || (row.queueState != null && !canBillState(row.queueState.state))}
                       title={
-                        row.queueState && !canBillState(row.queueState.state)
+                        row.provetStatus === "pending"
+                          ? "La factura de esta consulta no está finalizada en Provet (la venta sigue abierta). Se factura cuando se finalice."
+                          : row.queueState && !canBillState(row.queueState.state)
                           ? row.queueState.message ?? "Esta consulta no se puede facturar en este momento."
                           : row.queueState?.state === "EN_EDICION"
                           ? "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona."

@@ -15,6 +15,7 @@ import { requireSession } from "@/services/routeGuard";
 import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
 import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
 import { invoiceRowCache } from "@/services/invoiceRowCache";
+import { isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
 import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import { translateSiigoError } from "@/services/errorTranslator";
 import { SiigoApiError } from "@/services/siigoApi";
@@ -233,7 +234,14 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
   // runs as batches of 20 invoices, 4 at a time (`INVOICE_ROW_PLAN`), and goes
   // through `invoiceRowCache`: only new or changed invoices are re-read (the
   // full read every 30 s ended in 429 against /invoicerow/'s 100/min).
-  const invoiceRows = await invoiceRowCache.rowsFor(invoices, token, deadline);
+  // Corte C (measured 2026-10-14, EVIDENCIA §2.11): 42 Draft invoices of the window carried 11,668 of its
+  // 14,893 rows (running hospitalisation accounts, up to 3,030 rows each). A Draft/Open invoice is not billable
+  // (`provetToQueue.ts` shows it as pending), so its rows are never read; credit notes keep theirs.
+  const invoiceRows = await invoiceRowCache.rowsFor(
+    invoices.filter((inv) => inv.credit_note || isFinalizedProvetInvoice(inv)),
+    token,
+    deadline,
+  );
   const rows = buildQueueFromProvet(
     consultations, clients, patients, invoices, phoneNumbers, invoiceRows,
   );
