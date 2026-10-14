@@ -50,7 +50,7 @@ const pat = (over: Partial<ProvetPatientRaw> = {}): ProvetPatientRaw => ({
   id: "P-1", url: null, client: "CL-1", name: "Rex", species: "Canino", breed: "Labrador", ...over,
 });
 const inv = (over: Partial<ProvetInvoiceRaw> = {}): ProvetInvoiceRaw => ({
-  id: "I-1", url: null, status: "paid", total: 80000, total_vat: 12797, total_with_vat: 92797,
+  id: "I-1", url: null, status: "3", total: 80000, total_vat: 12797, total_with_vat: 92797,
   consultation: "C-1", credit_note: false, original_consultation: null,
   client: "CL-1", invoice_number: "INV-1", ...over,
 });
@@ -79,6 +79,18 @@ describe("buildQueueFromProvet", () => {
     expect(r.total).toBe(92797);
     expect(r.provetStatus).toBe("closed");
     expect(r).not.toHaveProperty("invoiceStatus");
+  });
+
+  it("corte C: a Draft/Open Provet invoice is a sale still in progress → pending, even if the consultation is finished", () => {
+    for (const status of ["0", "1", "2", "4", "99", ""]) {
+      const row = buildQueueFromProvet([con()], [cli()], [pat()], [inv({ status })])[0];
+      expect(row.provetStatus, `status ${JSON.stringify(status)}`).toBe("pending");
+    }
+    expect(buildQueueFromProvet([con()], [cli()], [pat()], [inv({ status: "3" })])[0].provetStatus).toBe("closed");
+  });
+
+  it("corte C: a finished consultation with no Provet invoice is not billable (nothing to bill against)", () => {
+    expect(buildQueueFromProvet([con()], [cli()], [pat()], [])[0].provetStatus).toBe("pending");
   });
 
   it("matches a hyperlinked client relation to its client record", () => {

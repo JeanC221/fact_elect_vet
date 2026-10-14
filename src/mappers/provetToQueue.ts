@@ -10,6 +10,7 @@ import type { ConsultationQueueRow, ProvetStatus, QueueCustomer, QuickEditItem }
 import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from "@/mappers/consultationQueue";
 import { identificationTypes } from "@/schemas/provet";
 import { findFullReversal } from "@/mappers/partialCreditNote";
+import { isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
 
 export function extractId(rel: string | null | undefined): string | null {
   if (!rel) return null;
@@ -233,7 +234,9 @@ export function buildQueueFromProvet(
     const patientKey = extractId(con.patients[0]);
     const patient = patientKey ? patientById.get(patientKey) : undefined;
     const invoice = invoiceByConsultation.get(con.id);
-    const provetStatus: ProvetStatus = con.finished || invoice ? "closed" : "pending";
+    // Corte C — billable only once Provet's invoice is Finalized (status 3): a Draft/Open invoice is a sale
+    // still in progress (a running hospitalisation account), whatever `finished` says about the consultation.
+    const provetStatus: ProvetStatus = invoice && isFinalizedProvetInvoice(invoice) ? "closed" : "pending";
     const customer = queueCustomer(client);
     const { type: identificationType, number: identificationNumber } = inferIdentification(client, customer);
     const items = itemsByConsultation.get(con.id) ?? [];

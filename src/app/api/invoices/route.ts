@@ -32,6 +32,8 @@ import {
   hasRealCreditNote,
   NoInvoiceForConsultationError,
   AmbiguousConsultationInvoiceError,
+  InvoiceNotFinalizedError,
+  isFinalizedProvetInvoice,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
@@ -450,6 +452,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     const provetToken = await getProvetAccessToken(deadline);
     const consultationInvoices = await fetchInvoicesForConsultation(consultationId, provetToken, deadline);
     const ordinaryInvoice = resolveConsultationInvoice(consultationId, consultationInvoices);
+    // Corte C — only a Finalized Provet invoice is a closed sale. Checked before its rows are read: an open
+    // running account can carry thousands of them (production 5904: up to 3,030).
+    if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
     const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
     const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
@@ -695,6 +700,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof AmbiguousConsultationInvoiceError) {
       return NextResponse.json({ error: { code: "ambiguous_consultation_invoice", message: err.message } }, { status: 409 });
+    }
+    if (err instanceof InvoiceNotFinalizedError) {
+      return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
     }
     if (err instanceof EmissionFullyReversedError) {
       return NextResponse.json({ error: { code: "consultation_fully_reversed", message: err.message } }, { status: 409 });

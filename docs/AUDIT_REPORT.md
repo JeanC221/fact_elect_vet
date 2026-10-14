@@ -166,6 +166,11 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
   endpoint); luego elegir arreglo (p. ej. filas bajo demanda al abrir/emitir y total desde la cabecera de `/invoice/`,
   lotes de `invoice__in` en paralelo, `page_size` mayor con su peso, caché por factura) sin romper `findFullReversal`,
   el gate de NC (T12) ni la regla anti-subfacturación de `firstPage`.
+  **Hallazgo (2026-10-14, pantalla de Jean):** con Provet de producción la cola de NC muestra «NC Provet #18 · Consulta #12 ·
+  Reversión total · VENCIDA 543 días hábiles». Una NC previa a la app solo se lista si hay `invoice_claims` para su consulta ⇒
+  casi seguro un claim de PRUEBA de sandbox con id de consulta 12, que en producción es otra consulta. **Los ids de
+  consulta de sandbox chocan con los de producción:** la limpieza de claims/Draft de prueba del día del corte es
+  obligatoria y debe hacerse ANTES de que recepción use la cola (verificar con SQL de solo lectura primero).
   **Arreglo aplicado (2026-10-14, Claude, rama `claude/great-ride-8ekqyr`, sin desplegar):**
   - **Logs de Vercel:** no consultables desde la sesión (conector de Vercel → **403** en runtime logs, igual que en C-01).
     El diagnóstico queda por modelo + simulación, no por la línea `summarizePoll` real: confirmarlo tras desplegar (👤 Jean:

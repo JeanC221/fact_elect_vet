@@ -1465,6 +1465,20 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
+    it("corte C: returns 409 provet_invoice_not_finalized for a Draft Provet invoice — no rows read, no claim, no Siigo", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([{ ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), status: "0" }]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("provet_invoice_not_finalized");
+      expect(json.error.message).toContain("no está finalizada");
+      expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+      expect(claims.size).toBe(0);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
     it("returns 409 ambiguous_consultation_invoice when Provet reports more than one non-credit-note invoice — fails loud rather than guessing which is authoritative", async () => {
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
         provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),

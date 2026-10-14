@@ -26,6 +26,22 @@ export class AmbiguousConsultationInvoiceError extends Error {
   }
 }
 
+export { PROVET_INVOICE_FINALIZED, isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
+
+/** Thrown when the consultation's ordinary invoice is not Finalized in Provet: the sale is still open. */
+export class InvoiceNotFinalizedError extends Error {
+  constructor(
+    readonly consultationId: string,
+    readonly status: string,
+  ) {
+    super(
+      `La factura de Provet de la consulta #${consultationId} no está finalizada (estado ${status || "desconocido"}). ` +
+        `No se emite: la venta sigue abierta en Provet. Finalícela en Provet y vuelva a intentarlo.`,
+    );
+    this.name = "InvoiceNotFinalizedError";
+  }
+}
+
 /**
  * C-12 — independently re-derive the Provet header total for `consultationId`
  * from a freshly fetched, server-controlled list of Provet invoices, so the
