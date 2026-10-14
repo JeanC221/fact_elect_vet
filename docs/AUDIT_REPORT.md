@@ -206,12 +206,20 @@ Reglas: cero cambios en mappers fiscales, servicios o rutas API; tests verdes; c
     `min-h-0 flex-1`. Medido con Playwright (50 filas, datos sintéticos, APIs interceptadas; `docs/evidencia/c-ux-2/`):
     scroll de ventana 634 px → 0 y paginación en y=1350 (fuera de pantalla) → y=716–759 en 1366×768; 1662 → 1028–1071 en
     1920×1080. Gates: `tsc` 0 errores, `vitest` 4051 ✔, `next build` ✔.
-- [ ] **C-UX.3 — Filtro «Por facturar» por defecto** — Modelo: **Sonnet** (Opus si toca `provetToQueue.ts`: no debería)
+- [x] **C-UX.3 — Filtro «Por facturar» por defecto** — Modelo: **Sonnet** (Opus si toca `provetToQueue.ts`: no debería)
   - Archivos: `src/components/ConsultationQueue.tsx` (+ `ConsultationQueue.test.ts`).
   - Cambio: control segmentado sobre la tabla: **«Por facturar (N)»** (por defecto: `provetStatus === "closed"`) ·
     **«En curso en Provet (M)»** (`pending`) · «Todas». Los conteos siempre visibles, para que nada desaparezca sin
     aviso. La búsqueda y la paginación aplican sobre el filtro activo y la página vuelve a 1 al cambiarlo.
   - Aceptación: test del filtrado y conteos; captura; gates.
+  - **Hecho (2026-10-14, rama `claude/great-ride-8ekqyr`):** solo `ConsultationQueue.tsx` (estado local de UI; `provetToQueue.ts`
+    sin tocar). Segmentos «Por facturar (N)» (por defecto, `closed`) · «En curso en Provet (M)» (`pending`) · «Todas (T)»; los
+    conteos salen de TODAS las filas (no de la búsqueda), así que ninguno desaparece. Búsqueda y paginación aplican sobre el
+    filtro activo; al cambiarlo la página vuelve a 1. Cabecera «N consultas» y total de la paginación = filtro + búsqueda.
+    Vacío con mensaje propio por filtro. Helpers puros `filterByQueueFilter`/`countByQueueFilter` + 4 tests (conteos, filtrado,
+    marcado por defecto, «0 por facturar» con 1 en curso). Playwright (50 filas: 37 closed / 13 pending, APIs interceptadas;
+    `docs/evidencia/c-ux-3/`): antes 50 filas mezcladas; después 37 por defecto, «En curso» muestra 13. Gates: `tsc` 0
+    errores, `vitest` 4055 ✔, `next build` ✔.
 
 Orden: C-UX.2 → C-UX.1 → C-UX.3 (independientes; ese orden da primero lo que hoy bloquea). Merge al final de las tres,
 o una a una si Jean lo prefiere.
