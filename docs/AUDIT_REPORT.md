@@ -140,6 +140,20 @@ propios); precio y proveedor sin evaluar. **Reescribir desde cero: descartado** 
 y sus tests valen en cualquier hosting). Datos a re-verificar entonces: soporte de Next.js 16 en OpenNext, uso comercial
 en planes de Cloudflare, límites vigentes.
 
+**Decisión de hosting tomada (2026-10-14, Claude con el código; pendiente de pago por la clínica):** opción (1),
+**Vercel Pro**. La (2) no es «migrar y ya»: el login con scrypt 2^17 usa 128 MiB por derivación y Workers da 128 MB por
+isolate (bloqueo duro); además `pg` con CA propia ⇒ Hyperdrive, `attachDatabasePool`, `x-real-ip` → `cf-connecting-ip`,
+`after()` de 40 s vs `waitUntil` de 30 s, presupuestos atados a `maxDuration`, y Cloudflare recomienda ya vinext sobre
+OpenNext. Ahorro ~$15/mes frente a reauditar auth, claims y emisión. **El proyecto está hoy en Hobby** (confirmado por
+Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/base en más proveedores.
+
+**Siguientes fases (2026-10-14), prompts listos en `docs/PROMPTS_SIGUIENTES.md`:**
+- **C — Corte a producción** (esta semana; **Opus**: DIAN, dinero, credenciales). No existe aún un checklist de corte: la
+  sesión lo escribe primero y luego guía a Jean paso a paso. Cierra con la primera emisión real los pendientes de T9
+  (ciudad), T10 (redondeo, 429) y T11 (P-1).
+- **T14 — Rediseño visual «igual pero mejor»** (semana siguiente; planificación **Opus**, ejecución **Sonnet** por
+  pantalla). Sin cambios funcionales. Lo funcional se da por terminado salvo T7 y 8.23.
+
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
 | ✓ | 6, 5, 11 | Cerradas con excepciones (§8.6, §9.6, §10.6) |
