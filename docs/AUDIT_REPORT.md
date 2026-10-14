@@ -7341,7 +7341,10 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - Sospechosos del enunciado (`siigoAuth`, `singleFlight`, `editLockStore`, `jwt`, `verifySession`, `staffUserStore`): no
       fallaron en ninguna de ~60 corridas completas.
     - Aceptación: **20/20 corridas completas en verde (3895/3895; 10 con `--sequence.shuffle`)** con ambos arreglos.
-    - Commits: `eced759` (A) y el de B (`test: make queueStateStore statement_timeout test deterministic`).
+    - Commits: `eced759` (A) y `99bd55d` (B, `test: make queueStateStore statement_timeout test deterministic`).
+    - Revisado (2026-10-14): ambos commits están en la historia de la rama; el estado de la tarea sigue `[x]`. No se
+      re-corrió la suite en esa revisión. Pendientes derivados (no son parte de 8.23): `--sequence.shuffle` en `Gates` y
+      auditar otros archivos con el patrón `clearAllMocks` + `mockReturnValue` (ver lección en §H, línea «8.23»).
 
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
