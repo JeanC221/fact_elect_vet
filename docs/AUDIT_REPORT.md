@@ -155,8 +155,17 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
   (tenant inexistente). Con `https://provetcloud.com/5904/api/0.1` y las credenciales locales de Jean,
   `scripts/verificar-permisos-provet.ts` (solo GET) da **200 en los 9 endpoints** (`/consultation/` count=15759: tenant real
   de la clínica). Provet a producción en Vercel: 👤 Jean. **Regla hasta el corte de Siigo: nadie emite** (una emisión
-  sandbox sobre una consulta real la dejaría marcada como facturada). `partial_refund` sigue sin verificar (POST; se pide
-  a Peter por escrito).
+  sandbox sobre una consulta real la dejaría marcada como facturada). `partial_refund`: no aplica (resuelto el 2026-10-07;
+  exige escritura de facturas y la app no lo necesita, EVIDENCIA §2.11).
+  **🔴 Bloqueo hallado (2026-10-14), primera microtarea de C (Opus):** con Provet de producción la cola agota
+  `QUEUE_BUDGET_MS` (60 s): pantalla «La API de Provet (/invoicerow/) no respondió en 0.125 s», «0 consultas», estado de
+  facturación sin verificar, NC sin cargar. Datos (`medir-t2.ts`, EVIDENCIA §2.11): ~125 consultas en 5 d, ~12,5 filas por
+  factura ⇒ `/invoicerow/?invoice__in=` de ~150 facturas ≈ 1.900 filas ≈ **38 páginas de 50 en serie** después de
+  consultas → (clientes ∥ pacientes ∥ facturas+208 NC ∥ teléfonos), cada página 0,6–1,5 s; T2 se midió con el sandbox
+  (39 consultas). Primero confirmar con la línea JSON de `summarizePoll` en los logs de Vercel (llamadas y ms por
+  endpoint); luego elegir arreglo (p. ej. filas bajo demanda al abrir/emitir y total desde la cabecera de `/invoice/`,
+  lotes de `invoice__in` en paralelo, `page_size` mayor con su peso, caché por factura) sin romper `findFullReversal`,
+  el gate de NC (T12) ni la regla anti-subfacturación de `firstPage`.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
   C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
   borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación
