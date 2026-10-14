@@ -112,7 +112,7 @@ export function InvoiceHistory({
         : "Sin facturas emitidas.";
 
   return (
-    <section className="flex h-[calc(100vh-120px)] flex-col rounded-md border border-grid-line bg-pure-white">
+    <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="border-b border-grid-line px-3 py-2">
         <h2 className="text-base font-semibold text-slate-text">Historial de Facturas</h2>
       </div>

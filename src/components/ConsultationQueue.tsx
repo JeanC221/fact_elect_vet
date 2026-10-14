@@ -68,7 +68,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   const TH = "border-r border-grid-line px-3 py-2 text-left";
 
   return (
-    <section className="flex h-[calc(100vh-120px)] flex-col rounded-md border border-grid-line bg-pure-white">
+    <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex items-center justify-between border-b border-grid-line px-3 py-2">
         <h2 className="text-base font-semibold text-slate-text">Cola de Consultas</h2>
         <div className="flex items-center gap-2">
