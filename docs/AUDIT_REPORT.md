@@ -8392,7 +8392,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     hueco (los voltea M.2a/M.3). Esquema mínimo en un `schema` desechable, como 13.10.
   - Aceptación: con `TEST_PG_URL` (Postgres 16 local) verde; sin la variable, se salta; gates.
   - Commit: `test(claims): real-Postgres concurrency suite for invoice and credit-note claims (M.1)`.
-  - **Hecho (2026-10-14, (este commit), sin mergear).** 12 tests en el esquema desechable `tm1_claims` (DDL de producción:
+  - **Hecho (2026-10-14, `49cb647`, sin mergear).** 12 tests en el esquema desechable `tm1_claims` (DDL de producción:
     `CHECK` de estado, `attempt_started_at NOT NULL`), pool de 30 conexiones precalentadas (`idleTimeoutMillis: 0`),
     60 s por test. Medido contra Postgres 16.14 local: S1 (2/5/25 × 40) siempre 1 ganador y el claim con su clave;
     S1b (5 × 40) 1 ganador; S5 (× 60) nunca los dos — reparto **58 anulación / 2 parcial** (otra corrida 57/3) — más
@@ -8628,7 +8628,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
 | plan T13 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14: desglose de T13 (21 microtareas, 6 👤). Medido en `1a68fa3`: fixtures de `src/mocks` en 2 chunks del navegador (`CLI-001`, «María García López», id de pago `10948`) importados por la cola, `page.tsx` (drawer y payload) y Ajustes → Mapeo; el servidor rechaza un id mock antes del claim. Historial: la UI ya pagina en el cliente; el servidor manda la tabla entera cada 20 s y valida el arreglo entero (D4); 5 consumidores dependen de la tabla completa (respaldo de la cola, NC parcial, contador DIAN, panel DIAN, búsqueda/orden). Producción (MCP, solo lectura): 6 filas, ~752 B/fila, sin índice en `created_at`, 0 NC; `catalog_mapping.payments` con 3 ids idénticos al fixture (sin verificar en Siigo). Descarga: NC por `/v1/invoices/` (`siigoApi.ts:286`), GET a 120 s con el cuerpo sin tope, token sin deadline, sin `maxDuration`; `siigoAuth` ya usa `fetchWithTimeout` (§H 1.9 desactualizado). SDK oficial: `/v1/credit-notes/{id}/pdf` sí, XML de NC no. README: 3 variables inexistentes, 8 sin documentar, TTL 24 h (real 8 h), `middleware.ts`. Diseño: offset + total con lista blanca de orden, validación por fila, sin índice nuevo; CSP por medición en vez de colector. `tsc` 0, vitest 3.895/144, `next build` exit 0 |
 | plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
-| M.1 | (este commit) | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
+| M.1 | `49cb647` | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
 
 ## H. Hallazgos durante la ejecución
 
