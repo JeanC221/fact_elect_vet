@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   parseCachedMode,
   resolveEmissionGate,
+  modeSaveOutcome,
+  emissionModeTag,
   type CachedModeRead,
 } from "./emissionModeState";
 
@@ -109,5 +111,46 @@ describe("resolveEmissionGate — mode fallback never invents a value", () => {
     const unconfirmed = resolveEmissionGate({ settled: true, serverMode: null, cached: CACHED("production") });
     expect(confirmed.modeConfirmed).toBe(true);
     expect(unconfirmed.modeConfirmed).toBe(false);
+  });
+});
+
+describe("modeSaveOutcome — the credentials page claims success only on a 2xx", () => {
+  it("reports a stored production mode", () => {
+    expect(modeSaveOutcome({ ok: true, status: 200 }, "production")).toEqual({
+      saved: true,
+      message: "Modo Producción guardado en el servidor",
+    });
+  });
+
+  it("does not claim success on a network failure", () => {
+    const outcome = modeSaveOutcome(null, "production");
+    expect(outcome.saved).toBe(false);
+    expect(outcome.message).toContain("No se guardó el modo Producción");
+    expect(outcome.message).toContain("sin conexión");
+  });
+
+  it("names the admin requirement on a 403", () => {
+    const outcome = modeSaveOutcome({ ok: false, status: 403 }, "production");
+    expect(outcome.saved).toBe(false);
+    expect(outcome.message).toContain("administrador");
+  });
+
+  it("surfaces any other status", () => {
+    const outcome = modeSaveOutcome({ ok: false, status: 500 }, "sandbox");
+    expect(outcome).toEqual({
+      saved: false,
+      message: "No se guardó el modo Sandbox (el servidor respondió 500). El modo vigente no cambió; recargue y vuelva a intentarlo.",
+    });
+  });
+});
+
+describe("emissionModeTag — header tag mirrors the server, never a literal", () => {
+  it("labels each server answer", () => {
+    expect(emissionModeTag("production")).toEqual({ kind: "production", label: "Producción · timbra DIAN" });
+    expect(emissionModeTag("sandbox")).toEqual({ kind: "sandbox", label: "Sandbox · no timbra" });
+  });
+
+  it("does not guess when the server did not answer", () => {
+    expect(emissionModeTag(null)).toEqual({ kind: "unknown", label: "Modo sin confirmar" });
   });
 });

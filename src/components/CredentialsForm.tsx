@@ -11,7 +11,7 @@ import {
 interface CredentialsFormProps {
   initialMode: EnvironmentMode;
   configuredMap: Record<string, boolean>;
-  onSave: (values: Credentials, mode: EnvironmentMode) => void;
+  onSave: (values: Credentials, mode: EnvironmentMode) => void | Promise<void>;
   onTestConnection: (values: Credentials) => Promise<boolean>;
 }
 
@@ -38,7 +38,7 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
     resolver: zodResolver(credentialsSchema),
     defaultValues: { partnerId: "", username: "", accessKey: "", clientId: "", clientSecret: "" },
   });
-  const onSubmit = (values: Credentials) => { setIsSubmitting(true); try { onSave(values, mode); } finally { setIsSubmitting(false); } };
+  const onSubmit = async (values: Credentials) => { setIsSubmitting(true); try { await onSave(values, mode); } finally { setIsSubmitting(false); } };
   const handleTest = async () => {
     setIsTesting(true); setTestResult(null);
     try { setTestResult(await onTestConnection(getValues())); } catch { setTestResult(false); } finally { setIsTesting(false); }

@@ -32,6 +32,7 @@ import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, Sii
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
+import { EmissionModeTag } from "@/components/EmissionModeTag";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -363,7 +364,7 @@ export default function MappingPage() {
               <span className="font-semibold text-status-draft-text">Pendiente de guardar</span>
             )}
           </span>
-          <span className="text-xs text-muted">Modo Sandbox</span>
+          <EmissionModeTag />
           <button
             type="button"
             onClick={handleSave}

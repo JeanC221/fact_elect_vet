@@ -124,3 +124,46 @@ export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> =
   unconfirmed:
     "No se pudo confirmar con el servidor si esta cuenta emite en Sandbox o en Producción, y este dispositivo no tiene un modo guardado. Emitir ahora podría generar una factura sin timbrar ante la DIAN.",
 };
+
+/**
+ * Outcome of `PUT /api/emission-mode` as the credentials page must report it.
+ *
+ * The page used to fire the PUT, swallow any failure and show "Credenciales
+ * validadas — modo Producción" regardless. At the production cutover that is
+ * the one toast an admin relies on, so success is now claimed only on a 2xx.
+ * `null` stands for a network failure (the request never got an answer).
+ */
+export interface ModeSaveOutcome {
+  saved: boolean;
+  message: string;
+}
+
+export function modeSaveOutcome(
+  response: { ok: boolean; status: number } | null,
+  mode: EnvironmentMode,
+): ModeSaveOutcome {
+  const label = mode === "production" ? "Producción" : "Sandbox";
+  if (response?.ok) return { saved: true, message: `Modo ${label} guardado en el servidor` };
+  const why = response === null
+    ? "sin conexión con el servidor"
+    : response.status === 403
+      ? "se requiere sesión de administrador"
+      : `el servidor respondió ${response.status}`;
+  return {
+    saved: false,
+    message: `No se guardó el modo ${label} (${why}). El modo vigente no cambió; recargue y vuelva a intentarlo.`,
+  };
+}
+
+/** What the header tag says about the server-confirmed mode. */
+export type EmissionModeTag =
+  | { kind: "production"; label: string }
+  | { kind: "sandbox"; label: string }
+  | { kind: "unknown"; label: string };
+
+/** `serverMode` is the mode GET /api/emission-mode returned, or null when it failed. */
+export function emissionModeTag(serverMode: EnvironmentMode | null): EmissionModeTag {
+  if (serverMode === "production") return { kind: "production", label: "Producción · timbra DIAN" };
+  if (serverMode === "sandbox") return { kind: "sandbox", label: "Sandbox · no timbra" };
+  return { kind: "unknown", label: "Modo sin confirmar" };
+}
