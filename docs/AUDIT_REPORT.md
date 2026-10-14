@@ -171,6 +171,37 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
   casi seguro un claim de PRUEBA de sandbox con id de consulta 12, que en producción es otra consulta. **Los ids de
   consulta de sandbox chocan con los de producción:** la limpieza de claims/Draft de prueba del día del corte es
   obligatoria y debe hacerse ANTES de que recepción use la cola (verificar con SQL de solo lectura primero).
+
+**C-UX — Ajustes de uso de la cola con datos de producción (2026-10-14, plan de Claude; ejecución Sonnet).** No es T14
+(rediseño); solo lo que la carga real hizo inusable. Contexto verificado en el código: `layout.tsx` fija
+`h-screen overflow-hidden` en `body` (spec 03 §2.1: sin scroll de página), y en `page.tsx` el panel de NC
+(`CreditNoteQueuePanel`) va ENCIMA de la cola dentro del mismo contenedor ⇒ con datos reales la tabla y su paginación
+quedan por debajo del borde y no se alcanzan. La cola ya pagina (`Pagination`, 15/25/50). Desde el PR #55 la cola
+marca `provetStatus: "pending"` («Sin finalizar en Provet») las consultas cuya factura no está Finalizada (~42 de 180).
+Reglas: cero cambios en mappers fiscales, servicios o rutas API; tests verdes; capturas antes/después con Playwright
+(1366×768 y 1920×1080); merge solo con «mergea».
+
+- [ ] **C-UX.1 — Pestaña «Notas crédito»** — Modelo: **Sonnet**
+  - Archivos: `src/app/page.tsx` (+ test si existe de pestañas).
+  - Cambio: pestañas `Cola de consultas | Historial de facturas | Notas crédito`; `CreditNoteQueuePanel` pasa a su
+    pestaña. La carga de la cola de NC sigue igual (se pide al entrar al Dashboard) para alimentar un **contador** en la
+    pestaña: número de NC pendientes, en rojo si hay alguna vencida. Nada se oculta sin aviso.
+  - Aceptación: con NC vencidas el contador es rojo y visible desde la pestaña de la cola; gates.
+- [ ] **C-UX.2 — La cola cabe en la pantalla** — Modelo: **Sonnet**
+  - Archivos: `src/app/page.tsx`, `src/components/ConsultationQueue.tsx` (solo clases de layout).
+  - Cambio: el contenido bajo la barra superior ocupa la altura restante (`flex-1 min-h-0`), la tabla hace scroll
+    interno y la **paginación queda siempre visible** abajo (spec 03 §2.1/§2.2). Igual para el Historial.
+  - Aceptación: capturas en 1366×768 y 1920×1080 con 50 filas: se ven cabecera, filas con scroll interno y paginación;
+    la ventana del navegador no hace scroll.
+- [ ] **C-UX.3 — Filtro «Por facturar» por defecto** — Modelo: **Sonnet** (Opus si toca `provetToQueue.ts`: no debería)
+  - Archivos: `src/components/ConsultationQueue.tsx` (+ `ConsultationQueue.test.ts`).
+  - Cambio: control segmentado sobre la tabla: **«Por facturar (N)»** (por defecto: `provetStatus === "closed"`) ·
+    **«En curso en Provet (M)»** (`pending`) · «Todas». Los conteos siempre visibles, para que nada desaparezca sin
+    aviso. La búsqueda y la paginación aplican sobre el filtro activo y la página vuelve a 1 al cambiarlo.
+  - Aceptación: test del filtrado y conteos; captura; gates.
+
+Orden: C-UX.2 → C-UX.1 → C-UX.3 (independientes; ese orden da primero lo que hoy bloquea). Merge al final de las tres,
+o una a una si Jean lo prefiere.
   **Arreglo aplicado (2026-10-14, Claude, rama `claude/great-ride-8ekqyr`, sin desplegar):**
   - **Logs de Vercel:** no consultables desde la sesión (conector de Vercel → **403** en runtime logs, igual que en C-01).
     El diagnóstico queda por modelo + simulación, no por la línea `summarizePoll` real: confirmarlo tras desplegar (👤 Jean:
