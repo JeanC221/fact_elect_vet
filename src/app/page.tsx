@@ -142,7 +142,11 @@ export default function HomePage() {
     if (r.ok) showToast(`${r.count} consultas sincronizadas desde Provet`);
   }, [handleRefresh, showToast]);
 
-  const disableActions = isInitialLoading || isRefreshing || isSubmitting;
+  // `isRefreshing` is deliberately NOT here. The poll (every 20 s) and the manual refresh both set it, and with
+  // production data a refresh takes seconds, so every «Facturar» button went grey on each tick. It protected
+  // nothing: `rows` keep the previous list until the answer lands (so the button opens the same data it would
+  // open one second earlier), and emission is guarded on the server (claim, Provet total, finalized invoice).
+  const disableActions = isInitialLoading || isSubmitting;
   // Invoice emission is gated on options.gate.canEmit, which requires the server
   // to have confirmed the mode in this session (or a cached `production`, whose
   // failure mode is a loud Siigo rejection rather than an unstamped invoice).
