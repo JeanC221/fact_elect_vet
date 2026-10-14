@@ -7823,6 +7823,11 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     maneja ese cuerpo `{id, base64}` (`siigoFileResponseSchema`) para PDF y XML ⇒ **sin cambio de código**. (3) El XML de **NC** sigue sin medirse en
     producción (la guarda `credit_note_xml_unavailable` se mantiene). (4) `mail.status` en inglés: `sent` ⇔ «Enviado» en Siigo Nube; los valores
     de «Sin enviar» y «Fallo de envío» **no medidos** ⇒ correr el mismo script con `FV-3-19625` (Sin enviar) y `FV-3-19626` (Fallo de envío).
+  - **Medido (Jean, 2026-10-14, producción, solo lectura, 4 peticiones cada una):** `FV-3-19625` («Sin enviar») y `FV-3-19626` («Fallo de envío») devuelven **ambas**
+    `stamp.status = "Accepted"`, `mail.status = "not_sent"` y `mail.observations` de **37 caracteres** (misma longitud; contenido no impreso), y el XML con HTTP 200
+    (40.818 B y 48.567 B). **Conclusión: por `mail.status` la API NO distingue «Sin enviar» de «Fallo de envío»**: ambos son `not_sent`; si la nube de Siigo los separa, lo
+    hace con otro dato que el detalle no trae (o con el texto de `observations`, sin leer). Para la app basta un estado **«No enviado»** (⇔ `not_sent`) con reenvío; «Enviado» ⇔
+    `sent`. **No hace falta medir más.** El CUFE ya lo guarda la app (`stamp.cufe` → `invoices.cufe`, `dianStatusStore.ts`), no hay que dárselo a mano.
 
 - [x] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
