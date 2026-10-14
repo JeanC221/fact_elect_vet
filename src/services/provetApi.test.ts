@@ -801,3 +801,18 @@ describe("fetchClientsByIds / fetchPatientsByIds / fetchPhoneNumbersByClients â€
     expect(out.map((p) => p.id)).toEqual(["1"]);
   });
 });
+
+describe("fetchInvoiceRowsForInvoices â€” onBatch (corte C)", () => {
+  it("reports each completed batch with its ids, and the finished ones even when another batch fails", async () => {
+    const seen: string[][] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const wanted = decodeURIComponent(new URL(String(input)).searchParams.get("invoice__in") ?? "").split(",");
+      return wanted.includes("41") ? fakeRes({}, 503) : fakeRes(page([]));
+    });
+    const ids = Array.from({ length: 60 }, (_, i) => String(i + 1));
+    await expect(fetchInvoiceRowsForInvoices(ids, "tok", undefined, (batch) => seen.push(batch))).rejects.toMatchObject({
+      code: "request_failed",
+    });
+    expect(seen.map((b) => b[0]).sort()).toEqual(["1", "21"]);
+  });
+});

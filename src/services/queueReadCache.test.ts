@@ -16,7 +16,8 @@ const EMISSION_ROUTES = [
   "app/api/annulment-detector/route.ts",
 ];
 const OTHER_ROUTES = allApiRoutes().filter((r) => r !== QUEUE_ROUTE);
-const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts"].map((p) => resolve(SRC, p));
+// Corte C: the per-invoice `/invoicerow/` cache is queue-only too.
+const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts", "services/invoiceRowCache.ts"].map((p) => resolve(SRC, p));
 /**
  * T8 (8.6): every route now reaches `ttlFlight.ts` through the 60 s
  * `staff_users` cache (`routeGuard` → `verifySession` → `staffUserStore`),
@@ -38,6 +39,7 @@ describe("queueReadCache — only the queue route uses it (2.15)", () => {
 
   it("the queue route does import it (the walker can see it)", () => {
     expect(reachableFrom(resolve(SRC, QUEUE_ROUTE)).has(CACHE_MODULES[0])).toBe(true);
+    expect(reachableFrom(resolve(SRC, QUEUE_ROUTE)).has(CACHE_MODULES[2])).toBe(true);
   });
 });
 
