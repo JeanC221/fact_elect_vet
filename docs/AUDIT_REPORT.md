@@ -7810,6 +7810,19 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     credenciales de **producción** en `.env.local` (y borrarlas al terminar): `npx tsx --env-file=.env.local scripts/medir-t13-factura-produccion.ts FV-3-19627`.
     Hallazgo de la lista de Siigo Nube (captura de Jean): de 10 facturas del 13-oct, **Correo** = 4 «Enviado», 5 «Sin enviar», 1 «Fallo de envío» ⇒ candidata
     a microtarea posterior a T13: estado del correo en el historial + reenvío (`POST /v1/invoices/{id}/mail`, hasta 5 copias; solo [DOC]).
+  - **Medido (Jean, 2026-10-14, producción, solo lectura, 4 peticiones, factura `FV-3-19627`, DIAN «Aprobada», correo «Enviado»):**
+
+    | Qué | Resultado |
+    |---|---|
+    | `GET /v1/invoices?name=FV-3-19627` | HTTP 200, 1 resultado, nombre devuelto = pedido (593 ms): el filtro por nombre **funciona** |
+    | `GET /v1/invoices/{id}` | HTTP 200, 2.166 B. `stamp` = `{status, cufe}` con `status = "Accepted"`; `mail` = `{status, observations}` con `status = "sent"` (`observations` presente, 50 caracteres) |
+    | **`GET /v1/invoices/{id}/xml`** | **HTTP 200**, JSON `{id, base64}` (64.877 B) → base64 decodifica a **XML** (48.615 B), 573 ms |
+
+    **Conclusiones:** (1) el XML de una factura aceptada por la DIAN **sí** se descarga ⇒ el botón XML **se queda**; en sandbox daba 400
+    `invalid_document` porque no se timbra (hipótesis de 13.9 confirmada para facturas). (2) `fetchDocumentFile` (`siigoApi.ts:289-336`) ya
+    maneja ese cuerpo `{id, base64}` (`siigoFileResponseSchema`) para PDF y XML ⇒ **sin cambio de código**. (3) El XML de **NC** sigue sin medirse en
+    producción (la guarda `credit_note_xml_unavailable` se mantiene). (4) `mail.status` en inglés: `sent` ⇔ «Enviado» en Siigo Nube; los valores
+    de «Sin enviar» y «Fallo de envío» **no medidos** ⇒ correr el mismo script con `FV-3-19625` (Sin enviar) y `FV-3-19626` (Fallo de envío).
 
 - [x] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
