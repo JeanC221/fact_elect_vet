@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo el simulacro 3.15b 👤) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 ✓ (§7; simulacro 3.15b hecho 2026-10-14) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -2695,7 +2695,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     c/u); en cada una el job de respaldo salió «skipped», como se diseñó (comprobado en el run 23). El respaldo de las 07:4x UTC también salió en éxito (runs 12, 14, 16, 18, 20 y 22).
     Cierra 3.14.
 
-- [ ] **3.15 — 👤 Notificaciones y simulacro de restauración** — queda solo el simulacro (b)
+- [x] **3.15 — 👤 Notificaciones y simulacro de restauración** — (a) 2026-10-05, (b) 2026-10-14
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
   - Archivos: `docs/RESTAURACION_T3.md` (nuevo) + este informe.
   - Cambio: procedimiento con las flags reales de 3.13: (1) descargar el artefacto de una ejecución;
@@ -2726,6 +2726,13 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - **Actualización (2026-10-05):** (a) **hecho por Jean:** `workflow_dispatch` con `simulate_failure: true` sobre `main` y
     **el correo de fallo llegó** (confirmado por Jean). (b) **Pendiente 👤:** simulacro de restauración con el artefacto
     `backup-2026-10-05` y la clave privada; registrar aquí fecha y conteos.
+  - **Hecho (b), Jean, 2026-10-14** (WSL Ubuntu + Docker Desktop; `psql`/`pg_restore` del contenedor `postgres:17`, sin instalar
+    Postgres en el host): artefacto **`backup-2026-10-13`**; `sha256sum -c` → **OK**; `age -d` con la clave privada de Jean → `db.dump`
+    de 37 KB (descifrar con éxito prueba que la clave corresponde a `BACKUP_AGE_RECIPIENT`); `DROP SCHEMA public CASCADE` +
+    `pg_restore --no-owner --no-privileges --exit-on-error` → **RESTAURADO OK**; conteos vs `counts.txt` del mismo artefacto →
+    **CONTEOS IGUALES**; tablas de `public` sin RLS → **ninguna**. Limpieza: contenedor borrado, `db.dump` y la copia de la clave
+    con `shred -u`. Variante usada: los comandos de §1 vía `docker exec` (equivalentes; sin puerto publicado). **Cierra 3.15 y T3.**
+    Riesgo residual anotado: la clave privada debe tener una segunda copia fuera del PC de Jean (si se pierde, ningún respaldo se abre).
 
 - [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
