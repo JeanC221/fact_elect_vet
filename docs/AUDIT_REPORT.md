@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → **T13 (§14, 21 microtareas) → T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 ✓ (§7; simulacro 3.15b hecho 2026-10-14) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -2674,7 +2674,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     Las flags de `pg_restore` de 3.15 son las del workflow (`--no-owner --no-privileges --exit-on-error` tras
     `DROP SCHEMA public CASCADE`). **No verificado:** descifrar y restaurar el artefacto con la clave privada (3.15).
 
-- [ ] **3.14 — Keep-alive y retirada del disparador temporal**
+- [x] **3.14 — Keep-alive y retirada del disparador temporal** — verificado en producción (2026-10-14)
   - Modelo: **Sonnet** — workflow.
   - Archivos: `.github/workflows/backup.yml`, `src/test/backupWorkflow.test.ts`.
   - Cambio: segundo `cron` (`'43 19 * * *'`) con un job que solo corre si
@@ -2690,8 +2690,12 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     `main` (`workflow_dispatch`); el keep-alive no se ha ejecutado nunca.
   - **Actualización (2026-10-05):** 3.13 ya está en verde; el job `keep-alive` sigue **sin ejecutarse** (solo corre con el
     `schedule` de `43 19 * * *`; en la ejecución manual salió «skipped», como se diseñó). Abierta hasta su primera ejecución programada.
+  - **Verificado (2026-10-14, historial de Actions vía MCP de GitHub, `backup.yml`):** el cron `43 19 * * *` corre **todos los días** y el job
+    «Daily read (keeps the free database awake)» terminó en **éxito** las 6 veces desde el 2026-10-08 (runs 13, 15, 17, 19, 21 y 23: 8, 9, 10, 11, 12 y 13-oct, ~10 s
+    c/u); en cada una el job de respaldo salió «skipped», como se diseñó (comprobado en el run 23). El respaldo de las 07:4x UTC también salió en éxito (runs 12, 14, 16, 18, 20 y 22).
+    Cierra 3.14.
 
-- [ ] **3.15 — 👤 Notificaciones y simulacro de restauración**
+- [x] **3.15 — 👤 Notificaciones y simulacro de restauración** — (a) 2026-10-05, (b) 2026-10-14
   - Modelo: **Sonnet** — redacta el procedimiento; la ejecución es de Jean.
   - Archivos: `docs/RESTAURACION_T3.md` (nuevo) + este informe.
   - Cambio: procedimiento con las flags reales de 3.13: (1) descargar el artefacto de una ejecución;
@@ -2715,9 +2719,20 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     confirmar el correo; (b) simulacro con un artefacto real. Registrar aquí: fecha, artefacto, conteos, correo.
     **No ejecutado ni verificado por mí:** ningún paso del procedimiento (no hay artefacto aún); el procedimiento de
     desastre (§2) usa `pg_restore -L` para omitir `CREATE SCHEMA public` y está marcado como no probado.
+  - **Lo único que falta, 👤 Jean (2026-10-14):** hacer el simulacro (b) con un artefacto **reciente** (p. ej. `backup-2026-10-14`; el de 10-05 ya expiró o está por expirar según
+    la retención de 35 d) siguiendo `docs/RESTAURACION_T3.md` §1 y pegar aquí: fecha, nombre del artefacto, «CONTEOS IGUALES» y la lista de tablas sin RLS (debe salir vacía).
+    Requisitos: Docker, `age`, `psql`/`pg_restore` 17 y **`clave-respaldo.txt`** (sin ella no hay restauración posible: confirmar primero que la tiene). Tiempo estimado: ~30 min.
+    En un PC Windows, correr los comandos dentro de WSL o de un contenedor; el procedimiento usa `sha256sum` y `age` de Linux.
   - **Actualización (2026-10-05):** (a) **hecho por Jean:** `workflow_dispatch` con `simulate_failure: true` sobre `main` y
     **el correo de fallo llegó** (confirmado por Jean). (b) **Pendiente 👤:** simulacro de restauración con el artefacto
     `backup-2026-10-05` y la clave privada; registrar aquí fecha y conteos.
+  - **Hecho (b), Jean, 2026-10-14** (WSL Ubuntu + Docker Desktop; `psql`/`pg_restore` del contenedor `postgres:17`, sin instalar
+    Postgres en el host): artefacto **`backup-2026-10-13`**; `sha256sum -c` → **OK**; `age -d` con la clave privada de Jean → `db.dump`
+    de 37 KB (descifrar con éxito prueba que la clave corresponde a `BACKUP_AGE_RECIPIENT`); `DROP SCHEMA public CASCADE` +
+    `pg_restore --no-owner --no-privileges --exit-on-error` → **RESTAURADO OK**; conteos vs `counts.txt` del mismo artefacto →
+    **CONTEOS IGUALES**; tablas de `public` sin RLS → **ninguna**. Limpieza: contenedor borrado, `db.dump` y la copia de la clave
+    con `shred -u`. Variante usada: los comandos de §1 vía `docker exec` (equivalentes; sin puerto publicado). **Cierra 3.15 y T3.**
+    Riesgo residual anotado: la clave privada debe tener una segunda copia fuera del PC de Jean (si se pierde, ningún respaldo se abre).
 
 - [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
@@ -7333,7 +7348,10 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - Sospechosos del enunciado (`siigoAuth`, `singleFlight`, `editLockStore`, `jwt`, `verifySession`, `staffUserStore`): no
       fallaron en ninguna de ~60 corridas completas.
     - Aceptación: **20/20 corridas completas en verde (3895/3895; 10 con `--sequence.shuffle`)** con ambos arreglos.
-    - Commits: `eced759` (A) y el de B (`test: make queueStateStore statement_timeout test deterministic`).
+    - Commits: `eced759` (A) y `99bd55d` (B, `test: make queueStateStore statement_timeout test deterministic`).
+    - Revisado (2026-10-14): ambos commits están en la historia de la rama; el estado de la tarea sigue `[x]`. No se
+      re-corrió la suite en esa revisión. Pendientes derivados (no son parte de 8.23): `--sequence.shuffle` en `Gates` y
+      auditar otros archivos con el patrón `clearAllMocks` + `mockReturnValue` (ver lección en §H, línea «8.23»).
 
 **Opcional (pregunta 3):** **8.22 — Panel de usuarios en Ajustes** (admin): listar, crear con temporal mostrada una
 vez, desactivar, resetear, cerrar sesiones. Modelo **Opus** (crea credenciales desde la web). Depende de 8.8.
@@ -7802,6 +7820,32 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     - XML de NC: no hay 200 ⇒ **el 409 se mantiene** (sin microtarea).
     - XML de factura: **no ocultar el botón** con esta evidencia; en sandbox no se puede probar. Queda abierto hasta
       medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
+  - **Medición de factura real de producción — script listo, PENDIENTE de Jean (2026-10-14):** Jean dio los nombres de facturas reales
+    de Siigo Nube (columna «Comprobante», p. ej. `FV-3-19627`, DIAN «Aprobada»). `scripts/medir-t13-factura-produccion.ts` (solo GET + `/auth`, 4
+    peticiones, sin reintentos) resuelve el nombre → id con `GET /v1/invoices?name=` (filtro documentado, `API_SIIGO_REFERENCIA_COMPLETA.md:549`) y mide
+    (1) `GET /v1/invoices/{id}/xml` sobre una factura aceptada y (2) la forma de `stamp` y `mail` (valor de `status`; sin imprimir correos ni datos del
+    cliente). Verificado contra un Siigo simulado local: 4 peticiones (1 POST `/auth` + 3 GET), 0 datos del cliente en la salida. Correr con las
+    credenciales de **producción** en `.env.local` (y borrarlas al terminar): `npx tsx --env-file=.env.local scripts/medir-t13-factura-produccion.ts FV-3-19627`.
+    Hallazgo de la lista de Siigo Nube (captura de Jean): de 10 facturas del 13-oct, **Correo** = 4 «Enviado», 5 «Sin enviar», 1 «Fallo de envío» ⇒ candidata
+    a microtarea posterior a T13: estado del correo en el historial + reenvío (`POST /v1/invoices/{id}/mail`, hasta 5 copias; solo [DOC]).
+  - **Medido (Jean, 2026-10-14, producción, solo lectura, 4 peticiones, factura `FV-3-19627`, DIAN «Aprobada», correo «Enviado»):**
+
+    | Qué | Resultado |
+    |---|---|
+    | `GET /v1/invoices?name=FV-3-19627` | HTTP 200, 1 resultado, nombre devuelto = pedido (593 ms): el filtro por nombre **funciona** |
+    | `GET /v1/invoices/{id}` | HTTP 200, 2.166 B. `stamp` = `{status, cufe}` con `status = "Accepted"`; `mail` = `{status, observations}` con `status = "sent"` (`observations` presente, 50 caracteres) |
+    | **`GET /v1/invoices/{id}/xml`** | **HTTP 200**, JSON `{id, base64}` (64.877 B) → base64 decodifica a **XML** (48.615 B), 573 ms |
+
+    **Conclusiones:** (1) el XML de una factura aceptada por la DIAN **sí** se descarga ⇒ el botón XML **se queda**; en sandbox daba 400
+    `invalid_document` porque no se timbra (hipótesis de 13.9 confirmada para facturas). (2) `fetchDocumentFile` (`siigoApi.ts:289-336`) ya
+    maneja ese cuerpo `{id, base64}` (`siigoFileResponseSchema`) para PDF y XML ⇒ **sin cambio de código**. (3) El XML de **NC** sigue sin medirse en
+    producción (la guarda `credit_note_xml_unavailable` se mantiene). (4) `mail.status` en inglés: `sent` ⇔ «Enviado» en Siigo Nube; los valores
+    de «Sin enviar» y «Fallo de envío» **no medidos** ⇒ correr el mismo script con `FV-3-19625` (Sin enviar) y `FV-3-19626` (Fallo de envío).
+  - **Medido (Jean, 2026-10-14, producción, solo lectura, 4 peticiones cada una):** `FV-3-19625` («Sin enviar») y `FV-3-19626` («Fallo de envío») devuelven **ambas**
+    `stamp.status = "Accepted"`, `mail.status = "not_sent"` y `mail.observations` de **37 caracteres** (misma longitud; contenido no impreso), y el XML con HTTP 200
+    (40.818 B y 48.567 B). **Conclusión: por `mail.status` la API NO distingue «Sin enviar» de «Fallo de envío»**: ambos son `not_sent`; si la nube de Siigo los separa, lo
+    hace con otro dato que el detalle no trae (o con el texto de `observations`, sin leer). Para la app basta un estado **«No enviado»** (⇔ `not_sent`) con reenvío; «Enviado» ⇔
+    `sent`. **No hace falta medir más.** El CUFE ya lo guarda la app (`stamp.cufe` → `invoices.cufe`, `dianStatusStore.ts`), no hay que dárselo a mano.
 
 - [x] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
@@ -7906,15 +7950,17 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (`/repair`, `/{invoiceId}`) y comentarios. Cierra el riesgo (b) de 13.11 (lectura completa con `statement_timeout`).
   - Depende de: 13.13 y 13.14 **desplegadas** (un despliegue después).
 
-- [ ] **13.16 — 👤 Verificación en producción del historial paginado**
+- [x] **13.16 — 👤 Verificación en producción del historial paginado** — hecha por Jean (2026-10-14); tamaño sin anotar
   - Modelo: **Sonnet** (docs).
   - Qué hace Jean: abrir el historial, cambiar página/tamaño/orden, buscar por nombre y por número; en la pestaña
     «Red» del navegador anotar el tamaño de la respuesta del sondeo.
   - Aceptación: anotado aquí; respuesta del sondeo < 50 kB.
   - Commit: `docs: record T13 history pagination check`
   - Depende de: 13.15 desplegada.
+  - **Resultado (2026-10-14):** Jean dijo haber hecho la verificación en producción (historial, página/tamaño/orden, búsqueda) y que «todo funciona». **No pasó el
+    tamaño de la respuesta del sondeo**, así que el criterio «< 50 kB» no está medido con cifra: B5 queda «observado sin cifra».
 
-- [ ] **13.17 — Medición de la CSP en modo enforce (local)**
+- [ ] **13.17 — Medición de la CSP en modo enforce (local)** — **no se hará** (decisión de cierre, 2026-10-14): la CSP ya está en enforce y Jean confirmó el uso normal
   - Modelo: **Sonnet**.
   - Archivos: `scripts/medir-csp.ts` (nuevo); `playwright-core` como `devDependency` (pregunta 6) usando el Chromium
     preinstalado (`/opt/pw-browsers`).
@@ -7924,15 +7970,21 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   - Commit: `chore(csp): add enforce-mode CSP measurement script`
   - Depende de: —.
 
-- [ ] **13.18 — 👤 Consola de producción en Report-Only**
+- [x] **13.18 — 👤 Consola de producción en Report-Only**
   - Modelo: **Sonnet** (docs).
   - Qué hace Jean: en producción, con DevTools abierto, visitar las mismas páginas que 13.17 y copiar cualquier línea
     «[Report Only] Refused to …».
   - Aceptación: resultado anotado (0 líneas, o la lista).
   - Commit: `docs: record production CSP report-only console check`
   - Depende de: 13.17.
+  - Hecho (2026-10-13, Jean, producción): despliegue `6f42f40` (Production, Current; merge del PR #49), DevTools →
+    Console. **Líneas «[Report Only] Refused to …»: 0.** Único mensaje relacionado con la CSP en `/`: «`upgrade-insecure-requests`
+    is ignored when delivered in a report-only policy» (aviso, no violación; desaparece en enforce). El resto de la
+    consola: `favicon.ico` 404 y un `TypeError` de código anónimo (`VM…`, atribuido a una extensión del navegador),
+    ninguno de CSP; la pestaña Issues sin avisos de CSP. Resultado comunicado por Jean; no se anotó el detalle por página ni
+    se verificó aquí la cabecera `content-security-policy-report-only` en la respuesta.
 
-- [ ] **13.19 — CSP en modo enforce**
+- [x] **13.19 — CSP en modo enforce**
   - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`PROJECT_STATE.md`).
   - Archivos: `vercel.json`, `src/test/vercelSecurityHeaders.test.ts`.
   - Cambio: `Content-Security-Policy-Report-Only` → `Content-Security-Policy`, misma política.
@@ -7940,8 +7992,11 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     revertir el commit.
   - Commit: `feat(security): enforce the content security policy`
   - Depende de: 13.17 y 13.18 con 0 violaciones.
+  - Hecho (2026-10-13): clave de `vercel.json` renombrada a `Content-Security-Policy` (política idéntica); test actualizado
+    (`CSP_KEY`, «el enforcing»). 👤 Jean confirmó (2026-10-13) la verificación tras el despliegue; sin pendientes. Vuelta atrás =
+    revertir el commit.
 
-- [ ] **13.20 — README reescrito**
+- [x] **13.20 — README reescrito**
   - Modelo: **Sonnet**.
   - Archivos: `README.md`, `.env.example` (añadir las que lee el código y faltan; quitar las que no), `src/test/
     readmeEnv.test.ts` (nuevo).
@@ -7950,12 +8005,24 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     `scripts/`; ningún archivo citado falta en el repo (test o grep anotado).
   - Commit: `docs: rewrite README against the current code`
   - Depende de: 13.5 (variables), 13.19 (estado de la CSP).
+  - Hecho (2026-10-13): README reescrito desde el código (versiones de `package.json`/`node_modules`, Node 24.x, tabla de
+    variables con su lector, scripts, estructura real, cuentas, workflows, respaldo, CSP enforce). Se quitaron las variables
+    sin lector (`SIIGO_CLIENT_ID/SECRET`, `PROVET_CLINIC_ID`, `SIIGO_SANDBOX_MODE` en el README) y la fila duplicada de
+    `PROVET_BASE_URL`. `.env.example`: añadida `CREDIT_NOTE_ALERT_BUSINESS_DAYS` (la leía el código y faltaba). Test nuevo
+    `src/test/readmeEnv.test.ts` (7): variable del README ⇒ lector; variable leída ⇒ README (exclusiones explícitas:
+    `NODE_ENV`, `VITEST`, `SIIGO_SANDBOX_MODE`, `VERIFY_*`); README ↔ `.env.example`; cada `npm run`, `npx tsx scripts/…` y
+    archivo citado existe. Gates: `tsc` 0 · **4.028 tests / 152 archivos (1 omitido)**; `next build` no se ejecutó (solo
+    docs y un test). Pendiente 👤 Jean: ninguno.
 
-- [ ] **13.21 — Cierre de T13**
+- [x] **13.21 — Cierre de T13**
   - Modelo: **Sonnet** (docs).
-  - Cambio: §14.6 contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5).
+  - Cambio: cierre contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5). **Desvío:** el
+    cierre está en **§14.8**, no en §14.6 (§14.6 ya son las preguntas a Jean, como §13.6 era el cierre de T8).
   - Commit: `docs: close T13`
   - Depende de: todas.
+  - **Hecho (2026-10-13):** §14.8, §H (3 abiertos) y `PROJECT_STATE.md` (P-5 y cierre). **Cerrada con excepciones:** 13.16
+    (👤) y 13.17 sin hacer; ver §14.8. Gates: `tsc` 0 · **4.028 tests + 5 omitidos / 152 archivos (151 pasan, 1 omitido)**;
+    `next build` no se corrió (solo docs).
 
 ### 14.5 Riesgos y abiertos
 
@@ -8020,6 +8087,50 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
   especificación también la pide): no son el historial.
 - **Validación Zod de los stores de claims** (pregunta 4) y estrechar `actorUserId` (§13.6-4).
 - P-1, 3.14/3.15, `Partner-Id`/URL en Vercel y demás abiertos 👤 de tareas cerradas.
+
+### 14.8 Cierre de T13 (2026-10-13, microtarea 13.21)
+
+Comprobado contra el código (no contra este informe). `tsc` 0 · **4.028 tests pasan, 5 omitidos (152 archivos)**. `next build`
+no se corrió en esta microtarea (solo docs); la última medición de bundle es la de 13.3.
+
+**Objetivo de §14 / §2 (a–f):**
+
+| Pieza | Estado | Dónde está en el código |
+|---|---|---|
+| (a) Mocks fuera del bundle | ✅ | `noMocksInProduction.test.ts` (4 entradas, lista de excepciones vacía); `grep -rl "CLI-001\|María García López\|Transferencia Bancaria" .next/static` = 0 (medido en 13.2/13.3) |
+| (b) Historial paginado en el servidor | ✅ | `invoiceHistoryRead.ts:131-134` (`ORDER BY … LIMIT/OFFSET`, lista blanca); `invoice-history/route.ts` (sin parámetros ⇒ primera página); `useInvoiceHistoryPage.ts`; vista DIAN acotada `invoiceHistoryRead.ts:78,232-238` |
+| (c) PDF/XML de NC por su endpoint y con `fetchWithTimeout` | ✅ PDF · ⚪ XML | `siigoApi.ts:289-323` (`/v1/credit-notes/{id}/pdf`, 30 s que cubren el cuerpo); XML de NC ⇒ `credit_note_xml_unavailable` sin petición (`:294-298`; medido 400 en sandbox, 13.9) |
+| (d) README contra el código | ✅ | `README.md` + `readmeEnv.test.ts` (13.20) |
+| (e) Zod por fila del historial | ✅ | `invoiceHistoryRead.ts:139-151` (`validateHistoryRows`: fila inválida ⇒ `skipped`, no 503 de toda la lista) |
+| (f) CSP en enforce | ✅ con excepción | `vercel.json:30` (`Content-Security-Policy`); **medida en el navegador de producción (13.18), no con el script local 13.17** |
+
+**Defectos B1–B10 (§14.2):**
+
+| # | Estado | Cerrado por / evidencia |
+|---|---|---|
+| B1 Fixtures en bundle y pantalla | ✅ | 13.1: `useConsultationQueue.ts` ya no importa mocks; error de red sin caché ⇒ `rows = []` (`consultationQueueCache.ts:86`) |
+| B2 Drawer/payload buscan en mocks | ✅ | 13.2: `page.tsx:123` (`buildQuickEditDetailFromQueueRow`), `:312` (arreglos `[]`). Rama muerta residual ⇒ §H (13.2) |
+| B3 NC descargada por endpoint de facturas | ✅ | 13.6/13.7: `siigoApi.ts:309` (`credit-notes` según el tipo); la ruta lee `document_kind` de la BD (`[format]/route.ts:57-72`); id ajeno ⇒ 404 sin llamar a Siigo |
+| B4 Descarga sin presupuesto | ✅ | `fetchWithTimeout` 30 s con cuerpo (`siigoApi.ts:279,313`); `maxDuration = 60` y deadline de 55 s para token y descarga (`[format]/route.ts:13-15,78-85`). **Residual medido (13.9):** un PDF de factura tardó 19,4 s en una corrida ⇒ 30 s sobra poco |
+| B5 Historial entero cada 20 s | ✅ en código · ⚠️ sin medir en producción | 13.10–13.15; el contador DIAN sale de `counts.rejected` (`useInvoiceHistoryPage.ts:58`). **13.16 (👤) sin hacer** ⇒ la respuesta < 50 kB no está medida |
+| B6 Semilla de pagos con ids del fixture | ✅ | 13.3: `settings/mapping/page.tsx:14-15,40` (catálogo Zod; ausente ⇒ `[]`, tabla deshabilitada, `payments` guardados intactos). 13.4: los 4 medios existen por nombre y tipo (ids numéricos no cotejados) |
+| B7 Salud inventada en sandbox | ✅ | 13.5: `mockHealthReport` borrado; `healthCheck.test.ts:145` fija que `SIIGO_SANDBOX_MODE=true` sigue llamando al servicio real. La variable ya no la lee la app (solo scripts `probar-*`; `readmeEnv.test.ts:23`) |
+| B8 README desalineado | ✅ | 13.20 |
+| B9 CSP Report-Only sin colector | ✅ con excepción | Sin colector (decisión 14.3-D). 13.18: 0 líneas «[Report Only] Refused to …» en producción; 13.19: enforce. **13.17 no se hizo:** el script local con Chromium no existe (`scripts/medir-csp.ts` ausente, `playwright-core` no está en `package.json`) ⇒ la política se activó con la medición de Jean en producción, que el diseño (14.3-D) pedía **además** de la local. Nadie re-midió el análisis de nonces de Next 14 contra 16.3.4; `'unsafe-inline'` se mantiene |
+| B10 «Anular» en filas de NC | ✅ | 13.8: `InvoiceHistory.tsx:72,192,200`; `page.tsx:183` |
+
+**T13 cerrada (actualizada el 2026-10-14). Lo que queda, sin trabajo de código:**
+1. ~~👤 **13.16**~~ **Hecha por Jean (2026-10-14)**: historial paginado verificado en producción, «todo funciona». Falta solo la **cifra** del tamaño del sondeo (< 50 kB):
+   sin ella B5 es «observado, sin medir». No bloquea.
+2. **13.17 no se hará** (ver B9): la política ya está en enforce y Jean confirmó el uso normal tras el despliegue (13.19). Se reabre solo si aparece una violación.
+3. **XML:** de NC no hay endpoint que responda (13.9) ⇒ botón deshabilitado, «Descárguelo desde Siigo Nube» (XML de NC **no medido en producción**).
+   De **factura**: ~~falta medir una aceptada por la DIAN~~ **medido el 2026-10-14 en producción** (`FV-3-19627`, `FV-3-19625`, `FV-3-19626`): HTTP 200,
+   `{id, base64}` → XML (40–49 kB), 0,3–0,6 s ⇒ **el botón XML se queda**, sin cambio de código (`EVIDENCIA`/§13.9, `scripts/medir-t13-factura-produccion.ts`).
+4. **Tiempo de las descargas:** 30 s por petición con picos medidos de 19,4 s para un PDF de sandbox.
+5. ~~👤 **Vercel:** borrar `SIIGO_SANDBOX_MODE`~~ **Hecho por Jean (2026-10-14)**, con redespliegue.
+6. **Fuera de alcance, sin cambio:** guard de servidor para B9 de T5 (historial sin claim), Zod de los stores de claims, índice
+   duplicado de `invoices.consultation_id`, T7 y la decisión de hosting (§14.7).
+7. `/code-review` de 13.3 y 13.10 «recomendado»: 13.3 no se ejecutó; 13.10 se revisó en `f2be43f`.
 
 ---
 
@@ -9014,6 +9125,12 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   `--sequence.shuffle`. Y un test que compara un valor derivado de `Date.now()` real con igualdad exacta es intermitente bajo carga
   (`queueStateStore`). Candidato: correr la suite con `--sequence.shuffle` en `Gates`. No revisado: otros archivos con el mismo patrón
   (10 corridas con shuffle completas en verde, pero no es una auditoría).
+- **(13.21, abierto) T13 se cerró sin 13.16 ni 13.17.** El tamaño de la respuesta del sondeo del historial en producción
+  y la medición local de la CSP no se hicieron (§14.8). Destino: 13.16 👤 Jean; 13.17 microtarea suelta opcional.
+- **(13.9/13.21, abierto) XML de factura sin evidencia positiva.** En sandbox ambos XML dan 400; el botón sigue activo para
+  facturas `Accepted`. Se resuelve midiendo una factura aceptada por la DIAN en producción (lectura).
+- **(13.21, abierto, bajo) El análisis de nonces de la CSP es de Next 14.2.35 y el proyecto está en 16.3.4.** No se
+  re-midió (13.17); `'unsafe-inline'` en `script-src` se mantiene. Revisar si se quiere endurecer la política.
 - **(13.2, abierto, bajo) Rama mock muerta en `buildInvoicePayloadFromQuickEdit`.** Desde 13.2 el único llamador de
   producción pasa `[], [], []`: la rama `consultation && client` (y el `hasCreditNote = consultation ? false : …`, que
   se salta C-18 si alguien vuelve a pasar consultas reales) solo la ejercen tests. `buildQuickEditDetail` y

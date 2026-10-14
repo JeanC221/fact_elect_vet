@@ -764,7 +764,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 | **P-2** | N8 | Captura del 201 crudo de nota crédito y resolución de la contradicción del enum `reason` (la tabla lista 1,2,3,4,6,7; el esquema declara 1-6) |
 | **P-3** | N11 | Confirmar Fluid compute y fijar `maxDuration` explícito. **`maxDuration` FIJADO (Tarea 1, 2026-10-02) — ver `### Resolved — Tarea 1, P-3/N11`. Pendiente: confirmar Fluid compute en el dashboard** |
 | **P-4** | N17 | Confirmar si la ventana de reconciliación sobraba, y si `created` viene en COT o UTC |
-| **P-5** | — | CSP fase 2, precedida por el endpoint de recolección (H-3 del informe de proyecto): hoy la condición de salida es **inobservable** |
+| **P-5** | — | ~~CSP fase 2~~ **Hecho (T13, 13.18/13.19, 2026-10-13):** `vercel.json` envía `Content-Security-Policy` (enforce, misma política que Report-Only); sin colector (se midió en la consola de producción: 0 violaciones). **No** se hizo la medición local con Chromium (13.17) ni se re-midió el análisis de nonces en Next 16.3.4; `'unsafe-inline'` se mantiene. Ver `docs/AUDIT_REPORT.md §14.8` |
 | **P-6** | P-1 | Correr `GET /invoice/?credit_note__is=true` contra el tenant de **producción**. Decide si el detector H-14 hace falta |
 
 ### Bloqueantes de terceros — no dependen de Jean
@@ -1630,6 +1630,9 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ### T8 — cerrada (2026-10-13, microtarea 8.21)
 - Identidad por persona en producción: `staff_users`, login por email e IP, actor en tablas fiscales, auditoría y bloqueo de edición; login compartido borrado del código (8.20). Cierre y abiertos (un solo `admin`, scrypt 2^17 sin medir en Vercel, variables de Vercel sin verificar desde aquí) en `docs/AUDIT_REPORT.md §13.6`. Gates: `tsc` 0, 3.895 tests.
+
+### T13 — cerrada con excepciones (2026-10-13, microtarea 13.21)
+- Mocks fuera del bundle, descargas de NC por su endpoint con timeout, historial paginado y validado por fila, salud real en sandbox, README reescrito y CSP en enforce. Cierre, evidencia por defecto (B1–B10) y abiertos en `docs/AUDIT_REPORT.md §14.8`. Abiertos: 👤 13.16 (tamaño del sondeo del historial en producción), 13.17 (medición local de CSP) y el XML de factura sin medir contra la DIAN. Gates: `tsc` 0, 4.028 tests.
 
 ### Incidente de despliegue del 2026-09-17 — y las tres leyes que dejó
 
