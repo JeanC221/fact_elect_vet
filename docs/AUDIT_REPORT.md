@@ -7802,6 +7802,14 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     - XML de NC: no hay 200 ⇒ **el 409 se mantiene** (sin microtarea).
     - XML de factura: **no ocultar el botón** con esta evidencia; en sandbox no se puede probar. Queda abierto hasta
       medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
+  - **Medición de factura real de producción — script listo, PENDIENTE de Jean (2026-10-14):** Jean dio los nombres de facturas reales
+    de Siigo Nube (columna «Comprobante», p. ej. `FV-3-19627`, DIAN «Aprobada»). `scripts/medir-t13-factura-produccion.ts` (solo GET + `/auth`, 4
+    peticiones, sin reintentos) resuelve el nombre → id con `GET /v1/invoices?name=` (filtro documentado, `API_SIIGO_REFERENCIA_COMPLETA.md:549`) y mide
+    (1) `GET /v1/invoices/{id}/xml` sobre una factura aceptada y (2) la forma de `stamp` y `mail` (valor de `status`; sin imprimir correos ni datos del
+    cliente). Verificado contra un Siigo simulado local: 4 peticiones (1 POST `/auth` + 3 GET), 0 datos del cliente en la salida. Correr con las
+    credenciales de **producción** en `.env.local` (y borrarlas al terminar): `npx tsx --env-file=.env.local scripts/medir-t13-factura-produccion.ts FV-3-19627`.
+    Hallazgo de la lista de Siigo Nube (captura de Jean): de 10 facturas del 13-oct, **Correo** = 4 «Enviado», 5 «Sin enviar», 1 «Fallo de envío» ⇒ candidata
+    a microtarea posterior a T13: estado del correo en el historial + reenvío (`POST /v1/invoices/{id}/mail`, hasta 5 copias; solo [DOC]).
 
 - [x] **13.10 — Lectura paginada del historial en el servidor**
   - Modelo: **Sonnet** — lectura; no decide nada fiscal. `/code-review` recomendado (SQL dinámico de la lista blanca).
