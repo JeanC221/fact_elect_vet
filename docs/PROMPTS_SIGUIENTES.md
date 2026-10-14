@@ -105,6 +105,18 @@ contexto no vale para otro); decir «no lo sé» cuando falte un dato. Jean quie
 
 ---
 
+### M — Ejecución (una microtarea por sesión, `/clear` entre ellas)
+
+```
+Modelo: el que declare la microtarea. Ejecuta la microtarea M.<n> de docs/AUDIT_REPORT.md §16.4 (fase M, varios PCs).
+Lee §0 (protocolo), §16 completo y los archivos que la microtarea declara. Solo esa microtarea. Pruebas de concurrencia
+contra Postgres 16 local con TEST_PG_URL (patrón de invoiceHistoryRead.pg.test.ts); nunca Siigo real. Gates + /code-review
+high si el modelo es Opus. Marca [x], hash y recuento de tests en §16.4; commit y push a claude/great-ride-8ekqyr.
+Orden: M.1 → M.2a → M.2b → M.3 → resto. Merge solo con «mergea» de Jean.
+```
+
+---
+
 ## T14 — Rediseño visual «igual pero mejor» (planificación Opus, ejecución Sonnet)
 
 ```
