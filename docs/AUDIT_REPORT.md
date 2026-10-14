@@ -181,12 +181,19 @@ marca `provetStatus: "pending"` («Sin finalizar en Provet») las consultas cuya
 Reglas: cero cambios en mappers fiscales, servicios o rutas API; tests verdes; capturas antes/después con Playwright
 (1366×768 y 1920×1080); merge solo con «mergea».
 
-- [ ] **C-UX.1 — Pestaña «Notas crédito»** — Modelo: **Sonnet**
+- [x] **C-UX.1 — Pestaña «Notas crédito»** — Modelo: **Sonnet**
   - Archivos: `src/app/page.tsx` (+ test si existe de pestañas).
   - Cambio: pestañas `Cola de consultas | Historial de facturas | Notas crédito`; `CreditNoteQueuePanel` pasa a su
     pestaña. La carga de la cola de NC sigue igual (se pide al entrar al Dashboard) para alimentar un **contador** en la
     pestaña: número de NC pendientes, en rojo si hay alguna vencida. Nada se oculta sin aviso.
   - Aceptación: con NC vencidas el contador es rojo y visible desde la pestaña de la cola; gates.
+  - **Hecho (2026-10-14, rama `claude/great-ride-8ekqyr`, sin mergear):** solo `page.tsx` (presentación). Tercera pestaña
+    «Notas crédito» con `CreditNoteQueuePanel` (scroll interno, mensaje «No hay notas crédito pendientes.» si la lista
+    cargó vacía). La carga sigue igual (al entrar, tras emitir, «Actualizar»). Contador en la pestaña: nº pendiente; **rojo**
+    si hay alguna vencida o si la lista no se pudo leer («!»). Verificado con Playwright (8 NC, 3 vencidas, datos sintéticos):
+    desde la cola el contador marca «8» con fondo rojo; la cola vuelve a ocupar toda la altura; sin scroll de ventana en
+    1366×768 y 1920×1080 (`docs/evidencia/c-ux-1/`). Gates: `tsc` 0 errores, `vitest` 4051 ✔, `next build` ✔. Sin test nuevo:
+    no hay jsdom ni test de pestañas en el repo y no se tocó lógica (la de NC sigue en mappers ya cubiertos).
 - [x] **C-UX.2 — La cola cabe en la pantalla** — Modelo: **Sonnet**
   - Archivos: `src/app/page.tsx`, `src/components/ConsultationQueue.tsx` (solo clases de layout).
   - Cambio: el contenido bajo la barra superior ocupa la altura restante (`flex-1 min-h-0`), la tabla hace scroll

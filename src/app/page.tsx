@@ -41,9 +41,9 @@ import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
 
-type Tab = "queue" | "history";
+type Tab = "queue" | "history" | "creditNotes";
 
-const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }];
+const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, clearFetchError, handleRefresh } = useConsultationQueue();
@@ -366,6 +366,12 @@ export default function HomePage() {
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
 
   const dianRejected = historyPage.rejectedCount;
+  // C-UX.1 — the credit-note queue lives in its own tab, so its count must stay visible from the others:
+  // red when any is overdue (or the list could not be read), never silent.
+  const cnPending = cnQueue?.items.length ?? 0;
+  const cnOverdue = cnQueue?.meta.overdue ?? 0;
+  const cnBadgeDanger = cnOverdue > 0 || cnLoadError !== null;
+  const cnBadge = cnLoadError !== null ? "!" : cnQueue !== null && cnPending > 0 ? String(cnPending) : null;
 
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
@@ -373,7 +379,11 @@ export default function HomePage() {
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
         <nav className="flex shrink-0 gap-1 px-1">
           {TABS.map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}</button>
+            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}
+              {t.id === "creditNotes" && cnBadge !== null && (
+                <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} className={`ml-1.5 rounded-full px-1.5 text-2xs font-bold ${cnBadgeDanger ? "bg-status-rejected-text text-white" : tab === t.id ? "bg-white text-clinical-blue" : "bg-clinical-blue text-white"}`}>{cnBadge}</span>
+              )}
+            </button>
           ))}
         </nav>
         {dianRejected > 0 && (
@@ -384,12 +394,18 @@ export default function HomePage() {
         )}
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={displayError} retryAttempt={retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
-        {tab === "queue" ? (
-          <>
-          <div className="scrollbar-thin max-h-[30vh] shrink-0 overflow-y-auto"><CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} /></div>
+        {tab === "queue" && (
           <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
-          </>
-        ) : (
+        )}
+        {tab === "creditNotes" && (
+          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+            <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} />
+            {!cnLoading && !cnLoadError && cnQueue !== null && cnPending === 0 && (
+              <p className="rounded-md border border-grid-line bg-pure-white p-3 text-sm text-muted">No hay notas crédito pendientes.</p>
+            )}
+          </div>
+        )}
+        {tab === "history" && (
           <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} loadError={historyPage.error} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} />
