@@ -972,6 +972,24 @@ atendida.
   `provetAuth.ts`), y las notas crédito se leen de Provet y se emiten en Siigo. **No pedir escritura**
   (mínimo privilegio). Cuando 5904 esté listo, repetir `scripts/verificar-permisos-provet.ts` y la
   parte Provet de `scripts/medir-t9.ts` contra producción.
+- **Actualización 2026-10-14 — PRODUCCIÓN 5904 MEDIDA (clase A, Jean, solo GET):** `PROVET_BASE_URL`
+  `https://provetcloud.com/5904/api/0.1` + token de `https://provetcloud.com/5904/oauth2/token/`.
+  `scripts/verificar-permisos-provet.ts`: **200 en los 9** — `/item/` 2358, `/medicine/` 575, `/procedure/` 892,
+  `/supply/` 274, `/food/` 249, `/laboratoryanalysis/` 324, `/laboratoryanalysispanel/` 44,
+  `/settings/department/` 1, `/consultation/` 15759. `scripts/verificar-lock-date.ts`: departamento 1,
+  `financial_period_lock_date` = **`null`** en lista y detalle (ahora sí es el tenant real). `automatic_financial_period_lock_*`
+  siguen sin inspeccionar (el script no imprime su valor). El sandbox `awstest.provetcloud.com/5904` da 404 incluso sin
+  token: ya no sirve. Pendiente: la parte Provet de `scripts/medir-t9.ts` contra producción (sesión de corte).
+- **Actualización 2026-10-14 — `scripts/medir-t2.ts` contra PRODUCCIÓN 5904 (clase A, Jean, solo GET, 35 llamadas, 0 × 429):**
+  totales `/consultation/` 15759 (ventana 30 d `modified__gte`: **753** ⇒ ~25/día ⇒ ventana de 5 d ≈ 125), `/client/` 7648,
+  `/patient/` 6776, `/invoice/` 25942 (NC `credit_note__is=true`: **208**), `/phonenumber/` 7901, `/consultationitem/` 536051,
+  `/invoicerow/` **323229** (≈ 12,5 filas por factura). `page_size` por defecto **50 medido en los 7** (cierra lo «NO MEDIDO»
+  de `ENDPOINT_PAGE_SIZE`). Filtros en producción: FUNCIONAN `client id__in`, `patient id__in`, `phonenumber client__in`,
+  `invoice consultation__in`, `consultation__is`, `credit_note__is`; NO FILTRAN `phonenumber id__in`, `original_consultation__is/__in`,
+  `credit_note_original_invoice__is/__in` (la app no usa ninguno de los que no filtran). Sin cabeceras de rate limit.
+  Latencia `/patient/`: `page_size=1` 255–520 ms, `50` 646 ms, `1000` 1566 ms. **Nota:** las líneas del informe sobre
+  `page_size=1000` y «la cola pasa TODAS las facturas a `invoice__in` ⇒ `invoice_batch_too_large`» describen el código
+  anterior a 2.10/2.12; hoy la cola acota las facturas a la ventana.
 - **Mide ACCESO, no consumo.** Ningún archivo de `src/` llama a los siete
   endpoints de catálogo (verificado por `grep` el 2026-09-17). El permiso está
   concedido y el consumidor no existe. Ver el ítem de backlog correspondiente.

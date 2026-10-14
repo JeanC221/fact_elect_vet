@@ -40,6 +40,7 @@ sin comprobación en verde bloquea el siguiente.
 | **C-03** | 👤 Jean | Credenciales de **producción de Siigo**: usuario API + access key de la cuenta de la clínica (T-1) | C-09/C-10: `/auth` responde 200 |
 | **C-04** | 👤 Jean (dueña / contadora) | **Resolución DIAN de facturación electrónica activa** en Siigo, y comprobante **FV electrónico** y **NC electrónica** creados en Siigo Nube (T-2) | En C-10 aparecen en el desplegable de tipos de documento. Anotar el nombre y el consecutivo esperado |
 | **C-05** | 👤 Jean (Provet) | **Tenant de producción de Provet (5904) habilitado** para la integración (a 2026-10-07 soporte dijo «aún no»), con los permisos `settings-items`, `settings-department`, `settings-department-finance` y credenciales OAuth + API key | C-09: semáforo Provet en verde y la cola carga consultas reales |
+| **C-05b** | 👤 Jean (credenciales Provet de producción en `.env.local`) | Verificación **solo GET** pedida por Peter: `npx tsx --env-file=.env.local scripts/verificar-permisos-provet.ts` y `npx tsx --env-file=.env.local scripts/verificar-lock-date.ts` con `PROVET_BASE_URL` del tenant 5904. Después, C-19 (borrar credenciales de `.env.local`) | Los 7 catálogos, `settings/department` y `financial_period_lock_date` responden **200** (como en sandbox, `EVIDENCIA_APIS.md §2.11-bis`). Salida pegada aquí y reenviada a Peter. Cualquier 403 = reclamarlo antes de C-09 |
 | **C-06** | 🤖 Claude → 👤 Jean | Esta rama **mergeada a `main`** (corrige el aviso falso del modo y la etiqueta «Sandbox» fija) y desplegada | Barra de navegación muestra «Sandbox · no timbra» (no «Sandbox» a secas) |
 | **C-07** | 👤 Jean | Variables de **Preview** en Vercel: ¿`DATABASE_URL` de Preview apunta a la misma base que Production? | Si **sí**: un preview con credenciales de Siigo sandbox escribiría filas de sandbox en la base de producción, y con el modo en Producción pediría timbrar. Opción recomendada: en Preview **borrar** `SIIGO_USERNAME`/`SIIGO_ACCESS_KEY` (la emisión falla con `missing_credentials`, no escribe nada) o apuntar Preview a otra base |
 
@@ -130,13 +131,15 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | Paso | Fecha | Quién | Resultado / evidencia |
 |---|---|---|---|
 | Checklist escrito y verificado contra el código | 2026-10-14 | 🤖 Claude | Este archivo + `docs/SQL_C_corte.sql`. Corregidos en la rama: aviso falso de guardado del modo y etiqueta «Sandbox» fija (tests en `emissionModeState.test.ts`) |
-| C-01 | | | |
-| C-02 | | | |
-| C-03 | | | |
-| C-04 | | | |
-| C-05 | | | |
-| C-06 | | | |
-| C-07 | | | |
+| C-01 | 2026-10-14 | 👤 Jean | **Pendiente.** Sigue en Hobby. Decisión: no bloquea la preparación (C-02…C-13, sin facturas reales), **sí bloquea C-15** (primera factura DIAN real) |
+| C-02 | 2026-10-14 | 👤 Jean | ✅ Fluid compute activado (según Jean; sin captura) |
+| C-03 | 2026-10-14 | 👤 Jean | ✅ Jean tiene credenciales de producción de Siigo y de Provet (no compartidas en el chat). Se validan en C-09 |
+| C-04 | 2026-10-14 | 👤 Jean | ✅ según Jean: la clínica ya factura electrónicamente con esa resolución en Siigo. Se confirma al ver FV/NC electrónicos en el desplegable de C-10 |
+| C-05 | 2026-10-08 | Provet (Peter) | ✅ Tenant 5904 habilitado con la misma plantilla de solo lectura del sandbox; credenciales enviadas a a.herazo.ceo@… Provet pide repetir las verificaciones del sandbox en producción → **C-05b**. `partial_refund` no se pide (la app solo lee de Provet) |
+| C-06 | 2026-10-14 | 🤖 Claude | ✅ «mergea» de Jean → PR #51 mergeado a `main` (despliegue automático a producción) |
+| C-07 | 2026-10-14 | 👤 Jean | ⚠️ Preview **comparte** la base de Production. Acción pendiente **antes de C-11**: borrar `SIIGO_USERNAME` y `SIIGO_ACCESS_KEY` del entorno Preview en Vercel |
+| Bloqueo 🔴 cola (AUDIT §2) | 2026-10-14 | 🤖 Claude | Arreglo en la rama (lotes paralelos de `/invoicerow/` + mensaje de presupuesto). Simulación 38,2 s → 18,1 s a 1 s/página. **Pendiente:** «mergea» de Jean, desplegar y confirmar en Vercel → Logs la línea JSON de la cola (`totalMs` < 60.000, sin 429) con Provet 5904 |
+| C-05b | | | |
 | C-08a | | | |
 | C-08b | | | |
 | C-08c | | | |

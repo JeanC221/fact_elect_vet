@@ -151,6 +151,41 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
 - **C — Corte a producción** (esta semana; **Opus**: DIAN, dinero, credenciales). No existe aún un checklist de corte: la
   sesión lo escribe primero y luego guía a Jean paso a paso. Cierra con la primera emisión real los pendientes de T9
   (ciudad), T10 (redondeo, 429) y T11 (P-1).
+  **Avance (2026-10-14):** el `PROVET_BASE_URL` de sandbox (`awstest.provetcloud.com/5904`) da 404 incluso sin token
+  (tenant inexistente). Con `https://provetcloud.com/5904/api/0.1` y las credenciales locales de Jean,
+  `scripts/verificar-permisos-provet.ts` (solo GET) da **200 en los 9 endpoints** (`/consultation/` count=15759: tenant real
+  de la clínica). Provet a producción en Vercel: 👤 Jean. **Regla hasta el corte de Siigo: nadie emite** (una emisión
+  sandbox sobre una consulta real la dejaría marcada como facturada). `partial_refund`: no aplica (resuelto el 2026-10-07;
+  exige escritura de facturas y la app no lo necesita, EVIDENCIA §2.11).
+  **🔴 Bloqueo hallado (2026-10-14), primera microtarea de C (Opus):** con Provet de producción la cola agota
+  `QUEUE_BUDGET_MS` (60 s): pantalla «La API de Provet (/invoicerow/) no respondió en 0.125 s», «0 consultas», estado de
+  facturación sin verificar, NC sin cargar. Datos (`medir-t2.ts`, EVIDENCIA §2.11): ~125 consultas en 5 d, ~12,5 filas por
+  factura ⇒ `/invoicerow/?invoice__in=` de ~150 facturas ≈ 1.900 filas ≈ **38 páginas de 50 en serie** después de
+  consultas → (clientes ∥ pacientes ∥ facturas+208 NC ∥ teléfonos), cada página 0,6–1,5 s; T2 se midió con el sandbox
+  (39 consultas). Primero confirmar con la línea JSON de `summarizePoll` en los logs de Vercel (llamadas y ms por
+  endpoint); luego elegir arreglo (p. ej. filas bajo demanda al abrir/emitir y total desde la cabecera de `/invoice/`,
+  lotes de `invoice__in` en paralelo, `page_size` mayor con su peso, caché por factura) sin romper `findFullReversal`,
+  el gate de NC (T12) ni la regla anti-subfacturación de `firstPage`.
+  **Arreglo aplicado (2026-10-14, Claude, rama `claude/great-ride-8ekqyr`, sin desplegar):**
+  - **Logs de Vercel:** no consultables desde la sesión (conector de Vercel → **403** en runtime logs, igual que en C-01).
+    El diagnóstico queda por modelo + simulación, no por la línea `summarizePoll` real: confirmarlo tras desplegar (👤 Jean:
+    Vercel → Logs → buscar `"/invoicerow/"` y anotar `calls` y `totalMs`).
+  - **Cambio:** `/invoicerow/` se lee en **lotes de 20 facturas, 4 en paralelo** (`INVOICE_ROW_PLAN`, `provetApi.ts`);
+    el resto de `fetchByIds` sigue **en serie** (test). Mismo techo fail-loud (4.000 ids, ahora contado en ids), un lote
+    que falla tumba la lectura entera y frena los demás, filas concatenadas en orden de lote (igual que la lectura
+    serie). `findFullReversal`, gate de NC y `firstPage` sin tocar.
+  - **Mensaje engañoso corregido:** un timeout recortado por el presupuesto ahora es `request_budget_exhausted` (antes
+    «no respondió en 0.125 s»; el que se une a un vuelo ajeno no veía su `deadline` vencido y mostraba ese texto).
+  - **Simulación** (`scratchpad`, no en el repo; 125 consultas, 12 filas/factura, 208 NC, **1 s por página**):
+    antes **38,2 s** (filas 30,1 s), después **18,1 s** (filas 10,0 s); llamadas 42 → 44 (+1 página parcial por lote).
+    A 1,5 s/página el código anterior llega a ~57 s ⇒ coherente con el agotamiento observado.
+  - **Riesgo que NO resuelve (🟠):** el **peso** no baja. `/invoicerow/` (límite **100/min**) cuesta ~40 por lectura
+    completa; con `QUEUE_CACHE_TTL_MS` = 30 s son ~80/min por instancia, y dos instancias calientes pasarían de 100 ⇒ 429
+    (reintento ≤ 10 s, luego `requests_limit`). Antes no se veía porque la lectura serie no cabía 2 veces por minuto.
+    Siguiente paso si aparece 429 en logs: filas bajo demanda (cajón/emisión) o TTL mayor solo para filas; decisión de
+    Jean (cambia lo que la lista muestra: `totalMismatch`/`fullyReversed` en la fila).
+  - **Otro tramo serie que crece:** `fetchCreditNotes` (sin ventana, 208 NC = 5 páginas) corre en paralelo con
+    `consultation__in` y hoy no domina; crece ~linealmente con las NC de la clínica.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
   C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
   borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación
