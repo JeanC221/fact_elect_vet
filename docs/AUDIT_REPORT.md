@@ -8435,7 +8435,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     cambio; si pasa de 3 archivos de código, partir en M.2b-1 anulación / M.2b-2 parcial).
   - Cambio: §16.3-A (anulación por `attempt_started_at` µs; parcial por `idempotency_key`).
   - Aceptación: casos S2–S4 equivalentes para anulación y parcial en M.1, verdes; gates.
-  - **Hecho (2026-10-14, `HASH_M2B`, sin mergear).** 3 archivos de código + las 2 rutas (no se partió):
+  - **Hecho (2026-10-14, `e5f1904`, sin mergear).** 3 archivos de código + las 2 rutas (no se partió):
     `invoiceHistoryStore.ts` entra porque `recordAnnulment`/`recordPartialCreditNote` cierran el claim. **Parcial: clave
     + µs de `claimed_at`, no solo la clave** (§H M.1-1: el reintento reusa la clave; `credit_note_claims` no tiene
     `attempt_started_at` y `claimed_at` toma `now()` en cada adquisición, sin DDL). Anulación: solo µs de
@@ -8675,7 +8675,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
 | M.1 | `49cb647` | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
-| M.2b | `HASH_M2B` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
+| M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
