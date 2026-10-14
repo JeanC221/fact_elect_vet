@@ -8386,13 +8386,25 @@ pestaña cuenta como otro puesto durante ≤ 90 s (el bloqueo viejo expira solo 
 Orden: **M.1 → M.2a → M.2b → M.3** (seguridad, Opus) → M.4 … M.9 (UI, independientes entre sí salvo M.6b tras M.6a) →
 M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de seguridad (M.1–M.3) puede mergearse solo.
 
-- [ ] **M.1 — Suite de concurrencia real de claims (servicios)** — Modelo: **Opus**
+- [x] **M.1 — Suite de concurrencia real de claims (servicios)** — Modelo: **Opus**
   - Archivos: `src/services/claimsConcurrency.pg.test.ts` (nuevo).
   - Cambio: S1, S1b, S5, S6 de §16.1 con las funciones reales (no SQL copiado); S2–S4 como `it.fails` que documentan el
     hueco (los voltea M.2a/M.3). Esquema mínimo en un `schema` desechable, como 13.10.
   - Aceptación: con `TEST_PG_URL` (Postgres 16 local) verde; sin la variable, se salta; gates.
   - Commit: `test(claims): real-Postgres concurrency suite for invoice and credit-note claims (M.1)`.
+  - **Hecho (2026-10-14, (este commit), sin mergear).** 12 tests en el esquema desechable `tm1_claims` (DDL de producción:
+    `CHECK` de estado, `attempt_started_at NOT NULL`), pool de 30 conexiones precalentadas (`idleTimeoutMillis: 0`),
+    60 s por test. Medido contra Postgres 16.14 local: S1 (2/5/25 × 40) siempre 1 ganador y el claim con su clave;
+    S1b (5 × 40) 1 ganador; S5 (× 60) nunca los dos — reparto **58 anulación / 2 parcial** (otra corrida 57/3) — más
+    un caso determinista «parcial primero» (× 20, ambas anulaciones `blocked_by_partial`) porque la carrera casi no
+    cae en esa rama; S6 (× 60) siempre 1 `pending` + `exceeds` (7.000 + 7.000 > 10.000); **E11** (misma NC parcial
+    desde 5 PCs × 40, añadido) 1 claim + 4 `CreditNoteClaimConflictError`. S2–S4 `it.fails`; pasados a `it` fallan por
+    el hueco exacto (S2 `emitted`/`INV-A`, S3 fila borrada, S4 `unknown`). Como `it.fails` pasa con cualquier
+    excepción, el arranque común tiene su propio `it` normal, y el intento A se atrasa 7 min para que M.3 no rompa el
+    arranque. Sin `TEST_PG_URL`: 12 saltados. `/code-review high`: 7 hallazgos, 5 aplicados en el test; #2 y #3 → §H
+    (M.1-1, M.1-2).
 - [ ] **M.2a — Escrituras de emisión cercadas por intento** — Modelo: **Opus** (+ `/code-review high`)
+  - **Leer §H M.1-1 antes de implementar:** la cerca por `idempotency_key` no distingue el intento de su propio reintento.
   - Archivos: `src/services/invoiceClaims.ts`, `src/services/invoiceHistoryStore.ts`, `src/app/api/invoices/route.ts`.
   - Cambio: §16.3-A (factura). Fence miss ⇒ 200 con el documento + `claim.fence_miss` (outcome `uncertain`) y
     `history.persisted` según la fila.
@@ -8467,7 +8479,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
-| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Abierto hasta M.2a/M.2b/M.3. **Hasta entonces: no usar «Desbloquear» en un claim de menos de 10 min** (instrucción a Jean/admin) |
+| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Abierto hasta M.2a/M.2b/M.3. **Hasta entonces: no usar «Desbloquear» en un claim de menos de 10 min** (instrucción a Jean/admin). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
 | R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
@@ -8616,6 +8628,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
 | plan T13 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14: desglose de T13 (21 microtareas, 6 👤). Medido en `1a68fa3`: fixtures de `src/mocks` en 2 chunks del navegador (`CLI-001`, «María García López», id de pago `10948`) importados por la cola, `page.tsx` (drawer y payload) y Ajustes → Mapeo; el servidor rechaza un id mock antes del claim. Historial: la UI ya pagina en el cliente; el servidor manda la tabla entera cada 20 s y valida el arreglo entero (D4); 5 consumidores dependen de la tabla completa (respaldo de la cola, NC parcial, contador DIAN, panel DIAN, búsqueda/orden). Producción (MCP, solo lectura): 6 filas, ~752 B/fila, sin índice en `created_at`, 0 NC; `catalog_mapping.payments` con 3 ids idénticos al fixture (sin verificar en Siigo). Descarga: NC por `/v1/invoices/` (`siigoApi.ts:286`), GET a 120 s con el cuerpo sin tope, token sin deadline, sin `maxDuration`; `siigoAuth` ya usa `fetchWithTimeout` (§H 1.9 desactualizado). SDK oficial: `/v1/credit-notes/{id}/pdf` sí, XML de NC no. README: 3 variables inexistentes, 8 sin documentar, TTL 24 h (real 8 h), `middleware.ts`. Diseño: offset + total con lista blanca de orden, validación por fila, sin índice nuevo; CSP por medición en vez de colector. `tsc` 0, vitest 3.895/144, `next build` exit 0 |
 | plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
+| M.1 | (este commit) | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9511,3 +9524,17 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   ellos. Destino: refactor que quite los tres arreglos de la firma, haga `detail` obligatorio y `hasCreditNote`
   requerido, migrando los tests con fixtures (Opus: toca el payload de emisión). Hoy sin efecto: nada de producción
   entra por esa rama.
+- **(M.1-1, abierto, 🔴 para M.2a) La cerca de §16.3-A por `idempotency_key` no separa un intento de su reintento.**
+  `page.tsx:323-327` genera `idemKey` una vez y `retryWithBackoff` (`errorTranslator.ts:524-542`) reenvía el mismo
+  `X-Idempotency-Key` en cada reintento; igual en la anulación (`page.tsx:236-239`). Secuencia: A (clave K) en vuelo,
+  el navegador da A por fallido y reintenta A' (también K) tras un «Desbloquear» del admin ⇒ A' toma el claim; las
+  escrituras tardías de A con `AND idempotency_key = K` siguen casando con el claim de A' ⇒ E8 sigue abierto. Destino:
+  M.2a/M.2b cercan por la identidad del intento que ya usa el reconciliador (`attempt_started_at` en µs,
+  `claimReconciliationStore.ts:55`) o por un token generado en el servidor, un mismo mecanismo para los tres flujos.
+  Fuente: `/code-review high` de M.1; verificado en el código.
+- **(M.1-2, abierto, 🟠) El panel de Emisiones Bloqueadas muestra la edad de `claimed_at`, no la del intento.**
+  `InvoiceClaimsPanel.tsx:231` pinta «Bloqueada {formatClaimAge(c.claimedAt)}»; `acquireAnnulmentClaim` solo mueve
+  `attempt_started_at`, así que una anulación de hace 1 min aparece «bloqueada» desde la emisión (días o semanas) y la
+  instrucción provisional de R-M1 («no desbloquear un claim de menos de 10 min») no se puede seguir en anulaciones.
+  Destino: M.3 (el rechazo por edad usa `attempt_started_at` y el panel debe mostrar esa misma edad). Mitigación
+  hasta M.3 anotada en R-M1.
