@@ -35,7 +35,11 @@ const relId = (v: unknown): string | null => {
   return m ? m[1] : s;
 };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const safeEnum = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9_ -]{0,30}$/.test(v) ? v || "(vacío)" : `(${typeof v})`);
+const STATUS: Record<string, string> = { "0": "Draft", "1": "Sent", "2": "Open", "3": "Finalized", "4": "Invoicing", "99": "Voided" };
+const safeEnum = (v: unknown) => {
+  const s = typeof v === "number" ? String(v) : typeof v === "string" && /^[A-Za-z0-9_ -]{0,30}$/.test(v) ? v : null;
+  return s === null ? `(${typeof v})` : `${s}${STATUS[s] ? ` ${STATUS[s]}` : ""}`;
+};
 
 let calls = 0;
 class RateLimited extends Error {}
@@ -131,8 +135,21 @@ async function main(): Promise<void> {
     L(`| ${label} | ${sel.length} | ${sel.reduce((a, c) => a + c.n, 0)} |`);
   }
   L();
-  const top = [...counts].sort((a, b) => b.n - a.n).slice(0, 5);
-  L("Las 5 mayores (id de factura · filas · status · NC):");
+  const byStatus = new Map<string, { inv: number; rows: number; big: number }>();
+  for (const c of counts) {
+    const st = safeEnum(byId.get(c.id)!.status);
+    const e = byStatus.get(st) ?? { inv: 0, rows: 0, big: 0 };
+    e.inv++;
+    e.rows += Math.max(c.n, 0);
+    if (c.n > 200) e.big++;
+    byStatus.set(st, e);
+  }
+  L("| status de la factura | facturas | filas | facturas con > 200 filas |");
+  L("|---|---|---|---|");
+  for (const [st, e] of [...byStatus].sort((a, b) => b[1].rows - a[1].rows)) L(`| ${st} | ${e.inv} | ${e.rows} | ${e.big} |`);
+  L();
+  const top = [...counts].sort((a, b) => b.n - a.n).slice(0, 16);
+  L("Las 16 mayores (id de factura · filas · status · NC):");
   for (const t of top) {
     const inv = byId.get(t.id)!;
     L(`- factura ${t.id} · ${t.n} filas · status=${safeEnum(inv.status)} · credit_note=${String(inv.credit_note)} · consulta ${relId(inv.consultation) ?? "—"}`);
@@ -140,7 +157,7 @@ async function main(): Promise<void> {
   L();
 
   if (!stopped) {
-    for (const t of top.slice(0, 3)) {
+    for (const t of (process.env.MUESTREO === "1" ? top.slice(0, 3) : [])) {
       console.error(`Muestreando filas de la factura ${t.id}…`);
       try {
         const p1 = await getJson(`${base}/invoicerow/?page=1&page_size=50&invoice__in=${t.id}`, token);
