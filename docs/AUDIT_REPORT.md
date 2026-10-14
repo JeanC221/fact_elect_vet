@@ -121,7 +121,7 @@ de ellos**):
 de seguridad y puede adelantarse** tras T1 si se va a operar en producción
 antes de terminar el bloque C (se adelantó: cerrada en §5.4); y **T4 se ejecuta
 ANTES que T3** (decisión de Jean, 2026-10-03; desglose en §6). Orden vigente:
-T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8, abiertos: 13.16 👤, 13.17) → **T7**
+T1 ✓ → T2 ✓ → T12 ✓ → T4 ✓ → T3 (§7, abierta solo 3.14/3.15) → T6 ✓ → T5 ✓ → T11 ✓ (§10.6, abierta P-1) → T9 ✓ (§11.6, abierta `{Co, 08, 08001}` sin observar en Siigo) → T10 ✓ (§12.6, abiertos: NC parcial sin guard, `Partner-Id`/URL en Vercel 👤) → T8 ✓ (§13.6, abiertos: un solo `admin`, scrypt 2^17 sin medir en Vercel) → T13 ✓ (§14.8; 13.16 hecha por Jean 2026-10-14, sin el tamaño anotado; 13.17 opcional, no se hará) → **T7**
 (orden revisado el 2026-10-06 a propuesta de Claude, **aprobado por Jean**; sustituye al del 2026-10-05, cuyo autor no
 consta en el informe: `… → T8 → T10 → T9 → T7 → T13`. Criterio: primero lo que evita documentos rechazados por la DIAN
 o mal emitidos, luego identidad, luego limpieza y UX. **Juicio, no medición:** no se leyó el código de T9/T10; si la
@@ -7932,15 +7932,17 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     (`/repair`, `/{invoiceId}`) y comentarios. Cierra el riesgo (b) de 13.11 (lectura completa con `statement_timeout`).
   - Depende de: 13.13 y 13.14 **desplegadas** (un despliegue después).
 
-- [ ] **13.16 — 👤 Verificación en producción del historial paginado**
+- [x] **13.16 — 👤 Verificación en producción del historial paginado** — hecha por Jean (2026-10-14); tamaño sin anotar
   - Modelo: **Sonnet** (docs).
   - Qué hace Jean: abrir el historial, cambiar página/tamaño/orden, buscar por nombre y por número; en la pestaña
     «Red» del navegador anotar el tamaño de la respuesta del sondeo.
   - Aceptación: anotado aquí; respuesta del sondeo < 50 kB.
   - Commit: `docs: record T13 history pagination check`
   - Depende de: 13.15 desplegada.
+  - **Resultado (2026-10-14):** Jean dijo haber hecho la verificación en producción (historial, página/tamaño/orden, búsqueda) y que «todo funciona». **No pasó el
+    tamaño de la respuesta del sondeo**, así que el criterio «< 50 kB» no está medido con cifra: B5 queda «observado sin cifra».
 
-- [ ] **13.17 — Medición de la CSP en modo enforce (local)**
+- [ ] **13.17 — Medición de la CSP en modo enforce (local)** — **no se hará** (decisión de cierre, 2026-10-14): la CSP ya está en enforce y Jean confirmó el uso normal
   - Modelo: **Sonnet**.
   - Archivos: `scripts/medir-csp.ts` (nuevo); `playwright-core` como `devDependency` (pregunta 6) usando el Chromium
     preinstalado (`/opt/pw-browsers`).
@@ -8099,16 +8101,15 @@ no se corrió en esta microtarea (solo docs); la última medición de bundle es 
 | B9 CSP Report-Only sin colector | ✅ con excepción | Sin colector (decisión 14.3-D). 13.18: 0 líneas «[Report Only] Refused to …» en producción; 13.19: enforce. **13.17 no se hizo:** el script local con Chromium no existe (`scripts/medir-csp.ts` ausente, `playwright-core` no está en `package.json`) ⇒ la política se activó con la medición de Jean en producción, que el diseño (14.3-D) pedía **además** de la local. Nadie re-midió el análisis de nonces de Next 14 contra 16.3.4; `'unsafe-inline'` se mantiene |
 | B10 «Anular» en filas de NC | ✅ | 13.8: `InvoiceHistory.tsx:72,192,200`; `page.tsx:183` |
 
-**T13 cerrada con excepciones. Lo que no está:**
-1. 👤 **13.16:** abrir el historial en producción, cambiar página/tamaño/orden, buscar por nombre y por número, y anotar el
-   tamaño de la respuesta del sondeo (< 50 kB). Sin esto B5 es «cierto en código, no observado».
-2. **13.17 sin hacer** (ver B9). Si se quiere la medición local de CSP, es una microtarea suelta; la política ya está
-   en enforce y Jean confirmó el uso normal tras el despliegue (13.19).
-3. **XML:** de NC no hay endpoint que responda (13.9) ⇒ botón deshabilitado, «Descárguelo desde Siigo Nube». De **factura**:
-   400 `invalid_document` en sandbox; no se ocultó el botón. Falta medir una factura aceptada por la DIAN (GET de solo
-   lectura en producción, decisión de Jean).
+**T13 cerrada (actualizada el 2026-10-14). Lo que queda, sin trabajo de código:**
+1. ~~👤 **13.16**~~ **Hecha por Jean (2026-10-14)**: historial paginado verificado en producción, «todo funciona». Falta solo la **cifra** del tamaño del sondeo (< 50 kB):
+   sin ella B5 es «observado, sin medir». No bloquea.
+2. **13.17 no se hará** (ver B9): la política ya está en enforce y Jean confirmó el uso normal tras el despliegue (13.19). Se reabre solo si aparece una violación.
+3. **XML:** de NC no hay endpoint que responda (13.9) ⇒ botón deshabilitado, «Descárguelo desde Siigo Nube» (XML de NC **no medido en producción**).
+   De **factura**: ~~falta medir una aceptada por la DIAN~~ **medido el 2026-10-14 en producción** (`FV-3-19627`, `FV-3-19625`, `FV-3-19626`): HTTP 200,
+   `{id, base64}` → XML (40–49 kB), 0,3–0,6 s ⇒ **el botón XML se queda**, sin cambio de código (`EVIDENCIA`/§13.9, `scripts/medir-t13-factura-produccion.ts`).
 4. **Tiempo de las descargas:** 30 s por petición con picos medidos de 19,4 s para un PDF de sandbox.
-5. 👤 **Vercel:** borrar `SIIGO_SANDBOX_MODE` cuando quiera (el código ya no la lee en la app).
+5. ~~👤 **Vercel:** borrar `SIIGO_SANDBOX_MODE`~~ **Hecho por Jean (2026-10-14)**, con redespliegue.
 6. **Fuera de alcance, sin cambio:** guard de servidor para B9 de T5 (historial sin claim), Zod de los stores de claims, índice
    duplicado de `invoices.consultation_id`, T7 y la decisión de hosting (§14.7).
 7. `/code-review` de 13.3 y 13.10 «recomendado»: 13.3 no se ejecutó; 13.10 se revisó en `f2be43f`.
