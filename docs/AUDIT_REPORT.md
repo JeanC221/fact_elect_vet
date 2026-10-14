@@ -151,6 +151,12 @@ Jean): pasar a Pro **antes** de facturar en serio. No se separan front/lógica/b
 - **C — Corte a producción** (esta semana; **Opus**: DIAN, dinero, credenciales). No existe aún un checklist de corte: la
   sesión lo escribe primero y luego guía a Jean paso a paso. Cierra con la primera emisión real los pendientes de T9
   (ciudad), T10 (redondeo, 429) y T11 (P-1).
+  **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
+  C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
+  borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación
+  del corte: `/settings/credentials` decía «modo Producción» aunque el `PUT` fallara, y la barra de navegación y Mapeo
+  decían «Sandbox» fijo (ahora `EmissionModeTag` muestra el modo que responde el servidor). Sin pasos de Jean aún;
+  el registro paso a paso vive en §6 de `CORTE_PRODUCCION.md`.
 - **T14 — Rediseño visual «igual pero mejor»** (semana siguiente; planificación **Opus**, ejecución **Sonnet** por
   pantalla). Sin cambios funcionales. Lo funcional se da por terminado salvo T7 y 8.23.
 

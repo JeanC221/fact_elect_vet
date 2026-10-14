@@ -5,6 +5,7 @@ import { type LucideIcon, Cog, Home, LogOut, Settings, User } from "lucide-react
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
+import { EmissionModeTag } from "@/components/EmissionModeTag";
 
 interface NavItem {
   href: string;
@@ -29,7 +30,7 @@ function readIsAdmin(): boolean {
 
 /**
  * Clinical-nav bar used by the dashboard and settings pages.
- * Highlights the active route; Sandbox badge + logout on the right.
+ * Highlights the active route; server-confirmed emission mode + logout on the right.
  * Admin-only links (Credenciales, Catálogo) are hidden for non-admins
  * based on the vet_role cookie; proxy.ts enforces the real guard.
  * Clinical palette, compact p-1, rounded-md, max 6px borders.
@@ -62,7 +63,7 @@ export function NavBar() {
         </nav>
       </div>
       <div className="flex items-center gap-3">
-        <span className="text-xs text-muted">Sandbox</span>
+        <EmissionModeTag />
         <form action={logoutAction}>
           <button
             type="submit"

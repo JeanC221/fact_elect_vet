@@ -14,6 +14,7 @@ import {
   type CredentialsConfig,
   type EnvironmentMode,
 } from "@/mappers/credentials";
+import { modeSaveOutcome } from "@/mappers/emissionModeState";
 import { apiRequest } from "@/services/apiClient";
 
 const STORAGE_KEY = "fact_vet.credentialsConfig";
@@ -32,7 +33,7 @@ export default function CredentialsPage() {
   const [mode, setMode] = useState<EnvironmentMode>("sandbox");
   const [configured, setConfigured] = useState<Record<string, boolean>>(emptyConfigured);
   const [loaded, setLoaded] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [readWarning, setReadWarning] = useState(false);
 
   useEffect(() => {
@@ -68,7 +69,7 @@ export default function CredentialsPage() {
   }, []);
 
   const handleSave = useCallback(
-    (values: Credentials, nextMode: EnvironmentMode) => {
+    async (values: Credentials, nextMode: EnvironmentMode) => {
       // Validate formats before recording the configured flags.
       credentialsSchema.parse(values);
       const nextConfigured: Record<string, boolean> = Object.fromEntries(
@@ -79,16 +80,22 @@ export default function CredentialsPage() {
         configured: nextConfigured,
         updatedAt: new Date().toISOString(),
       };
-      
-      window.localStorage.setItem(STORAGE_KEY, serializeCredentialsConfig(config));
-      apiRequest("/api/emission-mode", {
+
+      // Only a 2xx from the server counts: the mode lives in Postgres, and a
+      // toast claiming "Producción" after a failed PUT is how a cutover goes
+      // wrong silently. Nothing local changes unless the server stored it.
+      const response = await apiRequest("/api/emission-mode", {
         method: "PUT",
         body: serializeCredentialsConfig(config),
-      }).catch(() => { /* offline/network error — local state already updated */ });
-      setMode(nextMode);
-      setConfigured(nextConfigured);
-      setToast(`Credenciales validadas — modo ${nextMode === "production" ? "Producción" : "Sandbox"}`);
-      setTimeout(() => setToast(null), 2500);
+      }).catch(() => null);
+      const outcome = modeSaveOutcome(response, nextMode);
+      if (outcome.saved) {
+        window.localStorage.setItem(STORAGE_KEY, serializeCredentialsConfig(config));
+        setMode(nextMode);
+        setConfigured(nextConfigured);
+      }
+      setToast({ ok: outcome.saved, text: outcome.message });
+      setTimeout(() => setToast(null), outcome.saved ? 2500 : 8000);
     },
     [configured],
   );
@@ -165,8 +172,17 @@ export default function CredentialsPage() {
         </section>
       </div>
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-status-accepted-border bg-status-accepted-bg px-3 py-2 text-sm font-semibold text-status-accepted-text">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />{toast}
+        <div
+          role={toast.ok ? "status" : "alert"}
+          className={
+            "fixed bottom-4 right-4 z-50 flex max-w-md items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold " +
+            (toast.ok
+              ? "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text"
+              : "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text")
+          }
+        >
+          {toast.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
+          {toast.text}
         </div>
       )}
     </main>
