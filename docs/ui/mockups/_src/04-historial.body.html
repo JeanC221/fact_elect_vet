@@ -5,7 +5,7 @@
   <p class="muted">Todos los datos son ficticios. Los mensajes «de la DIAN» y «de Siigo» que se ven en los recuadros textuales son ejemplos inventados: en la app se muestra el texto real, sin cambiarlo.</p>
 </div>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-lista-{w}.png,04-historial-filtro-aceptadas-{w}.png,04-historial-filtro-rechazadas-{w}.png,04-historial-filtro-anuladas-{w}.png,04-historial-filtro-borradores-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-01</span><h2>Historial con datos</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -37,7 +37,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-cargando-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-02</span><h2>Cargando (primera vez y al cambiar de página)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Filas de relleno del mismo alto que las reales (skeleton), en vez de «Cargando historial…».</li><li>Al cambiar de página o filtro, la tabla se atenúa y aparece «Actualizando…» junto al conteo.</li></ul></div>
@@ -55,7 +55,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-vacio-{w}.png,04-historial-busqueda-sin-resultados-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-03</span><h2>Vacío y sin resultados</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Dos textos distintos: «Todavía no hay documentos» (vacío real) y «Ningún documento coincide» con botón «Quitar filtros» (filtro/búsqueda).</li></ul></div>
@@ -74,7 +74,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-error-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-04</span><h2>No se pudo leer el historial</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Aviso rojo con título, explicación y botón «Reintentar ahora». Dice que se reintenta solo cada 20 s.</li><li>Si hay filas viejas, se muestran atenuadas con «Datos de las 10:41».</li></ul></div>
@@ -92,7 +92,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-detalle-rechazo-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-05</span><h2>Factura rechazada por la DIAN</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>El aviso global pasa a tener tres partes: qué pasó, qué significa y qué hacer, con «Ver rechazadas» (activa el filtro).</li><li>El detalle de la fila se abre bajo la fila, a 13 px (hoy 10 px). El texto de la DIAN se muestra <b>tal cual</b>, en un recuadro aparte con la etiqueta «Mensaje de la DIAN».</li></ul></div>
@@ -120,7 +120,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-snapshot-drawer-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-06</span><h2>«Lo que se envió» (solo lectura)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Título con el número legible y el tipo: «Factura FE-1-2181 · lo que se envió».</li><li>Etiquetas a 12 px y valores a 14 px. El CUFE se explica: «Código único de la DIAN».</li><li>«— (sin timbrar)» → «Todavía no lo asigna la DIAN». Cierra con Esc, como los otros.</li></ul></div>
@@ -143,7 +143,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-anular-modal-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-07</span><h2>Confirmar anulación (factura completa)</h2><span class="pg-ab">Opción A</span></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -171,7 +171,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="" data-before-note="No existe hoy: es nuevo en la propuesta.">
   <div class="pg-state-h"><span class="pg-id">H-07B</span><h2>Confirmar anulación: escribir el número</h2><span class="pg-ab">Opción B</span></div>
   <div class="pg-why">
     <div><b>Qué cambia respecto a A</b><ul><li>Además del motivo, hay que escribir el número «2181» para habilitar el botón.</li></ul></div>
@@ -195,7 +195,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-anular-enviando-{w}.png,04-historial-anular-error-{w}.png,04-historial-anular-error-409-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-08</span><h2>Anulando (en curso, con reintentos)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Se ve el progreso: «Enviando a Siigo… intento 2 de 5» y la indicación de no cerrar ni recargar.</li></ul></div>
@@ -217,7 +217,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-anular-respuesta-perdida-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-09</span><h2>Anulación: respuesta perdida (no se sabe si se creó)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>El mensaje actual se conserva (ya es correcto) y gana título y pasos.</li><li>El botón rojo desaparece: solo queda «Entendido, cerrar». Así no se puede emitir dos veces mientras el texto dice «no la vuelva a emitir».</li></ul></div>
@@ -239,7 +239,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="04-historial-anular-exito-{w}.png,04-historial-descarga-pdf-toast-{w}.png,04-historial-consulta-dian-toast-{w}.png,04-historial-consulta-dian-limitada-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-10</span><h2>Avisos flotantes (toasts) según gravedad</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>El aviso flotante verde queda <b>solo</b> para éxitos y se cierra solo a los 5 s.</li><li>Advertencias y errores (rechazo de la DIAN, descarga fallida, sin conexión) van en ámbar o rojo, con ícono propio, y <b>no se cierran solos</b>.</li><li>Se anuncian al lector de pantalla (<code>role="status"</code> / <code>alert</code>).</li></ul></div>
@@ -255,7 +255,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="05-notas-credito-lista-con-vencidas-{w}.png,05-notas-credito-error-badge-en-cola-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-11</span><h2>Pestaña «Notas crédito» con pendientes y vencidas</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -282,7 +282,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="05-notas-credito-vacia-{w}.png,05-notas-credito-cargando-{w}.png,05-notas-credito-error-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-12</span><h2>Notas crédito: vacío, cargando y error</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Vacío dentro del mismo panel (hoy es un párrafo suelto con otro estilo, <code>page.tsx:461</code>).</li><li>Error con título y botón; se quita «para no dar una falsa tranquilidad» (razón interna) y se dice qué hacer.</li><li>En la pestaña, el «!» rojo pasa a «sin datos», con ícono.</li></ul></div>
@@ -301,7 +301,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="05-notas-credito-drawer-parcial-{w}.png,05-notas-credito-drawer-parcial-emitiendo-{w}.png,05-notas-credito-drawer-parcial-error-409-{w}.png,05-notas-credito-drawer-parcial-error-502-{w}.png,05-notas-credito-drawer-parcial-exito-{w}.png,05-notas-credito-drawer-parcial-sin-factura-original-{w}.png">
   <div class="pg-state-h"><span class="pg-id">H-13</span><h2>Confirmar nota crédito parcial</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>

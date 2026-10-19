@@ -5,7 +5,7 @@
   <p class="muted">Todos los datos son ficticios. Los mensajes «de la DIAN» y «de Siigo» que se ven en los recuadros textuales son ejemplos inventados: en la app se muestra el texto real, sin cambiarlo.</p>
 </div>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-abierto-{w}.png,03-drawer-listo-para-emitir-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-01</span><h2>Panel listo para emitir</h2><span class="pg-ab">Opción A · recomendada</span></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -28,7 +28,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="" data-before-note="No existe hoy: es nuevo en la propuesta.">
   <div class="pg-state-h"><span class="pg-id">E-01B</span><h2>Confirmación aparte antes de emitir</h2><span class="pg-ab">Opción B</span></div>
   <div class="pg-why">
     <div><b>Qué cambia respecto a A</b><ul><li>Al pulsar «Emitir» aparece una ventana con el resumen y «Sí, emitir a la DIAN».</li></ul></div>
@@ -47,7 +47,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-validacion-pie-{w}.png,03-drawer-validacion-correo-nit-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-02</span><h2>Faltan datos: el botón dice qué falta</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -65,7 +65,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-pago-descuadrado-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-03</span><h2>El pago no cuadra con el total</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>La barra de cuadre usa pesos con formato (hoy «85000 COP» crudo, <code>ReconciliationBar.tsx:24,30,43</code>) y dice la diferencia en palabras: «Faltan $ 5.000».</li><li>Se ve también con el editor de valor cerrado (hoy solo cambia el color del número, <code>QuickEditDrawer.tsx:296</code>).</li></ul></div>
@@ -81,7 +81,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-items-sin-mapear-{w}.png,03-drawer-error-autenticacion-siigo-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-04</span><h2>Algo que solo administración puede arreglar</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -101,7 +101,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-bloqueado-otro-puesto-{w}.png,03-drawer-bloqueo-no-verificable-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-05</span><h2>Otra persona tiene abierta esta consulta</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -121,7 +121,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-emitiendo-otro-puesto-{w}.png,03-drawer-facturada-otro-puesto-{w}.png,03-drawer-error-conflicto-409-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-06</span><h2>Ya la están emitiendo o ya se facturó en otro PC</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Aviso arriba con título y la acción como botón, no como texto subrayado (hoy «Cerrar» y «Revisé los datos» parecen enlaces de 4 px de radio, <code>QuickEditDrawer.tsx:203,210</code>).</li><li>El botón de emitir se reemplaza por el motivo: «No se puede emitir: ya está facturada (FE-1-2187)».</li></ul></div>
@@ -139,7 +139,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-emitiendo-{w}.png,03-drawer-error-siigo-429-{w}.png,03-drawer-error-siigo-caido-reintentando-{w}.png,03-drawer-error-siigo-caido-cola-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-07</span><h2>Emitiendo (y Siigo ocupado)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Se quita el desenfoque (spec 03 §6 prohíbe vidrio esmerilado; hoy <code>backdrop-blur-sm</code>, <code>QuickEditDrawer.tsx:187</code>).</li><li>El progreso queda en el pie, donde estaba el botón, y el formulario se ve atenuado: se sigue viendo a quién se factura.</li><li>«Servidor de facturación ocupado · Reintentando (2/5)» → «Siigo está ocupado. Reintentando… intento 2 de 5. No cierre el panel».</li></ul></div>
@@ -153,7 +153,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-error-dian-rechazo-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-08</span><h2>La DIAN rechazó la factura</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Aviso rojo con tres partes: qué pasó, el mensaje de la DIAN <b>textual</b> en un recuadro, y qué hacer (corregir en Siigo Nube, no reemitir aquí).</li><li>El botón queda bloqueado con el motivo.</li></ul></div>
@@ -171,7 +171,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-error-datos-invalidos-{w}.png,03-drawer-error-generico-500-{w}.png,03-drawer-error-siigo-caido-final-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-09</span><h2>Error que la persona puede corregir (se ve el texto amable, no el crudo)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -191,7 +191,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-error-respuesta-perdida-{w}.png,03-drawer-respuesta-perdida-reabierto-{w}.png,03-drawer-error-no-verificada-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-10</span><h2>No se sabe si la factura se creó (Siigo no respondió)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -211,7 +211,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-modo-sin-confirmar-{w}.png,03-drawer-modo-verificando-{w}.png,03-drawer-modo-cache-produccion-{w}.png,03-drawer-modo-cache-sandbox-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-11</span><h2>No se pudo confirmar el modo (Pruebas o Producción)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Sin «Sandbox» ni «timbrar»: «No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión está bloqueada».</li><li>«Reintentar» como botón normal de 12 px (hoy 10 px, <code>EmissionModeBanner.tsx:43</code>).</li></ul></div>
@@ -227,7 +227,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-nota-credito-asociada-{w}.png,03-drawer-totales-no-cuadran-{w}.png,03-drawer-provet-cambio-datos-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-12</span><h2>Consulta con nota crédito en Provet o totales que no cuadran</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>El aviso se divide en qué pasó y qué hacer, con los dos valores en grande.</li><li>«Confirmo que el neto mostrado es correcto.» → «Revisé las líneas: el valor a facturar es $ 70.000» (nombra la cifra).</li></ul></div>
@@ -246,7 +246,7 @@
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-exito-toast-{w}.png">
   <div class="pg-state-h"><span class="pg-id">E-13</span><h2>Factura emitida</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>El aviso de éxito dice número, cliente y valor; el CUFE no va en el aviso (hoy un código largo partido con <code>break-all</code>, <code>page.tsx:400,475</code>).</li><li>Si quedó «esperando a la DIAN», el aviso es ámbar y explica que no hay que hacer nada (hoy «guardada como borrador … pendiente de timbrar», en verde).</li><li>La fila pasa a «Facturada · FE-1-2191» un momento antes de salir de «Por facturar».</li></ul></div>

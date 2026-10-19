@@ -400,7 +400,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   <p class="muted">Responda por ID: «Q-03 sí», «Q-09 no», «Q-01 cambia X».</p>
 </div>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-lista-por-facturar-{w}.png,02-cola-filtro-todas-{w}.png,02-cola-pagina-2-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-01</span><h2>Cola con consultas por facturar (menú incluido)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -434,7 +434,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-cargando-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-02</span><h2>Cargando la cola</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Filas de relleno del alto real en vez de una fila con «Cargando consultas desde Provet…».</li><li>«Facturar» no aparece hasta que la fila está verificada (hoy aparece deshabilitado sin explicación).</li></ul></div>
@@ -452,7 +452,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-estado-no-verificado-{w}.png,02-cola-boton-deshabilitado-hover-{w}.png,02-cola-filtro-en-curso-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-03</span><h2>Varios PCs a la vez: estados en la fila</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -496,7 +496,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-vacia-por-facturar-{w}.png,02-cola-busqueda-sin-resultados-{w}.png,02-cola-vacia-provet-sin-datos-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-05</span><h2>Nada por facturar</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Estado vacío centrado y tranquilo: «No hay consultas por facturar», con la hora de la última actualización y cuántas esperan en Provet.</li><li>El diagnóstico «ventana de sincronización / credenciales de Provet» se reescribe: «Si esperaba ver consultas, avise a administración».</li></ul></div>
@@ -515,7 +515,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-provet-caido-real-{w}.png,02-cola-provet-tiempo-agotado-{w}.png,02-cola-refresco-toast-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-06</span><h2>Provet no responde (se muestra la última lista)</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -540,7 +540,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-sin-conexion-{w}.png,02-cola-provet-429-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-07</span><h2>Sin internet · Provet saturado (429) · servidor de la app caído</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
@@ -565,7 +565,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="02-cola-sesion-expirada-401-{w}.png,02-cola-sesion-expirada-401-historial-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-08</span><h2>La sesión venció</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Hoy un 401 se ve como «Sesión requerida.» dentro del aviso de Provet, sin botón (<code>routeAuthz.ts:38</code>).</li><li>Propuesta: ventana que tapa la pantalla: «Su sesión terminó (dura 8 horas)» + «Iniciar sesión otra vez». Si había un panel abierto sin emitir, se avisa que hay que volver a abrir la consulta.</li></ul></div>
@@ -584,7 +584,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-modo-sandbox-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-09</span><h2>Modo Pruebas visible en toda la app</h2><span class="pg-ab">Opción A</span></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>En modo Pruebas, además de la etiqueta, una franja ámbar fina bajo el menú: «Modo Pruebas: nada de lo que emita llega a la DIAN ni tiene validez legal».</li><li>En Producción no hay franja (estado normal). Si no se pudo verificar el modo, la etiqueta es roja con «?» y la franja lo dice.</li></ul></div>
@@ -604,7 +604,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="03-drawer-modo-produccion-{w}.png,03-drawer-modo-sandbox-{w}.png,03-drawer-modo-sin-confirmar-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-10</span><h2>Las tres etiquetas de modo</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Mismos colores en todas las pantallas: Producción verde, Pruebas ámbar, sin verificar rojo. Hoy, en Credenciales, Producción es <b>rojo</b> y Pruebas verde (<code>CredentialsForm.tsx:23-26</code>).</li><li>Cada etiqueta lleva ícono y explica al pasar el cursor (y con lector de pantalla).</li></ul></div>
@@ -621,7 +621,7 @@ body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI",
   </template>
 </section>
 
-<section class="pg-state" data-frame data-before="">
+<section class="pg-state" data-frame data-before="12-error-pagina-error-{w}.png,11-no-encontrada-pagina-{w}.png">
   <div class="pg-state-h"><span class="pg-id">Q-11</span><h2>Error de pantalla y página no encontrada</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul><li>Un solo título para los dos errores de la app: «Esta pantalla no cargó».</li><li>«Recargar» en <code>global-error</code> recarga de verdad (hoy llama a <code>reset()</code>).</li><li>El código de referencia, en una caja que se puede copiar, a 12 px (hoy 10 px).</li><li>Se quita el emoji ⚠️ y se usan los mismos estilos (hoy <code>global-error</code> trae colores a mano).</li></ul></div>

@@ -8291,7 +8291,7 @@ perdida, rechazo DIAN, confirmaciones irreversibles, modo Pruebas/Producción). 
 | Qué | Dónde |
 |---|---|
 | Mockups «antes → propuesta», autónomos (CSS/JS en línea, sin dependencias externas), 1366×768 y 1920×1080, datos ficticios | `docs/ui/mockups/*.html` (fuente en `docs/ui/mockups/_src/`, se regeneran con `node docs/ui/mockups/_src/build.mjs`) |
-| Capturas «antes» de cada pantalla y estado (Playwright, `next start` + Postgres 16 local con TLS, APIs interceptadas, datos ficticios) | `docs/ui/antes/*.png` + `docs/ui/antes/INDICE.md` (cómo se forzó cada estado y qué no se pudo forzar) |
+| Capturas «antes» de cada pantalla y estado (Playwright, `next start` + Postgres 16 local con TLS, APIs interceptadas, datos ficticios) | `docs/ui/antes/*.png` (**159**, 2026-10-19; login re-capturado tras el corte por límite de uso) + `docs/ui/antes/INDICE.md` (cómo se forzó cada estado). 72 de 75 tarjetas enlazan su captura; las 3 sin captura son estados que no existen hoy (E-02, H-08, AD-05) |
 | Investigación (fuentes) · diagnóstico · sistema visual · decisiones ⚠ | `docs/ui/mockups/index.html` |
 | Tabla de 38 mensajes hoy → propuesta, con su origen | `docs/ui/mockups/07-mensajes.html` |
 
