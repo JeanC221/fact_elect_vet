@@ -8603,10 +8603,24 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     **Limitación:** el cambio de estado lo simula el interceptor, no un claim real (eso lo cubre la suite `.pg` de
     M.6a). Postgres 16 local: los 158 archivos (incl. los 3 `.pg`) en verde con `TEST_PG_URL`. Gates: **4.258 tests**
     (4.196 + 62 saltados sin `TEST_PG_URL`; +13 sobre 4.245), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
-- [ ] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
+- [x] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
   - Archivos: `src/hooks/editLockController.ts`, `src/hooks/deviceIdStorage.ts`, `src/components/EditLockNotice.tsx` (+ tests).
   - Cambio: `parseHolder` conserva `name` («Andrea tiene abierta esta consulta…»); identidad de bloqueo por pestaña (§16.3-D).
   - Aceptación: tests del controlador (dos pestañas ⇒ la 2.ª ve aviso; cerrar una no libera la otra); gates.
+  - **Hecho (2026-10-19, `024e4be`, sin mergear).** Los 3 archivos declarados + 3 cambios de una línea (`useEditLock`,
+    `useConsultationQueue`, `useQueueStatePoll`: `getDeviceId` → `getTabId`). `getTabId()` (`deviceIdStorage.ts`): id nuevo
+    por carga de página, solo en memoria (nunca `localStorage`), mismo formato `DEVICE_ID_PATTERN`. Lo usan el bloqueo
+    **y** las lecturas de la cola/sondeo liviano como `X-Device-Id`, para que `editing.mine` signifique «esta pestaña»
+    (si no, la propia pestaña vería su bloqueo como ajeno). `getDeviceId` (localStorage) queda sin llamadores en la
+    app; se conserva por el diseño §16.3-D (sello compartido) y su test. `parseHolder` conserva `name` (recortado, ≤ 200;
+    ausente ⇒ texto genérico «otro puesto», Q6). Textos: «Andrea tiene abierta esta consulta desde 10:40. Si ambos la
+    emiten, solo se acepta la primera.» / «Andrea tomó esta consulta desde…»; sin nombre, los de antes. El servidor ya
+    devolvía `holder.name` (T8): sin cambio de servidor. Tests: +5 (aviso con/sin nombre; dos pestañas con un servidor
+    falso que aplica la regla real «DELETE solo libera lo propio» ⇒ la 2.ª ve aviso con el nombre y cerrar una no libera
+    la otra; `getTabId` estable, sin `localStorage`, distinto del `deviceId` y de otra carga). **Limitación:** sin
+    Playwright (no estaba en el aceptación); recargar una pestaña cuenta como otro puesto ≤ 90 s (§16.3-D). Gates:
+    **4.263 tests** (4.201 + 62 saltados sin `TEST_PG_URL`; +5 sobre 4.258), `tsc` 0, build exit 0. Sin `/code-review`
+    (modelo Sonnet); no se tocaron servicios ni `invoice_claims`.
 - [ ] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
   - Archivos: `src/mappers/queueStateWire.ts` (+ test), `src/components/ConsultationQueue.tsx`.
   - Cambio: el conjunto «facturada» compartido entre pestañas se aplica también sobre un `queueState` PENDIENTE más
