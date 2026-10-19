@@ -8728,6 +8728,17 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     (4.215 + 102 saltados sin `TEST_PG_URL`), `tsc` 0, build exit 0. Efecto esperado: de ~99 llamadas por carga a ~99
     por 30 s y por instancia; **no medido en producción** (verificar con `medir-cupo-multipc.ts` tras el despliegue). Con
     esto el sondeo de 60 s de M.9 sería viable, pero **no se activa** sin esa medición. Sin `/code-review` (Sonnet).
+  - **Re-medición tras M.13 (2026-10-19 17:14 UTC, producción).** Cola NC en frío: 99 llamadas / 23,6 s; **con las filas en
+    caché: 8 llamadas (solo `/invoice/`) / 5,0 s**; consultations 69 frío / 22 caliente; **0 × 429**. Confirma el diseño de
+    M.13: la 2.ª lectura no repite `/invoicerow/`. El modelo del script (`8178e31`) contaba el frío como si fuera por minuto
+    y exageraba; corregido (frío amortizado en 10 min por instancia, `INVOICE_ROW_CACHE_MAX_AGE_MS`). Proyección corregida
+    con estos datos: **el límite que manda es `/invoice/` (60/min)** y lo consume sobre todo la propia cola de consultas
+    (9 llamadas × 2 abanicos/min por instancia = 18/min/instancia). 1 instancia: 39–58 % (3–5 PCs); 2 instancias: 71–76 %
+    con 0,2 cargas NC/PC/min y 103–116 % con 1; 3 instancias: 102–107 % solo con 0,2. `/invoicerow/` queda ≤ 27 % en
+    régimen. **Decisión: el sondeo de 60 s de «Notas crédito» sigue NO activado** (1 instancia llegaría al 58 %; 2, a más
+    del 100 %). Riesgo real restante: el **pico en frío** de una instancia que despierta (~140 llamadas a `/invoicerow/`
+    en ~40 s contra 100/min) y cuántas instancias abre Vercel con 5 PCs (**no lo sé**; Fluid suele reutilizar una).
+    Mitigación si aparecen 429: persistir filas en Postgres (ya listado como arreglo duradero) o subir el TTL de 30 s.
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
