@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "icon";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -32,7 +32,7 @@ export function buttonClasses({
   return [BASE, VARIANT[variant], dims, block ? "w-full" : ""].filter(Boolean).join(" ");
 }
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface ButtonProps extends ComponentPropsWithRef<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   block?: boolean;

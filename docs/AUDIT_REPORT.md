@@ -8360,9 +8360,17 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   (`renderToStaticMarkup`, sin jsdom). Capturas: `docs/ui/despues/14.2/` (grupos cola e historial, 43; se cortó antes de
   terminar «cola» por tiempo: faltan las de drawer/otros, que esta microtarea no toca). Gates: `tsc` ✓ · `vitest` 4223 ✓
   (102 skipped) · `next build` ✓.
-- [ ] **14.3a — Drawer y ConfirmDialog** — Sonnet · `src/components/ui/{Drawer,ConfirmDialog}.tsx` (solo crear; los usan
+- [x] **14.3a — Drawer y ConfirmDialog** — Sonnet · `src/components/ui/{Drawer,ConfirmDialog}.tsx` (solo crear; los usan
   14.8/14.9/14.12/14.16/14.18a) · aceptación: pie fijo, Esc cierra, foco atrapado dentro y devuelto al abrir/cerrar, verbo
   exacto y botón `danger` en lo irreversible · `feat(ui): componentes base Drawer y ConfirmDialog`
+  **Hecho (2026-10-19):** `src/components/ui/{Drawer,ConfirmDialog,useDialogBehavior}.tsx|ts`. Drawer: 480 px (`wide` 560),
+  encabezado fijo · cuerpo con scroll · pie fijo, `role="dialog"` + `aria-modal`, `busy` bloquea Esc/clic fuera/X, slot
+  `overlay` (para «Emitiendo…»). ConfirmDialog: `alertdialog`, título con la acción, resumen, consecuencia, error, verbo exacto
+  en botón `danger` (o `primary`), **sin Ctrl+Enter**, foco inicial en «Cancelar». Hook compartido: Esc cierra, Tab/Shift+Tab
+  atrapados, foco devuelto al elemento previo al cerrar. `Button` acepta `ref` (React 19). Tests en `ui.test.ts` (render
+  estático + `nextFocusIndex`; el foco real y Esc en navegador no se prueban sin jsdom: se verifican al migrar 14.8/14.12).
+  Capturas: ninguna, ningún componente está usado aún por una pantalla (no hay estado tocado). Gates: `tsc` ✓ · `vitest`
+  4233 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.3b — Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*` (solo crear) ·
   aceptación: toast de error/advertencia no se cierra solo y usa `role="alert"` (éxito `role="status"`), SegmentedControl
   con flechas del teclado · `feat(ui): componentes base de estados`
