@@ -8663,7 +8663,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
   - Cambio: §16.3-E nivel 2, con N = 2, 5 y 10; latencias de Siigo 0–2 s; un caso con la respuesta de A perdida (timeout
     falso) y B reintentando ⇒ 409, 1 solo POST.
   - Aceptación: verde con `TEST_PG_URL`; se registra en §R el número de POST a Siigo por escenario.
-  - **Hecho (2026-10-19, `(este commit)`, sin mergear).** Solo tests (sin cambio de producción): los 2 archivos declarados
+  - **Hecho (2026-10-19, `4a10fed`, sin mergear).** Solo tests (sin cambio de producción): los 2 archivos declarados
     + `src/test/pgRouteHarness.ts` (helper sin `vitest`, como `sessionRequest.ts`: DDL de las 6 tablas de las rutas con
     los `CHECK` de producción —incl. `invoices.status`/`document_kind` de T11—, `warmPool`, `seededRandom`,
     `untilInFlight`, `waitForAuditRow`). Handlers, claims, historial y auditoría **reales** contra Postgres 16.14 local
@@ -8855,7 +8855,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 | M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
 | M.6a | `b87d7d3` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
-| M.10 | (este commit) | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
+| M.10 | `4a10fed` | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
