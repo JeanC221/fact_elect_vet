@@ -8518,12 +8518,30 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     botón deshabilitado, +1 lectura de la cola al instante, y vuelve a habilitarse tras 2 sondeos verificados (3 lecturas
     en total). Gates: **4.189 tests** (4.134 + 55 saltados sin `TEST_PG_URL`; la suite `.pg` no cambia: no se tocaron
     servicios), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
-- [ ] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
+- [x] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
   - Archivos: `src/components/QuickEditDrawer.tsx`, `src/app/page.tsx` (+ helper puro con test).
   - Cambio: el panel recibe `queueState` de la fila; banner y botón según §16.3-C; aviso «Provet cambió esta consulta…»
     al cambiar total o líneas respecto a la apertura.
   - Aceptación: test del helper (estado → banner/botón); Playwright con 2 contextos y cola interceptada: B ve el banner al
     pasar la fila a EN_PROCESO y luego a FACTURADO; gates.
+  - **Hecho (HASH):** helper puro `src/mappers/drawerRowStatus.ts` (+ test, 11 casos): `drawerRowStatus(queueState, status)`
+    → banner/tono/texto fijo o `null`; solo cuenta un estado verificado (`queueStateStatus === "ok"`, igual que
+    `partitionQueueRows`), así que una fila de caché o un cruce caído nunca bloquea el botón (el claim sigue siendo el
+    candado). EN_PROCESO (`emitting`/`annulling`) → ámbar; FACTURADO → verde con «factura N» y «Cerrar»; ERROR
+    (`unknown`, `orphan_pending`, `orphan_annulling`, `dian_rejected`, `unknown_status`) → bloqueado con texto propio;
+    PENDIENTE/rebill/EN_EDICION → nada (el bloqueo blando sigue siendo de `EditLockNotice`). `QuickEditDrawer` recibe
+    `rowState` + `queueStateStatus` y los suma a `canSubmit` (también corta Ctrl+Enter). Aviso E13 «Provet cambió esta
+    consulta…»: firma `total + líneas (código|cantidad|total)` tomada al abrir (efecto de `detail.id`); si un sondeo la
+    cambia, el botón queda deshabilitado hasta «Revisé los datos» (que fija la firma nueva). `page.tsx` pasa
+    `selectedRow.queueState`. Textos sin nombre: «Otro puesto está emitiendo…» (Q6: sin `attempt_name` hasta M.6a/M.6b, que
+    pasarán a «Andrea está emitiendo…»); no se toca `parseHolder` (M.7). Gates: **4.200 tests** (4.145 + 55 saltados sin
+    `TEST_PG_URL`; +11 sobre 4.189), `tsc` 0, build exit 0. Playwright (`playwright-core` del scratchpad, **no** se añade al
+    repo; Chromium local, `next start` con APIs interceptadas, sesión firmada con `JWT_SECRET` de prueba, sin Siigo ni
+    Provet): panel de B abierto con «Emitir Factura» habilitado → la cola pasa a EN_PROCESO ⇒ banner ámbar y botón
+    deshabilitado → a FACTURADO ⇒ banner verde con «factura FV-1-77», botón deshabilitado, «Cerrar» cierra → total
+    50.000→60.000 ⇒ aviso Provet y botón deshabilitado hasta «Revisé los datos». **Limitación:** un solo contexto de B contra
+    una cola simulada cuyo estado cambié a mano (no dos navegadores emitiendo de verdad); se esperó el sondeo real de 20 s.
+    Sin `/code-review` (modelo Sonnet). Sin pruebas de concurrencia en BD: la microtarea no toca servicios ni `invoice_claims`.
 - [ ] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
   - Archivos: `src/app/api/queue-state/route.ts` (nuevo, + test), `src/services/queueStateStore.ts`, `src/mappers/queueState.ts`.
   - Cambio: §16.3-C (ruta y `attempt_name`). Sin Provet, sin Siigo, sin caché.

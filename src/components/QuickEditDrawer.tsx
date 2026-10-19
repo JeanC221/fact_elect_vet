@@ -22,6 +22,8 @@ import { EmissionModeBanner } from "./EmissionModeBanner";
 import { ReconciliationBar } from "./ReconciliationBar";
 import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
+import { detailSignature, drawerRowStatus, PROVET_CHANGED_TEXT, providerChangedUnderPanel } from "@/mappers/drawerRowStatus";
+import type { QueueStateStatus, QueueStateWire } from "@/mappers/queueStateWire";
 
 interface QuickEditDrawerProps {
   detail: QuickEditDetail | null;
@@ -49,11 +51,19 @@ interface QuickEditDrawerProps {
   emissionBlocked?: boolean;
   /** Soft edit lock (T5). Advisory: only drives a notice, never `canSubmit`. */
   lock?: EditLockSnapshot & { takeover: () => void; dismissNotice: () => void };
+  /** M.5 — the server's current word on this row (§16.3-C). Only used with `queueStateStatus === "ok"`. */
+  rowState?: QueueStateWire | null;
+  queueStateStatus?: QueueStateStatus | null;
 }
 
 const INPUT = "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
 const LABEL = "text-xs font-medium text-muted";
 const ERROR = "text-2xs text-status-rejected-text";
+const ROW_TONE = {
+  amber: "border-status-draft-border bg-status-draft-bg text-status-draft-text",
+  red: "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text",
+  green: "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text",
+} as const;
 
 function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: ReactNode }) {
   return (<div><label className={LABEL}>{label}</label>{children}{error && <p className={ERROR}>{error}</p>}{hint && !error && <p className="text-2xs text-muted">{hint}</p>}</div>);
@@ -90,10 +100,13 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null }: QuickEditDrawerProps) {
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
+  // M.5 (E13): amounts the panel opened (or the user last accepted) with; a later poll that differs raises the notice.
+  const currentSignature = detailSignature(detail);
+  const [reviewedSignature, setReviewedSignature] = useState<string | null>(currentSignature);
   // The fiscal responsibility last filled in from the admin default (to tell it apart from a user's choice).
   const appliedFiscal = useRef(values.fiscalResponsibility);
   useEffect(() => {
@@ -101,6 +114,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     appliedFiscal.current = next.fiscalResponsibility;
     setValues(next);
     setIsEditingAmount(false);
+    setReviewedSignature(detailSignature(detail));
   }, [detail?.id]);
   // The defaults load with the mapping (and reload on a `storage` event): a late
   // load only fills a city still empty and a responsibility still at the old
@@ -151,7 +165,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // note backs this consultation before honoring that confirmation
   // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
   // never, on its own, sufficient to emit.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked;
+  const rowStatus = drawerRowStatus(rowState, queueStateStatus);
+  const providerChanged = providerChangedUnderPanel(reviewedSignature, currentSignature);
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked && !rowStatus && !providerChanged;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -180,6 +196,20 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </header>
         <div className="flex-1 space-y-3 p-3">
           {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
+          {rowStatus && (
+            <div role="status" data-testid="row-status-banner" data-tone={rowStatus.tone} className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE[rowStatus.tone]}`}>
+              {rowStatus.tone === "green" ? <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />}
+              <span className="flex-1">{rowStatus.text}</span>
+              {rowStatus.offerClose && <button type="button" onClick={onClose} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Cerrar</button>}
+            </div>
+          )}
+          {providerChanged && (
+            <div role="alert" data-testid="provet-changed-notice" className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE.amber}`}>
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <span className="flex-1">{PROVET_CHANGED_TEXT}</span>
+              <button type="button" onClick={() => setReviewedSignature(currentSignature)} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Revisé los datos</button>
+            </div>
+          )}
           <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
             <div className="text-muted">Paciente</div>
             <div className="font-medium text-slate-text">{detail.patientName}</div>
