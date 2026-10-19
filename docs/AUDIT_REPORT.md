@@ -8704,6 +8704,17 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     la tabla en §16.6. Hasta entonces R-M2 sigue **sin medir** y el sondeo de 60 s de M.9 sigue sin implementarse. Gates:
     **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; sin cambio sobre M.10), `tsc` 0, build exit 0. Sin
     `/code-review` (modelo Sonnet).
+  - **Medición corrida por Jean (2026-10-19 14:30 UTC, producción, ventana 5 d).** Llamadas HTTP por petición: `consultations`
+    en frío **70** (48 de `/invoicerow/`, 9 de `/invoice/`), en caliente **22**, `credit-note-queue` **99** (91 de
+    `/invoicerow/`, 8 de `/invoice/`), **0 × 429**; 13,5 s / 4,2 s / 21,3 s. Cola NC medida sin claims: 125 NC, 110
+    consultas, 235 facturas. Límites por minuto medidos por endpoint: `/invoice/` **60**, `/consultation/` 100,
+    `/invoicerow/` 100, `/client/` 125, `/patient/` 300, `/phonenumber/` 900. **Conclusión:** 12 de 12 escenarios con carga NC
+    ≥ 0,2/PC/min superan el 50 % del límite (peor: `/invoicerow/` al 455 % con 5 PCs × 1 carga/min; con 0,2 cargas/min,
+    5 PCs ⇒ 91 %; 3 instancias ⇒ `/invoice/` 98–103 %). **Decisión: el sondeo de 60 s de «Notas crédito» (M.9) NO se
+    implementa**; queda solo el refresco tras 409 y el botón «Actualizar». La causa es que `credit-note-queue` **no tiene
+    caché** y cada carga cuesta ~99 llamadas. Microtarea nueva **M.13 (Sonnet)**: caché de instancia de 30 s (con
+    coalescencia de peticiones simultáneas) para `credit-note-queue`, reutilizando `invoiceRowCache`; sin ella, 3–5 PCs
+    abriendo «Notas crédito» a la vez ya rozan el cupo. R-M2 pasa de «sin medir» a **medido, 🟠 abierto (M.13)**.
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
@@ -8713,7 +8724,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
 | R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). **M.3 lo cierra** (el desbloqueo exige ausencia probada y 6 min). Queda §H M.3-1 (ambiguo). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
-| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
+| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Medido (M.11): la cola NC cuesta ~99 llamadas sin caché → M.13; ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
 | R-M5 | NC parcial `unknown` bloquea Anular hasta que admin actúe (E12) | 🟡 | Fail-closed; **Q5** |
