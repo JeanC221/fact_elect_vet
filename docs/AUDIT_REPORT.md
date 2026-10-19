@@ -8524,7 +8524,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     al cambiar total o líneas respecto a la apertura.
   - Aceptación: test del helper (estado → banner/botón); Playwright con 2 contextos y cola interceptada: B ve el banner al
     pasar la fila a EN_PROCESO y luego a FACTURADO; gates.
-  - **Hecho (HASH):** helper puro `src/mappers/drawerRowStatus.ts` (+ test, 11 casos): `drawerRowStatus(queueState, status)`
+  - **Hecho (a714b8f):** helper puro `src/mappers/drawerRowStatus.ts` (+ test, 11 casos): `drawerRowStatus(queueState, status)`
     → banner/tono/texto fijo o `null`; solo cuenta un estado verificado (`queueStateStatus === "ok"`, igual que
     `partitionQueueRows`), así que una fila de caché o un cruce caído nunca bloquea el botón (el claim sigue siendo el
     candado). EN_PROCESO (`emitting`/`annulling`) → ámbar; FACTURADO → verde con «factura N» y «Cerrar»; ERROR
