@@ -346,3 +346,41 @@ describe("queueRowState — minAge, clock and messages", () => {
     ]);
   });
 });
+
+describe("queueRowState — M.6a: who started the attempt in flight", () => {
+  const named = (extra: Partial<QueueClaimInput>) => claim({ attemptName: "Andrea", ...extra });
+
+  it.each<[string, Partial<QueueClaimInput>, string]>([
+    ["pending (emitting)", {}, "EN_PROCESO"],
+    ["pending, orphan", { attemptStartedAt: minAgo(60) }, "ERROR"],
+    ["annulling, in flight", { status: "annulling", invoiceId: "inv-1" }, "EN_PROCESO"],
+    ["annulling, orphan", { status: "annulling", invoiceId: "inv-1", attemptStartedAt: minAgo(60) }, "ERROR"],
+  ])("%s → attemptName", (_, extra, state) => {
+    const row = queueRowState(input({ claim: named(extra), history: HISTORY_OK }));
+    expect(row.state).toBe(state);
+    expect(row.attemptName).toBe("Andrea");
+  });
+
+  it.each<[string, Partial<QueueClaimInput>]>([
+    ["unknown", { status: "unknown", lastError: "x" }],
+    ["emitted", { status: "emitted", invoiceId: "inv-1" }],
+    ["annulling with a reason (nothing in flight)", { status: "annulling", invoiceId: "inv-1", lastError: "no aceptada" }],
+    ["annulled", { status: "annulled", invoiceId: "nc-1" }],
+    ["unrecognised status", { status: "bogus" }],
+  ])("%s → no attemptName: nobody is emitting it", (_, extra) => {
+    expect(queueRowState(input({ claim: named(extra), history: HISTORY_OK }))).not.toHaveProperty("attemptName");
+  });
+
+  it.each([null, undefined, "", "   "])("name %j → absent (the desk says «otro puesto»)", (attemptName) => {
+    const row = queueRowState(input({ claim: claim({ attemptName }) }));
+    expect(row.state).toBe("EN_PROCESO");
+    expect(row).not.toHaveProperty("attemptName");
+  });
+
+  it("whitespace and line breaks collapse; a long name is bounded like any other cell", () => {
+    expect(queueRowState(input({ claim: claim({ attemptName: "  Recepción\n  1 " }) })).attemptName).toBe("Recepción 1");
+    const long = queueRowState(input({ claim: claim({ attemptName: "x".repeat(500) }) })).attemptName!;
+    expect(Array.from(long)).toHaveLength(MAX_MESSAGE_LENGTH);
+    expect(long.endsWith("…")).toBe(true);
+  });
+});

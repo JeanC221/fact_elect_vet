@@ -23,17 +23,20 @@ export const QUEUE_STATE_TIMEOUT_MS = 5_000;
  * the OTHER workstation's `display_name` (`editing_name`, T8) do — never an id or an email.
  * `$2` may be NULL (a GET without `X-Device-Id`) → `mine` is false, never NULL.
  * An expired lock is filtered here and 5.3 checks `until` again against `serverNow`.
+ * M.6a — `attempt_name`: `display_name` of whoever started the claim's current attempt
+ * (`attempt_by`, T8); NULL for a shared login, the system or a pre-T8 claim. A name only.
  */
 export const QUEUE_STATE_SQL = `SELECT q.id,
        now() AS server_now,
        c.consultation_id IS NOT NULL AS has_claim,
-       c.status, c.invoice_id, c.last_error, c.attempt_started_at,
+       c.status, c.invoice_id, c.last_error, c.attempt_started_at, a.display_name AS attempt_name,
        h.has_rows, h.claim_row_status, h.claim_row_stamp_requested,
        l.editing_role, l.editing_since, l.editing_until,
        COALESCE(l.editing_by = $2, false) AS mine,
        CASE WHEN COALESCE(l.editing_by = $2, false) THEN NULL ELSE u.display_name END AS editing_name
 FROM unnest($1::text[]) AS q(id)
 LEFT JOIN invoice_claims c ON c.consultation_id = q.id
+LEFT JOIN staff_users a ON a.id = c.attempt_by
 LEFT JOIN LATERAL (
   SELECT count(*) > 0 AS has_rows,
          max(i.status) FILTER (WHERE i.invoice_id = c.invoice_id) AS claim_row_status,
@@ -77,6 +80,7 @@ interface RawRow {
   invoice_id: string | null;
   last_error: string | null;
   attempt_started_at: Date | string | null;
+  attempt_name?: string | null;
   has_rows: boolean;
   claim_row_status: string | null;
   claim_row_stamp_requested: boolean | null;
@@ -113,6 +117,7 @@ function toRow(raw: RawRow): QueueStateRow {
       lastError: raw.last_error,
       // `NOT NULL` since 6.2; a NULL would age the claim from 1970 — refuse it.
       attemptStartedAt: toDate(raw.attempt_started_at, "Inicio del intento"),
+      attemptName: typeof raw.attempt_name === "string" ? raw.attempt_name : null,
     };
   }
 

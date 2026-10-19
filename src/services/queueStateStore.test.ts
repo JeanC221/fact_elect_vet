@@ -242,12 +242,24 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     });
     const { rows } = await readQueueState(["1", "2"], DEVICE, createDeadline(60_000));
     expect(rows.get("1")).toEqual({
-      claim: { status: "emitted", invoiceId: "INV-1", lastError: null, attemptStartedAt: STARTED },
+      claim: { status: "emitted", invoiceId: "INV-1", lastError: null, attemptStartedAt: STARTED, attemptName: null },
       history: { hasRows: true, claimRowStatus: "Accepted", claimRowStampRequested: null },
       lock: null,
     });
     // A string timestamp (pg type parser off) is still a Date.
-    expect(rows.get("2")?.claim).toEqual({ status: "whatever", invoiceId: null, lastError: "x", attemptStartedAt: STARTED });
+    expect(rows.get("2")?.claim).toEqual({ status: "whatever", invoiceId: null, lastError: "x", attemptStartedAt: STARTED, attemptName: null });
+  });
+
+  it("M.6a — `attempt_name`: a string passes, anything else is null; the SQL joins it from `attempt_by`", async () => {
+    answer({
+      "1": { has_claim: true, status: "pending", attempt_started_at: STARTED, attempt_name: "Andrea" },
+      "2": { has_claim: true, status: "pending", attempt_started_at: STARTED, attempt_name: null },
+      "3": { has_claim: true, status: "pending", attempt_started_at: STARTED, attempt_name: 7 as unknown as string },
+    });
+    const { rows } = await readQueueState(["1", "2", "3"], DEVICE, createDeadline(60_000));
+    expect(["1", "2", "3"].map((id) => rows.get(id)?.claim?.attemptName)).toEqual(["Andrea", null, null]);
+    expect(QUEUE_STATE_SQL).toContain("a.display_name AS attempt_name");
+    expect(QUEUE_STATE_SQL).toContain("LEFT JOIN staff_users a ON a.id = c.attempt_by");
   });
 
   it("11.13 — `stamp_requested` of the claim's row: only a literal true/false passes, anything else is unknown", async () => {

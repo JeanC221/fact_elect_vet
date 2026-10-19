@@ -8542,10 +8542,37 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     50.000→60.000 ⇒ aviso Provet y botón deshabilitado hasta «Revisé los datos». **Limitación:** un solo contexto de B contra
     una cola simulada cuyo estado cambié a mano (no dos navegadores emitiendo de verdad); se esperó el sondeo real de 20 s.
     Sin `/code-review` (modelo Sonnet). Sin pruebas de concurrencia en BD: la microtarea no toca servicios ni `invoice_claims`.
-- [ ] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
+- [x] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
   - Archivos: `src/app/api/queue-state/route.ts` (nuevo, + test), `src/services/queueStateStore.ts`, `src/mappers/queueState.ts`.
   - Cambio: §16.3-C (ruta y `attempt_name`). Sin Provet, sin Siigo, sin caché.
   - Aceptación: test de ruta (sin sesión 401, > 200 ids 400, sin llamadas a Provet); test del SQL con `TEST_PG_URL`; gates.
+  - **Hecho (2026-10-19, `HASH_M6A`, sin mergear).** 3 archivos de código. `GET /api/queue-state?ids=a,b,…`
+    (`requireSession`, empleado o admin): un solo parámetro `ids`, separado por comas, cada id con `consultationIdSchema`
+    (1–100), **≤ 200** (`MAX_QUEUE_STATE_IDS`; más ⇒ 400 `too_many_ids`; vacío, elemento vacío o el parámetro repetido ⇒
+    400 `invalid_ids`, antes de tocar la BD), duplicados colapsados. `readQueueState` + `queueRowState`, nada más:
+    sin Provet, sin Siigo, sin `queueReadCache`, sin disparar el reconciliador (test del grafo de importación).
+    Misma forma que `GET /api/consultations` (`rows[].queueState`, `meta.queueState`, `meta.serverNow`) para que M.6b
+    parsee las dos con `queueStateWire.ts`; filas en **arreglo**, nunca objeto con el id como clave (`__proto__`).
+    Cruce caído ⇒ 200 `unavailable` con todo `queueState: null`. `Cache-Control: no-store`; `X-Device-Id` igual que la
+    cola (solo `editing.mine`). Presupuesto 10 s (`QUEUE_STATE_ROUTE_BUDGET_MS`, el cruce sigue acotado a 5 s),
+    `maxDuration = 15`, ambos fijados en `maxDuration.test.ts`. `QUEUE_STATE_SQL`: `LEFT JOIN staff_users a ON a.id =
+    c.attempt_by` → `attempt_name` (join propio, distinto del `u` del bloqueo). Mapper: `attemptName` solo en las razones
+    con un intento que puede seguir vivo (`emitting`, `orphan_pending`, `annulling`, `orphan_annulling`); normalizado como
+    cualquier celda (`trimMessage`, ≤ 200); sin nombre (login compartido, sistema, previo a T8) ⇒ **ausente** y la UI dirá
+    «otro puesto» (Q6). `QueueStateWire` lo hereda por tipo (sin cambio). Postgres 16.14 local
+    (`queueStateStore.pg.test.ts`, esquema `tm6a_queue_state`, 7 tests): nombre del intento, `attempt_by` NULL ⇒ sin
+    nombre; claim de Andrea + bloqueo de Jean en la misma fila ⇒ cada nombre en su sitio y EN_PROCESO gana; anulación
+    con `acquireAnnulmentClaim` real ⇒ nombre de quien anula; **5 PCs corren `acquireInvoiceClaim` real mientras 12
+    sondeos leen, × 30**: 1 ganador y cada sondeo ve PENDIENTE o EN_PROCESO **con el nombre del ganador** (19/30 rondas
+    con los dos estados entrelazados, medido); `pending → emitted` bajo sondeo; 200 ids en una lectura; la ruta de punta
+    a punta con sesión firmada. Mutaciones: nombre del bloqueo como `attempt_name` ⇒ 6 fallos; join que nunca casa ⇒ 6
+    (+ ruta); `attemptName` en toda razón ⇒ 7. `/code-review high`: 7 hallazgos, ninguno de corrección; aplicados #2
+    (la regla «en vuelo» sale de `reason`, no de una copia del `switch`), #5 (nombre normalizado y acotado) y #6
+    (presupuestos fijados); #1 → §H M.6a-1, #3 → §H M.6a-2; #4 descartado (ids de Provet numéricos ≈ 8 caracteres ⇒
+    200 ids ≈ 1,6 KB de URL; el 431/414 del servidor llega antes que cualquier tope de la ruta); #7 descartado (el
+    historial, `GET /api/invoice-history`, ya muestra a cualquier sesión toda factura y quién la emitió; la ruta no
+    añade otro dato que el nombre del intento en vuelo). Gates: 157 archivos (154 + 3 `.pg` saltados) / **4.245 tests**
+    (4.183 + 62 saltados sin `TEST_PG_URL`; con ella, los 4.245 en verde), `tsc` 0, build exit 0.
 - [ ] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
   - Archivos: `src/hooks/useConsultationQueue.ts` (o hook nuevo `useQueueStatePoll.ts`), `src/app/page.tsx`.
   - Cambio: 5 s para la fila abierta, 10 s para la página visible; pausa con la pestaña oculta; fusiona estado sobre las
@@ -8738,6 +8765,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 | M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
+| M.6a | `HASH_M6A` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9687,3 +9715,14 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(M.2b-3, abierto, bajo) `recordFenceMiss` está copiado en las 3 rutas de emisión** (`invoices`, `credit-notes`,
   `partial-credit-notes`), con diferencias (evento, `related_id`). Un cambio en la forma del evento o en el rol del actor
   se hace tres veces. Destino: helper en `withAudit.ts`/`auditLog.ts`. Fuente: `/code-review high` de M.2b (#4).
+- **(M.6a-1, abierto, bajo) El cruce de estado está en dos rutas.** `GET /api/queue-state` repite el
+  `crossQueueState`/`deviceIdOf` de `consultations/route.ts` (leer → `minAgeMinutesSetting` → `queueRowState` → log del
+  fallo); un `route.ts` no puede exportar helpers a otro. Hoy coinciden salvo una rama inalcanzable (`serverNow` nulo
+  solo sin ids, y la ruta nueva rechaza 0 ids). Arreglo: módulo `src/services/queueStateCross.ts` usado por las dos (los
+  tests de la cola siguen mockeando `readQueueState`, que el módulo importaría). Habría sido el 4.º y 5.º archivo de
+  código de M.6a. Fuente: `/code-review high` de M.6a (#1).
+- **(M.6a-2, abierto, medio — para M.6b) El sondeo liviano comparte el pool de 5 conexiones con las rutas fiscales.**
+  Cada `GET /api/queue-state` es una transacción de lectura (≤ 5 s, normalmente ms). Con 5 PCs a 5 s (fila abierta) +
+  10 s (página) ≈ 1,5 req/s repartidas entre instancias. M.6b debe: **un solo sondeo por pestaña** (la fila abierta va
+  dentro del de la página, no en otro), sin solaparse (`inFlight`), y pausa con la pestaña oculta. Si M.11 mide esperas de
+  conexión en `/api/invoices`, bajar a 10 s o reservar conexiones. Fuente: `/code-review high` de M.6a (#3).
