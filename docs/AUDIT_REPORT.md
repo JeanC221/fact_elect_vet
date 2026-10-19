@@ -8688,11 +8688,22 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     sembrada). Las suites `.pg` previas conservan su DDL → §H M.10-1. Gates: 161 archivos (156 + 5 `.pg` saltados) /
     **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; con ella, los 4.313 en verde; +40 sobre 4.273), `tsc` 0,
     build exit 0.
-- [ ] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
+- [x] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
   - Archivos: `.github/workflows/` (job con servicio `postgres:16` que exporta `TEST_PG_URL` y corre `*.pg.test.ts`) — según **Q4**;
     `scripts/medir-cupo-multipc.ts` (solo GET a Provet de producción, como `medir-t2.ts`): llamadas por `GET /api/consultations`
     en frío/caliente y por `GET /api/credit-note-queue`, proyectadas a 5 PCs y 1–3 instancias.
   - Aceptación: job verde en la rama; tabla de llamadas/min en §16.6.
+  - **Hecho PARCIAL (2026-10-19, `HASH`, sin mergear).** Entregado: job `concurrency-pg` en `.github/workflows/ci.yml`
+    (servicio `postgres:16`, `TEST_PG_URL` exportada, `npx vitest run .pg.test.ts`; el filtro de vitest es subcadena, no
+    regex) y `scripts/medir-cupo-multipc.ts` (solo GET; reutiliza las funciones reales de `provetApi.ts` bajo
+    `withPollMetrics`; mide `consultations` en frío y caliente y `credit-note-queue` —cota superior, sin claims— y proyecta
+    llamadas/min para 3–5 PCs × 1–3 instancias). **Pendiente, no verificable desde esta sesión:** (1) el job no se ha
+    ejecutado en GitHub Actions (sin acceso a Actions; se verá en el primer push/PR a `main`, el trigger es el de `gates`);
+    local, las 5 suites `.pg` pasan con Postgres 16.14: 102/102. (2) La medición **no se corrió**: no hay credenciales de
+    Provet de producción en la sesión; Jean debe ejecutar `npx tsx --env-file=.env.local scripts/medir-cupo-multipc.ts` y pegar
+    la tabla en §16.6. Hasta entonces R-M2 sigue **sin medir** y el sondeo de 60 s de M.9 sigue sin implementarse. Gates:
+    **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; sin cambio sobre M.10), `tsc` 0, build exit 0. Sin
+    `/code-review` (modelo Sonnet).
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
