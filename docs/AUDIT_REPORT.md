@@ -8578,7 +8578,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
   - Cambio: 5 s para la fila abierta, 10 s para la página visible; pausa con la pestaña oculta; fusiona estado sobre las
     filas Provet sin esperar al sondeo de 20 s; textos con nombre (§16.3-C).
   - Aceptación: Playwright 2 contextos: B ve «Emitiendo · <nombre>» ≤ 6 s después de que A pulse; gates.
-  - **Hecho (2026-10-19, `HASH`, sin mergear).** Código: hook nuevo `useQueueStatePoll.ts`, módulo puro
+  - **Hecho (2026-10-19, `504beae`, sin mergear).** Código: hook nuevo `useQueueStatePoll.ts`, módulo puro
     `queueStatePoll.ts` (URL, parseo estricto de la respuesta, `mergeQueueStates`, `keepNewerStates`),
     `useConsultationQueue.ts` y `page.tsx`; textos con nombre en `drawerRowStatus.ts` y `QueueStateBadge.tsx` (no
     cuentan como cambio de lógica). `GET /api/queue-state`: **5 s** para la fila del panel (más una lectura inmediata al
