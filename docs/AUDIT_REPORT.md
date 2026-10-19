@@ -8693,7 +8693,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     `scripts/medir-cupo-multipc.ts` (solo GET a Provet de producción, como `medir-t2.ts`): llamadas por `GET /api/consultations`
     en frío/caliente y por `GET /api/credit-note-queue`, proyectadas a 5 PCs y 1–3 instancias.
   - Aceptación: job verde en la rama; tabla de llamadas/min en §16.6.
-  - **Hecho PARCIAL (2026-10-19, `HASH`, sin mergear).** Entregado: job `concurrency-pg` en `.github/workflows/ci.yml`
+  - **Hecho PARCIAL (2026-10-19, `7c53d7b`, sin mergear).** Entregado: job `concurrency-pg` en `.github/workflows/ci.yml`
     (servicio `postgres:16`, `TEST_PG_URL` exportada, `npx vitest run .pg.test.ts`; el filtro de vitest es subcadena, no
     regex) y `scripts/medir-cupo-multipc.ts` (solo GET; reutiliza las funciones reales de `provetApi.ts` bajo
     `withPollMetrics`; mide `consultations` en frío y caliente y `credit-note-queue` —cota superior, sin claims— y proyecta
