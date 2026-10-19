@@ -40,6 +40,7 @@ import {
   sendOrLost,
   showsOutcomeUnknownText,
   lostResponseError,
+  isClaimConflict,
   CREDIT_NOTE_RESPONSE_LOST_CODE,
   type TranslatedError,
   type QuickAction,
@@ -293,7 +294,7 @@ export default function HomePage() {
       const te = translateSiigoError(error);
       setAnnulError(te.message);
       // M.4 — the annulment may exist: show what the server now says instead of inviting a second try.
-      if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE) { void reloadHistory(); void loadCreditNoteQueue(); void handleRefresh(); }
+      if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE || isClaimConflict(error)) { void reloadHistory(); void loadCreditNoteQueue(); void handleRefresh(); }
     } finally { setIsAnnulling(false); }
   }, [annulTarget, showToast, reloadHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue, handleRefresh]);
 
@@ -323,7 +324,9 @@ export default function HomePage() {
         // M.4 — a 5xx without the server's JSON, or a 2xx without an id, says nothing about the document.
         const lost = (!ok && failureError("credit_note", status, data, "").code === CREDIT_NOTE_RESPONSE_LOST_CODE) || (ok && !data?.id);
         setCnError(lost ? translateSiigoError(lostResponseError("credit_note", status)).message : data?.error?.message ?? "No se pudo emitir la nota crédito.");
+        // M.9 — every failure reloads the NC queue; a 409 means another PC already took or closed this one.
         void loadCreditNoteQueue();
+        if (status === 409) void reloadHistory();
         if (lost) void reloadHistory();
         return;
       }

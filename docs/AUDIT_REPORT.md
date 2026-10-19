@@ -8641,12 +8641,22 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     deshabilitada, caché ⇒ ninguna facturable, PENDIENTE obsoleto oculto, rebill/EN_PROCESO/EN_EDICION intactos, el
     historial solo no oculta, sin conjunto ⇒ igual); uno existente cambia a propósito. Gates: **4.268 tests** (4.206 +
     62 saltados sin `TEST_PG_URL`; +5 pasan sobre 4.201), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
-- [ ] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
+- [x] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
   - Archivos: `src/components/CreditNoteModal.tsx`, `src/app/page.tsx`, `src/components/CreditNoteQueuePanel.tsx`.
   - Cambio: guarda `isSubmitting` en Ctrl+Enter; tras un 409 de NC recargar la cola de NC; recarga cada 60 s **solo con la
     pestaña «Notas crédito» visible** y solo si M.11 muestra que `/api/credit-note-queue` cabe en el cupo de Provet
     (si no, solo el refresco tras 409).
   - Aceptación: test del atajo; gates.
+  - **Hecho (2026-10-19, `HASH`, sin mergear).** Código: `CreditNoteModal.tsx` (`shouldConfirmOnShortcut`: Ctrl/Cmd+Enter
+    solo con fila y sin `isSubmitting`), `page.tsx` e `isClaimConflict` en `errorTranslator.ts` (409 de NC). Anulación: un
+    409 (`annulment_not_allowed`, claim ajeno) recarga historial, cola NC y cola de consultas, igual que la respuesta
+    perdida de M.4. NC parcial: ya recargaba la cola NC tras **cualquier** fallo; ahora un 409 recarga además el
+    historial. **Sondeo de 60 s de la pestaña «Notas crédito»: NO implementado** — la microtarea lo condiciona a que M.11
+    demuestre que `/api/credit-note-queue` cabe en el cupo de Provet y M.11 aún no existe; queda solo el refresco tras
+    409 (la rama «si no» de la propia microtarea). `CreditNoteQueuePanel.tsx` no cambió (su «Actualizar» ya existía).
+    Tests: +5 (`CreditNoteModal.test.ts`: atajo ×4, `isClaimConflict`). Gates: **4.273 tests** (4.211 + 62 saltados
+    sin `TEST_PG_URL`; +5 sobre 4.268), `tsc` 0, build exit 0. No se tocaron servicios ni `invoice_claims`: sin prueba
+    de concurrencia en BD. Sin Playwright (no estaba en el aceptación). Sin `/code-review` (modelo Sonnet).
 - [ ] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
   - Archivos: `src/app/api/invoices/route.concurrency.pg.test.ts`, `src/app/api/credit-notes/route.concurrency.pg.test.ts`
     (nuevos; parcial en el mismo archivo de NC).

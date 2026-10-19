@@ -106,6 +106,11 @@ export function failureError(
   return new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? fallbackMessage, status);
 }
 
+/** A 409 from a credit-note route: another PC holds or already closed that claim, so this PC's queue is stale (M.9). */
+export function isClaimConflict(error: unknown): boolean {
+  return error instanceof SiigoApiError && error.status === 409;
+}
+
 /** Verified polls (after the failure) that must complete before a held consultation is offered again. */
 export const HOLD_VERIFIED_POLLS = 2;
 
