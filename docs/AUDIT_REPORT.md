@@ -8546,7 +8546,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
   - Archivos: `src/app/api/queue-state/route.ts` (nuevo, + test), `src/services/queueStateStore.ts`, `src/mappers/queueState.ts`.
   - Cambio: §16.3-C (ruta y `attempt_name`). Sin Provet, sin Siigo, sin caché.
   - Aceptación: test de ruta (sin sesión 401, > 200 ids 400, sin llamadas a Provet); test del SQL con `TEST_PG_URL`; gates.
-  - **Hecho (2026-10-19, `HASH_M6A`, sin mergear).** 3 archivos de código. `GET /api/queue-state?ids=a,b,…`
+  - **Hecho (2026-10-19, `b87d7d3`, sin mergear).** 3 archivos de código. `GET /api/queue-state?ids=a,b,…`
     (`requireSession`, empleado o admin): un solo parámetro `ids`, separado por comas, cada id con `consultationIdSchema`
     (1–100), **≤ 200** (`MAX_QUEUE_STATE_IDS`; más ⇒ 400 `too_many_ids`; vacío, elemento vacío o el parámetro repetido ⇒
     400 `invalid_ids`, antes de tocar la BD), duplicados colapsados. `readQueueState` + `queueRowState`, nada más:
@@ -8765,7 +8765,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 | M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
-| M.6a | `HASH_M6A` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
+| M.6a | `b87d7d3` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
