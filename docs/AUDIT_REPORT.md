@@ -8626,7 +8626,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
   - Cambio: el conjunto «facturada» compartido entre pestañas se aplica también sobre un `queueState` PENDIENTE más
     viejo; filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») si **Q2** = sí.
   - Aceptación: tests de `partitionQueueRows`; gates.
-  - **Hecho (2026-10-19, `HASH`, sin mergear).** 3 archivos de código (`queueStateWire.ts`, `ConsultationQueue.tsx` y
+  - **Hecho (2026-10-19, `3fa2c7f`, sin mergear).** 3 archivos de código (`queueStateWire.ts`, `ConsultationQueue.tsx` y
     `page.tsx`, este último solo para pasar `verifiedInvoicedIds`). `partitionQueueRows` recibe un 4.º argumento opcional,
     el conjunto «facturada» **verificado** (el compartido entre pestañas por `storage`, sin la página de historial: una
     factura anulada está en el historial y sigue facturable): con estado de confianza, un `PENDIENTE` **sin `reason`** que
