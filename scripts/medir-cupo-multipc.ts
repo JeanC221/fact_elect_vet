@@ -11,8 +11,9 @@
  *      vacío (instancia recién despertada).
  *   2. `GET /api/consultations` EN CALIENTE: el mismo abanico inmediatamente después, con el
  *      `invoiceRowCache` ya lleno (lo que cuesta cada refresco de la instancia cada ≥ 30 s).
- *   3. `GET /api/credit-note-queue`: la ruta no tiene caché; cada carga del Dashboard la paga
- *      entera. Sin `invoice_claims` (el script no abre Postgres) se analizan TODAS las
+ *   3. `GET /api/credit-note-queue`: lectura EN FRÍO de la ruta (lo que cuesta una carga que no encuentra
+ *      la caché de 30 s de M.13, `creditNoteQueueCache`). Antes de M.13 (2026-10-19) cada carga del Dashboard
+ *      pagaba esto entero; el informe proyecta AMBOS modelos. Sin `invoice_claims` (el script no abre Postgres) se analizan TODAS las
  *      consultas con nota crédito, o sea una COTA SUPERIOR de lo que cuesta la ruta real
  *      (que descarta las ya conciliadas con un claim).
  * y proyecta llamadas/min por endpoint para N PCs y 1–3 instancias contra los límites
@@ -38,7 +39,6 @@ import {
   fetchPhoneNumbersByClients,
   fetchCreditNotes,
   fetchInvoicesForConsultations,
-  fetchInvoiceRowsForInvoices,
   syncWindowDays,
 } from "../src/services/provetApi";
 import { createInvoiceRowCache } from "../src/services/invoiceRowCache";
@@ -61,6 +61,10 @@ const LIMITS_PER_MIN: Record<string, number> = {
 const FANOUTS_PER_MIN_PER_INSTANCE = 2;
 const PCS = [3, 5];
 const INSTANCES = [1, 2, 3];
+/** `CREDIT_NOTE_QUEUE_CACHE_TTL_MS` (30 s) ⇒ como mucho 2 lecturas en frío por minuto y por instancia (M.13). */
+const NC_READS_PER_MIN_PER_INSTANCE = 2;
+/** `INVOICE_ROW_CACHE_MAX_AGE_MS` (10 min): cada instancia relee las filas enteras como mucho una vez por ventana. */
+const ROW_CACHE_MAX_AGE_MIN = 10;
 /** Cargas de `/api/credit-note-queue` por PC y minuto: 0,2 = una carga cada 5 min (uso normal); 1 = una por minuto (peor caso). */
 const NC_LOADS_PER_PC_PER_MIN = [0.2, 1];
 
@@ -127,12 +131,15 @@ async function main(): Promise<void> {
   };
 
   // Réplica de `GET /api/credit-note-queue` sin claims: cota superior.
+  // Como la ruta desde M.13: las filas pasan por su propio `invoiceRowCache`, así que la 2.ª lectura (caché de 30 s
+  // vencida) solo vuelve a pedir `/invoice/` y las filas de facturas nuevas o cambiadas.
+  const ncRowCache = createInvoiceRowCache();
   const creditNoteQueue = async () => {
     const creditNotes = (await fetchCreditNotes(token)).filter((i) => extractId(i.original_consultation));
     const consultations = Array.from(new Set(creditNotes.map((i) => extractId(i.original_consultation)!)));
     const ordinaries = (await fetchInvoicesForConsultations(consultations, token)).filter((i) => !i.credit_note);
     const invoices = [...creditNotes, ...ordinaries];
-    if (invoices.length) await fetchInvoiceRowsForInvoices(invoices.map((i) => extractId(i.url) ?? i.id), token);
+    if (invoices.length) await ncRowCache.rowsFor(invoices, token);
     return { creditNotes: creditNotes.length, consultations: consultations.length, invoices: invoices.length };
   };
 
@@ -140,7 +147,9 @@ async function main(): Promise<void> {
   await coolDown();
   const warm = await measure("GET /api/consultations en caliente", fanout);
   await coolDown();
-  const nc = await measure("GET /api/credit-note-queue (cota superior, sin claims)", creditNoteQueue);
+  const nc = await measure("GET /api/credit-note-queue en frío (cota superior, sin claims)", creditNoteQueue);
+  await coolDown();
+  const ncWarm = await measure("GET /api/credit-note-queue con filas en caché (30 s vencida)", creditNoteQueue);
 
   L("=".repeat(78));
   L(`M.11 — medición del cupo de Provet con varios PCs · ${new Date().toISOString()}`);
@@ -149,15 +158,15 @@ async function main(): Promise<void> {
   L("");
   L("## Llamadas HTTP medidas por petición (cada 429 reintentado cuenta como llamada)");
   L("");
-  L("| endpoint | límite/min | consultations frío | consultations caliente | credit-note-queue |");
-  L("|---|---|---|---|---|");
+  L("| endpoint | límite/min | consultations frío | consultations caliente | NC frío | NC con filas en caché |");
+  L("|---|---|---|---|---|---|");
   for (const path of Object.keys(LIMITS_PER_MIN)) {
-    L(`| ${path} | ${LIMITS_PER_MIN[path]} | ${cold.counts[path] ?? 0} | ${warm.counts[path] ?? 0} | ${nc.counts[path] ?? 0} |`);
+    L(`| ${path} | ${LIMITS_PER_MIN[path]} | ${cold.counts[path] ?? 0} | ${warm.counts[path] ?? 0} | ${nc.counts[path] ?? 0} | ${ncWarm.counts[path] ?? 0} |`);
   }
-  L(`| **total** | | ${sum(cold.counts)} | ${sum(warm.counts)} | ${sum(nc.counts)} |`);
-  L(`| 429 recibidos | | ${cold.r429} | ${warm.r429} | ${nc.r429} |`);
-  L(`| duración (ms) | | ${cold.ms} | ${warm.ms} | ${nc.ms} |`);
-  for (const [name, m] of [["consultations frío", cold], ["consultations caliente", warm], ["credit-note-queue", nc]] as const) {
+  L(`| **total** | | ${sum(cold.counts)} | ${sum(warm.counts)} | ${sum(nc.counts)} | ${sum(ncWarm.counts)} |`);
+  L(`| 429 recibidos | | ${cold.r429} | ${warm.r429} | ${nc.r429} | ${ncWarm.r429} |`);
+  L(`| duración (ms) | | ${cold.ms} | ${warm.ms} | ${nc.ms} | ${ncWarm.ms} |`);
+  for (const [name, m] of [["consultations frío", cold], ["consultations caliente", warm], ["NC frío", nc], ["NC con filas en caché", ncWarm]] as const) {
     if (m.failed) L(`\n**${name} FALLÓ:** ${m.failed}. Sus conteos son parciales (lo que alcanzó a pedir) y subestiman el coste real.`);
   }
   L("");
@@ -165,33 +174,53 @@ async function main(): Promise<void> {
   L("## Proyección de llamadas/min por endpoint (peor endpoint de cada escenario)");
   L("");
   L("Modelo: cada instancia hace como mucho 2 abanicos/min (TTL 30 s), el primero en frío y el resto en caliente");
-  L("(cota: todos en caliente + el frío una vez); `credit-note-queue` no tiene caché y cada PC la paga entera en");
-  L("cada carga del Dashboard. Un PC y una instancia cuentan igual para el abanico: lo comparte toda la instancia.");
+  L("(cota: todos en caliente + el frío una vez). Un PC y una instancia cuentan igual para el abanico: lo comparte");
+  L("toda la instancia. `credit-note-queue`, dos modelos:");
+  L("- **sin caché** (antes de M.13): cada PC paga la lectura en frío entera en cada carga del Dashboard;");
+  L("- **con caché de 30 s** (M.13, desplegado): cada instancia hace como mucho 2 lecturas en frío/min, vengan de 1 PC o de 5");
+  L("  (cota: min(2, PCs × cargas/PC/min) lecturas por instancia con las filas ya en caché, medidas en «NC con filas en");
+  L("  caché», más la lectura en frío amortizada en 10 min por instancia; su PICO —todas las llamadas del frío juntas— no");
+  L("  está en la tabla: ver la línea «Pico en frío»).");
   L("");
-  L("| PCs | instancias | cargas NC/PC/min | endpoint más cargado | llamadas/min | límite/min | % del límite |");
-  L("|---|---|---|---|---|---|---|");
-  const worst: { pcs: number; inst: number; loads: number; path: string; perMin: number; pct: number }[] = [];
+  L("| PCs | instancias | cargas NC/PC/min | modelo NC | endpoint más cargado | llamadas/min | límite/min | % del límite |");
+  L("|---|---|---|---|---|---|---|---|");
+  const worst: { cached: boolean; pcs: number; inst: number; loads: number; path: string; perMin: number; pct: number }[] = [];
   for (const pcs of PCS) {
     for (const inst of INSTANCES) {
       for (const loads of NC_LOADS_PER_PC_PER_MIN) {
-        let top = { path: "—", perMin: 0, share: 0 };
-        for (const [path, limit] of Object.entries(LIMITS_PER_MIN)) {
-          const fan = inst * FANOUTS_PER_MIN_PER_INSTANCE * (warm.counts[path] ?? 0);
-          const ncCalls = pcs * loads * (nc.counts[path] ?? 0);
-          const perMin = fan + ncCalls;
-          if (perMin / limit > top.share) top = { path, perMin, share: perMin / limit };
+        for (const cached of [false, true]) {
+          // Con caché: cada instancia lee a lo sumo NC_READS_PER_MIN y solo si le llegan cargas.
+          const ncReads = cached
+            ? inst * Math.min(NC_READS_PER_MIN_PER_INSTANCE, (pcs * loads) / inst)
+            : pcs * loads;
+          let top = { path: "—", perMin: 0, share: 0 };
+          for (const [path, limit] of Object.entries(LIMITS_PER_MIN)) {
+            const fan = inst * FANOUTS_PER_MIN_PER_INSTANCE * (warm.counts[path] ?? 0);
+            // Con caché: régimen estacionario = lecturas con filas en caché (`ncWarm`) + la lectura en frío AMORTIZADA:
+            // cada instancia relee todas las filas a lo sumo cada `INVOICE_ROW_CACHE_MAX_AGE_MS` (10 min), no cada minuto.
+            // El pico de esa lectura en frío (no amortizado) se reporta aparte, bajo la tabla.
+            const ncCalls = cached
+              ? ncReads * (ncWarm.counts[path] ?? 0) + (inst * (nc.counts[path] ?? 0)) / ROW_CACHE_MAX_AGE_MIN
+              : ncReads * (nc.counts[path] ?? 0);
+            const perMin = fan + ncCalls;
+            if (perMin / limit > top.share) top = { path, perMin, share: perMin / limit };
+          }
+          worst.push({ cached, pcs, inst, loads, path: top.path, perMin: top.perMin, pct: top.share * 100 });
+          L(`| ${pcs} | ${inst} | ${loads} | ${cached ? "con caché (M.13)" : "sin caché"} | ${top.path} | ${top.perMin.toFixed(1)} | ${LIMITS_PER_MIN[top.path] ?? "—"} | ${pct(top.perMin, LIMITS_PER_MIN[top.path] ?? 1)} |`);
         }
-        worst.push({ pcs, inst, loads, path: top.path, perMin: top.perMin, pct: top.share * 100 });
-        L(`| ${pcs} | ${inst} | ${loads} | ${top.path} | ${top.perMin.toFixed(1)} | ${LIMITS_PER_MIN[top.path] ?? "—"} | ${pct(top.perMin, LIMITS_PER_MIN[top.path] ?? 1)} |`);
       }
     }
   }
   L("");
-  const over = worst.filter((w) => w.pct > 50);
-  L(over.length === 0
-    ? "**Todos los escenarios quedan por debajo del 50 % del límite**: el sondeo de 60 s de la pestaña «Notas crédito» cabe."
-    : `**${over.length} escenario(s) pasan del 50 % del límite** (el peor: ${over.sort((a, b) => b.pct - a.pct)[0]!.path} al ${over[0]!.pct.toFixed(0)} %): NO conviene sondear «Notas crédito» cada 60 s.`);
+  for (const cached of [false, true]) {
+    const over = worst.filter((w) => w.cached === cached && w.pct > 50).sort((a, b) => b.pct - a.pct);
+    const label = cached ? "CON caché (M.13)" : "SIN caché";
+    L(over.length === 0
+      ? `**${label}: todos los escenarios quedan por debajo del 50 % del límite**: el sondeo de 60 s de «Notas crédito» cabe.`
+      : `**${label}: ${over.length} escenario(s) pasan del 50 % del límite** (el peor: ${over[0]!.path} al ${over[0]!.pct.toFixed(0)} %): NO conviene sondear «Notas crédito» cada 60 s.`);
+  }
   L("");
+  L(`Pico en frío de una instancia que despierta: consultations ${sum(cold.counts)} llamadas + NC ${sum(nc.counts)} en ~${Math.round((cold.ms + nc.ms) / 1000)} s; en /invoicerow/ ${(cold.counts["/invoicerow/"] ?? 0) + (nc.counts["/invoicerow/"] ?? 0)} contra un límite de ${LIMITS_PER_MIN["/invoicerow/"]}/min (cada caché de filas es independiente).`);
   L(`Tamaño de la cola NC medida (sin claims): ${JSON.stringify(nc.value)}.`);
   L("=".repeat(78));
 }
