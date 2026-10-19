@@ -74,12 +74,34 @@ function rateLimitedOf(metrics: PollMetrics): number {
   return Object.values(metrics.endpoints).reduce((n, s) => n + s.rateLimited, 0);
 }
 
-async function measure(label: string, fn: () => Promise<unknown>): Promise<{ counts: Counts; r429: number; ms: number; value: unknown }> {
+interface Measured {
+  counts: Counts;
+  r429: number;
+  ms: number;
+  value: unknown;
+  /** Mensaje si el paso falló (p. ej. 429 final de Provet); los conteos son los de lo que alcanzó a pedir. */
+  failed: string | null;
+}
+
+async function measure(label: string, fn: () => Promise<unknown>): Promise<Measured> {
   console.error(`· ${label}`);
   const t0 = Date.now();
   const out = await withPollMetrics(fn);
-  if ("error" in out) throw new Error(`${label}: ${out.error instanceof Error ? out.error.message : String(out.error)}`);
-  return { counts: callsOf(out.metrics), r429: rateLimitedOf(out.metrics), ms: Date.now() - t0, value: out.value };
+  const ms = Date.now() - t0;
+  const counts = callsOf(out.metrics);
+  const r429 = rateLimitedOf(out.metrics);
+  if ("error" in out) {
+    const failed = out.error instanceof Error ? out.error.message : String(out.error);
+    console.error(`  FALLÓ: ${failed}`);
+    return { counts, r429, ms, value: null, failed };
+  }
+  return { counts, r429, ms, value: out.value, failed: null };
+}
+
+/** Ventana de Provet = 60 s deslizantes: esperar un poco más deja cada paso con la ventana vacía. */
+async function coolDown(): Promise<void> {
+  console.error("  (espero 65 s para vaciar la ventana de rate limit)");
+  await new Promise((r) => setTimeout(r, 65_000));
 }
 
 const sum = (c: Counts) => Object.values(c).reduce((a, b) => a + b, 0);
@@ -115,7 +137,9 @@ async function main(): Promise<void> {
   };
 
   const cold = await measure("GET /api/consultations en frío", fanout);
+  await coolDown();
   const warm = await measure("GET /api/consultations en caliente", fanout);
+  await coolDown();
   const nc = await measure("GET /api/credit-note-queue (cota superior, sin claims)", creditNoteQueue);
 
   L("=".repeat(78));
@@ -133,6 +157,9 @@ async function main(): Promise<void> {
   L(`| **total** | | ${sum(cold.counts)} | ${sum(warm.counts)} | ${sum(nc.counts)} |`);
   L(`| 429 recibidos | | ${cold.r429} | ${warm.r429} | ${nc.r429} |`);
   L(`| duración (ms) | | ${cold.ms} | ${warm.ms} | ${nc.ms} |`);
+  for (const [name, m] of [["consultations frío", cold], ["consultations caliente", warm], ["credit-note-queue", nc]] as const) {
+    if (m.failed) L(`\n**${name} FALLÓ:** ${m.failed}. Sus conteos son parciales (lo que alcanzó a pedir) y subestiman el coste real.`);
+  }
   L("");
 
   L("## Proyección de llamadas/min por endpoint (peor endpoint de cada escenario)");
