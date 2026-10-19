@@ -8494,7 +8494,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     esa consulta hasta un sondeo verificado posterior. Igual para anulación y NC parcial («Failed to fetch» ya no se muestra crudo).
   - Aceptación: tests del traductor por código; Playwright con la API interceptada (red cortada ⇒ mensaje y botón
     deshabilitado); gates.
-  - **Hecho (2026-10-19, `325f21b`, sin mergear).** 3 archivos de código (`page.tsx`, `errorTranslator.ts` y
+  - **Hecho (2026-10-19, `b729614`, sin mergear).** 3 archivos de código (`page.tsx`, `errorTranslator.ts` y
     `QuickEditDrawer.tsx`, este último solo para la prop `emissionBlocked` que entra en `canSubmit`, que cubre también
     Ctrl+Enter). Factura: un `fetch` rechazado (`sendOrLost`), un 5xx **sin JSON** (`failureError`: página 502/504 de la
     plataforma) y un 2xx ilegible (antes `ZodError` ⇒ «Verifique los datos e intente nuevamente», que invitaba a reintentar
