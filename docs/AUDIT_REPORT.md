@@ -8487,13 +8487,37 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     Mutaciones (sin cerca de edad ni prueba): 19 fallos. `/code-review high`: 10 hallazgos — #1, #2, #4, #5, #6, #7,
     #8, #9 y #10 aplicados; #3 → §H M.3-1. Gates: **4.180 tests** con `TEST_PG_URL` (4.125 + 55 saltados sin ella),
     `tsc` 0, build exit 0.
-- [ ] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
+- [x] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
   - Archivos: `src/app/page.tsx`, `src/services/errorTranslator.ts` (+ test).
   - Cambio: error de red, 5xx no JSON, `emission_unverified`, `emission_time_budget_exhausted` y
     `consultation_already_claimed` ⇒ texto de §16.3-C, `handleRefresh()` inmediato y «Emitir Factura» deshabilitado para
     esa consulta hasta un sondeo verificado posterior. Igual para anulación y NC parcial («Failed to fetch» ya no se muestra crudo).
   - Aceptación: tests del traductor por código; Playwright con la API interceptada (red cortada ⇒ mensaje y botón
     deshabilitado); gates.
+  - **Hecho (2026-10-19, `325f21b`, sin mergear).** 3 archivos de código (`page.tsx`, `errorTranslator.ts` y
+    `QuickEditDrawer.tsx`, este último solo para la prop `emissionBlocked` que entra en `canSubmit`, que cubre también
+    Ctrl+Enter). Factura: un `fetch` rechazado (`sendOrLost`), un 5xx **sin JSON** (`failureError`: página 502/504 de la
+    plataforma) y un 2xx ilegible (antes `ZodError` ⇒ «Verifique los datos e intente nuevamente», que invitaba a reintentar
+    sobre una factura que sí pudo crearse) pasan a `emission_response_lost`; junto con `emission_unverified`,
+    `emission_time_budget_exhausted` y `consultation_already_claimed` forman `holdsEmission`: texto de §16.3-C (los dos
+    primeros reemplazan su mensaje de tabla; el del servidor queda en `detail` del banner y el panel muestra solo el
+    texto fijo), `handleRefresh()` + recarga del historial al instante y «Emitir Factura» **deshabilitado para esa consulta**
+    hasta que `advanceEmissionHolds` la suelte: **dos** sondeos con `queueState` verificado (`ok`) completados después del
+    fallo — el que estaba en vuelo pudo empezar antes del claim, el segundo no (los sondeos no se solapan, `inFlight`). Un
+    sondeo `unavailable` no cuenta. `consultation_already_claimed` conserva el texto del servidor por estado (quién/qué,
+    `claimConflictMessage`), más preciso que el genérico del plan; solo gana la retención y el refresco. Reabrir el
+    panel de una consulta retenida muestra el mensaje fijo. Anulación y NC parcial: mismo tratamiento de la respuesta
+    perdida (`credit_note_response_lost`, texto propio que remite a Siigo Nube), recarga de historial, cola NC y cola;
+    «Failed to fetch» ya no se muestra crudo en el drawer de NC parcial. **No** se retienen los botones de Anular/NC
+    parcial (`CreditNoteModal`/`PartialCreditNoteDrawer` quedaban fuera del alcance; el claim `annulling`/`pending` ya
+    rechaza el segundo intento con 409) → M.9. Tests: +9 en `errorTranslator.test.ts` (traductor por código, `sendOrLost`,
+    `failureError`, `holdsEmission`, `advanceEmissionHolds`); uno existente cambia de texto a propósito. Playwright
+    (`playwright-core` en el scratchpad, **no** se añade al repo; Chromium local, `next start` con APIs interceptadas y
+    sesión firmada con un `JWT_SECRET` de prueba, sin Siigo ni Provet): red cortada, 504 HTML, 502 `emission_unverified`,
+    200 con cuerpo ilegible y 409 `consultation_already_claimed` ⇒ 1 POST, texto correcto, 0 «Failed to fetch»,
+    botón deshabilitado, +1 lectura de la cola al instante, y vuelve a habilitarse tras 2 sondeos verificados (3 lecturas
+    en total). Gates: **4.189 tests** (4.134 + 55 saltados sin `TEST_PG_URL`; la suite `.pg` no cambia: no se tocaron
+    servicios), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
 - [ ] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
   - Archivos: `src/components/QuickEditDrawer.tsx`, `src/app/page.tsx` (+ helper puro con test).
   - Cambio: el panel recibe `queueState` de la fila; banner y botón según §16.3-C; aviso «Provet cambió esta consulta…»

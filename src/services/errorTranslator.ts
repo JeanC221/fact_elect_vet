@@ -35,6 +35,92 @@ interface TranslationEntry {
   retryable: boolean;
 }
 
+/**
+ * M.4 (§16.3-C) — the answer to an emission never arrived, or arrived without
+ * saying whether the document exists. The only safe reading is "unknown": the
+ * button stays off and the queue is re-read, because Siigo may have created it.
+ */
+export const EMISSION_OUTCOME_UNKNOWN_MESSAGE =
+  "No sabemos si la factura se creó. No la vuelva a emitir: la cola mostrará el resultado en unos segundos.";
+export const CREDIT_NOTE_OUTCOME_UNKNOWN_MESSAGE =
+  "No sabemos si la nota crédito se creó. No la vuelva a emitir: revise en Siigo Nube o espere unos segundos a que se actualicen las listas.";
+
+/** Codes the browser itself raises when no usable answer came back (see `lostResponseError`). */
+export const EMISSION_RESPONSE_LOST_CODE = "emission_response_lost";
+export const CREDIT_NOTE_RESPONSE_LOST_CODE = "credit_note_response_lost";
+
+/**
+ * Invoice codes after which «Emitir Factura» must stay off for that consultation
+ * until a verified poll says what became of it. `consultation_already_claimed`
+ * is here too: another puesto holds or already used the claim, so a second try
+ * can only fail (its server message says which case it is).
+ */
+const EMISSION_HOLD_CODES: ReadonlySet<string> = new Set([
+  EMISSION_RESPONSE_LOST_CODE,
+  "emission_unverified",
+  "emission_time_budget_exhausted",
+  "consultation_already_claimed",
+]);
+
+export function holdsEmission(code: string): boolean {
+  return EMISSION_HOLD_CODES.has(code);
+}
+
+/** The server's message is the §16.3-C text; a detail would replace it in the drawer. */
+export function showsOutcomeUnknownText(code: string): boolean {
+  return code === EMISSION_RESPONSE_LOST_CODE || code === "emission_unverified" || code === "emission_time_budget_exhausted";
+}
+
+/** What a fetch that rejected or answered without the server's JSON says about the document. */
+export function lostResponseError(kind: "invoice" | "credit_note", status?: number): SiigoApiError {
+  return kind === "invoice"
+    ? new SiigoApiError(EMISSION_RESPONSE_LOST_CODE, EMISSION_OUTCOME_UNKNOWN_MESSAGE, status)
+    : new SiigoApiError(CREDIT_NOTE_RESPONSE_LOST_CODE, CREDIT_NOTE_OUTCOME_UNKNOWN_MESSAGE, status);
+}
+
+/**
+ * Run an emission POST; a network failure (offline, reset, the platform killing
+ * the function mid-answer) becomes `lostResponseError` instead of a raw
+ * `TypeError: Failed to fetch`.
+ */
+export async function sendOrLost<T>(kind: "invoice" | "credit_note", send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch {
+    throw lostResponseError(kind);
+  }
+}
+
+/**
+ * The error for a non-2xx answer. A 5xx without the server's JSON (a platform
+ * 502/504 page) says nothing about whether the document was created, so it is
+ * `lostResponseError`; any other answer keeps the server's code and message.
+ */
+export function failureError(
+  kind: "invoice" | "credit_note",
+  status: number,
+  data: { error?: { code?: string; message?: string } } | null,
+  fallbackMessage: string,
+): SiigoApiError {
+  if (data === null && status >= 500) return lostResponseError(kind, status);
+  return new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? fallbackMessage, status);
+}
+
+/** Verified polls (after the failure) that must complete before a held consultation is offered again. */
+export const HOLD_VERIFIED_POLLS = 2;
+
+/**
+ * One completed poll with a trusted `queueState`. The poll in flight when the
+ * failure happened may have started before the claim existed, so it does not
+ * count: the second completed one necessarily started afterwards (polls never overlap).
+ */
+export function advanceEmissionHolds(holds: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
+  if (holds.size === 0) return holds;
+  const next = new Map<string, number>();
+  for (const [id, polls] of holds) if (polls + 1 < HOLD_VERIFIED_POLLS) next.set(id, polls + 1);
+  return next;
+}
+
 /** Spanish user-facing messages per Siigo/DIAN error code (no raw traces to UI). */
 const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   invalid_identification: {
@@ -188,10 +274,9 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   emission_time_budget_exhausted: {
     // Task 1.5 / 10.19. The claim is parked in `unknown`: a blind retry is exactly
     // what must not happen, so retryable: false like reconciliation_truncated.
-    // One text for the three causes (no time to retry, to reconcile, or to read
-    // the detail); the error detail says whether the invoice already exists.
-    message:
-      "No quedó tiempo para confirmar el resultado en Siigo; la consulta quedó bloqueada. El detalle dice si la factura ya existe: no la reemita, revísela en Siigo Nube.",
+    // M.4: reception sees the §16.3-C text; the server's own message (does the
+    // invoice already exist?) stays in `detail`.
+    message: EMISSION_OUTCOME_UNKNOWN_MESSAGE,
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -199,8 +284,7 @@ const ERROR_TRANSLATIONS: Record<string, TranslationEntry> = {
   emission_unverified: {
     // Task 6.3. The POST failed ambiguously and the lookup that should have
     // settled it failed too: the claim is parked in `unknown`, never retry blindly.
-    message:
-      "Siigo falló y no se pudo verificar si la factura se creó. La consulta quedó bloqueada: revise en Siigo Nube si la factura existe antes de liberarla.",
+    message: EMISSION_OUTCOME_UNKNOWN_MESSAGE,
     severity: "error",
     quickAction: "none",
     retryable: false,
@@ -457,6 +541,9 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // to do exactly the wrong thing when the consultation is already invoiced.
     if (
       error.code === "consultation_already_claimed" ||
+      // M.4 — raised in the browser; the message is already the whole explanation.
+      error.code === EMISSION_RESPONSE_LOST_CODE ||
+      error.code === CREDIT_NOTE_RESPONSE_LOST_CODE ||
       error.code === "annulment_not_allowed" ||
       error.code === "annulment_blocked_by_credit_note" ||
       // Task 11.10 — the route says why (Draft, Rejected or unreadable) and what to do.

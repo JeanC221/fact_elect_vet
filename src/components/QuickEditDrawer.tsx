@@ -45,6 +45,8 @@ interface QuickEditDrawerProps {
   onRetryMode?: () => void;
   onClose: () => void;
   onSubmit: (values: QuickEditFormValues) => void;
+  /** M.4 — this consultation's last emission ended without a known outcome: the button stays off until the queue confirms. */
+  emissionBlocked?: boolean;
   /** Soft edit lock (T5). Advisory: only drives a notice, never `canSubmit`. */
   lock?: EditLockSnapshot & { takeover: () => void; dismissNotice: () => void };
 }
@@ -88,7 +90,7 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock }: QuickEditDrawerProps) {
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
@@ -149,7 +151,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // note backs this consultation before honoring that confirmation
   // (consultationInvoiceTotal.ts's hasRealCreditNote) — this checkbox is
   // never, on its own, sufficient to emit.
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit;
+  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked;
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
