@@ -8647,7 +8647,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     pestaña «Notas crédito» visible** y solo si M.11 muestra que `/api/credit-note-queue` cabe en el cupo de Provet
     (si no, solo el refresco tras 409).
   - Aceptación: test del atajo; gates.
-  - **Hecho (2026-10-19, `HASH`, sin mergear).** Código: `CreditNoteModal.tsx` (`shouldConfirmOnShortcut`: Ctrl/Cmd+Enter
+  - **Hecho (2026-10-19, `f62d951`, sin mergear).** Código: `CreditNoteModal.tsx` (`shouldConfirmOnShortcut`: Ctrl/Cmd+Enter
     solo con fila y sin `isSubmitting`), `page.tsx` e `isClaimConflict` en `errorTranslator.ts` (409 de NC). Anulación: un
     409 (`annulment_not_allowed`, claim ajeno) recarga historial, cola NC y cola de consultas, igual que la respuesta
     perdida de M.4. NC parcial: ya recargaba la cola NC tras **cualquier** fallo; ahora un 409 recarga además el
