@@ -8283,8 +8283,9 @@ para recepción y para Andrea, **sin rediseñar**: mismas pantallas, misma estru
 los estados cuentan (carga, vacío, éxito, advertencia, error, caídas, 429, sesión vencida, sin conexión, otro PC, respuesta
 perdida, rechazo DIAN, confirmaciones irreversibles, modo Pruebas/Producción). **No se tocó `src/`.**
 
-> **Estado: ESPERANDO LA ELECCIÓN DE JEAN.** Las microtareas de §15.4 son un **borrador**: no se ejecuta ninguna hasta que
-> Jean responda por ID («E-01 sí», «H-07 B», «Q-08 no») y se reescriba §15.4 solo con lo aprobado (paso 7 del encargo).
+> **Estado: APROBADO (Jean, 2026-10-19: «me gusta todo, vamos con eso»).** Todas las propuestas A de los mockups quedan
+> aprobadas; en cada decisión ⚠ rige **la recomendación** (tabla de §15.5). Las opciones B (E-01B, H-07B, AD-04B) quedan
+> **descartadas**: eran alternativas que no recomendé. §15.4 ya no es borrador: se ejecuta en orden, una microtarea por sesión.
 
 ### 15.1 Entregables de esta sesión
 
@@ -8332,7 +8333,7 @@ plegable), `Toast` (tono; error/advertencia no se cierran solos), `Drawer` (480 
 (resumen + consecuencia + verbo exacto), `EmptyState`, `TableSkeleton`, `SegmentedControl`. Escala de texto 12/13/14/16/18
 (nada < 12 px); espacio 4/8/12/16/24; radio 6 px. Fuente del sistema (sin Inter: no se carga hoy y la CSP impide CDNs).
 
-### 15.4 Microtareas — BORRADOR (se reescribe con lo que Jean apruebe)
+### 15.4 Microtareas (aprobadas 2026-10-19)
 
 Reglas comunes: cero cambios en `src/mappers` fiscales, `src/services`, `src/schemas`, rutas API, validaciones y textos
 literales de DIAN/Siigo (se envuelven); tests verdes sin debilitarlos; gates `npx tsc --noEmit`, `npx vitest run`,
@@ -8349,14 +8350,14 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
 - [ ] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
 - [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
-- [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` — solo si Jean aprueba ⚠
+- [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
 - [ ] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
 - [ ] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
 - [ ] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
 - [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
 - [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
 - [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
-- [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06 «venció» toca `proxy.ts` ⇒ Opus aparte)
+- [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
 - [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
 - [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
 - [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
@@ -8371,11 +8372,23 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
 
 Orden: 14.1 → 14.2 → 14.3 → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.
 
-### 15.5 Preguntas para Jean (las ⚠ de los mockups)
+### 15.5 Decisiones ⚠ (resueltas 2026-10-19: rige la recomendación)
 
-Están en `docs/ui/mockups/index.html` → «Decisiones que tocan comportamiento», con mi recomendación en cada una:
-E-01/E-01B (confirmación por emisión: **no**), plegar dirección/ciudad, H-07/H-07B, H-09, Q-08, Q-09, Q-11, A-06/A-07,
-L-06, AD-04/AD-04B, AD-12, E-03 y A-12 (estas dos, fuera de T14).
+| ID | Decisión | Resuelto |
+|---|---|---|
+| E-01 / E-01B | Confirmación aparte antes de cada emisión | **No** (A): resumen y valor en el botón |
+| E-01 | Plegar dirección/ciudad/responsabilidad (solo clientes nuevos en Siigo) | **Sí**, se abre solo si hay error en esos campos |
+| H-07 / H-07B | Anular: motivo vacío obligatorio, sin Ctrl+Enter; escribir el número | **A sí**; B (escribir el número) **no** |
+| H-09 | Ocultar «Anular/Emitir» tras respuesta perdida o conflicto | **Sí** |
+| Q-08 | Ventana «Su sesión terminó» al recibir un 401 (toca `apiClient.ts`) | **Sí** (14.7) |
+| Q-09 | Franja «Modo Pruebas» bajo el menú | **Sí** |
+| Q-11 | `global-error`: «Recargar» recarga la página | **Sí** |
+| A-06 / A-07 | Confirmar el cambio de modo Producción ↔ Pruebas | **Sí**; volver a Pruebas en rojo |
+| L-06 | «Su sesión venció» en el login (toca `proxy.ts`) | **Solo «Cerró sesión»** en T14; «venció» queda fuera |
+| AD-04 / AD-04B | Desbloquear con casilla «Ya verifiqué en Siigo Nube» | **A** (en línea) |
+| AD-12 | Resumen «Qué necesita atención» arriba de Ajustes | **No** en T14 |
+| E-03 | Unificar qué total compara la barra de cuadre | **Fuera de T14** (regla de cuadre, Opus); en T14 solo formato y texto |
+| A-12 | Conservar ediciones locales ante conflicto al guardar el catálogo | **Fuera de T14**; en T14 solo el aviso honesto |
 
 ---
 
