@@ -195,7 +195,7 @@ la usabilidad, decirlo), sin relleno, «no lo sé» cuando no se sepa, nunca inv
 
 ### T14 — Ejecución (una microtarea por sesión, `/clear` entre ellas)
 
-Plan aprobado por Jean el 2026-10-19 (§15 de `docs/AUDIT_REPORT.md`). Orden: 14.1 → 14.2 → 14.3 → 14.8 → 14.9 → resto de
+Plan aprobado por Jean el 2026-10-19 (§15 de `docs/AUDIT_REPORT.md`). Orden: 14.1 → 14.2 → 14.3a → 14.3b → 14.8 → 14.9 → resto de
 pantallas → 14.20a–d → 14.21. El modelo de cada una está en §15.4 (Sonnet salvo 14.12 Opus y 14.19 Haiku). Prompt (cambiar
 solo el número):
 

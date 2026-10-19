@@ -8345,8 +8345,12 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
 - [ ] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
   repo lo permite sin jsdom; si no, de las funciones de clases) · migra `StatusBadge`, `QueueStateBadge`, `ErrorBanner` sin
   cambiar textos · `feat(ui): componentes base Button/Badge/Alert`
-- [ ] **14.3 — Drawer, ConfirmDialog, Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*`
-  (solo crear; los usan las siguientes) · `feat(ui): componentes base de overlays y estados`
+- [ ] **14.3a — Drawer y ConfirmDialog** — Sonnet · `src/components/ui/{Drawer,ConfirmDialog}.tsx` (solo crear; los usan
+  14.8/14.9/14.12/14.16/14.18a) · aceptación: pie fijo, Esc cierra, foco atrapado dentro y devuelto al abrir/cerrar, verbo
+  exacto y botón `danger` en lo irreversible · `feat(ui): componentes base Drawer y ConfirmDialog`
+- [ ] **14.3b — Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*` (solo crear) ·
+  aceptación: toast de error/advertencia no se cierra solo y usa `role="alert"` (éxito `role="status"`), SegmentedControl
+  con flechas del teclado · `feat(ui): componentes base de estados`
 - [ ] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
 - [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
@@ -8370,7 +8374,7 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   letra; cada texto nuevo con su test
 - [ ] **14.21 — Capturas «después» y cierre de T14** — Sonnet · `docs/ui/despues/`, este archivo
 
-Orden: 14.1 → 14.2 → 14.3 → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.
+Orden: 14.1 → 14.2 → 14.3a → 14.3b → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.
 
 ### 15.5 Decisiones ⚠ (resueltas 2026-10-19: rige la recomendación)
 
