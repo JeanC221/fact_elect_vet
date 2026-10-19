@@ -1,4 +1,5 @@
 import { getPool, type Queryable } from "@/services/db";
+import { ABSENT_PROVEN, AMBIGUOUS_PREFIX } from "@/services/claimReconciliationStore";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -550,10 +551,25 @@ export async function closeAnnulmentClaim(
  * the row it deleted: the state and invoice id that motivated it would
  * otherwise vanish with the row (`claim.admin_release`).
  */
-export type ClaimReleaseOutcome = "released" | "not_found" | "refused_emitted" | "refused_unconfirmed";
+export type ClaimReleaseOutcome =
+  | "released"
+  | "not_found"
+  | "refused_emitted"
+  | "refused_unconfirmed"
+  | "refused_in_flight"
+  | "refused_unproven";
 export type ClaimReleaseResult =
   | { outcome: "released"; previous: { status: InvoiceClaimStatus; invoiceId: string | null } }
-  | { outcome: Exclude<ClaimReleaseOutcome, "released"> };
+  /** M.3 — a `pending`/`annulling` attempt younger than `ADMIN_RELEASE_IN_FLIGHT_MINUTES` (database clock). */
+  | { outcome: "refused_in_flight"; minutesSinceStart: number }
+  | { outcome: Exclude<ClaimReleaseOutcome, "released" | "refused_in_flight"> };
+
+/**
+ * M.3 (§16.3-B) — an attempt younger than this may still be running: the emission and annulment routes
+ * have `maxDuration` 300 s (`src/app/api/invoices/route.ts`, `credit-notes/route.ts`), plus a minute of
+ * margin. Deleting its claim lets another PC emit while the first POST is still on its way to Siigo (E8).
+ */
+export const ADMIN_RELEASE_IN_FLIGHT_MINUTES = 6;
 
 /** Claims an admin may need to act on: everything that is not a clean emission. */
 export async function listOpenClaims(): Promise<InvoiceClaim[]> {
@@ -582,6 +598,21 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
 }
 
 /**
+ * M.3 — what an admin may release right now, as SQL over the row aliased `c` (`$2` = in-flight minutes):
+ * - `pending` / `annulling` (without a reason): only once the attempt is older than the in-flight window;
+ * - `unknown`: only with proof (Q1 of §16.6) — the reconciler proved the document absent (`ABSENT_PROVEN`,
+ *   the same predicate the panel shows), or Siigo holds several documents for it (`last_error` from
+ *   `ambiguousEmissionMessage`), the one case the reconciler leaves to a human by design («Anule la
+ *   sobrante en Siigo Nube y luego libere este bloqueo»).
+ */
+// A function, not a constant: `claimReconciliationStore` → `mappers/claimReconciliation` → this module is a
+// cycle, so `ABSENT_PROVEN` is not defined yet while this module evaluates.
+const releasableNow = () => `(
+         (c.status IN ('pending', 'annulling') AND c.attempt_started_at <= now() - $2::int * interval '1 minute')
+         OR (c.status = 'unknown' AND (${ABSENT_PROVEN("c.")} OR c.last_error LIKE '${AMBIGUOUS_PREFIX}%'))
+       )`;
+
+/**
  * Admin unblock for a stuck consultation — an `unknown` left by a timeout, or
  * a `pending` orphaned by a lambda that died mid-flight. Without this, a
  * single dropped connection wedges a consultation permanently and the only
@@ -603,16 +634,38 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
 export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseResult> {
   // Task 3.5 — `RETURNING` reads the deleted row in the same statement: a
   // SELECT first would report a state another request may have changed since.
+  // M.3 — the guards live in the DELETE itself (database clock, one statement), so an attempt that is
+  // still in flight, or an `unknown` the reconciler has not proven absent, is never deleted by a race
+  // between a check and the delete.
   const deleted = await getPool().query<{ status: string; invoice_id: string | null }>(
-    `DELETE FROM invoice_claims
+    `DELETE FROM invoice_claims AS c
      WHERE consultation_id = $1 AND status <> 'emitted'
        AND NOT (status = 'annulling' AND last_error IS NOT NULL)
+       AND ${releasableNow()}
      RETURNING status, invoice_id`,
-    [consultationId],
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
   );
   const row = deleted.rows[0];
   if (row) return { outcome: "released", previous: { status: row.status as InvoiceClaimStatus, invoiceId: row.invoice_id } };
-  const existing = await getInvoiceClaim(consultationId);
-  if (!existing) return { outcome: "not_found" };
-  return { outcome: existing.status === "annulling" && existing.lastError !== null ? "refused_unconfirmed" : "refused_emitted" };
+  // Why it was refused — read after the DELETE, so it only words the message: it never decides a delete.
+  const existing = await getPool().query<{
+    status: string;
+    last_error: string | null;
+    minutes_since_start: number | string;
+    in_flight: boolean;
+  }>(
+    `SELECT consultation_id, status, last_error,
+       floor(extract(epoch FROM (now() - attempt_started_at)) / 60) AS minutes_since_start,
+       (status IN ('pending', 'annulling') AND attempt_started_at > now() - $2::int * interval '1 minute') AS in_flight
+     FROM invoice_claims WHERE consultation_id = $1`,
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
+  );
+  const current = existing.rows[0];
+  if (!current) return { outcome: "not_found" };
+  if (current.status === "emitted") return { outcome: "refused_emitted" };
+  if (current.status === "annulling" && current.last_error !== null) return { outcome: "refused_unconfirmed" };
+  if (current.in_flight) return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
+  if (current.status === "unknown") return { outcome: "refused_unproven" };
+  // The row changed between the DELETE and this read (a new attempt, a reconciler pass): nothing was deleted.
+  return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
 }

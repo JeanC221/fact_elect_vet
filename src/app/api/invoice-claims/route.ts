@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
+import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
 import { listReconcileState, readCronHeartbeat } from "@/services/claimReconcileStatus";
 import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
@@ -71,6 +71,22 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
+/** M.3 — the attempt may still be running (§16.3-B). */
+function inFlightResponse(minutesSinceStart: number): NextResponse {
+  const ago = minutesSinceStart < 1 ? "hace menos de un minuto" : minutesSinceStart === 1 ? "hace 1 minuto" : `hace ${minutesSinceStart} minutos`;
+  return NextResponse.json(
+    {
+      error: {
+        code: "claim_may_be_in_flight",
+        message:
+          `Esta emisión puede seguir en curso (empezó ${ago}). Espere a que pasen ${ADMIN_RELEASE_IN_FLIGHT_MINUTES} minutos ` +
+          "o a la revisión automática; desbloquearla ahora permitiría emitir el mismo documento dos veces.",
+      },
+    },
+    { status: 409 },
+  );
+}
+
 /**
  * DELETE ?consultationId=… — release a stuck claim so the consultation can be
  * billed again. Task 3.5 (D5): the 200 also names the state and invoice id the
@@ -103,6 +119,22 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json(
         { error: { code: "claim_not_found", message: "Esta consulta no tiene ninguna emisión bloqueada." } },
         { status: 404 },
+      );
+    }
+    if (result.outcome === "refused_in_flight") return inFlightResponse(result.minutesSinceStart);
+    if (result.outcome === "refused_unproven") {
+      // M.3 / Q1 of §16.6 — an `unknown` is released only once the reconciler proved the invoice absent.
+      return NextResponse.json(
+        {
+          error: {
+            code: "claim_not_proven_absent",
+            message:
+              "Todavía no se ha comprobado que esta factura no exista en Siigo. La revisión automática la busca cada hora: " +
+              "cuando dos búsquedas con al menos 10 minutos de diferencia no la encuentren, se podrá desbloquear. " +
+              "Si la factura aparece en Siigo Nube, no la desbloquee: ya está emitida.",
+          },
+        },
+        { status: 409 },
       );
     }
     if (result.outcome === "refused_unconfirmed") {

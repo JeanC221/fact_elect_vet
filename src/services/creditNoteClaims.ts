@@ -1,5 +1,5 @@
 import { getPool, type Queryable } from "@/services/db";
-import { creditNoteVoidsInvoice, dianStatusLabel } from "@/services/invoiceClaims";
+import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, creditNoteVoidsInvoice, dianStatusLabel } from "@/services/invoiceClaims";
 
 /**
  * C-19 — claims for PARTIAL credit notes mirrored from Provet.
@@ -475,7 +475,7 @@ export async function listOpenCreditNoteClaims(): Promise<CreditNoteClaim[]> {
   return result.rows.map(rowToClaim);
 }
 
-export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_resolved";
+export type CreditNoteClaimReleaseOutcome = "released" | "not_found" | "refused_resolved" | "refused_in_flight";
 /**
  * Task 3.6 (D5) — a release carries the row it deleted: the state, the Siigo
  * document and the consultation that motivated it would otherwise vanish with
@@ -486,7 +486,9 @@ export type CreditNoteClaimReleaseResult =
       outcome: "released";
       previous: { status: CreditNoteClaimStatus; siigoCreditNoteId: string | null; originalConsultationId: string };
     }
-  | { outcome: Exclude<CreditNoteClaimReleaseOutcome, "released"> };
+  /** M.3 — a `pending` claim younger than `ADMIN_RELEASE_IN_FLIGHT_MINUTES` (database clock). */
+  | { outcome: "refused_in_flight"; minutesSinceStart: number }
+  | { outcome: Exclude<CreditNoteClaimReleaseOutcome, "released" | "refused_in_flight"> };
 
 /**
  * Admin unblock for a stuck `pending`/`unknown`/`rejected`. `resolved` is NOT releasable:
@@ -502,11 +504,16 @@ export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string):
   // Task 3.6 — `RETURNING` reads the deleted row in the same statement: a
   // SELECT first would report a state another request may have changed since.
   const deleted = await getPool().query<{ status: string; siigo_credit_note_id: string | null; original_consultation_id: string }>(
+    // M.3 (§16.3-B) — a `pending` younger than the in-flight window may still be on its way to Siigo
+    // (`maxDuration` 300 s): deleting it lets another PC emit a second credit note (E8). `claimed_at` is the
+    // attempt's start (`now()` of each acquisition). `unknown` without a document stays a manual call (Q5 of
+    // §16.6: there is no reconciler for partial credit notes).
     `DELETE FROM credit_note_claims
      WHERE provet_credit_note_id = $1 AND status <> 'resolved'
        AND NOT (status IN ('unknown', 'rejected') AND siigo_credit_note_id IS NOT NULL)
+       AND NOT (status = 'pending' AND claimed_at > now() - $2::int * interval '1 minute')
      RETURNING status, siigo_credit_note_id, original_consultation_id`,
-    [provetCreditNoteId],
+    [provetCreditNoteId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
   );
   const row = deleted.rows[0];
   if (row) {
@@ -519,9 +526,16 @@ export async function releaseCreditNoteClaimAsAdmin(provetCreditNoteId: string):
       },
     };
   }
-  const existing = await getPool().query<{ status: string }>(
-    "SELECT status FROM credit_note_claims WHERE provet_credit_note_id = $1",
-    [provetCreditNoteId],
+  const existing = await getPool().query<{ status: string; minutes_since_start: number | string; in_flight: boolean }>(
+    `SELECT status, floor(extract(epoch FROM (now() - claimed_at)) / 60) AS minutes_since_start,
+       (status = 'pending' AND claimed_at > now() - $2::int * interval '1 minute') AS in_flight
+     FROM credit_note_claims WHERE provet_credit_note_id = $1`,
+    [provetCreditNoteId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
   );
-  return { outcome: existing.rowCount ? "refused_resolved" : "not_found" };
+  const current = existing.rows[0];
+  if (!current) return { outcome: "not_found" };
+  if (current.in_flight || current.status === "pending") {
+    return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
+  }
+  return { outcome: "refused_resolved" };
 }

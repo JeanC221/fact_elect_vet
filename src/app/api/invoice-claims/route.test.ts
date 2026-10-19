@@ -304,6 +304,43 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     expect(event).not.toHaveProperty("document_id"); // the invoice id is not in the 409: not invented
   });
 
+  it("M.3 — a pending attempt still in flight answers 409 claim_may_be_in_flight with its age, recorded as refused_in_flight", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ consultation_id: CONSULTATION_ID, status: "pending", last_error: null, minutes_since_start: "2", in_flight: true }],
+      });
+    const res = await DELETE(deleteRequest(url));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("claim_may_be_in_flight");
+    expect(json.error.message).toContain("hace 2 minutos");
+    expect(json.error.message).toContain("6 minutos");
+    // The guards are in the DELETE itself (one statement, database clock), not decided by the follow-up read.
+    expect(queryMock.mock.calls[0][0]).toContain("attempt_started_at <= now() - $2::int * interval '1 minute'");
+    expect(queryMock.mock.calls[0][1]).toEqual([CONSULTATION_ID, 6]);
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_in_flight", consultation_id: CONSULTATION_ID });
+  });
+
+  it("M.3 / Q1 — an unknown the reconciler has not proven absent answers 409 claim_not_proven_absent, recorded as refused_unproven", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ consultation_id: CONSULTATION_ID, status: "unknown", last_error: "timeout", minutes_since_start: "90", in_flight: false }],
+      });
+    const res = await DELETE(deleteRequest(url));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("claim_not_proven_absent");
+    expect(queryMock.mock.calls[0][0]).toContain("'absent_proven'");
+    expect(queryMock.mock.calls[0][0]).toContain("LIKE 'Siigo tiene %'");
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_unproven" });
+  });
+
   it("task 11.9b — an `annulling` with a reason answers 409 claim_annulment_unconfirmed without deleting, recorded as refused_unconfirmed", async () => {
     queryMock
       .mockResolvedValueOnce({ rowCount: 0, rows: [] })

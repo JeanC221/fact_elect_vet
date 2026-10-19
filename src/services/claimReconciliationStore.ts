@@ -369,7 +369,24 @@ export async function releaseAnnulmentIfProven(identity: ClaimIdentity, options:
   );
 }
 
-const AMBIGUOUS_PREFIX = "Siigo tiene ";
+export const AMBIGUOUS_PREFIX = "Siigo tiene ";
+
+/**
+ * M.3 — «the reconciler proved this attempt's document is absent from Siigo», as SQL over an
+ * `invoice_claims` row aliased by `p` (`p` ends in "."): candidate, ≥ 2 absent scans, reliable start, and
+ * the consultation's LATEST `claim.reconcile` event is `absent_proven` and not older than the attempt (a
+ * re-claim starts a new one). Used by the admin unblock (`releaseClaimAsAdmin`, Q1 of §16.6); it is the same
+ * rule as `absent_proven` in `listReconcileState` (`claimReconcileStatus.ts`, what the panel shows) — keep
+ * them in step. A missing event (best-effort audit) reads as «not proven» — the safe direction.
+ */
+export const ABSENT_PROVEN = (p: string) =>
+  `(${CANDIDATE(p)}
+    AND ${p}reconcile_absent_count >= 2
+    AND ${RELIABLE_START(p)}
+    AND COALESCE((SELECT e.code = 'absent_proven' AND e.occurred_at >= ${p}attempt_started_at
+                  FROM audit_events e
+                  WHERE e.event = 'claim.reconcile' AND e.consultation_id = ${p}consultation_id
+                  ORDER BY e.id DESC LIMIT 1), false))`;
 const ORIGINAL_ERROR = " Error original: ";
 
 /**

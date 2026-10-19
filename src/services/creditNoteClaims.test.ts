@@ -152,6 +152,11 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
       const r = cn.get(String(params[0]));
       return r ? { rowCount: 1, rows: [{ status: r.status }] } : { rowCount: 0, rows: [] };
     }
+    // M.3 — why an admin release was refused (the in-flight age is real-Postgres territory: claimsConcurrency.pg).
+    if (s.startsWith("SELECT status, floor(") && s.includes("FROM credit_note_claims WHERE provet_credit_note_id = $1")) {
+      const r = cn.get(String(params[0]));
+      return r ? { rowCount: 1, rows: [{ status: r.status, minutes_since_start: 0, in_flight: false }] } : { rowCount: 0, rows: [] };
+    }
     if (s.startsWith("SELECT provet_credit_note_id") && s.includes("FROM credit_note_claims")) {
       if (s.includes("WHERE provet_credit_note_id = $1")) {
         if (race.hideExisting) return { rowCount: 0, rows: [] };

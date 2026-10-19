@@ -330,7 +330,7 @@ describe("describeInvoiceClaimRelease (task 3.5)", () => {
   it("every refusal is listed at exactly one status", () => {
     expect(Object.fromEntries(Object.entries(CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
       claim_not_found: 404, claim_emitted: 409, claim_annulment_unconfirmed: 409, invalid_consultation_id: 400,
-      unauthorized: 401, forbidden: 403,
+      claim_may_be_in_flight: 409, claim_not_proven_absent: 409, unauthorized: 401, forbidden: 403,
     });
   });
 
@@ -399,7 +399,8 @@ describe("describeCreditNoteClaimRelease (task 3.6)", () => {
 
   it("every refusal is listed at exactly one status", () => {
     expect(Object.fromEntries(Object.entries(CREDIT_NOTE_CLAIM_RELEASE_REFUSALS).map(([k, v]) => [k, v.status]))).toEqual({
-      claim_not_found: 404, claim_resolved: 409, invalid_credit_note_id: 400, unauthorized: 401, forbidden: 403,
+      claim_not_found: 404, claim_resolved: 409, claim_may_be_in_flight: 409, invalid_credit_note_id: 400,
+      unauthorized: 401, forbidden: 403,
     });
   });
 

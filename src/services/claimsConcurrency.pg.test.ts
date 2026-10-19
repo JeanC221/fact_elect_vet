@@ -97,7 +97,11 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
         amount_cents bigint NOT NULL CHECK (amount_cents > 0),
         claimed_at timestamptz NOT NULL DEFAULT now(), resolved_at timestamptz, last_error text,
         attempt_by uuid REFERENCES ${SCHEMA}.staff_users (id));
-      CREATE INDEX ON ${SCHEMA}.credit_note_claims (siigo_invoice_id);`);
+      CREATE INDEX ON ${SCHEMA}.credit_note_claims (siigo_invoice_id);
+      -- M.3 — the admin unblock reads the reconciler's verdict (\`ABSENT_PROVEN\`) from here.
+      CREATE TABLE ${SCHEMA}.audit_events (
+        id bigserial PRIMARY KEY, occurred_at timestamptz NOT NULL DEFAULT now(), event text NOT NULL,
+        outcome text NOT NULL DEFAULT 'ok', code text, consultation_id text);`);
     // Open every connection up front so the races are not serialised by connection setup.
     const clients = await Promise.all(Array.from({ length: 30 }, () => pool!.connect()));
     clients.forEach((c) => c.release());
@@ -514,5 +518,105 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
     expect(await markCreditNoteUnknown(a, "tarde")).toBe(false);
     expect(await releaseCreditNoteClaim(a)).toBe(false);
     expect(await pcnRow("pcn-F")).toEqual({ status: "rejected", idempotency_key: "kF", siigo_credit_note_id: "NC-F" });
+  });
+
+  /**
+   * M.3 (§16.3-B, Q1 of §16.6) — the admin unblock never deletes an attempt that may still be running, nor an
+   * `unknown` the reconciler has not proven absent (an ambiguous one is the manual exception).
+   */
+  describe("M.3 — admin unblock", () => {
+    const age = (cid: string, minutes: number, extra = "") =>
+      pool!.query(
+        `UPDATE invoice_claims SET claimed_at = now() - $2::int * interval '1 minute',
+           attempt_started_at = now() - $2::int * interval '1 minute' ${extra} WHERE consultation_id = $1`,
+        [cid, minutes],
+      );
+
+    it("a pending attempt of 1 min is refused as in flight and stays; at 7 min it is released", async () => {
+      await acquireInvoiceClaim("m3-pend", "k1", null);
+      await age("m3-pend", 1);
+      expect(await releaseClaimAsAdmin("m3-pend")).toEqual({ outcome: "refused_in_flight", minutesSinceStart: 1 });
+      expect(await claimRow("m3-pend")).toMatchObject({ status: "pending", idempotency_key: "k1" });
+      await age("m3-pend", 7);
+      expect(await releaseClaimAsAdmin("m3-pend")).toMatchObject({ outcome: "released", previous: { status: "pending" } });
+      expect(await claimRow("m3-pend")).toBeNull();
+    });
+
+    it("the window edge: 5 min refused, 6 min released (database clock)", async () => {
+      await acquireInvoiceClaim("m3-edge", "k1", null);
+      await age("m3-edge", 5);
+      expect(await releaseClaimAsAdmin("m3-edge")).toMatchObject({ outcome: "refused_in_flight" });
+      await age("m3-edge", 6);
+      expect(await releaseClaimAsAdmin("m3-edge")).toMatchObject({ outcome: "released" });
+    });
+
+    it("an annulling attempt (no reason) of 1 min is refused; at 7 min it is released", async () => {
+      await seedEmitted("m3-ann", "INV-m3");
+      await acquireAnnulmentClaim("m3-ann", "INV-m3", null);
+      await pool!.query(
+        "UPDATE invoice_claims SET attempt_started_at = now() - interval '1 minute' WHERE consultation_id = 'm3-ann'",
+      );
+      expect(await releaseClaimAsAdmin("m3-ann")).toEqual({ outcome: "refused_in_flight", minutesSinceStart: 1 });
+      await pool!.query(
+        "UPDATE invoice_claims SET attempt_started_at = now() - interval '7 minutes' WHERE consultation_id = 'm3-ann'",
+      );
+      expect(await releaseClaimAsAdmin("m3-ann")).toMatchObject({ outcome: "released", previous: { status: "annulling" } });
+    });
+
+    it("an unknown without the reconciler's proof is refused (unproven), however old", async () => {
+      await acquireInvoiceClaim("m3-unk", "k1", null);
+      await pool!.query(
+        `UPDATE invoice_claims SET status = 'unknown', last_error = 'timeout',
+           claimed_at = now() - interval '2 hours', attempt_started_at = now() - interval '2 hours',
+           reconcile_absent_count = 1 WHERE consultation_id = 'm3-unk'`,
+      );
+      expect(await releaseClaimAsAdmin("m3-unk")).toEqual({ outcome: "refused_unproven" });
+      // Two absent scans but no `absent_proven` verdict: still refused.
+      await pool!.query("UPDATE invoice_claims SET reconcile_absent_count = 2 WHERE consultation_id = 'm3-unk'");
+      expect(await releaseClaimAsAdmin("m3-unk")).toEqual({ outcome: "refused_unproven" });
+      // A verdict OLDER than the attempt belongs to a previous one: still refused.
+      await pool!.query(
+        `INSERT INTO audit_events (occurred_at, event, code, consultation_id)
+         VALUES (now() - interval '3 hours', 'claim.reconcile', 'absent_proven', 'm3-unk')`,
+      );
+      expect(await releaseClaimAsAdmin("m3-unk")).toEqual({ outcome: "refused_unproven" });
+      // The latest verdict says something else: still refused.
+      await pool!.query("INSERT INTO audit_events (event, code, consultation_id) VALUES ('claim.reconcile', 'absent_proven', 'm3-unk')");
+      await pool!.query("INSERT INTO audit_events (event, code, consultation_id) VALUES ('claim.reconcile', 'absent', 'm3-unk')");
+      expect(await releaseClaimAsAdmin("m3-unk")).toEqual({ outcome: "refused_unproven" });
+      expect(await claimRow("m3-unk")).toMatchObject({ status: "unknown" });
+      // The latest verdict, for this attempt, with the streak standing: released.
+      await pool!.query("INSERT INTO audit_events (event, code, consultation_id) VALUES ('claim.reconcile', 'absent_proven', 'm3-unk')");
+      expect(await releaseClaimAsAdmin("m3-unk")).toMatchObject({ outcome: "released", previous: { status: "unknown" } });
+    });
+
+    it("an ambiguous unknown (Siigo holds several documents) is the manual exception: released", async () => {
+      await acquireInvoiceClaim("m3-amb", "k1", null);
+      await pool!.query(
+        `UPDATE invoice_claims SET status = 'unknown',
+           last_error = 'Siigo tiene 2 facturas con la marca X; no se eligió ninguna.' WHERE consultation_id = 'm3-amb'`,
+      );
+      expect(await releaseClaimAsAdmin("m3-amb")).toMatchObject({ outcome: "released", previous: { status: "unknown" } });
+    });
+
+    it("emitted and an unconfirmed annulment keep their own refusals", async () => {
+      await seedEmitted("m3-emi", "INV-e");
+      expect(await releaseClaimAsAdmin("m3-emi")).toEqual({ outcome: "refused_emitted" });
+      expect(await releaseClaimAsAdmin("m3-none")).toEqual({ outcome: "not_found" });
+    });
+
+    it("a partial credit note pending for 1 min is refused; at 7 min released; an unknown without document stays manual", async () => {
+      await seedEmitted("m3-pcn", "INV-m3-pcn");
+      await acquireCreditNoteClaim(partial("m3-pcn", "pcn-m3", 3_000));
+      await pool!.query("UPDATE credit_note_claims SET claimed_at = now() - interval '1 minute' WHERE provet_credit_note_id = 'pcn-m3'");
+      expect(await releaseCreditNoteClaimAsAdmin("pcn-m3")).toEqual({ outcome: "refused_in_flight", minutesSinceStart: 1 });
+      expect(await pcnRow("pcn-m3")).toMatchObject({ status: "pending" });
+      await pool!.query("UPDATE credit_note_claims SET claimed_at = now() - interval '7 minutes' WHERE provet_credit_note_id = 'pcn-m3'");
+      expect(await releaseCreditNoteClaimAsAdmin("pcn-m3")).toMatchObject({ outcome: "released", previous: { status: "pending" } });
+      // Q5 — no reconciler for partial credit notes: an `unknown` without a document is the admin's call.
+      await acquireCreditNoteClaim({ ...partial("m3-pcn", "pcn-m3", 3_000), idempotencyKey: "k2" });
+      await pool!.query("UPDATE credit_note_claims SET status = 'unknown' WHERE provet_credit_note_id = 'pcn-m3'");
+      expect(await releaseCreditNoteClaimAsAdmin("pcn-m3")).toMatchObject({ outcome: "released", previous: { status: "unknown" } });
+    });
   });
 });

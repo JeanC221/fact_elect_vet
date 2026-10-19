@@ -131,6 +131,15 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect((await res.json()).error.code).toBe("claim_resolved");
     });
 
+    it("M.3 — refuses a pending attempt still in flight with 409 claim_may_be_in_flight and its age", async () => {
+      vi.mocked(releaseCreditNoteClaimAsAdmin).mockResolvedValue({ outcome: "refused_in_flight", minutesSinceStart: 0 });
+      const res = await DELETE(requestWithCookie(url("?provetCreditNoteId=60"), admin, { method: "DELETE" }));
+      expect(res.status).toBe(409);
+      const json = await res.json();
+      expect(json.error.code).toBe("claim_may_be_in_flight");
+      expect(json.error.message).toContain("hace menos de un minuto");
+    });
+
     it("404 when there is nothing to release; 400 without an id", async () => {
       vi.mocked(releaseCreditNoteClaimAsAdmin).mockResolvedValue({ outcome: "not_found" });
       expect((await DELETE(requestWithCookie(url("?provetCreditNoteId=60"), admin, { method: "DELETE" }))).status).toBe(404);
