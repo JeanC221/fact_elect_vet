@@ -16,8 +16,14 @@ const BADGE = "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text
 export function queueStateDetail(queueState: QueueStateWire): string | null {
   // T8 (8.14): with a name, «En edición por <nombre>» replaces the role-only message; without one, as before.
   const editor = queueState.reason === "editing_elsewhere" ? queueState.editing?.name?.trim() : undefined;
-  const base = editor ? `En edición por ${editor}` : queueState.message;
+  // M.6b: «Emitiendo · Andrea · desde 10:42»; without a name the server's message stands.
+  const doing = queueState.state === "EN_PROCESO" && queueState.attemptName ? ({ emitting: "Emitiendo", annulling: "Anulando" } as Record<string, string>)[queueState.reason ?? ""] : undefined;
+  const base = editor ? `En edición por ${editor}` : doing ? `${doing} · ${queueState.attemptName}` : queueState.message;
   if (!base) return null;
+  if (doing) {
+    const at = formatQueueTime(queueState.since);
+    return at ? `${base} · desde ${at}` : base;
+  }
   const time = formatQueueTime(queueState.since);
   return time ? `${base} desde ${time}` : base;
 }

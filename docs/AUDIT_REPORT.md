@@ -8573,11 +8573,36 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     historial, `GET /api/invoice-history`, ya muestra a cualquier sesión toda factura y quién la emitió; la ruta no
     añade otro dato que el nombre del intento en vuelo). Gates: 157 archivos (154 + 3 `.pg` saltados) / **4.245 tests**
     (4.183 + 62 saltados sin `TEST_PG_URL`; con ella, los 4.245 en verde), `tsc` 0, build exit 0.
-- [ ] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
+- [x] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
   - Archivos: `src/hooks/useConsultationQueue.ts` (o hook nuevo `useQueueStatePoll.ts`), `src/app/page.tsx`.
   - Cambio: 5 s para la fila abierta, 10 s para la página visible; pausa con la pestaña oculta; fusiona estado sobre las
     filas Provet sin esperar al sondeo de 20 s; textos con nombre (§16.3-C).
   - Aceptación: Playwright 2 contextos: B ve «Emitiendo · <nombre>» ≤ 6 s después de que A pulse; gates.
+  - **Hecho (2026-10-19, `HASH`, sin mergear).** Código: hook nuevo `useQueueStatePoll.ts`, módulo puro
+    `queueStatePoll.ts` (URL, parseo estricto de la respuesta, `mergeQueueStates`, `keepNewerStates`),
+    `useConsultationQueue.ts` y `page.tsx`; textos con nombre en `drawerRowStatus.ts` y `QueueStateBadge.tsx` (no
+    cuentan como cambio de lógica). `GET /api/queue-state`: **5 s** para la fila del panel (más una lectura inmediata al
+    abrirlo) y **10 s** para las filas listadas (solo con la pestaña «Cola» visible; máx. 200 ids, la abierta siempre
+    primero); pausa con la pestaña oculta y lectura inmediata al volver; una petición a la vez por tipo. Solo se
+    aplica un veredicto `ok`; error, `unavailable` o forma rara no cambian nada (el sondeo de Provet sigue dueño del
+    banner de error y de «Sin verificar»). El estado se funde sobre las filas de Provet sin esperar a los 20 s y
+    **devuelve el mismo arreglo si nada cambió** (sin render). **Las retenciones de M.4 ya no cuentan por cambio de
+    `rows`** (el sondeo liviano las soltaría antes de tiempo): `verifiedPollSeq` sube solo con un sondeo de Provet
+    verificado y es lo que mueve `advanceEmissionHolds`. Un sondeo de Provet que EMPEZÓ antes de una fusión liviana no
+    vuelve a poner el estado viejo (`keepNewerStates`: una fila FACTURADO no reaparece como PENDIENTE con el botón
+    habilitado hasta el siguiente sondeo). Textos (§16.3-C, Q6): panel «Andrea está emitiendo esta factura…» /
+    «…anulando…», sin nombre «Otro puesto está…»; fila «Emitiendo · Andrea · desde 10:42» / «Anulando · Andrea», sin
+    nombre el mensaje del servidor. **Limitaciones:** el sondeo liviano no sube `queueStateStatus` a `ok` (con filas de
+    caché o un sondeo de Provet caído, sus estados se ignoran hasta el siguiente sondeo de Provet, M.8); la fusión no
+    actualiza el conjunto «facturada» de 13.12. Tests: +13 (`queueStatePoll.test.ts` ×10, nombres en
+    `drawerRowStatus.test.ts` y `t8StaffNamesUi.test.ts`). Playwright (`playwright-core` del scratchpad, **no** se añade
+    al repo; Chromium local, `next start`, APIs interceptadas, sesión firmada con un `JWT_SECRET` desechable, sin Siigo ni
+    Provet): 3 contextos; A pulsa «Emitir Factura» (el POST lo intercepta y cambia el estado compartido) ⇒ el panel
+    abierto de B muestra el banner con el nombre a los **2,8 s** y el botón se deshabilita; la lista de C (panel cerrado)
+    muestra «Emitiendo · Andrea · desde 08:11» a los **8,9 s**; B hizo 0 lecturas de Provet y 3 livianas en ese lapso.
+    **Limitación:** el cambio de estado lo simula el interceptor, no un claim real (eso lo cubre la suite `.pg` de
+    M.6a). Postgres 16 local: los 158 archivos (incl. los 3 `.pg`) en verde con `TEST_PG_URL`. Gates: **4.258 tests**
+    (4.196 + 62 saltados sin `TEST_PG_URL`; +13 sobre 4.245), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
 - [ ] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
   - Archivos: `src/hooks/editLockController.ts`, `src/hooks/deviceIdStorage.ts`, `src/components/EditLockNotice.tsx` (+ tests).
   - Cambio: `parseHolder` conserva `name` («Andrea tiene abierta esta consulta…»); identidad de bloqueo por pestaña (§16.3-D).

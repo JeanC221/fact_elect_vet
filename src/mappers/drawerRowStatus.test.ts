@@ -29,6 +29,13 @@ describe("drawerRowStatus", () => {
     expect(s?.text).toContain("emitiendo");
   });
 
+  it("names who is emitting or annulling; without a name, «Otro puesto» (Q6)", () => {
+    const named = (reason: "emitting" | "annulling") => drawerRowStatus({ ...row("EN_PROCESO", reason), attemptName: "Andrea" }, "ok")?.text;
+    expect(named("emitting")).toBe("Andrea está emitiendo esta factura en este momento. Espere; no la emita aquí.");
+    expect(named("annulling")).toContain("Andrea está anulando");
+    expect(drawerRowStatus(row("EN_PROCESO", "emitting"), "ok")?.text).toMatch(/^Otro puesto está emitiendo/);
+  });
+
   it("EN_PROCESO annulling → amber, says anulando", () => {
     expect(drawerRowStatus(row("EN_PROCESO", "annulling"), "ok")?.text).toContain("anulando");
   });

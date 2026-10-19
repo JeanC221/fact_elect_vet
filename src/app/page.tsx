@@ -53,6 +53,7 @@ import { useConsultationQueue } from "@/hooks/useConsultationQueue";
 import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
 import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
+import { useQueueStatePoll } from "@/hooks/useQueueStatePoll";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history" | "creditNotes";
@@ -60,7 +61,7 @@ type Tab = "queue" | "history" | "creditNotes";
 const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
@@ -186,13 +187,16 @@ export default function HomePage() {
     () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),
     [rows, queueStateStatus, invoicedConsultationIds],
   );
-  // M.4 — each completed poll replaces `rows`; only one with a trusted queueState counts toward releasing a hold.
-  const lastRowsSeen = useRef(rows);
+  // M.4 — only a completed Provet poll with a verified queueState counts toward releasing a hold (the light poll never does).
+  const lastPollSeq = useRef(verifiedPollSeq);
   useEffect(() => {
-    if (rows === lastRowsSeen.current) return;
-    lastRowsSeen.current = rows;
-    if (queueStateStatus === "ok") setEmissionHolds(advanceEmissionHolds);
-  }, [rows, queueStateStatus]);
+    if (verifiedPollSeq === lastPollSeq.current) return;
+    lastPollSeq.current = verifiedPollSeq;
+    setEmissionHolds(advanceEmissionHolds);
+  }, [verifiedPollSeq]);
+  // M.6b — light poll: 5 s for the open row, 10 s for the listed rows (the Provet poll stays at 20 s).
+  const listedIds = useMemo(() => queueView.rows.map((r) => r.id), [queueView.rows]);
+  useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState });
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
     setBusyDownload({ invoiceId, format });

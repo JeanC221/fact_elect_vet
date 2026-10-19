@@ -29,7 +29,9 @@ export function drawerRowStatus(
   status: QueueStateStatus | null,
 ): DrawerRowStatus | null {
   if (status !== "ok" || !queueState) return null;
-  const { state, reason, invoiceId } = queueState;
+  const { state, reason, invoiceId, attemptName } = queueState;
+  // §16.6 Q6: the name when the server has one, else «Otro puesto».
+  const who = attemptName ? attemptName : "Otro puesto";
   switch (state) {
     case "PENDIENTE":
     case "EN_EDICION":
@@ -48,8 +50,8 @@ export function drawerRowStatus(
         tone: "amber",
         text:
           reason === "annulling"
-            ? "Otro puesto está anulando la factura de esta consulta en este momento. Espere; no la emita aquí."
-            : "Otro puesto está emitiendo esta factura en este momento. Espere; no la emita aquí.",
+            ? `${who} está anulando la factura de esta consulta en este momento. Espere; no la emita aquí.`
+            : `${who} está emitiendo esta factura en este momento. Espere; no la emita aquí.`,
         blocksEmit: true,
         offerClose: false,
       };

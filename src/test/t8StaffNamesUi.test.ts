@@ -45,3 +45,17 @@ describe("T8 8.14 — «Emitida por»/«Anulada por»", () => {
     expect(HISTORY_ACTOR_NAMES_SQL).not.toMatch(/email|password/);
   });
 });
+
+describe("M.6b — who is emitting", () => {
+  const proc = (reason: "emitting" | "annulling", extra: Record<string, unknown> = {}) =>
+    ({ state: "EN_PROCESO", reason, message: reason === "emitting" ? "Emitiéndose" : "Anulación en curso", ...extra }) as never;
+
+  it("«Emitiendo · Andrea · desde HH:MM»", () => {
+    expect(queueStateDetail(proc("emitting", { attemptName: "Andrea", since: "2026-10-19T15:42:00Z" }))).toBe("Emitiendo · Andrea · desde 10:42");
+    expect(queueStateDetail(proc("annulling", { attemptName: "Andrea" }))).toBe("Anulando · Andrea");
+  });
+
+  it("without a name the server's message stands", () => {
+    expect(queueStateDetail(proc("emitting", { since: "2026-10-19T15:42:00Z" }))).toBe("Emitiéndose desde 10:42");
+  });
+});
