@@ -17,14 +17,14 @@ async function openDrawer(page, id = ROW) {
   // The row may sit on another filter segment.
   if (!(await page.locator("tr", { hasText: id }).count())) await page.getByRole("tab", { name: /Todas/ }).click();
   await rowBtn(page, id).click();
-  await waitText(page, `Edición Rápida · ${id}`);
+  await waitText(page, `Facturar consulta #${id}`);
   await sleep(900);
 }
 async function emit(page) {
-  await page.getByRole("button", { name: "Emitir Factura" }).click();
+  await page.getByRole("button", { name: /Emitir factura de/ }).click();
 }
 async function choosePayment(page, method = "Efectivo") {
-  const sel = page.locator("aside select", { has: page.locator("option", { hasText: "Seleccionar Medio de Pago" }) });
+  const sel = page.locator("aside select", { has: page.locator("option", { hasText: "Elija la forma de pago" }) });
   await sel.selectOption(method, { timeout: 3000 }).catch(() => console.log("   (sin opción de pago " + method + ")"));
   await sleep(200);
 }
@@ -230,7 +230,7 @@ async function groupDrawer() {
     await sleep(300);
     await shot(page, "03-drawer", "listo-para-emitir", { pantalla: "Edición rápida", estado: "Listo para emitir (medio de pago elegido, scroll al final)", como: "Seleccionar «Efectivo» y desplazar el panel" });
     // Unbalanced amount
-    await page.getByRole("button", { name: "Editar monto pagado" }).click();
+    await page.getByRole("button", { name: "Cambiar" }).click();
     await page.locator("aside input[type=number]").fill("80000");
     await sleep(400);
     await page.locator("aside").evaluate((el) => el.scrollTo(0, el.scrollHeight));

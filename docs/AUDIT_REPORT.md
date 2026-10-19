@@ -8386,7 +8386,23 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
 - [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
 - [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
-- [ ] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
+- [x] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
+  **Hecho (2026-10-19):** `QuickEditDrawer` sobre el componente `Drawer` (pie fijo, Esc/foco del hook; Ctrl+Enter se queda
+  en el panel). Título «Facturar consulta #id» + cliente · paciente · fecha; secciones Cliente / Pago / Lo que se factura;
+  «Tipo de documento», «Número de documento», «Correo», «Forma de pago», «Valor pagado» (+ «Cambiar»/«Listo»), sin «COP»
+  repetido; etiquetas con `for`, `aria-invalid`/`aria-describedby`; nada < 12 px. Pie: «Total · Pagado · Cuadra / Faltan /
+  Sobran», «Emitir factura de $ X», «Modo: …», «Ctrl+Enter emite · Esc cierra». E-02: errores tras tocar el campo o intentar
+  emitir (Ctrl+Enter o enlace de la lista); lista «Para emitir falta:» con enlaces que enfocan el campo; «Revise el correo:
+  le falta algo después de la arroba» (en el panel, `consultationQueue.ts` intacto). Dirección/ciudad/responsabilidad plegadas,
+  se abren solas si alguno tiene error (muestran el error sin esperar al toque). E-03: `ReconciliationBar` con pesos
+  formateados y «Faltan/Sobran $ X», visible también con el editor cerrado cuando no cuadra. **Mismo `canSubmit`**, misma regla
+  de cuadre (la barra sigue comparando `detail.total`, el botón y el pie la suma de líneas: contradicción conocida, §15.5 E-03).
+  Tests: `QuickEditDrawer.test.ts` cambia a propósito la búsqueda del botón («Emitir Factura» → «Emitir factura de …», con
+  ícono) y añade 5 casos (título, pie, etiquetas, plegado, lista de faltantes, barra). Script de captura actualizado
+  (`Facturar consulta #`, `Emitir factura de`, `Elija la forma de pago`, «Cambiar»). Desvíos del mockup: sin «(canino)» (el
+  detalle no trae especie) y fecha `YYYY-MM-DD` (formato de fechas es de otra microtarea). Banners/errores (E-04…E-12)
+  intactos: son 14.9. Capturas: `docs/ui/despues/14.8/` (38, grupo `drawer`) vs `docs/ui/antes/03-drawer-*`. Gates: `tsc` ✓ ·
+  `vitest` 4244 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
 - [ ] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
 - [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`

@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Pencil, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Pencil, Send } from "lucide-react";
 import {
   formatCOP,
   formatDate,
@@ -24,6 +24,8 @@ import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
 import { detailSignature, drawerRowStatus, PROVET_CHANGED_TEXT, providerChangedUnderPanel } from "@/mappers/drawerRowStatus";
 import type { QueueStateStatus, QueueStateWire } from "@/mappers/queueStateWire";
+import { Drawer } from "./ui/Drawer";
+import { Button } from "./ui/Button";
 
 interface QuickEditDrawerProps {
   detail: QuickEditDetail | null;
@@ -56,17 +58,32 @@ interface QuickEditDrawerProps {
   queueStateStatus?: QueueStateStatus | null;
 }
 
-const INPUT = "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
-const LABEL = "text-xs font-medium text-muted";
-const ERROR = "text-2xs text-status-rejected-text";
+const INPUT = "h-[34px] w-full rounded-md border border-input-border bg-pure-white px-2.5 text-sm text-slate-text disabled:opacity-50";
+const INPUT_ERR = "border-danger shadow-[inset_0_0_0_1px_#B42318]";
+const LABEL = "text-[13px] font-semibold text-slate-text";
+const ERROR = "flex items-center gap-1 text-xs font-semibold text-status-rejected-text";
+const SECTION = "flex flex-col gap-2";
+const SECTION_TITLE = "text-xs font-bold uppercase tracking-wide text-muted";
 const ROW_TONE = {
   amber: "border-status-draft-border bg-status-draft-bg text-status-draft-text",
   red: "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text",
   green: "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text",
 } as const;
 
-function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: ReactNode }) {
-  return (<div><label className={LABEL}>{label}</label>{children}{error && <p className={ERROR}>{error}</p>}{hint && !error && <p className="text-2xs text-muted">{hint}</p>}</div>);
+/** `$ 85.000`: el mismo formato de `formatCOP`, con espacio tras el signo (E-01). */
+const money = (value: number): string => formatCOP(value).replace("$", "$ ");
+
+const fieldId = (key: string): string => `qe-${key}`;
+
+function Field({ name, label, optional, error, hint, children }: { name: string; label: string; optional?: boolean; error?: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={fieldId(name)} className={LABEL}>{label}{optional && <span className="font-normal text-muted"> (opcional)</span>}</label>
+      {children}
+      {error && <p id={`${fieldId(name)}-err`} className={ERROR}><AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />{error}</p>}
+      {hint && !error && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  );
 }
 
 /** Person/Company and the two name halves, from Provet's own fields (9.6) or, without them, the shown name. */
@@ -95,8 +112,8 @@ function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {}): Quick
 /** Live NIT reading: «900123456-8» with the computed DV in bold, or the ambiguity warning. */
 function NitCheck({ number }: { number: string }) {
   const r = parseNitInput(number);
-  if (r.ok) return <p className="text-2xs text-muted" data-testid="nit-dv">NIT a emitir: {r.base}-<strong>{r.dv}</strong></p>;
-  if (r.code === "ambiguous") return <p className="text-2xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>;
+  if (r.ok) return <p className="text-xs text-muted" data-testid="nit-dv">NIT a emitir: {r.base}-<strong>{r.dv}</strong></p>;
+  if (r.code === "ambiguous") return <p className="text-xs text-status-draft-text" data-testid="nit-ambiguous">Puede incluir el dígito de verificación: escriba el guion antes de él (ej. 900123456-8).</p>;
   return null;
 }
 
@@ -104,6 +121,10 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
+  // E-02: a field's error shows once the person leaves it or tries to emit (Ctrl+Enter / a reason link), not on open.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [attempted, setAttempted] = useState(false);
+  const [fiscalOpen, setFiscalOpen] = useState(false);
   // M.5 (E13): amounts the panel opened (or the user last accepted) with; a later poll that differs raises the notice.
   const currentSignature = detailSignature(detail);
   const [reviewedSignature, setReviewedSignature] = useState<string | null>(currentSignature);
@@ -114,6 +135,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     appliedFiscal.current = next.fiscalResponsibility;
     setValues(next);
     setIsEditingAmount(false);
+    setTouched(new Set());
+    setAttempted(false);
+    setFiscalOpen(false);
     setReviewedSignature(detailSignature(detail));
   }, [detail?.id]);
   // The defaults load with the mapping (and reload on a `storage` event): a late
@@ -170,147 +194,222 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked && !rowStatus && !providerChanged;
 
   useEffect(() => {
+    // Esc is handled by <Drawer>; only the emit shortcut lives here.
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canSubmit) onSubmit(values);
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isSubmitting) {
+        if (canSubmit) onSubmit(values);
+        else setAttempted(true);
+      }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [canSubmit, isSubmitting, onClose, onSubmit, values]);
+  }, [canSubmit, isSubmitting, onSubmit, values]);
+
 
   if (detail === null) return null;
 
+  const touch = (key: string) => () => setTouched((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+  const shown = (key: string): string | undefined => (attempted || touched.has(key) ? errors[key] : undefined);
+  const ctl = (key: string, error?: string) => ({
+    id: fieldId(key),
+    onBlur: touch(key),
+    disabled: isSubmitting,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? `${fieldId(key)}-err` : undefined,
+    className: error ? `${INPUT} ${INPUT_ERR}` : INPUT,
+  });
+
+  // Dirección, ciudad y responsabilidad: se abren solas si alguno tiene error (E-01) y entonces lo muestran.
+  const fiscalInvalid = Boolean(errors.address || errors.cityKey || errors.fiscalResponsibility);
+  const itemsTotal = sumQuickEditItems(detail.items);
+  const diff = (toCents(itemsTotal) - toCents(values.paidAmount)) / 100;
+  const isCompany = values.personType === "Company";
+  const payError = (attempted || touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
+  // E-02: what keeps the button off, from the same conditions as `canSubmit` that belong to the form itself.
+  const reasons: { label: string; target: string; fiscal?: boolean }[] = [];
+  if (isCompany ? errors.name : errors.firstName || errors.lastName) reasons.push({ label: isCompany ? "razón social" : "nombres y apellidos", target: fieldId(isCompany ? "name" : errors.firstName ? "firstName" : "lastName") });
+  if (errors.identificationNumber) reasons.push({ label: "número de documento", target: fieldId("identificationNumber") });
+  if (errors.email) reasons.push({ label: "correo válido", target: fieldId("email") });
+  if (errors.phone) reasons.push({ label: "teléfono válido", target: fieldId("phone") });
+  if (errors.address) reasons.push({ label: "dirección", target: fieldId("address"), fiscal: true });
+  if (errors.cityKey) reasons.push({ label: "ciudad", target: fieldId("cityKey"), fiscal: true });
+  if (errors.fiscalResponsibility) reasons.push({ label: "responsabilidad fiscal", target: fieldId("fiscalResponsibility"), fiscal: true });
+  if (values.paymentMethod === "") reasons.push({ label: "forma de pago", target: fieldId("paymentMethod") });
+  if ((totalMismatch || hasCreditNote) && !fullyReversed && !values.netConfirmed) reasons.push({ label: "confirmar el neto", target: fieldId("netConfirmed") });
+  const goTo = (r: { target: string; fiscal?: boolean }) => {
+    setAttempted(true);
+    if (r.fiscal) setFiscalOpen(true);
+    setTimeout(() => document.getElementById(r.target)?.focus(), 0);
+  };
+  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción · facturas reales" : "Pruebas · no van a la DIAN";
+  const modeTone = !gate.modeConfirmed ? ROW_TONE.red : gate.mode === "production" ? ROW_TONE.green : ROW_TONE.amber;
+
+  const footer = (
+    <>
+      {!isSubmitting && (
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}</span>
+          {diff === 0
+            ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-accepted-text"><CheckCircle2 className="h-3 w-3" aria-hidden="true" />Cuadra</span>
+            : <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-rejected-text"><AlertTriangle className="h-3 w-3" aria-hidden="true" />{diff > 0 ? `Faltan ${money(diff)}` : `Sobran ${money(-diff)}`}</span>}
+        </div>
+      )}
+      {!canSubmit && !isSubmitting && diff !== 0 && (
+        <div role="status" data-testid="unbalanced-note" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.red}`}>
+          <div className="font-semibold">El valor pagado no cuadra: {diff > 0 ? `faltan ${money(diff)}` : `sobran ${money(-diff)}`}</div>
+          <div className="text-xs">Corrija el valor pagado o revise las líneas en Provet.</div>
+        </div>
+      )}
+      {reasons.length > 0 && !isSubmitting && (
+        <div role="status" data-testid="missing-reasons" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.amber}`}>
+          <div className="font-semibold">Para emitir falta:</div>
+          <div className="text-xs">
+            {reasons.map((r, i) => (
+              <span key={r.label}>{i > 0 && " · "}<button type="button" onClick={() => goTo(r)} className="underline">{r.label}</button></span>
+            ))}
+          </div>
+        </div>
+      )}
+      <Button variant="primary" size="lg" block onClick={() => canSubmit && onSubmit(values)} disabled={!canSubmit}>
+        {isSubmitting ? (<><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Emitiendo a DIAN...</>) : (<><Send className="h-4 w-4" aria-hidden="true" />Emitir factura de {money(itemsTotal)}</>)}
+      </Button>
+      <div className="flex items-center justify-between gap-2 whitespace-nowrap text-xs text-muted">
+        <span className="flex items-center gap-1">Modo: <span data-testid="footer-mode" className={`rounded-md border px-1.5 py-0.5 font-semibold ${modeTone}`}>{modeText}</span></span>
+        <span>Ctrl+Enter emite · Esc cierra</span>
+      </div>
+    </>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onMouseDown={(e) => { if (e.target === e.currentTarget && !isSubmitting) onClose(); }}>
-      <aside className="relative scrollbar-thin flex h-full w-[480px] max-w-full flex-col overflow-y-auto border-l border-grid-line bg-pure-white">
-        {isSubmitting && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-pure-white/90 backdrop-blur-sm">
-            <Loader2 className="h-10 w-10 animate-spin text-clinical-blue" />
-            <p className="text-sm font-semibold text-slate-text">Emitiendo factura a la DIAN…</p>
-            <p className="max-w-xs text-center text-xs text-muted">Esto puede tardar unos segundos. No cierre esta ventana.</p>
-          </div>
-        )}
-        <header className="flex items-center justify-between border-b border-grid-line px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-text">Edición Rápida · {detail.id}</h2>
-          <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey disabled:opacity-40"><X className="h-4 w-4" /></button>
-        </header>
-        <div className="flex-1 space-y-3 p-3">
-          {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
-          {rowStatus && (
-            <div role="status" data-testid="row-status-banner" data-tone={rowStatus.tone} className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE[rowStatus.tone]}`}>
-              {rowStatus.tone === "green" ? <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />}
-              <span className="flex-1">{rowStatus.text}</span>
-              {rowStatus.offerClose && <button type="button" onClick={onClose} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Cerrar</button>}
+    <Drawer
+      open
+      busy={isSubmitting}
+      onClose={onClose}
+      title={<>Facturar consulta #{detail.id}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
+      footer={footer}
+      overlay={isSubmitting && (
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-pure-white/90 backdrop-blur-sm">
+          <Loader2 className="h-10 w-10 animate-spin text-clinical-blue" />
+          <p className="text-sm font-semibold text-slate-text">Emitiendo factura a la DIAN…</p>
+          <p className="max-w-xs text-center text-xs text-muted">Esto puede tardar unos segundos. No cierre esta ventana.</p>
+        </div>
+      )}
+    >
+      {lock && <EditLockNotice status={lock.status} holder={lock.holder} onClose={onClose} onTakeover={lock.takeover} onDismiss={lock.dismissNotice} />}
+      {rowStatus && (
+        <div role="status" data-testid="row-status-banner" data-tone={rowStatus.tone} className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE[rowStatus.tone]}`}>
+          {rowStatus.tone === "green" ? <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />}
+          <span className="flex-1">{rowStatus.text}</span>
+          {rowStatus.offerClose && <button type="button" onClick={onClose} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Cerrar</button>}
+        </div>
+      )}
+      {providerChanged && (
+        <div role="alert" data-testid="provet-changed-notice" className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE.amber}`}>
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+          <span className="flex-1">{PROVET_CHANGED_TEXT}</span>
+          <button type="button" onClick={() => setReviewedSignature(currentSignature)} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Revisé los datos</button>
+        </div>
+      )}
+      <section className={SECTION} aria-labelledby="qe-sec-client">
+        <h3 id="qe-sec-client" className={SECTION_TITLE}>Cliente</h3>
+        <div role="radiogroup" aria-label="Tipo de cliente" className="flex gap-4">
+          {(["Person", "Company"] as const).map((t) => (
+            <label key={t} className="flex items-center gap-1.5 text-sm text-slate-text">
+              <input type="radio" name="personType" checked={values.personType === t} onChange={() => update({ personType: t, name: t === "Person" ? joinNames(values.firstName, values.lastName) : values.name })} disabled={isSubmitting} />
+              {t === "Person" ? "Persona" : "Empresa"}
+            </label>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+          {isCompany ? (
+            <div className="col-span-2">
+              <Field name="name" label="Razón social" error={shown("name")}>
+                <input value={values.name} onChange={(e) => update({ name: e.target.value })} {...ctl("name", shown("name"))} />
+              </Field>
             </div>
-          )}
-          {providerChanged && (
-            <div role="alert" data-testid="provet-changed-notice" className={`flex items-start gap-2 rounded-md border px-2 py-2 text-xs ${ROW_TONE.amber}`}>
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span className="flex-1">{PROVET_CHANGED_TEXT}</span>
-              <button type="button" onClick={() => setReviewedSignature(currentSignature)} disabled={isSubmitting} className="shrink-0 rounded px-1 font-semibold underline">Revisé los datos</button>
-            </div>
-          )}
-          <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
-            <div className="text-muted">Paciente</div>
-            <div className="font-medium text-slate-text">{detail.patientName}</div>
-            <div className="mt-1 text-muted">Fecha</div>
-            <div className="font-medium text-slate-text">{formatDate(detail.createdAt)}</div>
-          </div>
-          <Field label="Tipo de cliente">
-            <div role="radiogroup" aria-label="Tipo de cliente" className="flex gap-2">
-              {(["Person", "Company"] as const).map((t) => (
-                <label key={t} className="flex items-center gap-1 text-sm text-slate-text">
-                  <input type="radio" name="personType" checked={values.personType === t} onChange={() => update({ personType: t, name: t === "Person" ? joinNames(values.firstName, values.lastName) : values.name })} disabled={isSubmitting} />
-                  {t === "Person" ? "Persona" : "Empresa"}
-                </label>
-              ))}
-            </div>
-          </Field>
-          {values.personType === "Company" ? (
-            <Field label="Razón social" error={errors.name}>
-              <input value={values.name} onChange={(e) => update({ name: e.target.value })} className={INPUT} disabled={isSubmitting} />
-            </Field>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Nombres" error={errors.firstName}>
-                <input value={values.firstName ?? ""} onChange={(e) => update({ firstName: e.target.value, name: joinNames(e.target.value, values.lastName) })} className={INPUT} disabled={isSubmitting} />
+            <>
+              <Field name="firstName" label="Nombres" error={shown("firstName")}>
+                <input value={values.firstName ?? ""} onChange={(e) => update({ firstName: e.target.value, name: joinNames(e.target.value, values.lastName) })} {...ctl("firstName", shown("firstName"))} />
               </Field>
-              <Field label="Apellidos" error={errors.lastName}>
-                <input value={values.lastName ?? ""} onChange={(e) => update({ lastName: e.target.value, name: joinNames(values.firstName, e.target.value) })} className={INPUT} disabled={isSubmitting} />
+              <Field name="lastName" label="Apellidos" error={shown("lastName")}>
+                <input value={values.lastName ?? ""} onChange={(e) => update({ lastName: e.target.value, name: joinNames(values.firstName, e.target.value) })} {...ctl("lastName", shown("lastName"))} />
+              </Field>
+            </>
+          )}
+          <Field name="identificationType" label="Tipo de documento">
+            <select value={values.identificationType} onChange={(e) => update({ identificationType: e.target.value as QuickEditFormValues["identificationType"] })} {...ctl("identificationType")}>
+              {identificationTypes.map((t) => (<option key={t} value={t}>{IDENTIFICATION_TYPES[t].label}</option>))}
+            </select>
+          </Field>
+          <Field name="identificationNumber" label="Número de documento" error={shown("identificationNumber")} hint={identificationHint(values.identificationType as IdentificationTypeKey)}>
+            <input value={values.identificationNumber} onChange={(e) => update({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} {...ctl("identificationNumber", shown("identificationNumber"))} />
+            {values.identificationType === "NIT" && <NitCheck number={values.identificationNumber} />}
+          </Field>
+          <Field name="email" label="Correo" error={shown("email") ? (values.email.trim() ? "Revise el correo: le falta algo después de la arroba" : "Escriba el correo") : undefined}>
+            <input type="email" value={values.email} onChange={(e) => update({ email: e.target.value })} {...ctl("email", shown("email"))} />
+          </Field>
+          <Field name="phone" label="Teléfono" optional error={shown("phone") ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
+            <input value={values.phone} onChange={(e) => update({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} placeholder="Ej. 3105550101" {...ctl("phone", shown("phone"))} />
+          </Field>
+        </div>
+        <details open={fiscalOpen || fiscalInvalid} className="text-[13px]">
+          <summary onClick={(e) => { e.preventDefault(); setFiscalOpen(!(fiscalOpen || fiscalInvalid)); }} className="cursor-pointer text-muted">Dirección, ciudad y responsabilidad fiscal <span className="text-xs">(solo para clientes nuevos en Siigo)</span></summary>
+          <div className="mt-2 flex flex-col gap-2.5">
+            <Field name="address" label="Dirección" error={errors.address}>
+              <input value={values.address ?? ""} onChange={(e) => update({ address: e.target.value })} placeholder="Ej. Calle 80 #45-23" {...ctl("address", errors.address)} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field name="cityKey" label="Ciudad" error={errors.cityKey} hint={detail.customer?.city ? `En Provet: ${detail.customer.city}` : undefined}>
+                <select value={values.cityKey ?? ""} onChange={(e) => update({ cityKey: e.target.value })} data-testid="city-select" {...ctl("cityKey", errors.cityKey)}>
+                  <option value="">Seleccionar ciudad</option>
+                  {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
+                </select>
+              </Field>
+              <Field name="fiscalResponsibility" label="Responsabilidad fiscal" error={errors.fiscalResponsibility}>
+                <select value={values.fiscalResponsibility ?? ""} onChange={(e) => update({ fiscalResponsibility: e.target.value })} {...ctl("fiscalResponsibility", errors.fiscalResponsibility)}>
+                  {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
+                </select>
               </Field>
             </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Tipo ID">
-              <select value={values.identificationType} onChange={(e) => update({ identificationType: e.target.value as QuickEditFormValues["identificationType"] })} className={INPUT} disabled={isSubmitting}>
-                {identificationTypes.map((t) => (<option key={t} value={t}>{IDENTIFICATION_TYPES[t].label}</option>))}
-              </select>
-            </Field>
-            <Field label="Número / NIT" error={errors.identificationNumber} hint={identificationHint(values.identificationType as IdentificationTypeKey)}>
-              <input value={values.identificationNumber} onChange={(e) => update({ identificationNumber: e.target.value.replace(/[.\s]/g, "") })} className={INPUT} disabled={isSubmitting} />
-              {values.identificationType === "NIT" && <NitCheck number={values.identificationNumber} />}
-            </Field>
+            <p className="text-xs text-muted" data-testid="existing-customer-notice">Dirección, ciudad y responsabilidad solo se usan si el cliente aún no existe en Siigo. Si ya existe, la factura sale con los datos guardados en Siigo Nube (nombre incluido): corríjalos allí.</p>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Correo electrónico" error={errors.email ? (values.email.trim() ? errors.email : "Falta correo") : undefined}>
-              <input type="email" value={values.email} onChange={(e) => update({ email: e.target.value })} className={INPUT} disabled={isSubmitting} />
-            </Field>
-            <Field label="Teléfono (opcional)" error={errors.phone ? (values.phone.length < 7 ? "Mínimo 7 dígitos" : errors.phone) : undefined}>
-              <input value={values.phone} onChange={(e) => update({ phone: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={INPUT} disabled={isSubmitting} placeholder="Ej. 3105550101" />
-            </Field>
-          </div>
-          <Field label="Dirección" error={errors.address}>
-            <input value={values.address ?? ""} onChange={(e) => update({ address: e.target.value })} className={INPUT} disabled={isSubmitting} placeholder="Ej. Calle 80 #45-23" />
+        </details>
+      </section>
+      <section className={SECTION} aria-labelledby="qe-sec-pay">
+        <h3 id="qe-sec-pay" className={SECTION_TITLE}>Pago</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <Field name="paymentMethod" label="Forma de pago" error={payError}>
+            <select value={values.paymentMethod} onChange={(e) => update({ paymentMethod: e.target.value })} {...ctl("paymentMethod", payError)}>
+              <option value="">Elija la forma de pago…</option>
+              {detail.paymentMethodOptions.map((m) => (<option key={m.provetMethod} value={m.provetMethod}>{m.provetMethod}</option>))}
+            </select>
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Ciudad" error={errors.cityKey} hint={detail.customer?.city ? `En Provet: ${detail.customer.city}` : undefined}>
-              <select value={values.cityKey ?? ""} onChange={(e) => update({ cityKey: e.target.value })} className={INPUT} disabled={isSubmitting} data-testid="city-select">
-                <option value="">Seleccionar ciudad</option>
-                {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
-              </select>
-            </Field>
-            <Field label="Responsabilidad fiscal" error={errors.fiscalResponsibility}>
-              <select value={values.fiscalResponsibility ?? ""} onChange={(e) => update({ fiscalResponsibility: e.target.value })} className={INPUT} disabled={isSubmitting}>
-                {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
-              </select>
-            </Field>
-          </div>
-          <p className="text-2xs text-muted" data-testid="existing-customer-notice">Dirección, ciudad y responsabilidad solo se usan si el cliente aún no existe en Siigo. Si ya existe, la factura sale con los datos guardados en Siigo Nube (nombre incluido): corríjalos allí.</p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Método de pago">
-              <select value={values.paymentMethod} onChange={(e) => update({ paymentMethod: e.target.value })} className={INPUT} disabled={isSubmitting}>
-                <option value="">Seleccionar Medio de Pago</option>
-                {detail.paymentMethodOptions.map((m) => (<option key={m.provetMethod} value={m.provetMethod}>{m.provetMethod}</option>))}
-              </select>
-            </Field>
-            <Field label="Monto pagado (COP)">
-              {isEditingAmount ? (
-                <div className="flex items-center gap-1">
-                  <input type="number" min={0} step="0.01" value={values.paidAmount} onChange={(e) => update({ paidAmount: Math.round(Number(e.target.value) * 100) / 100 })} className={INPUT} disabled={isSubmitting} />
-                  <button type="button" onClick={() => setIsEditingAmount(false)} disabled={isSubmitting} className="shrink-0 rounded p-0.5 text-status-accepted-text hover:bg-cool-grey disabled:opacity-40" aria-label="Confirmar monto pagado">
-                    <CheckCircle2 className="h-4 w-4" />
-                  </button>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <span className={`text-sm font-semibold ${balanced ? "text-slate-text" : "text-status-rejected-text"}`}>
-                    {formatCOP(values.paidAmount)} COP
-                  </span>
-                  <button type="button" onClick={() => setIsEditingAmount((prev) => !prev)} disabled={isSubmitting} className="rounded p-0.5 text-muted hover:bg-cool-grey hover:text-clinical-blue disabled:opacity-40" aria-label="Editar monto pagado">
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </Field>
-          </div>
-          {isEditingAmount && <ReconciliationBar consultationTotal={detail.total} paidAmount={values.paidAmount} />}
-          {isEditingAmount && !balanced && <p className={ERROR}>El total pagado no coincide con el total de la consulta.</p>}
-          <div className="rounded-md border border-grid-line">
-            <div className="border-b border-grid-line px-2 py-1 text-xs font-semibold text-muted">Ítems</div>
-            <table className="w-full text-xs"><tbody>
-              {detail.items.map((it) => (<tr key={it.code} className="border-b border-grid-line last:border-0"><td className="px-2 py-1 text-slate-text">{it.name}</td><td className="px-2 py-1 text-right text-muted">x{it.quantity}</td><td className="px-2 py-1 text-right font-medium text-slate-text">{formatCOP(it.lineTotal)}</td></tr>))}
-            </tbody></table>
-          </div>
+          <Field name="paidAmount" label="Valor pagado">
+            {isEditingAmount ? (
+              <div className="flex items-center gap-1">
+                <input type="number" min={0} step="0.01" value={values.paidAmount} onChange={(e) => update({ paidAmount: Math.round(Number(e.target.value) * 100) / 100 })} {...ctl("paidAmount")} />
+                <Button variant="ghost" size="md" onClick={() => setIsEditingAmount(false)} disabled={isSubmitting} className="shrink-0"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Listo</Button>
+              </div>
+            ) : (
+              <div className="flex h-[34px] items-center justify-between rounded-md border border-input-border px-2.5">
+                <b id={fieldId("paidAmount")} className={`text-sm ${balanced ? "text-slate-text" : "text-status-rejected-text"}`}>{money(values.paidAmount)}</b>
+                <button type="button" onClick={() => setIsEditingAmount(true)} disabled={isSubmitting} className="inline-flex items-center gap-1 rounded text-xs text-clinical-blue hover:underline disabled:opacity-40"><Pencil className="h-3 w-3" aria-hidden="true" />Cambiar</button>
+              </div>
+            )}
+          </Field>
+        </div>
+        {(isEditingAmount || !balanced) && <ReconciliationBar consultationTotal={detail.total} paidAmount={values.paidAmount} />}
+      </section>
+      <section className={SECTION} aria-labelledby="qe-sec-items">
+        <h3 id="qe-sec-items" className={SECTION_TITLE}>Lo que se factura</h3>
+        <div className="rounded-md border border-grid-line">
+          <table className="w-full text-[13px]"><tbody>
+            {detail.items.map((it) => (<tr key={it.code} className="border-b border-grid-line"><td className="h-9 px-2 text-slate-text">{it.name}</td><td className="px-2 text-right text-muted">{it.quantity}</td><td className="px-2 text-right font-medium text-slate-text">{money(it.lineTotal)}</td></tr>))}
+            <tr><td className="h-9 px-2 font-semibold text-slate-text">Total de la consulta</td><td /><td className="px-2 text-right font-semibold text-slate-text">{money(itemsTotal)}</td></tr>
+          </tbody></table>
+        </div>
+      </section>
           {missingFallback && (
             <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
@@ -377,6 +476,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             <label className="flex items-start gap-2 rounded-md border border-grid-line bg-cool-grey px-2 py-2 text-xs text-slate-text">
               <input
                 type="checkbox"
+                id={fieldId("netConfirmed")}
                 checked={values.netConfirmed}
                 onChange={(e) => {
                   const checked = e.target.checked;
@@ -413,12 +513,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           )}
           <EmissionModeBanner gate={gate} isRetrying={isRetryingMode} onRetry={onRetryMode} />
           {errorMessage && <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /><span>{errorDetail ?? errorMessage}</span></div>}
-        </div>
-        <footer className="border-t border-grid-line p-3">
-          <button type="button" onClick={() => canSubmit && onSubmit(values)} disabled={!canSubmit} className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-50">{isSubmitting ? (<><Loader2 className="h-4 w-4 animate-spin" /> Emitiendo a DIAN...</>) : "Emitir Factura"}</button>
-          <p className="mt-1 text-center text-2xs text-muted">Esc para cerrar · Ctrl+Enter para emitir</p>
-        </footer>
-      </aside>
-    </div>
+    </Drawer>
   );
 }
