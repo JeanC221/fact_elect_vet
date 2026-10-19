@@ -184,8 +184,8 @@ export default function HomePage() {
   // Task 5.7 — the server's per-row state decides what is listed; the fallback
   // filter only applies when that state could not be verified (B10).
   const queueView = useMemo(
-    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),
-    [rows, queueStateStatus, invoicedConsultationIds],
+    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds),
+    [rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds],
   );
   // M.4 — only a completed Provet poll with a verified queueState counts toward releasing a hold (the light poll never does).
   const lastPollSeq = useRef(verifiedPollSeq);

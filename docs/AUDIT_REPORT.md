@@ -8621,11 +8621,26 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     Playwright (no estaba en el aceptación); recargar una pestaña cuenta como otro puesto ≤ 90 s (§16.3-D). Gates:
     **4.263 tests** (4.201 + 62 saltados sin `TEST_PG_URL`; +5 sobre 4.258), `tsc` 0, build exit 0. Sin `/code-review`
     (modelo Sonnet); no se tocaron servicios ni `invoice_claims`.
-- [ ] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
+- [x] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
   - Archivos: `src/mappers/queueStateWire.ts` (+ test), `src/components/ConsultationQueue.tsx`.
   - Cambio: el conjunto «facturada» compartido entre pestañas se aplica también sobre un `queueState` PENDIENTE más
     viejo; filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») si **Q2** = sí.
   - Aceptación: tests de `partitionQueueRows`; gates.
+  - **Hecho (2026-10-19, `HASH`, sin mergear).** 3 archivos de código (`queueStateWire.ts`, `ConsultationQueue.tsx` y
+    `page.tsx`, este último solo para pasar `verifiedInvoicedIds`). `partitionQueueRows` recibe un 4.º argumento opcional,
+    el conjunto «facturada» **verificado** (el compartido entre pestañas por `storage`, sin la página de historial: una
+    factura anulada está en el historial y sigue facturable): con estado de confianza, un `PENDIENTE` **sin `reason`** que
+    ese conjunto da por facturado se oculta y cuenta en `hiddenInvoiced`. `rebill`, `EN_PROCESO` y `EN_EDICION` no se
+    tocan aunque estén en el conjunto. **Q2:** una fila sin `queueState` (caché al cargar, sondeo caído o fila que el
+    servidor no clasificó) deja «Facturar» **deshabilitado** con el título «Verificando estado…»; la insignia sigue
+    diciendo «Sin verificar». Un cruce caído de forma sostenida bloquea toda la cola (aceptado en Q2: sin BD tampoco
+    se puede tomar el claim). **Limitaciones:** el conjunto solo cambia con un sondeo de Provet o un evento `storage`;
+    sin Playwright (no estaba en el aceptación). No se tocaron servicios ni `invoice_claims`, así que no hay prueba
+    contra Postgres: ninguna `TEST_PG_URL` conocida respondió en esta sesión (el Postgres local no aceptó las
+    credenciales por defecto) y la microtarea no cambia SQL. Tests: +6 (`ConsultationQueue.test.ts`: fila sin verificar
+    deshabilitada, caché ⇒ ninguna facturable, PENDIENTE obsoleto oculto, rebill/EN_PROCESO/EN_EDICION intactos, el
+    historial solo no oculta, sin conjunto ⇒ igual); uno existente cambia a propósito. Gates: **4.268 tests** (4.206 +
+    62 saltados sin `TEST_PG_URL`; +5 pasan sobre 4.201), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
 - [ ] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
   - Archivos: `src/components/CreditNoteModal.tsx`, `src/app/page.tsx`, `src/components/CreditNoteQueuePanel.tsx`.
   - Cambio: guarda `isSubmitting` en Ctrl+Enter; tras un 409 de NC recargar la cola de NC; recarga cada 60 s **solo con la
