@@ -16,8 +16,17 @@ export function editLockMessage(status: EditLockSnapshot["status"], holder: Edit
   const roleLabel = holder?.role === "admin" ? "administración" : "recepción";
   const since = holder ? formatQueueTime(holder.since) : null;
   const from = since ? ` desde ${since}` : "";
-  if (status === "other") return `Esta consulta está abierta en otro puesto (${roleLabel})${from}. Si ambos la editan, el primero en emitir gana.`;
-  if (status === "lost") return `Otro puesto (${roleLabel}) tomó esta consulta${from}. Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.`;
+  const name = holder?.name;
+  if (status === "other") {
+    return name
+      ? `${name} tiene abierta esta consulta${from}. Si ambos la emiten, solo se acepta la primera.`
+      : `Esta consulta está abierta en otro puesto (${roleLabel})${from}. Si ambos la editan, el primero en emitir gana.`;
+  }
+  if (status === "lost") {
+    return name
+      ? `${name} tomó esta consulta${from}. Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.`
+      : `Otro puesto (${roleLabel}) tomó esta consulta${from}. Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.`;
+  }
   if (status === "unknown") return "No se pudo comprobar si otro puesto tiene abierta esta consulta.";
   return null;
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
-import { getDeviceId } from "./deviceIdStorage";
+import { getTabId } from "./deviceIdStorage";
 import { nextVerifiedInvoicedIds, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
 import { keepNewerStates, mergeQueueStates } from "@/mappers/queueStatePoll";
 import {
@@ -139,7 +139,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
           rows?: ConsultationQueueRow[];
           meta?: QueueMeta;
           error?: { message?: string };
-        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getDeviceId() } });
+        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getTabId() } });
         if (ok && Array.isArray(data?.rows)) {
           liveRows = data.rows as ConsultationQueueRow[];
           meta = data.meta;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
-import { DEVICE_ID_KEY, getDeviceId, resetDeviceIdMemory } from "./deviceIdStorage";
+import { DEVICE_ID_KEY, getDeviceId, getTabId, resetDeviceIdMemory } from "./deviceIdStorage";
 
 function stubWindow(storage: Pick<Storage, "getItem" | "setItem">) {
   vi.stubGlobal("window", { localStorage: storage });
@@ -32,5 +32,26 @@ describe("getDeviceId", () => {
     const a = getDeviceId();
     expect(a).toMatch(DEVICE_ID_PATTERN);
     expect(getDeviceId()).toBe(a);
+  });
+});
+
+describe("getTabId", () => {
+  it("is a valid id, stable for the page and never written to localStorage", () => {
+    const store = new Map<string, string>();
+    stubWindow({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) });
+    const a = getTabId();
+    expect(a).toMatch(DEVICE_ID_PATTERN);
+    expect(getTabId()).toBe(a);
+    expect(store.size).toBe(0);
+  });
+
+  it("differs from the device id and from the id of another page load", () => {
+    const store = new Map<string, string>();
+    stubWindow({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) });
+    const first = getTabId();
+    expect(first).not.toBe(getDeviceId());
+    resetDeviceIdMemory(); // a reload: memory is gone, localStorage stays
+    expect(getTabId()).not.toBe(first);
+    expect(getDeviceId()).toBe(store.get(DEVICE_ID_KEY));
   });
 });

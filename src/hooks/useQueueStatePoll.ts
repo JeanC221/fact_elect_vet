@@ -2,14 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import { apiRequest } from "@/services/apiClient";
-import { getDeviceId } from "./deviceIdStorage";
+import { getTabId } from "./deviceIdStorage";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
 import { OPEN_ROW_POLL_MS, PAGE_POLL_MS, parseQueueStateResponse, pollIds, queueStatePollUrl } from "@/mappers/queueStatePoll";
 
 /** The verified states of `ids`, or null when the read failed, was `unavailable` or classified nothing. */
 async function readStates(ids: readonly string[]): Promise<ReadonlyMap<string, QueueStateWire> | null> {
   try {
-    const { ok, data } = await apiRequest(queueStatePollUrl(ids), { cache: "no-store", headers: { "X-Device-Id": getDeviceId() } });
+    const { ok, data } = await apiRequest(queueStatePollUrl(ids), { cache: "no-store", headers: { "X-Device-Id": getTabId() } });
     const update = ok ? parseQueueStateResponse(data) : null;
     return update && update.status === "ok" && update.states.size > 0 ? update.states : null;
   } catch {

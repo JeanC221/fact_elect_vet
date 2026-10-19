@@ -16,6 +16,8 @@ export type EditLockStatus =
 
 export interface EditLockHolder {
   role: "admin" | "employee";
+  /** `display_name` of the person; absent for the shared login or a lock from before T8 (Q6: «otro puesto»). */
+  name?: string;
   since: string;
   until: string;
 }
@@ -62,7 +64,8 @@ function parseHolder(value: unknown): EditLockHolder | null {
   if ((h.role !== "admin" && h.role !== "employee") || typeof h.since !== "string" || typeof h.until !== "string") {
     return null;
   }
-  return { role: h.role, since: h.since, until: h.until };
+  const name = typeof h.name === "string" ? h.name.trim().slice(0, 200) : "";
+  return { role: h.role, ...(name !== "" ? { name } : {}), since: h.since, until: h.until };
 }
 
 type Outcome =
