@@ -6,6 +6,10 @@ import { Badge, badgeClasses } from "@/components/ui/Badge";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Drawer, drawerClasses } from "@/components/ui/Drawer";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { nextSegmentIndex, SegmentedControl } from "@/components/ui/SegmentedControl";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
+import { Toast, toastAutoDismissMs, toastRole } from "@/components/ui/Toast";
 import { nextFocusIndex } from "@/components/ui/useDialogBehavior";
 
 describe("Button", () => {
@@ -121,5 +125,64 @@ describe("ConfirmDialog", () => {
   });
   it("error de un intento anterior se anuncia con role alert", () => {
     expect(renderToStaticMarkup(createElement(ConfirmDialog, { ...base, error: "Falló" }))).toContain('role="alert"');
+  });
+});
+
+describe("Toast", () => {
+  it("error y advertencia = alert y no se cierran solos; éxito e información = status y sí", () => {
+    expect(toastRole("err")).toBe("alert");
+    expect(toastRole("warn")).toBe("alert");
+    expect(toastRole("ok")).toBe("status");
+    expect(toastRole("info")).toBe("status");
+    expect(toastAutoDismissMs("err")).toBeNull();
+    expect(toastAutoDismissMs("warn")).toBeNull();
+    expect(toastAutoDismissMs("ok")).toBeGreaterThan(0);
+    expect(toastAutoDismissMs("info")).toBeGreaterThan(0);
+  });
+  it("pinta título, texto y botón Cerrar con el rol del tono", () => {
+    const html = renderToStaticMarkup(createElement(Toast, { tone: "err", title: "No se pudo", onDismiss: () => {} }, "Intente de nuevo"));
+    expect(html).toContain('role="alert"');
+    for (const t of ["No se pudo", "Intente de nuevo", 'aria-label="Cerrar"']) expect(html).toContain(t);
+    expect(renderToStaticMarkup(createElement(Toast, { tone: "ok", title: "x", onDismiss: () => {} }))).toContain('role="status"');
+  });
+});
+
+describe("EmptyState", () => {
+  it("título, texto y acción; sin ícono ni acción si no se pasan", () => {
+    const html = renderToStaticMarkup(createElement(EmptyState, { title: "Ningún documento coincide", action: createElement("button", null, "Quitar filtro") }, "Pruebe otro filtro"));
+    for (const t of ["Ningún documento coincide", "Pruebe otro filtro", "Quitar filtro"]) expect(html).toContain(t);
+    expect(renderToStaticMarkup(createElement(EmptyState, { title: "T" }))).not.toContain("<button");
+  });
+});
+
+describe("TableSkeleton", () => {
+  it("rows × columns celdas, ocupado y con etiqueta solo para lectores de pantalla", () => {
+    const html = renderToStaticMarkup(createElement("table", null, createElement(TableSkeleton, { rows: 3, columns: 4 })));
+    expect(html.match(/<tr/g)).toHaveLength(3);
+    expect(html.match(/<td/g)).toHaveLength(12);
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/Cargando…/g)).toHaveLength(1);
+  });
+});
+
+describe("SegmentedControl", () => {
+  it("flechas y Home/End navegan con vuelta en los extremos; otras teclas no", () => {
+    expect(nextSegmentIndex(0, 3, "ArrowRight")).toBe(1);
+    expect(nextSegmentIndex(2, 3, "ArrowRight")).toBe(0);
+    expect(nextSegmentIndex(0, 3, "ArrowLeft")).toBe(2);
+    expect(nextSegmentIndex(1, 3, "Home")).toBe(0);
+    expect(nextSegmentIndex(1, 3, "End")).toBe(2);
+    expect(nextSegmentIndex(1, 3, "a")).toBeNull();
+    expect(nextSegmentIndex(0, 0, "ArrowRight")).toBeNull();
+  });
+  it("radiogroup con nombre; solo la opción activa entra por Tab", () => {
+    const html = renderToStaticMarkup(
+      createElement(SegmentedControl<string>, { label: "Filtrar", value: "b", onChange: () => {}, options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] }),
+    );
+    expect(html).toContain('role="radiogroup"');
+    expect(html).toContain('aria-label="Filtrar"');
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(html.match(/tabindex="-1"/g)).toHaveLength(1);
   });
 });

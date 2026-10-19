@@ -8371,9 +8371,17 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   estático + `nextFocusIndex`; el foco real y Esc en navegador no se prueban sin jsdom: se verifican al migrar 14.8/14.12).
   Capturas: ninguna, ningún componente está usado aún por una pantalla (no hay estado tocado). Gates: `tsc` ✓ · `vitest`
   4233 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.3b — Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*` (solo crear) ·
+- [x] **14.3b — Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*` (solo crear) ·
   aceptación: toast de error/advertencia no se cierra solo y usa `role="alert"` (éxito `role="status"`), SegmentedControl
   con flechas del teclado · `feat(ui): componentes base de estados`
+  **Hecho (2026-10-19):** `src/components/ui/{Toast,EmptyState,TableSkeleton,SegmentedControl}.tsx`. Toast: tonos
+  ok/info/warn/err; err/warn `role="alert"` y **no se cierran solos**, ok/info `role="status"` y se cierran a los 5 s;
+  `ToastRegion` apila abajo a la derecha. EmptyState: ícono · título 15 px · texto · acción. TableSkeleton: `<tbody
+  aria-busy>` con filas de 44 px (alto de fila real), `motion-safe:animate-pulse`, etiqueta solo para lectores.
+  SegmentedControl: `radiogroup`, una parada de Tab, flechas/Inicio/Fin cambian y enfocan (`nextSegmentIndex`). Tests en
+  `ui.test.ts` (render estático + funciones puras; el foco real con flechas no se prueba sin jsdom: se verifica al migrar
+  14.4/14.11). Capturas: ninguna, ninguna pantalla usa aún estos componentes. Gates: `tsc` ✓ · `vitest` 4239 ✓ (102
+  skipped) · `next build` ✓.
 - [ ] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
 - [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
