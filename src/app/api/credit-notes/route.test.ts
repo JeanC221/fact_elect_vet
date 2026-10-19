@@ -34,6 +34,8 @@ const validCreditNote = creditNoteFromSiigoInvoice(sourceInvoice(), {
 });
 
 const CONSULTATION_ID = "provet-consult-4242";
+/** M.2b — the µs `acquireAnnulmentClaim` returns; every later claim write is fenced on it. */
+const ATTEMPT_US = "1700000000000042";
 const annulRequest = { consultationId: CONSULTATION_ID, invoiceId: "INV-1", reason: "billing_error" };
 
 const mockAccessToken = "tok-live-123";
@@ -127,7 +129,8 @@ function txDefault(opts: { lockedStatus?: string; claimInvoiceId?: string; activ
     }
     if (q.startsWith("UPDATE invoice_claims")) {
       const bound = !/AND invoice_id = \$2/.test(q) || params[1] === claimInvoiceId;
-      return { rowCount: status === "emitted" && bound ? 1 : 0, rows: [] };
+      // M.2b — the annulment returns its attempt's µs (`attempt_started_at`).
+      return status === "emitted" && bound ? { rowCount: 1, rows: [{ attempt_us: ATTEMPT_US }] } : { rowCount: 0, rows: [] };
     }
     return { rowCount: 0, rows: [] };
   });
@@ -309,7 +312,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(wait?.reserveMs).toBeGreaterThanOrEqual(10_000 + 30_000 + 60_000);
       expect(submitMirroredCreditNote).toHaveBeenCalledWith(validCreditNote, mockAccessToken, mockPartnerId, "IDEM-NC-123", 120_000);
       // Task 4.4 — the claim moves inside the history transaction, not on the pool.
-      expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1"]]);
+      expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1", ATTEMPT_US]]);
       expect(queryMock).not.toHaveBeenCalled();
     });
 
@@ -404,7 +407,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(json.error.code).toBe("invalid_reference");
         const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
         expect(releaseCall).toBeDefined();
-        expect(releaseCall?.[1]).toEqual([CONSULTATION_ID]);
+        expect(releaseCall?.[1]).toEqual([CONSULTATION_ID, ATTEMPT_US]);
         expect(reconcileCreditNote).not.toHaveBeenCalled();
       });
 
@@ -442,7 +445,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
           expect.objectContaining({ remainingMs: expect.any(Function) }),
           expect.any(RateLimitWait),
         );
-        expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-RECONCILED"]]);
+        expect(annulCalls().map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-RECONCILED", ATTEMPT_US]]);
         // Task 4.4 (D3) — the reconciled path writes its rows too, in the same transaction.
         expect(json.history.persisted).toBe(true);
         expect(invoicesTable.get("NC-RECONCILED")?.status).toBe("Accepted");
@@ -460,7 +463,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(res.status).toBe(502);
         expect(json.error.code).toBe("service_unavailable");
         const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
-        expect(releaseCall?.[1]).toEqual([CONSULTATION_ID]);
+        expect(releaseCall?.[1]).toEqual([CONSULTATION_ID, ATTEMPT_US]);
       });
 
       it("leaves the claim `annulling` (does not release, does not mark annulled) when reconciliation ITSELF fails", async () => {
@@ -638,7 +641,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(json.history).toMatchObject({ persisted: false, annulledOriginal: null, entry: { invoiceId: "NC-1" } });
         expect(txQueryMock.mock.calls.map(([sql]) => String(sql).trim())).toContain("ROLLBACK");
         const fallback = queryMock.mock.calls.filter(([sql]) => String(sql).includes("status = 'annulled'"));
-        expect(fallback.map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1"]]);
+        expect(fallback.map(([, params]) => params)).toEqual([[CONSULTATION_ID, "NC-1", ATTEMPT_US]]);
         expect(invoicesTable.has("NC-1")).toBe(false);
         expect(invoicesTable.get("INV-1")?.status).toBe("Accepted");
       });
@@ -1441,5 +1444,94 @@ describe("POST /api/credit-notes — task 8.10: the session's staff member on th
     }
     expect(txQueryMock).not.toHaveBeenCalled();
     expect(submitMirroredCreditNote).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * M.2b (§16.3-A, E8) — an admin «Desbloquear» while this annulment was talking
+ * to Siigo; the consultation was re-billed and another annulment holds it.
+ * Every later claim write of this request is fenced on its own attempt
+ * (`attempt_started_at` µs): the other claim is never closed or reverted, and
+ * a miss after a credit note came back is recorded as `claim.fence_miss`.
+ */
+describe("POST /api/credit-notes — M.2b: post-Siigo claim writes fenced on the attempt", () => {
+  const accepted = { id: "NC-1", cufe: "CUFE-NC-1", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } };
+  const fenceMisses = async () => (await auditedEvents()).filter((e) => e.event === "claim.fence_miss");
+  /** The claim is no longer this attempt's: every fenced write (tx and pool) matches no row. */
+  const takenOver = () => {
+    const base = txQueryMock.getMockImplementation()!;
+    txQueryMock.mockImplementation(async (sql: string, params: unknown[] = []) =>
+      String(sql).includes("status = 'annulled'") || String(sql).includes("last_error = $2") ? { rowCount: 0, rows: [] } : base(sql, params),
+    );
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+  };
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  afterEach(() => errorSpy.mockRestore());
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryMock.mockReset();
+    txQueryMock.mockReset();
+    txDefault();
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    catalogQueryMock.mockReset();
+    catalogConfigured();
+    vi.mocked(fetchInvoiceSource).mockReset();
+    vi.mocked(fetchInvoiceSource).mockResolvedValue(sourceInvoice());
+    vi.mocked(reconcileCreditNote).mockReset();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("the close carries the attempt's µs, as acquired; no fence miss on its own claim", async () => {
+    vi.mocked(submitMirroredCreditNote).mockResolvedValue(accepted);
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(200);
+    const [closeSql, closeParams] = txQueryMock.mock.calls.find(([sql]) => String(sql).includes("status = 'annulled'"))!;
+    expect(closeSql).toMatch(/attempt_started_at\) \* 1000000\)::bigint = \$3::bigint/);
+    expect(closeParams).toEqual([CONSULTATION_ID, "NC-1", ATTEMPT_US]);
+    expect((await res.json()).history).not.toHaveProperty("fenceMiss");
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it.each([
+    ["Accepted", accepted],
+    ["Rejected", { ...accepted, cufe: "", status: "Rejected" as const }],
+  ])("%s after the takeover → 200 with the document, row written, fence miss recorded", async (_s, response) => {
+    vi.mocked(submitMirroredCreditNote).mockResolvedValue(response);
+    takenOver();
+    const res = await POST(postCreditNote(annulRequest));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.id).toBe("NC-1");
+    expect(json.history).not.toHaveProperty("fenceMiss");
+    expect(invoicesTable.has("NC-1")).toBe(true);
+    expect(await fenceMisses()).toEqual([
+      expect.objectContaining({
+        event: "claim.fence_miss", outcome: "uncertain", actor_role: "admin", code: "annulment",
+        consultation_id: CONSULTATION_ID, document_id: "NC-1", actor_user_id: FIXTURE_STAFF_IDS.admin,
+      }),
+    ]);
+  });
+
+  it("a proven 4xx after the takeover → the other claim is not reverted (fenced release misses), logged only", async () => {
+    vi.mocked(submitMirroredCreditNote).mockRejectedValue(new SiigoApiError("invalid_reference", "invoice no encontrado", 400));
+    takenOver();
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(400);
+    const [, releaseParams] = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"))!;
+    expect(releaseParams).toEqual([CONSULTATION_ID, ATTEMPT_US]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
+    expect(await fenceMisses()).toEqual([]);
+  });
+
+  it("a reconciliation that proves absence after the takeover → fenced release misses, logged only", async () => {
+    vi.mocked(submitMirroredCreditNote).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure."));
+    vi.mocked(reconcileCreditNote).mockResolvedValue(null);
+    takenOver();
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
+    expect(await fenceMisses()).toEqual([]);
   });
 });

@@ -124,7 +124,7 @@ describe("GET /api/invoice-claims", () => {
           return { rowCount: (v ?? []).length, rows: v ?? [] };
         };
         if (sql.includes("FROM audit_events") && !sql.includes("invoice_claims")) return pick(opts.heartbeat);
-        if (sql.includes("LATERAL")) return pick(opts.state);
+        if (sql.includes("AS absent_proven")) return pick(opts.state);
         return { rowCount: 1, rows: [CLAIM_ROW] };
       });
     }
@@ -170,11 +170,12 @@ describe("GET /api/invoice-claims", () => {
     it("«proven» requires the pass's own verdict, a reliable start and a standing streak (SQL)", async () => {
       mockDb();
       await GET(authed("http://localhost/api/invoice-claims"));
-      const sql = queryMock.mock.calls.map(([q]) => String(q)).find((q) => q.includes("LATERAL"))!;
-      expect(sql).toContain("last.code = 'absent_proven'");
+      const sql = queryMock.mock.calls.map(([q]) => String(q)).find((q) => q.includes("AS absent_proven"))!;
+      expect(sql).toContain("e.code = 'absent_proven'");
       expect(sql).toContain("reconcile_absent_count >= 2");
       expect(sql).toContain("attempt_started_at >= c.claimed_at");
-      expect(sql).toContain("last.occurred_at >= c.attempt_started_at");
+      expect(sql).toContain("e.occurred_at >= c.attempt_started_at");
+      expect(sql).toContain("ORDER BY e.id DESC LIMIT 1"); // the LATEST verdict, not any
     });
   });
 
@@ -213,6 +214,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       // The guarded DELETE matches nothing, then the follow-up read finds the row.
       queryMock
         .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
         .mockResolvedValueOnce({
           rowCount: 1,
           rows: [{ consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }],
@@ -229,6 +231,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     it("returns 404 when no claim exists for that consultation", async () => {
       queryMock
         .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
         .mockResolvedValueOnce({ rowCount: 0, rows: [] });
 
       const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
@@ -288,6 +291,7 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
   it("an `emitted` claim still answers 409 without deleting anything, recorded as `blocked` / refused_emitted", async () => {
     queryMock
       .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
       .mockResolvedValueOnce({
         rowCount: 1,
         rows: [{ consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-1", claimed_at: new Date(), last_error: null }],
@@ -296,17 +300,58 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     const res = await DELETE(deleteRequest(url));
 
     expect(res.status).toBe(409);
-    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(queryMock).toHaveBeenCalledTimes(3);
     expect(queryMock.mock.calls[0][0]).toMatch(/^DELETE[\s\S]*AND status <> 'emitted'/);
-    expect(queryMock.mock.calls[1][0]).toMatch(/^SELECT/);
+    expect(queryMock.mock.calls[1][0]).toMatch(/^UPDATE invoice_claims[\s\S]*SET status = 'emitted'/);
+    expect(queryMock.mock.calls[2][0]).toMatch(/^SELECT/);
     const [event] = await auditedEvents();
     expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_emitted", consultation_id: CONSULTATION_ID });
     expect(event).not.toHaveProperty("document_id"); // the invoice id is not in the 409: not invented
   });
 
+  it("M.3 — a pending attempt still in flight answers 409 claim_may_be_in_flight with its age, recorded as refused_in_flight", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ consultation_id: CONSULTATION_ID, status: "pending", last_error: null, minutes_since_start: "2", in_flight: true }],
+      });
+    const res = await DELETE(deleteRequest(url));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("claim_may_be_in_flight");
+    expect(json.error.message).toContain("hace 2 minutos");
+    expect(json.error.message).toContain("6 minutos");
+    // The guards are in the DELETE itself (one statement, database clock), not decided by the follow-up read.
+    expect(queryMock.mock.calls[0][0]).toContain("attempt_started_at <= now() - $2::int * interval '1 minute'");
+    expect(queryMock.mock.calls[0][1]).toEqual([CONSULTATION_ID, 6]);
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_in_flight", consultation_id: CONSULTATION_ID });
+  });
+
+  it("M.3 / Q1 — an unknown the reconciler has not proven absent answers 409 claim_not_proven_absent, recorded as refused_unproven", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ consultation_id: CONSULTATION_ID, status: "unknown", last_error: "timeout", minutes_since_start: "90", in_flight: false }],
+      });
+    const res = await DELETE(deleteRequest(url));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("claim_not_proven_absent");
+    expect(queryMock.mock.calls[0][0]).toContain("'absent_proven'");
+    expect(queryMock.mock.calls[0][0]).toContain("facturas con la (misma )?marca");
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_unproven" });
+  });
+
   it("task 11.9b — an `annulling` with a reason answers 409 claim_annulment_unconfirmed without deleting, recorded as refused_unconfirmed", async () => {
     queryMock
       .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // M.3 — the annulment-restore UPDATE misses too
       .mockResolvedValueOnce({
         rowCount: 1,
         rows: [{
@@ -321,14 +366,14 @@ describe("DELETE /api/invoice-claims — task 3.5: claim.admin_release after the
     const json = await res.json();
     expect(json.error.code).toBe("claim_annulment_unconfirmed");
     expect(json.error.message).toMatch(/se cierra solo cuando la DIAN la acepte/);
-    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(queryMock).toHaveBeenCalledTimes(3);
     expect(queryMock.mock.calls[0][0]).toContain("AND NOT (status = 'annulling' AND last_error IS NOT NULL)");
     const [event] = await auditedEvents();
     expect(event).toMatchObject({ outcome: "blocked", http_status: 409, code: "refused_unconfirmed", consultation_id: CONSULTATION_ID });
   });
 
   it("404 → `blocked` / not_found", async () => {
-    queryMock.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rowCount: 0, rows: [] });
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] }); // DELETE, restore UPDATE and the read all find nothing
     await DELETE(deleteRequest(url));
     expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 404, code: "not_found" })]);
   });

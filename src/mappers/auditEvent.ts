@@ -508,6 +508,8 @@ export const CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; c
   claim_not_found: { status: 404, code: "not_found" },
   claim_emitted: { status: 409, code: "refused_emitted" },
   claim_annulment_unconfirmed: { status: 409, code: "refused_unconfirmed" },
+  claim_may_be_in_flight: { status: 409, code: "refused_in_flight" },
+  claim_not_proven_absent: { status: 409, code: "refused_unproven" },
   invalid_consultation_id: { status: 400, code: "invalid_consultation_id" },
   ...GUARD_RELEASE_REFUSALS,
 };
@@ -551,6 +553,7 @@ export const describeInvoiceClaimRelease: AuditDescriber = ({ query, status, res
 export const CREDIT_NOTE_CLAIM_RELEASE_REFUSALS: Readonly<Record<string, { status: number; code: string }>> = {
   claim_not_found: { status: 404, code: "not_found" },
   claim_resolved: { status: 409, code: "refused_resolved" },
+  claim_may_be_in_flight: { status: 409, code: "refused_in_flight" },
   invalid_credit_note_id: { status: 400, code: "invalid_credit_note_id" },
   ...GUARD_RELEASE_REFUSALS,
 };

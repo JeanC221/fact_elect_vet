@@ -19,11 +19,13 @@ import {
   CreditNotePreconditionError,
   markCreditNoteUnknown,
   releaseCreditNoteClaim,
+  type CreditNoteAttempt,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
-import { withAudit } from "@/services/withAudit";
+import { schedule, withAudit } from "@/services/withAudit";
+import { writeAuditEvent } from "@/services/auditLog";
 import { describePartialCreditNoteEmit } from "@/mappers/auditEvent";
 import { catalogMappingSchema, type ItemMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
@@ -187,8 +189,34 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     stamp: { send: true },
   };
 
+  /**
+   * M.2b (§16.3-A) — this attempt's claim write matched no row: an admin
+   * released the claim while the attempt was in flight, and another request
+   * may hold this Provet credit note now. Nothing is overwritten. After Siigo
+   * returned a credit note (or may have: `unknown`) a second one may exist:
+   * `credit_note_claim.fence_miss`. After a proven 4xx nothing was created: logged only.
+   */
+  const recordFenceMiss = (write: "closed" | "unknown" | "released", documentId: string | null) => {
+    console.error(`[credit_note_claims] el claim de la NC Provet #${provetCreditNoteId} ya no es de este intento; no se tocó (${write}).`);
+    if (write === "released") return;
+    schedule(() =>
+      writeAuditEvent({
+        event: "credit_note_claim.fence_miss",
+        outcome: "uncertain",
+        actor_role: guard.payload.admin ? "admin" : "employee",
+        actor_user_id: actorUserId,
+        code: write,
+        consultation_id: analysis.consultationId,
+        document_id: documentId,
+        related_id: provetCreditNoteId,
+        vercel_id: req.headers.get("x-vercel-id"),
+      }),
+    );
+  };
+
   // --- Claim, emit, resolve ---------------------------------------------------
-  let claimHeld = false;
+  // M.2b — set once the claim is taken: the identity every later claim write is fenced on.
+  let attempt: CreditNoteAttempt | null = null;
   let postTimeoutMs = SIIGO_POST_TIMEOUT_MS;
   try {
     // Before the claim: an auth failure must not leave a claim behind.
@@ -196,7 +224,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // Task 1.6 — the POST gets min(120 s, time left). Checked BEFORE the
     // claim: if not even a short POST fits, nothing is sent or claimed.
     if (Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs()) < MIN_POST_TIMEOUT_MS) return notStartedTimeBudget();
-    await acquireCreditNoteClaim({
+    attempt = await acquireCreditNoteClaim({
       provetCreditNoteId,
       consultationId: analysis.consultationId,
       siigoInvoiceId: payload.invoice,
@@ -206,7 +234,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       invoiceTotalCents,
       actorUserId,
     });
-    claimHeld = true;
+    const claimed = attempt;
     // Re-read AFTER the claim: time spent waiting on its row lock comes out of the POST.
     postTimeoutMs = Math.min(SIIGO_POST_TIMEOUT_MS, deadline.remainingMs());
 
@@ -237,13 +265,15 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     // Task 4.10 — `resolved` only if the DIAN `Accepted` it; `Rejected` →
     // `rejected` (out of the cap, back in the queue with the reason), anything
     // else → `unknown`. Still a 200: the document exists in Siigo either way.
-    const history = await recordPartialCreditNote({
-      provetCreditNoteId,
+    // M.2b — a fence miss is still a 200 with the document: it exists.
+    const { fenceMiss, ...history } = await recordPartialCreditNote({
+      attempt: claimed,
       consultationId: analysis.consultationId,
       siigoInvoiceId: payload.invoice,
       response,
       actorUserId,
     });
+    if (fenceMiss) recordFenceMiss("closed", response.id);
     return NextResponse.json({ ...response, provetCreditNoteId, history });
   } catch (err) {
     if (err instanceof CreditNotePreconditionError) return fail(409, "credit_note_precondition", err.message);
@@ -251,14 +281,16 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     if (err instanceof CreditNoteExceedsInvoiceError) return fail(409, "credit_note_exceeds_invoice", err.message);
     if (err instanceof SiigoAuthError) {
       // Task 2.5 — only the pre-claim auth receives the deadline.
-      if (!claimHeld && ranOutOfBudget(err.code, deadline)) return notStartedTimeBudget();
+      if (!attempt && ranOutOfBudget(err.code, deadline)) return notStartedTimeBudget();
       return fail(502, err.code, "Error de autenticación con Siigo.");
     }
 
-    if (claimHeld) {
+    if (attempt) {
+      // M.2b — fenced: a claim an admin released mid-flight (and maybe another
+      // request took) is never deleted or marked from here.
       if (provablyCreatedNothing(err)) {
         try {
-          await releaseCreditNoteClaim(provetCreditNoteId);
+          if (!(await releaseCreditNoteClaim(attempt))) recordFenceMiss("released", null);
         } catch (e) {
           console.error("[credit_note_claims] no se pudo liberar", provetCreditNoteId, e);
         }
@@ -271,7 +303,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       // carry — a match would be a guess. Blocked and visible instead.
       const reason = err instanceof Error ? err.message : String(err);
       try {
-        await markCreditNoteUnknown(provetCreditNoteId, reason);
+        if (!(await markCreditNoteUnknown(attempt, reason))) recordFenceMiss("unknown", null);
       } catch (e) {
         // Left `pending`: still blocks a second emission, still visible to an admin.
         console.error("[credit_note_claims] no se pudo marcar unknown", provetCreditNoteId, e);

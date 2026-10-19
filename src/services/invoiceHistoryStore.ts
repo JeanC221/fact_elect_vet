@@ -1,8 +1,8 @@
 import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
 import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoiceHistoryRead";
-import { closeAnnulmentClaim, markClaimEmitted } from "@/services/invoiceClaims";
-import { closeCreditNoteClaim } from "@/services/creditNoteClaims";
+import { closeAnnulmentClaim, markClaimEmitted, type AnnulmentAttempt, type EmissionAttempt } from "@/services/invoiceClaims";
+import { closeCreditNoteClaim, type CreditNoteAttempt } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
 import {
   buildAnnulmentHistory,
@@ -53,7 +53,18 @@ export interface HistoryWriteResult {
   entry: InvoiceHistoryEntry;
 }
 
-export interface AnnulmentWriteResult extends HistoryWriteResult {
+/**
+ * M.2a/M.2b — the claim is no longer this attempt's (its close matched no row on
+ * its last completed run): an admin released it mid-flight and another request
+ * may hold it. The row is written anyway (§6.2-D); the caller records the
+ * incident. `false` when the claim was updated or its write never completed
+ * (database down: not proven either way).
+ */
+interface FenceResult {
+  fenceMiss: boolean;
+}
+
+export interface AnnulmentWriteResult extends HistoryWriteResult, FenceResult {
   /** The original invoice's row after the annulment, or null if it was not changed (no row, NC not `Accepted` — task 11.9a, already `Annulled`, rolled back). */
   annulledOriginal: InvoiceHistoryEntry | null;
 }
@@ -177,7 +188,8 @@ function warnClaimUnchanged(label: string, documentId: string, updated: boolean)
 }
 
 export interface RecordInvoiceEmissionInput {
-  consultationId: string;
+  /** M.2a — the attempt that sent the document: `markClaimEmitted` is fenced on it. */
+  attempt: EmissionAttempt;
   response: SiigoInvoiceResponse;
   payload: Pick<SiigoInvoicePayload, "payments" | "customer">;
   snapshot?: HistorySnapshot;
@@ -189,23 +201,53 @@ export interface RecordInvoiceEmissionInput {
   actorUserId: string | null;
 }
 
+/** M.2a — `fenceMiss`: `markClaimEmitted` matched no row (`FenceResult`); the caller records `claim.fence_miss`. */
+export interface EmissionWriteResult extends HistoryWriteResult, FenceResult {}
+
 /** Invoice emission: `markClaimEmitted` + the invoice's row. */
-export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<HistoryWriteResult> {
-  const { consultationId, response } = input;
+export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<EmissionWriteResult> {
+  const { attempt, response } = input;
   let entry = storable({
-    ...buildEmissionEntry(response, consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
+    ...buildEmissionEntry(response, attempt.consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
     stampRequested: input.stampRequested,
   });
+  const claim = fencedClose("factura", response.id, (client) => markClaimEmitted(attempt, response.id, client));
   const persisted = await writeInTransaction(
     "factura",
     response.id,
     async (client) => {
-      warnClaimUnchanged("factura", response.id, await markClaimEmitted(consultationId, response.id, client));
+      await claim.inTransaction(client);
       entry = (await insertHistoryRow(client, entry, input.actorUserId)).entry;
     },
-    () => markClaimEmitted(consultationId, response.id),
+    claim.fallback,
   );
-  return { persisted, entry };
+  return { persisted, entry, fenceMiss: claim.missed() };
+}
+
+/**
+ * M.2a/M.2b — a fenced claim close, run in the transaction and again as its
+ * fallback; `missed()` is the answer of the last run that completed (`false`
+ * if none did: database down proves nothing). A miss seen inside the
+ * rolled-back transaction still counts if the fallback cannot answer: the
+ * attempt's identity never comes back, so a miss is permanent.
+ */
+function fencedClose(label: string, documentId: string, close: (client?: Queryable) => Promise<boolean>) {
+  let updated: boolean | null = null;
+  let missedInTransaction = false;
+  return {
+    async inTransaction(client: Queryable): Promise<void> {
+      updated = await close(client);
+      missedInTransaction = !updated;
+      warnClaimUnchanged(label, documentId, updated);
+    },
+    async fallback(): Promise<boolean> {
+      // The transaction rolled back: the fallback's own answer counts when it has one.
+      updated = null;
+      updated = await close();
+      return updated;
+    },
+    missed: (): boolean => (updated === null ? missedInTransaction : !updated),
+  };
 }
 
 /**
@@ -256,7 +298,8 @@ export async function markOriginalAnnulled(
 }
 
 export interface RecordAnnulmentInput {
-  consultationId: string;
+  /** M.2b — the attempt that sent the credit note: `closeAnnulmentClaim` is fenced on it. */
+  attempt: AnnulmentAttempt;
   /** The Siigo id of the invoice being annulled. */
   invoiceId: string;
   response: AnnulmentResponse;
@@ -274,19 +317,20 @@ export interface RecordAnnulmentInput {
  * `annulling` with the reason (`markAnnulmentUnconfirmed`).
  */
 export async function recordAnnulment(input: RecordAnnulmentInput): Promise<AnnulmentWriteResult> {
-  const { consultationId, invoiceId, response } = input;
-  const target = { consultationId, invoiceId };
+  const { attempt, invoiceId, response } = input;
+  const target = { consultationId: attempt.consultationId, invoiceId };
   const emittedAt = input.emittedAt ?? new Date();
   // Without the transaction there is no original row: display fields stay empty.
   let built = buildAnnulmentHistory(target, undefined, response, emittedAt);
   let entry = storable(built.creditNoteEntry);
   let originalAnnulled = false;
   const closeClaim = { creditNoteId: response.id, invoiceId, creditNoteStatus: response.status };
+  const claim = fencedClose("anulación", response.id, (client) => closeAnnulmentClaim(attempt, closeClaim, client));
   const persisted = await writeInTransaction(
     "anulación",
     response.id,
     async (client) => {
-      warnClaimUnchanged("anulación", response.id, await closeAnnulmentClaim(consultationId, closeClaim, client));
+      await claim.inTransaction(client);
       const written = await writeAnnulmentRows(client, target, response, emittedAt, input.actorUserId, (b) => {
         // Kept if a later statement fails: the caller still gets the original's display fields.
         built = b;
@@ -295,13 +339,19 @@ export async function recordAnnulment(input: RecordAnnulmentInput): Promise<Annu
       entry = written.entry;
       originalAnnulled = written.originalAnnulled;
     },
-    () => closeAnnulmentClaim(consultationId, closeClaim),
+    claim.fallback,
   );
-  return { persisted, entry, annulledOriginal: persisted && originalAnnulled && built.annulledOriginal ? storable(built.annulledOriginal) : null };
+  return {
+    persisted,
+    entry,
+    annulledOriginal: persisted && originalAnnulled && built.annulledOriginal ? storable(built.annulledOriginal) : null,
+    fenceMiss: claim.missed(),
+  };
 }
 
 export interface RecordPartialCreditNoteInput {
-  provetCreditNoteId: string;
+  /** M.2b — the attempt that sent the credit note: `closeCreditNoteClaim` is fenced on it. */
+  attempt: CreditNoteAttempt;
   /** Re-derived from Provet by the route (`analysis.consultationId`). */
   consultationId: string;
   /** The Siigo invoice the credit note was issued against (`payload.invoice`). */
@@ -317,23 +367,24 @@ export interface RecordPartialCreditNoteInput {
  * fields from the original). Task 4.10 — the claim becomes `resolved` only for
  * an `Accepted` credit note; `Rejected` → `rejected`, otherwise `unknown`.
  */
-export async function recordPartialCreditNote(input: RecordPartialCreditNoteInput): Promise<HistoryWriteResult> {
-  const { provetCreditNoteId, consultationId, siigoInvoiceId, response } = input;
-  const target = { consultationId, provetCreditNoteId, siigoInvoiceId };
+export async function recordPartialCreditNote(input: RecordPartialCreditNoteInput): Promise<HistoryWriteResult & FenceResult> {
+  const { attempt, consultationId, siigoInvoiceId, response } = input;
+  const target = { consultationId, provetCreditNoteId: attempt.provetCreditNoteId, siigoInvoiceId };
   const emittedAt = input.emittedAt ?? new Date();
   let entry = storable(buildPartialCreditNoteEntry(response, target, undefined, emittedAt));
   const closeClaim = { siigoCreditNoteId: response.id, siigoInvoiceId, creditNoteStatus: response.status };
+  const claim = fencedClose("NC parcial", response.id, (client) => closeCreditNoteClaim(attempt, closeClaim, client));
   const persisted = await writeInTransaction(
     "NC parcial",
     response.id,
     async (client) => {
-      warnClaimUnchanged("NC parcial", response.id, await closeCreditNoteClaim(provetCreditNoteId, closeClaim, client));
+      await claim.inTransaction(client);
       const original = await readHistoryRow(client, siigoInvoiceId, false);
       // Kept if the INSERT fails: the caller still gets the original's display fields.
       entry = storable(buildPartialCreditNoteEntry(response, target, original, emittedAt));
       entry = (await insertHistoryRow(client, entry, input.actorUserId)).entry;
     },
-    () => closeCreditNoteClaim(provetCreditNoteId, closeClaim),
+    claim.fallback,
   );
-  return { persisted, entry };
+  return { persisted, entry, fenceMiss: claim.missed() };
 }

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
+import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
 import { listReconcileState, readCronHeartbeat } from "@/services/claimReconcileStatus";
 import { requireAdmin } from "@/services/routeGuard";
+import { inFlightMessage, NOT_PROVEN_ABSENT_MESSAGE } from "@/mappers/claimReleaseMessages";
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceClaimRelease } from "@/mappers/auditEvent";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
@@ -71,6 +72,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
+/** M.3 — the attempt may still be running (§16.3-B). */
+function inFlightResponse(minutesSinceStart: number): NextResponse {
+  return NextResponse.json(
+    { error: { code: "claim_may_be_in_flight", message: inFlightMessage(minutesSinceStart, ADMIN_RELEASE_IN_FLIGHT_MINUTES, "invoice") } },
+    { status: 409 },
+  );
+}
+
 /**
  * DELETE ?consultationId=… — release a stuck claim so the consultation can be
  * billed again. Task 3.5 (D5): the 200 also names the state and invoice id the
@@ -97,12 +106,27 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
         consultationId: parsed.data,
         previousStatus: result.previous.status,
         previousInvoiceId: result.previous.invoiceId,
+        // M.3 — a dead annulment proven absent stays billed (`emitted`): the panel says so instead of «liberada».
+        ...(result.restoredToEmitted ? { restoredToEmitted: true } : {}),
       });
     }
     if (result.outcome === "not_found") {
       return NextResponse.json(
         { error: { code: "claim_not_found", message: "Esta consulta no tiene ninguna emisión bloqueada." } },
         { status: 404 },
+      );
+    }
+    if (result.outcome === "refused_in_flight") return inFlightResponse(result.minutesSinceStart);
+    if (result.outcome === "refused_unproven") {
+      // M.3 / Q1 of §16.6 — an `unknown` is released only once the reconciler proved the invoice absent.
+      return NextResponse.json(
+        {
+          error: {
+            code: "claim_not_proven_absent",
+            message: NOT_PROVEN_ABSENT_MESSAGE,
+          },
+        },
+        { status: 409 },
       );
     }
     if (result.outcome === "refused_unconfirmed") {

@@ -273,6 +273,13 @@ o una a una si Jean lo prefiere.
   el registro paso a paso vive en §6 de `CORTE_PRODUCCION.md`.
 - **T14 — Rediseño visual «igual pero mejor»** (semana siguiente; planificación **Opus**, ejecución **Sonnet** por
   pantalla). Sin cambios funcionales. Lo funcional se da por terminado salvo T7 y 8.23.
+- **M — Varios PCs a la vez** (**desglose en §16**, planificado 2026-10-14 con Opus). Pedido de Jean: con 4–5 PCs abiertos,
+  ninguna factura ni NC se emite dos veces y la UI explica qué pasa. Auditoría con prueba de concurrencia real en Postgres:
+  el claim aguanta (25 PCs simultáneos ⇒ 1 ganador; anulación ∥ NC parcial nunca ambas), pero **el desbloqueo de admin de
+  un intento en vuelo permite un duplicado** porque las escrituras posteriores a Siigo no están cercadas por intento
+  (🔴, M.2a/M.2b/M.3, Opus). El resto es UI (Sonnet): estado en vivo con nombre, «resultado desconocido, no reintente»,
+  pestañas. Se ejecuta antes del primer día con varios PCs; M.1–M.3 primero. **Hasta M.3: no usar «Desbloquear» sobre un
+  claim de menos de 10 min.** Preguntas a Jean en §16.6.
 
 | Orden | T | Por qué en ese lugar |
 |---|---|---|
@@ -8268,6 +8275,314 @@ no se corrió en esta microtarea (solo docs); la última medición de bundle es 
 
 ---
 
+## 16. Fase M — Varios PCs a la vez (desglose)
+
+Planificación (2026-10-14, Opus, sesión de solo planificación, base `38fd41b`). Pedido de Jean: con 4–5 PCs abiertos
+(jean, andrea, recepcion1/2/3), **ninguna factura ni nota crédito se emite dos veces**, y la UI explica qué pasa. Esta
+sección audita T5/T6/T12/T4 contra escenarios multi-PC y planifica **solo lo que falta**. No se tocó código.
+
+### 16.1 Qué se verificó y cómo
+
+| Fuente | Resultado |
+|---|---|
+| Código (lectura) | `invoices/route.ts`, `credit-notes/route.ts`, `partial-credit-notes/route.ts`, `invoiceClaims.ts`, `creditNoteClaims.ts`, `claimReconciler.ts`, `claimReconciliationStore.ts`, `editLockStore.ts`, `queueStateStore.ts`, `consultations/route.ts`, hooks de cola y bloqueo, `page.tsx`, `QuickEditDrawer`, `CreditNoteModal`, `queueStateWire.ts` |
+| Postgres de producción (MCP Supabase, **solo `SELECT`**) | PK en `invoice_claims(consultation_id)`, `credit_note_claims(provet_credit_note_id)`, `consultation_edit_locks(consultation_id)`; `CHECK` de estado solo en `invoice_claims` (`credit_note_claims.status` sin `CHECK`, ya documentado en C-19). Índice parcial `invoice_claims_reconcile_idx`. Índice duplicado en `invoices.consultation_id` (ya en §14.8-6). Filas: **4 claims `emitted`** (2026-09-01…09-05, sandbox ⇒ limpieza C-08c), 0 `credit_note_claims`, 0 bloqueos |
+| **Prueba de concurrencia real** (desechable, no está en el repo) | Postgres 16 local + el SQL **copiado literal** de `invoiceClaims.ts`/`creditNoteClaims.ts` (`38fd41b`), `Promise.all` con pool de 30 conexiones. Script y salida en el scratchpad de la sesión; se reescribe como test en M.1 |
+
+Resultado de la prueba:
+
+| # | Escenario | Rondas | Resultado |
+|---|---|---|---|
+| S1 | 2 / 5 / 25 `acquireInvoiceClaim` simultáneos sobre la misma consulta | 40 c/u | **Siempre 1 ganador** ✅ |
+| S1b | 5 re-claims simultáneos de una consulta `annulled` | 40 | **Siempre 1 ganador** ✅ |
+| S5 | Anular (C-10) ∥ NC parcial (C-19) ∥ Anular, misma factura | 60 | 56 gana la anulación (parcial → `precondition:annulling`, 2.ª anulación → `not_allowed`); 4 gana la parcial (ambas anulaciones → `blocked_by_partial`). **Nunca las dos** ✅ |
+| S6 | Dos NC parciales distintas (70 + 70 > 100) simultáneas | 60 | **Siempre `pending` + `exceeds`** ✅ (el tope acumulado aguanta) |
+| S2 | Admin «Desbloquea» un claim `pending` **en vuelo**; PC B toma el claim; llega la respuesta de A | 1 | ❌ B emite **un segundo documento**; `markClaimEmitted` de A escribe `INV-A` sobre el claim de B y luego B lo pisa con `INV-B`: **2 documentos en Siigo, el claim solo registra uno** |
+| S3 | Igual, pero A termina con un 4xx probado | 1 | ❌ `releaseInvoiceClaim` de A **borra el claim vivo de B**; un PC C puede tomarlo mientras B sigue en vuelo |
+| S4 | B emitió OK; llega tarde el timeout de A | 1 | ❌ `markClaimUnknown` de A deja el claim de B en `unknown` (bloqueo falso, `invoice_id` de B conservado) |
+
+**Conclusión:** el mutex (claim atómico + fila bloqueada compartida entre anulación y parcial) **es correcto bajo
+concurrencia real**. El único camino a un duplicado encontrado es **el desbloqueo manual de admin sobre un intento
+todavía en vuelo**, agravado porque las escrituras posteriores a Siigo **no están cercadas por intento** (S2–S4). El
+reconciliador automático no puede provocarlo: solo toca claims con `attempt_started_at` ≥ 10 min (`MIN_AGE_FLOOR_MINUTES`,
+por defecto 15) y la función muere a los 300 s (`maxDuration`).
+
+### 16.2 Matriz de escenarios
+
+Leyenda: **Dup** = ¿puede salir un segundo documento DIAN hoy? · **Prueba** = qué la cubre hoy.
+
+| # | Escenario | Qué pasa hoy (evidencia) | Dup | Prueba | Hueco → microtarea |
+|---|---|---|---|---|---|
+| E1 | 2–5 PCs pulsan «Emitir Factura» sobre la misma consulta en el mismo segundo | Lecturas de Provet antes del claim; `acquireInvoiceClaim` (`invoices/route.ts:635`, `invoiceClaims.ts:151-173`, `INSERT … ON CONFLICT … WHERE status='annulled'`) ⇒ 1 ganador; el resto 409 `consultation_already_claimed` con texto por estado (`invoiceClaims.ts:90-120`), mostrado tal cual (`errorTranslator.ts:458-474`) | No | S1 (real, desechable); `invoices/route.test.ts` solo con mocks | Test real permanente → **M.1**; quién emite en el mensaje → **M.6** |
+| E2 | Igual con 2–5 s de diferencia / B con el panel abierto 10 min | Igual que E1: B pasa todas las validaciones y pierde en el claim. **El panel abierto no se entera** de que A emitió: `QuickEditDrawer` no lee `queueState` (botón habilitado, `page.tsx:120-124`, `QuickEditDrawer.tsx:152`) | No | — | Panel sigue el estado de la fila → **M.5**; sondeo liviano → **M.6** |
+| E3 | Mismo usuario, dos pestañas | `deviceId` en `localStorage` compartido (`deviceIdStorage.ts:4,21-32`) ⇒ ambas pestañas «tienen» el bloqueo, ninguna avisa; cerrar el panel en una hace `DELETE` del bloqueo que usa la otra (`editLockController.ts:116-125`). El claim sigue siendo único | No | — | Identidad de bloqueo por pestaña → **M.7** |
+| E4 | Doble clic / Ctrl+Enter | Factura: `canSubmit` incluye `!isSubmitting` (`QuickEditDrawer.tsx:152,157`). **Anulación: Ctrl+Enter sin guarda** (`CreditNoteModal.tsx:35`) ⇒ 2.º POST con clave nueva → 409 `annulment_not_allowed` que pisa el mensaje del 1.º | No (claim) | — | Guarda + test → **M.9** |
+| E5 | Pestaña dormida que despierta / botón atrás | No sondea oculta; revalida en `focus`/`visibilitychange` (`useConsultationQueue.ts:228-248`), pero el sello compartido `fact_vet.lastQueuePoll` puede hacerle saltar el fetch (`consultationQueueCache.ts:104-165`). Filas de `sessionStorage` = «Sin verificar» **y facturables** (`queueStateWire.ts:58-63`). El conjunto «facturada» de otra pestaña solo se aplica a filas SIN `queueState` (`queueStateWire.ts:57-69`) ⇒ una pestaña con PENDIENTE viejo la sigue ofreciendo | No (claim) | — | **M.8** |
+| E6 | Dos instancias de Vercel con listas distintas | `queueReadCache` por instancia solo guarda Provet; el cruce con claims/bloqueos es por petición (`consultations/route.ts:106-108`) ⇒ el **estado** es fresco; la lista (filas nuevas) puede tener ≤ 30 s | No | `consultations/route.test.ts` (mocks) | Ninguno de seguridad; ver riesgo R-M2 (429) |
+| E7 | A emite y su respuesta se pierde (red o 300 s); B ve la consulta | Servidor: claim `unknown` (`invoices/route.ts:759-770`) o `pending` si la plataforma mató la función ⇒ B recibe 409. Reconciliador por marca `fact-vet:<key>` (≥ 15 min, 2 ausencias ≥ 10 min antes de liberar). Cliente de A: sin timeout propio (`apiClient.ts:51-56`); un error de red o un 5xx no JSON muestra «No se pudo emitir la factura. Verifique los datos e intente nuevamente.» (`errorTranslator.ts:370-375`) y **no refresca la cola** (`page.tsx:354`) ⇒ invita a reintentar | No (claim) | `invoices/route.test.ts`, `claimReconciler.test.ts` (mocks) | Mensaje «resultado desconocido, no reintente» + refresco → **M.4** |
+| E8 | **Admin desbloquea un claim en vuelo** (`pending`, o `annulling` sin motivo) | `releaseClaimAsAdmin` borra cualquier estado ≠ `emitted` sin mirar la edad (`invoiceClaims.ts:521-536`); igual `releaseCreditNoteClaimAsAdmin` con `pending` (`creditNoteClaims.ts:454-480`). Luego las escrituras del intento viejo no están cercadas: `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim` filtran solo por `consultation_id` (`invoiceClaims.ts:344-374`); `releaseAnnulmentClaim`/`closeAnnulmentClaim` solo por `status='annulling'` (`:330-337`, `:384-464`); `markCreditNoteResolved/Unknown`, `releaseCreditNoteClaim` solo por `status='pending'` (`creditNoteClaims.ts:334-415`) | **SÍ** 🔴 | S2–S4 (real) | **M.2 + M.3** |
+| E9 | Admin desbloquea un `unknown` (intento terminado) | Por diseño, con verificación humana en Siigo Nube; si Siigo creó el documento tarde y nadie lo vio ⇒ duplicado. El panel ya muestra la evidencia del reconciliador (`absentProven`, `invoice-claims/route.ts`) pero no la exige | Posible (error humano) | — | Pregunta **Q1** → **M.3** |
+| E10 | A anula mientras B abre el panel / anulación ∥ NC parcial / dos NC de la misma factura | Fila de `invoice_claims` `FOR UPDATE` compartida (`invoiceClaims.ts:230-289`, `creditNoteClaims.ts:186-236`), tope acumulado, NC parcial con PK por id de Provet | No | S5, S6 (real); tests de ruta (mocks) | Test permanente → **M.1** |
+| E11 | Dos PCs emiten la misma NC parcial | PK `provet_credit_note_id` + `FOR UPDATE` ⇒ 409 `credit_note_already_claimed`. La cola de NC **no se sondea** (`page.tsx:80-110`) ⇒ B la sigue viendo pendiente | No | mocks | Refresco de la cola NC → **M.9** |
+| E12 | NC parcial con resultado incierto | `unknown`/`pending` sin reconciliación automática (`partial-credit-notes/route.ts:268-278`); bloquea también Anular (C-10) hasta que un admin la resuelva. Fail-closed | No | mocks | Pregunta **Q5** (fuera de M salvo que Jean lo pida) |
+| E13 | Provet cambia entre abrir el panel y emitir (otra persona edita, deja de estar Finalizada, aparece NC) | El servidor relee en CADA POST: factura Finalizada (`:457`), total (`:540`), filas línea a línea (`:586`, 10.25), NC reales y reversión total (`:490-526`). Rechazo ANTES del claim ⇒ nada bloqueado | No | `invoices/route.test.ts` | El panel no avisa del cambio (valores del formulario solo se reinician si cambia `detail.id`, `QuickEditDrawer.tsx:97-102`) → **M.5** |
+| E14 | Caída a mitad de emisión / expiración | Claim `pending` huérfano ⇒ reconciliador (cron + al cargar la cola, 1 claim, throttle 120 s). Bloqueo blando expira a 90 s, se poda a la hora | No | `claimReconciler*.test.ts` (mocks) | — |
+| E15 | Relojes de PCs distintos | Toda expiración y edad usa `now()` de Postgres (claims, bloqueos, `server_now` de la cola). El cliente solo formatea «desde HH:MM» | No | `queueStateStore.test.ts` | — |
+| E16 | Bloqueo blando ignorado («Continuar de todos modos») | Consultivo por diseño (`page.tsx:52`): el claim es el único candado real | No | `editing/route.test.ts` | Mostrar el nombre del titular (hoy solo el rol: `parseHolder` lo descarta, `editLockController.ts:45-52`) → **M.7** |
+| E17 | Cupo Siigo 100/min compartido | La cola no llama a Siigo salvo el reconciliador (throttle 120 s, tope 12/pasada). Una emisión ≈ 1 POST (+ ≤ 2 lecturas si es ambigua). 5 PCs emitiendo a la vez ≈ 5–15 peticiones | No | — | Ninguno (cálculo, no medición) |
+| E18 | Cupo Provet (100/min en `/invoicerow/`) con 5 PCs | Por instancia: 1 lectura de cola / 30 s compartida por todos los PCs de esa instancia + `invoiceRowCache`; cada emisión relee ~4 endpoints. **No medido**: `/api/credit-note-queue` en cada carga del Dashboard × 5 PCs, y N instancias calientes | No (fiscal); sí 429 | — | Riesgo **R-M2**, medición **M.11** |
+
+### 16.3 Diseño de lo que falta
+
+**A. Cercar cada escritura por intento (servidor, 🔴).** Toda escritura posterior a Siigo exige que el claim siga siendo
+el del intento que la hace:
+- Factura: `markClaimEmitted`, `markClaimUnknown`, `releaseInvoiceClaim` reciben `idempotencyKey` y añaden
+  `AND status = 'pending' AND idempotency_key = $k`. `recordInvoiceEmission` ya devuelve si actualizó el claim: si 0 filas
+  ⇒ el documento existe igual (200 al cliente con la factura), la fila del historial se escribe, y se registra
+  `claim.fence_miss` en `audit_events` (incidente: hay que revisar un posible duplicado).
+- Anulación: `acquireAnnulmentClaim` devuelve el `attempt_started_at` en µs (como la identidad del reconciliador,
+  `claimReconciliationStore.ts:55`) y `releaseAnnulmentClaim`/`closeAnnulmentClaim` lo exigen en el `WHERE`.
+- NC parcial: `markCreditNoteResolved/Unknown`, `closeCreditNoteClaim`, `releaseCreditNoteClaim` añaden
+  `AND idempotency_key = $k` (la columna ya existe).
+
+**B. El desbloqueo de admin no toca un intento que puede seguir vivo.** `releaseClaimAsAdmin` y
+`releaseCreditNoteClaimAsAdmin` rechazan (409 `claim_may_be_in_flight`) `pending` y `annulling` sin motivo con
+`attempt_started_at`/`claimed_at` > `now() - 6 min` (300 s de `maxDuration` + margen; reloj de la BD). Mensaje: «Esta
+emisión puede seguir en curso (empezó hace N min). Espere a que pasen 6 minutos o a la revisión automática.»
+Para `unknown`: según **Q1**.
+
+**C. Estado de la fila en vivo y quién la tiene (UI + lectura liviana).**
+- `GET /api/queue-state?ids=…` (sesión obligatoria, ≤ 200 ids, solo `readQueueState`, sin Provet ni Siigo, `no-store`).
+  Sondeo cada **5 s** para la fila del panel abierto y cada **10 s** para la página visible; el sondeo pesado (Provet)
+  sigue en 20 s. Coste: una consulta indexada por petición (≈ 1 req/s con 5 PCs).
+- `QUEUE_STATE_SQL` añade `attempt_name` (`staff_users.display_name` de `c.attempt_by`) y el mapper lo expone.
+- Textos para recepción (español, sin jerga):
+
+| Situación | Fila | Panel abierto | «Emitir Factura» |
+|---|---|---|---|
+| Otro PC emitiendo (`pending`) | «Emitiendo · Andrea · desde 10:42» | Banner ámbar «Andrea está emitiendo esta factura en este momento. Espere; no la emita aquí.» | Deshabilitado |
+| Facturada hace segundos | Desaparece (FACTURADO) | Banner verde «Esta consulta ya fue facturada (factura N) desde otro puesto.» + «Cerrar» | Deshabilitado |
+| `unknown` (revisión automática en curso) | «Verificando con Siigo» | «No sabemos todavía si la factura se creó. La app lo está comprobando con Siigo; no la emita de nuevo. Si en 30 min sigue así, avise a administración.» | Deshabilitado |
+| Mi propia respuesta se perdió (red, 5xx no JSON, 502 `emission_unverified`, 504) | Se refresca al instante | «No sabemos si la factura se creó. No la vuelva a emitir: la cola mostrará el resultado en unos segundos.» | Deshabilitado hasta un sondeo verificado posterior |
+| Otro PC con el panel abierto (bloqueo blando) | «Abierta por Andrea desde 10:40» | «Andrea tiene abierta esta consulta desde 10:40. Si ambos la emiten, solo se acepta la primera.» | Habilitado (consultivo) |
+| Bloqueo vencido/perdido | — | «Otro puesto tomó esta consulta. Revise antes de emitir.» | Habilitado |
+| Provet cambió la consulta bajo el panel | — | «Provet cambió esta consulta mientras la tenía abierta (total o líneas). Revise los datos antes de emitir.» | Habilitado tras revisar |
+| Fila «Sin verificar» (caché o fallo del cruce) | «Verificando estado…» | — | Deshabilitado (ver **Q2**) |
+
+**D. Identidad por pestaña.** El bloqueo blando se pide con un `tabId` nuevo por carga de página (en memoria, 32 hex,
+cumple `DEVICE_ID_PATTERN`), no con el `deviceId` de `localStorage`, que sigue solo para el sello de sondeo compartido.
+Dos pestañas del mismo usuario se avisan entre sí y cerrar una no libera el bloqueo de la otra. Coste: recargar la
+pestaña cuenta como otro puesto durante ≤ 90 s (el bloqueo viejo expira solo o lo libera el `sendBeacon` de `pagehide`).
+
+**E. Pruebas de concurrencia permanentes.** Dos niveles, contra Postgres real (`TEST_PG_URL`, patrón de
+`invoiceHistoryRead.pg.test.ts`; se saltan sin la variable):
+1. Servicios: las funciones REALES de `invoiceClaims.ts`/`creditNoteClaims.ts` con `getPool` → pool de prueba (S1–S6).
+2. Rutas: `Promise.all` de N `POST /api/invoices` (y `/credit-notes`, `/partial-credit-notes`) con Provet/Siigo falsos
+   (`vi.mock`, latencia configurable) y la BD real ⇒ **exactamente 1 POST a Siigo**, N−1 respuestas 409 con su texto;
+   más el caso «admin desbloquea en vuelo» ⇒ 409 `claim_may_be_in_flight`.
+
+### 16.4 Microtareas
+
+Orden: **M.1 → M.2a → M.2b → M.3** (seguridad, Opus) → M.4 … M.9 (UI, independientes entre sí salvo M.6b tras M.6a) →
+M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de seguridad (M.1–M.3) puede mergearse solo.
+
+- [x] **M.1 — Suite de concurrencia real de claims (servicios)** — Modelo: **Opus**
+  - Archivos: `src/services/claimsConcurrency.pg.test.ts` (nuevo).
+  - Cambio: S1, S1b, S5, S6 de §16.1 con las funciones reales (no SQL copiado); S2–S4 como `it.fails` que documentan el
+    hueco (los voltea M.2a/M.3). Esquema mínimo en un `schema` desechable, como 13.10.
+  - Aceptación: con `TEST_PG_URL` (Postgres 16 local) verde; sin la variable, se salta; gates.
+  - Commit: `test(claims): real-Postgres concurrency suite for invoice and credit-note claims (M.1)`.
+  - **Hecho (2026-10-14, `49cb647`, sin mergear).** 12 tests en el esquema desechable `tm1_claims` (DDL de producción:
+    `CHECK` de estado, `attempt_started_at NOT NULL`), pool de 30 conexiones precalentadas (`idleTimeoutMillis: 0`),
+    60 s por test. Medido contra Postgres 16.14 local: S1 (2/5/25 × 40) siempre 1 ganador y el claim con su clave;
+    S1b (5 × 40) 1 ganador; S5 (× 60) nunca los dos — reparto **58 anulación / 2 parcial** (otra corrida 57/3) — más
+    un caso determinista «parcial primero» (× 20, ambas anulaciones `blocked_by_partial`) porque la carrera casi no
+    cae en esa rama; S6 (× 60) siempre 1 `pending` + `exceeds` (7.000 + 7.000 > 10.000); **E11** (misma NC parcial
+    desde 5 PCs × 40, añadido) 1 claim + 4 `CreditNoteClaimConflictError`. S2–S4 `it.fails`; pasados a `it` fallan por
+    el hueco exacto (S2 `emitted`/`INV-A`, S3 fila borrada, S4 `unknown`). Como `it.fails` pasa con cualquier
+    excepción, el arranque común tiene su propio `it` normal, y el intento A se atrasa 7 min para que M.3 no rompa el
+    arranque. Sin `TEST_PG_URL`: 12 saltados. `/code-review high`: 7 hallazgos, 5 aplicados en el test; #2 y #3 → §H
+    (M.1-1, M.1-2).
+- [x] **M.2a — Escrituras de emisión cercadas por intento** — Modelo: **Opus** (+ `/code-review high`)
+  - **Leer §H M.1-1 antes de implementar:** la cerca por `idempotency_key` no distingue el intento de su propio reintento.
+  - Archivos: `src/services/invoiceClaims.ts`, `src/services/invoiceHistoryStore.ts`, `src/app/api/invoices/route.ts`.
+  - Cambio: §16.3-A (factura). Fence miss ⇒ 200 con el documento + `claim.fence_miss` (outcome `uncertain`) y
+    `history.persisted` según la fila.
+  - Aceptación: S2–S4 de M.1 pasan a `it` normales y verdes; tests de ruta existentes verdes; test nuevo: fence miss
+    no borra ni pisa el claim ajeno.
+  - Commit: `fix(claims): fence post-Siigo writes on the emission attempt (M.2a)`.
+  - **Hecho (2026-10-14, `45de106`, sin mergear).** Identidad del intento = clave **+**
+    `attempt_started_at` en µs calculado por Postgres (la del reconciliador), no solo la clave (§H M.1-1):
+    `acquireInvoiceClaim` devuelve `EmissionAttempt` (`RETURNING … AS attempt_us`); `markClaimEmitted`,
+    `markClaimUnknown` y `releaseInvoiceClaim` reciben el intento y filtran `consultation_id + idempotency_key + µs` y
+    `status = 'pending'`; `markClaimEmitted` acepta además `emitted` con **la misma** factura (idempotente para su
+    propio intento: un COMMIT aplicado que devolvió error ya no produce un fence miss falso en el fallback). Las tres
+    devuelven si tocaron la fila. `recordInvoiceEmission` toma `attempt` y devuelve `fenceMiss` (solo si la última
+    escritura completada no casó; BD caída ⇒ `false`, no probado); la fila del historial se escribe igual (§6.2-D).
+    Ruta: fence miss tras `emitted` ⇒ 200 con el documento, `history` sin cambios de forma, evento
+    `claim.fence_miss` (`uncertain`, `code` `emitted`, `document_id`); tras `unknown` ⇒ mismo evento con `code`
+    `unknown`; tras un 4xx probado (`released`) solo `console.error` (no se creó nada). Sin cambio de esquema ni de
+    `auditEvent.ts` (`code` libre, sin `detail`). Postgres 16.14 local: suite M.1 **22 tests** (S2–S4 en `it`, cada uno
+    con B = otro puesto **y** B = reintento con la misma clave; control sin desbloqueo; µs exacto; 1 µs de diferencia
+    ⇒ miss; re-pin idempotente; re-claim tras anulación). Mutaciones: sin cerca ⇒ 30 fallos; solo clave sin µs ⇒ 13
+    fallos (las variantes «misma clave»). `/code-review high`: 7 hallazgos, 2 aplicados (COMMIT ambiguo; `released`
+    sin incidente); #1/#2 → §H M.2a-1, #5 → §H M.2a-2; #6/#7 descartados (misma regla de rol que `withAudit`; `claimed`
+    existe por el narrowing de TS en closures). Gates: 154 archivos (152 + 2 `.pg` saltados) / **4.111 tests**
+    (4.084 + 27 saltados sin `TEST_PG_URL`; con ella, los 27 en verde), `tsc` 0, build exit 0.
+- [x] **M.2b — Anulación y NC parcial cercadas por intento** — Modelo: **Opus** (+ `/code-review high`)
+  - Archivos: `src/services/invoiceClaims.ts` (anulación), `src/services/creditNoteClaims.ts`,
+    `src/app/api/credit-notes/route.ts`, `src/app/api/partial-credit-notes/route.ts` (las rutas cuentan como el mismo
+    cambio; si pasa de 3 archivos de código, partir en M.2b-1 anulación / M.2b-2 parcial).
+  - Cambio: §16.3-A (anulación por `attempt_started_at` µs; parcial por `idempotency_key`).
+  - Aceptación: casos S2–S4 equivalentes para anulación y parcial en M.1, verdes; gates.
+  - **Hecho (2026-10-14, `e5f1904`, sin mergear).** 3 archivos de código + las 2 rutas (no se partió):
+    `invoiceHistoryStore.ts` entra porque `recordAnnulment`/`recordPartialCreditNote` cierran el claim. **Parcial: clave
+    + µs de `claimed_at`, no solo la clave** (§H M.1-1: el reintento reusa la clave; `credit_note_claims` no tiene
+    `attempt_started_at` y `claimed_at` toma `now()` en cada adquisición, sin DDL). Anulación: solo µs de
+    `attempt_started_at` (la anulación conserva el `idempotency_key` de la emisión). `acquireAnnulmentClaim` devuelve
+    `AnnulmentAttempt`, `acquireCreditNoteClaim` devuelve `CreditNoteAttempt` (`RETURNING … µs`).
+    `releaseAnnulmentClaim`, `closeCreditNoteClaim`/`markCreditNoteResolved`, `markCreditNoteUnknown` y
+    `releaseCreditNoteClaim` exigen el intento y devuelven si tocaron la fila. `markClaimAnnulled`,
+    `markAnnulmentUnconfirmed` y `closeAnnulmentClaim` aceptan `AnnulmentTarget = string | AnnulmentAttempt`: con
+    intento, cercadas; con id suelto, sin cerca (pase DIAN `dianCreditNoteStore.ts` y reconciliador, que ya bloquean
+    la fila y comprueban su propia identidad — no se tocaron). Idempotentes para su propio intento (COMMIT ambiguo →
+    fallback): `annulled` con la misma NC; parcial en el mismo estado y documento. `recordAnnulment` y
+    `recordPartialCreditNote` reciben el intento y devuelven `fenceMiss` (helper `fencedClose`, compartido con la
+    emisión de M.2a). Ruta de anulación: miss tras NC devuelta ⇒ 200 + `claim.fence_miss` (`code` `annulment`); miss
+    al liberar (4xx o reconciliación que prueba ausencia) ⇒ solo `console.error`. Ruta parcial: miss ⇒ 200 +
+    `credit_note_claim.fence_miss` (`code` `closed`, `related_id` = id Provet = marca `NC Provet #id`); `unknown` ⇒
+    mismo evento sin documento; liberación ⇒ solo log. Sin cambio de esquema ni de `auditEvent.ts`.
+    Postgres 16.14 local: suite M.1 **43 tests** (+21: S2/S2b/S3 de anulación sobre re-facturación + nueva anulación;
+    S2 ×3 estados DIAN, S3, S4, S4b de parcial con B = otro puesto **y** B = reintento con la misma clave; µs exacto,
+    1 µs ⇒ miss, re-cierre idempotente; id suelto sigue cerrando). Mutaciones: sin cerca ⇒ 15 fallos; parcial solo
+    clave ⇒ 6 fallos (las variantes «misma clave»); sin rama idempotente ⇒ 6 fallos. `/code-review high`: 6
+    hallazgos, 1 aplicado (un miss probado dentro de la transacción ya no se pierde si el fallback falla: el µs no
+    vuelve, el miss es permanente; afecta también a la emisión); #2/#3/#4 → §H M.2b-1/2/3; #5 descartado (el µs va
+    al final a propósito para que la variante sin cerca conserve `$2`; documentado); #6 descartado (`related_id`
+    localiza la NC en Siigo). §H M.2a-2 **sigue abierto**: unificar `ATTEMPT_US` tocaba `claimReconciliationStore.ts`
+    (4.º archivo). Gates: 154 archivos (152 + 2 `.pg` saltados) / **4.164 tests** (4.116 + 48 saltados sin
+    `TEST_PG_URL`; con ella, los 4.164 en verde), `tsc` 0, build exit 0.
+- [x] **M.3 — Desbloqueo de admin no toca intentos vivos** — Modelo: **Opus** (+ `/code-review high`)
+  - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/app/api/invoice-claims/route.ts`,
+    `src/app/api/credit-note-claims/route.ts` (+ texto en el panel si el código nuevo necesita su mensaje).
+  - Cambio: §16.3-B; `unknown` según **Q1**.
+  - Aceptación: test real: `pending` de 1 min ⇒ 409 `claim_may_be_in_flight`; de 7 min ⇒ liberado; `claim.admin_release`
+    registra el rechazo; gates.
+  - **Hecho (2026-10-19, `6e9e9c8` + arreglos de la revisión, sin mergear).** `releaseClaimAsAdmin`: el DELETE solo borra
+    `annulled`, o `pending`/`unknown` con **ausencia probada** por el reconciliador (`ABSENT_PROVEN`) y más viejos que la
+    ventana (`ADMIN_RELEASE_IN_FLIGHT_MINUTES` = 6, ≥ `maxDuration` 300 s + 60 s, fijado en `maxDuration.test.ts`), o un
+    `unknown` **ambiguo** (las dos redacciones: «Siigo tiene N facturas con la marca…» y «…facturas con la misma
+    marca…», `AMBIGUOUS_LAST_ERROR`). Una `annulling` sin motivo con ausencia probada **vuelve a `emitted`** (no se
+    borra: su NC no existe y la factura sigue viva), igual que `releaseAnnulmentIfProven`. Todo dentro de la propia
+    escritura (reloj de la BD). Rechazos: 409 `claim_may_be_in_flight` (con edad) y 409 `claim_not_proven_absent`;
+    `claim.admin_release` los registra como `blocked`. **La revisión amplió Q1:** la edad no prueba nada — un `pending`
+    huérfano es la misma incertidumbre que un `unknown` (el lambda pudo morir tras crear la factura), así que también
+    exige la prueba. NC parcial: `pending` < 6 min ⇒ 409; más vieja o `unknown` sin documento ⇒ manual (Q5, el texto
+    manda a comprobar en Siigo Nube). Predicados SQL a un módulo hoja (`claimPredicates.ts`: `CANDIDATE`,
+    `RELIABLE_START`, `ABSENT_PROVEN`, `AMBIGUOUS_LAST_ERROR`) usado por reconciliador, panel y desbloqueo (sin ciclo
+    de importación ni copia). Textos en `claimReleaseMessages.ts` (uno para las dos rutas). Panel: «Desbloquear» solo
+    si el servidor lo aceptará (`claimReleaseAvailability`), con la razón si no; mensaje propio para la anulación
+    restaurada. Postgres 16 local: suite **50 tests** (M.3: en vuelo, borde 5/6 min con prueba, sin prueba, veredicto
+    viejo u otro veredicto más reciente, ambiguo ×2, anulación restaurada que no deja re-facturar, NC parcial).
+    Mutaciones (sin cerca de edad ni prueba): 19 fallos. `/code-review high`: 10 hallazgos — #1, #2, #4, #5, #6, #7,
+    #8, #9 y #10 aplicados; #3 → §H M.3-1. Gates: **4.180 tests** con `TEST_PG_URL` (4.125 + 55 saltados sin ella),
+    `tsc` 0, build exit 0.
+- [ ] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
+  - Archivos: `src/app/page.tsx`, `src/services/errorTranslator.ts` (+ test).
+  - Cambio: error de red, 5xx no JSON, `emission_unverified`, `emission_time_budget_exhausted` y
+    `consultation_already_claimed` ⇒ texto de §16.3-C, `handleRefresh()` inmediato y «Emitir Factura» deshabilitado para
+    esa consulta hasta un sondeo verificado posterior. Igual para anulación y NC parcial («Failed to fetch» ya no se muestra crudo).
+  - Aceptación: tests del traductor por código; Playwright con la API interceptada (red cortada ⇒ mensaje y botón
+    deshabilitado); gates.
+- [ ] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
+  - Archivos: `src/components/QuickEditDrawer.tsx`, `src/app/page.tsx` (+ helper puro con test).
+  - Cambio: el panel recibe `queueState` de la fila; banner y botón según §16.3-C; aviso «Provet cambió esta consulta…»
+    al cambiar total o líneas respecto a la apertura.
+  - Aceptación: test del helper (estado → banner/botón); Playwright con 2 contextos y cola interceptada: B ve el banner al
+    pasar la fila a EN_PROCESO y luego a FACTURADO; gates.
+- [ ] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
+  - Archivos: `src/app/api/queue-state/route.ts` (nuevo, + test), `src/services/queueStateStore.ts`, `src/mappers/queueState.ts`.
+  - Cambio: §16.3-C (ruta y `attempt_name`). Sin Provet, sin Siigo, sin caché.
+  - Aceptación: test de ruta (sin sesión 401, > 200 ids 400, sin llamadas a Provet); test del SQL con `TEST_PG_URL`; gates.
+- [ ] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
+  - Archivos: `src/hooks/useConsultationQueue.ts` (o hook nuevo `useQueueStatePoll.ts`), `src/app/page.tsx`.
+  - Cambio: 5 s para la fila abierta, 10 s para la página visible; pausa con la pestaña oculta; fusiona estado sobre las
+    filas Provet sin esperar al sondeo de 20 s; textos con nombre (§16.3-C).
+  - Aceptación: Playwright 2 contextos: B ve «Emitiendo · <nombre>» ≤ 6 s después de que A pulse; gates.
+- [ ] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
+  - Archivos: `src/hooks/editLockController.ts`, `src/hooks/deviceIdStorage.ts`, `src/components/EditLockNotice.tsx` (+ tests).
+  - Cambio: `parseHolder` conserva `name` («Andrea tiene abierta esta consulta…»); identidad de bloqueo por pestaña (§16.3-D).
+  - Aceptación: tests del controlador (dos pestañas ⇒ la 2.ª ve aviso; cerrar una no libera la otra); gates.
+- [ ] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
+  - Archivos: `src/mappers/queueStateWire.ts` (+ test), `src/components/ConsultationQueue.tsx`.
+  - Cambio: el conjunto «facturada» compartido entre pestañas se aplica también sobre un `queueState` PENDIENTE más
+    viejo; filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») si **Q2** = sí.
+  - Aceptación: tests de `partitionQueueRows`; gates.
+- [ ] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
+  - Archivos: `src/components/CreditNoteModal.tsx`, `src/app/page.tsx`, `src/components/CreditNoteQueuePanel.tsx`.
+  - Cambio: guarda `isSubmitting` en Ctrl+Enter; tras un 409 de NC recargar la cola de NC; recarga cada 60 s **solo con la
+    pestaña «Notas crédito» visible** y solo si M.11 muestra que `/api/credit-note-queue` cabe en el cupo de Provet
+    (si no, solo el refresco tras 409).
+  - Aceptación: test del atajo; gates.
+- [ ] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
+  - Archivos: `src/app/api/invoices/route.concurrency.pg.test.ts`, `src/app/api/credit-notes/route.concurrency.pg.test.ts`
+    (nuevos; parcial en el mismo archivo de NC).
+  - Cambio: §16.3-E nivel 2, con N = 2, 5 y 10; latencias de Siigo 0–2 s; un caso con la respuesta de A perdida (timeout
+    falso) y B reintentando ⇒ 409, 1 solo POST.
+  - Aceptación: verde con `TEST_PG_URL`; se registra en §R el número de POST a Siigo por escenario.
+- [ ] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
+  - Archivos: `.github/workflows/` (job con servicio `postgres:16` que exporta `TEST_PG_URL` y corre `*.pg.test.ts`) — según **Q4**;
+    `scripts/medir-cupo-multipc.ts` (solo GET a Provet de producción, como `medir-t2.ts`): llamadas por `GET /api/consultations`
+    en frío/caliente y por `GET /api/credit-note-queue`, proyectadas a 5 PCs y 1–3 instancias.
+  - Aceptación: job verde en la rama; tabla de llamadas/min en §16.6.
+- [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
+  - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
+    comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
+
+### 16.5 Riesgos abiertos
+
+| # | Riesgo | Sev. | Estado |
+|---|---|---|---|
+| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). **M.3 lo cierra** (el desbloqueo exige ausencia probada y 6 min). Queda §H M.3-1 (ambiguo). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
+| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
+| R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
+| R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
+| R-M5 | NC parcial `unknown` bloquea Anular hasta que admin actúe (E12) | 🟡 | Fail-closed; **Q5** |
+| R-M6 | Claims de sandbox con ids que chocan con producción (4 `emitted` en la BD) | 🟠 | Limpieza C-08c del corte, antes de que recepción use la cola |
+
+### 16.6 Preguntas para Jean
+
+1. **Q1 — Desbloquear un `unknown`:** ¿exigir la prueba del reconciliador (`absentProven`: dos búsquedas completas sin el
+   documento con ≥ 10 min de diferencia) o basta confirmación escrita del admin («Verifiqué en Siigo Nube que no existe»)?
+   Recomendación: **exigir la prueba** salvo `ambiguous`, que siempre es manual.
+2. **Q2 — Filas «Sin verificar»** (caché al cargar o fallo del cruce con la BD): ¿deshabilitar «Facturar» hasta verificar?
+   Recomendación: **sí**; si la BD no responde tampoco se puede tomar el claim, así que no se pierde nada.
+3. **Q3 — Bloqueo blando:** ¿sigue consultivo (recomendado: el claim ya impide el duplicado; un candado duro bloquearía
+   recepción si un PC se queda con el panel abierto) o pasa a duro?
+4. **Q4 — CI:** ¿se aprueba un job de GitHub Actions con Postgres para las pruebas de concurrencia (minutos de Actions)?
+5. **Q5 — NC parcial incierta:** ¿reconciliación automática por la marca «NC Provet #id» (nueva microtarea Opus, fuera de M)
+   o sigue manual?
+6. **Q6 — Nombres:** el texto mostrará `display_name` de cada cuenta. ¿Son «Andrea», «Recepción 1»…, o hay que fijarlos con
+   `scripts/usuarios.ts`?
+
+**Respuestas de Jean (2026-10-14): «deja todo en lo recomendado».**
+
+| # | Decisión |
+|---|---|
+| Q1 | **Exigir la prueba del reconciliador** (`absentProven`) para desbloquear un `unknown`; `ambiguous` siempre manual (admin) |
+| Q2 | **Sí:** filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») |
+| Q3 | Bloqueo blando **consultivo** (el claim es el que impide el duplicado) |
+| Q4 | **Aprobado** el job de GitHub Actions con Postgres para las pruebas de concurrencia |
+| Q5 | NC parcial incierta: **sigue manual** en M (la reconciliación automática queda fuera, §16.7) |
+| Q6 | Se muestra el `display_name` que ya tiene cada cuenta (columna `NOT NULL` desde T8); **no se renombra nada**. Si una fila no trae nombre (cuenta borrada o `attempt_by` nulo), texto genérico **«otro puesto»** |
+
+### 16.7 Fuera de alcance
+
+Rediseño visual (T14), notificación sonora (T7), reconciliación automática de NC parciales (Q5), cambio de hosting,
+y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; producción nunca).
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -8377,6 +8692,10 @@ no se corrió en esta microtarea (solo docs); la última medición de bundle es 
 | 8.21 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §13.6: cierre de T8 contra el código (objetivo, B1–B9, 5 fases, 7 abiertos). Falta el registro de 8.2 y 8.8–8.20 en esta tabla (detalle en §13.3) |
 | plan T13 | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14: desglose de T13 (21 microtareas, 6 👤). Medido en `1a68fa3`: fixtures de `src/mocks` en 2 chunks del navegador (`CLI-001`, «María García López», id de pago `10948`) importados por la cola, `page.tsx` (drawer y payload) y Ajustes → Mapeo; el servidor rechaza un id mock antes del claim. Historial: la UI ya pagina en el cliente; el servidor manda la tabla entera cada 20 s y valida el arreglo entero (D4); 5 consumidores dependen de la tabla completa (respaldo de la cola, NC parcial, contador DIAN, panel DIAN, búsqueda/orden). Producción (MCP, solo lectura): 6 filas, ~752 B/fila, sin índice en `created_at`, 0 NC; `catalog_mapping.payments` con 3 ids idénticos al fixture (sin verificar en Siigo). Descarga: NC por `/v1/invoices/` (`siigoApi.ts:286`), GET a 120 s con el cuerpo sin tope, token sin deadline, sin `maxDuration`; `siigoAuth` ya usa `fetchWithTimeout` (§H 1.9 desactualizado). SDK oficial: `/v1/credit-notes/{id}/pdf` sí, XML de NC no. README: 3 variables inexistentes, 8 sin documentar, TTL 24 h (real 8 h), `middleware.ts`. Diseño: offset + total con lista blanca de orden, validación por fila, sin índice nuevo; CSP por medición en vez de colector. `tsc` 0, vitest 3.895/144, `next build` exit 0 |
 | plan T13 respuestas | (este commit) | 3.895 | 2026-10-13 | Solo docs. §14.6: Jean acepta los 7 valores por defecto |
+| M.1 | `49cb647` | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
+| M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
+| M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
+| M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9272,3 +9591,57 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   ellos. Destino: refactor que quite los tres arreglos de la firma, haga `detail` obligatorio y `hasCreditNote`
   requerido, migrando los tests con fixtures (Opus: toca el payload de emisión). Hoy sin efecto: nada de producción
   entra por esa rama.
+- **(M.1-1, cerrado en M.2a + M.2b) La cerca de §16.3-A por `idempotency_key` no separa un intento de su reintento.**
+  `page.tsx:323-327` genera `idemKey` una vez y `retryWithBackoff` (`errorTranslator.ts:524-542`) reenvía el mismo
+  `X-Idempotency-Key` en cada reintento; igual en la anulación (`page.tsx:236-239`). Secuencia: A (clave K) en vuelo,
+  el navegador da A por fallido y reintenta A' (también K) tras un «Desbloquear» del admin ⇒ A' toma el claim; las
+  escrituras tardías de A con `AND idempotency_key = K` siguen casando con el claim de A' ⇒ E8 sigue abierto. Destino:
+  M.2a/M.2b cercan por la identidad del intento que ya usa el reconciliador (`attempt_started_at` en µs,
+  `claimReconciliationStore.ts:55`) o por un token generado en el servidor, un mismo mecanismo para los tres flujos.
+  Fuente: `/code-review high` de M.1; verificado en el código.
+- **(M.1-2, abierto, 🟠) El panel de Emisiones Bloqueadas muestra la edad de `claimed_at`, no la del intento.**
+  `InvoiceClaimsPanel.tsx:231` pinta «Bloqueada {formatClaimAge(c.claimedAt)}»; `acquireAnnulmentClaim` solo mueve
+  `attempt_started_at`, así que una anulación de hace 1 min aparece «bloqueada» desde la emisión (días o semanas) y la
+  instrucción provisional de R-M1 («no desbloquear un claim de menos de 10 min») no se puede seguir en anulaciones.
+  Destino: M.3 (el rechazo por edad usa `attempt_started_at` y el panel debe mostrar esa misma edad). Mitigación
+  hasta M.3 anotada en R-M1.
+- **(M.2a-1, abierto, 🔴 hasta M.3) Fence miss sobre una fila BORRADA deja el documento sin claim.** Si el admin
+  «Desbloquea» el intento A en vuelo y **nadie** retoma la consulta (o la retoma B, el reintento de A con la misma
+  clave, y Siigo le responde 400 `documents_service` por clave repetida ⇒ B libera su propio claim), el éxito tardío
+  de A no encuentra fila: `markClaimEmitted` devuelve `false`, se registra `claim.fence_miss` y la factura queda en
+  Siigo **sin claim** ⇒ la consulta vuelve a ser facturable por la ruta (la cola la oculta por la fila de `invoices`,
+  B9, pero un POST directo no). Igual con `markClaimUnknown`. **No es regresión:** antes de M.2a el `UPDATE` sin cerca
+  tampoco encontraba fila. Arreglo posible: ante un miss con la fila ausente, `INSERT … ('emitted'|'unknown') ON
+  CONFLICT DO NOTHING` con la clave del intento (el reconciliador resuelve el `unknown` por la marca). Destino: M.3 lo
+  cierra por construcción (no se puede desbloquear un intento < 6 min y la función muere a los 300 s); reabrir si M.3
+  cambia. Fuente: `/code-review high` de M.2a (#1, #2).
+- **(M.2a-2, abierto, bajo) La expresión de µs del intento está en dos sitios.** `ATTEMPT_US` en `invoiceClaims.ts`
+  (cerca de M.2a) y en `claimReconciliationStore.ts:55` (identidad del reconciliador); `EmissionAttempt` ≈
+  `Pick<ClaimIdentity, …>`. Si una cambia (redondeo, columna), la ruta y el reconciliador dejan de coincidir.
+  Destino: exportar una sola desde `invoiceClaims.ts` al hacer M.2b (que ya toca el mismo módulo). Fuente:
+  `/code-review high` de M.2a (#5). **M.2b no lo hizo:** habría sido el 4.º archivo de código (`claimReconciliationStore.ts`);
+  M.2b añadió un tercer sitio, `CLAIMED_US` en `creditNoteClaims.ts` (otra columna, misma fórmula). Destino nuevo: M.3
+  (toca `invoiceClaims.ts` y ya lee la edad del intento) o microtarea suelta.
+- **(M.2b-1, abierto, bajo) Falso `fence_miss` si el pase DIAN mueve el claim entre un COMMIT ambiguo y el fallback.**
+  La rama idempotente de `closeCreditNoteClaim` exige el mismo estado y documento; `markAnnulmentUnconfirmed`, seguir en
+  `annulling`. Si el COMMIT se aplicó pero el cliente vio error y, antes del fallback (ms), el pase DIAN pasó la NC parcial
+  `unknown` → `resolved`/`rejected` o la anulación `annulling` → `annulled`, el fallback no casa y se registra un
+  incidente falso. Dirección fail-loud, sin daño de datos (no se reescribe nada). Arreglo posible: tratar como propio
+  cualquier estado con el mismo `siigo_credit_note_id`/`invoice_id` sin reescribirlo. Fuente: `/code-review high` de M.2b (#2).
+- **(M.2b-2, abierto, bajo) `AnnulmentTarget = string | AnnulmentAttempt` deja la variante sin cerca a un id de
+  distancia.** Un llamador nuevo que pase `attempt.consultationId` compila y cierra el `annulling` vigente, sea de quien
+  sea (E8). Hoy solo el pase DIAN (`dianCreditNoteStore.ts`) y el reconciliador (`claimReconciler.ts`) usan el id
+  suelto, ambos tras bloquear la fila y comprobar su identidad; la ruta no puede (`recordAnnulment` exige el intento).
+  Arreglo: funciones sin cerca con nombre explícito (`…Locked`) o que esos llamadores pasen su identidad bloqueada.
+  Toca 2 archivos fuera del alcance de M.2b. Fuente: `/code-review high` de M.2b (#3).
+- **(M.3-1, abierto, medio) Desbloquear un `unknown` ambiguo borra el claim aunque quede una factura viva.** El mensaje
+  del reconciliador pide «Anule la sobrante en Siigo Nube y luego libere este bloqueo»; tras anular la sobrante sigue
+  existiendo UNA factura válida, pero el DELETE deja la consulta facturable otra vez ⇒ una tercera factura posible si
+  recepción la emite. Lo correcto es cerrar el claim como `emitted` con la factura que queda. Requiere que el admin
+  indique esa factura (dato que la app no puede deducir: el listado de Siigo sigue mostrando las anuladas, §H 6.5).
+  Propuesta: acción de panel «Cerrar como facturada con la factura N» (Opus, ruta + mapper + panel). Hasta entonces:
+  **tras desbloquear un ambiguo, no volver a facturar esa consulta** (instrucción a Jean/admin). Fuente: `/code-review
+  high` de M.3 (#3).
+- **(M.2b-3, abierto, bajo) `recordFenceMiss` está copiado en las 3 rutas de emisión** (`invoices`, `credit-notes`,
+  `partial-credit-notes`), con diferencias (evento, `related_id`). Un cambio en la forma del evento o en el rol del actor
+  se hace tres veces. Destino: helper en `withAudit.ts`/`auditLog.ts`. Fuente: `/code-review high` de M.2b (#4).

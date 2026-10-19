@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { REQUEST_BUDGET_MS, QUEUE_BUDGET_MS, DIAN_CHECK_BUDGET_MS } from "@/services/httpTimeout";
+import { ADMIN_RELEASE_IN_FLIGHT_MINUTES } from "@/services/invoiceClaims";
 
 // Route modules pull in DB/auth services at import time; only exports matter here.
 vi.mock("@/services/db", () => ({ getPool: vi.fn(), query: vi.fn() }));
@@ -15,6 +16,8 @@ describe("emission routes maxDuration", () => {
     const mod = await load();
     expect(mod.maxDuration).toBe(300);
     expect(REQUEST_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
+    // M.3 — the admin unblock's in-flight window must outlast any attempt (with at least a minute of margin).
+    expect(ADMIN_RELEASE_IN_FLIGHT_MINUTES * 60).toBeGreaterThanOrEqual(mod.maxDuration + 60);
   });
 });
 

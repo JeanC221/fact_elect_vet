@@ -26,6 +26,7 @@ import {
   ConsultationAlreadyClaimedError,
   markClaimUnknown,
   releaseInvoiceClaim,
+  type EmissionAttempt,
 } from "@/services/invoiceClaims";
 import {
   resolveConsultationInvoice,
@@ -37,7 +38,8 @@ import {
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
 import { sessionUserId } from "@/services/auth";
-import { withAudit } from "@/services/withAudit";
+import { schedule, withAudit } from "@/services/withAudit";
+import { writeAuditEvent } from "@/services/auditLog";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
@@ -414,8 +416,33 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   if (!guard.ok) return guard.response;
   // Task 8.10 — the actor comes from the session, never from the body.
   const actorUserId = sessionUserId(guard.payload);
+  /**
+   * M.2a (§16.3-A) — this attempt's claim write matched no row: an admin
+   * released the claim while the attempt was in flight, and another request
+   * may hold the consultation now. Nothing is overwritten. After an `emitted`
+   * or `unknown` a second document may exist: an incident to review
+   * (`claim.fence_miss`, written after the response like every audit event).
+   * After a proven 4xx nothing was created: logged only.
+   */
+  const recordFenceMiss = (claimed: EmissionAttempt, write: "emitted" | "unknown" | "released", documentId: string | null) => {
+    console.error(`[claims] el claim de la consulta ${claimed.consultationId} ya no es de este intento; no se tocó (${write}).`);
+    if (write === "released") return;
+    schedule(() =>
+      writeAuditEvent({
+        event: "claim.fence_miss",
+        outcome: "uncertain",
+        actor_role: guard.payload.admin ? "admin" : "employee",
+        actor_user_id: actorUserId,
+        code: write,
+        consultation_id: claimed.consultationId,
+        document_id: documentId,
+        vercel_id: req.headers.get("x-vercel-id"),
+      }),
+    );
+  };
   let consultationId: string | null = null;
-  let claimHeld = false;
+  // M.2a — set once the claim is taken: the identity every later claim write is fenced on.
+  let attempt: EmissionAttempt | null = null;
   // Task 6.3 — set only where Siigo refused the POST itself (a provable 4xx).
   // The release decision is taken there, not re-derived from whatever error
   // reaches the catch: a lookup's 4xx after an ambiguous POST proves nothing.
@@ -605,20 +632,22 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
      * always 200 with the document and `history.persisted` says whether the
      * row was stored. Never `markClaimUnknown` for a database error after a
      * Siigo OK.
+     * M.2a — a fence miss (the claim is no longer this attempt's) is still a
+     * 200 with the document: it exists. It is recorded as `claim.fence_miss`.
      */
-    const emitted = async (response: SiigoInvoiceResponse) =>
-      NextResponse.json({
-        ...response,
-        history: await recordInvoiceEmission({
-          consultationId: id,
-          response,
-          payload,
-          snapshot,
-          paymentMethod,
-          stampRequested: payload.stamp.send,
-          actorUserId,
-        }),
+    const emitted = async (claimed: EmissionAttempt, response: SiigoInvoiceResponse) => {
+      const { fenceMiss, ...history } = await recordInvoiceEmission({
+        attempt: claimed,
+        response,
+        payload,
+        snapshot,
+        paymentMethod,
+        stampRequested: payload.stamp.send,
+        actorUserId,
       });
+      if (fenceMiss) recordFenceMiss(claimed, "emitted", response.id);
+      return NextResponse.json({ ...response, history });
+    };
 
     // Authenticate BEFORE claiming: an auth failure is unrelated to this
     // consultation and must not leave a claim behind that blocks the retry.
@@ -632,8 +661,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
 
     // Atomic claim. If another device already holds this consultation, we
     // never reach Siigo — the losing request stops here, not after stamping.
-    await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
-    claimHeld = true;
+    attempt = await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
+    const claimed = attempt;
 
     const rateLimitWaits = { count: 0 };
     let response: SiigoInvoiceResponse;
@@ -652,7 +681,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       const existing = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, first);
       if (existing) {
         // It was created; only the response was lost. Report success.
-        return await emitted(existing);
+        return await emitted(claimed, existing);
       }
 
       // Siigo answered and the document is genuinely absent, so exactly one
@@ -677,12 +706,12 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         }
         await sleep(reconcileDelayMs());
         const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
-        if (afterRetry) return await emitted(afterRetry);
+        if (afterRetry) return await emitted(claimed, afterRetry);
         throw second;
       }
     }
 
-    return await emitted(response);
+    return await emitted(claimed, response);
   } catch (err) {
     if (err instanceof ConsultationAlreadyClaimedError) {
       return NextResponse.json(
@@ -692,7 +721,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
 
     // C-12. These three all occur BEFORE `acquireInvoiceClaim`, so
-    // `claimHeld` is always false here — nothing to release or mark
+    // `attempt` is always null here — nothing to release or mark
     // `unknown`, same as the pre-existing Zod/EmissionTotalMismatch paths
     // right below.
     if (err instanceof NoInvoiceForConsultationError) {
@@ -710,10 +739,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof EmissionCreditNoteConfirmationRequiredError) {
       return NextResponse.json({ error: { code: "credit_note_confirmation_required", message: err.message } }, { status: 409 });
     }
-    // Task 2.5 — same 503 as the gate before the claim. `!claimHeld` is
+    // Task 2.5 — same 503 as the gate before the claim. `!attempt` is
     // defensive: a held claim must go through the cleanup below, never be
     // reported as "nothing was created".
-    if (!claimHeld && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
+    if (!attempt && isPreClaimBudgetExhausted(err, deadline)) return emissionNotStartedTimeBudget();
     if (err instanceof EmissionModeUnavailableError) {
       const database = err.kind === "database";
       console.error(
@@ -756,16 +785,15 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: 502 });
     }
 
-    if (claimHeld && consultationId) {
+    if (attempt) {
       const reason = errorText(err);
       try {
-        if (postRefused) {
-          await releaseInvoiceClaim(consultationId);
-        } else {
-          await markClaimUnknown(consultationId, reason);
-        }
+        // M.2a — fenced: a claim an admin released mid-flight (and maybe
+        // another request took) is never deleted or marked from here.
+        const updated = postRefused ? await releaseInvoiceClaim(attempt) : await markClaimUnknown(attempt, reason);
+        if (!updated) recordFenceMiss(attempt, postRefused ? "released" : "unknown", null);
       } catch (claimErr) {
-        console.error("[claims] no se pudo actualizar el claim de la consulta", consultationId, claimErr);
+        console.error("[claims] no se pudo actualizar el claim de la consulta", attempt.consultationId, claimErr);
       }
     }
 

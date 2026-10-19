@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { listOpenCreditNoteClaims, releaseCreditNoteClaimAsAdmin } from "@/services/creditNoteClaims";
+import { ADMIN_RELEASE_IN_FLIGHT_MINUTES } from "@/services/invoiceClaims";
+import { inFlightMessage } from "@/mappers/claimReleaseMessages";
 import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeCreditNoteClaimRelease } from "@/mappers/auditEvent";
@@ -25,6 +27,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const message = err instanceof Error ? err.message : "Error al consultar las notas crédito bloqueadas.";
     return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
   }
+}
+
+/** M.3 — the attempt may still be running (§16.3-B). */
+function inFlightResponse(minutesSinceStart: number): NextResponse {
+  return NextResponse.json(
+    { error: { code: "claim_may_be_in_flight", message: inFlightMessage(minutesSinceStart, ADMIN_RELEASE_IN_FLIGHT_MINUTES, "credit_note") } },
+    { status: 409 },
+  );
 }
 
 /**
@@ -54,6 +64,7 @@ async function releaseCreditNoteClaim(req: NextRequest): Promise<NextResponse> {
     if (result.outcome === "not_found") {
       return NextResponse.json({ error: { code: "claim_not_found", message: "Esta nota crédito no tiene ninguna emisión bloqueada." } }, { status: 404 });
     }
+    if (result.outcome === "refused_in_flight") return inFlightResponse(result.minutesSinceStart);
     return NextResponse.json(
       {
         error: {

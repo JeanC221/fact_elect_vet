@@ -28,6 +28,10 @@ const { fake } = vi.hoisted(() => {
     snapshot: null as Db | null,
     releases: [] as unknown[],
     lockedForUpdate: [] as string[],
+    /** M.2a — each invoice claim's attempt identity (never written by these functions). */
+    attempts: new Map<string, { key: string; us: string }>(),
+    /** M.2b — each credit-note claim's attempt identity (never written by these functions). */
+    cnAttempts: new Map<string, { key: string; us: string }>(),
   };
   const clone = (d: Db): Db => ({
     invoiceClaims: new Map([...d.invoiceClaims].map(([k, v]) => [k, { ...v }])),
@@ -59,12 +63,29 @@ const { fake } = vi.hoisted(() => {
     }
     if (s.startsWith("UPDATE invoice_claims")) {
       const row = fake.db.invoiceClaims.get(String(params[0]));
+      // M.2b — the fenced `markClaimAnnulled`: annulling, or already annulled with this same credit note.
+      const annulledArm = /AND \(status = 'annulling' OR \(status = 'annulled' AND invoice_id = \$2\)\)/.test(s);
       const guard = s.match(/AND status = '(\w+)'/)?.[1];
       if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
+      if (annulledArm && !(row.status === "annulling" || (row.status === "annulled" && row.invoice_id === params[1]))) {
+        return { rowCount: 0, rows: [] };
+      }
+      // M.2a/M.2b — the attempt fence, read from the SQL text (the µs at whatever `$n` it names).
+      const attempt = fake.attempts.get(String(params[0]));
+      if (/idempotency_key = \$2/.test(s) && attempt?.key !== params[1]) return { rowCount: 0, rows: [] };
+      const usSlot = s.match(/= \$(\d+)::bigint/)?.[1];
+      if (usSlot && attempt?.us !== params[Number(usSlot) - 1]) return { rowCount: 0, rows: [] };
+      if (
+        /AND \(status = 'pending' OR \(status = 'emitted' AND invoice_id = \$4\)\)/.test(s) &&
+        !(row.status === "pending" || (row.status === "emitted" && row.invoice_id === params[3]))
+      ) {
+        return { rowCount: 0, rows: [] };
+      }
       const set = s.match(/SET status = '(\w+)'/)?.[1];
       if (set) {
         row.status = set;
-        row.invoice_id = String(params[1]);
+        const slot = Number(s.match(/invoice_id = \$(\d)/)?.[1] ?? 2);
+        row.invoice_id = String(params[slot - 1]);
       } else if (s.includes("last_error = $2")) {
         // Task 4.9 — `markAnnulmentUnconfirmed`: status and invoice_id untouched.
         row.last_error = String(params[1]);
@@ -77,18 +98,27 @@ const { fake } = vi.hoisted(() => {
       const row = fake.db.cnClaims.get(String(params[0]));
       const guard = s.match(/AND status = '(\w+)'/)?.[1];
       if (!row || (guard && row.status !== guard)) return { rowCount: 0, rows: [] };
-      // Task 4.10 — derived from the SQL text: a literal status (`markCreditNoteResolved`
-      // binds the id as $2, `markCreditNoteUnknown` the reason); `closeCreditNoteClaim`
-      // binds status ($2), id ($3), reason ($4).
+      // M.2b — the attempt fence and the idempotent arm, read from the SQL text.
+      const attempt = fake.cnAttempts.get(String(params[0]));
+      if (/idempotency_key = \$2/.test(s) && attempt?.key !== params[1]) return { rowCount: 0, rows: [] };
+      if (/= \$3::bigint/.test(s) && attempt?.us !== params[2]) return { rowCount: 0, rows: [] };
+      if (
+        /AND \(status = 'pending' OR \(status = \$4 AND siigo_credit_note_id = \$5\)\)/.test(s) &&
+        !(row.status === "pending" || (row.status === params[3] && row.siigo_credit_note_id === params[4]))
+      ) {
+        return { rowCount: 0, rows: [] };
+      }
+      // Task 4.10 / M.2b — derived from the SQL text: `markCreditNoteUnknown` sets a
+      // literal status with the reason ($4); the close binds status ($4), id ($5), reason ($6).
       const literal = s.match(/SET status = '(\w+)'/)?.[1];
       if (literal) {
         row.status = literal;
-        if (/siigo_credit_note_id = \$2/.test(s)) row.siigo_credit_note_id = String(params[1]);
-        if (/last_error = \$2/.test(s)) row.last_error = String(params[1]);
-      } else if (/SET status = \$2, siigo_credit_note_id = \$3, .*last_error = \$4/.test(s.replace(/\s+/g, " "))) {
-        row.status = String(params[1]);
-        row.siigo_credit_note_id = String(params[2]);
-        row.last_error = String(params[3]);
+        if (/last_error = \$4/.test(s)) row.last_error = String(params[3]);
+      } else if (/SET status = \$4, siigo_credit_note_id = \$5, .*last_error = \$6/.test(s)) {
+        row.status = String(params[3]);
+        row.siigo_credit_note_id = String(params[4]);
+        if (params[5] === null) delete row.last_error;
+        else row.last_error = String(params[5]);
       } else {
         throw new Error(`UPDATE de credit_note_claims no simulado: ${s}`);
       }
@@ -183,9 +213,15 @@ const SNAPSHOT = {
   patientName: "Firulais",
 } as never;
 
+const ATTEMPT = { consultationId: "C1", idempotencyKey: "K1", attemptStartedUs: "1700000000000001" };
+/** M.2b — the annulment attempt on C1 (same `attempt_started_at` as the fake's C1 identity). */
+const ANN_ATTEMPT = { consultationId: "C1", attemptStartedUs: ATTEMPT.attemptStartedUs };
+/** M.2b — the partial credit-note attempt on Provet credit note 77. */
+const CN_ATTEMPT = { provetCreditNoteId: "77", idempotencyKey: "KP", claimedUs: "1700000000000077" };
+
 const emission = (over: Record<string, unknown> = {}) =>
   recordInvoiceEmission({ actorUserId: null,
-    consultationId: "C1",
+    attempt: ATTEMPT,
     response: RESPONSE,
     payload: PAYLOAD,
     snapshot: SNAPSHOT,
@@ -223,6 +259,10 @@ beforeEach(() => {
   fake.snapshot = null;
   fake.releases.length = 0;
   fake.lockedForUpdate.length = 0;
+  fake.attempts.clear();
+  fake.attempts.set("C1", { key: ATTEMPT.idempotencyKey, us: ATTEMPT.attemptStartedUs });
+  fake.cnAttempts.clear();
+  fake.cnAttempts.set("77", { key: CN_ATTEMPT.idempotencyKey, us: CN_ATTEMPT.claimedUs });
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -263,6 +303,23 @@ describe("recordInvoiceEmission", () => {
     expect(fake.db.invoices.size).toBe(0);
   });
 
+  it("COMMIT applied but reported as failed → the fallback re-pins the same invoice: no false fence miss", async () => {
+    const original = fake.run;
+    fake.run = (where, sql, params) => {
+      if (sql.trim() === "COMMIT") {
+        original(where, sql, params);
+        throw new Error("connection lost after COMMIT");
+      }
+      return original(where, sql, params);
+    };
+    try {
+      await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+    } finally {
+      fake.run = original;
+    }
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "emitted", invoice_id: "INV-1" });
+  });
+
   it("COMMIT fails → ROLLBACK + fallback; persisted: false", async () => {
     fake.failClient = [/^COMMIT$/];
     const result = await emission();
@@ -296,8 +353,71 @@ describe("recordInvoiceEmission", () => {
     fake.db.invoiceClaims.clear();
     const result = await emission();
     expect(result.persisted).toBe(true);
+    expect(result.fenceMiss).toBe(true);
     expect(fake.db.invoices.has("INV-1")).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("no cambió"));
+  });
+
+  it("the claim was updated → fenceMiss: false", async () => {
+    await expect(emission()).resolves.toMatchObject({ persisted: true, fenceMiss: false });
+  });
+
+  // M.2a (§16.3-A) — an admin released the claim mid-flight and another attempt (same key or not) took it.
+  it.each([
+    ["another key", { key: "K2", us: "1700000000000009" }],
+    ["same key, later attempt", { key: "K1", us: "1700000000000009" }],
+  ])("fence miss (%s) → the other attempt's claim is untouched, the row is still written, fenceMiss: true", async (_l, other) => {
+    fake.attempts.set("C1", other);
+    const result = await emission();
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "pending", invoice_id: null });
+    expect(fake.db.invoices.has("INV-1")).toBe(true);
+    expect(result).toMatchObject({ persisted: true, fenceMiss: true });
+  });
+
+  it("fence miss inside the transaction, then the INSERT fails → the fallback's own miss decides: fenceMiss: true", async () => {
+    fake.attempts.set("C1", { key: "K2", us: "1" });
+    fake.failClient = [/INSERT INTO invoices/];
+    await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: true });
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "pending", invoice_id: null });
+  });
+
+  it("claim pinned inside the rolled-back transaction, fallback fails (database down) → fenceMiss: false (not proven)", async () => {
+    fake.failClient = [/INSERT INTO invoices/];
+    const original = fake.run;
+    let pinned = false;
+    fake.run = (where, sql, params) => {
+      if (where === "pool") throw new Error("ECONNREFUSED");
+      if (sql.includes("UPDATE invoice_claims")) pinned = true;
+      return original(where, sql, params);
+    };
+    try {
+      await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+    } finally {
+      fake.run = original;
+    }
+    expect(pinned).toBe(true);
+    expect(fake.db.invoiceClaims.get("C1")!.status).toBe("pending");
+  });
+
+  it("fence miss inside the rolled-back transaction, fallback fails (database down) → fenceMiss: true (the miss is permanent)", async () => {
+    fake.attempts.set("C1", { key: "K2", us: "1" });
+    fake.failClient = [/INSERT INTO invoices/];
+    const original = fake.run;
+    fake.run = (where, sql, params) => {
+      if (where === "pool") throw new Error("ECONNREFUSED");
+      return original(where, sql, params);
+    };
+    try {
+      await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: true });
+    } finally {
+      fake.run = original;
+    }
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "pending", invoice_id: null });
+  });
+
+  it("database down entirely → fenceMiss: false (the write never completed)", async () => {
+    fake.poolDown = true;
+    await expect(emission()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
   });
 
   it("existing row with the same invoice_id → DO NOTHING: cufe/status never rewritten, the stored row is returned", async () => {
@@ -329,7 +449,7 @@ describe("recordInvoiceEmission", () => {
 
 describe("recordAnnulment", () => {
   const annul = (status = "Accepted") =>
-    recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
+    recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
 
   beforeEach(() => fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" }));
 
@@ -374,7 +494,7 @@ describe("recordAnnulment", () => {
 
   it.each(["Draft", undefined])("status %s → claim stays annulling (not re-billable); original untouched (11.9a)", async (status) => {
     fake.db.invoices.set("INV-1", originalRow());
-    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
     expect(result.persisted).toBe(true);
     const claim = fake.db.invoiceClaims.get("C1")!;
     expect(claim).toMatchObject({ status: "annulling", invoice_id: "INV-1" });
@@ -438,10 +558,92 @@ describe("recordAnnulment", () => {
   });
 });
 
+// M.2b (§16.3-A) — the annulment's close is fenced on its attempt; a miss still writes the credit note's row.
+describe("recordAnnulment — attempt fence (M.2b)", () => {
+  const annul = (status = "Accepted") =>
+    recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status }, emittedAt: AT });
+
+  beforeEach(() => fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" }));
+
+  it.each(["Accepted", "Rejected"])("%s on its own attempt → fenceMiss: false", async (status) => {
+    await expect(annul(status)).resolves.toMatchObject({ persisted: true, fenceMiss: false });
+  });
+
+  it.each(["Accepted", "Rejected"])("%s after an admin released it and another annulment took it → untouched, row written, fenceMiss: true", async (status) => {
+    fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-2" });
+    fake.attempts.set("C1", { key: "K1", us: "1700000000000009" });
+    const result = await annul(status);
+    expect(fake.db.invoiceClaims.get("C1")).toEqual({ status: "annulling", invoice_id: "INV-2" });
+    expect(fake.db.invoices.has("NC-1")).toBe(true);
+    expect(result).toMatchObject({ persisted: true, fenceMiss: true });
+  });
+
+  it("closed inside a transaction whose COMMIT failed after applying → the fallback's re-close matches: fenceMiss: false", async () => {
+    fake.failClient = [/^COMMIT$/];
+    // The COMMIT "applied": the ROLLBACK that follows must not undo the claim close.
+    const original = fake.run;
+    fake.run = (where, sql, params) => {
+      if (sql.trim() === "ROLLBACK") return { rowCount: 0, rows: [] };
+      return original(where, sql, params);
+    };
+    try {
+      await expect(annul()).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+      expect(fake.db.invoiceClaims.get("C1")).toMatchObject({ status: "annulled", invoice_id: "NC-1" });
+    } finally {
+      fake.run = original;
+    }
+  });
+});
+
+// M.2b (§16.3-A) — the partial credit note's close is fenced on its attempt.
+describe("recordPartialCreditNote — attempt fence (M.2b)", () => {
+  const partial = (status = "Accepted") =>
+    recordPartialCreditNote({
+      actorUserId: null,
+      attempt: CN_ATTEMPT,
+      consultationId: "C1",
+      siigoInvoiceId: "INV-1",
+      response: { id: "NC-P1", cufe: "CUDE-P", status },
+      emittedAt: AT,
+    });
+
+  beforeEach(() => fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null }));
+
+  it.each(["Accepted", "Rejected", "Draft"])("%s on its own attempt → fenceMiss: false", async (status) => {
+    await expect(partial(status)).resolves.toMatchObject({ persisted: true, fenceMiss: false });
+  });
+
+  it.each([
+    ["another key", { key: "KX", us: "1700000000000099" }],
+    ["same key, later attempt", { key: "KP", us: "1700000000000099" }],
+  ])("fence miss (%s) → the other attempt's claim is untouched, the row is still written, fenceMiss: true", async (_l, other) => {
+    fake.cnAttempts.set("77", other);
+    const result = await partial();
+    expect(fake.db.cnClaims.get("77")).toEqual({ status: "pending", siigo_credit_note_id: null });
+    expect(fake.db.invoices.has("NC-P1")).toBe(true);
+    expect(result).toMatchObject({ persisted: true, fenceMiss: true });
+  });
+
+  it("closed inside a transaction whose COMMIT failed after applying → the fallback's re-close matches: fenceMiss: false", async () => {
+    fake.failClient = [/^COMMIT$/];
+    const original = fake.run;
+    fake.run = (where, sql, params) => {
+      if (sql.trim() === "ROLLBACK") return { rowCount: 0, rows: [] };
+      return original(where, sql, params);
+    };
+    try {
+      await expect(partial("Rejected")).resolves.toMatchObject({ persisted: false, fenceMiss: false });
+      expect(fake.db.cnClaims.get("77")).toMatchObject({ status: "rejected", siigo_credit_note_id: "NC-P1" });
+    } finally {
+      fake.run = original;
+    }
+  });
+});
+
 describe("recordPartialCreditNote", () => {
   const partial = (status = "Accepted") =>
     recordPartialCreditNote({ actorUserId: null,
-      provetCreditNoteId: "77",
+      attempt: CN_ATTEMPT,
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
       response: { id: "NC-P1", cufe: "CUDE-P", status },
@@ -581,7 +783,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
   it("full annulment → the NC row is true + credit_note + the annulled invoice; the original keeps its own", async () => {
     fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
     fake.db.invoices.set("INV-1", originalRow({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null }));
-    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status: "Draft" }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status: "Draft" }, emittedAt: AT });
     expect(t11("NC-1")).toEqual({ stamp_requested: true, document_kind: "credit_note", target_invoice_id: "INV-1" });
     expect(t11("INV-1")).toEqual({ stamp_requested: false, document_kind: "invoice", target_invoice_id: null });
     expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
@@ -589,7 +791,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
 
   it("full annulment, database down → the answered entry still carries them", async () => {
     fake.poolDown = true;
-    const result = await recordAnnulment({ actorUserId: null, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", status: "Draft" }, emittedAt: AT });
+    const result = await recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", status: "Draft" }, emittedAt: AT });
     expect(result.entry).toMatchObject({ stampRequested: true, documentKind: "credit_note", targetInvoiceId: "INV-1" });
   });
 
@@ -597,7 +799,7 @@ describe("task 11.6 — stamp_requested / document_kind / target_invoice_id on i
     fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null });
     fake.db.invoices.set("INV-1", originalRow());
     const result = await recordPartialCreditNote({ actorUserId: null,
-      provetCreditNoteId: "77",
+      attempt: CN_ATTEMPT,
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
       response: { id: "NC-P1", status: "Draft" },
@@ -723,7 +925,7 @@ describe("task 8.9 — emitted_by / annulled_by", () => {
   it("full annulment, Accepted: the credit note's emitted_by and the original's annulled_by, in the same transaction", async () => {
     fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
     fake.db.invoices.set("INV-1", originalRow({ emitted_by: STAFF_A }));
-    await recordAnnulment({ actorUserId: STAFF_B, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status: "Accepted" }, emittedAt: AT });
+    await recordAnnulment({ actorUserId: STAFF_B, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status: "Accepted" }, emittedAt: AT });
     expect(fake.log).toEqual([
       "client: BEGIN",
       "client: UPDATE invoice_claims SET",
@@ -740,7 +942,7 @@ describe("task 8.9 — emitted_by / annulled_by", () => {
   it.each(["Draft", "Rejected"])("full annulment, %s: the credit note carries emitted_by, the original gets no annulled_by", async (status) => {
     fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
     fake.db.invoices.set("INV-1", originalRow());
-    await recordAnnulment({ actorUserId: STAFF_B, consultationId: "C1", invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
+    await recordAnnulment({ actorUserId: STAFF_B, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "", status }, emittedAt: AT });
     expect(fake.db.invoices.get("NC-1")).toMatchObject({ emitted_by: STAFF_B });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Accepted" });
     expect(fake.db.invoices.get("INV-1")).not.toHaveProperty("annulled_by");
@@ -762,7 +964,7 @@ describe("task 8.9 — emitted_by / annulled_by", () => {
     fake.db.invoices.set("INV-1", originalRow({ emitted_by: STAFF_A }));
     const result = await recordPartialCreditNote({
       actorUserId: STAFF_B,
-      provetCreditNoteId: "77",
+      attempt: CN_ATTEMPT,
       consultationId: "C1",
       siigoInvoiceId: "INV-1",
       response: { id: "NC-P1", cufe: "CUDE-P", status: "Accepted" },

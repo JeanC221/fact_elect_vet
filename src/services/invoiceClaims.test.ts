@@ -29,6 +29,9 @@ interface FakeRow {
   last_error: string | null;
   /** Task 8.9 — absent on seeded rows that predate it. */
   attempt_by?: string | null;
+  /** M.2a — the attempt identity the post-Siigo writes are fenced on. */
+  idempotency_key?: string | null;
+  attempt_us?: string;
 }
 
 const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(() => {
@@ -36,6 +39,28 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
   /** C-19 — credit_note_claims rows keyed by Provet NC id: { siigo_invoice_id, status }. */
   const creditNoteClaims = new Map<string, { siigo_invoice_id: string; status: string }>();
   const releaseMock = vi.fn();
+  // M.2a — each claim gets its own `attempt_started_at`, as `now()` of its own statement would.
+  let clock = 1_700_000_000_000_000;
+  const nextUs = () => String((clock += 1));
+
+  /**
+   * M.2a — `consultation_id = $1 AND status = 'pending' AND idempotency_key = $2
+   * AND <µs> = $3::bigint`, read from the SQL: a dropped clause stops being checked.
+   * M.2b — the annulment's fence: the µs at whatever `$n` the SQL names.
+   */
+  const ANNULLED_ARM = /AND \(status = 'annulling' OR \(status = 'annulled' AND invoice_id = \$2\)\)/;
+  function fenceRefuses(sql: string, params: unknown[], row: FakeRow): boolean {
+    if (/idempotency_key\s*=\s*\$2/.test(sql) && row.idempotency_key !== params[1]) return true;
+    const usSlot = sql.match(/attempt_started_at\) \* 1000000\)::bigint\s*=\s*\$(\d+)::bigint/)?.[1];
+    if (usSlot && row.attempt_us !== params[Number(usSlot) - 1]) return true;
+    // `markClaimEmitted`: pending, or already pinned to this same invoice (idempotent re-pin).
+    if (/AND \(status = 'pending' OR \(status = 'emitted' AND invoice_id = \$4\)\)/.test(sql)) {
+      return !(row.status === "pending" || (row.status === "emitted" && row.invoice_id === params[3]));
+    }
+    // M.2b — fenced `markClaimAnnulled`: annulling, or already annulled with this same credit note.
+    if (ANNULLED_ARM.test(sql)) return !(row.status === "annulling" || (row.status === "annulled" && row.invoice_id === params[1]));
+    return false;
+  }
 
   function seed(id: string, row: Partial<FakeRow> & { status: string }) {
     claims.set(id, {
@@ -82,17 +107,19 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       const values = (sql.match(/VALUES\s*\(([^)]*)\)/)?.[1] ?? "").split(",").map((v) => v.trim());
       const slot = values[cols.indexOf("attempt_by")]?.match(/^\$(\d+)$/)?.[1];
       const inserted = slot ? (params[Number(slot) - 1] as string | null) : null;
+      const key = params[1] as string;
+      const us = nextUs();
       if (!current) {
-        claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: inserted });
-        return { rowCount: 1, rows: [{ consultation_id: id }] };
+        claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: inserted, idempotency_key: key, attempt_us: us });
+        return { rowCount: 1, rows: [{ attempt_us: us }] };
       }
       if (conflictGuard && current.status !== conflictGuard[1]) {
         return { rowCount: 0, rows: [] };
       }
       // No guard matched (mutant), or guard matched and current satisfies it.
       const attemptBy = /attempt_by = EXCLUDED\.attempt_by/.test(sql) ? inserted : (current.attempt_by ?? null);
-      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: attemptBy });
-      return { rowCount: 1, rows: [{ consultation_id: id }] };
+      claims.set(id, { status: "pending", invoice_id: null, claimed_at: new Date(), last_error: null, attempt_by: attemptBy, idempotency_key: key, attempt_us: us });
+      return { rowCount: 1, rows: [{ attempt_us: us }] };
     }
 
     if (sql.startsWith("UPDATE invoice_claims")) {
@@ -100,24 +127,34 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (!current) return { rowCount: 0, rows: [] };
       // Same principle for every UPDATE guard: `AND status = 'x'`. Read it
       // from the real query text rather than from which function is calling.
+      // M.2b — the annulled arm carries its own status/invoice test (in `fenceRefuses`).
+      const ownArm = ANNULLED_ARM.test(sql);
       const guard = sql.match(/AND\s+status\s*=\s*'(\w+)'/);
-      if (guard && current.status !== guard[1]) {
+      if (!ownArm && guard && current.status !== guard[1]) {
         return { rowCount: 0, rows: [] };
       }
       // Task 12.2 — `AND invoice_id = $2` in the WHERE is a guard, not an
       // assignment. SQL `=` against NULL is never true, so a NULL never matches.
-      if (/AND\s+invoice_id\s*=\s*\$2/.test(sql) && (current.invoice_id === null || current.invoice_id !== params[1])) {
+      if (!ownArm && /AND\s+invoice_id\s*=\s*\$2/.test(sql) && (current.invoice_id === null || current.invoice_id !== params[1])) {
         return { rowCount: 0, rows: [] };
       }
+      if (fenceRefuses(sql, params, current)) return { rowCount: 0, rows: [] };
+      // M.3 — the annulment-restore guard: only an `annulling` without a reason.
+      if (/AND\s+last_error IS NULL/.test(sql) && current.last_error != null) return { rowCount: 0, rows: [] };
       const setMatch = sql.match(/SET status = '(\w+)'/);
       const updated: FakeRow = { ...current };
       if (setMatch) updated.status = setMatch[1];
-      if (/(SET|,)\s*invoice_id\s*=\s*\$2/.test(sql)) updated.invoice_id = String(params[1] ?? "");
-      if (sql.includes("last_error = $2")) updated.last_error = String(params[1] ?? "");
+      const invoiceSlot = sql.match(/(?:SET|,)\s*invoice_id\s*=\s*\$(\d)/)?.[1];
+      if (invoiceSlot) updated.invoice_id = String(params[Number(invoiceSlot) - 1] ?? "");
+      const errorSlot = sql.match(/last_error = \$(\d)/)?.[1];
+      if (errorSlot) updated.last_error = String(params[Number(errorSlot) - 1] ?? "");
       if (sql.includes("last_error = NULL")) updated.last_error = null;
       if (/attempt_by = \$3/.test(sql)) updated.attempt_by = params[2] as string | null;
       if (/attempt_by = NULL/.test(sql)) updated.attempt_by = null;
+      // M.2b — a new annulment attempt gets its own µs, returned like the emission's.
+      if (/attempt_started_at = now\(\)/.test(sql)) updated.attempt_us = nextUs();
       claims.set(id, updated);
+      if (/AS attempt_us/.test(sql)) return { rowCount: 1, rows: [{ attempt_us: updated.attempt_us }] };
       return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id }] : [] };
     }
 
@@ -131,6 +168,10 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (/NOT \(status = 'annulling' AND last_error IS NOT NULL\)/.test(sql) && current.status === "annulling" && current.last_error != null) {
         return { rowCount: 0, rows: [] };
       }
+      // M.3 — an annulling claim is never deleted (a proven dead annulment goes back to `emitted`).
+      if (/AND status <> 'annulling'/.test(sql) && current.status === "annulling") return { rowCount: 0, rows: [] };
+      const eqGuard = sql.match(/AND\s+status\s*=\s*'(\w+)'/);
+      if ((eqGuard && current.status !== eqGuard[1]) || fenceRefuses(sql, params, current)) return { rowCount: 0, rows: [] };
       claims.delete(id);
       return { rowCount: 1, rows: sql.includes("RETURNING") ? [{ consultation_id: id, status: current.status, invoice_id: current.invoice_id }] : [] };
     }
@@ -182,6 +223,7 @@ import {
   AnnulmentNotAllowedError,
   AnnulmentBlockedByCreditNoteError,
   AnnulmentInvoiceMismatchError,
+  type EmissionAttempt,
   type InvoiceClaim,
   type InvoiceClaimStatus,
 } from "@/services/invoiceClaims";
@@ -204,7 +246,7 @@ describe("acquireInvoiceClaim", () => {
   });
 
   it("succeeds on a fresh consultation with no prior claim", async () => {
-    await expect(acquireInvoiceClaim(ID, "IDEM-1", null)).resolves.toBeUndefined();
+    await expect(acquireInvoiceClaim(ID, "IDEM-1", null)).resolves.toMatchObject({ consultationId: ID, idempotencyKey: "IDEM-1" });
     expect(claims.get(ID)?.status).toBe("pending");
   });
 
@@ -220,7 +262,7 @@ describe("acquireInvoiceClaim", () => {
 
   it("re-claims a consultation whose previous invoice was annulled", async () => {
     seed(ID, { status: "annulled", invoice_id: "INV-OLD" });
-    await expect(acquireInvoiceClaim(ID, "IDEM-3", null)).resolves.toBeUndefined();
+    await expect(acquireInvoiceClaim(ID, "IDEM-3", null)).resolves.toMatchObject({ consultationId: ID, idempotencyKey: "IDEM-3" });
     const row = claims.get(ID);
     expect(row?.status).toBe("pending");
     expect(row?.invoice_id).toBeNull();
@@ -308,13 +350,13 @@ describe("acquireAnnulmentClaim", () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
     creditNoteClaims.set("NC-61", { siigo_invoice_id: "INV-1", status: "annulled" });
     creditNoteClaims.set("NC-62", { siigo_invoice_id: "INV-OLD", status: "resolved" });
-    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toEqual({ consultationId: ID, attemptStartedUs: expect.any(String) });
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
   it("transitions emitted -> annulling", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1" });
-    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toBeUndefined();
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).resolves.toEqual({ consultationId: ID, attemptStartedUs: expect.any(String) });
     expect(claims.get(ID)?.status).toBe("annulling");
   });
 
@@ -382,60 +424,128 @@ describe("acquireAnnulmentClaim", () => {
 });
 
 describe("releaseAnnulmentClaim", () => {
-  it("sends the UPDATE with the annulling-only WHERE guard", async () => {
-    seed(ID, { status: "annulling" });
-    await releaseAnnulmentClaim(ID);
-    const [sql] = queryMock.mock.calls[0];
+  // M.2b — fenced on the attempt `acquireAnnulmentClaim` returned.
+  const own = { consultationId: ID, attemptStartedUs: "us-1" };
+
+  it("sends the UPDATE with the annulling-only WHERE guard and the attempt's µs", async () => {
+    seed(ID, { status: "annulling", attempt_us: "us-1" });
+    await expect(releaseAnnulmentClaim(own)).resolves.toBe(true);
+    const [sql, params] = queryMock.mock.calls[0];
     expect(sql).toContain("SET status = 'emitted'");
     expect(sql).toContain("AND status = 'annulling'");
+    expect(sql).toMatch(/consultation_id = \$1 AND \(extract\(epoch FROM attempt_started_at\) \* 1000000\)::bigint = \$2::bigint/);
+    expect(params).toEqual([ID, "us-1"]);
   });
 
   it("reverts annulling -> emitted, leaving the existing invoice untouched", async () => {
-    seed(ID, { status: "annulling", invoice_id: "INV-1" });
-    await releaseAnnulmentClaim(ID);
+    seed(ID, { status: "annulling", invoice_id: "INV-1", attempt_us: "us-1" });
+    await releaseAnnulmentClaim(own);
     const row = claims.get(ID);
     expect(row?.status).toBe("emitted");
     expect(row?.invoice_id).toBe("INV-1");
   });
 
   it("is a no-op when the claim is not 'annulling'", async () => {
-    seed(ID, { status: "pending" });
-    await releaseAnnulmentClaim(ID);
+    seed(ID, { status: "pending", attempt_us: "us-1" });
+    await expect(releaseAnnulmentClaim(own)).resolves.toBe(false);
     expect(claims.get(ID)?.status).toBe("pending");
   });
-});
 
-describe("markClaimEmitted", () => {
-  it("pins the claim to the invoice regardless of prior status (no status guard by design)", async () => {
-    seed(ID, { status: "pending" });
-    await markClaimEmitted(ID, "INV-99");
-    const row = claims.get(ID);
-    expect(row?.status).toBe("emitted");
-    expect(row?.invoice_id).toBe("INV-99");
-    expect(row?.last_error).toBeNull();
+  it("M.2b — never reverts another attempt's annulling (an admin released this one mid-flight)", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-2", attempt_us: "us-2" });
+    await expect(releaseAnnulmentClaim(own)).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-2" });
   });
 });
 
-describe("markClaimUnknown", () => {
-  it("moves the claim to unknown and truncates last_error to 500 chars", async () => {
-    seed(ID, { status: "pending" });
-    const longReason = "x".repeat(600);
-    await markClaimUnknown(ID, longReason);
-    const row = claims.get(ID);
-    expect(row?.status).toBe("unknown");
-    expect(row?.last_error).toHaveLength(500);
+// M.2a (§16.3-A) — every post-Siigo write of an emission is fenced on the attempt that `acquireInvoiceClaim` returned.
+describe("emission attempt fence (M.2a)", () => {
+  it("acquireInvoiceClaim returns the identity Postgres stored: key + attempt_started_at in µs", async () => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    expect(attempt).toEqual({ consultationId: ID, idempotencyKey: "IDEM-1", attemptStartedUs: claims.get(ID)?.attempt_us });
+    expect(String(queryMock.mock.calls[0][0])).toContain("RETURNING (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS attempt_us");
   });
-});
 
-describe("releaseInvoiceClaim", () => {
-  it("deletes the row unconditionally by consultation_id", async () => {
-    seed(ID, { status: "unknown" });
-    await releaseInvoiceClaim(ID);
+  it.each([
+    ["markClaimEmitted", (a: EmissionAttempt) => markClaimEmitted(a, "INV-99")],
+    ["markClaimUnknown", (a: EmissionAttempt) => markClaimUnknown(a, "timeout")],
+    ["releaseInvoiceClaim", (a: EmissionAttempt) => releaseInvoiceClaim(a)],
+  ] as const)("%s sends the fence: key + µs + its status condition, with the attempt's own values", async (_name, write) => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    queryMock.mockClear();
+    await write(attempt);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toContain(
+      "consultation_id = $1 AND idempotency_key = $2 AND (extract(epoch FROM attempt_started_at) * 1000000)::bigint = $3::bigint AND",
+    );
+    expect(sql).toMatch(/\$3::bigint AND (status = 'pending'|\(status = 'pending' OR \(status = 'emitted' AND invoice_id = \$4\)\))/);
+    expect((params as unknown[]).slice(0, 3)).toEqual([ID, "IDEM-1", attempt.attemptStartedUs]);
+  });
+
+  it("markClaimEmitted pins this attempt's pending claim to the invoice", async () => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    await expect(markClaimEmitted(attempt, "INV-99")).resolves.toBe(true);
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-99", last_error: null });
+  });
+
+  it("markClaimUnknown moves this attempt's claim to unknown and truncates last_error to 500 chars", async () => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    await expect(markClaimUnknown(attempt, "x".repeat(600))).resolves.toBe(true);
+    expect(claims.get(ID)?.status).toBe("unknown");
+    expect(claims.get(ID)?.last_error).toHaveLength(500);
+  });
+
+  it("releaseInvoiceClaim deletes this attempt's pending claim", async () => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    await expect(releaseInvoiceClaim(attempt)).resolves.toBe(true);
     expect(claims.has(ID)).toBe(false);
   });
 
-  it("is a no-op when there is nothing to delete", async () => {
-    await expect(releaseInvoiceClaim(ID)).resolves.toBeUndefined();
+  /** E8: admin released A mid-flight and B took the consultation, with a new key or with A's own (§H M.1-1). */
+  async function takenOverBy(keyB: string): Promise<{ a: EmissionAttempt; b: EmissionAttempt }> {
+    const a = await acquireInvoiceClaim(ID, "IDEM-A", null);
+    await releaseClaimAsAdmin(ID);
+    const b = await acquireInvoiceClaim(ID, keyB, null);
+    return { a, b };
+  }
+
+  describe.each(["IDEM-B", "IDEM-A"])("another request took the claim (key %s)", (keyB) => {
+    it("A's late markClaimEmitted misses and leaves B's claim as it was", async () => {
+      const { a } = await takenOverBy(keyB);
+      const before = { ...claims.get(ID) };
+      await expect(markClaimEmitted(a, "INV-A")).resolves.toBe(false);
+      expect(claims.get(ID)).toEqual(before);
+    });
+
+    it("A's late markClaimUnknown misses; A's late release does not delete B's claim", async () => {
+      const { a } = await takenOverBy(keyB);
+      await expect(markClaimUnknown(a, "timeout de A")).resolves.toBe(false);
+      await expect(releaseInvoiceClaim(a)).resolves.toBe(false);
+      expect(claims.get(ID)).toMatchObject({ status: "pending", idempotency_key: keyB, invoice_id: null });
+    });
+  });
+
+  it.each(["emitted", "unknown", "annulling", "annulled"] as const)("no write touches a claim that is no longer pending (%s)", async (status) => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    claims.set(ID, { ...claims.get(ID)!, status, invoice_id: "INV-1" });
+    await expect(markClaimEmitted(attempt, "INV-2")).resolves.toBe(false);
+    await expect(markClaimUnknown(attempt, "x")).resolves.toBe(false);
+    await expect(releaseInvoiceClaim(attempt)).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status, invoice_id: "INV-1" });
+  });
+
+  it("markClaimEmitted is idempotent for its own attempt: the same invoice matches again, another invoice does not", async () => {
+    const attempt = await acquireInvoiceClaim(ID, "IDEM-1", null);
+    await expect(markClaimEmitted(attempt, "INV-1")).resolves.toBe(true);
+    await expect(markClaimEmitted(attempt, "INV-1")).resolves.toBe(true);
+    await expect(markClaimEmitted(attempt, "INV-2")).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1" });
+  });
+
+  it("nothing to write → false, no throw", async () => {
+    const ghost = { consultationId: ID, idempotencyKey: "IDEM-1", attemptStartedUs: "1" };
+    await expect(markClaimEmitted(ghost, "INV-1")).resolves.toBe(false);
+    await expect(releaseInvoiceClaim(ghost)).resolves.toBe(false);
   });
 });
 
@@ -463,6 +573,56 @@ describe("markClaimAnnulled", () => {
     const row = claims.get(ID);
     expect(row?.status).toBe("emitted");
     expect(row?.invoice_id).toBe("INV-1");
+  });
+});
+
+// M.2b (§16.3-A) — the route closes its annulment fenced on the attempt; a bare id (DIAN pass, reconciler) stays unfenced.
+describe("annulment attempt fence (M.2b)", () => {
+  const own = { consultationId: ID, attemptStartedUs: "us-1" };
+  const accepted = { creditNoteId: "NC-1", invoiceId: "INV-1", creditNoteStatus: "Accepted" };
+
+  it("acquireAnnulmentClaim returns the new attempt_started_at in µs, computed by Postgres", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1", attempt_us: "us-old" });
+    const attempt = await acquireAnnulmentClaim(ID, "INV-1", null);
+    expect(attempt).toEqual({ consultationId: ID, attemptStartedUs: claims.get(ID)?.attempt_us });
+    expect(attempt.attemptStartedUs).not.toBe("us-old");
+    const [sql] = queryMock.mock.calls.find(([q]) => String(q).includes("UPDATE invoice_claims"))!;
+    expect(sql).toMatch(/RETURNING \(extract\(epoch FROM attempt_started_at\) \* 1000000\)::bigint::text AS attempt_us/);
+  });
+
+  it("an Accepted close is fenced on the µs and idempotent for the attempt itself", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1", attempt_us: "us-1" });
+    await expect(closeAnnulmentClaim(own, accepted)).resolves.toBe(true);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toMatch(/::bigint = \$3::bigint AND \(status = 'annulling' OR \(status = 'annulled' AND invoice_id = \$2\)\)/);
+    expect(params).toEqual([ID, "NC-1", "us-1"]);
+    await expect(closeAnnulmentClaim(own, accepted)).resolves.toBe(true);
+    await expect(closeAnnulmentClaim(own, { ...accepted, creditNoteId: "NC-OTRA" })).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status: "annulled", invoice_id: "NC-1" });
+  });
+
+  it("another attempt's annulling is neither closed nor given a reason", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-2", attempt_us: "us-2" });
+    await expect(closeAnnulmentClaim(own, accepted)).resolves.toBe(false);
+    await expect(closeAnnulmentClaim(own, { ...accepted, creditNoteStatus: "Rejected" })).resolves.toBe(false);
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-2", last_error: null });
+  });
+
+  it("an unaccepted close on its own attempt keeps it annulling with the reason, µs as the last parameter", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1", attempt_us: "us-1" });
+    await expect(closeAnnulmentClaim(own, { ...accepted, creditNoteStatus: "Rejected" })).resolves.toBe(true);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toMatch(/::bigint = \$3::bigint AND status = 'annulling'/);
+    expect(params?.[2]).toBe("us-1");
+    expect(claims.get(ID)).toMatchObject({ status: "annulling", last_error: expect.stringContaining("NC-1") });
+  });
+
+  it("a bare consultation id sends no µs clause", async () => {
+    seed(ID, { status: "annulling", invoice_id: "INV-1", attempt_us: "us-9" });
+    await expect(closeAnnulmentClaim(ID, accepted)).resolves.toBe(true);
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).not.toContain("attempt_started_at");
+    expect(params).toEqual([ID, "NC-1"]);
   });
 });
 
@@ -585,8 +745,8 @@ describe("releaseClaimAsAdmin", () => {
   });
 
   it("task 3.5 — returns the state and invoice id the deleted row held, read by the DELETE itself", async () => {
-    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "annulling", invoiceId: "INV-7" } });
+    seed(ID, { status: "unknown", invoice_id: "INV-7", last_error: null });
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "unknown", invoiceId: "INV-7" } });
     expect(queryMock.mock.calls[0][0]).toContain("RETURNING status, invoice_id");
     expect(queryMock).toHaveBeenCalledTimes(1); // no read before or after: the RETURNING is the state that was deleted
   });
@@ -614,10 +774,12 @@ describe("releaseClaimAsAdmin", () => {
     expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-7" });
   });
 
-  it("task 11.9b — an `annulling` without a reason (a dead attempt) stays releasable", async () => {
+  it("M.3 — an `annulling` without a reason (a dead attempt) goes back to `emitted`, never deleted (the invoice is alive)", async () => {
+    // The fake cannot model the reconciler's proof (`ABSENT_PROVEN`): claimsConcurrency.pg covers it on Postgres.
     seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toMatchObject({ outcome: "released" });
-    expect(claims.has(ID)).toBe(false);
+    await expect(releaseClaimAsAdmin(ID)).resolves.toMatchObject({ outcome: "released", restoredToEmitted: true });
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-7" });
+    expect(queryMock.mock.calls[1][0]).toMatch(/^UPDATE invoice_claims[\s\S]*SET status = 'emitted'[\s\S]*AND status = 'annulling' AND last_error IS NULL/);
   });
 });
 
@@ -816,14 +978,12 @@ describe("task 8.9 — attempt_by", () => {
 
   it("a released annulment (Siigo created nothing) clears attempt_by: an emitted claim never names the annuller", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-1", attempt_by: STAFF_A });
-    await acquireAnnulmentClaim(ID, "INV-1", STAFF_B);
-    await releaseAnnulmentClaim(ID);
+    await releaseAnnulmentClaim(await acquireAnnulmentClaim(ID, "INV-1", STAFF_B));
     expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-1", attempt_by: null });
   });
 
   it("the closing transitions never touch attempt_by: the claim keeps who started the attempt", async () => {
-    await acquireInvoiceClaim(ID, "IDEM-1", STAFF_A);
-    await markClaimEmitted(ID, "INV-1");
+    await markClaimEmitted(await acquireInvoiceClaim(ID, "IDEM-1", STAFF_A), "INV-1");
     expect(claims.get(ID)).toMatchObject({ status: "emitted", attempt_by: STAFF_A });
     await acquireAnnulmentClaim(ID, "INV-1", STAFF_B);
     await markClaimAnnulled(ID, "NC-1");

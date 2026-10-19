@@ -1,4 +1,5 @@
 import { getPool, type Queryable } from "@/services/db";
+import { ABSENT_PROVEN, AMBIGUOUS_LAST_ERROR } from "@/services/claimPredicates";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -119,6 +120,65 @@ export function claimConflictMessage(claim: InvoiceClaim | null): string {
   }
 }
 
+/**
+ * M.2a (§16.3-A, §H M.1-1) — one emission attempt, as `acquireInvoiceClaim`
+ * took it. The writes after Siigo answers touch the claim only while it is
+ * still `pending` under this identity: an admin «Desbloquear» while the attempt
+ * was in flight lets another request take the consultation (E8), and the late
+ * answer must not pin, mark or delete THAT claim.
+ *
+ * The key alone does not separate an attempt from its own retry: the browser
+ * resends the same `X-Idempotency-Key` (`retryWithBackoff`). `attempt_started_at`
+ * does — each claim sets it to its own `now()` — compared in µs computed by
+ * Postgres (a JS `Date` keeps ms), the reconciler's identity
+ * (`claimReconciliationStore.ts`).
+ */
+export interface EmissionAttempt {
+  consultationId: string;
+  idempotencyKey: string;
+  /** `attempt_started_at` in µs since the epoch, as Postgres computed it. */
+  attemptStartedUs: string;
+}
+
+const ATTEMPT_US = "(extract(epoch FROM attempt_started_at) * 1000000)::bigint";
+
+/** The attempt part of every post-Siigo write of an emission: `$1` consultation, `$2` key, `$3` µs. */
+const EMISSION_ATTEMPT_FENCE = `consultation_id = $1 AND idempotency_key = $2 AND ${ATTEMPT_US} = $3::bigint`;
+
+const attemptParams = (a: EmissionAttempt) => [a.consultationId, a.idempotencyKey, a.attemptStartedUs];
+
+/**
+ * M.2b (§16.3-A) — one annulment attempt, as `acquireAnnulmentClaim` took it.
+ * The key is not part of it: an annulment keeps the emission's
+ * `idempotency_key` and only moves `attempt_started_at` (task 6.5), so the µs
+ * alone tell this attempt from a later one on the same consultation.
+ */
+export interface AnnulmentAttempt {
+  consultationId: string;
+  /** `attempt_started_at` in µs since the epoch, as Postgres computed it. */
+  attemptStartedUs: string;
+}
+
+/**
+ * Who closes an `annulling` claim: the route, fenced on its own attempt, or a
+ * caller that already holds its own proof (the DIAN pass and the reconciler
+ * lock the row and check the attempt first) — a bare consultation id.
+ */
+export type AnnulmentTarget = string | AnnulmentAttempt;
+
+/**
+ * WHERE + values of a write on an `annulling` claim: `$1` = the consultation,
+ * then the caller's `params` (`$2`…), then — with an attempt — its µs.
+ * `ownStatus` widens the status test for the attempt's own idempotent re-run.
+ */
+function annulmentWhere(target: AnnulmentTarget, params: unknown[], ownStatus = "status = 'annulling'"): { where: string; values: unknown[] } {
+  if (typeof target === "string") return { where: "consultation_id = $1 AND status = 'annulling'", values: [target, ...params] };
+  return {
+    where: `consultation_id = $1 AND ${ATTEMPT_US} = $${params.length + 2}::bigint AND ${ownStatus}`,
+    values: [target.consultationId, ...params, target.attemptStartedUs],
+  };
+}
+
 /** Read the current claim for a consultation, or null if none is held. */
 export async function getInvoiceClaim(consultationId: string): Promise<InvoiceClaim | null> {
   const result = await getPool().query<InvoiceClaimRow>(
@@ -137,8 +197,11 @@ export async function getInvoiceClaim(consultationId: string): Promise<InvoiceCl
  * Task 8.9 — `actorUserId`: the staff member who starts this attempt
  * (`attempt_by`), `null` for a shared login or the system. A re-claim after an
  * annulment is a new attempt and overwrites it.
+ *
+ * M.2a — returns the attempt's identity: every write after Siigo answers
+ * (`markClaimEmitted`, `markClaimUnknown`, `releaseInvoiceClaim`) needs it.
  */
-export async function acquireInvoiceClaim(consultationId: string, idempotencyKey: string, actorUserId: string | null): Promise<void> {
+export async function acquireInvoiceClaim(consultationId: string, idempotencyKey: string, actorUserId: string | null): Promise<EmissionAttempt> {
   // The conditional DO UPDATE lets an ANNULLED consultation be re-claimed
   // (credit note voided the previous invoice, so re-billing is legitimate)
   // while still losing the race for pending/emitted/unknown. The WHERE clause
@@ -148,7 +211,7 @@ export async function acquireInvoiceClaim(consultationId: string, idempotencyKey
   // same `now()` (the reconciler reads `>=` as a reliable start, §H 6.1) and the
   // previous attempt's reconciliation evidence is wiped. The INSERT gets the
   // same values from the column defaults.
-  const result = await getPool().query<{ consultation_id: string }>(
+  const result = await getPool().query<{ attempt_us: string }>(
     `INSERT INTO invoice_claims (consultation_id, status, idempotency_key, attempt_by)
      VALUES ($1, 'pending', $2, $3)
      ON CONFLICT (consultation_id) DO UPDATE
@@ -164,10 +227,10 @@ export async function acquireInvoiceClaim(consultationId: string, idempotencyKey
            resolved_at = NULL,
            last_error = NULL
        WHERE invoice_claims.status = 'annulled'
-     RETURNING consultation_id`,
+     RETURNING ${ATTEMPT_US}::text AS attempt_us`,
     [consultationId, idempotencyKey, actorUserId],
   );
-  if (result.rowCount) return;
+  if (result.rowCount) return { consultationId, idempotencyKey, attemptStartedUs: String(result.rows[0].attempt_us) };
   // Lost the race. Re-read to tell the staff member which state blocked them.
   const existing = await getInvoiceClaim(consultationId).catch(() => null);
   throw new ConsultationAlreadyClaimedError(existing, consultationId);
@@ -221,14 +284,14 @@ export function annulmentConflictMessage(claim: InvoiceClaim | null): string {
  * Task 8.9 — `actorUserId` replaces `attempt_by` (the emission's) with whoever
  * starts the annulment: as in `acquireInvoiceClaim`.
  */
-export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string, actorUserId: string | null): Promise<void> {
+export async function acquireAnnulmentClaim(consultationId: string, siigoInvoiceId: string, actorUserId: string | null): Promise<AnnulmentAttempt> {
   // C-19 — shared mutex with the partial credit-note flow
   // (`creditNoteClaims.ts`, module header). The row lock comes first, so the
   // credit-note check below runs on a snapshot taken AFTER any concurrent
   // partial claim committed. Task 12.2 added one guard to C-10's UPDATE:
   // `AND invoice_id = $2`, the claim's binding to the invoice being credited.
   const client = await getPool().connect();
-  let updated = false;
+  let attemptStartedUs: string | null = null;
   try {
     await client.query("BEGIN");
     const locked = await client.query<{ status: string; invoice_id: string | null }>(
@@ -261,18 +324,19 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
     }
     // Task 6.5 — the annulment is a new attempt: its start is `now()`, not
     // `claimed_at` (the emission, maybe months ago), and no evidence carries over.
-    const result = await client.query<{ consultation_id: string }>(
+    // M.2b — `RETURNING` the attempt's µs: every write after Siigo answers is fenced on it.
+    const result = await client.query<{ attempt_us: string }>(
       `UPDATE invoice_claims
      SET status = 'annulling', resolved_at = NULL, last_error = NULL,
          attempt_started_at = now(), reconcile_checked_at = NULL,
          reconcile_absent_count = 0, reconcile_first_absent_at = NULL,
          attempt_by = $3
      WHERE consultation_id = $1 AND status = 'emitted' AND invoice_id = $2
-     RETURNING consultation_id`,
+     RETURNING ${ATTEMPT_US}::text AS attempt_us`,
       [consultationId, siigoInvoiceId, actorUserId],
     );
     await client.query("COMMIT");
-    updated = Boolean(result.rowCount);
+    if (result.rowCount) attemptStartedUs = String(result.rows[0].attempt_us);
   } catch (err) {
     try {
       await client.query("ROLLBACK");
@@ -283,7 +347,7 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
   } finally {
     client.release();
   }
-  if (updated) return;
+  if (attemptStartedUs !== null) return { consultationId, attemptStartedUs };
   const existing = await getInvoiceClaim(consultationId).catch(() => null);
   throw new AnnulmentNotAllowedError(existing, consultationId);
 }
@@ -327,50 +391,61 @@ export class AnnulmentInvoiceMismatchError extends AnnulmentNotAllowedError {
  * emission's owner was overwritten by `acquireAnnulmentClaim`, and an `emitted`
  * claim must never name someone who did not emit the invoice.
  */
-export async function releaseAnnulmentClaim(consultationId: string): Promise<void> {
-  await getPool().query(
+export async function releaseAnnulmentClaim(attempt: AnnulmentAttempt): Promise<boolean> {
+  // M.2b — only this attempt's own `annulling`: reverting another request's
+  // to `emitted` while its credit note is in flight would let a third one annul again.
+  const { where, values } = annulmentWhere(attempt, []);
+  const result = await getPool().query(
     `UPDATE invoice_claims
      SET status = 'emitted', resolved_at = now(), last_error = NULL, attempt_by = NULL
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId],
+     WHERE ${where}`,
+    values,
   );
+  return Boolean(result.rowCount);
 }
 
 /**
  * Siigo returned a document — pin the claim permanently to that invoice.
  * `client` = run inside the caller's transaction (task 4.2). Returns whether a
- * claim row was updated.
+ * claim row was updated; M.2a — `false` is a fence miss (the claim is no longer
+ * this attempt's), and the document exists anyway. Idempotent for its own
+ * attempt: the same invoice pinned again matches (a COMMIT that failed after
+ * applying, then the fallback — `invoiceHistoryStore.ts`).
  */
-export async function markClaimEmitted(consultationId: string, invoiceId: string, client?: Queryable): Promise<boolean> {
+export async function markClaimEmitted(attempt: EmissionAttempt, invoiceId: string, client?: Queryable): Promise<boolean> {
   const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
-     SET status = 'emitted', invoice_id = $2, resolved_at = now(), last_error = NULL
-     WHERE consultation_id = $1`,
-    [consultationId, invoiceId],
+     SET status = 'emitted', invoice_id = $4, resolved_at = now(), last_error = NULL
+     WHERE ${EMISSION_ATTEMPT_FENCE} AND (status = 'pending' OR (status = 'emitted' AND invoice_id = $4))`,
+    [...attemptParams(attempt), invoiceId],
   );
   return Boolean(result.rowCount);
 }
 
 /**
  * The Siigo call failed in a way that does NOT prove the document was not
- * created. Keep the claim so nobody re-emits blindly.
+ * created. Keep the claim so nobody re-emits blindly. Returns whether the
+ * claim was still this attempt's (M.2a).
  */
-export async function markClaimUnknown(consultationId: string, reason: string): Promise<void> {
-  await getPool().query(
+export async function markClaimUnknown(attempt: EmissionAttempt, reason: string): Promise<boolean> {
+  const result = await getPool().query(
     `UPDATE invoice_claims
-     SET status = 'unknown', resolved_at = now(), last_error = $2
-     WHERE consultation_id = $1`,
-    [consultationId, reason.slice(0, 500)],
+     SET status = 'unknown', resolved_at = now(), last_error = $4
+     WHERE ${EMISSION_ATTEMPT_FENCE} AND status = 'pending'`,
+    [...attemptParams(attempt), reason.slice(0, 500)],
   );
+  return Boolean(result.rowCount);
 }
 
 /**
  * Release the claim. ONLY call this when it is provable that Siigo created
  * nothing (a 4xx rejection: the request was refused before any document was
  * written). Releasing on a timeout or a 5xx would re-open the duplicate hole.
+ * M.2a — only this attempt's own `pending` claim: never another request's.
  */
-export async function releaseInvoiceClaim(consultationId: string): Promise<void> {
-  await getPool().query("DELETE FROM invoice_claims WHERE consultation_id = $1", [consultationId]);
+export async function releaseInvoiceClaim(attempt: EmissionAttempt): Promise<boolean> {
+  const result = await getPool().query(`DELETE FROM invoice_claims WHERE ${EMISSION_ATTEMPT_FENCE} AND status = 'pending'`, attemptParams(attempt));
+  return Boolean(result.rowCount);
 }
 
 /**
@@ -380,14 +455,18 @@ export async function releaseInvoiceClaim(consultationId: string): Promise<void>
  * the admin claims view. The full audit trail lives in `invoices`, which
  * retains both the annulled invoice and the credit note.
  * `client` and the return value: as in `markClaimEmitted`.
+ * M.2b — with an `AnnulmentAttempt`, fenced on it, and idempotent for it like
+ * `markClaimEmitted` (the same credit note pinned again matches: a COMMIT that
+ * applied but failed, then the fallback). A bare id: unfenced, `annulling` only.
  */
-export async function markClaimAnnulled(consultationId: string, creditNoteId: string, client?: Queryable): Promise<boolean> {
+export async function markClaimAnnulled(target: AnnulmentTarget, creditNoteId: string, client?: Queryable): Promise<boolean> {
+  const { where, values } = annulmentWhere(target, [creditNoteId], "(status = 'annulling' OR (status = 'annulled' AND invoice_id = $2))");
   const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET status = 'annulled', resolved_at = now(), last_error = NULL,
          invoice_id = $2
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId, creditNoteId],
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
@@ -432,17 +511,20 @@ export function dianStatusLabel(creditNoteStatus: string | undefined): string {
  * `last_error`. `client` and the return value: as in `markClaimEmitted`.
  */
 export async function markAnnulmentUnconfirmed(
-  consultationId: string,
+  target: AnnulmentTarget,
   creditNoteId: string,
   invoiceId: string,
   creditNoteStatus: string | undefined,
   client?: Queryable,
 ): Promise<boolean> {
+  // M.2b — fenced as `markClaimAnnulled`. Already idempotent: it leaves the claim
+  // `annulling` and the attempt's µs untouched, so a second run matches again.
+  const { where, values } = annulmentWhere(target, [annulmentUnconfirmedMessage(creditNoteId, invoiceId, creditNoteStatus).slice(0, 500)]);
   const result = await (client ?? getPool()).query(
     `UPDATE invoice_claims
      SET resolved_at = now(), last_error = $2
-     WHERE consultation_id = $1 AND status = 'annulling'`,
-    [consultationId, annulmentUnconfirmedMessage(creditNoteId, invoiceId, creditNoteStatus).slice(0, 500)],
+     WHERE ${where}`,
+    values,
   );
   return Boolean(result.rowCount);
 }
@@ -453,14 +535,15 @@ export async function markAnnulmentUnconfirmed(
  * otherwise. Returns whether a claim row was updated.
  */
 export async function closeAnnulmentClaim(
-  consultationId: string,
+  target: AnnulmentTarget,
   creditNote: { creditNoteId: string; invoiceId: string; creditNoteStatus: string | undefined },
   client?: Queryable,
 ): Promise<boolean> {
   const { creditNoteId, invoiceId, creditNoteStatus } = creditNote;
-  if (creditNoteVoidsInvoice(creditNoteStatus)) return markClaimAnnulled(consultationId, creditNoteId, client);
+  if (creditNoteVoidsInvoice(creditNoteStatus)) return markClaimAnnulled(target, creditNoteId, client);
+  const consultationId = typeof target === "string" ? target : target.consultationId;
   console.error("[claims] nota crédito no aceptada por la DIAN; el claim sigue en anulación:", consultationId, creditNoteId, creditNoteStatus);
-  return markAnnulmentUnconfirmed(consultationId, creditNoteId, invoiceId, creditNoteStatus, client);
+  return markAnnulmentUnconfirmed(target, creditNoteId, invoiceId, creditNoteStatus, client);
 }
 
 /**
@@ -468,10 +551,30 @@ export async function closeAnnulmentClaim(
  * the row it deleted: the state and invoice id that motivated it would
  * otherwise vanish with the row (`claim.admin_release`).
  */
-export type ClaimReleaseOutcome = "released" | "not_found" | "refused_emitted" | "refused_unconfirmed";
+export type ClaimReleaseOutcome =
+  | "released"
+  | "not_found"
+  | "refused_emitted"
+  | "refused_unconfirmed"
+  | "refused_in_flight"
+  | "refused_unproven";
 export type ClaimReleaseResult =
-  | { outcome: "released"; previous: { status: InvoiceClaimStatus; invoiceId: string | null } }
-  | { outcome: Exclude<ClaimReleaseOutcome, "released"> };
+  | {
+      outcome: "released";
+      previous: { status: InvoiceClaimStatus; invoiceId: string | null };
+      /** M.3 — a dead annulment proven absent went back to `emitted` (its invoice is alive), not deleted. */
+      restoredToEmitted?: true;
+    }
+  /** M.3 — a `pending`/`annulling` attempt younger than `ADMIN_RELEASE_IN_FLIGHT_MINUTES` (database clock). */
+  | { outcome: "refused_in_flight"; minutesSinceStart: number }
+  | { outcome: Exclude<ClaimReleaseOutcome, "released" | "refused_in_flight"> };
+
+/**
+ * M.3 (§16.3-B) — an attempt younger than this may still be running: the emission and annulment routes
+ * have `maxDuration` 300 s (`src/app/api/invoices/route.ts`, `credit-notes/route.ts`), plus a minute of
+ * margin. Deleting its claim lets another PC emit while the first POST is still on its way to Siigo (E8).
+ */
+export const ADMIN_RELEASE_IN_FLIGHT_MINUTES = 6;
 
 /** Claims an admin may need to act on: everything that is not a clean emission. */
 export async function listOpenClaims(): Promise<InvoiceClaim[]> {
@@ -500,6 +603,27 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
 }
 
 /**
+ * M.3 (§16.3-B, Q1 of §16.6, review of `6e9e9c8`) — an admin unblock is only as safe as the reconciler's
+ * proof. A `pending` the lambda left behind, an `unknown` and an `annulling` without a reason are the SAME
+ * uncertainty (the reconciler treats them alike, `CANDIDATE`): Siigo may hold the document. So all three need
+ * `ABSENT_PROVEN` (two complete scans ≥ 10 min apart without it) — age alone proves nothing. Rows aliased `c`.
+ * - `pending` / `unknown` proven absent → DELETE (the consultation is billable again);
+ * - `unknown` that Siigo holds SEVERAL documents for (`AMBIGUOUS_LAST_ERROR`) → DELETE, the manual exception
+ *   the reconciler leaves to a human («Anule la sobrante en Siigo Nube y luego libere este bloqueo»; see
+ *   §H M.3-1 for what this still allows);
+ * - `annulled` → DELETE (the invoice was voided; harmless, as before);
+ * - `annulling` without a reason proven absent → back to `emitted`, never deleted: its credit note does not
+ *   exist, so the invoice is alive — exactly what the reconciler's `releaseAnnulmentIfProven` writes.
+ * The in-flight window (`$2` minutes) stays as a second guard and words the refusal of a young attempt.
+ */
+const OLDER_THAN_IN_FLIGHT = "c.attempt_started_at <= now() - $2::int * interval '1 minute'";
+const deletableNow = () => `(
+         c.status = 'annulled'
+         OR (c.status IN ('pending', 'unknown') AND ${OLDER_THAN_IN_FLIGHT} AND ${ABSENT_PROVEN("c.")})
+         OR (c.status = 'unknown' AND ${AMBIGUOUS_LAST_ERROR("c.")})
+       )`;
+
+/**
  * Admin unblock for a stuck consultation — an `unknown` left by a timeout, or
  * a `pending` orphaned by a lambda that died mid-flight. Without this, a
  * single dropped connection wedges a consultation permanently and the only
@@ -513,24 +637,57 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
  * Task 11.9b — nor is an `annulling` with a reason (`markAnnulmentUnconfirmed`
  * is its only writer): its credit note lives in Siigo without a DIAN
  * `Accepted`, and the DIAN pass closes the claim when it is accepted (11.9).
- * Releasing it lets the app bill the consultation again while the original
- * invoice is still alive. An `annulling` without a reason (a dead attempt)
- * stays releasable. "With a reason" is `last_error IS NOT NULL`, the same
- * predicate as the reconciler (`claimReconciliationStore.ts`).
+ * "With a reason" is `last_error IS NOT NULL`, the same predicate as the
+ * reconciler (`claimReconciliationStore.ts`).
+ *
+ * M.3 — every other state needs the reconciler's proof (`deletableNow` above). All guards live in the
+ * write itself (database clock, one statement): a check-then-write race can never release a live attempt.
  */
 export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseResult> {
   // Task 3.5 — `RETURNING` reads the deleted row in the same statement: a
   // SELECT first would report a state another request may have changed since.
   const deleted = await getPool().query<{ status: string; invoice_id: string | null }>(
-    `DELETE FROM invoice_claims
+    `DELETE FROM invoice_claims AS c
      WHERE consultation_id = $1 AND status <> 'emitted'
        AND NOT (status = 'annulling' AND last_error IS NOT NULL)
+       AND status <> 'annulling'
+       AND ${deletableNow()}
      RETURNING status, invoice_id`,
-    [consultationId],
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
   );
   const row = deleted.rows[0];
   if (row) return { outcome: "released", previous: { status: row.status as InvoiceClaimStatus, invoiceId: row.invoice_id } };
-  const existing = await getInvoiceClaim(consultationId);
-  if (!existing) return { outcome: "not_found" };
-  return { outcome: existing.status === "annulling" && existing.lastError !== null ? "refused_unconfirmed" : "refused_emitted" };
+  // A dead annulment proven absent: the invoice is alive, the claim goes back to `emitted` (not deleted).
+  const restored = await getPool().query<{ invoice_id: string | null }>(
+    `UPDATE invoice_claims AS c
+     SET status = 'emitted', resolved_at = now(), last_error = NULL, attempt_by = NULL,
+         reconcile_checked_at = NULL, reconcile_absent_count = 0, reconcile_first_absent_at = NULL
+     WHERE consultation_id = $1 AND status = 'annulling' AND last_error IS NULL
+       AND ${OLDER_THAN_IN_FLIGHT} AND ${ABSENT_PROVEN("c.")}
+     RETURNING invoice_id`,
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
+  );
+  if (restored.rows[0]) {
+    return { outcome: "released", previous: { status: "annulling", invoiceId: restored.rows[0].invoice_id ?? null }, restoredToEmitted: true };
+  }
+  // Why it was refused — read after the writes, so it only words the message: it never decides a write.
+  const existing = await getPool().query<{
+    status: string;
+    last_error: string | null;
+    minutes_since_start: number | string;
+    in_flight: boolean;
+  }>(
+    `SELECT consultation_id, status, last_error,
+       floor(extract(epoch FROM (now() - attempt_started_at)) / 60) AS minutes_since_start,
+       (status IN ('pending', 'annulling') AND attempt_started_at > now() - $2::int * interval '1 minute') AS in_flight
+     FROM invoice_claims WHERE consultation_id = $1`,
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
+  );
+  const current = existing.rows[0];
+  if (!current) return { outcome: "not_found" };
+  if (current.status === "emitted") return { outcome: "refused_emitted" };
+  if (current.status === "annulling" && current.last_error !== null) return { outcome: "refused_unconfirmed" };
+  if (current.in_flight) return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
+  // pending / unknown / annulling without proof — or a row that changed between the writes and this read.
+  return { outcome: "refused_unproven" };
 }
