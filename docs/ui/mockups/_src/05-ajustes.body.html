@@ -1,0 +1,435 @@
+<div class="pg-intro">
+  <h1>Ajustes, credenciales, catálogo y perfil</h1>
+  <p>Mismas páginas, mismos bloques en el mismo orden y los mismos botones en el mismo lugar. Cambia: el estado de las conexiones dice la verdad (hoy sale verde aunque Siigo esté caído), el modo de emisión usa los mismos colores en toda la app, cambiar de modo pide confirmación, desaparece la jerga (<code>stamp.send</code>, <code>.env</code>, «Sandbox», «Caja», «Turno») y los errores de guardado salen en rojo.</p>
+  <p class="muted">«Configuración» pasa a llamarse «Ajustes» en la barra y en el título (mismo lugar): es más corto y no choca con «Configuración de emisión». Cada tarjeta tiene dos vistas: <b>Propuesta</b> y <b>Antes</b>. Responda por ID: «A-05 sí», «A-06 no», «A-12 cambia X».</p>
+</div>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-01</span><h2>Ajustes (recepción), todo funciona</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Subtítulo «Semáforo de servicios externos…» → «Conexiones con Provet y Siigo, y su cuenta».</li>
+      <li>La barra «Sistema de monitoreo activo» pasa a ser un <b>resumen real</b>: «Todo funciona: puede facturar» solo si los tres servicios responden.</li>
+      <li>Estados con palabras de recepción: «Operativo» → «Funciona». Se quitan los milisegundos (quedan en el <code>title</code> para el administrador).</li>
+      <li>Puntos de color con contraste suficiente; el estado ya va en texto e ícono.</li>
+      <li>«DIAN (vía Siigo)» → «DIAN · se revisa a través de Siigo», para no prometer una comprobación que no se hace.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>La barra verde depende de que <code>/api/health</code> responda, no del estado de los servicios (<code>HealthCheckStatus.tsx:73-80</code>): verde arriba y rojo abajo a la vez.</li>
+      <li>La fila DIAN copia el estado de Siigo (<code>healthCheck.ts:69-72</code>).</li>
+      <li>Puntos con colores de borde (#BADACC) &lt; 3:1 sobre blanco (<code>HealthCheckStatus.tsx:11-13</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li><code>settings/page.tsx</code>, <code>HealthCheckStatus.tsx</code>. El resumen sale de <code>report.overall</code> (ya existe: <code>aggregateOverall</code>).</li>
+      <li>«Operativo / Respuesta lenta / No disponible» y las etiquetas viven en <code>services/healthCheck.ts</code> (fijados por <code>healthCheck.test.ts</code>): se traducen en el componente o en la microtarea de textos.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:employee:prod:Camila Ficticia}}
+    <div class="x-scroll"><div class="x-col-md">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="grow"></span><span class="t12 mut">Revisado a las 10:42</span><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div>
+        <div class="x-card-b">
+          <div class="x-alert ok" role="status">{{I:check}}<div class="grow"><div class="t">Todo funciona: puede facturar</div></div></div>
+          <div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="n grow">Provet Cloud</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="n grow">Siigo Nube</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="grow"><span class="n">DIAN</span> <span class="t12 mut">· se revisa a través de Siigo</span></span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+          </div>
+        </div></section>
+      <div class="x-linkrow">{{I:user}}Mi perfil<span class="sp"></span>{{I:chev-r}}</div>
+      <div class="x-linkrow">{{I:key}}Cambiar contraseña<span class="sp"></span>{{I:chev-r}}</div>
+      <div class="x-summary row t13 mut">{{I:lock}}Credenciales y catálogo: solo el administrador.</div>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-02</span><h2>Siigo no responde</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Resumen rojo con consecuencia y qué hacer: «Siigo no responde: por ahora no se pueden emitir facturas ni notas crédito».</li>
+      <li>Fila de Siigo con «No responde» y el detalle técnico de Siigo plegado en «Detalle técnico» (se muestra tal cual, no se reescribe).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy el detalle es el mensaje crudo del error (p. ej. «No se pudo contactar el servicio de autenticacion de Siigo.», sin tilde; <code>siigoAuth.ts:186</code>) a 12 px truncado en una línea.</li>
+      <li>NN/g: el error dice qué significa para la persona y qué hacer.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>HealthCheckStatus.tsx</code>. Textos del resumen escritos en el componente, según <code>overall</code> y el servicio caído.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:employee:prod:Camila Ficticia}}
+    <div class="x-scroll"><div class="x-col-md">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="grow"></span><span class="t12 mut">Revisado a las 10:43</span><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div>
+        <div class="x-card-b">
+          <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">Siigo no responde: por ahora no se pueden emitir facturas ni notas crédito</div><div class="d">La cola de Provet sigue funcionando. Espere unos minutos y pulse «Actualizar». Si pasa de 30 minutos, avise al administrador.</div></div></div>
+          <div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="n grow">Provet Cloud</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+            <div class="x-svc" style="flex-wrap:wrap"><span class="x-dot" style="background:#B42318"></span><span class="n grow">Siigo Nube</span><span class="x-badge err">{{I:octagon}}No responde</span>
+              <details class="t12 mut" style="flex-basis:100%;padding-left:18px"><summary>Detalle técnico</summary>No se pudo contactar el servicio de autenticacion de Siigo.</details></div>
+            <div class="x-svc"><span class="x-dot" style="background:#B42318"></span><span class="grow"><span class="n">DIAN</span> <span class="t12 mut">· se revisa a través de Siigo</span></span><span class="x-badge err">{{I:octagon}}No responde</span></div>
+          </div>
+        </div></section>
+      <div class="x-linkrow">{{I:user}}Mi perfil<span class="sp"></span>{{I:chev-r}}</div>
+      <div class="x-linkrow">{{I:key}}Cambiar contraseña<span class="sp"></span>{{I:chev-r}}</div>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-03</span><h2>No se pudo revisar / revisando</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Si la revisión misma falla: aviso ámbar «No se pudo revisar las conexiones» + «Reintentar». No es lo mismo que «Siigo caído».</li>
+      <li>Al refrescar cada 60 s, el resumen <b>no desaparece</b>: solo gira el ícono de «Actualizar» y cambia la hora.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy <code>setIsConnected(false)</code> al empezar cada refresco (<code>HealthCheckStatus.tsx:39</code>): la barra verde parpadea cada minuto (salto de diseño, spec 03 §6).</li>
+      <li>«Reintente.» sin botón cercano (<code>:84</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>HealthCheckStatus.tsx</code> (estado local del componente).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:employee:prod:Camila Ficticia}}
+    <div class="x-scroll"><div class="x-col-md">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="grow"></span><span class="t12 mut">Última revisión: 10:41</span><button class="x-btn secondary sm" disabled>{{I:refresh:x-spin}}Revisando…</button></div>
+        <div class="x-card-b">
+          <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">No se pudo revisar las conexiones</div><div class="d">Puede ser el internet de este equipo. Lo de abajo es la última revisión (10:41).</div><div class="acts"><button class="x-btn secondary sm">{{I:refresh}}Reintentar</button></div></div></div>
+          <div style="opacity:.6">
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="n grow">Provet Cloud</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="n grow">Siigo Nube</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+            <div class="x-svc"><span class="x-dot" style="background:#1E7A4C"></span><span class="grow"><span class="n">DIAN</span> <span class="t12 mut">· se revisa a través de Siigo</span></span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+          </div>
+        </div></section>
+      <div class="x-linkrow">{{I:user}}Mi perfil<span class="sp"></span>{{I:chev-r}}</div>
+      <div class="x-linkrow">{{I:key}}Cambiar contraseña<span class="sp"></span>{{I:chev-r}}</div>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-04</span><h2>Ajustes (administrador)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Mismo orden que hoy: conexiones → seis paneles de administración → enlaces. Los paneles se pulen en <a href="06-admin.html">06 · Administración</a>; aquí aparecen abreviados solo para que quepan en el marco (su contenido no se resume en la app).</li>
+      <li>Todas las tarjetas con el mismo borde, título gris oscuro y sin sombra (hoy solo «Estado de Servicios» tiene sombra y título azul).</li>
+      <li>Credenciales y Catálogo con íconos distintos (hoy los dos usan el mismo engranaje).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li><code>HealthCheckStatus.tsx:58-61</code> vs. paneles; <code>settings/page.tsx:83,86</code> (<code>Cog</code> dos veces).</li>
+      <li>Observación sin propuesta: los enlaces quedan debajo de seis paneles (<code>settings/page.tsx:66-73</code>). Moverlos arriba ayudaría, pero cambia la ubicación: no se propone.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>settings/page.tsx</code> + componente base <code>Card</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, herramientas de administración y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="grow"></span><span class="t12 mut">Revisado a las 10:42</span><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div>
+        <div class="x-card-b">
+          <div class="x-alert ok">{{I:check}}<div class="grow"><div class="t">Todo funciona: puede facturar</div></div></div>
+          <div class="x-grid3">
+            <div class="row t13"><span class="x-dot" style="background:#1E7A4C"></span><b>Provet</b><span class="mut" title="0,4 s">Funciona</span></div>
+            <div class="row t13"><span class="x-dot" style="background:#1E7A4C"></span><b>Siigo</b><span class="mut" title="0,9 s">Funciona</span></div>
+            <div class="row t13"><span class="x-dot" style="background:#1E7A4C"></span><b>DIAN</b><span class="mut">Funciona</span></div>
+          </div>
+        </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Estado en la DIAN</h3><span class="grow"></span><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div><div class="x-card-b"><div class="row"><span class="x-badge err">{{I:octagon}}1 rechazada</span><span class="x-badge warn">{{I:clock}}2 esperando más de 1 hora</span></div></div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Emisiones bloqueadas</h3><span class="grow"></span><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div><div class="x-card-b"><div class="x-fok">{{I:check}}No hay ninguna consulta bloqueada.</div></div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Reparar historial</h3><span class="grow"></span><button class="x-btn secondary sm">{{I:search}}Buscar</button></div><div class="x-card-b mut">Facturas y notas crédito que están en la DIAN pero no aparecen en el historial…</div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-05</span><h2>Credenciales y modo de emisión</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Etiqueta <code>stamp.send = true</code> → la misma etiqueta de modo que en la barra de la app: verde «Producción · facturas reales» o ámbar «Pruebas · no van a la DIAN».</li>
+      <li>Texto con <code>.env</code> / «capa cifrada (§2.1)» → «Las llaves de Siigo las configura el técnico en el servidor. Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo».</li>
+      <li>Botones «Sandbox / Producción» → dos tarjetas de opción con lo que significa cada una. Producción ya no es roja aquí y verde en la barra.</li>
+      <li>Placeholder «dejar en blanco para mantener» → se quita; ayuda: «Escriba las 5 llaves para guardar o probar».</li>
+      <li>«Guardar credenciales» → «Guardar modo de emisión» (es lo único que guarda). «Probar conexion» → «Probar conexión con Siigo».</li>
+      <li>Etiquetas con el nombre que usa el portal de Siigo, más una explicación: «Nombre del software (Partner-Id)», «Client ID».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Mismo modo, colores opuestos: <code>CredentialsForm.tsx:23-26</code> (Producción roja) vs. <code>EmissionModeTag.tsx:8-12</code> (verde).</li>
+      <li>El esquema exige las 5 llaves (<code>credentials.ts:26-29</code>): «dejar en blanco» siempre falla.</li>
+      <li>El botón dice «credenciales» y la página dice que no guarda secretos (<code>credentials/page.tsx:166-167</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li><code>credentials/page.tsx</code>, <code>CredentialsForm.tsx</code>. Etiquetas <code>CREDENTIAL_LABELS</code> en <code>mappers/credentials.ts:42-48</code> (con <code>credentials.test.ts</code>): microtarea de textos aparte.</li>
+      <li>⚠ <b>Decisión de Jean (fuera de T14):</b> hoy, para cambiar solo el modo, hay que escribir las 5 llaves. Separar el modo de las llaves es un cambio de comportamiento; aquí solo se dice la verdad en el texto.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Credenciales y modo de emisión</h1><span class="sp"></span>{{MODE:prod}}<button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll"><div class="x-col-lg">
+      <section class="x-card"><div class="x-card-b gap12">
+        <div class="x-alert info">{{I:info}}<div>Las llaves de Siigo las configura el técnico en el servidor. Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 5 llaves para guardar o probar.</div></div>
+        <div class="x-grid2">
+          <div class="x-field"><label class="x-label">Nombre del software <span class="opt">(Partner-Id)</span></label><div class="x-input"></div><span class="x-fok">{{I:check}}Configurada en el servidor</span></div>
+          <div class="x-field"><label class="x-label">Usuario de Siigo</label><div class="x-input"></div><span class="x-fok">{{I:check}}Configurada en el servidor</span></div>
+          <div class="x-field"><label class="x-label">Llave de acceso de Siigo</label><div class="x-pw"><div class="x-input"></div><button class="x-btn ghost sm">{{I:eye}}Ver</button></div><span class="x-fok">{{I:check}}Configurada en el servidor</span></div>
+          <div class="x-field"><label class="x-label">Client ID</label><div class="x-input"></div><span class="x-fok">{{I:check}}Configurada en el servidor</span></div>
+          <div class="x-field"><label class="x-label">Client Secret</label><div class="x-pw"><div class="x-input"></div><button class="x-btn ghost sm">{{I:eye}}Ver</button></div><span class="x-fok">{{I:check}}Configurada en el servidor</span></div>
+        </div>
+        <fieldset style="border:0;margin:0;padding:0" class="col"><legend class="x-label" style="margin-bottom:6px">Modo de emisión</legend>
+          <div class="x-grid2">
+            <div class="x-choice" role="radio" aria-checked="false"><span class="x-radio"></span><div class="col gap4"><span class="row b">Pruebas <span class="x-badge warn">{{I:alert}}no van a la DIAN</span></span><span class="t13 mut">Las facturas se crean en Siigo pero no llegan a la DIAN y no tienen validez legal. Solo para practicar.</span></div></div>
+            <div class="x-choice on" role="radio" aria-checked="true"><span class="x-radio"></span><div class="col gap4"><span class="row b">Producción <span class="x-badge ok">{{I:check}}facturas reales</span></span><span class="t13 mut">Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.</span></div></div>
+          </div>
+        </fieldset>
+        <div class="row"><button class="x-btn primary lg grow">{{I:save}}Guardar modo de emisión</button><button class="x-btn secondary lg grow">{{I:refresh}}Probar conexión con Siigo</button></div>
+        <div class="x-help" style="text-align:center">Atajo: Ctrl + Enter para guardar</div>
+      </div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="" data-before-note="Hoy no existe: elegir Producción y guardar no pide confirmación.">
+  <div class="pg-state-h"><span class="pg-id">A-06</span><h2>Confirmar el paso a Producción</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Al guardar con un modo distinto del actual, se abre una confirmación que dice qué cambia y que afecta a <b>todos los puestos</b>.</li>
+      <li>Botón azul «Pasar a Producción» (no es destructivo; es el modo normal).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy solo hay un aviso ámbar que menciona <code>stamp.send=true</code> (<code>CredentialsForm.tsx:105-113</code>). Es una decisión con consecuencias legales y se toma una vez: Carbon/NN/g sí piden confirmar aquí.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li>⚠ <b>Decisión de Jean:</b> añade un paso antes de <code>onSave</code> (no cambia lo que se guarda ni el servidor). <code>CredentialsForm.tsx</code> + <code>ConfirmDialog</code>.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Credenciales y modo de emisión</h1><span class="sp"></span>{{MODE:test}}<button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll"><div class="x-col-lg"><section class="x-card" style="height:420px"></section></div></div>
+    <div class="x-backdrop"></div>
+    <div class="x-modal" role="alertdialog">
+      <div class="x-modal-h"><div class="grow"><h3>¿Pasar a Producción?</h3></div><button class="x-btn icon" aria-label="Cancelar">{{I:x}}</button></div>
+      <div class="x-modal-b">
+        <div class="x-summary col gap4"><div class="row"><span class="x-badge warn">{{I:alert}}Pruebas</span>{{I:chev-r}}<span class="x-badge ok">{{I:check}}Producción · facturas reales</span></div></div>
+        <ul style="margin:0;padding-left:18px" class="t14">
+          <li>Desde ahora, cada factura y nota crédito que se emita va a la DIAN y tiene validez legal.</li>
+          <li>Aplica a todos los puestos en cuanto recarguen la página.</li>
+          <li>Las facturas de prueba que ya existen no cambian.</li>
+        </ul>
+      </div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">Cancelar</button><button class="x-btn primary lg">Pasar a Producción</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="" data-before-note="Hoy no existe: volver a Pruebas no pide confirmación.">
+  <div class="pg-state-h"><span class="pg-id">A-07</span><h2>Confirmar el regreso a Pruebas</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Volver a Pruebas en una clínica que ya factura en serio es lo <b>más</b> peligroso: lo que se emita después no tendrá validez legal. Por eso esta confirmación es roja.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy, elegir «Sandbox» no muestra ningún aviso (el aviso ámbar solo sale con Producción, <code>CredentialsForm.tsx:105</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>⚠ <b>Decisión de Jean</b> (mismo cambio que A-06).</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Credenciales y modo de emisión</h1><span class="sp"></span>{{MODE:prod}}<button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll"><div class="x-col-lg"><section class="x-card" style="height:420px"></section></div></div>
+    <div class="x-backdrop"></div>
+    <div class="x-modal" role="alertdialog">
+      <div class="x-modal-h"><div class="grow"><h3>¿Volver a Pruebas?</h3></div><button class="x-btn icon" aria-label="Cancelar">{{I:x}}</button></div>
+      <div class="x-modal-b">
+        <div class="x-summary"><div class="row"><span class="x-badge ok">{{I:check}}Producción</span>{{I:chev-r}}<span class="x-badge warn">{{I:alert}}Pruebas · no van a la DIAN</span></div></div>
+        <div class="x-consequence">{{I:alert}}<div><b>Las facturas que se emitan desde ahora no llegarán a la DIAN y no tendrán validez legal.</b> Aplica a todos los puestos. Úselo solo si un técnico se lo pidió.</div></div>
+      </div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">Cancelar</button><button class="x-btn danger lg">Volver a Pruebas</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-08</span><h2>Credenciales: cargando, copia local y resultado de la prueba</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Cargando: «Consultando el modo actual…» con filas de relleno (hoy la tarjeta queda vacía y la etiqueta ya dice <code>stamp.send = false</code> antes de saberlo).</li>
+      <li>Copia local (503): aviso ámbar sin «almacenamiento no disponible»: «No se pudo confirmar el modo en el servidor. Se muestra el último que vio este equipo».</li>
+      <li>Resultado de la prueba separado en dos: «Siigo rechazó las llaves» y «Siigo no responde».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li><code>credentials/page.tsx:33,169</code>; aviso 503 en <code>:157-160</code>; resultado único «Credenciales invalidas o Siigo no disponible» (<code>CredentialsForm.tsx:142</code>), sin tildes.</li>
+      <li>La ruta sí distingue: devuelve <code>error.code</code> de <code>SiigoAuthError</code> (<code>auth_failed</code> vs. <code>service_unavailable</code>/<code>request_timeout</code>, <code>credentials/health/route.ts:31-35</code>), pero la página lo reduce a <code>true/false</code> (<code>credentials/page.tsx:104-114</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>credentials/page.tsx</code> lee <code>error.code</code> (ya llega) y <code>CredentialsForm.tsx</code> pinta uno de dos textos. La ruta no cambia.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Credenciales y modo de emisión</h1><span class="sp"></span>{{MODE:unk}}<button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll" style="display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px">
+      <section class="x-card"><div class="x-card-h"><h3>Cargando</h3></div><div class="x-card-b">
+        <div class="row t13 mut">{{I:loader:x-spin}}Consultando el modo actual…</div>
+        <div class="x-skel" style="width:60%"></div><div class="x-skel" style="width:90%;height:34px"></div><div class="x-skel" style="width:50%"></div><div class="x-skel" style="width:90%;height:34px"></div><div class="x-skel" style="width:100%;height:70px"></div>
+      </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Copia de este equipo · prueba fallida</h3></div><div class="x-card-b">
+        <div class="x-alert warn">{{I:alert}}<div class="grow"><div class="t">No se pudo confirmar el modo en el servidor</div><div class="d">Se muestra el último modo que vio este equipo; puede no ser el actual. No cambie el modo hasta que se confirme. <b>Actualice la página</b> en un minuto.</div></div></div>
+        <div class="x-alert err">{{I:octagon}}<div class="grow"><div class="t">Siigo rechazó las llaves</div><div class="d">Revise que estén bien copiadas del portal de Siigo. No se guardó nada.</div></div></div>
+        <div class="x-alert warn">{{I:clock}}<div class="grow"><div class="t">Siigo no responde</div><div class="d">Las llaves no se pudieron probar. Intente de nuevo en unos minutos.</div></div></div>
+        <div class="x-alert ok">{{I:check}}<div class="grow"><div class="t">Conexión correcta: Siigo aceptó las llaves</div></div></div>
+      </div></section>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-09</span><h2>Catálogo: parte de arriba (respaldo y configuración de emisión)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Título «Mapeo de Catálogo — Provet ↔ Siigo» → «Catálogo: Provet → Siigo» (la palabra «mapeo» queda solo en la ayuda).</li>
+      <li>Estado de guardado con ícono y 3 estados: «Todo guardado», «3 cambios sin guardar», «Cargando…».</li>
+      <li>«Sincronice catálogos arriba» → «Use «Sincronizar catálogos» (más abajo, en la tabla de ítems)». El botón está debajo.</li>
+      <li>«Código EXACTO» en mayúsculas → «el código tal como aparece en Siigo». Ayudas de 11 px → 12 px.</li>
+      <li>Campos con borde y foco iguales al resto (hoy el de respaldo no tiene fondo ni foco propio).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li><code>EmissionSettings.tsx:90</code> (dirección equivocada); <code>mapping/page.tsx:361-365</code> («Pendiente de guardar» también al cargar), <code>:410-419</code>.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>mapping/page.tsx</code>, <code>EmissionSettings.tsx</code>. Textos escritos en los componentes (sin tests que los fijen).</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Catálogo: Provet → Siigo</h1><span class="sp"></span><span class="x-saved warn">{{I:pencil}}3 cambios sin guardar</span>{{MODE:prod}}<button class="x-btn primary sm">{{I:save}}Guardar</button><button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll" style="align-items:stretch">
+      <section class="x-card"><div class="x-card-b gap4">
+        <label class="x-label">Código de respaldo en Siigo</label>
+        <span class="x-help">Se usa cuando una consulta llega de Provet sin ítems. Escriba el código tal como aparece en el catálogo de Siigo. Se guarda con «Guardar» y aplica a todos los puestos.</span>
+        <div class="x-input" style="max-width:320px">CONS-GEN-01</div>
+      </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Configuración de emisión</h3><span class="grow"></span><span class="x-badge ok">{{I:check}}Completa</span></div>
+        <div class="x-card-b"><div class="x-grid3">
+          <div class="x-field"><label class="x-label">Comprobante de factura</label><div class="x-input" style="justify-content:space-between">Factura electrónica de venta (FV-1) {{I:chev-r}}</div><span class="x-help">Se usa en cada factura. Debe estar activo en Siigo Nube.</span></div>
+          <div class="x-field"><label class="x-label">Comprobante de nota crédito</label><div class="x-input" style="justify-content:space-between">Nota crédito electrónica (NC-1) {{I:chev-r}}</div><span class="x-help">Se usa al anular o devolver.</span></div>
+          <div class="x-field"><label class="x-label">Vendedor en Siigo</label><div class="x-input" style="justify-content:space-between">Laura Prueba {{I:chev-r}}</div><span class="x-help">Queda asociado a cada factura emitida desde esta app.</span></div>
+        </div></div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Cliente nuevo en Siigo: valores por defecto</h3></div>
+        <div class="x-card-b"><span class="x-help">Solo se usan si el cliente todavía no existe en Siigo. Recepción puede cambiarlos al facturar.</span>
+          <div class="x-grid2">
+            <div class="x-field"><label class="x-label">Ciudad por defecto</label><div class="x-input" style="justify-content:space-between">Barranquilla (Atlántico) {{I:chev-r}}</div></div>
+            <div class="x-field"><label class="x-label">Responsabilidad fiscal por defecto</label><div class="x-input" style="justify-content:space-between">No responsable de IVA {{I:chev-r}}</div></div>
+          </div></div></section>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-10</span><h2>Catálogo: ítems sin conectar</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Resumen arriba de la tabla: «4 ítems sin producto de Siigo: las consultas que los usen no se pueden facturar».</li>
+      <li>«Sin mapear» → «Sin producto» (rojo, con ícono); «Mapeado» → «Listo» (verde). Etiquetas de 10 px y radio 4 px → badge estándar de 12 px.</li>
+      <li>La explicación de «Sin ítem en Provet» deja de estar solo en el <code>title</code>: se ve como nota bajo el nombre.</li>
+      <li>«Sincronizar Catálogos» en el mismo lugar, con la misma capitalización en las dos tablas.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li><code>CatalogMapping.tsx:102-116</code> (<code>text-[10px]</code>, <code>rounded</code>); <code>:114</code> solo en <code>title</code>; «Catálogos» vs. «catálogos» (<code>CatalogMapping.tsx:58</code>, <code>PaymentMapping.tsx:61</code>).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>CatalogMapping.tsx</code>, <code>PaymentMapping.tsx</code> + <code>Badge</code>. Impuestos «IVA 19 %», «INC» se mantienen (son nombres oficiales).</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Catálogo: Provet → Siigo</h1><span class="sp"></span><span class="x-saved ok">{{I:check}}Todo guardado</span>{{MODE:prod}}<button class="x-btn primary sm" disabled>{{I:save}}Guardar</button><button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll" style="align-items:stretch">
+      <section class="x-panel" style="flex:1">
+        <div class="x-panel-h"><h2>Ítems y servicios</h2><span class="sub">138 de 142 listos</span><span class="grow"></span><button class="x-btn secondary sm">{{I:refresh}}Sincronizar catálogos</button></div>
+        <div class="x-panel-b" style="padding-bottom:0"><div class="x-alert err">{{I:octagon}}<div class="grow"><div class="t">4 ítems sin producto de Siigo</div><div class="d">Las consultas que los usen no se pueden facturar. Elija el producto de Siigo en cada fila y pulse «Guardar».</div></div><button class="x-btn secondary sm">Ver solo esos 4</button></div></div>
+        <div class="x-tablewrap" style="margin-top:8px"><table class="x-table"><thead><tr><th>Código en Provet</th><th>Ítem en Provet</th><th>Producto en Siigo</th><th>Impuesto</th><th>Estado</th></tr></thead><tbody>
+          <tr><td>VAC-012</td><td>Vacuna triple felina</td><td><div class="x-input" style="height:30px;justify-content:space-between;color:var(--muted);width:280px">Elija un producto… {{I:chev-r}}</div></td><td><span class="mut">—</span></td><td><span class="x-badge err">{{I:octagon}}Sin producto</span></td></tr>
+          <tr><td><span class="mut">(sin código)</span></td><td>Baño medicado<span class="x-cell-note" style="max-width:none">Línea sin ítem en Provet: el código cambia entre sincronizaciones</span></td><td><div class="x-input" style="height:30px;justify-content:space-between;color:var(--muted);width:280px">Elija un producto… {{I:chev-r}}</div></td><td><span class="mut">—</span></td><td><span class="x-badge err">{{I:octagon}}Sin producto</span></td></tr>
+          <tr><td>LAB-201</td><td>Hemograma completo</td><td><div class="x-input" style="height:30px;justify-content:space-between;width:280px">LAB-HEMO · Hemograma {{I:chev-r}}</div></td><td>Excluido</td><td><span class="x-badge ok">{{I:check}}Listo</span></td></tr>
+          <tr><td>CON-001</td><td>Consulta general</td><td><div class="x-input" style="height:30px;justify-content:space-between;width:280px">CONS-GEN-01 · Consulta {{I:chev-r}}</div></td><td>Excluido</td><td><span class="x-badge ok">{{I:check}}Listo</span></td></tr>
+          <tr><td>MED-330</td><td>Antipulgas 10 kg<span class="x-cell-note">Archivado en Provet</span></td><td><div class="x-input" style="height:30px;justify-content:space-between;width:280px">ANTP-10 · Antipulgas {{I:chev-r}}</div></td><td>IVA 19 %</td><td><span class="x-badge ok">{{I:check}}Listo</span></td></tr>
+          <tr><td>PEL-010</td><td>Corte de uñas</td><td><div class="x-input" style="height:30px;justify-content:space-between;width:280px">Elija un producto… {{I:chev-r}}</div></td><td><span class="mut">—</span></td><td><span class="x-badge err">{{I:octagon}}Sin producto</span></td></tr>
+        </tbody></table></div>
+        {{PAG:Mostrando <b>1–6</b> de <b>142</b>}}
+      </section>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-11</span><h2>Catálogo: cargando y guardando</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Cargando: «Cargando…» en la cabecera y filas de relleno (hoy dice «Pendiente de guardar» y «Sin ítems para mapear.» mientras carga).</li>
+      <li>Guardando: botón «Guardando…» con giro y deshabilitado; hoy no existe ese estado y se puede pulsar dos veces.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li><code>mapping/page.tsx:361-371</code>; <code>CatalogMapping.tsx:83</code>.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>mapping/page.tsx</code>: un <code>isSaving</code> local que solo pinta el botón. No cambia lo que se guarda.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Catálogo: Provet → Siigo</h1><span class="sp"></span><span class="x-saved mut">{{I:loader:x-spin}}Guardando…</span>{{MODE:prod}}<button class="x-btn primary sm" disabled>{{I:loader:x-spin}}Guardando…</button><button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll" style="align-items:stretch">
+      <div class="x-alert info">{{I:info}}<div>Arriba: así se ve al <b>guardar</b>. Abajo: así se ve la tabla mientras <b>carga</b> (cabecera «Cargando…»).</div></div>
+      <section class="x-panel" style="flex:1">
+        <div class="x-panel-h"><h2>Ítems y servicios</h2><span class="sub row gap4">{{I:loader:x-spin}}Cargando…</span><span class="grow"></span><button class="x-btn secondary sm" disabled>{{I:refresh}}Sincronizar catálogos</button></div>
+        <div class="x-tablewrap"><table class="x-table" aria-busy="true"><thead><tr><th>Código en Provet</th><th>Ítem en Provet</th><th>Producto en Siigo</th><th>Impuesto</th><th>Estado</th></tr></thead><tbody>{{SKEL:9:5}}</tbody></table></div>
+      </section>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-12</span><h2>Catálogo: error al guardar y «otro equipo guardó primero»</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Errores de guardado y de sincronización en <b>rojo</b>, con ícono de error, y no se cierran solos (hoy salen verdes con ✓ y desaparecen a los 2,5 s).</li>
+      <li>Conflicto (409): aviso fijo que dice que <b>sus cambios no se guardaron y se reemplazaron</b> por la versión del otro equipo, cuántos eran y qué hacer.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Toast siempre verde (<code>mapping/page.tsx:456-460</code>). En el 409 la página descarta en silencio las ediciones (<code>:256-262</code>) y el texto del servidor dice «Recargue la página», que ya no hace falta.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li>Toast con tono: <code>mapping/page.tsx</code> + <code>Toast</code> (el mismo de H-10).</li>
+      <li>⚠ <b>Decisión de Jean:</b> el aviso del 409 es solo texto; <b>no</b> se propone conservar las ediciones (eso es lógica de concurrencia). Si se quiere conservarlas, es otra tarea (Opus).</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-subbar"><a class="x-btn secondary sm">{{I:back}}Inicio</a><h1>Catálogo: Provet → Siigo</h1><span class="sp"></span><span class="x-saved ok">{{I:check}}Todo guardado</span>{{MODE:prod}}<button class="x-btn primary sm" disabled>{{I:save}}Guardar</button><button class="x-btn secondary sm">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-scroll" style="align-items:stretch">
+      <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">Otro equipo guardó el catálogo antes que usted: sus 3 cambios no se guardaron</div><div class="d">La pantalla ya muestra la versión guardada desde el otro equipo. Revise las filas que había cambiado, vuelva a elegirlas y pulse «Guardar».</div></div><button class="x-btn icon sm close" aria-label="Cerrar">{{I:x}}</button></div>
+      <section class="x-panel" style="flex:1"><div class="x-panel-h"><h2>Ítems y servicios</h2><span class="sub">138 de 142 listos</span><span class="grow"></span><button class="x-btn secondary sm">{{I:refresh}}Sincronizar catálogos</button></div>
+        <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Código en Provet</th><th>Ítem en Provet</th><th>Producto en Siigo</th><th>Impuesto</th><th>Estado</th></tr></thead><tbody>
+          <tr><td>LAB-201</td><td>Hemograma completo</td><td>LAB-HEMO · Hemograma</td><td>Excluido</td><td><span class="x-badge ok">{{I:check}}Listo</span></td></tr>
+          <tr><td>CON-001</td><td>Consulta general</td><td>CONS-GEN-01 · Consulta</td><td>Excluido</td><td><span class="x-badge ok">{{I:check}}Listo</span></td></tr>
+          <tr><td>VAC-012</td><td>Vacuna triple felina</td><td><span class="mut">Elija un producto…</span></td><td>—</td><td><span class="x-badge err">{{I:octagon}}Sin producto</span></td></tr>
+        </tbody></table></div></section>
+    </div>
+    <div class="x-toasts"><div class="x-toast err" role="alert"><span style="color:#B42318">{{I:octagon:ic16}}</span><div class="grow"><b>No se guardó el catálogo.</b><div class="mut t12">No hay conexión con el servidor. Sus cambios siguen en pantalla: intente «Guardar» de nuevo.</div></div><button class="x-btn icon sm" aria-label="Cerrar">{{I:x}}</button></div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">A-13</span><h2>Mi perfil</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Se quita «Sesión de Caja Activa» y «Turno abierto»: la app no maneja caja ni turnos.</li>
+      <li>«Operador en turno» → nombre y correo; «Vence: …» → «Su sesión vence hoy a las 18:40».</li>
+      <li>«Cerrar Sesión» pasa a secundario (como en Contraseña, Credenciales y Catálogo); hoy es el botón azul principal.</li>
+      <li>La nota «Cerrar todas las sesiones» se acorta y se vuelve un enlace a «Cambiar contraseña».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li><code>profile/page.tsx:55-65</code> (caja verde fija sin estado real), <code>:86</code> (primario), <code>:99-111</code>.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>profile/page.tsx</code>. Textos escritos en la página.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:profile:employee:prod:Camila Ficticia}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:400px">
+      <section class="x-card"><div class="x-card-b gap12">
+        <div class="x-pagehead"><h1>Mi perfil</h1></div>
+        <dl class="x-kv" style="grid-template-columns:90px 1fr"><dt>Nombre</dt><dd class="b">Camila Ficticia</dd><dt>Correo</dt><dd>recepcion.prueba@ejemplo.co</dd><dt>Rol</dt><dd>Recepción</dd></dl>
+        <div class="x-alert info">{{I:clock}}<div>Su sesión vence hoy a las 18:40. Después tendrá que entrar de nuevo; no se pierde nada ya emitido.</div></div>
+        <button class="x-btn secondary lg block">{{I:logout}}Cerrar sesión en este equipo</button>
+        <div class="x-help">¿Dejó la sesión abierta en otro equipo? <a href="#" style="color:var(--blue)">Cambie su contraseña</a>: se cierran todas las demás. Si perdió un equipo, avise al administrador.</div>
+      </div></section>
+    </div></div>
+  </template>
+</section>

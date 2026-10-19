@@ -1,0 +1,251 @@
+<div class="pg-intro">
+  <h1>Cola de consultas, menú y avisos de la app</h1>
+  <p>Misma pantalla: pestañas, búsqueda, filtros, tabla, paginación y botón «Facturar» en el mismo sitio. Cambia el lenguaje del menú y de los estados, el motivo de cada bloqueo se ve en la fila (hoy solo al pasar el cursor) y cada problema de conexión dice qué pasó, qué significa y qué hacer.</p>
+  <p class="muted">Responda por ID: «Q-03 sí», «Q-09 no», «Q-01 cambia X».</p>
+</div>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-01</span><h2>Cola con consultas por facturar (menú incluido)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Menú: «Dashboard» → «Inicio», «Configuración» → «Ajustes», «Perfil» → «Mi perfil». Se muestra quién está conectado. Marca corta: «Facturación · 38 Plus».</li>
+      <li>Etiqueta de modo con ícono y palabras de recepción: «Producción · facturas reales» / «Pruebas · no van a la DIAN» (hoy «timbra DIAN», «Sandbox»).</li>
+      <li>«Refrescar Atenciones» → «Actualizar desde Provet». Búsqueda con etiqueta accesible.</li>
+      <li>Total a la derecha con cifras alineadas; fecha «18/10 10:12» en vez de «2026-10-18».</li>
+      <li>«3 facturadas ocultas» → «3 ya facturadas hoy · ver en el Historial» (enlace).</li>
+      <li>Pestaña activa con borde superior azul y sin salto de 2 px; contadores con texto para lector de pantalla.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Inglés y jerga en el menú y en la etiqueta de modo (<code>NavBar.tsx:18</code>, <code>emissionModeState.ts:166-168</code>).</li>
+      <li>«Consultas» y «atenciones» se mezclan (<code>ConsultationQueue.tsx:120</code>).</li>
+      <li>Tres estilos distintos de selección (pestañas, filtros, menú). Ninguno tiene <code>aria-selected</code>/<code>aria-current</code>.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li><code>NavBar.tsx</code>, <code>EmissionModeTag.tsx</code>, <code>ConsultationQueue.tsx</code>, <code>page.tsx</code> (pestañas), <code>Pagination.tsx</code>.</li>
+      <li>⚠ Las etiquetas del modo viven en <code>emissionModeState.ts:166-168</code> (mapper con tests): microtarea de textos aparte.</li>
+      <li>Mostrar el nombre en el menú: <code>NavBar</code> hoy solo lee la cookie de rol. ⚠ Decisión: si exige leer la sesión en el servidor, se queda sin nombre.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span>
+        <span class="x-search" aria-label="Buscar en la cola">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" role="group" aria-label="Filtrar"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div><span class="grow"></span><a href="#" class="t13" style="color:var(--blue)">3 ya facturadas hoy · ver en el Historial</a></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:14}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-02</span><h2>Cargando la cola</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Filas de relleno del alto real en vez de una fila con «Cargando consultas desde Provet…».</li><li>«Facturar» no aparece hasta que la fila está verificada (hoy aparece deshabilitado sin explicación).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Spec 03 §6 pide skeleton del alto de la fila (<code>ConsultationQueue.tsx:175-178</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li>Componente base <code>TableSkeleton</code> (compartido con H-02).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub row gap4">{{I:loader:x-spin}} Trayendo consultas de Provet…</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary" disabled>{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar</button><button>Sin finalizar en Provet</button><button>Todas</button></div></div>
+      <div class="x-tablewrap"><table class="x-table" aria-busy="true"><thead>{{QHEAD}}</thead><tbody>{{SKEL:13:8}}</tbody></table></div>
+      {{PAG:&nbsp;}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-03</span><h2>Varios PCs a la vez: estados en la fila</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Cada estado dice quién y qué hacer, en la fila y a 12 px (hoy 10 px y a veces solo en el tooltip del botón):
+        <br>«En edición» → «La está revisando Camila · puede abrirla igual».
+        <br>«En proceso» → «Emitiendo · Camila».
+        <br>«Facturada» → «Facturada · FE-1-2187».
+        <br>«Error» → «Resultado sin confirmar · No la facture de nuevo».</li>
+      <li>«Facturar» sigue en su sitio: activo o deshabilitado igual que hoy; lo nuevo es que el motivo se lee en la fila.</li><li>El ícono giratorio solo en «Emitiendo» y quieto si el equipo pide menos movimiento.</li>
+      <li>«Sin verificar» deja de decir «Verificando estado…» cuando en realidad falló la consulta.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Hoy el detalle bajo el badge es de 10 px y puede mostrar texto interno como «(registro sin claim)» o el último error crudo (<code>queueState.ts:164,196,250</code>).</li><li>El motivo del botón deshabilitado solo existe en <code>title</code> (<code>ConsultationQueue.tsx:291-306</code>): no se ve en pantalla táctil ni con teclado.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QueueStateBadge.tsx</code>, <code>ConsultationQueue.tsx</code>.</li><li>⚠ «(registro sin claim)», «Estado de emisión no reconocido: …» y <code>lastError</code> salen de <code>queueState.ts</code> (servidor, con tests): microtarea de textos aparte; el error crudo pasa a «Detalle técnico» solo para administración.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12:states}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-04</span><h2>Consultas sin finalizar en Provet</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Filtro «En curso en Provet» → «Sin finalizar en Provet» (el mismo nombre que el badge).</li><li>La fila dice qué hacer: «Finalícela en Provet para facturar». Hoy eso solo está en el tooltip del botón.</li><li>Arriba, una línea explica por qué no se pueden facturar.</li></ul></div>
+    <div><b>Por qué</b><ul><li>«En curso» y «Sin finalizar» nombran lo mismo con dos palabras distintas (<code>ConsultationQueue.tsx:34-36, 268</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ConsultationQueue.tsx</code>. Solo presentación; el filtro y los conteos no cambian.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">13 sin finalizar</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Por facturar (37)</button><button aria-pressed="true">Sin finalizar en Provet (13)</button><button>Todas (50)</button></div><span class="t13 mut row gap4">{{I:info}} La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Por facturar».</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12:pending}}</tbody></table></div>
+      {{PAG:Mostrando <b>1–13</b> de <b>13</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-05</span><h2>Nada por facturar</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Estado vacío centrado y tranquilo: «No hay consultas por facturar», con la hora de la última actualización y cuántas esperan en Provet.</li><li>El diagnóstico «ventana de sincronización / credenciales de Provet» se reescribe: «Si esperaba ver consultas, avise a administración».</li></ul></div>
+    <div><b>Por qué</b><ul><li>«Sin consultas pendientes.» para el filtro «Todas» no es cierto (<code>ConsultationQueue.tsx:186</code>); el aviso de cola vacía usa jerga (<code>consultationQueueCache.ts:256-258</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ConsultationQueue.tsx</code> + <code>EmptyState</code>. ⚠ El texto de <code>diagnoseEmptyQueue</code> tiene tests (<code>consultationQueueCache.test.ts</code>): microtarea de textos.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:0:no}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">0 por facturar · actualizada 10:41</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (0)</button><button>Sin finalizar en Provet (2)</button><button>Todas (14)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead></table>
+        <div class="x-empty">{{I:check}}<span class="t">No hay consultas por facturar</span><span>Todo lo finalizado en Provet ya está facturado. Hay 2 consultas sin finalizar en Provet.</span><span class="t12">La lista se actualiza sola cada 20 segundos.</span></div></div>
+      {{PAG:Mostrando <b>0</b> de <b>0</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-06</span><h2>Provet no responde (se muestra la última lista)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Hoy se ve, por ejemplo, «Provet /consultation/ falló (HTTP 502).» o «Variable de entorno PROVET_TOKEN_URL no configurada.» (captura real de esta sesión).</li>
+      <li>Propuesta: «Provet no responde» + «Se muestra la lista de las 10:41; puede faltar lo más reciente» + «La app reintenta sola cada 20 s» + «Reintentar ahora». El texto técnico queda plegado en «Detalle para el administrador».</li>
+      <li>Las filas sin verificar no se pueden facturar y lo dicen en la fila.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>El mensaje del servidor llega tal cual al aviso (<code>useConsultationQueue.ts:149,188</code> ← <code>provetApi.ts:199-231</code>): rutas, HTTP y variables de entorno.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ErrorBanner.tsx</code> → <code>Alert</code> con título, texto, acción y detalle plegable; <code>useConsultationQueue.ts</code> separa «qué pasó» (fijo) de «detalle» (texto del servidor). No toca <code>provetApi.ts</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main">
+      <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">Provet no responde</div><div class="d">Se muestra la lista de las 10:41; puede faltar lo más reciente. Lo que ya facturó está a salvo. La app vuelve a intentarlo sola cada 20 segundos.</div>
+        <details class="tech"><summary>Detalle para el administrador</summary>Provet /consultation/ falló (HTTP 502).</details></div><button class="x-btn secondary sm">{{I:refresh}}Reintentar ahora</button></div>
+      <section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · lista de las 10:41</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-07</span><h2>Sin internet · Provet saturado (429) · servidor de la app caído</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Tres causas distintas, tres textos distintos (hoy las tres dicen «No se pudieron consultar las atenciones en Provet.» o el texto crudo):
+        <br><b>Sin internet:</b> «Este equipo no tiene conexión».
+        <br><b>429:</b> «Provet está recibiendo demasiadas consultas; espere 1 minuto».
+        <br><b>500/503 de la app:</b> «El servidor de facturación no responde».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Sin internet hoy se culpa a Provet (<code>useConsultationQueue.ts:28,151</code>): la recepcionista llama a Provet en vez de revisar el cable o el wifi.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>useConsultationQueue.ts</code>: distinguir <code>TypeError</code>/<code>navigator.onLine</code> y el status (429/5xx), que el hook ya recibe. Textos locales del hook. Sin cambios en servicios.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main">
+      <div class="x-alert warn" role="alert">{{I:wifioff}}<div class="grow"><div class="t">Este equipo no tiene conexión a internet</div><div class="d">Revise el cable de red o el wifi. Se muestra la lista de las 10:41. No facture hasta que vuelva la conexión: la app se pone al día sola.</div></div></div>
+      <div class="x-alert warn">{{I:clock}}<div class="grow"><div class="t">Provet está recibiendo demasiadas consultas</div><div class="d">Pidió esperar un momento. La lista se actualiza sola en 1 minuto. No hace falta hacer nada.</div></div></div>
+      <div class="x-alert err">{{I:octagon}}<div class="grow"><div class="t">El servidor de facturación no responde</div><div class="d">No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise a administración.</div><div class="acts"><button class="x-btn secondary sm">{{I:refresh}}Reintentar</button></div></div></div>
+      <section class="x-panel fill" style="opacity:.6">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">lista de las 10:41</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:6}}</tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-08</span><h2>La sesión venció</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Hoy un 401 se ve como «Sesión requerida.» dentro del aviso de Provet, sin botón (<code>routeAuthz.ts:38</code>).</li><li>Propuesta: ventana que tapa la pantalla: «Su sesión terminó (dura 8 horas)» + «Iniciar sesión otra vez». Si había un panel abierto sin emitir, se avisa que hay que volver a abrir la consulta.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Sin esto la persona sigue intentando y cada acción falla con un mensaje distinto.</li></ul></div>
+    <div><b>Implementación</b><ul><li>⚠ <b>Decisión de Jean:</b> exige que <code>apiClient.ts</code> avise de un 401 a la página (un evento); es lógica de cliente, no fiscal. Componente nuevo <code>SessionExpiredDialog</code>. Alternativa mínima sin tocar <code>apiClient</code>: solo cambiar el texto del aviso y añadir el botón.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12}}</tbody></table></div></section></main>
+    <div class="x-backdrop"></div>
+    <div class="x-modal" role="alertdialog" style="width:460px">
+      <div class="x-modal-h">{{I:lock:ic20}}<div class="grow"><h3>Su sesión terminó</h3></div></div>
+      <div class="x-modal-b"><p style="margin:0">Por seguridad, la sesión dura 8 horas. Inicie sesión otra vez para seguir facturando.</p><p class="t13 mut" style="margin:0">Las facturas ya emitidas están a salvo. Si tenía una consulta abierta sin emitir, ábrala de nuevo después de entrar.</p></div>
+      <div class="x-modal-f"><button class="x-btn primary lg">{{I:login}}Iniciar sesión</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-09</span><h2>Modo Pruebas visible en toda la app</h2><span class="pg-ab">Opción A</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>En modo Pruebas, además de la etiqueta, una franja ámbar fina bajo el menú: «Modo Pruebas: nada de lo que emita llega a la DIAN ni tiene validez legal».</li><li>En Producción no hay franja (estado normal). Si no se pudo verificar el modo, la etiqueta es roja con «?» y la franja lo dice.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Hoy la única señal es una etiqueta pequeña arriba a la derecha. El riesgo real es emitir en Pruebas creyendo que es real (o al revés), y una etiqueta de 12 px se ignora.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>NavBar.tsx</code> + <code>EmissionModeTag.tsx</code> (ya leen el modo). Opción B: solo la etiqueta, más grande. <b>Recomiendo A</b>: es barata y evita el error más caro.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:employee:test:Camila Ficticia}}
+    <div style="background:var(--warn-bg);color:var(--warn-text);border-bottom:1px solid #E9C46A;padding:6px 16px;font-size:13px;display:flex;gap:8px;align-items:center">{{I:alert}}<b>Modo Pruebas:</b> nada de lo que emita llega a la DIAN ni tiene validez legal. Úselo solo para practicar.</div>
+    {{TABS:queue}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-10</span><h2>Las tres etiquetas de modo</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Mismos colores en todas las pantallas: Producción verde, Pruebas ámbar, sin verificar rojo. Hoy, en Credenciales, Producción es <b>rojo</b> y Pruebas verde (<code>CredentialsForm.tsx:23-26</code>).</li><li>Cada etiqueta lleva ícono y explica al pasar el cursor (y con lector de pantalla).</li></ul></div>
+    <div><b>Por qué</b><ul><li>El mismo estado no puede cambiar de color entre pantallas (SAP Fiori: estados con el mismo significado en toda la app).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>EmissionModeTag.tsx</code>, <code>CredentialsForm.tsx</code> (ver A-xx en Ajustes).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}
+    <main class="x-main" style="padding-top:24px"><section class="x-panel"><div class="x-panel-b col gap16">
+      <div class="row gap16">{{MODE:prod}}<span class="t13">Las facturas van a la DIAN y tienen validez legal. Estado normal.</span></div>
+      <div class="row gap16">{{MODE:test}}<span class="t13">Las facturas NO van a la DIAN. Solo para practicar o probar.</span></div>
+      <div class="row gap16">{{MODE:unk}}<span class="t13">La app no pudo confirmar el modo con el servidor. La emisión queda bloqueada hasta confirmarlo (ver E-12).</span></div>
+    </div></section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-11</span><h2>Error de pantalla y página no encontrada</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Un solo título para los dos errores de la app: «Esta pantalla no cargó».</li><li>«Recargar» en <code>global-error</code> recarga de verdad (hoy llama a <code>reset()</code>).</li><li>El código de referencia, en una caja que se puede copiar, a 12 px (hoy 10 px).</li><li>Se quita el emoji ⚠️ y se usan los mismos estilos (hoy <code>global-error</code> trae colores a mano).</li></ul></div>
+    <div><b>Por qué</b><ul><li><code>error.tsx:25</code> y <code>global-error.tsx:63</code> dicen lo mismo con distintas palabras y tamaños.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>error.tsx</code>, <code>global-error.tsx</code>, <code>not-found.tsx</code>. ⚠ Cambiar <code>reset()</code> por recargar la página es comportamiento: decisión de Jean.</li></ul></div>
+  </div>
+  <template class="frame">
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;padding:0 48px">
+      <div class="x-card" style="max-width:440px;justify-self:center"><div class="x-card-b" style="padding:24px;gap:12px">
+        <div class="row" style="color:var(--err-text)">{{I:octagon:ic20}}<span class="t18 b" style="color:var(--text)">Esta pantalla no cargó</span></div>
+        <p style="margin:0">Algo falló al mostrar esta pantalla. Las facturas emitidas y el historial están a salvo.</p>
+        <p class="t13 mut" style="margin:0">Si estaba emitiendo una factura, no la emita otra vez: revise primero la cola o el historial.</p>
+        <div class="row"><button class="x-btn primary">{{I:refresh}}Volver a intentar</button><button class="x-btn secondary">{{I:home}}Ir a la cola</button></div>
+        <div class="x-summary t12"><span class="mut">Código para soporte:</span> <b>4f2a91c0</b></div>
+      </div></div>
+      <div class="x-card" style="max-width:440px;justify-self:center"><div class="x-card-b" style="padding:24px;gap:12px">
+        <div class="row mut">{{I:search:ic20}}<span class="t18 b" style="color:var(--text)">Esta página no existe</span></div>
+        <p style="margin:0">La dirección está mal escrita o la página cambió de lugar.</p>
+        <div class="row"><button class="x-btn primary">{{I:home}}Ir a la cola</button></div>
+      </div></div>
+    </div>
+  </template>
+</section>

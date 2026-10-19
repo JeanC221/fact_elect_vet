@@ -1,0 +1,269 @@
+<div class="pg-intro">
+  <h1>Emitir una factura (panel lateral)</h1>
+  <p>Mismo panel de 480 px a la derecha, mismos campos en el mismo orden y el botón de emitir abajo. Cambia: el título dice a quién se factura, los campos se agrupan en Cliente / Pago / Lo que se factura, el botón queda <b>siempre visible</b> (hoy se va al fondo del panel y en 1366×768 hay que bajar para verlo), el botón dice el valor, y cuando está deshabilitado se ve por qué.</p>
+  <p class="muted">Responda por ID: «E-01 sí», «E-02 B», «E-09 cambia X».</p>
+  <p class="muted">Todos los datos son ficticios. Los mensajes «de la DIAN» y «de Siigo» que se ven en los recuadros textuales son ejemplos inventados: en la app se muestra el texto real, sin cambiarlo.</p>
+</div>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-01</span><h2>Panel listo para emitir</h2><span class="pg-ab">Opción A · recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Título: «Edición Rápida · 48210» → «Facturar consulta #48210» + cliente, paciente y fecha.</li>
+      <li>Pie fijo con el resumen «Total · Pagado · Cuadra ✓», el botón «Emitir factura de $ 85.000» y el modo («Se envía a la DIAN · Producción»).</li>
+      <li>«Tipo ID» → «Tipo de documento»; «Número / NIT» → «Número de documento»; «Monto pagado (COP)» → «Valor pagado», sin «$ … COP» repetido.</li>
+      <li>Dirección, ciudad y responsabilidad fiscal se pliegan con su explicación (hoy el aviso es de 10 px, <code>QuickEditDrawer.tsx:278</code>). ⚠ Si hay error en esos campos, la sección se abre sola.</li>
+      <li>Etiquetas asociadas a sus campos (lector de pantalla) y foco visible.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>El pie está dentro del área que se desplaza (<code>QuickEditDrawer.tsx:185,417</code>): con un formulario largo el botón queda fuera de la pantalla.</li>
+      <li>GOV.UK «revisar antes de enviar»: el resumen junto al botón es la confirmación, sin otro clic.</li>
+      <li>NIST IR 7865: el título con nombre y paciente evita facturar al cliente equivocado.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> + componente base <code>Drawer</code> (cabecera, cuerpo con scroll, pie fijo). Mismo <code>canSubmit</code>, misma lógica.</li><li>⚠ Plegar dirección/ciudad: decisión de Jean (hoy siempre visibles).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer" role="dialog" aria-label="Facturar consulta #48210">{{DHEAD}}<div class="x-drawer-b">{{DFORM}}</div>{{DFOOT}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-01B</span><h2>Confirmación aparte antes de emitir</h2><span class="pg-ab">Opción B</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia respecto a A</b><ul><li>Al pulsar «Emitir» aparece una ventana con el resumen y «Sí, emitir a la DIAN».</li></ul></div>
+    <div><b>Opinión (crítica)</b><ul><li><b>No la recomiendo.</b> Recepción emite decenas de facturas al día. Una confirmación en cada una se acepta sin leer en dos días (NN/g), y suma un clic al flujo principal.</li><li>El riesgo real (cliente o valor equivocado) se cubre mejor con A: título con nombre, resumen y valor en el botón.</li><li>Para anular y para notas crédito (poco frecuentes) sí hay confirmación (H-07, H-13).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> + <code>ConfirmDialog</code>. Ctrl+Enter abriría la ventana en vez de emitir.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">{{DFORM}}</div>{{DFOOT}}</aside>
+    <div class="x-backdrop" style="z-index:35"></div>
+    <div class="x-modal" style="z-index:36;width:440px" role="alertdialog">
+      <div class="x-modal-h"><div class="grow"><h3>¿Emitir la factura a la DIAN?</h3></div></div>
+      <div class="x-modal-b"><div class="x-summary"><dl class="x-kv" style="grid-template-columns:100px 1fr"><dt>Cliente</dt><dd><b>María Pérez Prueba</b> · CC 1.045.678.901</dd><dt>Paciente</dt><dd>Max</dd><dt>Valor</dt><dd class="b">$ 85.000 · Efectivo</dd></dl></div><p class="t13 mut" style="margin:0">Queda emitida ante la DIAN. Si después hay un error, se corrige con una nota crédito.</p></div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">Volver</button><button class="x-btn primary lg">{{I:send}}Sí, emitir a la DIAN</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-02</span><h2>Faltan datos: el botón dice qué falta</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Los errores de los campos suben de 10 px a 12 px, con ícono, y aparecen <b>después</b> de que la persona toca el campo o intenta emitir (hoy se ven en rojo apenas abre el panel).</li>
+      <li>Sobre el botón deshabilitado, una lista corta: «Falta: número de documento · correo válido · forma de pago». Al pulsar un ítem, el cursor va al campo.</li>
+      <li>«Falta correo» / «Correo electrónico inválido» → «Revise el correo: le falta algo después de la arroba».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Hoy «Emitir Factura» queda gris sin motivo visible cuando falta la forma de pago o el valor no cuadra (<code>QuickEditDrawer.tsx:170,280,286</code>).</li><li>GOV.UK: resumen de errores con enlace a cada campo.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> (estado «tocado» local + lista de motivos derivada de las mismas condiciones de <code>canSubmit</code>).</li><li>⚠ Los textos de validación están en <code>consultationQueue.ts:294-351</code> (zod, con tests): microtarea de textos aparte.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">{{DFORM:id,mail,pay}}</div>
+      {{DFOOT:{"disabled":true,"sum":false,"note":"<div class=\"x-alert warn\" style=\"padding:8px 10px\"><div class=\"grow\"><div class=\"t\">Para emitir falta:</div><div class=\"d\"><a href=\"#\">número de documento</a> · <a href=\"#\">correo válido</a> · <a href=\"#\">forma de pago</a></div></div></div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-03</span><h2>El pago no cuadra con el total</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>La barra de cuadre usa pesos con formato (hoy «85000 COP» crudo, <code>ReconciliationBar.tsx:24,30,43</code>) y dice la diferencia en palabras: «Faltan $ 5.000».</li><li>Se ve también con el editor de valor cerrado (hoy solo cambia el color del número, <code>QuickEditDrawer.tsx:296</code>).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Spec 03 §3.3 pide la franja con «Diferencia» y el botón deshabilitado: hoy el motivo solo se nota por el color rojo.</li><li>⚠ La barra compara con <code>detail.total</code> y el botón con la suma de líneas (<code>:140,306</code>): pueden contradecirse. Se anota como hallazgo; la propuesta muestra un solo total.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ReconciliationBar.tsx</code>, <code>QuickEditDrawer.tsx</code>. ⚠ Unificar qué total compara la barra toca la regla de cuadre: decisión de Jean (Opus si se toca).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">{{DFORM:amt}}
+      <div class="x-recon"><div><div class="mut">Total de la consulta</div><div class="v">$ 85.000</div></div><div><div class="mut">Pagado</div><div class="v">$ 80.000</div></div><div class="bad"><div>Diferencia</div><div class="v row gap4">{{I:alert}}Faltan $ 5.000</div></div></div>
+    </div>
+      {{DFOOT:{"disabled":true,"sum":false,"note":"<div class=\"x-alert err\" style=\"padding:8px 10px\"><div class=\"grow\"><div class=\"t\">El valor pagado no cuadra: faltan $ 5.000</div><div class=\"d\">Corrija el valor pagado o revise las líneas en Provet.</div></div></div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-04</span><h2>Algo que solo administración puede arreglar</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Ítem sin producto de Siigo: la línea se marca en la tabla («Sin producto en Siigo») y el aviso dice a quién pedirlo, sin nombres de pantallas que recepción no ve.</li>
+      <li>«Falta configurar el tipo de documento y el vendedor de Siigo en Ajustes → Mapeo de Catálogo» → «Falta una configuración de Siigo. Avise a administración; usted no puede arreglarlo desde aquí».</li>
+      <li>El detalle técnico («código X sin mapear») queda en «Detalle para administración».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Hoy el aviso manda a la recepcionista a «Ajustes → Mapeo de Catálogo», que no puede abrir (<code>QuickEditDrawer.tsx:326-334</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>. Para administración se conserva el texto actual con el enlace a la pantalla. <code>unmappedItemDetail</code> (<code>provetToSiigo.ts:267-272</code>) no se toca: se envuelve.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert err">{{I:octagon}}<div class="grow"><div class="t">«Desparasitante oral» no tiene producto en Siigo</div><div class="d">Sin eso la factura saldría sin IVA o con un código desconocido. Avise a administración para que lo configure; después vuelva a abrir esta consulta.</div><details class="tech"><summary>Detalle para administración</summary>Código Provet DESP-ORAL-01 sin mapear · Ajustes → Catálogo</details></div></div>
+      {{DFORM:unmapped}}</div>
+      {{DFOOT:{"disabled":true}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-05</span><h2>Otra persona tiene abierta esta consulta</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Texto único (hoy hay dos versiones: «solo se acepta la primera» y «el primero en emitir gana», <code>EditLockNotice.tsx:22-23</code>).</li>
+      <li>Propuesta: «Camila tiene abierta esta consulta desde las 10:42. Si las dos la emiten, la DIAN recibe solo la primera; la segunda se bloquea». Botones: «Cerrar» (principal) y «La facturo yo».</li>
+      <li>«No se pudo comprobar si otro puesto la tiene abierta» agrega «Puede seguir; si ve dudas, pregunte en recepción».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>«Continuar de todos modos» no dice qué pasa; «gana» suena a juego.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>EditLockNotice.tsx</code> (textos locales, sin tests de texto). Misma lógica de toma del bloqueo.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert warn" role="alert">{{I:pencil}}<div class="grow"><div class="t">Camila Ficticia tiene abierta esta consulta desde las 10:42</div><div class="d">Si las dos la emiten, solo vale la primera; la segunda queda bloqueada. Pregúntele antes de seguir.</div><div class="acts"><button class="x-btn primary sm">Cerrar</button><button class="x-btn secondary sm">La facturo yo</button></div></div></div>
+      {{DFORM}}</div>
+      {{DFOOT}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-06</span><h2>Ya la están emitiendo o ya se facturó en otro PC</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Aviso arriba con título y la acción como botón, no como texto subrayado (hoy «Cerrar» y «Revisé los datos» parecen enlaces de 4 px de radio, <code>QuickEditDrawer.tsx:203,210</code>).</li><li>El botón de emitir se reemplaza por el motivo: «No se puede emitir: ya está facturada (FE-1-2187)».</li></ul></div>
+    <div><b>Por qué</b><ul><li>El botón gris sin texto obliga a adivinar.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>. Los textos vienen de <code>drawerRowStatus.ts</code> (con tests): se conservan; solo cambia cómo se muestran.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert ok" role="status">{{I:check}}<div class="grow"><div class="t">Ya está facturada</div><div class="d">Esta consulta ya fue facturada (factura FE-1-2187) desde otro puesto.</div><div class="acts"><button class="x-btn primary sm">Cerrar</button></div></div></div>
+      <div class="x-alert info">{{I:loader}}<div class="grow"><div class="t">Otro caso: la están emitiendo</div><div class="d">Camila está emitiendo esta factura en este momento. Espere; no la emita aquí.</div></div></div>
+      <div class="x-alert warn">{{I:alert}}<div class="grow"><div class="t">Otro caso: Provet cambió la consulta</div><div class="d">Provet cambió esta consulta mientras la tenía abierta (total o líneas). Revise los datos antes de emitir.</div><div class="acts"><button class="x-btn secondary sm">{{I:check}}Ya revisé los datos</button></div></div></div>
+      {{DFORM}}</div>
+      {{DFOOT:{"disabled":true,"sum":false,"label":"No se puede emitir: ya está facturada"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-07</span><h2>Emitiendo (y Siigo ocupado)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Se quita el desenfoque (spec 03 §6 prohíbe vidrio esmerilado; hoy <code>backdrop-blur-sm</code>, <code>QuickEditDrawer.tsx:187</code>).</li><li>El progreso queda en el pie, donde estaba el botón, y el formulario se ve atenuado: se sigue viendo a quién se factura.</li><li>«Servidor de facturación ocupado · Reintentando (2/5)» → «Siigo está ocupado. Reintentando… intento 2 de 5. No cierre el panel».</li></ul></div>
+    <div><b>Por qué</b><ul><li>Hoy el aviso de reintento aparece en la página, <b>debajo</b> del fondo oscuro del panel, y su «X» no cierra nada (<code>ErrorBanner.tsx:50-57</code>, <code>page.tsx:178</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> recibe <code>retryAttempt</code> (ya existe en <code>page.tsx</code>).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b" style="opacity:.55;pointer-events:none">{{DFORM}}</div>
+      <div class="x-drawer-f"><div class="x-alert info" role="status">{{I:loader:x-spin}}<div class="grow"><div class="t">Emitiendo la factura a la DIAN…</div><div class="d">Siigo está ocupado. Reintentando: intento 2 de 5. Puede tardar hasta 2 minutos. No cierre el panel ni recargue.</div></div></div><button class="x-btn primary lg block" disabled>{{I:loader:x-spin}}Emitiendo…</button></div></aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-08</span><h2>La DIAN rechazó la factura</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Aviso rojo con tres partes: qué pasó, el mensaje de la DIAN <b>textual</b> en un recuadro, y qué hacer (corregir en Siigo Nube, no reemitir aquí).</li><li>El botón queda bloqueado con el motivo.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Hoy se dice «corríjala y reenvíela desde Siigo Nube» sin mostrar por qué la rechazó (<code>page.tsx:401</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>. ⚠ Mostrar el motivo exige que la respuesta de emisión traiga los errores de la DIAN: si hoy no los trae, el recuadro se omite y se enlaza a la fila del historial (H-05). Verificar antes de implementar.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">La DIAN rechazó la factura FE-1-2191</div>
+        <div class="x-summary t13" style="margin-top:6px;color:var(--text)"><div class="t12 mut b">Mensaje de la DIAN (textual)</div><code style="background:none;padding:0">Regla FAD06: El correo del adquiriente no es válido.</code></div>
+        <div class="d" style="margin-top:6px"><b>Qué hacer:</b> no la emita otra vez aquí (se duplicaría). Corrija el dato en Siigo Nube y reenvíela desde allá.</div></div></div>
+      {{DFORM}}</div>
+      {{DFOOT:{"disabled":true,"sum":false,"label":"Rechazada: se corrige en Siigo Nube"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-09</span><h2>Error que la persona puede corregir (se ve el texto amable, no el crudo)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>Arreglo de fondo:</b> el panel muestra hoy <code>{errorDetail ?? errorMessage}</code> (<code>QuickEditDrawer.tsx:415</code>, <code>page.tsx:468</code>): el detalle crudo de Siigo <b>reemplaza</b> al mensaje traducido. Puede salir en inglés o «No se pudo construir el payload de factura.»</li>
+      <li>Propuesta: título = mensaje traducido (ya existe en <code>errorTranslator.ts</code>); el texto de Siigo va plegado en «Mensaje de Siigo (textual)».</li>
+      <li>El botón rápido («Corregir documento») lleva el cursor al campo.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Es el error más visible de todo el diagnóstico: la traducción existe y no se muestra.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code> (orden de los dos textos) + <code>page.tsx</code>: «payload» sale del texto local (<code>:358</code>). No toca el traductor.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">El dígito de verificación no corresponde al NIT</div><div class="d">Corrija el NIT o su dígito (ej. 900123456-8) y reintente. No se creó ninguna factura.</div><div class="acts"><button class="x-btn secondary sm">{{I:pencil}}Corregir documento</button></div><details class="tech"><summary>Mensaje de Siigo (textual)</summary>The identification check digit is invalid.</details></div></div>
+      {{DFORM}}</div>
+      {{DFOOT:{"label":"Reintentar emisión de $ 85.000"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-10</span><h2>No se sabe si la factura se creó (Siigo no respondió)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>El texto actual se conserva (es correcto: «No sabemos si la factura se creó. No la vuelva a emitir…», <code>errorTranslator.ts:44</code>) y gana título, plazo y a quién avisar.</li>
+      <li>Se quita «No enviada — reintentar» (<code>ErrorBanner.tsx:92</code>), que contradice al texto de <code>service_unavailable</code>.</li>
+      <li>El botón de emitir se reemplaza por «Cerrar»; la fila de la cola mostrará el resultado.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Es el caso que puede duplicar una factura ante la DIAN: el mensaje tiene que ser lo único en pantalla.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>, <code>ErrorBanner.tsx</code>. El bloqueo ya existe (<code>emissionHolds</code>); solo cambia la presentación.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">No sabemos si la factura se creó</div><div class="d">No la vuelva a emitir: la cola mostrará el resultado en unos segundos.</div><div class="d" style="margin-top:6px"><b>Qué hacer:</b> cierre este panel. La fila dirá «Facturada» o volverá a «Por facturar». Si en 30 minutos sigue «Resultado sin confirmar», avise a administración.</div></div></div>
+      <div style="opacity:.55">{{DFORM}}</div></div>
+      <div class="x-drawer-f"><button class="x-btn primary lg block">Cerrar el panel</button></div></aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-11</span><h2>No se pudo confirmar el modo (Pruebas o Producción)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Sin «Sandbox» ni «timbrar»: «No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión está bloqueada».</li><li>«Reintentar» como botón normal de 12 px (hoy 10 px, <code>EmissionModeBanner.tsx:43</code>).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Recepción no sabe qué es «Sandbox» ni «timbrar» (<code>emissionModeState.ts:118-125</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>EmissionModeBanner.tsx</code>. ⚠ Textos en <code>EMISSION_GATE_MESSAGES</code> (mapper con tests <code>emissionModeState.test.ts</code>): microtarea de textos.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert err" role="alert">{{I:question}}<div class="grow"><div class="t">No se pudo confirmar si la app está en Producción o en Pruebas</div><div class="d">Para no emitir una factura sin validez, la emisión queda bloqueada hasta confirmarlo. Pulse «Reintentar»; si sigue igual en 5 minutos, avise a administración.</div><div class="acts"><button class="x-btn secondary sm">{{I:refresh}}Reintentar</button></div></div></div>
+      {{DFORM}}</div>
+      {{DFOOT:{"disabled":true,"sum":false,"label":"Bloqueado hasta confirmar el modo"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-12</span><h2>Consulta con nota crédito en Provet o totales que no cuadran</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>El aviso se divide en qué pasó y qué hacer, con los dos valores en grande.</li><li>«Confirmo que el neto mostrado es correcto.» → «Revisé las líneas: el valor a facturar es $ 70.000» (nombra la cifra).</li></ul></div>
+    <div><b>Por qué</b><ul><li>«Neto» no se sabe a qué cifra se refiere (<code>QuickEditDrawer.tsx:398</code>); el aviso actual es un párrafo de 4 líneas a 12 px.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>. La casilla y su efecto (<code>netConfirmed</code>) no cambian.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert err">{{I:alert}}<div class="grow"><div class="t">Los totales de Provet no cuadran</div>
+        <div class="row gap16" style="margin:6px 0"><div><div class="t12">La factura de Provet dice</div><div class="t16 b">$ 85.000</div></div><div><div class="t12">Las líneas suman</div><div class="t16 b">$ 70.000</div></div></div>
+        <div class="d">Si es una devolución que ya está en la consulta, confirme abajo el valor de las líneas. Si no, corrija la consulta en Provet antes de emitir.</div></div></div>
+      <label class="x-check x-summary"><span class="x-box"></span><span>Revisé las líneas: el valor a facturar es <b>$ 70.000</b></span></label>
+      {{DFORM}}</div>
+      {{DFOOT:{"disabled":true,"sum":false,"label":"Emitir factura de $ 70.000"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">E-13</span><h2>Factura emitida</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>El aviso de éxito dice número, cliente y valor; el CUFE no va en el aviso (hoy un código largo partido con <code>break-all</code>, <code>page.tsx:400,475</code>).</li><li>Si quedó «esperando a la DIAN», el aviso es ámbar y explica que no hay que hacer nada (hoy «guardada como borrador … pendiente de timbrar», en verde).</li><li>La fila pasa a «Facturada · FE-1-2191» un momento antes de salir de «Por facturar».</li></ul></div>
+    <div><b>Por qué</b><ul><li>«Borrador» y «timbrar» confunden; el verde para algo pendiente no es honesto.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>page.tsx</code> (textos locales <code>:400-404</code>) + <code>Toast</code> con tono (H-10).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:3}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">36 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (36)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>
+        <tr class="sel"><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge ok">{{I:check}}Facturada · FE-1-2191</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr>
+        {{QROWS:10}}</tbody></table></div>
+      {{PAG}}
+    </section></main>
+    <div class="x-toasts"><div class="x-toast" role="status"><span style="color:#1E7A4C">{{I:check:ic16}}</span><div class="grow"><b>Factura FE-1-2191 emitida</b><div class="mut t12">María Pérez Prueba · $ 85.000 · aceptada por la DIAN</div></div><button class="x-btn icon sm" aria-label="Cerrar">{{I:x}}</button></div>
+    <div class="x-toast warn" role="status"><span style="color:#B7791F">{{I:clock:ic16}}</span><div class="grow"><b>Otro caso: factura FE-1-2192 enviada, esperando a la DIAN</b><div class="mut t12">No hay que hacer nada. El estado se actualiza solo en el Historial.</div></div><button class="x-btn icon sm" aria-label="Cerrar">{{I:x}}</button></div></div>
+  </template>
+</section>

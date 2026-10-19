@@ -8275,6 +8275,110 @@ no se corrió en esta microtarea (solo docs); la última medición de bundle es 
 
 ---
 
+## 15. Tarea 14 — Pulido de UI/UX (desglose)
+
+Planificación (2026-10-19, Opus, sesión de solo investigación y mockups, base `06990d8`). Pedido de Jean: que la app se
+vea como lo que es (software de facturación de una clínica: sobrio, claro, denso, sin adornos) y sea **más amigable**
+para recepción y para Andrea, **sin rediseñar**: mismas pantallas, misma estructura, cada acción en el mismo lugar. Todos
+los estados cuentan (carga, vacío, éxito, advertencia, error, caídas, 429, sesión vencida, sin conexión, otro PC, respuesta
+perdida, rechazo DIAN, confirmaciones irreversibles, modo Pruebas/Producción). **No se tocó `src/`.**
+
+> **Estado: ESPERANDO LA ELECCIÓN DE JEAN.** Las microtareas de §15.4 son un **borrador**: no se ejecuta ninguna hasta que
+> Jean responda por ID («E-01 sí», «H-07 B», «Q-08 no») y se reescriba §15.4 solo con lo aprobado (paso 7 del encargo).
+
+### 15.1 Entregables de esta sesión
+
+| Qué | Dónde |
+|---|---|
+| Mockups «antes → propuesta», autónomos (CSS/JS en línea, sin dependencias externas), 1366×768 y 1920×1080, datos ficticios | `docs/ui/mockups/*.html` (fuente en `docs/ui/mockups/_src/`, se regeneran con `node docs/ui/mockups/_src/build.mjs`) |
+| Capturas «antes» de cada pantalla y estado (Playwright, `next start` + Postgres 16 local con TLS, APIs interceptadas, datos ficticios) | `docs/ui/antes/*.png` + `docs/ui/antes/INDICE.md` (cómo se forzó cada estado y qué no se pudo forzar) |
+| Investigación (fuentes) · diagnóstico · sistema visual · decisiones ⚠ | `docs/ui/mockups/index.html` |
+| Tabla de 38 mensajes hoy → propuesta, con su origen | `docs/ui/mockups/07-mensajes.html` |
+
+IDs de los mockups: **L-** login (10) · **Q-** cola, menú y avisos globales (11) · **E-** panel de emisión (13 + E-01B) ·
+**H-** historial, anulación y notas crédito (13 + H-07B) · **A-** ajustes, credenciales, catálogo, perfil (13) ·
+**AD-** paneles de administración (12 + AD-04B) · **M-** mensajes (38).
+
+### 15.2 Diagnóstico (resumen; el detalle con archivo:línea está en cada tarjeta de los mockups)
+
+1. **El panel de emisión oculta el mensaje traducido:** `QuickEditDrawer.tsx:415` pinta `errorDetail ?? errorMessage` y
+   `page.tsx:468` le pasa el `detail` crudo de Siigo ⇒ se ve el texto del servidor (a veces inglés, o «payload», `page.tsx:358`)
+   en vez de la traducción de `errorTranslator.ts` (que está en `src/services/`, no en `src/mappers/`).
+2. **«Emitir Factura» se sale de la pantalla en 1366×768:** el pie está dentro del `<aside>` que desplaza
+   (`QuickEditDrawer.tsx:185,417`). Y se deshabilita sin motivo visible en varios casos (`:170,280,286,296`).
+3. **Errores pintados como éxito:** el toast es único, verde con ✓, 3 s, sin `role` (`page.tsx:155,473`), usado también para
+   rechazos DIAN y errores; en Catálogo igual (`mapping/page.tsx:456-460`).
+4. **Jerga y datos internos visibles:** `PROVET_TOKEN_URL`/`HTTP 502` (de `provetApi.ts` vía `useConsultationQueue.ts:149,188`),
+   «Sandbox · no timbra» (`emissionModeState.ts:166-168`), `stamp.send`/`.env`/§2.1 (Credenciales), «(registro sin claim)»
+   (`queueState.ts:250`), «Draft» (`invoiceHistory.ts:304`), «huérfanos», ids de evento crudos en Auditoría.
+5. **Producción cambia de color:** verde en `EmissionModeTag.tsx:8-12`, rojo en `CredentialsForm.tsx:23-26`.
+6. **Irreversibles:** anulación titulada con el GUID de Siigo, motivo preseleccionado, botón azul normal, Ctrl+Enter confirma;
+   tras respuesta perdida/409 el botón vuelve a activarse mientras el texto dice «no la vuelva a emitir»
+   (`CreditNoteModal.tsx:31,45,57,90`; igual en `PartialCreditNoteDrawer.tsx:118`). Cambio de modo y desbloqueo sin confirmación clara.
+7. **Estados que faltan:** sin internet se culpa a Provet (`useConsultationQueue.ts:28`); 401 = «Sesión requerida.» sin acción;
+   login sin red no dice nada (`LoginForm.tsx:41-48`); recargas de historial sin indicador; sin skeleton (spec 03 §6).
+8. **Consistencia y accesibilidad:** ~14 variantes de botón primario/secundario, 7 estilos de insignia, **97 usos de texto
+   de 10–11 px** (`text-2xs`, `text-[10px]`, `text-[11px]`) incluidos errores de validación y detalle de rechazos, **0
+   `focus-visible`** en `src/`, inputs con `focus:outline-none`, borde de campo `#E2E8F0` (1,23:1 sobre blanco), motivos solo en `title`.
+9. **Datos:** total del historial sin formato (`InvoiceHistory.tsx:165`), barra de cuadre con números crudos
+   (`ReconciliationBar.tsx:24-43`), las NC no se distinguen de las facturas, «$ X COP» doble, fechas `YYYY-MM-DD`.
+
+### 15.3 Sistema visual mínimo (propuesta)
+
+Misma paleta del spec 03 + **4 tokens** (`danger` #B42318/#912018 · `info` #0B3D91/#E8F0FC/#B3CCF2 · `input-border`
+#8090A6 (3,25:1) · anillo de foco `clinical-blue` 2 px) y **9 componentes base** en `src/components/ui/`: `Button` (primary,
+secondary, danger, ghost, icon; 28/32/40 px), `Badge` (ícono + texto, 5 tonos), `Alert` (título · texto · acciones · detalle
+plegable), `Toast` (tono; error/advertencia no se cierran solos), `Drawer` (480 px, pie fijo, Esc, foco), `ConfirmDialog`
+(resumen + consecuencia + verbo exacto), `EmptyState`, `TableSkeleton`, `SegmentedControl`. Escala de texto 12/13/14/16/18
+(nada < 12 px); espacio 4/8/12/16/24; radio 6 px. Fuente del sistema (sin Inter: no se carga hoy y la CSP impide CDNs).
+
+### 15.4 Microtareas — BORRADOR (se reescribe con lo que Jean apruebe)
+
+Reglas comunes: cero cambios en `src/mappers` fiscales, `src/services`, `src/schemas`, rutas API, validaciones y textos
+literales de DIAN/Siigo (se envuelven); tests verdes sin debilitarlos; gates `npx tsc --noEmit`, `npx vitest run`,
+`env -u NODE_ENV npx next build`; **aceptación con capturas antes/después** (`docs/ui/antes/` + `docs/ui/despues/<id>/`,
+mismo script de captura). Merge a `main` solo con «mergea» de Jean.
+
+- [ ] **14.1 — Tokens y foco global** — Modelo: **Sonnet** · `tailwind.config.ts`, `src/app/globals.css` · aceptación: foco
+  visible en todos los controles (Tab por la cola), scrollbar con tokens · `feat(ui): tokens T14 y foco visible`
+- [ ] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
+  repo lo permite sin jsdom; si no, de las funciones de clases) · migra `StatusBadge`, `QueueStateBadge`, `ErrorBanner` sin
+  cambiar textos · `feat(ui): componentes base Button/Badge/Alert`
+- [ ] **14.3 — Drawer, ConfirmDialog, Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*`
+  (solo crear; los usan las siguientes) · `feat(ui): componentes base de overlays y estados`
+- [ ] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
+- [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
+- [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
+- [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` — solo si Jean aprueba ⚠
+- [ ] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
+- [ ] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
+- [ ] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
+- [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
+- [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
+- [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
+- [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06 «venció» toca `proxy.ts` ⇒ Opus aparte)
+- [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
+- [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
+- [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
+- [ ] **14.18a/b — Paneles de administración** (AD-01…AD-11) — Sonnet · (a) `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`; (b) `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
+- [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`
+- [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,
+  `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,
+  `creditNoteQueue.ts`; (c) `queueState.ts` (servidor); (d) `invoiceClaimsAdmin.ts`, `auditAdmin.ts`, `historyRepairAdmin.ts`,
+  `stalePendingAdmin.ts`, `dianStatusPanel.ts`, `credentials.ts`, `auth.ts`, `healthCheck.ts` (etiquetas) · una microtarea por
+  letra; cada texto nuevo con su test
+- [ ] **14.21 — Capturas «después» y cierre de T14** — Sonnet · `docs/ui/despues/`, este archivo
+
+Orden: 14.1 → 14.2 → 14.3 → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.
+
+### 15.5 Preguntas para Jean (las ⚠ de los mockups)
+
+Están en `docs/ui/mockups/index.html` → «Decisiones que tocan comportamiento», con mi recomendación en cada una:
+E-01/E-01B (confirmación por emisión: **no**), plegar dirección/ciudad, H-07/H-07B, H-09, Q-08, Q-09, Q-11, A-06/A-07,
+L-06, AD-04/AD-04B, AD-12, E-03 y A-12 (estas dos, fuera de T14).
+
+---
+
 ## 16. Fase M — Varios PCs a la vez (desglose)
 
 Planificación (2026-10-14, Opus, sesión de solo planificación, base `38fd41b`). Pedido de Jean: con 4–5 PCs abiertos
@@ -9867,3 +9971,24 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   M.10 dejó una sola definición en `src/test/pgRouteHarness.ts` (`createEmissionSchema`).
   Migrarlas al helper evita que una migración futura deje una copia vieja. Fuera de M.10 (tocar suites ya cerradas).
   Fuente: `/code-review high` de M.10 (#6).
+- **(T14 diag, abierto, medio) El total de una nota crédito parcial en el historial podría ser el de la factura original.**
+  El servidor arma la fila de la NC copiando el `formSnapshot` de la factura (`invoiceHistoryStore.ts:384` →
+  `invoiceHistory.ts:333`; igual en la anulación, `:288`) y la tabla toma `total = formSnapshot.paidAmount`
+  (`invoiceHistory.ts:457`). Deducido del código, **no verificado con datos**. Destino: verificar con una NC parcial de
+  sandbox; si se confirma, microtarea propia (Opus: monto de un documento DIAN mostrado), no T14.
+- **(T14 diag, abierto, bajo) La barra de cuadre y el botón de emitir comparan totales distintos.** `ReconciliationBar`
+  recibe `detail.total` (`QuickEditDrawer.tsx:306`) y `balanced` usa `sumQuickEditItems` (`:140`): con NC o descuadre la
+  barra puede decir «Balanceado» mientras el panel dice que no cuadra. Regla de cuadre ⇒ fuera de T14 (Opus).
+- **(T14 diag, abierto, bajo) Catálogo: un 409 al guardar descarta en silencio las ediciones locales**
+  (`mapping/page.tsx:256-262`). T14 solo propone el aviso honesto (A-12); conservarlas es otra tarea.
+- **(T14 diag, abierto, bajo) Credenciales: el placeholder dice «dejar en blanco para mantener» pero el esquema exige las 5
+  llaves** (`CredentialsForm.tsx:67` vs `credentials.ts:26-29`): para cambiar solo el modo hay que reescribirlas. T14 corrige
+  el texto (A-05); separar modo y llaves es comportamiento.
+- **(T14 diag, abierto, bajo) «Actualizar» de Emisiones bloqueadas no recarga la sección de notas crédito parciales**
+  (`InvoiceClaimsPanel.tsx:67`). Propuesto en AD-06 (⚠ decisión).
+- **(T14 diag, abierto, bajo) Login exige 8 caracteres y el cambio de contraseña 10** (`auth.ts:28` vs `:39,65`); «Correo
+  o usuario» pero el campo es `type="email"` (`LoginForm.tsx:64,68`).
+- **(T14 diag, abierto, bajo) Paginación fuera de rango tras un sondeo:** si la cola se achica, `page` no se re-acota
+  (`ConsultationQueue.tsx:68,92-95`) ⇒ tabla vacía y «Mostrando 31–30 de 30».
+- **(T14 diag, abierto, bajo) `HealthCheckStatus` pone `isConnected=false` al empezar cada refresco** (`:39`): la franja
+  parpadea cada 60 s y dice «Sistema de monitoreo activo» aunque un servicio esté caído. Propuesto en A-01/A-03.

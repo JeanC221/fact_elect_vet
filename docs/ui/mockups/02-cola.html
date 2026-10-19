@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>T14 Cola</title>
+<style>/* ==========================================================================
+   T14 — Sistema visual mínimo (propuesta). Estilos de la APP dentro de los
+   marcos de mockup. Cada clase .x-* corresponde a un componente base que se
+   implementaría en Tailwind (ver 00-sistema.html → «Cómo se implementa»).
+   Paleta = 03_UI_UX_DESIGN_SPEC.md + 4 tokens nuevos (info, danger, focus,
+   neutral-strong). La app no tiene modo oscuro: los marcos son siempre claros.
+   ========================================================================== */
+.app {
+  --cool-grey: #F4F6F8;
+  --white: #FFFFFF;
+  --text: #1A202C;
+  --muted: #5A6A85;
+  --line: #E2E8F0;
+  --line-strong: #CBD5E1;        /* nuevo: borde de botones secundarios y segmentos (decorativo) */
+  --blue: #0052CC;
+  --blue-hover: #0043A4;
+  --blue-active: #00317A;
+  --blue-soft: #E8F0FC;          /* nuevo: fondo «info» y fila seleccionada */
+  --blue-soft-border: #B3CCF2;
+  --ok-text: #0F5132; --ok-bg: #D1E7DD; --ok-border: #BADACC;
+  --warn-text: #664D03; --warn-bg: #FFF3CD; --warn-border: #FFECB5;
+  --err-text: #842029; --err-bg: #F8D7DA; --err-border: #F5C2C7;
+  --danger: #B42318;             /* nuevo: botón de acción irreversible (blanco 5.9:1) */
+  --danger-hover: #912018;
+  --focus: #0052CC;
+  --input-border: #8090A6;       /* nuevo: borde de campo 3,25:1 sobre blanco (WCAG 1.4.11) */
+
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px; line-height: 1.45; color: var(--text); background: var(--cool-grey);
+  font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+  text-align: left;
+}
+.app *, .app *::before, .app *::after { box-sizing: border-box; }
+.app button, .app input, .app select { font: inherit; color: inherit; }
+.app :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.app .mut { color: var(--muted); }
+.app .t12 { font-size: 12px; } .app .t13 { font-size: 13px; } .app .t14 { font-size: 14px; }
+.app .t16 { font-size: 16px; } .app .t18 { font-size: 18px; }
+.app .b { font-weight: 600; }
+.app .row { display: flex; align-items: center; gap: 8px; }
+.app .col { display: flex; flex-direction: column; gap: 8px; }
+.app .grow { flex: 1; min-width: 0; }
+.app .gap4 { gap: 4px; } .app .gap12 { gap: 12px; } .app .gap16 { gap: 16px; }
+.app .ic { width: 14px; height: 14px; flex: none; display: inline-block; vertical-align: -2px; }
+.app .ic16 { width: 16px; height: 16px; }
+.app .ic20 { width: 20px; height: 20px; }
+.app .mark { outline: 2px dashed #D97706; outline-offset: 2px; } /* resalta lo que cambia */
+
+/* ---------- NavBar ---------- */
+.x-nav { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 16px;
+  background: var(--white); border-bottom: 1px solid var(--line); }
+.x-nav .brand { font-weight: 700; color: var(--blue); font-size: 15px; margin-right: 12px; white-space: nowrap; }
+.x-nav a { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 6px;
+  font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.x-nav a:hover { background: var(--cool-grey); color: var(--text); }
+.x-nav a[aria-current="page"] { color: var(--blue); background: var(--blue-soft); }
+.x-nav .sp { flex: 1; }
+.x-nav .user { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Etiqueta de modo (Pruebas / Producción) ---------- */
+.x-mode { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.x-mode.prod { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-mode.test { color: var(--warn-text); background: var(--warn-bg); border-color: #E9C46A; }
+.x-mode.unk  { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+
+/* ---------- Pestañas ---------- */
+.x-tabs { display: flex; gap: 4px; padding: 8px 16px 0; flex: none; }
+.x-tab { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 6px 6px 0 0;
+  border: 1px solid var(--line); border-bottom: none; background: transparent; font-size: 14px; font-weight: 600; color: var(--muted); }
+.x-tab[aria-selected="true"] { background: var(--white); color: var(--text); box-shadow: inset 0 3px 0 var(--blue); }
+.x-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; background: var(--cool-grey); color: var(--text); border: 1px solid var(--line); }
+.x-count.alert { background: var(--err-bg); color: var(--err-text); border-color: var(--err-border); }
+
+/* ---------- Panel / tarjeta ---------- */
+.x-main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 16px 16px; gap: 8px; }
+.x-panel { background: var(--white); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-height: 0; }
+.x-panel.fill { flex: 1; }
+.x-panel-h { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.x-panel-h h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.x-panel-h .sub { font-size: 13px; color: var(--muted); }
+.x-panel-b { padding: 12px 16px; }
+
+/* ---------- Botones (5 variantes, 2 tamaños) ---------- */
+.x-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: 6px; border: 1px solid transparent; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.x-btn.sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.x-btn.lg { height: 40px; padding: 0 16px; font-size: 14px; }
+.x-btn.primary { background: var(--blue); color: #fff; }
+.x-btn.primary:hover { background: var(--blue-hover); }
+.x-btn.secondary { background: var(--white); color: var(--text); border-color: var(--line-strong); }
+.x-btn.secondary:hover { background: var(--cool-grey); }
+.x-btn.danger { background: var(--danger); color: #fff; }
+.x-btn.danger:hover { background: var(--danger-hover); }
+.x-btn.ghost { background: transparent; color: var(--blue); }
+.x-btn.ghost:hover { background: var(--blue-soft); }
+.x-btn.icon { width: 32px; padding: 0; background: transparent; color: var(--muted); }
+.x-btn.icon.sm { width: 28px; }
+.x-btn.icon:hover { background: var(--cool-grey); color: var(--text); }
+.x-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.x-btn.block { width: 100%; }
+.x-spin { animation: xspin 1s linear infinite; }
+@keyframes xspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .x-spin { animation: none; } }
+
+/* ---------- Badge de estado (siempre ícono + texto) ---------- */
+.x-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid;
+  font-size: 12px; font-weight: 600; white-space: nowrap; }
+.x-badge.ok { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-badge.warn { color: var(--warn-text); background: var(--warn-bg); border-color: #E9C46A; }
+.x-badge.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+.x-badge.info { color: #0B3D91; background: var(--blue-soft); border-color: var(--blue-soft-border); }
+.x-badge.neutral { color: var(--muted); background: var(--cool-grey); border-color: var(--line); }
+.x-badge .ic { width: 12px; height: 12px; }
+.x-cell-note { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+
+/* ---------- Aviso (Qué pasó / Qué significa / Qué hacer) ---------- */
+.x-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; border: 1px solid; font-size: 13px; }
+.x-alert .ic { width: 16px; height: 16px; margin-top: 1px; }
+.x-alert .t { font-weight: 600; font-size: 13px; }
+.x-alert .d { margin-top: 2px; }
+.x-alert .acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.x-alert .tech { margin-top: 6px; font-size: 12px; opacity: .9; }
+.x-alert .tech summary { cursor: pointer; }
+.x-alert.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-border); }
+.x-alert.warn { color: var(--warn-text); background: var(--warn-bg); border-color: #F2DC9B; }
+.x-alert.ok { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+.x-alert.info { color: #0B3D91; background: var(--blue-soft); border-color: var(--blue-soft-border); }
+.x-alert .x-btn.secondary { border-color: currentColor; background: rgba(255,255,255,.7); color: inherit; }
+.x-alert .close { margin-left: auto; }
+
+/* ---------- Toast ---------- */
+.x-toast { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 10px; align-items: flex-start; width: 380px;
+  padding: 12px 14px; border-radius: 6px; background: var(--white); border: 1px solid var(--ok-border);
+  box-shadow: 0 6px 20px rgba(26,32,44,.14); font-size: 13px; z-index: 40; }
+.x-toast.warn { }
+
+/* ---------- Tabla ---------- */
+.x-tablewrap { flex: 1; min-height: 0; overflow: auto; }
+.x-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.x-table th { position: sticky; top: 0; background: #F8FAFC; z-index: 1; text-align: left; font-size: 12px; font-weight: 600; color: var(--muted);
+  padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.x-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; height: 44px; white-space: nowrap; }
+.x-table td.wrap { white-space: normal; }
+.app .clip { display: block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-table tr:hover td { background: #F8FAFC; }
+.x-table tr.sel td { background: var(--blue-soft); }
+.x-table .actions { text-align: right; white-space: nowrap; }
+.x-skel { height: 12px; border-radius: 3px; background: linear-gradient(90deg, #EDF1F5 0%, #E2E8F0 50%, #EDF1F5 100%); }
+
+/* ---------- Barra de herramientas / filtros ---------- */
+.x-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.x-seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.x-seg button { height: 30px; padding: 0 12px; border: 0; border-right: 1px solid var(--line-strong); background: var(--white); font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.x-seg button:last-child { border-right: 0; }
+.x-seg button[aria-pressed="true"] { background: var(--blue); color: #fff; }
+.x-search { display: inline-flex; align-items: center; gap: 6px; height: 32px; width: 280px; padding: 0 10px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; }
+
+/* ---------- Paginación ---------- */
+.x-pag { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); flex: none; }
+.x-pag .sp { flex: 1; }
+.x-select { height: 30px; padding: 0 8px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); font-size: 13px; }
+
+/* ---------- Formularios ---------- */
+.x-field { display: flex; flex-direction: column; gap: 4px; }
+.x-label { font-size: 13px; font-weight: 600; color: var(--text); }
+.x-label .opt { font-weight: 400; color: var(--muted); }
+.x-input { height: 34px; padding: 0 10px; border: 1px solid var(--input-border); border-radius: 6px; background: var(--white); font-size: 14px; display: flex; align-items: center; }
+.x-input.err { border-color: #B42318; box-shadow: inset 0 0 0 1px #B42318; }
+.x-input.ro { background: var(--cool-grey); color: var(--muted); border-color: var(--line); }
+.x-help { font-size: 12px; color: var(--muted); }
+.x-ferr { font-size: 12px; color: var(--err-text); font-weight: 600; display: flex; gap: 4px; align-items: center; }
+.x-fok { font-size: 12px; color: var(--ok-text); display: flex; gap: 4px; align-items: center; }
+
+/* ---------- Drawer lateral (480 px) ---------- */
+.x-backdrop { position: absolute; inset: 0; background: rgba(15,23,42,.40); z-index: 20; }
+.x-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 480px; background: var(--white); z-index: 30; display: flex; flex-direction: column;
+  border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(26,32,44,.12); }
+.x-drawer.wide { width: 560px; }
+.x-drawer-h { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; gap: 8px; flex: none; }
+.x-drawer-h h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.x-drawer-b { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.x-drawer-f { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--white); }
+.x-sec { display: flex; flex-direction: column; gap: 8px; }
+.x-sec-t { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.x-kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; font-size: 13px; }
+.x-kv dt { color: var(--muted); } .x-kv dd { margin: 0; }
+
+/* ---------- Barra de cuadre de pagos ---------- */
+.x-recon { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+.x-recon > div { padding: 8px 10px; border-right: 1px solid var(--line); }
+.x-recon > div:last-child { border-right: 0; }
+.x-recon .v { font-size: 15px; font-weight: 700; }
+.x-recon .ok { background: var(--ok-bg); color: var(--ok-text); }
+.x-recon .bad { background: var(--err-bg); color: var(--err-text); }
+
+/* ---------- Modal de confirmación ---------- */
+.x-modal { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 520px; background: var(--white); z-index: 30;
+  border-radius: 8px; box-shadow: 0 20px 48px rgba(15,23,42,.28); display: flex; flex-direction: column; }
+.x-modal-h { padding: 16px 20px 0; display: flex; gap: 12px; align-items: flex-start; }
+.x-modal-h h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.x-modal-b { padding: 12px 20px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
+.x-modal-f { padding: 12px 20px 16px; display: flex; justify-content: flex-end; gap: 8px; }
+.x-summary { border: 1px solid var(--line); border-radius: 6px; background: #F8FAFC; padding: 10px 12px; }
+.x-consequence { display: flex; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--err-bg); color: var(--err-text); font-size: 13px; }
+.x-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.x-box { width: 16px; height: 16px; border: 1.5px solid var(--input-border); border-radius: 3px; flex: none; margin-top: 2px; background: var(--white); }
+.x-box.on { background: var(--blue); border-color: var(--blue); position: relative; }
+.x-box.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* ---------- Estado vacío / carga ---------- */
+.x-empty { padding: 40px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.x-empty .t { font-size: 15px; font-weight: 600; color: var(--text); }
+.x-empty .ic { width: 24px; height: 24px; color: #94A3B8; }
+
+/* ---------- Tarjetas de ajustes ---------- */
+.x-card { background: var(--white); border: 1px solid var(--line); border-radius: 6px; }
+.x-card-h { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.x-card-h h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.x-card-b { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.x-choice { border: 1px solid var(--line-strong); border-radius: 6px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; background: var(--white); }
+.x-choice.on { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); background: #F7FAFF; }
+.x-radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--input-border); flex: none; margin-top: 3px; }
+.x-choice.on .x-radio { border: 5px solid var(--blue); }
+.x-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.x-toasts { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 40; }
+.x-toasts .x-toast { position: static; }
+
+/* 05-ajustes */
+.x-center { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.x-authcard { width: 384px; background: var(--white); border: 1px solid var(--line); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 1px 2px rgba(26,32,44,.06); }
+.x-authcard h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
+.x-authcard .lead { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.x-pw { position: relative; display: flex; }
+.x-pw .x-input { flex: 1; padding-right: 72px; }
+.x-pw .x-btn { position: absolute; right: 3px; top: 3px; height: 28px; }
+.x-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+.x-col-md { width: 100%; max-width: 448px; display: flex; flex-direction: column; gap: 12px; }
+.x-col-lg { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
+.x-pagehead { display: flex; align-items: center; gap: 12px; }
+.x-pagehead h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.x-pagehead .sub { font-size: 13px; color: var(--muted); }
+.x-svc { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.x-svc:last-child { border-bottom: 0; }
+.x-svc .n { font-weight: 600; font-size: 14px; }
+.x-linkrow { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; background: var(--white); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.x-linkrow .sp { flex: 1; }
+.x-subbar { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--white); border-bottom: 1px solid var(--line); }
+.x-subbar h1 { margin: 0; font-size: 16px; font-weight: 600; }
+.x-subbar .sp { flex: 1; }
+.x-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.x-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.x-saved { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.x-saved.ok { color: var(--ok-text); } .x-saved.warn { color: var(--warn-text); } .x-saved.mut { color: var(--muted); }
+
+/* 06-admin */
+.ad-page { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+.ad-col { width: 760px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.ad-col.narrow { width: 448px; }
+.ad-crumb { display: flex; align-items: center; gap: 12px; }
+.ad-crumb h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.ad-purpose { font-size: 13px; color: var(--muted); margin: 0; }
+.ad-purpose b { color: var(--text); font-weight: 600; }
+.ad-cut { height: 22px; overflow: hidden; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; background: var(--white); opacity: .7; }
+.ad-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ad-item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ad-item.attn { border-color: var(--err-border); }
+.ad-item.warn { border-color: #E9C46A; }
+.ad-item-h { display: flex; align-items: center; gap: 8px; }
+.ad-item-h .who { font-weight: 600; }
+.ad-meta { font-size: 12px; color: var(--muted); }
+.ad-raw { border: 1px solid var(--line); background: #F8FAFC; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.ad-raw .lbl { font-size: 12px; font-weight: 600; color: var(--muted); display: block; margin-bottom: 2px; }
+.ad-raw code { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.ad-confirm { border: 1px solid var(--err-border); background: #FFF7F7; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text); }
+.ad-confirm .t { font-weight: 600; color: var(--err-text); display: flex; gap: 6px; align-items: center; }
+.ad-sub { font-size: 13px; font-weight: 600; margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }
+.ad-tech { font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--muted); }
+.ad-row-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ad-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ad-sum { border: 1px solid var(--line); border-radius: 6px; background: var(--white); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ad-sum .n { font-size: 20px; font-weight: 700; }
+.ad-sum.attn { border-color: var(--err-border); } .ad-sum.attn .n { color: var(--err-text); }
+.ad-sum.warn { border-color: #E9C46A; } .ad-sum.warn .n { color: var(--warn-text); }
+.ad-sum.ok { border-color: var(--ok-border); } .ad-sum.ok .n { color: var(--ok-text); }
+.ad-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 1100px; max-width: 100%; }
+.x-cell-note.wide { max-width: 300px; }
+.app a.ad-sum { text-decoration: none; color: var(--text); }
+.app .ad-raw code, .app .ad-tech { background: none; padding: 0; }
+.ad-item-h .who { white-space: nowrap; }
+
+/* Página de revisión (alrededor de los marcos). Sí sigue el tema del visor. */
+:root {
+  --pg-bg: #EEF1F5; --pg-surface: #FFFFFF; --pg-fg: #1A202C; --pg-muted: #5A6A85; --pg-line: #D5DCE5;
+  --pg-accent: #0052CC; --pg-accent-soft: #E8F0FC; --pg-before: #8A5A00; --pg-after: #0F5132;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --pg-bg: #12161D; --pg-surface: #1A2029; --pg-fg: #E6EAF0; --pg-muted: #9AA8BC; --pg-line: #2C3542;
+  --pg-accent: #7FB0FF; --pg-accent-soft: #1B2B45; --pg-before: #E8B65A; --pg-after: #6FD3A0; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --pg-bg: #12161D; --pg-surface: #1A2029; --pg-fg: #E6EAF0; --pg-muted: #9AA8BC; --pg-line: #2C3542;
+  --pg-accent: #7FB0FF; --pg-accent-soft: #1B2B45; --pg-before: #E8B65A; --pg-after: #6FD3A0; color-scheme: dark }
+body { background: var(--pg-bg); color: var(--pg-fg); font: 14px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 48px; }
+.pg { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.pg-intro a, .pg-why a, .pg .tbl a { color: var(--pg-accent); }
+.pg h1 { font-size: 22px; margin: 0; text-wrap: balance; }
+.pg h2 { font-size: 18px; margin: 0; text-wrap: balance; }
+.pg h3 { font-size: 15px; margin: 0; }
+.pg p { margin: 0; max-width: 80ch; }
+.pg-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.pg-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-nav a { padding: 4px 10px; border: 1px solid var(--pg-line); border-radius: 6px; text-decoration: none; background: var(--pg-surface); font-size: 13px; color: var(--pg-fg); }
+.pg-nav a[aria-current="page"] { border-color: var(--pg-accent); color: var(--pg-accent); background: var(--pg-accent-soft); font-weight: 600; }
+.pg-size { display: inline-flex; border: 1px solid var(--pg-line); border-radius: 6px; overflow: hidden; }
+.pg-size button { border: 0; background: var(--pg-surface); color: var(--pg-fg); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.pg-size button[aria-pressed="true"] { background: var(--pg-accent); color: var(--pg-bg); font-weight: 600; }
+.pg-size button:focus-visible, .pg-tabs button:focus-visible, .pg-nav a:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; }
+.pg-intro { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pg-state { background: var(--pg-surface); border: 1px solid var(--pg-line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pg-state-h { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+.pg-id { font: 600 12px/1 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--pg-muted); }
+.pg-tabs { display: inline-flex; gap: 4px; }
+.pg-tabs button { border: 1px solid var(--pg-line); background: transparent; color: var(--pg-fg); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.pg-tabs button[aria-pressed="true"] { background: var(--pg-accent-soft); border-color: var(--pg-accent); color: var(--pg-accent); font-weight: 600; }
+.pg-why { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; font-size: 13px; }
+.pg-why div { min-width: 0; }
+.pg-why > div > b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--pg-muted); margin-bottom: 2px; }
+.pg-why ul { margin: 0; padding-left: 18px; }
+.pg-ab { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--pg-line); }
+.pg-before { color: var(--pg-before); } .pg-after { color: var(--pg-after); }
+.stage { overflow: auto; border: 1px solid var(--pg-line); border-radius: 6px; background: var(--pg-bg); max-width: 100%; }
+.stage-inner { transform-origin: 0 0; }
+.stage img { display: block; max-width: none; }
+.shot-missing { padding: 24px; color: var(--pg-muted); font-size: 13px; }
+.pg table.tbl { border-collapse: collapse; width: 100%; font-size: 13px; }
+.pg .tblwrap { overflow-x: auto; }
+.pg table.tbl th, .pg table.tbl td { border-bottom: 1px solid var(--pg-line); padding: 6px 8px; text-align: left; vertical-align: top; }
+.pg table.tbl th { font-size: 12px; color: var(--pg-muted); white-space: nowrap; }
+.pg-intro code, .pg-why code, .pg .tbl code, .pg .sys code { font: 12px ui-monospace, Consolas, monospace; background: var(--pg-accent-soft); padding: 1px 4px; border-radius: 3px; }
+.pg .muted { color: var(--pg-muted); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-octagon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-loader" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.22-8.56"/></symbol>
+<symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+<symbol id="i-question" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-wifioff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 4.17-2.65"/><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.36"/><path d="m2 2 20 20"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 5L2 7"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></symbol>
+<symbol id="i-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6"/><path d="M16 12h-6"/><path d="M12 16h-2"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-login" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+</svg>
+
+<div class="pg" data-before-base="../antes/">
+<div class="pg-top"><nav class="pg-nav" aria-label="Pantallas"><a href="index.html">Resumen</a><a href="01-login.html">Login</a><a href="02-cola.html" aria-current="page">Cola</a><a href="03-emitir.html">Emitir factura</a><a href="04-historial.html">Historial y notas crédito</a><a href="05-ajustes.html">Ajustes</a><a href="06-admin.html">Administración</a><a href="07-mensajes.html">Mensajes</a></nav>
+<div class="pg-size" role="group" aria-label="Tamaño de pantalla"><button type="button" data-size="s">1366 × 768</button><button type="button" data-size="l">1920 × 1080</button></div>
+</div>
+<div class="pg-intro">
+  <h1>Cola de consultas, menú y avisos de la app</h1>
+  <p>Misma pantalla: pestañas, búsqueda, filtros, tabla, paginación y botón «Facturar» en el mismo sitio. Cambia el lenguaje del menú y de los estados, el motivo de cada bloqueo se ve en la fila (hoy solo al pasar el cursor) y cada problema de conexión dice qué pasó, qué significa y qué hacer.</p>
+  <p class="muted">Responda por ID: «Q-03 sí», «Q-09 no», «Q-01 cambia X».</p>
+</div>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-01</span><h2>Cola con consultas por facturar (menú incluido)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Menú: «Dashboard» → «Inicio», «Configuración» → «Ajustes», «Perfil» → «Mi perfil». Se muestra quién está conectado. Marca corta: «Facturación · 38 Plus».</li>
+      <li>Etiqueta de modo con ícono y palabras de recepción: «Producción · facturas reales» / «Pruebas · no van a la DIAN» (hoy «timbra DIAN», «Sandbox»).</li>
+      <li>«Refrescar Atenciones» → «Actualizar desde Provet». Búsqueda con etiqueta accesible.</li>
+      <li>Total a la derecha con cifras alineadas; fecha «18/10 10:12» en vez de «2026-10-18».</li>
+      <li>«3 facturadas ocultas» → «3 ya facturadas hoy · ver en el Historial» (enlace).</li>
+      <li>Pestaña activa con borde superior azul y sin salto de 2 px; contadores con texto para lector de pantalla.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Inglés y jerga en el menú y en la etiqueta de modo (<code>NavBar.tsx:18</code>, <code>emissionModeState.ts:166-168</code>).</li>
+      <li>«Consultas» y «atenciones» se mezclan (<code>ConsultationQueue.tsx:120</code>).</li>
+      <li>Tres estilos distintos de selección (pestañas, filtros, menú). Ninguno tiene <code>aria-selected</code>/<code>aria-current</code>.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li><code>NavBar.tsx</code>, <code>EmissionModeTag.tsx</code>, <code>ConsultationQueue.tsx</code>, <code>page.tsx</code> (pestañas), <code>Pagination.tsx</code>.</li>
+      <li>⚠ Las etiquetas del modo viven en <code>emissionModeState.ts:166-168</code> (mapper con tests): microtarea de textos aparte.</li>
+      <li>Mostrar el nombre en el menú: <code>NavBar</code> hoy solo lee la cookie de rol. ⚠ Decisión: si exige leer la sesión en el servidor, se queda sin nombre.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span>
+        <span class="x-search" aria-label="Buscar en la cola"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" role="group" aria-label="Filtrar"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div><span class="grow"></span><a href="#" class="t13" style="color:var(--blue)">3 ya facturadas hoy · ver en el Historial</a></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48246</b></td><td><span class="clip">Hernán Vargas Demo</span><span class="x-cell-note">CC 72.111.909</span></td><td>Pelusa<span class="x-cell-note">Felino</span></td><td class="num">$ 99.000</td><td>Transferencia</td><td>18/10 <span class="mut">13:24</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48249</b></td><td><span class="clip">Clínica Amigos Peludos SAS</span><span class="x-cell-note">NIT 901.555.222-1</span></td><td>Thor<span class="x-cell-note">Canino</span></td><td class="num">$ 410.000</td><td>Tarjeta crédito</td><td>17/10 <span class="mut">14:31</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div>
+      <div class="x-pag"><span>Mostrando <b>1–15</b> de <b>37</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-02</span><h2>Cargando la cola</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Filas de relleno del alto real en vez de una fila con «Cargando consultas desde Provet…».</li><li>«Facturar» no aparece hasta que la fila está verificada (hoy aparece deshabilitado sin explicación).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Spec 03 §6 pide skeleton del alto de la fila (<code>ConsultationQueue.tsx:175-178</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li>Componente base <code>TableSkeleton</code> (compartido con H-02).</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito</button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub row gap4"><svg class="ic x-spin" aria-hidden="true"><use href="#i-loader"/></svg> Trayendo consultas de Provet…</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary" disabled><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar</button><button>Sin finalizar en Provet</button><button>Todas</button></div></div>
+      <div class="x-tablewrap"><table class="x-table" aria-busy="true"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr><tr><td><div class="x-skel" style="width:60%"></div></td><td><div class="x-skel" style="width:80%"></div></td><td><div class="x-skel" style="width:55%"></div></td><td><div class="x-skel" style="width:50%"></div></td><td><div class="x-skel" style="width:65%"></div></td><td><div class="x-skel" style="width:45%"></div></td><td><div class="x-skel" style="width:70%"></div></td><td><div class="x-skel" style="width:40%"></div></td></tr></tbody></table></div>
+      <div class="x-pag"><span>&nbsp;</span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-03</span><h2>Varios PCs a la vez: estados en la fila</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Cada estado dice quién y qué hacer, en la fila y a 12 px (hoy 10 px y a veces solo en el tooltip del botón):
+        <br>«En edición» → «La está revisando Camila · puede abrirla igual».
+        <br>«En proceso» → «Emitiendo · Camila».
+        <br>«Facturada» → «Facturada · FE-1-2187».
+        <br>«Error» → «Resultado sin confirmar · No la facture de nuevo».</li>
+      <li>«Facturar» sigue en su sitio: activo o deshabilitado igual que hoy; lo nuevo es que el motivo se lee en la fila.</li><li>El ícono giratorio solo en «Emitiendo» y quieto si el equipo pide menos movimiento.</li>
+      <li>«Sin verificar» deja de decir «Verificando estado…» cuando en realidad falló la consulta.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Hoy el detalle bajo el badge es de 10 px y puede mostrar texto interno como «(registro sin claim)» o el último error crudo (<code>queueState.ts:164,196,250</code>).</li><li>El motivo del botón deshabilitado solo existe en <code>title</code> (<code>ConsultationQueue.tsx:291-306</code>): no se ve en pantalla táctil ni con teclado.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QueueStateBadge.tsx</code>, <code>ConsultationQueue.tsx</code>.</li><li>⚠ «(registro sin claim)», «Estado de emisión no reconocido: …» y <code>lastError</code> salen de <code>queueState.ts</code> (servidor, con tests): microtarea de textos aparte; el error crudo pasa a «Detalle técnico» solo para administración.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>La está revisando Camila</span><span class="x-cell-note wide">desde las 10:42 · puede abrirla igual</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge info"><svg class="ic" aria-hidden="true"><use href="#i-loader"/></svg>Emitiendo · Camila</span><span class="x-cell-note">desde las 10:44</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Facturada · FE-1-2187</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge err"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg>Resultado sin confirmar</span><span class="x-cell-note wide">No la facture de nuevo · avise a administración</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>Sin verificar</span><span class="x-cell-note wide">No se pudo comprobar · espere o recargue</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div>
+      <div class="x-pag"><span>Mostrando <b>1–15</b> de <b>37</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-04</span><h2>Consultas sin finalizar en Provet</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Filtro «En curso en Provet» → «Sin finalizar en Provet» (el mismo nombre que el badge).</li><li>La fila dice qué hacer: «Finalícela en Provet para facturar». Hoy eso solo está en el tooltip del botón.</li><li>Arriba, una línea explica por qué no se pueden facturar.</li></ul></div>
+    <div><b>Por qué</b><ul><li>«En curso» y «Sin finalizar» nombran lo mismo con dos palabras distintas (<code>ConsultationQueue.tsx:34-36, 268</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ConsultationQueue.tsx</code>. Solo presentación; el filtro y los conteos no cambian.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">13 sin finalizar</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button>Por facturar (37)</button><button aria-pressed="true">Sin finalizar en Provet (13)</button><button>Todas (50)</button></div><span class="t13 mut row gap4"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg> La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Por facturar».</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><button class="x-btn primary sm" disabled title="Primero finalice la factura en Provet">Facturar</button></td></tr></tbody></table></div>
+      <div class="x-pag"><span>Mostrando <b>1–13</b> de <b>13</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-05</span><h2>Nada por facturar</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Estado vacío centrado y tranquilo: «No hay consultas por facturar», con la hora de la última actualización y cuántas esperan en Provet.</li><li>El diagnóstico «ventana de sincronización / credenciales de Provet» se reescribe: «Si esperaba ver consultas, avise a administración».</li></ul></div>
+    <div><b>Por qué</b><ul><li>«Sin consultas pendientes.» para el filtro «Todas» no es cierto (<code>ConsultationQueue.tsx:186</code>); el aviso de cola vacía usa jerga (<code>consultationQueueCache.ts:256-258</code>).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ConsultationQueue.tsx</code> + <code>EmptyState</code>. ⚠ El texto de <code>diagnoseEmptyQueue</code> tiene tests (<code>consultationQueueCache.test.ts</code>): microtarea de textos.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count" aria-label="0 pendientes">0</span></button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">0 por facturar · actualizada 10:41</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (0)</button><button>Sin finalizar en Provet (2)</button><button>Todas (14)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead></table>
+        <div class="x-empty"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="t">No hay consultas por facturar</span><span>Todo lo finalizado en Provet ya está facturado. Hay 2 consultas sin finalizar en Provet.</span><span class="t12">La lista se actualiza sola cada 20 segundos.</span></div></div>
+      <div class="x-pag"><span>Mostrando <b>0</b> de <b>0</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-06</span><h2>Provet no responde (se muestra la última lista)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Hoy se ve, por ejemplo, «Provet /consultation/ falló (HTTP 502).» o «Variable de entorno PROVET_TOKEN_URL no configurada.» (captura real de esta sesión).</li>
+      <li>Propuesta: «Provet no responde» + «Se muestra la lista de las 10:41; puede faltar lo más reciente» + «La app reintenta sola cada 20 s» + «Reintentar ahora». El texto técnico queda plegado en «Detalle para el administrador».</li>
+      <li>Las filas sin verificar no se pueden facturar y lo dicen en la fila.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>El mensaje del servidor llega tal cual al aviso (<code>useConsultationQueue.ts:149,188</code> ← <code>provetApi.ts:199-231</code>): rutas, HTTP y variables de entorno.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ErrorBanner.tsx</code> → <code>Alert</code> con título, texto, acción y detalle plegable; <code>useConsultationQueue.ts</code> separa «qué pasó» (fijo) de «detalle» (texto del servidor). No toca <code>provetApi.ts</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main">
+      <div class="x-alert warn" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><div class="grow"><div class="t">Provet no responde</div><div class="d">Se muestra la lista de las 10:41; puede faltar lo más reciente. Lo que ya facturó está a salvo. La app vuelve a intentarlo sola cada 20 segundos.</div>
+        <details class="tech"><summary>Detalle para el administrador</summary>Provet /consultation/ falló (HTTP 502).</details></div><button class="x-btn secondary sm"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Reintentar ahora</button></div>
+      <section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · lista de las 10:41</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div>
+      <div class="x-pag"><span>Mostrando <b>1–15</b> de <b>37</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-07</span><h2>Sin internet · Provet saturado (429) · servidor de la app caído</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Tres causas distintas, tres textos distintos (hoy las tres dicen «No se pudieron consultar las atenciones en Provet.» o el texto crudo):
+        <br><b>Sin internet:</b> «Este equipo no tiene conexión».
+        <br><b>429:</b> «Provet está recibiendo demasiadas consultas; espere 1 minuto».
+        <br><b>500/503 de la app:</b> «El servidor de facturación no responde».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Sin internet hoy se culpa a Provet (<code>useConsultationQueue.ts:28,151</code>): la recepcionista llama a Provet en vez de revisar el cable o el wifi.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>useConsultationQueue.ts</code>: distinguir <code>TypeError</code>/<code>navigator.onLine</code> y el status (429/5xx), que el hook ya recibe. Textos locales del hook. Sin cambios en servicios.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main">
+      <div class="x-alert warn" role="alert"><svg class="ic" aria-hidden="true"><use href="#i-wifioff"/></svg><div class="grow"><div class="t">Este equipo no tiene conexión a internet</div><div class="d">Revise el cable de red o el wifi. Se muestra la lista de las 10:41. No facture hasta que vuelva la conexión: la app se pone al día sola.</div></div></div>
+      <div class="x-alert warn"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg><div class="grow"><div class="t">Provet está recibiendo demasiadas consultas</div><div class="d">Pidió esperar un momento. La lista se actualiza sola en 1 minuto. No hace falta hacer nada.</div></div></div>
+      <div class="x-alert err"><svg class="ic" aria-hidden="true"><use href="#i-octagon"/></svg><div class="grow"><div class="t">El servidor de facturación no responde</div><div class="d">No es un problema de este equipo. Espere 2 minutos y pulse «Reintentar». Si sigue igual, avise a administración.</div><div class="acts"><button class="x-btn secondary sm"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Reintentar</button></div></div></div>
+      <section class="x-panel fill" style="opacity:.6">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">lista de las 10:41</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-08</span><h2>La sesión venció</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Hoy un 401 se ve como «Sesión requerida.» dentro del aviso de Provet, sin botón (<code>routeAuthz.ts:38</code>).</li><li>Propuesta: ventana que tapa la pantalla: «Su sesión terminó (dura 8 horas)» + «Iniciar sesión otra vez». Si había un panel abierto sin emitir, se avisa que hay que volver a abrir la consulta.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Sin esto la persona sigue intentando y cada acción falla con un mensaje distinto.</li></ul></div>
+    <div><b>Implementación</b><ul><li>⚠ <b>Decisión de Jean:</b> exige que <code>apiClient.ts</code> avise de un 401 a la página (un evento); es lógica de cliente, no fiscal. Componente nuevo <code>SessionExpiredDialog</code>. Alternativa mínima sin tocar <code>apiClient</code>: solo cambiar el texto del aviso y añadir el botón.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header><div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div></section></main>
+    <div class="x-backdrop"></div>
+    <div class="x-modal" role="alertdialog" style="width:460px">
+      <div class="x-modal-h"><svg class="ic ic20" aria-hidden="true"><use href="#i-lock"/></svg><div class="grow"><h3>Su sesión terminó</h3></div></div>
+      <div class="x-modal-b"><p style="margin:0">Por seguridad, la sesión dura 8 horas. Inicie sesión otra vez para seguir facturando.</p><p class="t13 mut" style="margin:0">Las facturas ya emitidas están a salvo. Si tenía una consulta abierta sin emitir, ábrala de nuevo después de entrar.</p></div>
+      <div class="x-modal-f"><button class="x-btn primary lg"><svg class="ic" aria-hidden="true"><use href="#i-login"/></svg>Iniciar sesión</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-09</span><h2>Modo Pruebas visible en toda la app</h2><span class="pg-ab">Opción A</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>En modo Pruebas, además de la etiqueta, una franja ámbar fina bajo el menú: «Modo Pruebas: nada de lo que emita llega a la DIAN ni tiene validez legal».</li><li>En Producción no hay franja (estado normal). Si no se pudo verificar el modo, la etiqueta es roja con «?» y la franja lo dice.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Hoy la única señal es una etiqueta pequeña arriba a la derecha. El riesgo real es emitir en Pruebas creyendo que es real (o al revés), y una etiqueta de 12 px se ignora.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>NavBar.tsx</code> + <code>EmissionModeTag.tsx</code> (ya leen el modo). Opción B: solo la etiqueta, más grande. <b>Recomiendo A</b>: es barata y evita el error más caro.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode test" title="Las facturas NO llegan a la DIAN. Solo para practicar."><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Pruebas · no van a la DIAN</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Camila Ficticia</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <div style="background:var(--warn-bg);color:var(--warn-text);border-bottom:1px solid #E9C46A;padding:6px 16px;font-size:13px;display:flex;gap:8px;align-items:center"><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg><b>Modo Pruebas:</b> nada de lo que emita llega a la DIAN ni tiene validez legal. Úselo solo para practicar.</div>
+    <div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas<span class="x-count" aria-label="37 por facturar">37</span></button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert" aria-label="3 pendientes, hay vencidas">3</span></button></div>
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">37 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Cliente, paciente o n.º de consulta</span><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg"><button aria-pressed="true">Por facturar (37)</button><button>Sin finalizar en Provet (13)</button><button>Todas (50)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Pago</th><th>Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody><tr><td><b>#48210</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td>Efectivo</td><td>18/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48213</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Tarjeta débito</td><td>17/10 <span class="mut">10:07</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48216</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td>Transferencia</td><td>16/10 <span class="mut">11:14</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48219</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td>Tarjeta crédito</td><td>18/10 <span class="mut">12:21</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48222</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo + tarjeta</td><td>17/10 <span class="mut">13:28</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48225</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td>Efectivo</td><td>16/10 <span class="mut">14:35</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48228</b></td><td><span class="clip">Andrés Molina Prueba</span><span class="x-cell-note">CC 8.765.432</span></td><td>Simba<span class="x-cell-note">Felino</span></td><td class="num">$ 128.000</td><td>Tarjeta débito</td><td>18/10 <span class="mut">15:42</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48231</b></td><td><span class="clip">Luisa Fernanda Díaz Demo</span><span class="x-cell-note">CC 1.002.334.556</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 230.500</td><td>Transferencia</td><td>17/10 <span class="mut">16:49</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48234</b></td><td><span class="clip">Ricardo Peña Ficticio</span><span class="x-cell-note">CC 79.001.234</span></td><td>Bruno<span class="x-cell-note">Canino</span></td><td class="num">$ 75.000</td><td>Tarjeta crédito</td><td>16/10 <span class="mut">9:56</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48237</b></td><td><span class="clip">Daniela Castro Ejemplo</span><span class="x-cell-note">CC 1.140.876.543</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 52.000</td><td>Efectivo + tarjeta</td><td>18/10 <span class="mut">10:03</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48240</b></td><td><span class="clip">Felipe Ortiz Muestra</span><span class="x-cell-note">CC 3.456.789</span></td><td>Zeus<span class="x-cell-note">Canino</span></td><td class="num">$ 180.000</td><td>Efectivo</td><td>17/10 <span class="mut">11:10</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr><tr><td><b>#48243</b></td><td><span class="clip">Valentina Ruiz Prueba</span><span class="x-cell-note">CC 1.047.112.233</span></td><td>Lola<span class="x-cell-note">Canino</span></td><td class="num">$ 66.000</td><td>Tarjeta débito</td><td>16/10 <span class="mut">12:17</span></td><td><span class="x-badge neutral"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Por facturar</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr></tbody></table></div>
+      <div class="x-pag"><span>Mostrando <b>1–15</b> de <b>37</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 <svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button><span>Página 1 de 3</span><button class="x-btn icon sm" aria-label="Página siguiente"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-10</span><h2>Las tres etiquetas de modo</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Mismos colores en todas las pantallas: Producción verde, Pruebas ámbar, sin verificar rojo. Hoy, en Credenciales, Producción es <b>rojo</b> y Pruebas verde (<code>CredentialsForm.tsx:23-26</code>).</li><li>Cada etiqueta lleva ícono y explica al pasar el cursor (y con lector de pantalla).</li></ul></div>
+    <div><b>Por qué</b><ul><li>El mismo estado no puede cambiar de color entre pantallas (SAP Fiori: estados con el mismo significado en toda la app).</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>EmissionModeTag.tsx</code>, <code>CredentialsForm.tsx</code> (ver A-xx en Ajustes).</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Ajustes</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Credenciales</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Catálogo</a><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi perfil</a><span class="sp"></span><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="user"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Laura Prueba</span><a href="#"><svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>Cerrar sesión</a></header>
+    <main class="x-main" style="padding-top:24px"><section class="x-panel"><div class="x-panel-b col gap16">
+      <div class="row gap16"><span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal."><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Producción · facturas reales</span><span class="t13">Las facturas van a la DIAN y tienen validez legal. Estado normal.</span></div>
+      <div class="row gap16"><span class="x-mode test" title="Las facturas NO llegan a la DIAN. Solo para practicar."><svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>Pruebas · no van a la DIAN</span><span class="t13">Las facturas NO van a la DIAN. Solo para practicar o probar.</span></div>
+      <div class="row gap16"><span class="x-mode unk" title="No se pudo confirmar si la app emite en Pruebas o en Producción."><svg class="ic" aria-hidden="true"><use href="#i-question"/></svg>Modo sin verificar</span><span class="t13">La app no pudo confirmar el modo con el servidor. La emisión queda bloqueada hasta confirmarlo (ver E-12).</span></div>
+    </div></section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="">
+  <div class="pg-state-h"><span class="pg-id">Q-11</span><h2>Error de pantalla y página no encontrada</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul><li>Un solo título para los dos errores de la app: «Esta pantalla no cargó».</li><li>«Recargar» en <code>global-error</code> recarga de verdad (hoy llama a <code>reset()</code>).</li><li>El código de referencia, en una caja que se puede copiar, a 12 px (hoy 10 px).</li><li>Se quita el emoji ⚠️ y se usan los mismos estilos (hoy <code>global-error</code> trae colores a mano).</li></ul></div>
+    <div><b>Por qué</b><ul><li><code>error.tsx:25</code> y <code>global-error.tsx:63</code> dicen lo mismo con distintas palabras y tamaños.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>error.tsx</code>, <code>global-error.tsx</code>, <code>not-found.tsx</code>. ⚠ Cambiar <code>reset()</code> por recargar la página es comportamiento: decisión de Jean.</li></ul></div>
+  </div>
+  <template class="frame">
+    <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;padding:0 48px">
+      <div class="x-card" style="max-width:440px;justify-self:center"><div class="x-card-b" style="padding:24px;gap:12px">
+        <div class="row" style="color:var(--err-text)"><svg class="ic ic20" aria-hidden="true"><use href="#i-octagon"/></svg><span class="t18 b" style="color:var(--text)">Esta pantalla no cargó</span></div>
+        <p style="margin:0">Algo falló al mostrar esta pantalla. Las facturas emitidas y el historial están a salvo.</p>
+        <p class="t13 mut" style="margin:0">Si estaba emitiendo una factura, no la emita otra vez: revise primero la cola o el historial.</p>
+        <div class="row"><button class="x-btn primary"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Volver a intentar</button><button class="x-btn secondary"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Ir a la cola</button></div>
+        <div class="x-summary t12"><span class="mut">Código para soporte:</span> <b>4f2a91c0</b></div>
+      </div></div>
+      <div class="x-card" style="max-width:440px;justify-self:center"><div class="x-card-b" style="padding:24px;gap:12px">
+        <div class="row mut"><svg class="ic ic20" aria-hidden="true"><use href="#i-search"/></svg><span class="t18 b" style="color:var(--text)">Esta página no existe</span></div>
+        <p style="margin:0">La dirección está mal escrita o la página cambió de lugar.</p>
+        <div class="row"><button class="x-btn primary"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Ir a la cola</button></div>
+      </div></div>
+    </div>
+  </template>
+</section>
+
+</div>
+<script>// Marco de revisión: tamaño de pantalla (1366×768 / 1920×1080), escala para
+// caber en el ancho disponible y pestañas «Propuesta / Antes» por estado.
+(function () {
+  var pgEl = document.querySelector(".pg");
+  var BEFORE_BASE = (pgEl && pgEl.getAttribute("data-before-base")) || "../antes/";
+  var SIZES = { s: [1366, 768], l: [1920, 1080] };
+  var size = "s";
+  try { size = localStorage.getItem("t14.size") || "s"; } catch (e) {}
+  if (!SIZES[size]) size = "s";
+
+  var states = Array.prototype.slice.call(document.querySelectorAll(".pg-state[data-frame]"));
+
+  states.forEach(function (st) {
+    var tpl = st.querySelector("template.frame");
+    var befores = (st.getAttribute("data-before") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var bar = document.createElement("div");
+    bar.className = "pg-tabs";
+    var views = [["prop", "Propuesta"]];
+    if (befores.length) views.push(["antes", "Antes (captura real)"]);
+    else views.push(["antes", "Antes (sin captura)"]);
+    var stage = document.createElement("div");
+    stage.className = "stage";
+    var inner = document.createElement("div");
+    inner.className = "stage-inner";
+    stage.appendChild(inner);
+    var head = st.querySelector(".pg-state-h");
+    head.appendChild(bar);
+    st.appendChild(stage);
+    var current = "prop";
+    function render() {
+      inner.innerHTML = "";
+      var w = SIZES[size][0], h = SIZES[size][1];
+      if (current === "prop") {
+        var app = document.createElement("div");
+        app.className = "app";
+        app.style.width = w + "px";
+        app.style.height = h + "px";
+        app.appendChild(tpl.content.cloneNode(true));
+        inner.appendChild(app);
+      } else if (befores.length) {
+        befores.forEach(function (f) {
+          var img = document.createElement("img");
+          img.alt = "Captura actual: " + f;
+          img.loading = "lazy";
+          img.src = BEFORE_BASE + f.replace("{w}", size === "l" ? "1920" : "1366");
+          img.width = w;
+          img.onerror = function () {
+            if (img.src.indexOf("-1920") > -1) { img.src = img.src.replace("-1920", "-1366"); return; }
+            var m = document.createElement("div"); m.className = "shot-missing"; m.textContent = "No hay captura para «" + f + "».";
+            img.replaceWith(m);
+          };
+          inner.appendChild(img);
+        });
+      } else {
+        var m = document.createElement("div");
+        m.className = "shot-missing";
+        m.textContent = st.getAttribute("data-before-note") || "Este estado no se pudo forzar en la captura; ver la descripción.";
+        inner.appendChild(m);
+      }
+      fit();
+    }
+    function fit() {
+      var w = SIZES[size][0], h = SIZES[size][1];
+      var avail = stage.clientWidth - 2;
+      var k = Math.min(1, avail / w);
+      inner.style.transform = "scale(" + k + ")";
+      inner.style.width = w + "px";
+      var contentH = current === "prop" ? h : (inner.scrollHeight || h);
+      stage.style.height = Math.ceil(contentH * k) + 2 + "px";
+    }
+    views.forEach(function (v) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = v[1];
+      b.setAttribute("aria-pressed", String(v[0] === current));
+      b.addEventListener("click", function () {
+        current = v[0];
+        Array.prototype.forEach.call(bar.children, function (x) { x.setAttribute("aria-pressed", "false"); });
+        b.setAttribute("aria-pressed", "true");
+        render();
+      });
+      bar.appendChild(b);
+    });
+    st._render = render; st._fit = fit;
+    render();
+    inner.addEventListener("load", fit, true);
+  });
+
+  var sizeBtns = document.querySelectorAll(".pg-size button");
+  Array.prototype.forEach.call(sizeBtns, function (b) {
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-size") === size));
+    b.addEventListener("click", function () {
+      size = b.getAttribute("data-size");
+      try { localStorage.setItem("t14.size", size); } catch (e) {}
+      Array.prototype.forEach.call(sizeBtns, function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      states.forEach(function (st) { st._render(); });
+    });
+  });
+  window.addEventListener("resize", function () { states.forEach(function (st) { st._fit(); }); });
+})();
+</script>
+</body>
+</html>

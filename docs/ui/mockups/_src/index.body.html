@@ -1,0 +1,118 @@
+<div class="pg-intro">
+  <h1>T14 · Pulido de UI/UX de Facturación 38 Plus</h1>
+  <p><b>Qué es:</b> propuesta de pulido, <b>no de rediseño</b>. Mismas pantallas, misma estructura, cada acción en el mismo lugar. Cambian el lenguaje, la jerarquía visual, la consistencia de botones, insignias y avisos, y cómo se ve cada estado: carga, vacío, error, bloqueo y confirmación.</p>
+  <p><b>Cómo revisar:</b> cada pantalla tiene tarjetas con un ID (Q-01, E-03, H-07…). Cada tarjeta muestra la <b>Propuesta</b> y el <b>Antes</b> (captura real con datos ficticios), en 1366×768 o 1920×1080 (botones de arriba). Responda por ID: «esta sí», «esta no» o «cambia X». Donde hay A/B, elija una.</p>
+  <p class="muted">Restricción cumplida: cero cambios en <code>src/</code>. Todo lo que se ve son datos inventados; ningún paciente ni cliente real.</p>
+</div>
+
+<section class="pg-state">
+  <div class="pg-state-h"><h2>Pantallas</h2></div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Página</th><th>Contenido</th><th>IDs</th></tr></thead>
+    <tbody>
+      <tr><td><a href="01-login.html">Login</a></td><td>Entrada, errores, bloqueo por intentos, sin conexión, sesión vencida, cambio de contraseña</td><td>L-01 … L-10</td></tr>
+      <tr><td><a href="02-cola.html">Cola</a></td><td>Menú, cola, varios PCs, sin finalizar en Provet, vacío, Provet caído, sin internet, 429, sesión vencida, modo Pruebas, páginas de error</td><td>Q-01 … Q-11</td></tr>
+      <tr><td><a href="03-emitir.html">Emitir factura</a></td><td>Panel de emisión: listo, faltan datos, no cuadra, bloqueos, otro PC, emitiendo, rechazo DIAN, resultado desconocido, modo sin confirmar, éxito</td><td>E-01 … E-13</td></tr>
+      <tr><td><a href="04-historial.html">Historial y notas crédito</a></td><td>Historial, carga, vacío, error, rechazo, datos enviados, anular (A/B), anulando, respuesta perdida, avisos, notas crédito, NC parcial</td><td>H-01 … H-13</td></tr>
+      <tr><td><a href="05-ajustes.html">Ajustes</a></td><td>Inicio de ajustes (recepción y administración), conexiones, credenciales y modo (confirmaciones), catálogo y pagos, perfil</td><td>A-01 … A-13</td></tr>
+      <tr><td><a href="06-admin.html">Administración</a></td><td>Estado DIAN, emisiones bloqueadas y desbloqueo (A/B), reparar historial, revertidas en Provet, pendientes antiguos, auditoría</td><td>AD-01 … AD-12</td></tr>
+      <tr><td><a href="07-mensajes.html">Mensajes</a></td><td>Tabla de 38 mensajes: hoy → propuesta, con su origen y si exige tocar tests</td><td>M-01 … M-38</td></tr>
+    </tbody></table></div>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><h2>Lo más importante que encontré (diagnóstico)</h2></div>
+  <div class="pg-why" style="grid-template-columns:1fr">
+    <div><ul>
+      <li><b>El panel de emisión oculta el mensaje traducido.</b> Muestra <code>errorDetail ?? errorMessage</code> (<code>QuickEditDrawer.tsx:415</code>): el texto crudo de Siigo (a veces en inglés, o «payload») reemplaza la explicación en español que ya existe. → E-09, M-10.</li>
+      <li><b>El botón «Emitir Factura» se sale de la pantalla</b> en 1366×768: el pie está dentro del área que se desplaza (<code>:185,417</code>). Además se deshabilita sin decir por qué. → E-01, E-02.</li>
+      <li><b>Errores pintados como éxito.</b> El aviso flotante es siempre verde con ✓ y dura 3 s, incluso para «La DIAN rechazó la nota crédito… NO quedó anulada» y para errores de descarga (<code>page.tsx:473</code>, <code>mapping/page.tsx:456</code>). → H-10, M-25, M-37.</li>
+      <li><b>Jerga y datos internos a la vista de recepción:</b> «PROVET_TOKEN_URL», «HTTP 502», «Sandbox · no timbra», «stamp.send», «(registro sin claim)», «Draft», «payload», «huérfanos», ids de eventos. → M-01…M-38.</li>
+      <li><b>Producción cambia de color según la pantalla</b>: verde en el menú, rojo en Credenciales. → Q-10, A-05.</li>
+      <li><b>Anular y nota crédito parcial:</b> título con el código interno de Siigo, motivo preseleccionado, botón azul normal y Ctrl+Enter confirma. Tras una respuesta perdida el botón vuelve a activarse mientras el texto dice «no la vuelva a emitir». → H-07, H-09.</li>
+      <li><b>Sin internet se culpa a Provet; la sesión vencida sale como «Sesión requerida.»</b> sin botón; el login sin red no dice nada. → Q-07, Q-08, L-05.</li>
+      <li><b>Consistencia:</b> unas 14 variantes de botón, 7 estilos de insignia, 97 usos de texto de 10–11 px (<code>text-2xs</code>, <code>text-[11px]</code>), ningún <code>focus-visible</code> en toda la app, campos que quitan el contorno de foco.</li>
+      <li><b>Datos:</b> el total del historial sale sin formato (<code>InvoiceHistory.tsx:165</code>), las notas crédito no se distinguen de las facturas. ⚠ Hallazgo para verificar aparte: el total de una nota crédito parcial podría mostrar el de la factura original (<code>invoiceHistory.ts:457</code>).</li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="pg-state sys">
+  <div class="pg-state-h"><h2>Sistema visual mínimo (sale del diagnóstico)</h2></div>
+  <p>Misma paleta del spec 03. Se añaden <b>4 tokens</b> y <b>9 componentes base</b>; nada más.</p>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Token nuevo</th><th>Valor</th><th>Para qué</th></tr></thead>
+    <tbody>
+      <tr><td><code>danger</code> / <code>danger-hover</code></td><td>#B42318 / #912018</td><td>Botón de acción irreversible (anular, emitir nota crédito, desbloquear). Blanco sobre él: 6,57:1.</td></tr>
+      <tr><td><code>info</code> (texto/fondo/borde)</td><td>#0B3D91 / #E8F0FC / #B3CCF2</td><td>Avisos informativos y «en curso» (hoy se usan el ámbar o el gris).</td></tr>
+      <tr><td><code>input-border</code></td><td>#8090A6</td><td>Borde de campos: 3,25:1 sobre blanco (WCAG 1.4.11). Hoy <code>#E2E8F0</code> da 1,23:1.</td></tr>
+      <tr><td><code>focus</code></td><td>= clinical-blue, anillo de 2 px con separación</td><td>Foco visible en todo control (WCAG 2.4.7).</td></tr>
+    </tbody></table></div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Escala</th><th>Regla</th></tr></thead>
+    <tbody>
+      <tr><td>Texto</td><td>12 (notas, etiquetas de tabla) · 13 (celdas, botones) · 14 (cuerpo, campos) · 16 (títulos de panel) · 18 (títulos de ventana). <b>Nada por debajo de 12 px.</b> Se eliminan <code>text-2xs</code>, <code>text-[10px]</code> y <code>text-[11px]</code>.</td></tr>
+      <tr><td>Espacio</td><td>4 · 8 · 12 · 16 · 24. Cabecera, cuerpo y pie de cada panel con el mismo margen horizontal (16 px).</td></tr>
+      <tr><td>Controles</td><td>Altura 28 (en tablas) · 32 (normal) · 40 (acción principal de un panel o ventana). Objetivo mínimo 24×24 (WCAG 2.5.8).</td></tr>
+      <tr><td>Radios</td><td>6 px en todo; 2 px solo en skeleton. Se quitan <code>rounded</code> (4 px) y <code>rounded-full</code> en contadores.</td></tr>
+      <tr><td>Números</td><td>Montos a la derecha, <code>tabular-nums</code>, siempre <code>$ 85.000</code> (sin «COP» repetido). Fechas <code>18/10/2026</code>, horas <code>10:42</code>.</td></tr>
+    </tbody></table></div>
+  <div class="app" style="height:auto;overflow:visible;padding:16px;border:1px solid var(--pg-line);border-radius:8px">
+    <div class="col gap16">
+      <div class="row gap12" style="flex-wrap:wrap"><b class="t13" style="width:150px">Button (5 variantes)</b><button class="x-btn primary">{{I:send}}Emitir factura</button><button class="x-btn secondary">{{I:refresh}}Actualizar</button><button class="x-btn danger">Anular factura</button><button class="x-btn ghost">Ver en historial</button><button class="x-btn icon" aria-label="Descargar PDF">{{I:file}}</button><button class="x-btn primary" disabled>Deshabilitado</button></div>
+      <div class="row gap12" style="flex-wrap:wrap"><b class="t13" style="width:150px">Badge (ícono + texto)</b><span class="x-badge ok">{{I:check}}Aceptada</span><span class="x-badge warn">{{I:clock}}Esperando respuesta</span><span class="x-badge err">{{I:octagon}}Rechazada</span><span class="x-badge info">{{I:loader}}Emitiendo · Camila</span><span class="x-badge neutral">{{I:ban}}Anulada</span></div>
+      <div class="row gap12" style="flex-wrap:wrap"><b class="t13" style="width:150px">ModeTag</b>{{MODE:prod}}{{MODE:test}}{{MODE:unk}}</div>
+      <div class="row gap12" style="align-items:flex-start"><b class="t13" style="width:150px;flex:none">Alert (qué pasó · qué significa · qué hacer)</b><div class="col grow">
+        <div class="x-alert err">{{I:octagon}}<div class="grow"><div class="t">Qué pasó, en una línea</div><div class="d">Qué significa para usted. Qué hacer ahora.</div><div class="acts"><button class="x-btn secondary sm">Acción</button></div><details class="tech"><summary>Detalle para administración</summary>texto técnico o textual de Siigo/DIAN</details></div></div>
+        <div class="x-alert warn">{{I:alert}}<div class="grow"><div class="t">Advertencia</div><div class="d">Se puede seguir, pero hay que mirar algo.</div></div></div>
+        <div class="x-alert info">{{I:info}}<div class="grow"><div class="t">Información o proceso en curso</div></div></div>
+        <div class="x-alert ok">{{I:check}}<div class="grow"><div class="t">Éxito persistente (no flotante)</div></div></div>
+      </div></div>
+      <div class="row gap12" style="align-items:flex-start"><b class="t13" style="width:150px;flex:none">Field</b><div style="display:grid;grid-template-columns:repeat(3,220px);gap:12px">
+        <div class="x-field"><label class="x-label">Correo</label><div class="x-input">cliente@correo.example</div><span class="x-help">Ayuda en 12 px</span></div>
+        <div class="x-field"><label class="x-label">Número de documento</label><div class="x-input err"></div><span class="x-ferr">{{I:alert}}Escriba el número</span></div>
+        <div class="x-field"><label class="x-label">Teléfono <span class="opt">(opcional)</span></label><div class="x-input ro">Solo lectura</div></div>
+      </div></div>
+      <div class="row gap12" style="flex-wrap:wrap"><b class="t13" style="width:150px">Otros</b><span class="t13">Drawer (480 px, pie fijo) · ConfirmDialog (resumen + consecuencia + botón con la acción exacta) · Toast (tono; los de error no se cierran solos) · EmptyState · TableSkeleton · SegmentedControl (pestañas y filtros con un solo estilo)</span></div>
+    </div>
+  </div>
+  <p class="muted">Implementación: tokens en <code>tailwind.config.ts</code>, una regla global de <code>:focus-visible</code> en <code>globals.css</code> y componentes en <code>src/components/ui/</code>. Sin librerías nuevas, sin fuentes externas (la CSP lo impide): se mantiene la fuente del sistema (Segoe UI en Windows). Inter no se carga hoy aunque el spec la nombra; cargarla exigiría <code>next/font</code> autoalojada y no aporta legibilidad que justifique el cambio.</p>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><h2>Investigación (resumen con fuentes)</h2></div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Tema</th><th>Regla que se aplicó</th><th>Fuente</th></tr></thead>
+    <tbody>
+      <tr><td>Estados</td><td>Pocas severidades con el mismo significado en toda la app; el estado siempre con texto, nunca solo color; no usar verde para lo pendiente o incompleto.</td><td><a href="https://www.sap.com/design-system/fiori-design-web/v1-136/foundations/interaction/states/interaction-foundations-value-states">SAP Fiori</a> · <a href="https://design-system.service.gov.uk/components/tag/">GOV.UK Tag</a></td></tr>
+      <tr><td>Software clínico</td><td>El mayor riesgo es actuar sobre el registro equivocado: mostrar a quién se aplica cada acción.</td><td><a href="https://www.nist.gov/document/nist-ir-7865pdf">NIST IR 7865</a> · <a href="https://nvlpubs.nist.gov/nistpubs/ir/2012/NIST.IR.7804.pdf">NIST IR 7804</a></td></tr>
+      <tr><td>Tablas</td><td>Altura de fila constante; montos a la derecha con cifras tabulares; paginación explícita.</td><td><a href="https://carbondesignsystem.com/components/data-table/style">Carbon</a> · <a href="https://design-system.service.gov.uk/components/pagination">GOV.UK</a></td></tr>
+      <tr><td>Errores</td><td>Qué salió mal y cómo arreglarlo, cerca de donde ocurre, sin culpar; los avisos que piden actuar no se cierran solos.</td><td><a href="https://design-system.service.gov.uk/components/error-message/">GOV.UK</a> · <a href="https://www.nngroup.com/articles/error-message-guidelines/">NN/g</a> · <a href="https://carbondesignsystem.com/patterns/notification-pattern">Carbon</a></td></tr>
+      <tr><td>Irreversibles</td><td>Confirmar solo lo de alto impacto; título y botón con la acción exacta; estilo de peligro; resumen antes de enviar.</td><td><a href="https://www.nngroup.com/articles/confirmation-dialog/">NN/g</a> · <a href="https://carbondesignsystem.com/components/modal/usage">Carbon</a> · <a href="https://design-system.service.gov.uk/patterns/check-answers/">GOV.UK</a></td></tr>
+      <tr><td>Vacíos y carga</td><td>El vacío dice por qué y qué hacer; skeleton para la carga inicial de tablas; indicador en línea para acciones.</td><td><a href="https://atlassian.design/foundations/content/designing-messages/empty-state">Atlassian</a> · <a href="https://carbondesignsystem.com/patterns/loading-pattern">Carbon</a></td></tr>
+      <tr><td>Accesibilidad</td><td>WCAG 2.2 AA: 1.4.1 color, 1.4.3 y 1.4.11 contraste, 2.4.7 foco visible, 2.5.8 tamaño de objetivo.</td><td><a href="https://www.w3.org/WAI/WCAG22/Understanding/">W3C</a></td></tr>
+      <tr><td>Español de Colombia</td><td>Lenguaje claro: frases cortas, voz activa, verbos en vez de sustantivos. <b>No hay información confiable</b> sobre reglas de redacción de interfaz para software privado en Colombia ni sobre formato de moneda en UI: se usó la convención de la propia app (<code>$ 85.000</code>).</td><td><a href="https://sigi.sic.gov.co/SIGI/files/mod_documentos/anexos/221/GUIA%20DEL%20LENGUAJE%20CLARO.pdf">Guía de lenguaje claro DNP</a></td></tr>
+    </tbody></table></div>
+  <p class="muted">Límite de la verificación: el proxy de esta sesión no dejó abrir varias páginas (NN/g, Carbon, GOV.UK); las reglas salen de los resultados de búsqueda que citan esas páginas. NN/g sobre confirmaciones, GOV.UK «Check answers» y las páginas WCAG se citan por su URL oficial conocida, sin abrirlas en esta sesión. Microsoft CUI (salud) es de 2007–2008: no hay evidencia de que siga vigente y no se usó.</p>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><h2>Decisiones que tocan comportamiento (⚠): necesitan su sí explícito</h2></div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>ID</th><th>Decisión</th><th>Mi recomendación</th></tr></thead>
+    <tbody>
+      <tr><td>E-01 / E-01B</td><td>¿Confirmación aparte antes de cada emisión?</td><td><b>No</b> (opción A): resumen y valor en el botón. Una ventana en cada factura se acepta sin leer.</td></tr>
+      <tr><td>E-01</td><td>Plegar dirección/ciudad/responsabilidad (solo clientes nuevos en Siigo)</td><td>Sí, con apertura automática si hay error en esos campos.</td></tr>
+      <tr><td>H-07 / H-07B</td><td>Anular: motivo vacío obligatorio, sin Ctrl+Enter; ¿escribir el número?</td><td>A sí (motivo obligatorio, sin atajo). B no.</td></tr>
+      <tr><td>H-09</td><td>Ocultar «Anular/Emitir» tras respuesta perdida o conflicto</td><td>Sí: el botón no puede contradecir al mensaje.</td></tr>
+      <tr><td>Q-08</td><td>Ventana «Su sesión terminó» al recibir un 401 (toca <code>apiClient.ts</code>)</td><td>Sí. Alternativa mínima: solo texto y botón en el aviso.</td></tr>
+      <tr><td>Q-09</td><td>Franja «Modo Pruebas» bajo el menú</td><td>Sí.</td></tr>
+      <tr><td>Q-11</td><td><code>global-error</code>: «Recargar» recarga la página (hoy <code>reset()</code>)</td><td>Sí.</td></tr>
+      <tr><td>A-06 / A-07</td><td>Confirmar el cambio de modo Producción ↔ Pruebas</td><td>Sí; volver a Pruebas en rojo.</td></tr>
+      <tr><td>L-06</td><td>Aviso «Su sesión venció» en el login (exige tocar <code>proxy.ts</code>, límite de autorización)</td><td>Solo «Cerró sesión» en T14; «venció» como microtarea Opus aparte o se descarta.</td></tr>
+      <tr><td>AD-04 / AD-04B</td><td>Desbloquear: casilla obligatoria «Ya verifiqué en Siigo Nube», en línea (A) o en ventana (B)</td><td>A.</td></tr>
+      <tr><td>AD-12</td><td>Resumen «Qué necesita atención» arriba de Ajustes</td><td>No en T14 (obliga a cargar paneles que hoy son a demanda).</td></tr>
+      <tr><td>E-03</td><td>Unificar qué total compara la barra de cuadre</td><td>Fuera de T14: es regla de cuadre (Opus). En T14 solo formato y texto.</td></tr>
+      <tr><td>A-12</td><td>Conservar ediciones locales ante un conflicto al guardar el catálogo</td><td>Fuera de T14; en T14 solo el aviso honesto.</td></tr>
+    </tbody></table></div>
+</section>
