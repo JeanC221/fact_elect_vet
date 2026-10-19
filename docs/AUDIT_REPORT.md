@@ -8340,8 +8340,14 @@ literales de DIAN/Siigo (se envuelven); tests verdes sin debilitarlos; gates `np
 `env -u NODE_ENV npx next build`; **aceptación con capturas antes/después** (`docs/ui/antes/` + `docs/ui/despues/<id>/`,
 mismo script de captura). Merge a `main` solo con «mergea» de Jean.
 
-- [ ] **14.1 — Tokens y foco global** — Modelo: **Sonnet** · `tailwind.config.ts`, `src/app/globals.css` · aceptación: foco
+- [x] **14.1 — Tokens y foco global** — Modelo: **Sonnet** · `tailwind.config.ts`, `src/app/globals.css` · aceptación: foco
   visible en todos los controles (Tab por la cola), scrollbar con tokens · `feat(ui): tokens T14 y foco visible`
+  **Hecho (2026-10-19):** tokens `danger`(+`hover`), `info`(`text/bg/border`), `input-border` en Tailwind; regla global
+  `:root :focus-visible:focus-visible` (anillo `clinical-blue` 2 px, offset 2 px) fuera de `@layer` y con especificidad
+  (0,3,0) para ganar a los `focus:outline-none` de los campos hasta que cada pantalla migre; `.scrollbar-thin` usa tokens
+  (+ `scrollbar-color` para Firefox). Sin tocar componentes. Capturas: `docs/ui/despues/14.1/` (cola; nuevas
+  `02-cola-foco-buscador` y `02-cola-foco-tab-controles`, añadidas a `capture.cjs`); el anillo se ve también en el buscador
+  (que tiene `focus:outline-none`). Gates: `tsc` ✓ · `vitest` 4215 ✓ (102 skipped, los de siempre) · `next build` ✓.
 - [ ] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
   repo lo permite sin jsdom; si no, de las funciones de clases) · migra `StatusBadge`, `QueueStateBadge`, `ErrorBanner` sin
   cambiar textos · `feat(ui): componentes base Button/Badge/Alert`

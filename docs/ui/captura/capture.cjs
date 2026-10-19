@@ -121,6 +121,17 @@ async function groupCola() {
     await shot(page, "02-cola", "filtro-todas", { pantalla: "Cola de Consultas", estado: "Filtro «Todas»", como: "Clic en el segmento" });
     await page.getByRole("tab", { name: /Por facturar/ }).click();
     await page.getByRole("button", { name: /Filas|15/ }).first().isVisible().catch(() => {});
+    // Foco visible con teclado (14.1): Tab hasta el buscador y hasta un botón de fila
+    await page.getByPlaceholder("Cliente, paciente o consulta...").focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await sleep(200);
+    await shot(page, "02-cola", "foco-buscador", { pantalla: "Cola de Consultas", estado: "Foco de teclado en el buscador (anillo clinical-blue)", como: "focus() + Tab/Shift+Tab" });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await sleep(200);
+    await shot(page, "02-cola", "foco-tab-controles", { pantalla: "Cola de Consultas", estado: "Foco de teclado recorriendo los controles con Tab", como: "Tab desde el buscador" });
     // Page 2
     const next = page.getByRole("button", { name: /siguiente|Siguiente|›|>/ }).last();
     if (await next.isEnabled().catch(() => false)) { await next.click(); await sleep(400); }

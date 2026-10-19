@@ -10,6 +10,17 @@ const config: Config = {
         "slate-text": "#1A202C",
         muted: "#5A6A85",
         "grid-line": "#E2E8F0",
+        // T14 (§15.3): borde de campo 3,25:1 sobre blanco (WCAG 1.4.11)
+        "input-border": "#8090A6",
+        danger: {
+          DEFAULT: "#B42318",
+          hover: "#912018",
+        },
+        info: {
+          text: "#0B3D91",
+          bg: "#E8F0FC",
+          border: "#B3CCF2",
+        },
         "clinical-blue": {
           DEFAULT: "#0052CC",
           hover: "#0043A4",
