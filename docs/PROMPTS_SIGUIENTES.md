@@ -117,44 +117,78 @@ Orden: M.1 → M.2a → M.2b → M.3 → resto. Merge solo con «mergea» de Jea
 
 ---
 
-## T14 — Rediseño visual «igual pero mejor» (planificación Opus, ejecución Sonnet)
+## T14 — Pulido de UI/UX con mockups primero (planificación Opus, ejecución Sonnet)
+
+> Actualizado 2026-10-19: ya no es «solo visual». Incluye los **textos y estados** (errores, caídas, bloqueos,
+> confirmaciones) y exige **mockups aprobados por Jean antes de tocar `src/`**. Va ANTES del corte C.
 
 ```
-Modelo: Opus para esta sesión de planificación; las microtareas que salgan se ejecutan con Sonnet (Haiku si son
-triviales), una por sesión.
+Modelo: Opus para esta sesión de planificación y de mockups; las microtareas de implementación se ejecutan con
+Sonnet (Haiku si son triviales), una por sesión, solo de los diseños que Jean apruebe.
 
-Fase T14 — rediseño visual general de fact_elect_vet. Lo funcional está terminado y auditado (docs/AUDIT_REPORT.md);
-esta fase es SOLO visual.
+Fase T14 — pulido de UI/UX de fact_elect_vet (app de facturación electrónica de una clínica veterinaria en
+Barranquilla: Provet Cloud → Siigo → DIAN). Lo funcional está terminado y auditado (docs/AUDIT_REPORT.md).
 
-Qué quiere Jean: «lo visual debe quedar igual pero mejor». Es decir:
-- MISMA app reconocible: mismas pantallas, mismo flujo, misma ubicación de cada acción, misma identidad
-  (03_UI_UX_DESIGN_SPEC.md: «Enterprise Clinical Utility», paleta #F4F6F8 / #FFFFFF / #1A202C / #5A6A85 / #0052CC,
-  badges Accepted/Draft/Rejected, alta densidad de información, sin scroll de página, paginación explícita).
-  Las recepcionistas ya la usan: nada de re-aprender.
-- MEJOR: pulido y consistencia. Espaciados y alineaciones uniformes, jerarquía tipográfica clara, botones/inputs/
-  tablas/badges/drawers/modales con un solo estilo, estados vacíos/carga/error coherentes, foco visible y contraste
-  WCAG AA, textos de UI claros en español, responsive razonable para los PCs de recepción.
+QUÉ QUIERE JEAN
+- Debe verse como lo que es: una app de facturación para una clínica, del tipo software hospitalario / utilidad
+  clínica: sobria, clara, sin adornos ni decoración, información justa y legible. Misma identidad que hoy
+  (03_UI_UX_DESIGN_SPEC.md «Enterprise Clinical Utility»: #F4F6F8 / #FFFFFF / #1A202C / #5A6A85 / #0052CC, alta
+  densidad, sin scroll de página, paginación explícita). NO es un rediseño: misma estructura, mismas pantallas, misma
+  ubicación de cada acción; las recepcionistas no deben re-aprender.
+- MÁS AMIGABLE para recepción y para la dueña (Andrea): menos dudas, menos errores humanos, lenguaje claro en
+  español de Colombia, sin jerga técnica (nada de «claim», «idempotencia», «409», «DIAN rejected» crudo).
+- TODOS los estados cuentan, no solo la pantalla feliz: carga, vacío, éxito, advertencia, error, caída de Provet o
+  Siigo, 429, sesión vencida, sin conexión, bloqueo por otro PC («lo está facturando otra persona»), factura sin
+  finalizar en Provet, respuesta perdida, rechazo de la DIAN, confirmaciones de acciones irreversibles (emitir,
+  anular, nota crédito), tarjetas de modo Pruebas/Producción. Cada mensaje debe decir QUÉ pasó, QUÉ significa para
+  la recepcionista y QUÉ hacer ahora.
+- TODAS las pantallas: login, cola de consultas (con sus drawers), historial, notas crédito (cola, modal, parcial,
+  anulación), paneles de administración (claims, conciliación, auditoría, estado DIAN, pendientes), menú/NavBar,
+  ajustes (inicio, credenciales, mapeo de catálogo, mapeo de pagos, modo de emisión), perfil, cambio de contraseña,
+  banners de error/modo, estados de salud. Inventariar con `find src/app -name page.tsx` y `src/components/**`; no
+  asumir que esta lista está completa.
 
-Usuarios: 5 cuentas internas (Jean admin, Andrea dueña con rol recepcion, recepcion1/2/3 por PC). Uso diario en
-recepción de una clínica veterinaria en Barranquilla.
+RESTRICCIONES DURAS
+- ANTES de aprobación de Jean: CERO cambios en `src/`. Solo investigación, capturas y mockups.
+- Después: CERO cambios funcionales. No tocar `src/mappers`, `src/services`, `src/schemas`, rutas API, lógica fiscal,
+  validaciones, ni textos que vienen literalmente de la DIAN/Siigo (se pueden ENVOLVER con una explicación, no
+  reemplazar). Si un cambio visual exige tocar lógica, se para y se pregunta. Los mensajes de error viven en
+  `src/mappers` (errorTranslator, claimReleaseMessages, etc.): cambiar un texto de ahí es un cambio de código con
+  tests; hacerlo solo en una microtarea propia, con los tests de esos textos actualizados a propósito.
+- Tests verdes sin debilitarlos (ConsultationQueue, InvoiceHistory, QuickEditDrawer, CreditNoteModal, …).
+- CSP en bloqueo (vercel.json): nada de CDNs, fuentes ni scripts externos; fuentes solo autoalojadas (`next/font`).
+- Stack: Next.js 16 (leer `node_modules/next/dist/docs/` antes de escribir código: hay cambios), React 19,
+  Tailwind 3.4, lucide-react. Sin librerías de UI nuevas salvo justificación fuerte.
+- Accesibilidad: contraste WCAG AA, foco visible, objetivos táctiles razonables, no depender solo del color.
+- Merge a `main` = producción: solo con «mergea» de Jean. Nadie emite hasta el corte C; los mockups y capturas
+  NUNCA usan datos reales de pacientes/clientes (datos ficticios).
 
-Restricciones duras:
-- CERO cambios funcionales: no tocar src/mappers, src/services, src/schemas, rutas API, lógica fiscal, textos que
-  vienen de la DIAN/Siigo, ni validaciones. Si un cambio visual exige tocar lógica, se para y se pregunta.
-- Tests verdes sin debilitarlos (hay tests de componentes: ConsultationQueue, InvoiceHistory, QuickEditDrawer, etc.).
-- CSP en modo bloqueo (vercel.json): nada de CDNs, fuentes o scripts externos. Fuentes solo autoalojadas (next/font
-  sirve desde el propio dominio).
-- Stack actual: Next.js 16, React 19, Tailwind 3.4, lucide-react. Sin librerías de UI nuevas salvo justificación fuerte.
-- Merge a main = producción, solo con «mergea» de Jean.
+PROCESO (en este orden; parar y esperar a Jean donde se indica)
+1. INVESTIGAR (web, fuentes confiables; decir «no hay información confiable» si no la hay): convenciones de UI de
+   software hospitalario/clínico y de facturación (jerarquía de estados, densidad, lenguaje de errores accionables,
+   confirmaciones de acciones irreversibles, estados vacíos y de carga). Resumen corto con fuentes; nada de copiar
+   modas decorativas.
+2. INVENTARIO Y CAPTURAS «ANTES»: cada pantalla y cada estado (incluidos los de error/bloqueo, forzándolos con
+   datos de prueba) con Playwright (Chromium ya está en /opt/pw-browsers; para entrar sin producción ver en §H la
+   lección del E2E del login: Postgres local con TLS + `next start`). Guardar en `docs/ui/antes/`.
+3. DIAGNÓSTICO: inconsistencias concretas con archivo:línea (espaciados, jerarquía, botones, badges, tablas,
+   drawers, modales, estados vacíos/carga/error, textos confusos), y tabla de mensajes de error/bloqueo actuales
+   con su propuesta de texto (ver `src/mappers/errorTranslator.ts`, `claimReleaseMessages.ts`, `ErrorBanner.tsx`,
+   `EmissionModeBanner.tsx`, etc.).
+4. SISTEMA VISUAL mínimo: tokens (tailwind.config.ts) y componentes base reutilizables que salen del diagnóstico.
+5. MOCKUPS ANTES DE CÓDIGO: para CADA pantalla y estado, un mockup «antes → propuesta» como HTML estático autónomo
+   (sin dependencias externas; sirve como Artifact o archivo en `docs/ui/mockups/`), con datos ficticios, en
+   pantalla de recepción real (1366×768 y 1920×1080). Si una pantalla tiene dos direcciones razonables, ofrecer
+   A/B (máximo dos). Usar los skills disponibles (impeccable, ui-ux-pro-max, emil-design-eng, frontend-design,
+   design:accessibility-review, ux-copy) con la regla: PULIR, no rediseñar; si un skill propone cambiar la
+   estructura, se descarta.
+6. PARAR. Presentar los mockups a Jean pantalla por pantalla y esperar su elección («esta sí / esta no / cambia X»).
+   No implementar nada no aprobado.
+7. DESGLOSE en §15 de docs/AUDIT_REPORT.md como T14: microtareas pequeñas SOLO de lo aprobado (tokens → componentes
+   base → una pantalla o un grupo de mensajes por microtarea), cada una con Modelo, archivos, aceptación (capturas
+   antes/después + gates `npx tsc --noEmit`, `npx vitest run`, `env -u NODE_ENV npx next build`) y commit semántico.
+8. Commit del plan y de los mockups; no implementar en esta sesión.
 
-Entregable de esta sesión (planificación):
-1. Inventario de pantallas y componentes (src/app/**, src/components/**) con capturas ANTES (Playwright; Chromium ya
-   está instalado; para entrar sin producción, ver en §H la lección del E2E del login: Postgres local con TLS +
-   next start).
-2. Diagnóstico concreto de inconsistencias (con archivo:línea), y una propuesta de sistema visual: tokens en
-   tailwind.config.ts (colores del spec, espaciado, radios, sombras, tipografía) y componentes base reutilizables.
-3. Desglose en §15 de docs/AUDIT_REPORT.md como T14: microtareas pequeñas (tokens → componentes base → una pantalla
-   por microtarea: login, cola de consultas, drawers, historial, notas crédito, ajustes), cada una con Modelo,
-   archivos, aceptación (capturas antes/después + gates) y commit. Preguntar a Jean lo que sea de gusto antes de
-   ejecutar.
+Reglas de la conversación con Jean: respuestas ultra-directas, tablas y viñetas, crítico (si una idea suya empeora
+la usabilidad, decirlo), sin relleno, «no lo sé» cuando no se sepa, nunca inventar. Nunca pegar secretos en el chat.
 ```
