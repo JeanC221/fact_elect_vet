@@ -8657,12 +8657,37 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     Tests: +5 (`CreditNoteModal.test.ts`: atajo ×4, `isClaimConflict`). Gates: **4.273 tests** (4.211 + 62 saltados
     sin `TEST_PG_URL`; +5 sobre 4.268), `tsc` 0, build exit 0. No se tocaron servicios ni `invoice_claims`: sin prueba
     de concurrencia en BD. Sin Playwright (no estaba en el aceptación). Sin `/code-review` (modelo Sonnet).
-- [ ] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
+- [x] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
   - Archivos: `src/app/api/invoices/route.concurrency.pg.test.ts`, `src/app/api/credit-notes/route.concurrency.pg.test.ts`
     (nuevos; parcial en el mismo archivo de NC).
   - Cambio: §16.3-E nivel 2, con N = 2, 5 y 10; latencias de Siigo 0–2 s; un caso con la respuesta de A perdida (timeout
     falso) y B reintentando ⇒ 409, 1 solo POST.
   - Aceptación: verde con `TEST_PG_URL`; se registra en §R el número de POST a Siigo por escenario.
+  - **Hecho (2026-10-19, `(este commit)`, sin mergear).** Solo tests (sin cambio de producción): los 2 archivos declarados
+    + `src/test/pgRouteHarness.ts` (helper sin `vitest`, como `sessionRequest.ts`: DDL de las 6 tablas de las rutas con
+    los `CHECK` de producción —incl. `invoices.status`/`document_kind` de T11—, `warmPool`, `seededRandom`,
+    `untilInFlight`, `waitForAuditRow`). Handlers, claims, historial y auditoría **reales** contra Postgres 16.14 local
+    (esquemas desechables `tm10_invoices`, `tm10_credit_notes`; pool de 30 precalentado); sesiones firmadas reales
+    (empleado y admin alternados = varios PCs). Falsos: solo Provet y Siigo — POST de factura / NC espejo / NC parcial
+    (latencia configurable, registro de POST, almacén de documentos), lectura de la factura y las búsquedas de
+    reconciliación (por token `FEV:` completo; > 1 coincidencia ⇒ `AmbiguousReconciliationError`, como la real).
+    Escenarios, todos con **exactamente 1 POST a Siigo** (cifras en §R): emisión, anulación y NC parcial con
+    N = 2/5/10 × latencia 0 ms / 2 s / aleatoria 0–2 s (sembrada) × 3 rondas ⇒ 1 × 200 + N−1 × 409 con su texto
+    (`consultation_already_claimed` pendiente/emitida, `annulment_not_allowed`, `credit_note_already_claimed`), claim y
+    una sola fila de historial; anulación ∥ parcial ∥ anulación × 10 rondas × 3 latencias (reparto medido 7–8 / 2–3) +
+    los dos órdenes deterministas; respuesta perdida: factura (`emission_unverified` ⇒ `unknown`, 3 reintentos 409;
+    búsqueda que la encuentra ⇒ 200 y reintento con la misma clave 409), anulación (`annulling`, 502) y parcial
+    (`credit_note_unknown`); reintento con A todavía en Siigo ⇒ 409 y A termina 200; desbloqueo de admin en vuelo
+    (factura y NC parcial) ⇒ 409 `claim_may_be_in_flight`, auditado `blocked`, sin `claim.fence_miss`. Mutaciones:
+    claim de emisión que toma un `pending` ⇒ 11/13 fallan; anulación desde `annulling` ⇒ 12/12 de anulación; NC parcial
+    sin chequeo de conflicto ⇒ 11. `TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:5432/factvet_test` (contraseña
+    local fijada con `ALTER ROLE` vía `su postgres`: lo que falló en M.8). `/code-review high`: 9 hallazgos, todos en los
+    tests, **9 aplicados** (espera en vuelo que falla rápido; `release` en `finally`; búsqueda falsa por token y
+    ambigua; `CHECK` de producción en el DDL; casos deterministas en vez de un contador siempre 10; DDL compartido;
+    ausencia de `fence_miss` sin sondeo de 2 s; logs del handler impresos si el test falla; latencia aleatoria
+    sembrada). Las suites `.pg` previas conservan su DDL → §H M.10-1. Gates: 161 archivos (156 + 5 `.pg` saltados) /
+    **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; con ella, los 4.313 en verde; +40 sobre 4.273), `tsc` 0,
+    build exit 0.
 - [ ] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
   - Archivos: `.github/workflows/` (job con servicio `postgres:16` que exporta `TEST_PG_URL` y corre `*.pg.test.ts`) — según **Q4**;
     `scripts/medir-cupo-multipc.ts` (solo GET a Provet de producción, como `medir-t2.ts`): llamadas por `GET /api/consultations`
@@ -8830,6 +8855,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 | M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
 | M.6a | `b87d7d3` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
+| M.10 | (este commit) | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9790,3 +9816,8 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   10 s (página) ≈ 1,5 req/s repartidas entre instancias. M.6b debe: **un solo sondeo por pestaña** (la fila abierta va
   dentro del de la página, no en otro), sin solaparse (`inFlight`), y pausa con la pestaña oculta. Si M.11 mide esperas de
   conexión en `/api/invoices`, bajar a 10 s o reservar conexiones. Fuente: `/code-review high` de M.6a (#3).
+- **(M.10-1, abierto, bajo) Las suites `.pg` de servicios repiten su DDL.** `claimsConcurrency.pg.test.ts` (M.1) y
+  `queueStateStore.pg.test.ts` (M.6a) crean a mano `invoice_claims`/`credit_note_claims`/`staff_users`/`audit_events`;
+  M.10 dejó una sola definición en `src/test/pgRouteHarness.ts` (`createEmissionSchema`).
+  Migrarlas al helper evita que una migración futura deje una copia vieja. Fuera de M.10 (tocar suites ya cerradas).
+  Fuente: `/code-review high` de M.10 (#6).
