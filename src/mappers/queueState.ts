@@ -41,6 +41,8 @@ export interface QueueClaimInput {
   lastError: string | null;
   /** `NOT NULL` since 6.2: start of the current emission or annulment attempt. */
   attemptStartedAt: Date;
+  /** M.6a — `display_name` of whoever started that attempt; `null`/absent = shared login, system or pre-T8. */
+  attemptName?: string | null;
 }
 
 export interface QueueHistoryInput {
@@ -85,6 +87,11 @@ export interface QueueRowState {
   /** Row 13 only: the credit note that voided the invoice (`invoice_claims.invoice_id` after annulment). */
   creditNoteId?: string;
   since?: Date;
+  /**
+   * M.6a — who started the attempt still in flight (EN_PROCESO, and its orphan ERROR rows).
+   * Absent when nobody is named: the desk says «otro puesto» (§16.6 Q6). A name, never an id.
+   */
+  attemptName?: string;
   /** Only present where the lock counts (rows 1–3 and 13). The holder's id never leaves the server. */
   editing?: { mine: boolean; role: CredentialRole; until: Date; name: string | null };
 }
@@ -131,7 +138,18 @@ function billable(base: QueueRowState, lock: QueueLockInput | null, now: Date): 
   };
 }
 
+/** M.6a — the reasons whose attempt may still be running: only these name who started it. */
+const IN_FLIGHT_REASONS: ReadonlySet<QueueStateReason> = new Set(["emitting", "orphan_pending", "annulling", "orphan_annulling"]);
+
+/** M.6a — a `display_name` bounded like any other cell; blank stays absent («otro puesto»). */
 function fromClaim(claim: QueueClaimInput, history: QueueHistoryInput, stale: boolean): QueueRowState {
+  const row = fromClaimStatus(claim, history, stale);
+  if (row.reason === null || !IN_FLIGHT_REASONS.has(row.reason)) return row;
+  const name = trimMessage(claim.attemptName ?? null, "");
+  return name ? { ...row, attemptName: name } : row;
+}
+
+function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, stale: boolean): QueueRowState {
   const since = claim.attemptStartedAt;
   switch (claim.status) {
     case "pending":

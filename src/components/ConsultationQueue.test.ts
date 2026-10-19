@@ -75,11 +75,23 @@ describe("ConsultationQueue — server billing state per row (5.7)", () => {
     expect(facturarDisabled(tr(m, "DONE"))).toBe(true);
   });
 
-  it("a row without server state is «Sin verificar» and keeps today's enabled button", () => {
-    const m = html([row("X", null), row("Y")]);
-    expect(tr(m, "X")).toContain("Sin verificar");
-    expect(tr(m, "Y")).toContain("Sin verificar");
-    expect(facturarDisabled(tr(m, "X"))).toBe(false);
+  it("M.8 (Q2): a row without server state is «Sin verificar» with «Facturar» disabled («Verificando estado…»)", () => {
+    const m = html([row("X", null), row("Y"), row("Z", CASES.PENDIENTE)]);
+    for (const id of ["X", "Y"]) {
+      expect(tr(m, id)).toContain("Sin verificar");
+      expect(facturarDisabled(tr(m, id)), id).toBe(true);
+      expect(tr(m, id)).toContain("Verificando estado…");
+    }
+    expect(facturarDisabled(tr(m, "Z"))).toBe(false);
+  });
+
+  it("M.8: cached rows (status null/unavailable) reach the table with no state ⇒ none can be billed", () => {
+    for (const status of [null, "unavailable"] as const) {
+      const part = partitionQueueRows([row("P", CASES.PENDIENTE), row("Q", CASES.REBILL)], status, new Set());
+      const m = html(part.rows);
+      expect(facturarDisabled(tr(m, "P")), `${status} P`).toBe(true);
+      expect(facturarDisabled(tr(m, "Q")), `${status} Q`).toBe(true);
+    }
   });
 
   it("shows the hidden-invoiced counter and the persistent unverified warning only when told to", () => {
@@ -115,6 +127,34 @@ describe("partitionQueueRows", () => {
     const r = partitionQueueRows([row("N", null), row("H", null), row("P", CASES.PENDIENTE)], "ok", history);
     expect(r.rows.map((x) => x.id)).toEqual(["N", "P"]);
     expect(r.unverified).toBe(true);
+  });
+
+  describe("M.8 — stale PENDIENTE against the cross-tab invoiced set (E5)", () => {
+    const verified = new Set(["P", "R", "E", "ED"]);
+    const rows = [row("P", CASES.PENDIENTE), row("R", CASES.REBILL), row("E", CASES.EMITTING), row("ED", CASES.EDITING), row("N", CASES.PENDIENTE)];
+
+    it("ok: a plain PENDIENTE the verified set calls invoiced is hidden and counted", () => {
+      const r = partitionQueueRows(rows, "ok", new Set(), verified);
+      expect(r.rows.map((x) => x.id)).toEqual(["R", "E", "ED", "N"]);
+      expect(r.hiddenInvoiced).toBe(1);
+      expect(r.unverified).toBe(false);
+    });
+
+    it("keeps rebill (annulled ⇒ billable again), EN_PROCESO and EN_EDICION even when in the set", () => {
+      const r = partitionQueueRows(rows, "ok", new Set(), verified);
+      expect(r.rows.map((x) => x.id)).toEqual(expect.arrayContaining(["R", "E", "ED"]));
+    });
+
+    it("the history set alone (3rd argument) never hides a trusted PENDIENTE", () => {
+      const r = partitionQueueRows(rows, "ok", new Set(["P", "R", "N"]));
+      expect(r.rows.map((x) => x.id)).toEqual(["P", "R", "E", "ED", "N"]);
+      expect(r.hiddenInvoiced).toBe(0);
+    });
+
+    it("without the verified set, or an empty one ⇒ unchanged", () => {
+      expect(partitionQueueRows(rows, "ok", new Set()).rows).toHaveLength(5);
+      expect(partitionQueueRows(rows, "ok", new Set(), new Set()).rows).toHaveLength(5);
+    });
   });
 
   it("does not mutate its input", () => {

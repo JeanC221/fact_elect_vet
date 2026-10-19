@@ -44,11 +44,17 @@ export interface QueuePartition<T extends PartitionableRow> {
  *   that was not just read from the server must never be shown as current.
  * A row the server could not classify (`queueState` null/absent) falls back to
  * the same filter, so it is never offered as pending when it is invoiced.
+ * M.8 (E5): with a trusted status, a plain PENDIENTE (`reason` null — never a
+ * `rebill`, which is PENDIENTE on purpose) that the cross-tab `verifiedInvoicedIds`
+ * set already calls invoiced is stale: another tab polled later and saw the
+ * invoice. It is left out and counted as hidden. Only the verified set speaks
+ * here, never the history page (an annulled invoice is in the history yet billable).
  */
 export function partitionQueueRows<T extends PartitionableRow>(
   rows: T[],
   status: QueueStateStatus | null,
   invoicedConsultationIds: ReadonlySet<string>,
+  verifiedInvoicedIds?: ReadonlySet<string>,
 ): QueuePartition<T> {
   const trusted = status === "ok";
   const out: T[] = [];
@@ -62,7 +68,8 @@ export function partitionQueueRows<T extends PartitionableRow>(
       out.push({ ...row, queueState: null });
       continue;
     }
-    if (state.state === "FACTURADO") {
+    const stalePending = state.state === "PENDIENTE" && state.reason === null && verifiedInvoicedIds?.has(row.id) === true;
+    if (state.state === "FACTURADO" || stalePending) {
       hiddenInvoiced += 1;
       continue;
     }

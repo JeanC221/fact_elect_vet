@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { REQUEST_BUDGET_MS, QUEUE_BUDGET_MS, DIAN_CHECK_BUDGET_MS } from "@/services/httpTimeout";
 import { ADMIN_RELEASE_IN_FLIGHT_MINUTES } from "@/services/invoiceClaims";
+import { QUEUE_STATE_TIMEOUT_MS } from "@/services/queueStateStore";
 
 // Route modules pull in DB/auth services at import time; only exports matter here.
 vi.mock("@/services/db", () => ({ getPool: vi.fn(), query: vi.fn() }));
@@ -42,5 +43,14 @@ describe("document download route maxDuration", () => {
     const mod = await import("./invoices/[id]/[format]/route");
     expect(mod.maxDuration).toBe(60);
     expect(mod.DOWNLOAD_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
+  });
+});
+
+describe("light queue-state route maxDuration", () => {
+  it("pins maxDuration = 15; the cross's bound fits the route budget, which fits maxDuration (M.6a)", async () => {
+    const mod = await import("./queue-state/route");
+    expect(mod.maxDuration).toBe(15);
+    expect(QUEUE_STATE_TIMEOUT_MS).toBeLessThan(mod.QUEUE_STATE_ROUTE_BUDGET_MS);
+    expect(mod.QUEUE_STATE_ROUTE_BUDGET_MS).toBeLessThan(mod.maxDuration * 1000);
   });
 });

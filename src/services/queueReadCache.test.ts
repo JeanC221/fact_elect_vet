@@ -9,15 +9,17 @@ import { SRC, allApiRoutes, reachableFrom } from "@/test/importGraph";
  * the other way round so a new route is covered too: ONLY the queue route may.
  */
 const QUEUE_ROUTE = "app/api/consultations/route.ts";
+// M.13: the credit-note queue is a read-only queue too; its own cache (`creditNoteQueueCache`) is queue-only.
+const CREDIT_NOTE_QUEUE_ROUTE = "app/api/credit-note-queue/route.ts";
 const EMISSION_ROUTES = [
   "app/api/invoices/route.ts",
   "app/api/credit-notes/route.ts",
   "app/api/partial-credit-notes/route.ts",
   "app/api/annulment-detector/route.ts",
 ];
-const OTHER_ROUTES = allApiRoutes().filter((r) => r !== QUEUE_ROUTE);
+const OTHER_ROUTES = allApiRoutes().filter((r) => r !== QUEUE_ROUTE && r !== CREDIT_NOTE_QUEUE_ROUTE);
 // Corte C: the per-invoice `/invoicerow/` cache is queue-only too.
-const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts", "services/invoiceRowCache.ts"].map((p) => resolve(SRC, p));
+const CACHE_MODULES = ["services/queueReadCache.ts", "services/ttlFlight.ts", "services/invoiceRowCache.ts", "services/creditNoteQueueCache.ts"].map((p) => resolve(SRC, p));
 /**
  * T8 (8.6): every route now reaches `ttlFlight.ts` through the 60 s
  * `staff_users` cache (`routeGuard` → `verifySession` → `staffUserStore`),
@@ -40,6 +42,11 @@ describe("queueReadCache — only the queue route uses it (2.15)", () => {
   it("the queue route does import it (the walker can see it)", () => {
     expect(reachableFrom(resolve(SRC, QUEUE_ROUTE)).has(CACHE_MODULES[0])).toBe(true);
     expect(reachableFrom(resolve(SRC, QUEUE_ROUTE)).has(CACHE_MODULES[2])).toBe(true);
+    expect(reachableFrom(resolve(SRC, CREDIT_NOTE_QUEUE_ROUTE)).has(CACHE_MODULES[3])).toBe(true);
+  });
+
+  it("the credit-note queue route does not reach the consultation queue cache (separate instances)", () => {
+    expect(reachableFrom(resolve(SRC, CREDIT_NOTE_QUEUE_ROUTE)).has(CACHE_MODULES[0])).toBe(false);
   });
 });
 

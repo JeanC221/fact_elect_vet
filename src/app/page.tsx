@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
@@ -29,7 +29,22 @@ import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
 import { findUnmappedItems } from "@/mappers/provetToSiigo";
-import { translateSiigoError, retryWithBackoff, SERVER_RETRIED_CODES, type TranslatedError, type QuickAction } from "@/services/errorTranslator";
+import {
+  translateSiigoError,
+  retryWithBackoff,
+  SERVER_RETRIED_CODES,
+  EMISSION_OUTCOME_UNKNOWN_MESSAGE,
+  advanceEmissionHolds,
+  failureError,
+  holdsEmission,
+  sendOrLost,
+  showsOutcomeUnknownText,
+  lostResponseError,
+  isClaimConflict,
+  CREDIT_NOTE_RESPONSE_LOST_CODE,
+  type TranslatedError,
+  type QuickAction,
+} from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -39,6 +54,7 @@ import { useConsultationQueue } from "@/hooks/useConsultationQueue";
 import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
 import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
+import { useQueueStatePoll } from "@/hooks/useQueueStatePoll";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history" | "creditNotes";
@@ -46,7 +62,7 @@ type Tab = "queue" | "history" | "creditNotes";
 const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
@@ -65,6 +81,9 @@ export default function HomePage() {
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
   const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
+  // M.4 — consultations whose emission ended without a known outcome (id → verified polls seen since).
+  // «Emitir Factura» stays off for them until `advanceEmissionHolds` lets them go.
+  const [emissionHolds, setEmissionHolds] = useState<ReadonlyMap<string, number>>(() => new Map());
   // Task 13.13 — one server page, not the whole table; polling pauses while a document is being issued or annulled.
   const historyPage = useInvoiceHistoryPage({ paused: isSubmitting || isAnnulling });
   const history = historyPage.entries;
@@ -117,11 +136,11 @@ export default function HomePage() {
     setHistoryWarning({ code: "history_not_persisted", message: historyNotPersistedMessage(documentLabel), severity: "warning", quickAction: "none", retryable: false });
   }, []);
 
-  const selectedDetail = useMemo(() => {
-    if (!selectedId) return null;
-    const row = rows.find((r) => r.id === selectedId);
-    return row ? buildQuickEditDetailFromQueueRow(row, options.mapping) : null;
-  }, [selectedId, rows, options.mapping]);
+  const selectedRow = useMemo(() => (selectedId ? rows.find((r) => r.id === selectedId) ?? null : null), [selectedId, rows]);
+  const selectedDetail = useMemo(
+    () => (selectedRow ? buildQuickEditDetailFromQueueRow(selectedRow, options.mapping) : null),
+    [selectedRow, options.mapping],
+  );
 
   // 10.10 — the lines the mapper would refuse (UnmappedItemError), shown in the drawer before submit.
   const { mapping, siigoProducts, fallbackItemCode } = options;
@@ -166,9 +185,19 @@ export default function HomePage() {
   // Task 5.7 — the server's per-row state decides what is listed; the fallback
   // filter only applies when that state could not be verified (B10).
   const queueView = useMemo(
-    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds),
-    [rows, queueStateStatus, invoicedConsultationIds],
+    () => partitionQueueRows(rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds),
+    [rows, queueStateStatus, invoicedConsultationIds, verifiedInvoicedIds],
   );
+  // M.4 — only a completed Provet poll with a verified queueState counts toward releasing a hold (the light poll never does).
+  const lastPollSeq = useRef(verifiedPollSeq);
+  useEffect(() => {
+    if (verifiedPollSeq === lastPollSeq.current) return;
+    lastPollSeq.current = verifiedPollSeq;
+    setEmissionHolds(advanceEmissionHolds);
+  }, [verifiedPollSeq]);
+  // M.6b — light poll: 5 s for the open row, 10 s for the listed rows (the Provet poll stays at 20 s).
+  const listedIds = useMemo(() => queueView.rows.map((r) => r.id), [queueView.rows]);
+  useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState });
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
     setBusyDownload({ invoiceId, format });
@@ -234,16 +263,16 @@ export default function HomePage() {
       // built server-side from the invoice Siigo stamped (12.4).
       const idemKey = generateIdempotencyKey();
       const response = await retryWithBackoff(async () => {
-        const { ok, data } = await apiRequest<{ id: string; cufe?: string; status?: string; observations?: string; error?: { code?: string; message?: string } }>("/api/credit-notes", {
+        const { ok, status, data } = await sendOrLost("credit_note", () => apiRequest<{ id: string; cufe?: string; status?: string; observations?: string; error?: { code?: string; message?: string } }>("/api/credit-notes", {
           method: "POST",
           idempotencyKey: idemKey,
           body: { consultationId: annulTarget.consultationId, invoiceId: annulTarget.invoiceId, reason },
-        });
-        if (!ok) throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? "Error al generar la nota crédito.");
+        }));
+        if (!ok) throw failureError("credit_note", status, data, "Error al generar la nota crédito.");
         // A 2xx with an unparseable/empty body is a server bug, not "no credit
         // note was created" — must fail loudly, never silently return undefined
-        // as if the annulment succeeded.
-        if (data === null) throw new Error("Respuesta 2xx de /api/credit-notes sin cuerpo JSON válido.");
+        // as if the annulment succeeded. M.4: and the document may exist, so it reads as "unknown".
+        if (data === null) throw lostResponseError("credit_note", status);
         return data;
       }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
       // The server's rows win; without them (older server) the row is built
@@ -261,8 +290,13 @@ export default function HomePage() {
       setAnnulTarget(null);
       showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus));
       void loadCreditNoteQueue();
-    } catch (error) { setAnnulError(translateSiigoError(error).message); } finally { setIsAnnulling(false); }
-  }, [annulTarget, showToast, reloadHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue]);
+    } catch (error) {
+      const te = translateSiigoError(error);
+      setAnnulError(te.message);
+      // M.4 — the annulment may exist: show what the server now says instead of inviting a second try.
+      if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE || isClaimConflict(error)) { void reloadHistory(); void loadCreditNoteQueue(); void handleRefresh(); }
+    } finally { setIsAnnulling(false); }
+  }, [annulTarget, showToast, reloadHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue, handleRefresh]);
 
   // C-19 — emit a PARTIAL credit note mirrored from Provet. One attempt, no
   // automatic retry: an ambiguous failure leaves the claim `unknown` on the
@@ -281,14 +315,19 @@ export default function HomePage() {
         reason,
         observations: observations || undefined,
       });
-      const { ok, data } = await apiRequest<{ id?: string; cufe?: string; status?: string; error?: { message?: string } }>("/api/partial-credit-notes", {
+      const { ok, status, data } = await sendOrLost("credit_note", () => apiRequest<{ id?: string; cufe?: string; status?: string; error?: { code?: string; message?: string } }>("/api/partial-credit-notes", {
         method: "POST",
         idempotencyKey: generateIdempotencyKey(),
         body: { provetCreditNoteId: cnTarget.provetCreditNoteId, payload },
-      });
+      }));
       if (!ok || !data?.id) {
-        setCnError(data?.error?.message ?? "No se pudo emitir la nota crédito.");
+        // M.4 — a 5xx without the server's JSON, or a 2xx without an id, says nothing about the document.
+        const lost = (!ok && failureError("credit_note", status, data, "").code === CREDIT_NOTE_RESPONSE_LOST_CODE) || (ok && !data?.id);
+        setCnError(lost ? translateSiigoError(lostResponseError("credit_note", status)).message : data?.error?.message ?? "No se pudo emitir la nota crédito.");
+        // M.9 — every failure reloads the NC queue; a 409 means another PC already took or closed this one.
         void loadCreditNoteQueue();
+        if (status === 409) void reloadHistory();
+        if (lost) void reloadHistory();
         return;
       }
       const server = parseHistoryResult(data);
@@ -298,7 +337,9 @@ export default function HomePage() {
       showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);
       void loadCreditNoteQueue();
     } catch (error) {
-      setCnError(error instanceof Error ? error.message : "No se pudo emitir la nota crédito.");
+      const te = translateSiigoError(error);
+      setCnError(te.code === CREDIT_NOTE_RESPONSE_LOST_CODE ? te.message : error instanceof Error ? error.message : "No se pudo emitir la nota crédito.");
+      if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE) { void loadCreditNoteQueue(); void reloadHistory(); }
     } finally {
       setCnSubmitting(false);
     }
@@ -323,7 +364,7 @@ export default function HomePage() {
       if (expectedTotal === undefined) throw new Error("No se pudo determinar el total de Provet para esta consulta.");
       const idemKey = generateIdempotencyKey();
       const { response, server } = await retryWithBackoff(async () => {
-        const { ok, data } = await apiRequest<{ error?: { code?: string; message?: string } }>("/api/invoices", {
+        const { ok, status, data } = await sendOrLost("invoice", () => apiRequest<{ error?: { code?: string; message?: string } }>("/api/invoices", {
           method: "POST",
           idempotencyKey: idemKey,
           // C-15. netConfirmed travels to the server as its own explicit
@@ -335,12 +376,15 @@ export default function HomePage() {
           // Task 4.5 — `history` is display-only; the server derives the rest
           // from the validated payload and writes the history row itself.
           body: { consultationId: selectedId, expectedTotal, payload, netConfirmed: values.netConfirmed, history: { formSnapshot: values, patientName: selectedDetail?.patientName } },
-        });
-        if (!ok) throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? "Error al emitir la factura.");
+        }));
+        if (!ok) throw failureError("invoice", status, data, "Error al emitir la factura.");
         // siigoInvoiceResponseSchema.parse(null) already throws loudly on an
         // unparseable 2xx body — same fail-loud outcome as the original
         // `res.json()` throwing, just via Zod instead of a raw SyntaxError.
-        return { response: siigoInvoiceResponseSchema.parse(data), server: parseHistoryResult(data) };
+        // M.4: a 2xx the browser cannot read is "created, unknown which" — never the generic «verifique los datos».
+        const parsed = siigoInvoiceResponseSchema.safeParse(data);
+        if (!parsed.success) throw lostResponseError("invoice", status);
+        return { response: parsed.data, server: parseHistoryResult(data) };
       }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setRetryAttempt(n) });
       void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Factura ${response.number ?? response.id} (CUFE ${response.cufe || "pendiente"})`);
@@ -363,11 +407,20 @@ export default function HomePage() {
       console.error("Invoice emission failed:", error);
       const te = translateSiigoError(error);
       setTranslatedError(te);
+      // M.4 — the invoice may exist (or another puesto holds the claim): no second try from here, and
+      // the queue is read again at once so the row shows what the server now knows.
+      if (holdsEmission(te.code)) {
+        setEmissionHolds((prev) => new Map(prev).set(selectedId, 0));
+        void handleRefresh();
+        void reloadHistory();
+      }
     } finally { setIsSubmitting(false); setRetryAttempt(0); }
   }, [selectedId, selectedDetail, options, showToast, reloadHistory, warnHistoryNotPersisted, loadCreditNoteQueue, handleRefresh]);
 
   const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setTranslatedError(null); setRetryAttempt(0); } }, [isSubmitting]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) setTranslatedError(null); }, []);
+
+  const emissionHeld = selectedId !== null && emissionHolds.has(selectedId);
 
   const dianRejected = historyPage.rejectedCount;
   // C-UX.1 — the credit-note queue lives in its own tab, so its count must stay visible from the others:
@@ -412,7 +465,7 @@ export default function HomePage() {
         {tab === "history" && (
           <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} loadError={historyPage.error} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
-        <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? null} errorDetail={translatedError?.detail ?? null} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} />
+        <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
         <PartialCreditNoteDrawer item={cnTarget} isSubmitting={cnSubmitting} errorMessage={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />

@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
-import { getDeviceId } from "./deviceIdStorage";
-import { nextVerifiedInvoicedIds, type QueueStateStatus } from "@/mappers/queueStateWire";
+import { getTabId } from "./deviceIdStorage";
+import { nextVerifiedInvoicedIds, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
+import { keepNewerStates, mergeQueueStates } from "@/mappers/queueStatePoll";
 import {
   buildInitialRows,
   decideAfterFetch,
@@ -83,6 +84,10 @@ export interface UseConsultationQueueResult {
   queueStateStatus: QueueStateStatus | null;
   /** 13.12: consultations the server called FACTURADO in the last verified poll (any tab of this device). */
   verifiedInvoicedIds: ReadonlySet<string>;
+  /** Counts completed Provet polls whose queueState was verified (`ok`); the light poll (M.6b) never bumps it. */
+  verifiedPollSeq: number;
+  /** M.6b: lays the light poll's server states over the loaded rows, without touching Provet or the 20 s cycle. */
+  mergeQueueState: (states: ReadonlyMap<string, QueueStateWire>) => void;
   handleRefresh: () => Promise<RefreshResult>;
   clearFetchError: () => void;
 }
@@ -95,6 +100,9 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
   const [verifiedInvoicedIds, setVerifiedInvoicedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [verifiedPollSeq, setVerifiedPollSeq] = useState(0);
+  // M.6b: light states merged since a Provet poll began; that poll's older answer must not overwrite them.
+  const lightMerged = useRef<Map<string, { state: QueueStateWire; at: number }>>(new Map());
   // The tab's own copy: the only one when localStorage is blocked or full.
   const verifiedRef = useRef<ReadonlySet<string>>(new Set());
   /** Adopt the freshest set: storage (any tab) when it has one, else this tab's memory. */
@@ -117,6 +125,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     // Provet is already struggling.
     if (inFlight.current) return { ok: true, count: rowsRef.current.length };
     inFlight.current = true;
+    const startedAt = Date.now();
     if (initial) setIsInitialLoading(true);
     else setIsRefreshing(true);
     setFetchError(null);
@@ -130,7 +139,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
           rows?: ConsultationQueueRow[];
           meta?: QueueMeta;
           error?: { message?: string };
-        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getDeviceId() } });
+        }>("/api/consultations", { cache: "no-store", headers: { "X-Device-Id": getTabId() } });
         if (ok && Array.isArray(data?.rows)) {
           liveRows = data.rows as ConsultationQueueRow[];
           meta = data.meta;
@@ -142,7 +151,12 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       } catch {
         isNetworkError = true; // TypeError: offline / CORS / DNS
       }
-      const next = decideAfterFetch(liveRows, rowsRef.current, isNetworkError);
+      let next = decideAfterFetch(liveRows, rowsRef.current, isNetworkError);
+      if (!isNetworkError && meta?.queueState === "ok") {
+        const newer = new Map<string, QueueStateWire>();
+        for (const [id, m] of lightMerged.current) if (m.at >= startedAt) newer.set(id, m.state);
+        next = keepNewerStates(next, newer) as ConsultationQueueRow[];
+      }
       rowsRef.current = next;
       setRows(next);
       if (!isNetworkError) {
@@ -150,6 +164,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         if (meta) setSyncWindowDays(meta.syncWindowDays);
         const status: QueueStateStatus = meta?.queueState === "ok" ? "ok" : "unavailable";
         setQueueStateStatus(status);
+        if (status === "ok") setVerifiedPollSeq((n) => n + 1);
         // Storage first: another tab may hold a fresher verified set.
         const prev = readVerifiedInvoicedIds() ?? verifiedRef.current;
         const invoiced = nextVerifiedInvoicedIds(next, status, prev);
@@ -225,6 +240,16 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   // user action, and silently ignoring it would look like a broken button.
   const handleRefresh = useCallback(() => revalidate(false), [revalidate]);
 
+  const mergeQueueState = useCallback((states: ReadonlyMap<string, QueueStateWire>) => {
+    const now = Date.now();
+    for (const [id, state] of states) lightMerged.current.set(id, { state, at: now });
+    for (const [id, m] of lightMerged.current) if (now - m.at > 60_000) lightMerged.current.delete(id);
+    const next = mergeQueueStates(rowsRef.current, states) as ConsultationQueueRow[];
+    if (next === rowsRef.current) return;
+    rowsRef.current = next;
+    setRows(next);
+  }, []);
+
   useEffect(() => {
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") void maybeRevalidate(false);
@@ -257,6 +282,8 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     syncWindowDays,
     queueStateStatus,
     verifiedInvoicedIds,
+    verifiedPollSeq,
+    mergeQueueState,
     handleRefresh,
     clearFetchError,
   };

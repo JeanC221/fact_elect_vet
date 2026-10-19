@@ -7,6 +7,14 @@ import {
   calculateBackoff,
   retryWithBackoff,
   SERVER_RETRIED_CODES,
+  EMISSION_OUTCOME_UNKNOWN_MESSAGE,
+  CREDIT_NOTE_OUTCOME_UNKNOWN_MESSAGE,
+  advanceEmissionHolds,
+  failureError,
+  holdsEmission,
+  lostResponseError,
+  sendOrLost,
+  showsOutcomeUnknownText,
 } from "./errorTranslator";
 import { EmptyConsultationError, UnmappedItemError } from "@/mappers/provetToSiigo";
 import { SiigoApiError } from "./siigoApi";
@@ -21,11 +29,10 @@ describe("translateSiigoError", () => {
     expect(r.detail).toBe("raw id msg");
   });
 
-  it("task 1.5 — emission_time_budget_exhausted says the consultation is blocked, never 'intente nuevamente'", () => {
-    const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "x"));
-    expect(r).toMatchObject({ severity: "error", retryable: false });
-    expect(r.message).toContain("No quedó tiempo para confirmar");
-    expect(r.message).toContain("no la reemita");
+  it("task 1.5 / M.4 — emission_time_budget_exhausted says the outcome is unknown and not to re-emit, never 'intente nuevamente'", () => {
+    const r = translateSiigoError(new SiigoApiError("emission_time_budget_exhausted", "server detail"));
+    expect(r).toMatchObject({ severity: "error", retryable: false, message: EMISSION_OUTCOME_UNKNOWN_MESSAGE, detail: "server detail" });
+    expect(r.message).toContain("No la vuelva a emitir");
     expect(r.message).not.toContain("intente nuevamente");
   });
 
@@ -330,5 +337,66 @@ describe("retryWithBackoff", () => {
     expect(r.retryable).toBe(false);
     expect(r.message).toContain("Provet");
     expect(r.message).not.toContain("intente nuevamente");
+  });
+});
+
+
+describe("M.4 — emission outcome unknown (§16.3-C)", () => {
+  it("emission_unverified and emission_time_budget_exhausted show the unknown-outcome text, not a retry", () => {
+    for (const code of ["emission_unverified", "emission_time_budget_exhausted"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "x", 502));
+      expect(r).toMatchObject({ code, message: EMISSION_OUTCOME_UNKNOWN_MESSAGE, retryable: false, quickAction: "none" });
+    }
+  });
+
+  it("a lost invoice response shows the fixed text with no detail and is not retryable", () => {
+    const r = translateSiigoError(lostResponseError("invoice"));
+    expect(r).toMatchObject({ code: "emission_response_lost", message: EMISSION_OUTCOME_UNKNOWN_MESSAGE, retryable: false, quickAction: "none" });
+    expect(r.detail).toBeUndefined();
+  });
+
+  it("a lost credit-note response names the credit note and says where to look", () => {
+    const r = translateSiigoError(lostResponseError("credit_note"));
+    expect(r).toMatchObject({ code: "credit_note_response_lost", message: CREDIT_NOTE_OUTCOME_UNKNOWN_MESSAGE, retryable: false });
+    expect(r.message).toContain("Siigo Nube");
+  });
+
+  it("sendOrLost turns a rejected fetch into the lost-response error and passes answers through", async () => {
+    await expect(sendOrLost("invoice", async () => { throw new TypeError("Failed to fetch"); })).rejects.toMatchObject({ code: "emission_response_lost" });
+    await expect(sendOrLost("credit_note", async () => { throw new TypeError("Failed to fetch"); })).rejects.toMatchObject({ code: "credit_note_response_lost" });
+    await expect(sendOrLost("invoice", async () => 7)).resolves.toBe(7);
+  });
+
+  it("failureError: the server's code and message win; a 5xx without JSON is a lost response; a 4xx without JSON stays default", () => {
+    expect(failureError("invoice", 502, { error: { code: "emission_unverified", message: "m" } }, "f")).toMatchObject({ code: "emission_unverified", message: "m", status: 502 });
+    expect(failureError("invoice", 504, null, "f")).toMatchObject({ code: "emission_response_lost", message: EMISSION_OUTCOME_UNKNOWN_MESSAGE, status: 504 });
+    expect(failureError("credit_note", 502, null, "f")).toMatchObject({ code: "credit_note_response_lost", message: CREDIT_NOTE_OUTCOME_UNKNOWN_MESSAGE });
+    expect(failureError("invoice", 400, null, "fallback")).toMatchObject({ code: "default", message: "fallback" });
+    expect(failureError("invoice", 500, {}, "fallback")).toMatchObject({ code: "default", message: "fallback" });
+  });
+
+  it("holdsEmission covers the five cases of the plan and nothing that proves 'not created'", () => {
+    for (const code of ["emission_response_lost", "emission_unverified", "emission_time_budget_exhausted", "consultation_already_claimed"]) expect(holdsEmission(code)).toBe(true);
+    for (const code of ["emission_not_started_time_budget", "invalid_identification", "requests_limit", "default"]) expect(holdsEmission(code)).toBe(false);
+  });
+
+  it("consultation_already_claimed keeps the server's per-state text (who/what), only the outcome-unknown ones force the fixed text", () => {
+    expect(showsOutcomeUnknownText("consultation_already_claimed")).toBe(false);
+    expect(showsOutcomeUnknownText("emission_response_lost")).toBe(true);
+    expect(showsOutcomeUnknownText("emission_unverified")).toBe(true);
+  });
+
+  it("advanceEmissionHolds: the first verified poll may predate the claim, the second releases", () => {
+    const held = new Map([["c1", 0]]);
+    const afterFirst = advanceEmissionHolds(held);
+    expect(afterFirst.get("c1")).toBe(1);
+    expect(advanceEmissionHolds(afterFirst).has("c1")).toBe(false);
+  });
+
+  it("advanceEmissionHolds tracks each consultation separately and returns the same map when nothing is held", () => {
+    const empty = new Map<string, number>();
+    expect(advanceEmissionHolds(empty)).toBe(empty);
+    const next = advanceEmissionHolds(new Map([["a", 1], ["b", 0]]));
+    expect([...next]).toEqual([["b", 1]]);
   });
 });

@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/services/apiClient";
-import { getDeviceId } from "./deviceIdStorage";
+import { getTabId } from "./deviceIdStorage";
 import { EditLockController, INITIAL_SNAPSHOT, type EditLockDeps, type EditLockSnapshot } from "./editLockController";
 
 const BROWSER_DEPS: EditLockDeps = {
-  deviceId: getDeviceId,
+  deviceId: getTabId,
   request: (path, init) => apiRequest(path, init).then(({ ok, data }) => ({ ok, data })),
   beacon: (url) => typeof navigator.sendBeacon === "function" && navigator.sendBeacon(url),
   isVisible: () => document.visibilityState === "visible",

@@ -199,6 +199,12 @@ describe("EditLockNotice", () => {
     expect(html).toContain("Cerrar");
     expect(html).toContain("Continuar de todos modos");
   });
+  it("names the holder when the server sends a name, and says «otro puesto» when it does not", () => {
+    const named = { role: "employee" as const, name: "Andrea", since: "2026-10-05T15:30:00.000Z", until: "2026-10-05T15:31:30.000Z" };
+    expect(render("other", named)).toContain("Andrea tiene abierta esta consulta desde 10:30. Si ambos la emiten, solo se acepta la primera.");
+    expect(render("lost", named)).toContain("Andrea tomó esta consulta desde 10:30");
+    expect(render("other", { ...named, name: undefined })).toContain("otro puesto (recepción)");
+  });
   it("lost and unknown: informative, dismissable, no takeover", () => {
     expect(render("lost")).toContain("tomó esta consulta");
     expect(render("unknown")).toContain("No se pudo comprobar");
@@ -207,5 +213,62 @@ describe("EditLockNotice", () => {
   it("held and idle render nothing", () => {
     expect(render("held")).toBe("");
     expect(render("idle")).toBe("");
+  });
+});
+
+describe("two tabs of the same browser (M.7, §16.3-D)", () => {
+  /** A fake server with the real rule: a DELETE releases only the caller's own lock. */
+  function fakeServer() {
+    const locks = new Map<string, { by: string; name: string }>();
+    const request: EditLockDeps["request"] = async (path, init) => {
+      const by = init.headers["X-Device-Id"];
+      const id = decodeURIComponent(path.split("/")[3]);
+      const cur = locks.get(id);
+      if (init.method === "DELETE") {
+        if (cur?.by === by) locks.delete(id);
+        return { ok: true, data: { released: cur?.by === by } };
+      }
+      const takeover = (init.body as { takeover?: boolean } | undefined)?.takeover === true;
+      if (cur === undefined || cur.by === by || takeover) {
+        locks.set(id, { by, name: "Andrea" });
+        return { ok: true, data: { held: true, heartbeatSeconds: 30 } };
+      }
+      return {
+        ok: true,
+        data: { held: false, holder: { role: "employee", name: cur.name, since: "2026-10-05T15:30:00.000Z", until: "2026-10-05T15:31:30.000Z" } },
+      };
+    };
+    const tab = (deviceId: string) =>
+      new EditLockController({ deviceId: () => deviceId, request, beacon: () => true, isVisible: () => true }, () => {});
+    return { locks, tab };
+  }
+
+  it("the second tab is warned (with the holder's name) and the first stays held", async () => {
+    const s = fakeServer();
+    const a = s.tab("a".repeat(32));
+    const b = s.tab("b".repeat(32));
+    a.open("C-1");
+    await vi.advanceTimersByTimeAsync(0);
+    b.open("C-1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.getSnapshot().status).toBe("held");
+    expect(b.getSnapshot().status).toBe("other");
+    expect(b.getSnapshot().holder?.name).toBe("Andrea");
+  });
+
+  it("closing the second tab does not release the lock the first one holds", async () => {
+    const s = fakeServer();
+    const a = s.tab("a".repeat(32));
+    const b = s.tab("b".repeat(32));
+    a.open("C-1");
+    await vi.advanceTimersByTimeAsync(0);
+    b.open("C-1");
+    await vi.advanceTimersByTimeAsync(0);
+    b.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.locks.get("C-1")?.by).toBe("a".repeat(32));
+    a.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.locks.has("C-1")).toBe(false);
   });
 });

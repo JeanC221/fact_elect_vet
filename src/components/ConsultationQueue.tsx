@@ -51,6 +51,9 @@ export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFi
   return { closed, pending, all: rows.length };
 }
 
+/** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
+export const UNVERIFIED_ROW_TITLE = "Verificando estado… No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
+
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
 const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | number | Date> = {
   id: (r) => r.id,
@@ -283,11 +286,13 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       // because nothing here is testable without jsdom.
                       // fullyReversed keeps hard-blocking: there is nothing
                       // to review or confirm, by design.
-                      disabled={disableActions || row.fullyReversed || row.provetStatus === "pending" || (row.queueState != null && !canBillState(row.queueState.state))}
+                      disabled={disableActions || row.fullyReversed || row.provetStatus === "pending" || !row.queueState || !canBillState(row.queueState.state)}
                       title={
                         row.provetStatus === "pending"
                           ? "La factura de esta consulta no está finalizada en Provet (la venta sigue abierta). Se factura cuando se finalice."
-                          : row.queueState && !canBillState(row.queueState.state)
+                          : !row.queueState
+                          ? UNVERIFIED_ROW_TITLE
+                          : !canBillState(row.queueState.state)
                           ? row.queueState.message ?? "Esta consulta no se puede facturar en este momento."
                           : row.queueState?.state === "EN_EDICION"
                           ? "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona."

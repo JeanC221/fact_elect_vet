@@ -8487,54 +8487,247 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     Mutaciones (sin cerca de edad ni prueba): 19 fallos. `/code-review high`: 10 hallazgos — #1, #2, #4, #5, #6, #7,
     #8, #9 y #10 aplicados; #3 → §H M.3-1. Gates: **4.180 tests** con `TEST_PG_URL` (4.125 + 55 saltados sin ella),
     `tsc` 0, build exit 0.
-- [ ] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
+- [x] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
   - Archivos: `src/app/page.tsx`, `src/services/errorTranslator.ts` (+ test).
   - Cambio: error de red, 5xx no JSON, `emission_unverified`, `emission_time_budget_exhausted` y
     `consultation_already_claimed` ⇒ texto de §16.3-C, `handleRefresh()` inmediato y «Emitir Factura» deshabilitado para
     esa consulta hasta un sondeo verificado posterior. Igual para anulación y NC parcial («Failed to fetch» ya no se muestra crudo).
   - Aceptación: tests del traductor por código; Playwright con la API interceptada (red cortada ⇒ mensaje y botón
     deshabilitado); gates.
-- [ ] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `b729614`, sin mergear).** 3 archivos de código (`page.tsx`, `errorTranslator.ts` y
+    `QuickEditDrawer.tsx`, este último solo para la prop `emissionBlocked` que entra en `canSubmit`, que cubre también
+    Ctrl+Enter). Factura: un `fetch` rechazado (`sendOrLost`), un 5xx **sin JSON** (`failureError`: página 502/504 de la
+    plataforma) y un 2xx ilegible (antes `ZodError` ⇒ «Verifique los datos e intente nuevamente», que invitaba a reintentar
+    sobre una factura que sí pudo crearse) pasan a `emission_response_lost`; junto con `emission_unverified`,
+    `emission_time_budget_exhausted` y `consultation_already_claimed` forman `holdsEmission`: texto de §16.3-C (los dos
+    primeros reemplazan su mensaje de tabla; el del servidor queda en `detail` del banner y el panel muestra solo el
+    texto fijo), `handleRefresh()` + recarga del historial al instante y «Emitir Factura» **deshabilitado para esa consulta**
+    hasta que `advanceEmissionHolds` la suelte: **dos** sondeos con `queueState` verificado (`ok`) completados después del
+    fallo — el que estaba en vuelo pudo empezar antes del claim, el segundo no (los sondeos no se solapan, `inFlight`). Un
+    sondeo `unavailable` no cuenta. `consultation_already_claimed` conserva el texto del servidor por estado (quién/qué,
+    `claimConflictMessage`), más preciso que el genérico del plan; solo gana la retención y el refresco. Reabrir el
+    panel de una consulta retenida muestra el mensaje fijo. Anulación y NC parcial: mismo tratamiento de la respuesta
+    perdida (`credit_note_response_lost`, texto propio que remite a Siigo Nube), recarga de historial, cola NC y cola;
+    «Failed to fetch» ya no se muestra crudo en el drawer de NC parcial. **No** se retienen los botones de Anular/NC
+    parcial (`CreditNoteModal`/`PartialCreditNoteDrawer` quedaban fuera del alcance; el claim `annulling`/`pending` ya
+    rechaza el segundo intento con 409) → M.9. Tests: +9 en `errorTranslator.test.ts` (traductor por código, `sendOrLost`,
+    `failureError`, `holdsEmission`, `advanceEmissionHolds`); uno existente cambia de texto a propósito. Playwright
+    (`playwright-core` en el scratchpad, **no** se añade al repo; Chromium local, `next start` con APIs interceptadas y
+    sesión firmada con un `JWT_SECRET` de prueba, sin Siigo ni Provet): red cortada, 504 HTML, 502 `emission_unverified`,
+    200 con cuerpo ilegible y 409 `consultation_already_claimed` ⇒ 1 POST, texto correcto, 0 «Failed to fetch»,
+    botón deshabilitado, +1 lectura de la cola al instante, y vuelve a habilitarse tras 2 sondeos verificados (3 lecturas
+    en total). Gates: **4.189 tests** (4.134 + 55 saltados sin `TEST_PG_URL`; la suite `.pg` no cambia: no se tocaron
+    servicios), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
+- [x] **M.5 — El panel sigue el estado de su fila** — Modelo: **Sonnet**
   - Archivos: `src/components/QuickEditDrawer.tsx`, `src/app/page.tsx` (+ helper puro con test).
   - Cambio: el panel recibe `queueState` de la fila; banner y botón según §16.3-C; aviso «Provet cambió esta consulta…»
     al cambiar total o líneas respecto a la apertura.
   - Aceptación: test del helper (estado → banner/botón); Playwright con 2 contextos y cola interceptada: B ve el banner al
     pasar la fila a EN_PROCESO y luego a FACTURADO; gates.
-- [ ] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
+  - **Hecho (a714b8f):** helper puro `src/mappers/drawerRowStatus.ts` (+ test, 11 casos): `drawerRowStatus(queueState, status)`
+    → banner/tono/texto fijo o `null`; solo cuenta un estado verificado (`queueStateStatus === "ok"`, igual que
+    `partitionQueueRows`), así que una fila de caché o un cruce caído nunca bloquea el botón (el claim sigue siendo el
+    candado). EN_PROCESO (`emitting`/`annulling`) → ámbar; FACTURADO → verde con «factura N» y «Cerrar»; ERROR
+    (`unknown`, `orphan_pending`, `orphan_annulling`, `dian_rejected`, `unknown_status`) → bloqueado con texto propio;
+    PENDIENTE/rebill/EN_EDICION → nada (el bloqueo blando sigue siendo de `EditLockNotice`). `QuickEditDrawer` recibe
+    `rowState` + `queueStateStatus` y los suma a `canSubmit` (también corta Ctrl+Enter). Aviso E13 «Provet cambió esta
+    consulta…»: firma `total + líneas (código|cantidad|total)` tomada al abrir (efecto de `detail.id`); si un sondeo la
+    cambia, el botón queda deshabilitado hasta «Revisé los datos» (que fija la firma nueva). `page.tsx` pasa
+    `selectedRow.queueState`. Textos sin nombre: «Otro puesto está emitiendo…» (Q6: sin `attempt_name` hasta M.6a/M.6b, que
+    pasarán a «Andrea está emitiendo…»); no se toca `parseHolder` (M.7). Gates: **4.200 tests** (4.145 + 55 saltados sin
+    `TEST_PG_URL`; +11 sobre 4.189), `tsc` 0, build exit 0. Playwright (`playwright-core` del scratchpad, **no** se añade al
+    repo; Chromium local, `next start` con APIs interceptadas, sesión firmada con `JWT_SECRET` de prueba, sin Siigo ni
+    Provet): panel de B abierto con «Emitir Factura» habilitado → la cola pasa a EN_PROCESO ⇒ banner ámbar y botón
+    deshabilitado → a FACTURADO ⇒ banner verde con «factura FV-1-77», botón deshabilitado, «Cerrar» cierra → total
+    50.000→60.000 ⇒ aviso Provet y botón deshabilitado hasta «Revisé los datos». **Limitación:** un solo contexto de B contra
+    una cola simulada cuyo estado cambié a mano (no dos navegadores emitiendo de verdad); se esperó el sondeo real de 20 s.
+    Sin `/code-review` (modelo Sonnet). Sin pruebas de concurrencia en BD: la microtarea no toca servicios ni `invoice_claims`.
+- [x] **M.6a — Lectura liviana del estado + quién emite** — Modelo: **Opus** (ruta nueva con autorización; lee claims)
   - Archivos: `src/app/api/queue-state/route.ts` (nuevo, + test), `src/services/queueStateStore.ts`, `src/mappers/queueState.ts`.
   - Cambio: §16.3-C (ruta y `attempt_name`). Sin Provet, sin Siigo, sin caché.
   - Aceptación: test de ruta (sin sesión 401, > 200 ids 400, sin llamadas a Provet); test del SQL con `TEST_PG_URL`; gates.
-- [ ] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `b87d7d3`, sin mergear).** 3 archivos de código. `GET /api/queue-state?ids=a,b,…`
+    (`requireSession`, empleado o admin): un solo parámetro `ids`, separado por comas, cada id con `consultationIdSchema`
+    (1–100), **≤ 200** (`MAX_QUEUE_STATE_IDS`; más ⇒ 400 `too_many_ids`; vacío, elemento vacío o el parámetro repetido ⇒
+    400 `invalid_ids`, antes de tocar la BD), duplicados colapsados. `readQueueState` + `queueRowState`, nada más:
+    sin Provet, sin Siigo, sin `queueReadCache`, sin disparar el reconciliador (test del grafo de importación).
+    Misma forma que `GET /api/consultations` (`rows[].queueState`, `meta.queueState`, `meta.serverNow`) para que M.6b
+    parsee las dos con `queueStateWire.ts`; filas en **arreglo**, nunca objeto con el id como clave (`__proto__`).
+    Cruce caído ⇒ 200 `unavailable` con todo `queueState: null`. `Cache-Control: no-store`; `X-Device-Id` igual que la
+    cola (solo `editing.mine`). Presupuesto 10 s (`QUEUE_STATE_ROUTE_BUDGET_MS`, el cruce sigue acotado a 5 s),
+    `maxDuration = 15`, ambos fijados en `maxDuration.test.ts`. `QUEUE_STATE_SQL`: `LEFT JOIN staff_users a ON a.id =
+    c.attempt_by` → `attempt_name` (join propio, distinto del `u` del bloqueo). Mapper: `attemptName` solo en las razones
+    con un intento que puede seguir vivo (`emitting`, `orphan_pending`, `annulling`, `orphan_annulling`); normalizado como
+    cualquier celda (`trimMessage`, ≤ 200); sin nombre (login compartido, sistema, previo a T8) ⇒ **ausente** y la UI dirá
+    «otro puesto» (Q6). `QueueStateWire` lo hereda por tipo (sin cambio). Postgres 16.14 local
+    (`queueStateStore.pg.test.ts`, esquema `tm6a_queue_state`, 7 tests): nombre del intento, `attempt_by` NULL ⇒ sin
+    nombre; claim de Andrea + bloqueo de Jean en la misma fila ⇒ cada nombre en su sitio y EN_PROCESO gana; anulación
+    con `acquireAnnulmentClaim` real ⇒ nombre de quien anula; **5 PCs corren `acquireInvoiceClaim` real mientras 12
+    sondeos leen, × 30**: 1 ganador y cada sondeo ve PENDIENTE o EN_PROCESO **con el nombre del ganador** (19/30 rondas
+    con los dos estados entrelazados, medido); `pending → emitted` bajo sondeo; 200 ids en una lectura; la ruta de punta
+    a punta con sesión firmada. Mutaciones: nombre del bloqueo como `attempt_name` ⇒ 6 fallos; join que nunca casa ⇒ 6
+    (+ ruta); `attemptName` en toda razón ⇒ 7. `/code-review high`: 7 hallazgos, ninguno de corrección; aplicados #2
+    (la regla «en vuelo» sale de `reason`, no de una copia del `switch`), #5 (nombre normalizado y acotado) y #6
+    (presupuestos fijados); #1 → §H M.6a-1, #3 → §H M.6a-2; #4 descartado (ids de Provet numéricos ≈ 8 caracteres ⇒
+    200 ids ≈ 1,6 KB de URL; el 431/414 del servidor llega antes que cualquier tope de la ruta); #7 descartado (el
+    historial, `GET /api/invoice-history`, ya muestra a cualquier sesión toda factura y quién la emitió; la ruta no
+    añade otro dato que el nombre del intento en vuelo). Gates: 157 archivos (154 + 3 `.pg` saltados) / **4.245 tests**
+    (4.183 + 62 saltados sin `TEST_PG_URL`; con ella, los 4.245 en verde), `tsc` 0, build exit 0.
+- [x] **M.6b — Sondeo liviano en el cliente** — Modelo: **Sonnet**
   - Archivos: `src/hooks/useConsultationQueue.ts` (o hook nuevo `useQueueStatePoll.ts`), `src/app/page.tsx`.
   - Cambio: 5 s para la fila abierta, 10 s para la página visible; pausa con la pestaña oculta; fusiona estado sobre las
     filas Provet sin esperar al sondeo de 20 s; textos con nombre (§16.3-C).
   - Aceptación: Playwright 2 contextos: B ve «Emitiendo · <nombre>» ≤ 6 s después de que A pulse; gates.
-- [ ] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `504beae`, sin mergear).** Código: hook nuevo `useQueueStatePoll.ts`, módulo puro
+    `queueStatePoll.ts` (URL, parseo estricto de la respuesta, `mergeQueueStates`, `keepNewerStates`),
+    `useConsultationQueue.ts` y `page.tsx`; textos con nombre en `drawerRowStatus.ts` y `QueueStateBadge.tsx` (no
+    cuentan como cambio de lógica). `GET /api/queue-state`: **5 s** para la fila del panel (más una lectura inmediata al
+    abrirlo) y **10 s** para las filas listadas (solo con la pestaña «Cola» visible; máx. 200 ids, la abierta siempre
+    primero); pausa con la pestaña oculta y lectura inmediata al volver; una petición a la vez por tipo. Solo se
+    aplica un veredicto `ok`; error, `unavailable` o forma rara no cambian nada (el sondeo de Provet sigue dueño del
+    banner de error y de «Sin verificar»). El estado se funde sobre las filas de Provet sin esperar a los 20 s y
+    **devuelve el mismo arreglo si nada cambió** (sin render). **Las retenciones de M.4 ya no cuentan por cambio de
+    `rows`** (el sondeo liviano las soltaría antes de tiempo): `verifiedPollSeq` sube solo con un sondeo de Provet
+    verificado y es lo que mueve `advanceEmissionHolds`. Un sondeo de Provet que EMPEZÓ antes de una fusión liviana no
+    vuelve a poner el estado viejo (`keepNewerStates`: una fila FACTURADO no reaparece como PENDIENTE con el botón
+    habilitado hasta el siguiente sondeo). Textos (§16.3-C, Q6): panel «Andrea está emitiendo esta factura…» /
+    «…anulando…», sin nombre «Otro puesto está…»; fila «Emitiendo · Andrea · desde 10:42» / «Anulando · Andrea», sin
+    nombre el mensaje del servidor. **Limitaciones:** el sondeo liviano no sube `queueStateStatus` a `ok` (con filas de
+    caché o un sondeo de Provet caído, sus estados se ignoran hasta el siguiente sondeo de Provet, M.8); la fusión no
+    actualiza el conjunto «facturada» de 13.12. Tests: +13 (`queueStatePoll.test.ts` ×10, nombres en
+    `drawerRowStatus.test.ts` y `t8StaffNamesUi.test.ts`). Playwright (`playwright-core` del scratchpad, **no** se añade
+    al repo; Chromium local, `next start`, APIs interceptadas, sesión firmada con un `JWT_SECRET` desechable, sin Siigo ni
+    Provet): 3 contextos; A pulsa «Emitir Factura» (el POST lo intercepta y cambia el estado compartido) ⇒ el panel
+    abierto de B muestra el banner con el nombre a los **2,8 s** y el botón se deshabilita; la lista de C (panel cerrado)
+    muestra «Emitiendo · Andrea · desde 08:11» a los **8,9 s**; B hizo 0 lecturas de Provet y 3 livianas en ese lapso.
+    **Limitación:** el cambio de estado lo simula el interceptor, no un claim real (eso lo cubre la suite `.pg` de
+    M.6a). Postgres 16 local: los 158 archivos (incl. los 3 `.pg`) en verde con `TEST_PG_URL`. Gates: **4.258 tests**
+    (4.196 + 62 saltados sin `TEST_PG_URL`; +13 sobre 4.245), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
+- [x] **M.7 — Bloqueo blando: nombre y pestañas** — Modelo: **Sonnet**
   - Archivos: `src/hooks/editLockController.ts`, `src/hooks/deviceIdStorage.ts`, `src/components/EditLockNotice.tsx` (+ tests).
   - Cambio: `parseHolder` conserva `name` («Andrea tiene abierta esta consulta…»); identidad de bloqueo por pestaña (§16.3-D).
   - Aceptación: tests del controlador (dos pestañas ⇒ la 2.ª ve aviso; cerrar una no libera la otra); gates.
-- [ ] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `024e4be`, sin mergear).** Los 3 archivos declarados + 3 cambios de una línea (`useEditLock`,
+    `useConsultationQueue`, `useQueueStatePoll`: `getDeviceId` → `getTabId`). `getTabId()` (`deviceIdStorage.ts`): id nuevo
+    por carga de página, solo en memoria (nunca `localStorage`), mismo formato `DEVICE_ID_PATTERN`. Lo usan el bloqueo
+    **y** las lecturas de la cola/sondeo liviano como `X-Device-Id`, para que `editing.mine` signifique «esta pestaña»
+    (si no, la propia pestaña vería su bloqueo como ajeno). `getDeviceId` (localStorage) queda sin llamadores en la
+    app; se conserva por el diseño §16.3-D (sello compartido) y su test. `parseHolder` conserva `name` (recortado, ≤ 200;
+    ausente ⇒ texto genérico «otro puesto», Q6). Textos: «Andrea tiene abierta esta consulta desde 10:40. Si ambos la
+    emiten, solo se acepta la primera.» / «Andrea tomó esta consulta desde…»; sin nombre, los de antes. El servidor ya
+    devolvía `holder.name` (T8): sin cambio de servidor. Tests: +5 (aviso con/sin nombre; dos pestañas con un servidor
+    falso que aplica la regla real «DELETE solo libera lo propio» ⇒ la 2.ª ve aviso con el nombre y cerrar una no libera
+    la otra; `getTabId` estable, sin `localStorage`, distinto del `deviceId` y de otra carga). **Limitación:** sin
+    Playwright (no estaba en el aceptación); recargar una pestaña cuenta como otro puesto ≤ 90 s (§16.3-D). Gates:
+    **4.263 tests** (4.201 + 62 saltados sin `TEST_PG_URL`; +5 sobre 4.258), `tsc` 0, build exit 0. Sin `/code-review`
+    (modelo Sonnet); no se tocaron servicios ni `invoice_claims`.
+- [x] **M.8 — Pestañas dormidas y filas sin verificar** — Modelo: **Sonnet**
   - Archivos: `src/mappers/queueStateWire.ts` (+ test), `src/components/ConsultationQueue.tsx`.
   - Cambio: el conjunto «facturada» compartido entre pestañas se aplica también sobre un `queueState` PENDIENTE más
     viejo; filas «Sin verificar» con «Facturar» deshabilitado («Verificando estado…») si **Q2** = sí.
   - Aceptación: tests de `partitionQueueRows`; gates.
-- [ ] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `3fa2c7f`, sin mergear).** 3 archivos de código (`queueStateWire.ts`, `ConsultationQueue.tsx` y
+    `page.tsx`, este último solo para pasar `verifiedInvoicedIds`). `partitionQueueRows` recibe un 4.º argumento opcional,
+    el conjunto «facturada» **verificado** (el compartido entre pestañas por `storage`, sin la página de historial: una
+    factura anulada está en el historial y sigue facturable): con estado de confianza, un `PENDIENTE` **sin `reason`** que
+    ese conjunto da por facturado se oculta y cuenta en `hiddenInvoiced`. `rebill`, `EN_PROCESO` y `EN_EDICION` no se
+    tocan aunque estén en el conjunto. **Q2:** una fila sin `queueState` (caché al cargar, sondeo caído o fila que el
+    servidor no clasificó) deja «Facturar» **deshabilitado** con el título «Verificando estado…»; la insignia sigue
+    diciendo «Sin verificar». Un cruce caído de forma sostenida bloquea toda la cola (aceptado en Q2: sin BD tampoco
+    se puede tomar el claim). **Limitaciones:** el conjunto solo cambia con un sondeo de Provet o un evento `storage`;
+    sin Playwright (no estaba en el aceptación). No se tocaron servicios ni `invoice_claims`, así que no hay prueba
+    contra Postgres: ninguna `TEST_PG_URL` conocida respondió en esta sesión (el Postgres local no aceptó las
+    credenciales por defecto) y la microtarea no cambia SQL. Tests: +6 (`ConsultationQueue.test.ts`: fila sin verificar
+    deshabilitada, caché ⇒ ninguna facturable, PENDIENTE obsoleto oculto, rebill/EN_PROCESO/EN_EDICION intactos, el
+    historial solo no oculta, sin conjunto ⇒ igual); uno existente cambia a propósito. Gates: **4.268 tests** (4.206 +
+    62 saltados sin `TEST_PG_URL`; +5 pasan sobre 4.201), `tsc` 0, build exit 0. Sin `/code-review` (modelo Sonnet).
+- [x] **M.9 — Notas crédito con varios PCs** — Modelo: **Sonnet**
   - Archivos: `src/components/CreditNoteModal.tsx`, `src/app/page.tsx`, `src/components/CreditNoteQueuePanel.tsx`.
   - Cambio: guarda `isSubmitting` en Ctrl+Enter; tras un 409 de NC recargar la cola de NC; recarga cada 60 s **solo con la
     pestaña «Notas crédito» visible** y solo si M.11 muestra que `/api/credit-note-queue` cabe en el cupo de Provet
     (si no, solo el refresco tras 409).
   - Aceptación: test del atajo; gates.
-- [ ] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
+  - **Hecho (2026-10-19, `f62d951`, sin mergear).** Código: `CreditNoteModal.tsx` (`shouldConfirmOnShortcut`: Ctrl/Cmd+Enter
+    solo con fila y sin `isSubmitting`), `page.tsx` e `isClaimConflict` en `errorTranslator.ts` (409 de NC). Anulación: un
+    409 (`annulment_not_allowed`, claim ajeno) recarga historial, cola NC y cola de consultas, igual que la respuesta
+    perdida de M.4. NC parcial: ya recargaba la cola NC tras **cualquier** fallo; ahora un 409 recarga además el
+    historial. **Sondeo de 60 s de la pestaña «Notas crédito»: NO implementado** — la microtarea lo condiciona a que M.11
+    demuestre que `/api/credit-note-queue` cabe en el cupo de Provet y M.11 aún no existe; queda solo el refresco tras
+    409 (la rama «si no» de la propia microtarea). `CreditNoteQueuePanel.tsx` no cambió (su «Actualizar» ya existía).
+    Tests: +5 (`CreditNoteModal.test.ts`: atajo ×4, `isClaimConflict`). Gates: **4.273 tests** (4.211 + 62 saltados
+    sin `TEST_PG_URL`; +5 sobre 4.268), `tsc` 0, build exit 0. No se tocaron servicios ni `invoice_claims`: sin prueba
+    de concurrencia en BD. Sin Playwright (no estaba en el aceptación). Sin `/code-review` (modelo Sonnet).
+- [x] **M.10 — Concurrencia de punta a punta en las rutas** — Modelo: **Opus**
   - Archivos: `src/app/api/invoices/route.concurrency.pg.test.ts`, `src/app/api/credit-notes/route.concurrency.pg.test.ts`
     (nuevos; parcial en el mismo archivo de NC).
   - Cambio: §16.3-E nivel 2, con N = 2, 5 y 10; latencias de Siigo 0–2 s; un caso con la respuesta de A perdida (timeout
     falso) y B reintentando ⇒ 409, 1 solo POST.
   - Aceptación: verde con `TEST_PG_URL`; se registra en §R el número de POST a Siigo por escenario.
-- [ ] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
+  - **Hecho (2026-10-19, `4a10fed`, sin mergear).** Solo tests (sin cambio de producción): los 2 archivos declarados
+    + `src/test/pgRouteHarness.ts` (helper sin `vitest`, como `sessionRequest.ts`: DDL de las 6 tablas de las rutas con
+    los `CHECK` de producción —incl. `invoices.status`/`document_kind` de T11—, `warmPool`, `seededRandom`,
+    `untilInFlight`, `waitForAuditRow`). Handlers, claims, historial y auditoría **reales** contra Postgres 16.14 local
+    (esquemas desechables `tm10_invoices`, `tm10_credit_notes`; pool de 30 precalentado); sesiones firmadas reales
+    (empleado y admin alternados = varios PCs). Falsos: solo Provet y Siigo — POST de factura / NC espejo / NC parcial
+    (latencia configurable, registro de POST, almacén de documentos), lectura de la factura y las búsquedas de
+    reconciliación (por token `FEV:` completo; > 1 coincidencia ⇒ `AmbiguousReconciliationError`, como la real).
+    Escenarios, todos con **exactamente 1 POST a Siigo** (cifras en §R): emisión, anulación y NC parcial con
+    N = 2/5/10 × latencia 0 ms / 2 s / aleatoria 0–2 s (sembrada) × 3 rondas ⇒ 1 × 200 + N−1 × 409 con su texto
+    (`consultation_already_claimed` pendiente/emitida, `annulment_not_allowed`, `credit_note_already_claimed`), claim y
+    una sola fila de historial; anulación ∥ parcial ∥ anulación × 10 rondas × 3 latencias (reparto medido 7–8 / 2–3) +
+    los dos órdenes deterministas; respuesta perdida: factura (`emission_unverified` ⇒ `unknown`, 3 reintentos 409;
+    búsqueda que la encuentra ⇒ 200 y reintento con la misma clave 409), anulación (`annulling`, 502) y parcial
+    (`credit_note_unknown`); reintento con A todavía en Siigo ⇒ 409 y A termina 200; desbloqueo de admin en vuelo
+    (factura y NC parcial) ⇒ 409 `claim_may_be_in_flight`, auditado `blocked`, sin `claim.fence_miss`. Mutaciones:
+    claim de emisión que toma un `pending` ⇒ 11/13 fallan; anulación desde `annulling` ⇒ 12/12 de anulación; NC parcial
+    sin chequeo de conflicto ⇒ 11. `TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:5432/factvet_test` (contraseña
+    local fijada con `ALTER ROLE` vía `su postgres`: lo que falló en M.8). `/code-review high`: 9 hallazgos, todos en los
+    tests, **9 aplicados** (espera en vuelo que falla rápido; `release` en `finally`; búsqueda falsa por token y
+    ambigua; `CHECK` de producción en el DDL; casos deterministas en vez de un contador siempre 10; DDL compartido;
+    ausencia de `fence_miss` sin sondeo de 2 s; logs del handler impresos si el test falla; latencia aleatoria
+    sembrada). Las suites `.pg` previas conservan su DDL → §H M.10-1. Gates: 161 archivos (156 + 5 `.pg` saltados) /
+    **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; con ella, los 4.313 en verde; +40 sobre 4.273), `tsc` 0,
+    build exit 0.
+- [x] **M.11 — Gates con Postgres y medición del cupo** — Modelo: **Sonnet**
   - Archivos: `.github/workflows/` (job con servicio `postgres:16` que exporta `TEST_PG_URL` y corre `*.pg.test.ts`) — según **Q4**;
     `scripts/medir-cupo-multipc.ts` (solo GET a Provet de producción, como `medir-t2.ts`): llamadas por `GET /api/consultations`
     en frío/caliente y por `GET /api/credit-note-queue`, proyectadas a 5 PCs y 1–3 instancias.
   - Aceptación: job verde en la rama; tabla de llamadas/min en §16.6.
+  - **Hecho PARCIAL (2026-10-19, `7c53d7b`, sin mergear).** Entregado: job `concurrency-pg` en `.github/workflows/ci.yml`
+    (servicio `postgres:16`, `TEST_PG_URL` exportada, `npx vitest run .pg.test.ts`; el filtro de vitest es subcadena, no
+    regex) y `scripts/medir-cupo-multipc.ts` (solo GET; reutiliza las funciones reales de `provetApi.ts` bajo
+    `withPollMetrics`; mide `consultations` en frío y caliente y `credit-note-queue` —cota superior, sin claims— y proyecta
+    llamadas/min para 3–5 PCs × 1–3 instancias). **Pendiente, no verificable desde esta sesión:** (1) el job no se ha
+    ejecutado en GitHub Actions (sin acceso a Actions; se verá en el primer push/PR a `main`, el trigger es el de `gates`);
+    local, las 5 suites `.pg` pasan con Postgres 16.14: 102/102. (2) La medición **no se corrió**: no hay credenciales de
+    Provet de producción en la sesión; Jean debe ejecutar `npx tsx --env-file=.env.local scripts/medir-cupo-multipc.ts` y pegar
+    la tabla en §16.6. Hasta entonces R-M2 sigue **sin medir** y el sondeo de 60 s de M.9 sigue sin implementarse. Gates:
+    **4.313 tests** (4.211 + 102 saltados sin `TEST_PG_URL`; sin cambio sobre M.10), `tsc` 0, build exit 0. Sin
+    `/code-review` (modelo Sonnet).
+  - **Medición corrida por Jean (2026-10-19 14:30 UTC, producción, ventana 5 d).** Llamadas HTTP por petición: `consultations`
+    en frío **70** (48 de `/invoicerow/`, 9 de `/invoice/`), en caliente **22**, `credit-note-queue` **99** (91 de
+    `/invoicerow/`, 8 de `/invoice/`), **0 × 429**; 13,5 s / 4,2 s / 21,3 s. Cola NC medida sin claims: 125 NC, 110
+    consultas, 235 facturas. Límites por minuto medidos por endpoint: `/invoice/` **60**, `/consultation/` 100,
+    `/invoicerow/` 100, `/client/` 125, `/patient/` 300, `/phonenumber/` 900. **Conclusión:** 12 de 12 escenarios con carga NC
+    ≥ 0,2/PC/min superan el 50 % del límite (peor: `/invoicerow/` al 455 % con 5 PCs × 1 carga/min; con 0,2 cargas/min,
+    5 PCs ⇒ 91 %; 3 instancias ⇒ `/invoice/` 98–103 %). **Decisión: el sondeo de 60 s de «Notas crédito» (M.9) NO se
+    implementa**; queda solo el refresco tras 409 y el botón «Actualizar». La causa es que `credit-note-queue` **no tiene
+    caché** y cada carga cuesta ~99 llamadas. Microtarea nueva **M.13 (Sonnet)**: caché de instancia de 30 s (con
+    coalescencia de peticiones simultáneas) para `credit-note-queue`, reutilizando `invoiceRowCache`; sin ella, 3–5 PCs
+    abriendo «Notas crédito» a la vez ya rozan el cupo. R-M2 pasa de «sin medir» a **medido, 🟠 abierto (M.13)**.
+- [x] **M.13 — Caché de la cola de notas crédito** — Modelo: **Sonnet**
+  - Archivos: `src/services/creditNoteQueueCache.ts` (nuevo), `src/app/api/credit-note-queue/route.ts`, tests.
+  - Cambio: la lectura de Provet (NC sin ventana, facturas ordinarias de las consultas a analizar y filas por factura) se
+    comparte 30 s por instancia con coalescencia (`ttlFlight`); las filas usan **su propia** instancia de
+    `createInvoiceRowCache` (la de la cola de consultas se vaciaría mutuamente). **Los claims no se cachean**: se leen en
+    cada petición y se cruzan, así que el claim de otro PC se ve al instante; solo el lado Provet puede tener ≤ 30 s
+    (filas ≤ 10 min como en la cola de consultas). La clave de las ordinarias es el conjunto ordenado de consultas, y un
+    fallo de Provet no se cachea. Las rutas de emisión no la alcanzan (`queueReadCache.test.ts` ampliado).
+  - **Hecho (2026-10-19, sin mergear).** Tests: +4 (`route.test.ts`: 2.ª carga sin llamadas, 5 simultáneas = 1 lectura,
+    claim nuevo visible al instante, fallo no cacheado) y 2 en el guardián de importaciones. Gates: **4.317 tests**
+    (4.215 + 102 saltados sin `TEST_PG_URL`), `tsc` 0, build exit 0. Efecto esperado: de ~99 llamadas por carga a ~99
+    por 30 s y por instancia; **no medido en producción** (verificar con `medir-cupo-multipc.ts` tras el despliegue). Con
+    esto el sondeo de 60 s de M.9 sería viable, pero **no se activa** sin esa medición. Sin `/code-review` (Sonnet).
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
@@ -8544,7 +8737,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
 | R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). **M.3 lo cierra** (el desbloqueo exige ausencia probada y 6 min). Queda §H M.3-1 (ambiguo). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
-| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
+| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Medido (M.11): la cola NC costaba ~99 llamadas sin caché → M.13 (caché 30 s, sin medir en producción); ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
 | R-M5 | NC parcial `unknown` bloquea Anular hasta que admin actúe (E12) | 🟡 | Fail-closed; **Q5** |
@@ -8696,6 +8889,8 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
 | M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
+| M.6a | `b87d7d3` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
+| M.10 | `4a10fed` | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9645,3 +9840,19 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
 - **(M.2b-3, abierto, bajo) `recordFenceMiss` está copiado en las 3 rutas de emisión** (`invoices`, `credit-notes`,
   `partial-credit-notes`), con diferencias (evento, `related_id`). Un cambio en la forma del evento o en el rol del actor
   se hace tres veces. Destino: helper en `withAudit.ts`/`auditLog.ts`. Fuente: `/code-review high` de M.2b (#4).
+- **(M.6a-1, abierto, bajo) El cruce de estado está en dos rutas.** `GET /api/queue-state` repite el
+  `crossQueueState`/`deviceIdOf` de `consultations/route.ts` (leer → `minAgeMinutesSetting` → `queueRowState` → log del
+  fallo); un `route.ts` no puede exportar helpers a otro. Hoy coinciden salvo una rama inalcanzable (`serverNow` nulo
+  solo sin ids, y la ruta nueva rechaza 0 ids). Arreglo: módulo `src/services/queueStateCross.ts` usado por las dos (los
+  tests de la cola siguen mockeando `readQueueState`, que el módulo importaría). Habría sido el 4.º y 5.º archivo de
+  código de M.6a. Fuente: `/code-review high` de M.6a (#1).
+- **(M.6a-2, abierto, medio — para M.6b) El sondeo liviano comparte el pool de 5 conexiones con las rutas fiscales.**
+  Cada `GET /api/queue-state` es una transacción de lectura (≤ 5 s, normalmente ms). Con 5 PCs a 5 s (fila abierta) +
+  10 s (página) ≈ 1,5 req/s repartidas entre instancias. M.6b debe: **un solo sondeo por pestaña** (la fila abierta va
+  dentro del de la página, no en otro), sin solaparse (`inFlight`), y pausa con la pestaña oculta. Si M.11 mide esperas de
+  conexión en `/api/invoices`, bajar a 10 s o reservar conexiones. Fuente: `/code-review high` de M.6a (#3).
+- **(M.10-1, abierto, bajo) Las suites `.pg` de servicios repiten su DDL.** `claimsConcurrency.pg.test.ts` (M.1) y
+  `queueStateStore.pg.test.ts` (M.6a) crean a mano `invoice_claims`/`credit_note_claims`/`staff_users`/`audit_events`;
+  M.10 dejó una sola definición en `src/test/pgRouteHarness.ts` (`createEmissionSchema`).
+  Migrarlas al helper evita que una migración futura deje una copia vieja. Fuera de M.10 (tocar suites ya cerradas).
+  Fuente: `/code-review high` de M.10 (#6).

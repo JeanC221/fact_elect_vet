@@ -13,6 +13,11 @@ interface CreditNoteModalProps {
   onConfirm: (reason: AnnulmentReason) => void;
 }
 
+/** Ctrl/Cmd+Enter confirms only an idle modal: a second POST would carry a new key and its 409 would overwrite the first one's message (M.9). */
+export function shouldConfirmOnShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">, state: { hasRow: boolean; isSubmitting: boolean }): boolean {
+  return (e.ctrlKey || e.metaKey) && e.key === "Enter" && state.hasRow && !state.isSubmitting;
+}
+
 const SELECT =
   "mt-1 w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
 
@@ -32,7 +37,7 @@ export function CreditNoteModal({
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isSubmitting) onClose();
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && row) onConfirm(reason);
+      if (shouldConfirmOnShortcut(e, { hasRow: row !== null, isSubmitting })) onConfirm(reason);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
