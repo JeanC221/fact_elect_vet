@@ -8348,9 +8348,18 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   (+ `scrollbar-color` para Firefox). Sin tocar componentes. Capturas: `docs/ui/despues/14.1/` (cola; nuevas
   `02-cola-foco-buscador` y `02-cola-foco-tab-controles`, añadidas a `capture.cjs`); el anillo se ve también en el buscador
   (que tiene `focus:outline-none`). Gates: `tsc` ✓ · `vitest` 4215 ✓ (102 skipped, los de siempre) · `next build` ✓.
-- [ ] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
+- [x] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
   repo lo permite sin jsdom; si no, de las funciones de clases) · migra `StatusBadge`, `QueueStateBadge`, `ErrorBanner` sin
   cambiar textos · `feat(ui): componentes base Button/Badge/Alert`
+  **Hecho (2026-10-19):** `src/components/ui/{Button,Badge,Alert}.tsx`. Button: primary/secondary/danger/ghost/icon,
+  28/32/40 px, `type="button"` por defecto, `buttonClasses()` para enlaces. Badge: 5 tonos (ok/warn/err/info/neutral), ícono +
+  texto, 12 px, `min-h` 22 (con `h` fijo «Rechazada por la DIAN» se desbordaba en 2 líneas; corregido tras la captura).
+  Alert: título · texto · acciones · detalle plegable, `role="alert"` en error/advertencia y `status` en info/éxito.
+  Migrados sin cambiar textos: `StatusBadge`, `QueueStateBadge` («En proceso» pasa de ámbar a `info`, como el mockup),
+  `ErrorBanner` (mensaje = título; el `detail` sigue visible, el plegado es de 14.6/14.9). Tests: `src/components/ui/ui.test.ts`
+  (`renderToStaticMarkup`, sin jsdom). Capturas: `docs/ui/despues/14.2/` (grupos cola e historial, 43; se cortó antes de
+  terminar «cola» por tiempo: faltan las de drawer/otros, que esta microtarea no toca). Gates: `tsc` ✓ · `vitest` 4223 ✓
+  (102 skipped) · `next build` ✓.
 - [ ] **14.3a — Drawer y ConfirmDialog** — Sonnet · `src/components/ui/{Drawer,ConfirmDialog}.tsx` (solo crear; los usan
   14.8/14.9/14.12/14.16/14.18a) · aceptación: pie fijo, Esc cierra, foco atrapado dentro y devuelto al abrir/cerrar, verbo
   exacto y botón `danger` en lo irreversible · `feat(ui): componentes base Drawer y ConfirmDialog`

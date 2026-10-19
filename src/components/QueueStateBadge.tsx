@@ -1,16 +1,15 @@
 import { AlertTriangle, CheckCircle2, Clock, Loader2, Pencil, ShieldQuestion } from "lucide-react";
 import type { QueueState } from "@/mappers/queueState";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { formatQueueTime, type QueueStateWire } from "@/mappers/queueStateWire";
 
-const CONFIG: Record<QueueState, { label: string; text: string; bg: string; border: string; Icon: typeof Clock; spin?: boolean }> = {
-  PENDIENTE: { label: "Pendiente", text: "text-muted", bg: "bg-cool-grey", border: "border-grid-line", Icon: Clock },
-  EN_EDICION: { label: "En edición", text: "text-status-draft-text", bg: "bg-status-draft-bg", border: "border-status-draft-border", Icon: Pencil },
-  EN_PROCESO: { label: "En proceso", text: "text-status-draft-text", bg: "bg-status-draft-bg", border: "border-status-draft-border", Icon: Loader2, spin: true },
-  FACTURADO: { label: "Facturada", text: "text-status-accepted-text", bg: "bg-status-accepted-bg", border: "border-status-accepted-border", Icon: CheckCircle2 },
-  ERROR: { label: "Error", text: "text-status-rejected-text", bg: "bg-status-rejected-bg", border: "border-status-rejected-border", Icon: AlertTriangle },
+const CONFIG: Record<QueueState, { label: string; tone: BadgeTone; Icon: typeof Clock; spin?: boolean }> = {
+  PENDIENTE: { label: "Pendiente", tone: "neutral", Icon: Clock },
+  EN_EDICION: { label: "En edición", tone: "warn", Icon: Pencil },
+  EN_PROCESO: { label: "En proceso", tone: "info", Icon: Loader2, spin: true },
+  FACTURADO: { label: "Facturada", tone: "ok", Icon: CheckCircle2 },
+  ERROR: { label: "Error", tone: "err", Icon: AlertTriangle },
 };
-
-const BADGE = "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold";
 
 /** The detail line under the badge: the server's message, plus «desde HH:MM» where it gives a `since`. */
 export function queueStateDetail(queueState: QueueStateWire): string | null {
@@ -36,20 +35,18 @@ export function queueStateDetail(queueState: QueueStateWire): string | null {
 export function QueueStateBadge({ queueState }: { queueState: QueueStateWire | null | undefined }) {
   if (!queueState) {
     return (
-      <span className={`${BADGE} border-grid-line bg-cool-grey text-muted`} title="No se pudo verificar el estado de facturación de esta consulta.">
-        <ShieldQuestion className="h-3 w-3" aria-hidden="true" />
+      <Badge tone="neutral" icon={<ShieldQuestion className="h-3 w-3" aria-hidden="true" />} title="No se pudo verificar el estado de facturación de esta consulta.">
         Sin verificar
-      </span>
+      </Badge>
     );
   }
-  const { label, text, bg, border, Icon, spin } = CONFIG[queueState.state];
+  const { label, tone, Icon, spin } = CONFIG[queueState.state];
   const detail = queueStateDetail(queueState);
   return (
     <div className="flex flex-col items-center gap-0.5">
-      <span className={`${BADGE} ${bg} ${text} ${border}`}>
-        <Icon className={`h-3 w-3 ${spin ? "animate-spin" : ""}`} aria-hidden="true" />
+      <Badge tone={tone} icon={<Icon className={`h-3 w-3 ${spin ? "animate-spin" : ""}`} aria-hidden="true" />}>
         {label}
-      </span>
+      </Badge>
       {detail && (
         <span className="line-clamp-2 max-w-full break-words text-2xs text-muted" title={detail}>
           {detail}
