@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { listOpenCreditNoteClaims, releaseCreditNoteClaimAsAdmin } from "@/services/creditNoteClaims";
 import { ADMIN_RELEASE_IN_FLIGHT_MINUTES } from "@/services/invoiceClaims";
+import { inFlightMessage } from "@/mappers/claimReleaseMessages";
 import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeCreditNoteClaimRelease } from "@/mappers/auditEvent";
@@ -30,16 +31,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 /** M.3 — the attempt may still be running (§16.3-B). */
 function inFlightResponse(minutesSinceStart: number): NextResponse {
-  const ago = minutesSinceStart < 1 ? "hace menos de un minuto" : minutesSinceStart === 1 ? "hace 1 minuto" : `hace ${minutesSinceStart} minutos`;
   return NextResponse.json(
-    {
-      error: {
-        code: "claim_may_be_in_flight",
-        message:
-          `Esta emisión puede seguir en curso (empezó ${ago}). Espere a que pasen ${ADMIN_RELEASE_IN_FLIGHT_MINUTES} minutos ` +
-          "o a la revisión automática; desbloquearla ahora permitiría emitir el mismo documento dos veces.",
-      },
-    },
+    { error: { code: "claim_may_be_in_flight", message: inFlightMessage(minutesSinceStart, ADMIN_RELEASE_IN_FLIGHT_MINUTES, "credit_note") } },
     { status: 409 },
   );
 }

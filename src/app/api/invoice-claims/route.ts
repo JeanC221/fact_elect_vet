@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, listOpenClaims, releaseClaimAsAdmin } from "@/services/invoiceClaims";
 import { listReconcileState, readCronHeartbeat } from "@/services/claimReconcileStatus";
 import { requireAdmin } from "@/services/routeGuard";
+import { inFlightMessage, NOT_PROVEN_ABSENT_MESSAGE } from "@/mappers/claimReleaseMessages";
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceClaimRelease } from "@/mappers/auditEvent";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
@@ -73,16 +74,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 /** M.3 — the attempt may still be running (§16.3-B). */
 function inFlightResponse(minutesSinceStart: number): NextResponse {
-  const ago = minutesSinceStart < 1 ? "hace menos de un minuto" : minutesSinceStart === 1 ? "hace 1 minuto" : `hace ${minutesSinceStart} minutos`;
   return NextResponse.json(
-    {
-      error: {
-        code: "claim_may_be_in_flight",
-        message:
-          `Esta emisión puede seguir en curso (empezó ${ago}). Espere a que pasen ${ADMIN_RELEASE_IN_FLIGHT_MINUTES} minutos ` +
-          "o a la revisión automática; desbloquearla ahora permitiría emitir el mismo documento dos veces.",
-      },
-    },
+    { error: { code: "claim_may_be_in_flight", message: inFlightMessage(minutesSinceStart, ADMIN_RELEASE_IN_FLIGHT_MINUTES, "invoice") } },
     { status: 409 },
   );
 }
@@ -113,6 +106,8 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
         consultationId: parsed.data,
         previousStatus: result.previous.status,
         previousInvoiceId: result.previous.invoiceId,
+        // M.3 — a dead annulment proven absent stays billed (`emitted`): the panel says so instead of «liberada».
+        ...(result.restoredToEmitted ? { restoredToEmitted: true } : {}),
       });
     }
     if (result.outcome === "not_found") {
@@ -128,10 +123,7 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
         {
           error: {
             code: "claim_not_proven_absent",
-            message:
-              "Todavía no se ha comprobado que esta factura no exista en Siigo. La revisión automática la busca cada hora: " +
-              "cuando dos búsquedas con al menos 10 minutos de diferencia no la encuentren, se podrá desbloquear. " +
-              "Si la factura aparece en Siigo Nube, no la desbloquee: ya está emitida.",
+            message: NOT_PROVEN_ABSENT_MESSAGE,
           },
         },
         { status: 409 },

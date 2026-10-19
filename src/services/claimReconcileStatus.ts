@@ -1,5 +1,5 @@
 import { getPool } from "@/services/db";
-import { CANDIDATE, RELIABLE_START } from "@/services/claimReconciliationStore";
+import { ABSENT_PROVEN } from "@/services/claimPredicates";
 
 /**
  * Task 6.11 — what the admin panel reads about the reconciliation
@@ -35,19 +35,11 @@ const asDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v))
  * safe direction.
  */
 export async function listReconcileState(): Promise<ClaimReconcileState[]> {
+  // The rule lives in `ABSENT_PROVEN` so the panel and the admin unblock (M.3) never disagree.
   const result = await getPool().query<StateRow>(
     `SELECT c.consultation_id, c.reconcile_checked_at, c.reconcile_absent_count, c.reconcile_first_absent_at,
-       (${CANDIDATE("c.")}
-        AND c.reconcile_absent_count >= 2
-        AND ${RELIABLE_START("c.")}
-        AND last.code = 'absent_proven'
-        AND last.occurred_at >= c.attempt_started_at) AS absent_proven
+       ${ABSENT_PROVEN("c.")} AS absent_proven
      FROM invoice_claims c
-     LEFT JOIN LATERAL (
-       SELECT e.code, e.occurred_at FROM audit_events e
-       WHERE e.event = 'claim.reconcile' AND e.consultation_id = c.consultation_id
-       ORDER BY e.id DESC LIMIT 1
-     ) AS last ON true
      WHERE c.status <> 'emitted'`,
   );
   return result.rows.map((row) => ({

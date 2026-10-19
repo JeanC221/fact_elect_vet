@@ -1,5 +1,5 @@
 import { getPool, type Queryable } from "@/services/db";
-import { ABSENT_PROVEN, AMBIGUOUS_PREFIX } from "@/services/claimReconciliationStore";
+import { ABSENT_PROVEN, AMBIGUOUS_LAST_ERROR } from "@/services/claimPredicates";
 
 /**
  * Emission claims — the server-side guard against double-stamping the same
@@ -559,7 +559,12 @@ export type ClaimReleaseOutcome =
   | "refused_in_flight"
   | "refused_unproven";
 export type ClaimReleaseResult =
-  | { outcome: "released"; previous: { status: InvoiceClaimStatus; invoiceId: string | null } }
+  | {
+      outcome: "released";
+      previous: { status: InvoiceClaimStatus; invoiceId: string | null };
+      /** M.3 — a dead annulment proven absent went back to `emitted` (its invoice is alive), not deleted. */
+      restoredToEmitted?: true;
+    }
   /** M.3 — a `pending`/`annulling` attempt younger than `ADMIN_RELEASE_IN_FLIGHT_MINUTES` (database clock). */
   | { outcome: "refused_in_flight"; minutesSinceStart: number }
   | { outcome: Exclude<ClaimReleaseOutcome, "released" | "refused_in_flight"> };
@@ -598,18 +603,24 @@ export async function listClaimsForConsultations(consultationIds: string[]): Pro
 }
 
 /**
- * M.3 — what an admin may release right now, as SQL over the row aliased `c` (`$2` = in-flight minutes):
- * - `pending` / `annulling` (without a reason): only once the attempt is older than the in-flight window;
- * - `unknown`: only with proof (Q1 of §16.6) — the reconciler proved the document absent (`ABSENT_PROVEN`,
- *   the same predicate the panel shows), or Siigo holds several documents for it (`last_error` from
- *   `ambiguousEmissionMessage`), the one case the reconciler leaves to a human by design («Anule la
- *   sobrante en Siigo Nube y luego libere este bloqueo»).
+ * M.3 (§16.3-B, Q1 of §16.6, review of `6e9e9c8`) — an admin unblock is only as safe as the reconciler's
+ * proof. A `pending` the lambda left behind, an `unknown` and an `annulling` without a reason are the SAME
+ * uncertainty (the reconciler treats them alike, `CANDIDATE`): Siigo may hold the document. So all three need
+ * `ABSENT_PROVEN` (two complete scans ≥ 10 min apart without it) — age alone proves nothing. Rows aliased `c`.
+ * - `pending` / `unknown` proven absent → DELETE (the consultation is billable again);
+ * - `unknown` that Siigo holds SEVERAL documents for (`AMBIGUOUS_LAST_ERROR`) → DELETE, the manual exception
+ *   the reconciler leaves to a human («Anule la sobrante en Siigo Nube y luego libere este bloqueo»; see
+ *   §H M.3-1 for what this still allows);
+ * - `annulled` → DELETE (the invoice was voided; harmless, as before);
+ * - `annulling` without a reason proven absent → back to `emitted`, never deleted: its credit note does not
+ *   exist, so the invoice is alive — exactly what the reconciler's `releaseAnnulmentIfProven` writes.
+ * The in-flight window (`$2` minutes) stays as a second guard and words the refusal of a young attempt.
  */
-// A function, not a constant: `claimReconciliationStore` → `mappers/claimReconciliation` → this module is a
-// cycle, so `ABSENT_PROVEN` is not defined yet while this module evaluates.
-const releasableNow = () => `(
-         (c.status IN ('pending', 'annulling') AND c.attempt_started_at <= now() - $2::int * interval '1 minute')
-         OR (c.status = 'unknown' AND (${ABSENT_PROVEN("c.")} OR c.last_error LIKE '${AMBIGUOUS_PREFIX}%'))
+const OLDER_THAN_IN_FLIGHT = "c.attempt_started_at <= now() - $2::int * interval '1 minute'";
+const deletableNow = () => `(
+         c.status = 'annulled'
+         OR (c.status IN ('pending', 'unknown') AND ${OLDER_THAN_IN_FLIGHT} AND ${ABSENT_PROVEN("c.")})
+         OR (c.status = 'unknown' AND ${AMBIGUOUS_LAST_ERROR("c.")})
        )`;
 
 /**
@@ -626,28 +637,40 @@ const releasableNow = () => `(
  * Task 11.9b — nor is an `annulling` with a reason (`markAnnulmentUnconfirmed`
  * is its only writer): its credit note lives in Siigo without a DIAN
  * `Accepted`, and the DIAN pass closes the claim when it is accepted (11.9).
- * Releasing it lets the app bill the consultation again while the original
- * invoice is still alive. An `annulling` without a reason (a dead attempt)
- * stays releasable. "With a reason" is `last_error IS NOT NULL`, the same
- * predicate as the reconciler (`claimReconciliationStore.ts`).
+ * "With a reason" is `last_error IS NOT NULL`, the same predicate as the
+ * reconciler (`claimReconciliationStore.ts`).
+ *
+ * M.3 — every other state needs the reconciler's proof (`deletableNow` above). All guards live in the
+ * write itself (database clock, one statement): a check-then-write race can never release a live attempt.
  */
 export async function releaseClaimAsAdmin(consultationId: string): Promise<ClaimReleaseResult> {
   // Task 3.5 — `RETURNING` reads the deleted row in the same statement: a
   // SELECT first would report a state another request may have changed since.
-  // M.3 — the guards live in the DELETE itself (database clock, one statement), so an attempt that is
-  // still in flight, or an `unknown` the reconciler has not proven absent, is never deleted by a race
-  // between a check and the delete.
   const deleted = await getPool().query<{ status: string; invoice_id: string | null }>(
     `DELETE FROM invoice_claims AS c
      WHERE consultation_id = $1 AND status <> 'emitted'
        AND NOT (status = 'annulling' AND last_error IS NOT NULL)
-       AND ${releasableNow()}
+       AND status <> 'annulling'
+       AND ${deletableNow()}
      RETURNING status, invoice_id`,
     [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
   );
   const row = deleted.rows[0];
   if (row) return { outcome: "released", previous: { status: row.status as InvoiceClaimStatus, invoiceId: row.invoice_id } };
-  // Why it was refused — read after the DELETE, so it only words the message: it never decides a delete.
+  // A dead annulment proven absent: the invoice is alive, the claim goes back to `emitted` (not deleted).
+  const restored = await getPool().query<{ invoice_id: string | null }>(
+    `UPDATE invoice_claims AS c
+     SET status = 'emitted', resolved_at = now(), last_error = NULL, attempt_by = NULL,
+         reconcile_checked_at = NULL, reconcile_absent_count = 0, reconcile_first_absent_at = NULL
+     WHERE consultation_id = $1 AND status = 'annulling' AND last_error IS NULL
+       AND ${OLDER_THAN_IN_FLIGHT} AND ${ABSENT_PROVEN("c.")}
+     RETURNING invoice_id`,
+    [consultationId, ADMIN_RELEASE_IN_FLIGHT_MINUTES],
+  );
+  if (restored.rows[0]) {
+    return { outcome: "released", previous: { status: "annulling", invoiceId: restored.rows[0].invoice_id ?? null }, restoredToEmitted: true };
+  }
+  // Why it was refused — read after the writes, so it only words the message: it never decides a write.
   const existing = await getPool().query<{
     status: string;
     last_error: string | null;
@@ -665,7 +688,6 @@ export async function releaseClaimAsAdmin(consultationId: string): Promise<Claim
   if (current.status === "emitted") return { outcome: "refused_emitted" };
   if (current.status === "annulling" && current.last_error !== null) return { outcome: "refused_unconfirmed" };
   if (current.in_flight) return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
-  if (current.status === "unknown") return { outcome: "refused_unproven" };
-  // The row changed between the DELETE and this read (a new attempt, a reconciler pass): nothing was deleted.
-  return { outcome: "refused_in_flight", minutesSinceStart: Math.max(0, Number(current.minutes_since_start)) };
+  // pending / unknown / annulling without proof — or a row that changed between the writes and this read.
+  return { outcome: "refused_unproven" };
 }

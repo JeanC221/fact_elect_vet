@@ -8462,12 +8462,31 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     localiza la NC en Siigo). §H M.2a-2 **sigue abierto**: unificar `ATTEMPT_US` tocaba `claimReconciliationStore.ts`
     (4.º archivo). Gates: 154 archivos (152 + 2 `.pg` saltados) / **4.164 tests** (4.116 + 48 saltados sin
     `TEST_PG_URL`; con ella, los 4.164 en verde), `tsc` 0, build exit 0.
-- [ ] **M.3 — Desbloqueo de admin no toca intentos vivos** — Modelo: **Opus** (+ `/code-review high`)
+- [x] **M.3 — Desbloqueo de admin no toca intentos vivos** — Modelo: **Opus** (+ `/code-review high`)
   - Archivos: `src/services/invoiceClaims.ts`, `src/services/creditNoteClaims.ts`, `src/app/api/invoice-claims/route.ts`,
     `src/app/api/credit-note-claims/route.ts` (+ texto en el panel si el código nuevo necesita su mensaje).
   - Cambio: §16.3-B; `unknown` según **Q1**.
   - Aceptación: test real: `pending` de 1 min ⇒ 409 `claim_may_be_in_flight`; de 7 min ⇒ liberado; `claim.admin_release`
     registra el rechazo; gates.
+  - **Hecho (2026-10-19, `6e9e9c8` + arreglos de la revisión, sin mergear).** `releaseClaimAsAdmin`: el DELETE solo borra
+    `annulled`, o `pending`/`unknown` con **ausencia probada** por el reconciliador (`ABSENT_PROVEN`) y más viejos que la
+    ventana (`ADMIN_RELEASE_IN_FLIGHT_MINUTES` = 6, ≥ `maxDuration` 300 s + 60 s, fijado en `maxDuration.test.ts`), o un
+    `unknown` **ambiguo** (las dos redacciones: «Siigo tiene N facturas con la marca…» y «…facturas con la misma
+    marca…», `AMBIGUOUS_LAST_ERROR`). Una `annulling` sin motivo con ausencia probada **vuelve a `emitted`** (no se
+    borra: su NC no existe y la factura sigue viva), igual que `releaseAnnulmentIfProven`. Todo dentro de la propia
+    escritura (reloj de la BD). Rechazos: 409 `claim_may_be_in_flight` (con edad) y 409 `claim_not_proven_absent`;
+    `claim.admin_release` los registra como `blocked`. **La revisión amplió Q1:** la edad no prueba nada — un `pending`
+    huérfano es la misma incertidumbre que un `unknown` (el lambda pudo morir tras crear la factura), así que también
+    exige la prueba. NC parcial: `pending` < 6 min ⇒ 409; más vieja o `unknown` sin documento ⇒ manual (Q5, el texto
+    manda a comprobar en Siigo Nube). Predicados SQL a un módulo hoja (`claimPredicates.ts`: `CANDIDATE`,
+    `RELIABLE_START`, `ABSENT_PROVEN`, `AMBIGUOUS_LAST_ERROR`) usado por reconciliador, panel y desbloqueo (sin ciclo
+    de importación ni copia). Textos en `claimReleaseMessages.ts` (uno para las dos rutas). Panel: «Desbloquear» solo
+    si el servidor lo aceptará (`claimReleaseAvailability`), con la razón si no; mensaje propio para la anulación
+    restaurada. Postgres 16 local: suite **50 tests** (M.3: en vuelo, borde 5/6 min con prueba, sin prueba, veredicto
+    viejo u otro veredicto más reciente, ambiguo ×2, anulación restaurada que no deja re-facturar, NC parcial).
+    Mutaciones (sin cerca de edad ni prueba): 19 fallos. `/code-review high`: 10 hallazgos — #1, #2, #4, #5, #6, #7,
+    #8, #9 y #10 aplicados; #3 → §H M.3-1. Gates: **4.180 tests** con `TEST_PG_URL` (4.125 + 55 saltados sin ella),
+    `tsc` 0, build exit 0.
 - [ ] **M.4 — «Resultado desconocido» en la emisión** — Modelo: **Sonnet**
   - Archivos: `src/app/page.tsx`, `src/services/errorTranslator.ts` (+ test).
   - Cambio: error de red, 5xx no JSON, `emission_unverified`, `emission_time_budget_exhausted` y
@@ -8524,7 +8543,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
-| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). Abierto hasta M.3. **Hasta entonces: no usar «Desbloquear» en un claim de menos de 10 min** (instrucción a Jean/admin). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
+| R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). **M.3 lo cierra** (el desbloqueo exige ausencia probada y 6 min). Queda §H M.3-1 (ambiguo). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
 | R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Sin medir → M.11; ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
@@ -8676,6 +8695,7 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 | M.1 | `49cb647` | 4.072 (4.055 + 17 saltados sin `TEST_PG_URL`) | 2026-10-14 | `claimsConcurrency.pg.test.ts`: 9 verdes + 3 `it.fails` (S2–S4) contra Postgres 16 local; S5 58/2 anulación/parcial. 154 archivos (152 + 2 `.pg` saltados) |
 | M.2a | `45de106` | 4.111 (4.084 + 27 saltados sin `TEST_PG_URL`) | 2026-10-14 | Cerca por intento (clave + µs de `attempt_started_at`) en `markClaimEmitted`/`markClaimUnknown`/`releaseInvoiceClaim`; `claim.fence_miss` tras `emitted`/`unknown`. Postgres 16 local: suite M.1 22/22 (S2–S4 en `it`, también con la misma clave). `/code-review high`: 7 hallazgos, 2 aplicados. `tsc` 0, build exit 0 |
 | M.2b | `e5f1904` | 4.164 (4.116 + 48 saltados sin `TEST_PG_URL`) | 2026-10-14 | Anulación cercada por µs de `attempt_started_at`; NC parcial por clave + µs de `claimed_at`. `claim.fence_miss` (`annulment`) y `credit_note_claim.fence_miss`. Postgres 16 local: suite M.1 43/43. `/code-review high`: 6 hallazgos, 1 aplicado. `tsc` 0, build exit 0 |
+| M.3 | `6e9e9c8` + arreglos | 4.180 (4.125 + 55 saltados sin `TEST_PG_URL`) | 2026-10-19 | Desbloqueo de admin exige ausencia probada (pending/unknown/annulling) y ventana de 6 min; ambiguo manual; anulación probada vuelve a `emitted`. Postgres 16 local: suite 50/50. `/code-review high`: 10 hallazgos, 9 aplicados. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 
@@ -9614,6 +9634,14 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   suelto, ambos tras bloquear la fila y comprobar su identidad; la ruta no puede (`recordAnnulment` exige el intento).
   Arreglo: funciones sin cerca con nombre explícito (`…Locked`) o que esos llamadores pasen su identidad bloqueada.
   Toca 2 archivos fuera del alcance de M.2b. Fuente: `/code-review high` de M.2b (#3).
+- **(M.3-1, abierto, medio) Desbloquear un `unknown` ambiguo borra el claim aunque quede una factura viva.** El mensaje
+  del reconciliador pide «Anule la sobrante en Siigo Nube y luego libere este bloqueo»; tras anular la sobrante sigue
+  existiendo UNA factura válida, pero el DELETE deja la consulta facturable otra vez ⇒ una tercera factura posible si
+  recepción la emite. Lo correcto es cerrar el claim como `emitted` con la factura que queda. Requiere que el admin
+  indique esa factura (dato que la app no puede deducir: el listado de Siigo sigue mostrando las anuladas, §H 6.5).
+  Propuesta: acción de panel «Cerrar como facturada con la factura N» (Opus, ruta + mapper + panel). Hasta entonces:
+  **tras desbloquear un ambiguo, no volver a facturar esa consulta** (instrucción a Jean/admin). Fuente: `/code-review
+  high` de M.3 (#3).
 - **(M.2b-3, abierto, bajo) `recordFenceMiss` está copiado en las 3 rutas de emisión** (`invoices`, `credit-notes`,
   `partial-credit-notes`), con diferencias (evento, `related_id`). Un cambio en la forma del evento o en el rol del actor
   se hace tres veces. Destino: helper en `withAudit.ts`/`auditLog.ts`. Fuente: `/code-review high` de M.2b (#4).

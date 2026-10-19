@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ScanSearch, Unlock } from "lucide-react";
 import {
   parseClaimsResponse,
+  claimReleaseAvailability,
   claimStatusPresentation,
   formatClaimAge,
   releaseConfirmationMessage,
@@ -213,6 +214,7 @@ export function InvoiceClaimsPanel() {
         <ul className="flex flex-col gap-2">
           {claims.map((c) => {
             const presentation = claimStatusPresentation(c.status, c.lastError);
+            const availability = claimReleaseAvailability(c);
             const isConfirming = confirmingId === c.consultationId;
             const isReleasing = releasingId === c.consultationId;
             const reconcileLines = claimReconcileLines(c);
@@ -249,7 +251,10 @@ export function InvoiceClaimsPanel() {
                   </p>
                 )}
 
-                {presentation.releasable && !isConfirming && (
+                {availability.blockedReason && (
+                  <p className="text-2xs text-muted">{availability.blockedReason}</p>
+                )}
+                {availability.releasable && !isConfirming && (
                   <button
                     type="button"
                     onClick={() => setConfirmingId(c.consultationId)}

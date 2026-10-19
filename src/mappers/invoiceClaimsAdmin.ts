@@ -192,6 +192,29 @@ export function claimReconcileLines(claim: InvoiceClaimWire, now: Date = new Dat
   };
 }
 
+/** Same pattern as the server's `AMBIGUOUS_LAST_ERROR` (`claimPredicates.ts`) and the reconciler's `KNOWN_AMBIGUOUS`. */
+const AMBIGUOUS_LAST_ERROR = /facturas con la (?:misma )?marca/i;
+
+/**
+ * M.3 — whether the server will accept a release NOW (`releaseClaimAsAdmin`): `pending`, `unknown` and an
+ * `annulling` without a reason need the reconciler's proven absence; an `unknown` Siigo holds several
+ * documents for is the manual exception. The button is only offered when this is true, and `blockedReason`
+ * says why it is not. The server re-checks everything: this only avoids offering an action bound to fail.
+ */
+export function claimReleaseAvailability(claim: InvoiceClaimWire): { releasable: boolean; blockedReason: string | null } {
+  if (!claimStatusPresentation(claim.status, claim.lastError).releasable) return { releasable: false, blockedReason: null };
+  if (claim.status === "unknown" && claim.lastError !== null && AMBIGUOUS_LAST_ERROR.test(claim.lastError)) {
+    return { releasable: true, blockedReason: null };
+  }
+  if (claim.reconcile?.absentProven) return { releasable: true, blockedReason: null };
+  return {
+    releasable: false,
+    blockedReason:
+      "Aún no se puede desbloquear: la revisión automática no ha comprobado que el documento no exista en Siigo " +
+      "(dos búsquedas con al menos 10 minutos de diferencia). Se habilita sola cuando lo compruebe.",
+  };
+}
+
 /** True when no scan has ever found the document absent: the release needs the reinforced warning. */
 export function needsReinforcedRelease(claim: InvoiceClaimWire): boolean {
   return !claim.reconcile || claim.reconcile.absentCount === 0;
@@ -322,10 +345,14 @@ export function interpretReleaseResponse(
   const message = extractErrorMessage(body);
 
   if (status === 200) {
+    // M.3 — a dead annulment proven absent goes back to `emitted`: the invoice is alive, nothing to bill again.
+    const restored = typeof body === "object" && body !== null && (body as { restoredToEmitted?: unknown }).restoredToEmitted === true;
     return {
       kind: "released",
       consultationId,
-      message: `Consulta ${consultationId} desbloqueada. Ya puede facturarse de nuevo.`,
+      message: restored
+        ? `La anulación de la consulta ${consultationId} no llegó a Siigo: la consulta sigue facturada. Puede anularla de nuevo.`
+        : `Consulta ${consultationId} desbloqueada. Ya puede facturarse de nuevo.`,
     };
   }
   if (status === 409) {

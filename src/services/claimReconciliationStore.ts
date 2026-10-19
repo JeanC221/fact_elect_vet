@@ -1,5 +1,6 @@
 import { getPool, type Queryable } from "@/services/db";
 import { buildEmissionMarker } from "@/services/invoiceReconciliation";
+import { CANDIDATE, RELIABLE_START } from "@/services/claimPredicates";
 import { clampMinutes, MIN_ABSENT_GAP_MINUTES, MIN_AGE_FLOOR_MINUTES, type ReconcilableStatus } from "@/mappers/claimReconciliation";
 
 /**
@@ -54,14 +55,7 @@ export const MAX_LEASE = 10;
 
 const ATTEMPT_US = (p: string) => `(extract(epoch FROM ${p}attempt_started_at) * 1000000)::bigint`;
 
-/** `pending`/`unknown`, and `annulling` without a reason (with one it is T11, §8.2-D). */
-export const CANDIDATE = (p: string) =>
-  `(${p}status IN ('pending', 'unknown') OR (${p}status = 'annulling' AND ${p}last_error IS NULL))`;
-
-/** §H 6.1: emission/re-claim set both columns to the same `now()`; an annulment sets only the start. */
-export const RELIABLE_START = (p: string) =>
-  `((${p}status IN ('pending', 'unknown') AND ${p}attempt_started_at >= ${p}claimed_at)` +
-  ` OR (${p}status = 'annulling' AND ${p}attempt_started_at > ${p}claimed_at))`;
+export { CANDIDATE, RELIABLE_START } from "@/services/claimPredicates";
 
 const ELIGIBLE = (p: string) =>
   `${CANDIDATE(p)}
@@ -369,24 +363,8 @@ export async function releaseAnnulmentIfProven(identity: ClaimIdentity, options:
   );
 }
 
-export const AMBIGUOUS_PREFIX = "Siigo tiene ";
+const AMBIGUOUS_PREFIX = "Siigo tiene ";
 
-/**
- * M.3 — «the reconciler proved this attempt's document is absent from Siigo», as SQL over an
- * `invoice_claims` row aliased by `p` (`p` ends in "."): candidate, ≥ 2 absent scans, reliable start, and
- * the consultation's LATEST `claim.reconcile` event is `absent_proven` and not older than the attempt (a
- * re-claim starts a new one). Used by the admin unblock (`releaseClaimAsAdmin`, Q1 of §16.6); it is the same
- * rule as `absent_proven` in `listReconcileState` (`claimReconcileStatus.ts`, what the panel shows) — keep
- * them in step. A missing event (best-effort audit) reads as «not proven» — the safe direction.
- */
-export const ABSENT_PROVEN = (p: string) =>
-  `(${CANDIDATE(p)}
-    AND ${p}reconcile_absent_count >= 2
-    AND ${RELIABLE_START(p)}
-    AND COALESCE((SELECT e.code = 'absent_proven' AND e.occurred_at >= ${p}attempt_started_at
-                  FROM audit_events e
-                  WHERE e.event = 'claim.reconcile' AND e.consultation_id = ${p}consultation_id
-                  ORDER BY e.id DESC LIMIT 1), false))`;
 const ORIGINAL_ERROR = " Error original: ";
 
 /**

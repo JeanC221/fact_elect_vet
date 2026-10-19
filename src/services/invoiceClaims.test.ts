@@ -139,6 +139,8 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
         return { rowCount: 0, rows: [] };
       }
       if (fenceRefuses(sql, params, current)) return { rowCount: 0, rows: [] };
+      // M.3 — the annulment-restore guard: only an `annulling` without a reason.
+      if (/AND\s+last_error IS NULL/.test(sql) && current.last_error != null) return { rowCount: 0, rows: [] };
       const setMatch = sql.match(/SET status = '(\w+)'/);
       const updated: FakeRow = { ...current };
       if (setMatch) updated.status = setMatch[1];
@@ -166,6 +168,8 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
       if (/NOT \(status = 'annulling' AND last_error IS NOT NULL\)/.test(sql) && current.status === "annulling" && current.last_error != null) {
         return { rowCount: 0, rows: [] };
       }
+      // M.3 — an annulling claim is never deleted (a proven dead annulment goes back to `emitted`).
+      if (/AND status <> 'annulling'/.test(sql) && current.status === "annulling") return { rowCount: 0, rows: [] };
       const eqGuard = sql.match(/AND\s+status\s*=\s*'(\w+)'/);
       if ((eqGuard && current.status !== eqGuard[1]) || fenceRefuses(sql, params, current)) return { rowCount: 0, rows: [] };
       claims.delete(id);
@@ -741,8 +745,8 @@ describe("releaseClaimAsAdmin", () => {
   });
 
   it("task 3.5 — returns the state and invoice id the deleted row held, read by the DELETE itself", async () => {
-    seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "annulling", invoiceId: "INV-7" } });
+    seed(ID, { status: "unknown", invoice_id: "INV-7", last_error: null });
+    await expect(releaseClaimAsAdmin(ID)).resolves.toEqual({ outcome: "released", previous: { status: "unknown", invoiceId: "INV-7" } });
     expect(queryMock.mock.calls[0][0]).toContain("RETURNING status, invoice_id");
     expect(queryMock).toHaveBeenCalledTimes(1); // no read before or after: the RETURNING is the state that was deleted
   });
@@ -770,10 +774,12 @@ describe("releaseClaimAsAdmin", () => {
     expect(claims.get(ID)).toMatchObject({ status: "annulling", invoice_id: "INV-7" });
   });
 
-  it("task 11.9b — an `annulling` without a reason (a dead attempt) stays releasable", async () => {
+  it("M.3 — an `annulling` without a reason (a dead attempt) goes back to `emitted`, never deleted (the invoice is alive)", async () => {
+    // The fake cannot model the reconciler's proof (`ABSENT_PROVEN`): claimsConcurrency.pg covers it on Postgres.
     seed(ID, { status: "annulling", invoice_id: "INV-7", last_error: null });
-    await expect(releaseClaimAsAdmin(ID)).resolves.toMatchObject({ outcome: "released" });
-    expect(claims.has(ID)).toBe(false);
+    await expect(releaseClaimAsAdmin(ID)).resolves.toMatchObject({ outcome: "released", restoredToEmitted: true });
+    expect(claims.get(ID)).toMatchObject({ status: "emitted", invoice_id: "INV-7" });
+    expect(queryMock.mock.calls[1][0]).toMatch(/^UPDATE invoice_claims[\s\S]*SET status = 'emitted'[\s\S]*AND status = 'annulling' AND last_error IS NULL/);
   });
 });
 

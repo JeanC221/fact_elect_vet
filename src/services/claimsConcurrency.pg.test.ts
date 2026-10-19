@@ -249,9 +249,16 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
     return r.rows[0].us;
   }
 
+  /** M.3 — what a real unblock now needs: the reconciler's verdict that the attempt's document is absent. */
+  async function proveAbsent(cid: string): Promise<void> {
+    await pool!.query("UPDATE invoice_claims SET reconcile_absent_count = 2 WHERE consultation_id = $1", [cid]);
+    await pool!.query("INSERT INTO audit_events (event, code, consultation_id) VALUES ('claim.reconcile', 'absent_proven', $1)", [cid]);
+  }
+
   async function adminUnblockMidFlight(cid: string, keyB: string) {
     const acquired = await acquireInvoiceClaim(cid, "kA", null);
     const a = { ...acquired, attemptStartedUs: await backdate7min(cid) };
+    await proveAbsent(cid);
     const released = await releaseClaimAsAdmin(cid);
     if (released.outcome !== "released" || released.previous.status !== "pending") throw new Error(`setup: ${JSON.stringify(released)}`);
     const b = await acquireInvoiceClaim(cid, keyB, null);
@@ -354,16 +361,21 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
   async function annulmentUnblockedMidFlight(cid: string) {
     await seedEmitted(cid, "INV-1");
     await acquireAnnulmentClaim(cid, "INV-1", null);
+    // RELIABLE_START for an annulment: its start is after the emission's claimed_at.
     const r = await pool!.query<{ us: string }>(
-      `UPDATE invoice_claims SET attempt_started_at = now() - interval '7 minutes' WHERE consultation_id = $1
+      `UPDATE invoice_claims SET claimed_at = now() - interval '8 minutes', attempt_started_at = now() - interval '7 minutes'
+       WHERE consultation_id = $1
        RETURNING (extract(epoch FROM attempt_started_at) * 1000000)::bigint::text AS us`,
       [cid],
     );
     const a = { consultationId: cid, attemptStartedUs: r.rows[0].us };
+    await proveAbsent(cid);
+    // M.3 — a proven dead annulment goes back to `emitted` on its invoice (not deleted); B then annuls it anew.
     const released = await releaseClaimAsAdmin(cid);
-    if (released.outcome !== "released" || released.previous.status !== "annulling") throw new Error(`setup: ${JSON.stringify(released)}`);
-    expect(await markClaimEmitted(await acquireInvoiceClaim(cid, "kB", null), "INV-2")).toBe(true);
-    const b = await acquireAnnulmentClaim(cid, "INV-2", null);
+    if (released.outcome !== "released" || released.previous.status !== "annulling" || !released.restoredToEmitted) {
+      throw new Error(`setup: ${JSON.stringify(released)}`);
+    }
+    const b = await acquireAnnulmentClaim(cid, "INV-1", null);
     return { a, b };
   }
 
@@ -377,17 +389,17 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
 
   const ncA = (status: string) => ({ creditNoteId: "NC-A", invoiceId: "INV-1", creditNoteStatus: status });
 
-  it("annulment setup — B holds a fresh annulling claim on INV-2 with its own identity", async () => {
+  it("annulment setup — B holds a fresh annulling claim on INV-1 with its own identity", async () => {
     const { a, b } = await annulmentUnblockedMidFlight("ann-setup");
     expect(b.attemptStartedUs).not.toBe(a.attemptStartedUs);
-    expect(await annulmentRow("ann-setup")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+    expect(await annulmentRow("ann-setup")).toEqual({ status: "annulling", invoice_id: "INV-1", last_error: null });
   });
 
   it("S2 (annulment) — A's late accepted credit note does not close B's annulment", async () => {
     const { a, b } = await annulmentUnblockedMidFlight("ann-s2");
     expect(await closeAnnulmentClaim(a, ncA("Accepted"))).toBe(false);
-    expect(await annulmentRow("ann-s2")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
-    expect(await closeAnnulmentClaim(b, { creditNoteId: "NC-B", invoiceId: "INV-2", creditNoteStatus: "Accepted" })).toBe(true);
+    expect(await annulmentRow("ann-s2")).toEqual({ status: "annulling", invoice_id: "INV-1", last_error: null });
+    expect(await closeAnnulmentClaim(b, { creditNoteId: "NC-B", invoiceId: "INV-1", creditNoteStatus: "Accepted" })).toBe(true);
     expect(await annulmentRow("ann-s2")).toMatchObject({ status: "annulled", invoice_id: "NC-B" });
   });
 
@@ -395,15 +407,15 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
     // A reason would make B's claim non-releasable and invisible to the reconciler (`last_error IS NULL`).
     const { a } = await annulmentUnblockedMidFlight("ann-s2b");
     expect(await closeAnnulmentClaim(a, ncA("Rejected"))).toBe(false);
-    expect(await annulmentRow("ann-s2b")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+    expect(await annulmentRow("ann-s2b")).toEqual({ status: "annulling", invoice_id: "INV-1", last_error: null });
   });
 
   it("S3 (annulment) — A's late proven absence does not revert B's annulment to emitted", async () => {
     const { a, b } = await annulmentUnblockedMidFlight("ann-s3");
     expect(await releaseAnnulmentClaim(a)).toBe(false);
-    expect(await annulmentRow("ann-s3")).toEqual({ status: "annulling", invoice_id: "INV-2", last_error: null });
+    expect(await annulmentRow("ann-s3")).toEqual({ status: "annulling", invoice_id: "INV-1", last_error: null });
     expect(await releaseAnnulmentClaim(b)).toBe(true);
-    expect(await annulmentRow("ann-s3")).toEqual({ status: "emitted", invoice_id: "INV-2", last_error: null });
+    expect(await annulmentRow("ann-s3")).toEqual({ status: "emitted", invoice_id: "INV-1", last_error: null });
   });
 
   it("annulment identity: exact µs closes, one µs off misses; the attempt's own re-close is idempotent", async () => {
@@ -532,35 +544,49 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
         [cid, minutes],
       );
 
-    it("a pending attempt of 1 min is refused as in flight and stays; at 7 min it is released", async () => {
+    it("a pending attempt: 1 min refused as in flight; 7 min without proof refused as unproven; proven → released", async () => {
       await acquireInvoiceClaim("m3-pend", "k1", null);
       await age("m3-pend", 1);
       expect(await releaseClaimAsAdmin("m3-pend")).toEqual({ outcome: "refused_in_flight", minutesSinceStart: 1 });
       expect(await claimRow("m3-pend")).toMatchObject({ status: "pending", idempotency_key: "k1" });
+      // Old is not proof: the lambda may have died after Siigo created the invoice (review of 6e9e9c8).
       await age("m3-pend", 7);
+      expect(await releaseClaimAsAdmin("m3-pend")).toEqual({ outcome: "refused_unproven" });
+      expect(await claimRow("m3-pend")).toMatchObject({ status: "pending" });
+      await proveAbsent("m3-pend");
       expect(await releaseClaimAsAdmin("m3-pend")).toMatchObject({ outcome: "released", previous: { status: "pending" } });
       expect(await claimRow("m3-pend")).toBeNull();
     });
 
-    it("the window edge: 5 min refused, 6 min released (database clock)", async () => {
+    it("the window edge, even with proof: 5 min refused as in flight, 6 min released (database clock)", async () => {
       await acquireInvoiceClaim("m3-edge", "k1", null);
       await age("m3-edge", 5);
+      await proveAbsent("m3-edge");
       expect(await releaseClaimAsAdmin("m3-edge")).toMatchObject({ outcome: "refused_in_flight" });
       await age("m3-edge", 6);
       expect(await releaseClaimAsAdmin("m3-edge")).toMatchObject({ outcome: "released" });
     });
 
-    it("an annulling attempt (no reason) of 1 min is refused; at 7 min it is released", async () => {
+    it("a dead annulment (no reason): 1 min in flight; old without proof unproven; proven → back to emitted, not deleted", async () => {
       await seedEmitted("m3-ann", "INV-m3");
       await acquireAnnulmentClaim("m3-ann", "INV-m3", null);
-      await pool!.query(
-        "UPDATE invoice_claims SET attempt_started_at = now() - interval '1 minute' WHERE consultation_id = 'm3-ann'",
-      );
+      const start = (min: number) =>
+        pool!.query(
+          `UPDATE invoice_claims SET claimed_at = now() - interval '2 hours', attempt_started_at = now() - $1::int * interval '1 minute'
+           WHERE consultation_id = 'm3-ann'`,
+          [min],
+        );
+      await start(1);
       expect(await releaseClaimAsAdmin("m3-ann")).toEqual({ outcome: "refused_in_flight", minutesSinceStart: 1 });
-      await pool!.query(
-        "UPDATE invoice_claims SET attempt_started_at = now() - interval '7 minutes' WHERE consultation_id = 'm3-ann'",
-      );
-      expect(await releaseClaimAsAdmin("m3-ann")).toMatchObject({ outcome: "released", previous: { status: "annulling" } });
+      await start(7);
+      expect(await releaseClaimAsAdmin("m3-ann")).toEqual({ outcome: "refused_unproven" });
+      await proveAbsent("m3-ann");
+      expect(await releaseClaimAsAdmin("m3-ann")).toEqual({
+        outcome: "released", previous: { status: "annulling", invoiceId: "INV-m3" }, restoredToEmitted: true,
+      });
+      // The invoice is alive: the consultation stays billed, never billable again by an unblock.
+      expect(await claimRow("m3-ann")).toMatchObject({ status: "emitted", invoice_id: "INV-m3" });
+      await expect(acquireInvoiceClaim("m3-ann", "k2", null)).rejects.toBeInstanceOf(ConsultationAlreadyClaimedError);
     });
 
     it("an unknown without the reconciler's proof is refused (unproven), however old", async () => {
@@ -597,6 +623,13 @@ describe.skipIf(!url)("claims under real concurrency (Postgres)", { timeout: 60_
            last_error = 'Siigo tiene 2 facturas con la marca X; no se eligió ninguna.' WHERE consultation_id = 'm3-amb'`,
       );
       expect(await releaseClaimAsAdmin("m3-amb")).toMatchObject({ outcome: "released", previous: { status: "unknown" } });
+      // The emission route's own wording of the same situation (409 → markClaimUnknown) counts too.
+      await acquireInvoiceClaim("m3-amb2", "k1", null);
+      await pool!.query(
+        `UPDATE invoice_claims SET status = 'unknown',
+           last_error = 'La verificación encontró 2 facturas con la misma marca; revise Siigo.' WHERE consultation_id = 'm3-amb2'`,
+      );
+      expect(await releaseClaimAsAdmin("m3-amb2")).toMatchObject({ outcome: "released" });
     });
 
     it("emitted and an unconfirmed annulment keep their own refusals", async () => {

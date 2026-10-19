@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { claimReleaseAvailability, type InvoiceClaimWire } from "./invoiceClaimsAdmin";
+import { inFlightMessage, minutesAgo } from "./claimReleaseMessages";
 import {
   parseClaimsResponse,
   claimStatusPresentation,
@@ -402,5 +404,53 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(interpretReconcileResponse(401, null).kind).toBe("error");
       expect(interpretReconcileResponse(403, null).message).toContain("administrador");
     });
+  });
+});
+
+describe("M.3 — release availability and wording", () => {
+  const claim = (over: Partial<InvoiceClaimWire> = {}): InvoiceClaimWire => ({
+    consultationId: "c-1", status: "unknown", invoiceId: null, claimedAt: "2026-10-01T10:00:00Z", lastError: null,
+    reconcile: { checkedAt: null, absentCount: 0, firstAbsentAt: null, absentProven: false }, ...over,
+  });
+  const proven = { checkedAt: null, absentCount: 2, firstAbsentAt: null, absentProven: true };
+
+  it("pending / unknown / dead annulment are offered only once the absence is proven", () => {
+    for (const status of ["pending", "unknown", "annulling"] as const) {
+      expect(claimReleaseAvailability(claim({ status })).releasable).toBe(false);
+      expect(claimReleaseAvailability(claim({ status })).blockedReason).toContain("revisión automática");
+      expect(claimReleaseAvailability(claim({ status, reconcile: proven })).releasable).toBe(true);
+    }
+    // No reconciliation state at all (unreadable) → not offered.
+    expect(claimReleaseAvailability(claim({ reconcile: null })).releasable).toBe(false);
+  });
+
+  it("an ambiguous unknown (both wordings) is the manual exception", () => {
+    expect(claimReleaseAvailability(claim({ lastError: "Siigo tiene 2 facturas con la marca X; no se eligió ninguna." })).releasable).toBe(true);
+    expect(claimReleaseAvailability(claim({ lastError: "La verificación encontró 2 facturas con la misma marca." })).releasable).toBe(true);
+  });
+
+  it("emitted, annulled and an unconfirmed annulment are never offered, without a reason line", () => {
+    expect(claimReleaseAvailability(claim({ status: "emitted", reconcile: proven }))).toEqual({ releasable: false, blockedReason: null });
+    expect(claimReleaseAvailability(claim({ status: "annulled" }))).toEqual({ releasable: false, blockedReason: null });
+    expect(claimReleaseAvailability(claim({ status: "annulling", lastError: "Rechazada", reconcile: proven }))).toEqual({
+      releasable: false, blockedReason: null,
+    });
+  });
+
+  it("a restored annulment says the consultation stays billed", () => {
+    const out = interpretReleaseResponse(200, { released: true, restoredToEmitted: true }, "c-9");
+    expect(out).toMatchObject({ kind: "released" });
+    expect(out.message).toContain("sigue facturada");
+    expect(interpretReleaseResponse(200, { released: true }, "c-9").message).toContain("Ya puede facturarse de nuevo");
+  });
+
+  it("in-flight wording: invoices point to the reconciler, credit notes to Siigo Nube", () => {
+    expect(minutesAgo(0)).toBe("hace menos de un minuto");
+    expect(minutesAgo(1)).toBe("hace 1 minuto");
+    expect(minutesAgo(4)).toBe("hace 4 minutos");
+    expect(inFlightMessage(2, 6, "invoice")).toContain("revisión automática");
+    const cn = inFlightMessage(2, 6, "credit_note");
+    expect(cn).toContain("Siigo Nube");
+    expect(cn).not.toContain("revisión automática");
   });
 });
