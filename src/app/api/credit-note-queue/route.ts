@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getPool } from "@/services/db";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
-import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
+import { fetchCreditNotes, fetchInvoicesForConsultations, ProvetApiError, syncWindowDays } from "@/services/provetApi";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
 import { alertBusinessDays, buildCreditNoteQueue, creditNoteConsultationToAnalyse, type InvoiceClaimLookup, type CreditNoteClaimLookup } from "@/mappers/creditNoteQueue";
 import { extractId } from "@/mappers/provetToQueue";
+import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,9 @@ export const dynamic = "force-dynamic";
  * Task 2.9 — the ordinaries come from `consultation__in` with the consultations
  * those credit notes reverse, not from the whole of `/invoice/`: the queue only
  * ever looks at an ordinary through its credit note's `original_consultation`.
+ *
+ * M.13 — the Provet reads go through `creditNoteQueueCache` (30 s per
+ * instance, concurrent loads share one read); claims are read on every request.
  *
  * Any failure is an error response, never an empty list: "nothing pending"
  * must only ever mean nothing is pending.
@@ -55,7 +59,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const token = await getProvetAccessToken();
     const now = new Date();
     const windowStart = new Date(now.getTime() - syncWindowDays() * 24 * 60 * 60 * 1000);
-    const allCreditNotes = (await fetchCreditNotes(token)).filter((i) => extractId(i.original_consultation));
+    const allCreditNotes = (await creditNoteQueueCache.creditNotes.run("all", () => fetchCreditNotes(token))).filter((i) => extractId(i.original_consultation));
     // Corte C — only consultations with a credit note the queue can still list
     // (same predicate as `buildCreditNoteQueue`); EVERY credit note of those
     // consultations is kept, since `findFullReversal` sums them all.
@@ -66,11 +70,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     ));
     const wanted = new Set(consultations);
     const creditNotes = allCreditNotes.filter((i) => wanted.has(extractId(i.original_consultation)!));
-    const ordinaries = (await fetchInvoicesForConsultations(consultations, token)).filter((i) => !i.credit_note);
+    // M.13 — the Provet side is shared for 30 s (`creditNoteQueueCache`); the
+    // claims above are read per request and crossed below.
+    const ordinaries = (
+      consultations.length
+        ? await creditNoteQueueCache.ordinaries.run([...consultations].sort().join(","), () => fetchInvoicesForConsultations(consultations, token))
+        : []
+    ).filter((i) => !i.credit_note);
     const invoices = [...creditNotes, ...ordinaries];
-    const rows = invoices.length
-      ? await fetchInvoiceRowsForInvoices(invoices.map((i) => extractId(i.url) ?? i.id), token)
-      : [];
+    const rows = invoices.length ? await creditNoteQueueCache.rowCache.rowsFor(invoices, token) : [];
     const threshold = alertBusinessDays();
     const items = buildCreditNoteQueue({
       invoices,

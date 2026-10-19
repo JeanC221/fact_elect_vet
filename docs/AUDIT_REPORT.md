@@ -8715,6 +8715,19 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     caché** y cada carga cuesta ~99 llamadas. Microtarea nueva **M.13 (Sonnet)**: caché de instancia de 30 s (con
     coalescencia de peticiones simultáneas) para `credit-note-queue`, reutilizando `invoiceRowCache`; sin ella, 3–5 PCs
     abriendo «Notas crédito» a la vez ya rozan el cupo. R-M2 pasa de «sin medir» a **medido, 🟠 abierto (M.13)**.
+- [x] **M.13 — Caché de la cola de notas crédito** — Modelo: **Sonnet**
+  - Archivos: `src/services/creditNoteQueueCache.ts` (nuevo), `src/app/api/credit-note-queue/route.ts`, tests.
+  - Cambio: la lectura de Provet (NC sin ventana, facturas ordinarias de las consultas a analizar y filas por factura) se
+    comparte 30 s por instancia con coalescencia (`ttlFlight`); las filas usan **su propia** instancia de
+    `createInvoiceRowCache` (la de la cola de consultas se vaciaría mutuamente). **Los claims no se cachean**: se leen en
+    cada petición y se cruzan, así que el claim de otro PC se ve al instante; solo el lado Provet puede tener ≤ 30 s
+    (filas ≤ 10 min como en la cola de consultas). La clave de las ordinarias es el conjunto ordenado de consultas, y un
+    fallo de Provet no se cachea. Las rutas de emisión no la alcanzan (`queueReadCache.test.ts` ampliado).
+  - **Hecho (2026-10-19, sin mergear).** Tests: +4 (`route.test.ts`: 2.ª carga sin llamadas, 5 simultáneas = 1 lectura,
+    claim nuevo visible al instante, fallo no cacheado) y 2 en el guardián de importaciones. Gates: **4.317 tests**
+    (4.215 + 102 saltados sin `TEST_PG_URL`), `tsc` 0, build exit 0. Efecto esperado: de ~99 llamadas por carga a ~99
+    por 30 s y por instancia; **no medido en producción** (verificar con `medir-cupo-multipc.ts` tras el despliegue). Con
+    esto el sondeo de 60 s de M.9 sería viable, pero **no se activa** sin esa medición. Sin `/code-review` (Sonnet).
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.
@@ -8724,7 +8737,7 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
 | # | Riesgo | Sev. | Estado |
 |---|---|---|---|
 | R-M1 | Duplicado por desbloqueo de admin en vuelo (E8) | 🔴 | Emisión (M.2a), anulación y NC parcial (M.2b) cercadas: el intento viejo ya no pisa, cierra, revierte ni borra el claim de otro; queda el caso «fila borrada y nadie la retoma» (§H M.2a-1). **M.3 lo cierra** (el desbloqueo exige ausencia probada y 6 min). Queda §H M.3-1 (ambiguo). En una **anulación** (`annulling` sin motivo) la edad que muestra el panel es la de la emisión, no la del intento (§H M.1-2): no desbloquearla sin preguntar a recepción cuándo pulsó «Anular» |
-| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Medido (M.11): la cola NC cuesta ~99 llamadas sin caché → M.13; ya visto en producción antes del arreglo de C |
+| R-M2 | 429 de Provet con 5 PCs y varias instancias (cola + cola NC en cada carga) | 🟠 | Medido (M.11): la cola NC costaba ~99 llamadas sin caché → M.13 (caché 30 s, sin medir en producción); ya visto en producción antes del arreglo de C |
 | R-M3 | `unknown` liberado a mano tras verificación humana incompleta (E9) | 🟠 | **Q1** |
 | R-M4 | 429 final de Siigo tratado como «no se creó nada» (libera el claim) | 🟡 | Supuesto de T10 (10.24), sin evidencia contraria; no se reabre en M |
 | R-M5 | NC parcial `unknown` bloquea Anular hasta que admin actúe (E12) | 🟡 | Fail-closed; **Q5** |

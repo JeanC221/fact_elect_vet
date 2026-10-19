@@ -16,6 +16,7 @@ import { GET } from "./route";
 import { alertBusinessDays } from "@/mappers/creditNoteQueue";
 import { getProvetAccessToken } from "@/services/provetAuth";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
+import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, issueSessionCookie, requestWithCookie } from "@/test/sessionRequest";
 
 const B = "https://provet.example/api/0.1";
@@ -86,6 +87,7 @@ const get = () => GET(requestWithCookie("http://localhost/api/credit-note-queue"
 const savedBaseUrl = process.env.PROVET_BASE_URL;
 beforeEach(() => {
   vi.clearAllMocks();
+  creditNoteQueueCache.clear();
   vi.stubGlobal("fetch", fetchMock);
   process.env.PROVET_BASE_URL = B;
   queryMock.mockResolvedValue({ rowCount: 1, rows: [{ consultation_id: "7", status: "emitted", invoice_id: "GUID-50" }] });
@@ -98,6 +100,48 @@ afterEach(() => {
   if (savedBaseUrl === undefined) delete process.env.PROVET_BASE_URL;
   else process.env.PROVET_BASE_URL = savedBaseUrl;
   delete process.env.CREDIT_NOTE_ALERT_BUSINESS_DAYS;
+});
+
+describe("GET /api/credit-note-queue — M.13 shared Provet read", () => {
+  it("a second load within 30 s makes no Provet call and returns the same queue", async () => {
+    const calls = fakeTenant([ORIGINAL, OTHER, NC]);
+    const first = await (await get()).json();
+    const after = calls.length;
+    expect(after).toBeGreaterThan(0);
+    const second = await (await get()).json();
+    expect(calls).toHaveLength(after);
+    expect(second).toEqual(first);
+  });
+
+  it("5 simultaneous loads share ONE Provet read", async () => {
+    const calls = fakeTenant([ORIGINAL, OTHER, NC]);
+    await get(); // measure one cold read
+    const single = calls.length;
+    creditNoteQueueCache.clear();
+    calls.length = 0;
+    const res = await Promise.all([get(), get(), get(), get(), get()]);
+    expect(res.every((r) => r.status === 200)).toBe(true);
+    expect(calls).toHaveLength(single);
+  });
+
+  it("claims are NOT cached: a claim written between two loads shows at once", async () => {
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    const before = await (await get()).json();
+    expect(before.items[0].state).toBe("ready");
+    vi.mocked(listCreditNoteClaims).mockResolvedValue([
+      { provetCreditNoteId: "60", status: "resolved", lastError: null, siigoCreditNoteId: "NC-1" } as never,
+    ]);
+    const after = await (await get()).json();
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(after.items).toEqual([]);
+  });
+
+  it("a Provet failure is not cached: the next load reads again", async () => {
+    fakeTenant([ORIGINAL, OTHER, NC], { status: 503 });
+    expect((await get()).status).toBe(502);
+    fakeTenant([ORIGINAL, OTHER, NC]);
+    expect((await get()).status).toBe(200);
+  });
 });
 
 describe("GET /api/credit-note-queue", () => {
@@ -168,6 +212,7 @@ describe("GET /api/credit-note-queue — task 2.9: no whole /invoice/ download",
   it("N = 50 and N = 5,000 historical invoices → same /invoice/ calls, same items", async () => {
     const small = fakeTenant([ORIGINAL, OTHER, NC], { history: 50 });
     const smallItems = (await (await get()).json()).items;
+    creditNoteQueueCache.clear();
     const large = fakeTenant([ORIGINAL, OTHER, NC], { history: 5_000 });
     const largeItems = (await (await get()).json()).items;
     expect(invoiceCalls(large)).toHaveLength(invoiceCalls(small).length);
