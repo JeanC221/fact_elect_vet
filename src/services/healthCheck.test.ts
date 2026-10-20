@@ -5,6 +5,7 @@ import {
   checkService,
   checkSiigoHealth,
   checkHealth,
+  checkProvetHealth,
   healthReportSchema,
 } from "./healthCheck";
 
@@ -15,7 +16,10 @@ vi.mock("./siigoAuth", () => {
   return { getSiigoAccessToken: vi.fn(), SiigoAuthError: MockSiigoAuthError };
 });
 
+vi.mock("./provetAuth", () => ({ getProvetAccessToken: vi.fn() }));
+
 const { getSiigoAccessToken, SiigoAuthError } = await import("./siigoAuth");
+const { getProvetAccessToken } = await import("./provetAuth");
 
 const fakeRes = (ok: boolean, status = 200): Response =>
   ({ ok, status, json: async () => ({}), text: async () => "" }) as Response;
@@ -24,6 +28,7 @@ vi.stubGlobal("fetch", fetchMock);
 afterEach(() => {
   fetchMock.mockReset();
   vi.mocked(getSiigoAccessToken).mockReset();
+  vi.mocked(getProvetAccessToken).mockReset();
 });
 
 describe("aggregateOverall", () => {
@@ -100,11 +105,32 @@ describe("checkSiigoHealth", () => {
     expect(h.detail).toBe("No disponible");
   });
 });
+describe("checkProvetHealth", () => {
+  const token = async () => "tok";
+  it("online on a fast authenticated 200; trailing slash in the base URL is tolerated", async () => {
+    fetchMock.mockResolvedValue(fakeRes(true));
+    const h = await checkProvetHealth("https://p.test/5904/api/0.1/", token, fetchMock);
+    expect(h.state).toBe("online");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://p.test/5904/api/0.1/consultation/?page=1&page_size=1");
+  });
+  it("offline when the token cannot be obtained (no ping is sent)", async () => {
+    const h = await checkProvetHealth("https://p.test", async () => { throw new Error("401"); }, fetchMock);
+    expect(h.state).toBe("offline");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("offline on a non-2xx answer and on a network failure; never throws", async () => {
+    fetchMock.mockResolvedValueOnce(fakeRes(false, 401));
+    expect((await checkProvetHealth("https://p.test", token, fetchMock)).state).toBe("offline");
+    fetchMock.mockRejectedValueOnce(new Error("boom"));
+    expect((await checkProvetHealth("https://p.test", token, fetchMock)).latencyMs).toBeNull();
+  });
+});
+
 describe("checkHealth", () => {
   const setup = () => {
     process.env.PROVET_BASE_URL = "https://provet.test";
-    process.env.PROVET_API_KEY = "provet-key-001";
     fetchMock.mockResolvedValue(fakeRes(true));
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-token");
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "tok", partnerId: "pid" });
   };
 
@@ -117,15 +143,15 @@ describe("checkHealth", () => {
     expect(report.services.find((s) => s.name === "dian")?.state).toBe("online");
     expect(() => healthReportSchema.parse(report)).not.toThrow();
   });
-  it("passes x-api-key header to Provet ping", async () => {
+  it("pings Provet like the queue does: OAuth token + one authenticated read, never the unauthenticated root", async () => {
     setup();
     await checkHealth();
     const provetCall = fetchMock.mock.calls.find((c: unknown[]) => String(c[0]).includes("provet")) as [string, RequestInit];
-    expect(provetCall[1].headers).toEqual({ "x-api-key": "provet-key-001" });
+    expect(provetCall[0]).toBe("https://provet.test/consultation/?page=1&page_size=1");
+    expect(provetCall[1].headers).toEqual({ Accept: "application/json", Authorization: "Bearer provet-token" });
   });
   it("reports Provet offline without guessing a URL when PROVET_BASE_URL is unset", async () => {
     delete process.env.PROVET_BASE_URL;
-    process.env.PROVET_API_KEY = "provet-key-001";
     fetchMock.mockResolvedValue(fakeRes(true));
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "tok", partnerId: "pid" });
     const report = await checkHealth();
@@ -133,7 +159,6 @@ describe("checkHealth", () => {
     expect(provet?.state).toBe("offline");
     expect(provet?.detail).toContain("PROVET_BASE_URL");
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("provetcloud.com"), expect.anything());
-    delete process.env.PROVET_API_KEY;
   });
   it("propagates Siigo offline to DIAN and overall", async () => {
     fetchMock.mockResolvedValue(fakeRes(true));
@@ -146,9 +171,10 @@ describe("checkHealth", () => {
     process.env.SIIGO_SANDBOX_MODE = "true";
     process.env.PROVET_BASE_URL = "https://provet.test";
     fetchMock.mockResolvedValue(fakeRes(true));
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-token");
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "tok", partnerId: "pid" });
     const report = await checkHealth();
-    expect(fetchMock).toHaveBeenCalledWith("https://provet.test", expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith("https://provet.test/consultation/?page=1&page_size=1", expect.anything());
     expect(getSiigoAccessToken).toHaveBeenCalled();
     expect(report.services.every((s) => s.latencyMs !== 12 && s.latencyMs !== 34)).toBe(true);
     delete process.env.SIIGO_SANDBOX_MODE;

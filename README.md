@@ -52,7 +52,6 @@ There is no shared login: every person signs in with their own account (see [Acc
 | `PROVET_TOKEN_URL` | yes | `src/services/provetAuth.ts` | OAuth2 token endpoint of Provet |
 | `PROVET_CLIENT_ID` | yes | `src/services/provetAuth.ts` | OAuth2 client id |
 | `PROVET_CLIENT_SECRET` | yes | `src/services/provetAuth.ts` | OAuth2 client secret |
-| `PROVET_API_KEY` | yes | `src/services/healthCheck.ts` | Sent as `x-api-key` by the Provet health probe |
 | `PROVET_SYNC_WINDOW_DAYS` | no | `src/services/provetApi.ts` | Days back (`modified__gte`) the queue syncs; default `5`. An unbilled consultation older than the window leaves the queue |
 | `NEXT_PUBLIC_QUEUE_POLL_MS` | no | `src/hooks/useConsultationQueue.ts` | Queue refresh interval in ms (exposed to the browser; nothing sensitive); default `20000` |
 | `CRON_SECRET` | prod | `src/services/cronAuth.ts`, `src/proxy.ts` | Bearer secret for `POST /api/claims/reconcile` (≥ 32 characters; same value as the GitHub secret). Without it the endpoint answers 503 |
