@@ -21,6 +21,7 @@ export const PAGES = [
   ["05-ajustes", "Ajustes"],
   ["06-admin", "Administración"],
   ["07-mensajes", "Mensajes"],
+  ["08-t15", "T15 · Tabla, pestaña y login"],
 ];
 
 const css = readFileSync(join(SRC, "app.css"), "utf8") + "\n" + readFileSync(join(SRC, "page.css"), "utf8");
@@ -33,10 +34,10 @@ function nav(current) {
 }
 
 function page(id, title, body, beforeBase, fragment = false) {
-  const name = id === "index" ? "Pulido de interfaz T14" : `T14 ${title}`;
+  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : `T14 ${title}`;
   const content = `${icons}
 <div class="pg" data-before-base="${beforeBase}">
-<div class="pg-top">${nav(id)}
+<div class="pg-top">${fragment && id === "08-t15" ? "<span></span>" : nav(id)}
 <div class="pg-size" role="group" aria-label="Tamaño de pantalla"><button type="button" data-size="s">1366 × 768</button><button type="button" data-size="l">1920 × 1080</button></div>
 </div>
 ${body}
@@ -176,8 +177,39 @@ function dfoot({ btn = "primary", label = "Emitir factura de $ 85.000", disabled
 }
 const DBG = `{{NAV}}{{TABS:queue}}<main class="x-main"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12:sel}}</tbody></table></div></section></main><div class="x-backdrop"></div>`;
 
-function expand(s) {
+// T15: el «antes» es el estado tras T14 (capturas de docs/ui/despues/14.21, posteriores al último cambio de src/).
+// {{SHOTS}} = raíz de docs/ui relativa a la página; {{LOGO}} = logo en data URI (sin peticiones externas).
+const LOGO = "data:image/png;base64," + readFileSync(join(SRC, "..", "..", "marca", "logo-38plus.png")).toString("base64");
+
+// Filas de la cola tal como las capturó docs/ui/captura (fixtures.cjs), para comparar fila por fila.
+const T15 = [
+  ["48213", "María Pérez Prueba", "CC 1012345600", "Max", 85000, "Efectivo", "20/10", "08:15", "neutral:clock:Por facturar", "", false, true],
+  ["48214", "Juan Gómez Ficticio", "CC 1012345607", "Luna", 113000, "Transferencia", "20/10", "09:15", "warn:pencil:La está revisando Camila Ficticia", "desde las 23:05 · puede abrirla igual", false, true],
+  ["48215", "Andrea Rojas Demo", "CC 1012345614", "Rocky", 100000, "Tarjeta Crédito", "20/10", "10:15", "info:loader:Emitiendo · Camila Ficticia", "desde las 23:08", false, false],
+  ["48216", "Carlos Martínez Prueba", "CC 1012345621", "Kira", 50000, "Tarjeta Débito", "20/10", "11:15", "err:alert:Rechazada por la DIAN", "Corríjala en Siigo Nube · no la emita de nuevo aquí", true, false],
+  ["48217", "Luisa Fernández Ejemplo", "CC 1012345628", "Simón", 139000, "Efectivo", "19/10", "12:15", "err:alert:Resultado sin confirmar", "No la facture de nuevo · la revisión automática está en curso", false, false],
+  ["48218", "Jorge Ramírez Ficticio", "CC 1012345635", "Mía", 85000, "Transferencia", "19/10", "13:15", "err:alert:Resultado sin confirmar", "No la facture de nuevo · avise a administración", true, false],
+  ["48219", "Paula Torres Prueba", "CC 1012345642", "Toby", 113000, "Tarjeta Crédito", "19/10", "14:15", "neutral:clock:Por facturar", "Factura anulada · puede refacturarse", true, true],
+  ["48220", "Andrés Castro Demo", "CC 1012345649", "Lola", 150000, "Tarjeta Débito", "19/10", "15:15", "neutral:clock:Por facturar", "", false, true, "err:Líneas: $139.000"],
+  ["48221", "Natalia Vargas Prueba", "CC 1012345656", "Zeus", 90000, "Efectivo", "18/10", "16:15", "neutral:clock:Por facturar", "", false, true, "err:Nota crédito asociada"],
+  ["48222", "Felipe Morales Ficticio", "CC 1012345663", "Nala", 85000, "Transferencia", "18/10", "08:15", "neutral:clock:Por facturar", "", false, false, "warn:Revertida (nota crédito)"],
+  ["48223", "Diana Herrera Ejemplo", "CC 1012345670", "Bruno", 220000, "Tarjeta Crédito", "18/10", "09:15", "neutral:clock:Por facturar", "", false, true],
+  ["48224", "Agropecuaria La Prueba SAS", "NIT 900123456", "Coco", 113000, "Tarjeta Débito", "18/10", "10:15", "neutral:clock:Por facturar", "", false, true],
+];
+function t15rows(n = 6, hover = -1, focus = -1) {
+  return T15.slice(0, n).map(([id, c, d, p, amt, pay, day, time, badge, note, tech, ok, flag], i) => {
+    const [tone, ic, label] = badge.split(":");
+    const [ft, fl] = flag ? [flag.slice(0, flag.indexOf(":")), flag.slice(flag.indexOf(":") + 1)] : [];
+    const cls = i === hover ? ' class="hov"' : i === focus ? ' class="foc"' : "";
+    return `<tr${cls}><td class="b">#${id}</td><td><span class="clip">${c}</span><span class="x-cell-note">${d}</span></td><td>${p}</td><td class="num">${cop(amt).replace("$ ", "$")}${flag ? `<span class="t15-flag ${ft}">${I("alert")}${fl}</span>` : ""}</td><td>${pay}</td><td>${day} <span class="mut">${time}</span></td><td><span class="x-badge ${tone}">${I(ic)}${label}</span>${note ? `<span class="t15-note">${note}</span>` : ""}${tech ? `<span class="t15-tech${i === focus ? " foc-el" : ""}">▸ Detalle técnico</span>` : ""}</td><td class="actions"><button class="x-btn primary sm"${ok ? "" : " disabled"}>Facturar</button></td></tr>`;
+  }).join("");
+}
+
+function expand(s, shots = "../") {
   return s
+    .replace(/\{\{SHOTS\}\}/g, shots)
+    .replace(/\{\{LOGO\}\}/g, LOGO)
+    .replace(/\{\{T15ROWS:(\d+):(-?\d+):(-?\d+)\}\}/g, (_, n, h, f) => t15rows(Number(n), Number(h), Number(f)))
     .replace(/\{\{DBG\}\}/g, DBG)
     .replace(/\{\{DHEAD\}\}/g, DHEAD)
     .replace(/\{\{DFORM(?::([a-z,]*))?\}\}/g, (_, v) => dform(v || ""))
@@ -197,11 +229,11 @@ function expand(s) {
 const bodies = new Set(readdirSync(SRC).filter((f) => f.endsWith(".body.html")).map((f) => f.replace(".body.html", "")));
 for (const [id, title] of PAGES) {
   if (!bodies.has(id)) continue;
-  const body = expand(readFileSync(join(SRC, `${id}.body.html`), "utf8"));
-  writeFileSync(join(OUT, `${id}.html`), page(id, title, body, "../antes/"));
+  const src = readFileSync(join(SRC, `${id}.body.html`), "utf8");
+  writeFileSync(join(OUT, `${id}.html`), page(id, title, expand(src), "../antes/"));
   if (PUB) {
     mkdirSync(PUB, { recursive: true });
-    writeFileSync(join(PUB, `${id}.html`), page(id, title, body, "antes/", id === "index"));
+    writeFileSync(join(PUB, `${id}.html`), page(id, title, expand(src, ""), "antes/", id === "index" || id === "08-t15"));
   }
 }
 console.log("ok", [...bodies].join(", "));

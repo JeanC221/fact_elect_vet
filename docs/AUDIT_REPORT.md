@@ -8740,8 +8740,19 @@ Decisiones de Jean: logo = `docs/ui/marca/logo-38plus.png` (447×447, fondo azul
 el login «Facturación · 38 Plus» (como está); ayuda: «administración» a secas, sin teléfono ni correo (Jean es el admin y la
 dueña lo conoce).
 
-- [ ] **15.1 — Mockups T15** — Opus · `docs/ui/mockups/` (tarjetas nuevas T-01 tabla, T-02 pestaña/ícono, T-03 login) con
+- [x] **15.1 — Mockups T15** — Opus · `docs/ui/mockups/` (tarjetas nuevas T-01 tabla, T-02 pestaña/ícono, T-03 login) con
   captura «antes» y propuesta; **parar y esperar el visto bueno de Jean antes de tocar `src/`**
+  - **Hecho (2026-10-20, ver commit de esta línea; esperando el visto bueno de Jean).** `docs/ui/mockups/08-t15.html` (fuente
+    `_src/08-t15.body.html`; `build.mjs` añade `{{SHOTS}}`, `{{LOGO}}` en data URI y `{{T15ROWS}}`; `page.js` acepta
+    `data-before-base` por tarjeta). Tarjetas T-01, T-02, T-03 y T-03b a 1366×768 y 1920×1080. **«Antes» = `docs/ui/despues/14.21/`**
+    (mismo script, posterior al último cambio de `src/`: `git diff 12b795d HEAD -- src` vacío); no se recapturó porque el
+    clasificador de permisos de la sesión bloqueó arrancar el Postgres local. T-02 sin captura: Playwright sin interfaz no
+    dibuja la barra de pestañas (se reconstruye en la propuesta). Hallazgos: `row-line` **#B8C2D0** (1,80:1) y `row-hover`
+    **#EEF3FB** (muted 4,91:1); foco de fila con `focus-within` (sin `tabIndex` nuevo); avisos del total pasan a su propia
+    línea; `autocomplete` del login **ya estaba** (T14); `app/page.tsx` es cliente y Cola/Historial/Notas crédito son pestañas
+    de la misma ruta ⇒ título por `document.title`; **«[PRUEBAS]» descartado** (el modo solo se conoce en el cliente).
+    Decisiones ⚠: recorte del logo para `icon.png` (recomendado sí; `apple-icon.png` tal cual) y título propio para Notas
+    crédito (recomendado sí). Gates: sin cambios en `src/`; ver el mensaje del commit.
 - [ ] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
   `grid-line` de los demás usos), hover y foco de fila, contenido alineado arriba, más aire en filas de varias líneas; mismos
   textos y botones; tests verdes

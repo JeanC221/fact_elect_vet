@@ -12,6 +12,7 @@
 
   states.forEach(function (st) {
     var tpl = st.querySelector("template.frame");
+    var base = st.getAttribute("data-before-base") || BEFORE_BASE;
     var befores = (st.getAttribute("data-before") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
     var bar = document.createElement("div");
     bar.className = "pg-tabs";
@@ -42,7 +43,7 @@
           var img = document.createElement("img");
           img.alt = "Captura actual: " + f;
           img.loading = "lazy";
-          img.src = BEFORE_BASE + f.replace("{w}", size === "l" ? "1920" : "1366");
+          img.src = base + f.replace("{w}", size === "l" ? "1920" : "1366");
           img.width = w;
           img.onerror = function () {
             if (img.src.indexOf("-1920") > -1) { img.src = img.src.replace("-1920", "-1366"); return; }

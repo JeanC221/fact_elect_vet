@@ -1,0 +1,234 @@
+<style>
+/* T15 — solo lo que cambia respecto al sistema de T14 (app.css). */
+.app { --row-line: #B8C2D0; --row-hover: #EEF3FB; }
+.x-table.t15q th { border-bottom: 1px solid var(--row-line); }
+.x-table.t15q td { vertical-align: top; height: auto; padding: 10px 10px; line-height: 22px; border-bottom: 1px solid var(--row-line); }
+.x-table.t15q td .x-cell-note { line-height: 16px; margin-top: 0; }
+.x-table.t15q td .x-badge { vertical-align: top; }
+.x-table.t15q tr:hover td, .x-table.t15q tr.hov td { background: var(--row-hover); }
+.x-table.t15q tr.foc td { background: var(--row-hover); }
+.x-table.t15q tr.foc td:first-child { box-shadow: inset 3px 0 0 var(--blue); }
+.x-table.t15q .foc-el { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.t15-note { display: block; max-width: 300px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: normal; }
+.t15-tech { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); width: max-content; }
+.t15-flag { display: flex; justify-content: flex-end; align-items: center; gap: 3px; font-size: 12px; line-height: 16px; font-weight: 600; margin-top: 2px; }
+.t15-flag .ic { width: 12px; height: 12px; }
+.t15-flag.err { color: var(--err-text); } .t15-flag.warn { color: var(--warn-text); }
+.t15-logo { display: inline-block; flex: none; background: url({{LOGO}}) center / cover no-repeat; }
+.t15-logo.crop { background-size: 165%; }
+/* Login */
+.x-authcard.t15-auth { width: 400px; padding: 28px; gap: 16px; border-color: var(--line-strong); box-shadow: 0 1px 2px rgba(26,32,44,.06), 0 8px 24px rgba(26,32,44,.08); }
+.t15-auth-h { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+.t15-auth-h .t15-logo { width: 64px; height: 64px; border-radius: 12px; margin-bottom: 8px; }
+.t15-auth-h h1 { font-size: 20px; }
+.t15-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.t15-caret { display: inline-block; width: 1px; height: 18px; background: var(--text); }
+.t15-caps { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--warn-text); }
+.t15-auth-f { border-top: 1px solid var(--line); padding-top: 14px; text-align: center; font-size: 13px; color: var(--muted); }
+/* Pestañas del navegador */
+.t15-board { flex: 1; min-height: 0; overflow: auto; background: var(--white); padding: 20px 28px; display: flex; flex-direction: column; gap: 18px; }
+.t15-board h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.t15-board .lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.t15-browser { border: 1px solid #C4CAD3; border-radius: 8px; overflow: hidden; }
+.t15-strip { background: #DEE2E8; display: flex; align-items: flex-end; gap: 2px; padding: 8px 8px 0; height: 44px; }
+.t15-tab { display: flex; align-items: center; gap: 8px; height: 34px; width: 230px; padding: 0 12px; border-radius: 8px 8px 0 0; font-size: 12px; color: #3C4043; white-space: nowrap; }
+.t15-tab.narrow { width: 118px; }
+.t15-tab.on { background: #fff; }
+.t15-tab .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.t15-tab .t15-logo { width: 16px; height: 16px; border-radius: 3px; }
+.t15-globe { width: 14px; height: 14px; flex: none; border: 1.5px solid #80868B; border-radius: 50%; position: relative; }
+.t15-globe::after { content: ""; position: absolute; inset: 0 3px; border: 1.5px solid #80868B; border-top: 0; border-bottom: 0; border-radius: 50%; }
+.t15-addr { height: 34px; background: #fff; display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: var(--muted); border-top: 1px solid #E2E8F0; }
+.t15-icons { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
+.t15-icons figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.t15-cols { display: grid; grid-template-columns: 1.35fr 1fr; gap: 24px; align-items: start; }
+.t15-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.t15-tbl th, .t15-tbl td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--row-line); vertical-align: top; }
+.t15-tbl th { color: var(--muted); font-weight: 600; }
+.t15-tbl code { font: 11.5px ui-monospace, Consolas, monospace; }
+</style>
+
+<div class="pg-intro">
+  <h1>T15 · Líneas de la cola, pestaña del navegador y login</h1>
+  <p>Pulido sobre lo que dejó T14, sin rediseñar: mismas pantallas, mismos textos y botones. El «Antes» es la captura real de hoy (<code>docs/ui/despues/14.21/</code>, del mismo script <code>docs/ui/captura</code>; no hubo cambios en <code>src/</code> después). Datos ficticios.</p>
+  <p class="muted">Responda por ID: «T-01 sí», «T-02 sin recorte», «T-03 cambia X». Hasta su visto bueno no se toca <code>src/</code>.</p>
+</div>
+
+<section class="pg-state" data-frame data-before-base="{{SHOTS}}despues/14.21/" data-before="02-cola-filtro-todas-{w}.png,02-cola-lista-por-facturar-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">T-01</span><h2>Cola: cada persona en su línea, con toda su información</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Línea entre filas con token nuevo <code>row-line</code> <b>#B8C2D0</b>: <b>1,80:1</b> sobre blanco (hoy <code>grid-line</code> #E2E8F0, 1,23:1). También bajo el encabezado. <code>grid-line</code> no cambia en el resto de la app.</li>
+      <li>Contenido alineado <b>arriba</b>: «#48216», el nombre, el total y «Facturar» quedan a la altura de la primera línea del estado. Hoy van centrados y una fila de 4 líneas se lee como dos personas.</li>
+      <li>Más aire: 10 px arriba y abajo en todas las filas (hoy 6 px) y 4 px entre la insignia, su explicación y «Detalle técnico».</li>
+      <li>Hover <code>row-hover</code> #EEF3FB (azul muy claro, distinto del gris del encabezado). En la maqueta: fila #48214.</li>
+      <li>Foco por teclado: cuando el foco está en «Facturar» o en «Detalle técnico» de una fila, la fila entera se marca (mismo fondo + barra azul de 3 px a la izquierda). En la maqueta: fila #48216.</li>
+      <li>Avisos del total («Líneas: $139.000», «Nota crédito asociada», «Revertida») bajan a su propia línea bajo el importe (hoy se pegan al número, ver 1920).</li>
+      <li>Sin cebra y sin líneas verticales.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Fila <code>h-11 border-b border-grid-line</code> y celdas <code>align-middle</code> (<code>ConsultationQueue.tsx:89,254</code>): con estados de 2–4 líneas, las celdas de una línea flotan al centro y el separador casi no se ve.</li>
+      <li>Hover hoy = <code>bg-cool-grey</code> #F4F6F8, el mismo color del encabezado (1,08:1 contra blanco).</li>
+      <li>La fila no muestra dónde está el foco: solo el botón tiene anillo.</li>
+      <li>Cebra descartada: la columna Estado ya usa color y la cebra competiría con él.</li>
+      <li>Las líneas no son información (WCAG 1.4.11 no les exige 3:1); 1,6–2:1 basta para separar sin ensuciar.</li>
+    </ul></div>
+    <div><b>Implementación (15.2)</b><ul>
+      <li><code>tailwind.config.ts</code>: <code>"row-line": "#B8C2D0"</code>, <code>"row-hover": "#EEF3FB"</code>.</li>
+      <li><code>ConsultationQueue.tsx</code>: <code>TD</code> → <code>px-2.5 py-2.5 align-top</code>; <code>&lt;tr&gt;</code> → <code>group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover</code> y la primera celda con <code>group-focus-within:shadow-[inset_3px_0_0_#0052CC]</code>; <code>gap-0.5</code> → <code>gap-1</code>; avisos del total <code>inline-flex</code> → <code>flex justify-end</code>.</li>
+      <li>Sin <code>tabIndex</code> en las filas: no se añaden paradas de Tab. Mismos textos, mismos botones, misma lógica.</li>
+      <li>Muted sobre hover: 4,91:1 (AA).</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#" aria-current="page">{{I:home}}Inicio</a><a href="#">{{I:gear}}Ajustes</a><a href="#">{{I:key}}Credenciales</a><a href="#">{{I:list}}Catálogo</a><a href="#">{{I:user}}Mi perfil</a><span class="sp"></span>{{MODE:prod}}<button class="x-btn secondary sm" style="margin-left:8px">{{I:logout}}Cerrar sesión</button></header>
+    <div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Cola de consultas</button><button class="x-tab" role="tab" aria-selected="false">Historial de facturas</button><button class="x-tab" role="tab" aria-selected="false">Notas crédito<span class="x-count alert">5</span></button></div>
+    <main class="x-main">
+      <div class="x-alert err" role="alert">{{I:alert}}<div class="grow"><div class="t">1 factura rechazada por la DIAN</div><div class="d">No tiene validez legal. No la emita otra vez desde aquí: se duplicaría. Corrija los datos y reenvíela desde Siigo Nube.</div><div class="acts"><button class="x-btn secondary sm">Ver rechazadas</button></div></div></div>
+      <section class="x-panel fill" style="flex:1">
+        <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">28 consultas · últimos 30 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+        <div class="x-panel-h" style="padding:8px 16px"><div class="x-seg" role="group" aria-label="Filtrar la cola"><button>Por facturar (22)</button><button>Sin finalizar en Provet (6)</button><button aria-pressed="true">Todas (28)</button></div><span class="grow"></span><a href="#" class="t13" style="color:var(--blue);text-decoration:none">3 ya facturadas · ver en el Historial</a></div>
+        <div class="x-tablewrap"><table class="x-table t15q"><thead><tr><th>Consulta ⇅</th><th>Cliente ⇅</th><th>Paciente ⇅</th><th class="num">Total ⇅</th><th>Pago ⇅</th><th>Fecha ⇅</th><th>Estado</th><th class="actions"></th></tr></thead><tbody>{{T15ROWS:12:1:3}}</tbody></table></div>
+        {{PAG:Mostrando <b>1–15</b> de <b>28</b>}}
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="El navegador sin interfaz (Playwright) no dibuja la barra de pestañas, así que no hay captura. Hoy, verificado en el código: todas las pantallas se titulan «Facturación 38 Plus» (layout.tsx:4) y src/app no tiene icon, favicon ni apple-icon: el navegador pone su ícono genérico. Arriba, en «Propuesta», la fila «Hoy» lo reconstruye.">
+  <div class="pg-state-h"><span class="pg-id">T-02</span><h2>Pestaña del navegador: título por pantalla e ícono de la clínica</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Título <b>«Pantalla · Facturación 38 Plus»</b>: lo propio primero, porque con varias pestañas abiertas el navegador corta por la derecha (ver la fila estrecha).</li>
+      <li>Ícono = <code>docs/ui/marca/logo-38plus.png</code> como <code>src/app/icon.png</code> y <code>apple-icon.png</code> (acceso directo en tableta o celular).</li>
+      <li>⚠ <b>Recorte</b> para <code>icon.png</code>: a 16 px el círculo del logo mide ~9 px y el perro y el gato no se distinguen. Mismo archivo ampliado al círculo (sin redibujar). <b>Recomiendo: recorte en <code>icon.png</code>, tal cual en <code>apple-icon.png</code>.</b></li>
+      <li>⚠ «Notas crédito»: el plan decía sin título propio. Con el mismo mecanismo de Cola e Historial cuesta una línea. <b>Recomiendo: sí.</b></li>
+      <li><b>«[PRUEBAS]» en el título: descartado</b> (ver Por qué). El aviso sigue en la franja «Modo Pruebas» bajo el menú (Q-09).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy ocho pestañas abiertas se llaman igual y llevan el globo genérico.</li>
+      <li>Next 16 (<code>node_modules/next/dist/docs/…/generate-metadata.md</code>): <code>title.template</code> solo se aplica a segmentos <b>hijos</b> y exige <code>default</code>. <code>app/page.tsx</code> está en el mismo segmento que el layout raíz y además es <code>"use client"</code> (no puede exportar <code>metadata</code>).</li>
+      <li>Cola, Historial y Notas crédito son pestañas de <b>la misma ruta</b> <code>/</code> (estado <code>tab</code> en <code>page.tsx:82</code>): no hay navegación, así que solo <code>document.title</code> en el cliente puede cambiar el título.</li>
+      <li>«[PRUEBAS]»: el modo solo se conoce en el cliente (<code>useEmissionModeTag</code> pide <code>/api/emission-mode</code> desde <code>NavBar</code>). Ponerlo en el título de las pantallas de servidor exige leer el modo en servidor en cada página, o reescribir <code>document.title</code> desde el menú peleando con Next en cada navegación. Las dos cosas están fuera de lo permitido.</li>
+    </ul></div>
+    <div><b>Implementación (15.3)</b><ul>
+      <li><code>layout.tsx</code>: <code>title: { template: "%s · Facturación 38 Plus", default: "Facturación 38 Plus" }</code>.</li>
+      <li>Páginas de servidor (<code>settings</code>, <code>settings/profile</code>, <code>settings/password</code>, <code>login</code>): <code>export const metadata = { title: "…" }</code>.</li>
+      <li>Páginas cliente (<code>settings/credentials</code>, <code>settings/mapping</code>): <code>layout.tsx</code> nuevo en su segmento, solo con <code>metadata</code>.</li>
+      <li><code>/</code>: <code>useEffect</code> en <code>page.tsx</code> que pone <code>document.title</code> según <code>tab</code>. Al cargar se ve «Facturación 38 Plus» un instante: aceptable.</li>
+      <li>404: en Next 16 solo <code>global-not-found</code> documenta <code>metadata</code>; <code>not-found.tsx</code> se queda con el título base (no lo sé con certeza; se verifica en 15.3).</li>
+      <li>Ícono: <code>sharp</code> ya está en <code>node_modules</code> para el recorte de 64×64 (una vez, con el PNG versionado).</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <div class="t15-board">
+      <div>
+        <div class="lbl">Hoy</div>
+        <div class="t15-browser">
+          <div class="t15-strip"><div class="t15-tab on"><span class="t15-globe"></span><span class="t">Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-globe"></span><span class="t">Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-globe"></span><span class="t">Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-globe"></span><span class="t">Facturación 38 Plus</span>×</div></div>
+          <div class="t15-addr">facturacion-38plus.example/</div>
+        </div>
+      </div>
+      <div>
+        <div class="lbl">Propuesta</div>
+        <div class="t15-browser">
+          <div class="t15-strip"><div class="t15-tab on"><span class="t15-logo crop"></span><span class="t">Cola de consultas · Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-logo crop"></span><span class="t">Historial · Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-logo crop"></span><span class="t">Credenciales · Facturación 38 Plus</span>×</div><div class="t15-tab"><span class="t15-logo crop"></span><span class="t">Iniciar sesión · Facturación 38 Plus</span>×</div></div>
+          <div class="t15-addr">facturacion-38plus.example/</div>
+        </div>
+        <div class="t12 mut" style="margin:10px 0 4px">Con muchas pestañas abiertas (el navegador las estrecha):</div>
+        <div class="t15-browser"><div class="t15-strip"><div class="t15-tab narrow on"><span class="t15-logo crop"></span><span class="t">Cola de consultas · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-logo crop"></span><span class="t">Historial · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-logo crop"></span><span class="t">Notas crédito · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-logo crop"></span><span class="t">Ajustes · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-logo crop"></span><span class="t">Catálogo · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-logo crop"></span><span class="t">Mi perfil · Facturación 38 Plus</span></div><div class="t15-tab narrow"><span class="t15-globe"></span><span class="t">Correo</span></div><div class="t15-tab narrow"><span class="t15-globe"></span><span class="t">Provet Cloud</span></div></div></div>
+      </div>
+      <div class="t15-cols">
+        <div>
+          <h3>Título de cada pantalla</h3>
+          <table class="t15-tbl"><thead><tr><th>Pantalla</th><th>Título de la pestaña</th><th>Cómo</th></tr></thead><tbody>
+            <tr><td>Cola (pestaña)</td><td>Cola de consultas · Facturación 38 Plus</td><td><code>document.title</code> por <code>tab</code></td></tr>
+            <tr><td>Historial (pestaña)</td><td>Historial · Facturación 38 Plus</td><td>ídem</td></tr>
+            <tr><td>Notas crédito (pestaña) ⚠</td><td>Notas crédito · Facturación 38 Plus</td><td>ídem</td></tr>
+            <tr><td>Ajustes</td><td>Ajustes · Facturación 38 Plus</td><td><code>metadata</code></td></tr>
+            <tr><td>Credenciales</td><td>Credenciales · Facturación 38 Plus</td><td><code>layout.tsx</code> del segmento</td></tr>
+            <tr><td>Catálogo</td><td>Catálogo · Facturación 38 Plus</td><td><code>layout.tsx</code> del segmento</td></tr>
+            <tr><td>Mi perfil</td><td>Mi perfil · Facturación 38 Plus</td><td><code>metadata</code></td></tr>
+            <tr><td>Cambiar contraseña</td><td>Cambiar contraseña · Facturación 38 Plus</td><td><code>metadata</code> (no estaba en la lista; misma línea)</td></tr>
+            <tr><td>Iniciar sesión</td><td>Iniciar sesión · Facturación 38 Plus</td><td><code>metadata</code></td></tr>
+          </tbody></table>
+        </div>
+        <div>
+          <h3>Ícono a su tamaño real</h3>
+          <div class="t15-icons">
+            <figure><span class="t15-logo" style="width:16px;height:16px"></span>16 · tal cual</figure>
+            <figure><span class="t15-logo crop" style="width:16px;height:16px"></span>16 · recorte</figure>
+            <figure><span class="t15-logo" style="width:32px;height:32px"></span>32 · tal cual</figure>
+            <figure><span class="t15-logo crop" style="width:32px;height:32px"></span>32 · recorte</figure>
+            <figure><span class="t15-logo" style="width:90px;height:90px;border-radius:20px"></span>apple-icon (180, a la mitad) · tal cual</figure>
+          </div>
+          <div class="x-alert info" style="margin-top:16px">{{I:info}}<div class="grow"><div class="t">«[PRUEBAS]» en el título: descartado</div><div class="d">Exigiría leer el modo en el servidor en cada página o reescribir el título desde el menú en cada navegación. La franja «Modo Pruebas» bajo el menú ya lo avisa en todas las pantallas.</div></div></div>
+        </div>
+      </div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-base="{{SHOTS}}despues/14.21/" data-before="01-login-vacio-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">T-03</span><h2>Login: logo, foco en el correo y ayuda</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Logo de 64 px arriba, centrado, con «Facturación · 38 Plus» (20 px) y la línea de acceso debajo.</li>
+      <li>El cursor arranca en <b>Correo</b> (la maqueta lo muestra con su anillo de foco).</li>
+      <li>Pie: «¿No puede entrar? Hable con administración.» Sin teléfono ni correo.</li>
+      <li>Más peso a la tarjeta sin adornos: 400 px de ancho, 28 px de relleno, borde #CBD5E1 en vez de #E2E8F0 y una sombra suave.</li>
+      <li>Mismos campos, botón, atajo y mensajes de error.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy la tarjeta (borde 1,23:1, sombra mínima) casi se funde con el fondo gris y no lleva ninguna marca de la clínica.</li>
+      <li>El campo de correo no tiene <code>autoFocus</code>: hay que hacer clic antes de escribir.</li>
+      <li><code>autocomplete="username"</code> y <code>"current-password"</code> <b>ya están</b> (<code>LoginForm.tsx</code>, T14): se mantienen y no hay nada que hacer.</li>
+      <li>Hoy no se dice a quién acudir si no se puede entrar (solo tras un error).</li>
+    </ul></div>
+    <div><b>Implementación (15.4)</b><ul>
+      <li><code>login/page.tsx</code>: logo con <code>next/image</code> e import estático (mismo origen, la CSP no cambia), cabecera centrada, pie, clases de la tarjeta.</li>
+      <li><code>LoginForm.tsx</code>: <code>autoFocus</code> en el correo.</li>
+      <li>Ni <code>auth.ts</code>, ni la server action, ni los mensajes cambian.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <div class="x-center"><section class="x-authcard t15-auth">
+      <div class="t15-auth-h"><span class="t15-logo" role="img" aria-label="38 Plus"></span><h1>Facturación · 38 Plus</h1><div class="lead">Acceso solo para el personal de la clínica.</div></div>
+      <div class="x-field"><label class="x-label">Correo</label><div class="x-input t15-focus"><span class="t15-caret"></span></div></div>
+      <div class="x-field"><label class="x-label">Contraseña</label><div class="x-pw"><div class="x-input"></div><button class="x-btn ghost sm" aria-pressed="false">{{I:eye}}Ver</button></div></div>
+      <button class="x-btn primary lg block">{{I:login}}Iniciar sesión</button>
+      <div class="x-help" style="text-align:center">Atajo: Ctrl + Enter</div>
+      <div class="t15-auth-f">¿No puede entrar? Hable con administración.</div>
+    </section></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-base="{{SHOTS}}despues/14.21/" data-before="01-login-credenciales-incorrectas-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">T-03b</span><h2>Login: aviso de «Bloq Mayús» (con un error encima)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Si Bloq Mayús está activado mientras se escribe la contraseña, aparece bajo el campo: «Bloq Mayús está activado». Ámbar: es un aviso, no un error.</li>
+      <li>Se va al desactivarlo o al salir del campo. No bloquea nada.</li>
+      <li>El aviso de error y su texto quedan idénticos.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Con la contraseña oculta, un rechazo por mayúsculas no se nota y cada intento suma hacia la pausa por seguridad (8.5).</li>
+      <li>Mismo patrón que la pantalla de entrada de Windows y macOS: aviso junto al campo, solo cuando aplica.</li>
+    </ul></div>
+    <div><b>Implementación (15.4)</b><ul>
+      <li><code>LoginForm.tsx</code>: estado local <code>capsLock</code> desde <code>e.getModifierState("CapsLock")</code> en <code>onKeyDown</code>/<code>onKeyUp</code> del campo de contraseña, se apaga en <code>onBlur</code>. Texto con <code>role="status"</code> y <code>aria-live="polite"</code>, enlazado por <code>aria-describedby</code>.</li>
+      <li>No cambia la validación ni lo que se envía.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <div class="x-center"><section class="x-authcard t15-auth">
+      <div class="t15-auth-h"><span class="t15-logo" role="img" aria-label="38 Plus"></span><h1>Facturación · 38 Plus</h1><div class="lead">Acceso solo para el personal de la clínica.</div></div>
+      <div class="x-field"><label class="x-label">Correo</label><div class="x-input">no.existe.prueba@ejemplo.co</div></div>
+      <div class="x-field"><label class="x-label">Contraseña</label><div class="x-pw"><div class="x-input t15-focus" style="letter-spacing:2px">••••••••••••••••••<span class="t15-caret"></span></div><button class="x-btn ghost sm" aria-pressed="false">{{I:eye}}Ver</button></div><div class="t15-caps" role="status">{{I:alert}}Bloq Mayús está activado</div></div>
+      <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">No pudo entrar</div><div class="d">El correo o la contraseña son incorrectos. Verifique sus credenciales e intente nuevamente.</div><div class="d" style="margin-top:4px">¿Olvidó la contraseña? Pídale al administrador una contraseña temporal.</div></div></div>
+      <button class="x-btn primary lg block">{{I:login}}Iniciar sesión</button>
+      <div class="x-help" style="text-align:center">Atajo: Ctrl + Enter</div>
+      <div class="t15-auth-f">¿No puede entrar? Hable con administración.</div>
+    </section></div>
+  </template>
+</section>
