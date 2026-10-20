@@ -294,12 +294,12 @@ const quickEditFormObject = z.object({
     name: z.string().trim().min(1, "Nombre del cliente requerido").max(100),
     identificationType: z.enum(identificationTypes),
     identificationNumber: z.string().trim().min(1, "Identificación requerida"),
-    email: z.string().trim().email("Correo electrónico inválido"),
+    email: z.string().trim().email("Revise el correo: le falta algo después de la arroba"),
     // Optional: Res. DIAN 0165/2023 does not list the phone among the buyer
     // data a seller may require. Empty is accepted; a typed one is 7–20 chars.
     phone: z.string().trim().max(20).refine((v) => v === "" || v.length >= 7, "Teléfono debe tener al menos 7 dígitos"),
     paymentMethod: z.string().trim().min(1, "Método de pago requerido"),
-    paidAmount: z.number().positive("El monto pagado debe ser positivo").refine((n) => hasMaxDecimals(n, 2), "Monto pagado max 2 decimales"),
+    paidAmount: z.number().positive("El monto pagado debe ser positivo").refine((n) => hasMaxDecimals(n, 2), "El valor admite máximo 2 decimales"),
     /**
      * C-15. The human confirmation from the drawer's checkbox — never
      * inferred, never true by default. Part of `QuickEditFormValues` (and

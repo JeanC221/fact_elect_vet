@@ -811,3 +811,16 @@ describe("buildQuickEditDetailFromQueueRow (T13 / 13.2: drawer and payload from 
     expect(payload!.payments.reduce((s, p) => s + p.value, 0)).toBe(80000);
   });
 });
+
+describe("quickEditFormSchema — textos de recepción (M-17)", () => {
+  const messages = (v: object) => {
+    const r = quickEditFormSchema.safeParse({ ...validFormValues, ...v });
+    return r.success ? [] : r.error.issues.map((i) => i.message);
+  };
+  it("correo inválido → «Revise el correo: le falta algo después de la arroba»", () => {
+    expect(messages({ email: "nope" })).toContain("Revise el correo: le falta algo después de la arroba");
+  });
+  it("más de 2 decimales → «El valor admite máximo 2 decimales»", () => {
+    expect(messages({ paidAmount: 100.123 })).toContain("El valor admite máximo 2 decimales");
+  });
+});

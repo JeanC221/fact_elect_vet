@@ -8679,11 +8679,19 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   mockup lo muestra siempre). **Textos:** solo UI; ningún texto de DIAN/Siigo. **Tests:** ninguno referenciaba estos textos; ninguno cambió. Capturas: `docs/ui/despues/14.19/`
   (`11-no-encontrada-pagina-{1366,1920}`, `12-error-pagina-error-{1366,1920}`) vs `docs/ui/antes/` (mismos nombres). `global-error` no se capturó (solo se ve con el layout raíz roto).
   Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,
+- [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** (**a hecha**; faltan b, c, d) — Sonnet · (a) `emissionModeState.ts`,
   `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,
   `creditNoteQueue.ts`; (c) `queueState.ts` (servidor); (d) `invoiceClaimsAdmin.ts`, `auditAdmin.ts`, `historyRepairAdmin.ts`,
   `stalePendingAdmin.ts`, `dianStatusPanel.ts`, `credentials.ts`, `auth.ts`, `healthCheck.ts` (etiquetas) · una microtarea por
   letra; cada texto nuevo con su test
+  **14.20a hecha (2026-10-20):** `emissionModeState.ts`: etiquetas «Producción · facturas reales» / «Pruebas · no van a la DIAN»; `EMISSION_GATE_MESSAGES` (M-18) sin «Sandbox»/«timbrar»
+  («No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.»); `modeSaveOutcome` dice «Pruebas».
+  `consultationQueue.ts` (zod, M-17): correo → «Revise el correo: le falta algo después de la arroba», decimales → «El valor admite máximo 2 decimales». `consultationQueueCache.ts`
+  (M-21): «Provet no devolvió consultas de los últimos N días. Si esperaba ver consultas, avise a administración.» **No tocado (sin texto en el mockup):** los demás mensajes zod
+  (nombre, identificación, teléfono, método de pago, monto positivo, nombres, dirección, ciudad, responsabilidad), la rama «Provet devolvió N consultas, pero ninguna llegó a la cola» y
+  `emissionModeTag(null)` («Modo sin confirmar»). **Tests actualizados a propósito:** `emissionModeState.test.ts` (etiquetas y «Pruebas» en `modeSaveOutcome`); **nuevos:** gate sin
+  jerga, zod M-17, M-21 (`consultationQueue.test.ts`, `consultationQueueCache.test.ts`). Capturas: `docs/ui/despues/14.20a/` (grupos `cola`, `drawer`, `credenciales`, 74, 0 fallos) vs
+  `docs/ui/antes/`. Gates: `tsc` ✓ · `vitest` 4349 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.21 — Capturas «después» y cierre de T14** — Sonnet · `docs/ui/despues/`, este archivo
 
 Orden: 14.1 → 14.2 → 14.3a → 14.3b → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.

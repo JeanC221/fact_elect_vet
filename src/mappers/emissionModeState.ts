@@ -115,14 +115,14 @@ function cachedOrDefault(cached: CachedModeRead): EnvironmentMode {
 
 /** Spanish copy for each blocked/warned state. Pure lookup — the UI only renders it. */
 export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> = {
-  loading: "Verificando el modo de emisión configurado (sandbox o producción)…",
+  loading: "Verificando si la app está en Producción o en Pruebas…",
   confirmed: null,
   cached_production:
-    "No se pudo confirmar el modo con el servidor. Se está usando el último modo conocido: Producción. La factura se timbrará ante la DIAN; si el servidor sigue sin responder, avise al administrador.",
+    "No se pudo confirmar el modo con el servidor. Se usa el último modo conocido: Producción, así que la factura será real y llegará a la DIAN. Si el servidor sigue sin responder, avise a administración.",
   cached_sandbox:
-    "No se pudo confirmar el modo con el servidor. El último modo conocido es Sandbox, que NO timbra ante la DIAN, y el modo real podría ser Producción. La emisión está bloqueada hasta poder confirmarlo.",
+    "No se pudo confirmar si la app está en Producción o en Pruebas. El último modo conocido es Pruebas (no llega a la DIAN) y el real podría ser Producción. Para no emitir una factura sin validez, la emisión queda bloqueada.",
   unconfirmed:
-    "No se pudo confirmar con el servidor si esta cuenta emite en Sandbox o en Producción, y este dispositivo no tiene un modo guardado. Emitir ahora podría generar una factura sin timbrar ante la DIAN.",
+    "No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.",
 };
 
 /**
@@ -142,7 +142,7 @@ export function modeSaveOutcome(
   response: { ok: boolean; status: number } | null,
   mode: EnvironmentMode,
 ): ModeSaveOutcome {
-  const label = mode === "production" ? "Producción" : "Sandbox";
+  const label = mode === "production" ? "Producción" : "Pruebas";
   if (response?.ok) return { saved: true, message: `Modo ${label} guardado en el servidor` };
   const why = response === null
     ? "sin conexión con el servidor"
@@ -163,7 +163,7 @@ export type EmissionModeTag =
 
 /** `serverMode` is the mode GET /api/emission-mode returned, or null when it failed. */
 export function emissionModeTag(serverMode: EnvironmentMode | null): EmissionModeTag {
-  if (serverMode === "production") return { kind: "production", label: "Producción · timbra DIAN" };
-  if (serverMode === "sandbox") return { kind: "sandbox", label: "Sandbox · no timbra" };
+  if (serverMode === "production") return { kind: "production", label: "Producción · facturas reales" };
+  if (serverMode === "sandbox") return { kind: "sandbox", label: "Pruebas · no van a la DIAN" };
   return { kind: "unknown", label: "Modo sin confirmar" };
 }
