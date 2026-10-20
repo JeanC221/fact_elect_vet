@@ -23,6 +23,7 @@ import {
 import {
   acquireInvoiceClaim,
   claimConflictMessage,
+  getInvoiceClaim,
   ConsultationAlreadyClaimedError,
   markClaimUnknown,
   releaseInvoiceClaim,
@@ -49,6 +50,8 @@ import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
+import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
+import { classifyFinalizedAt } from "@/mappers/billingCutoff";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -98,6 +101,32 @@ class EmissionModeUnavailableError extends Error {
     this.name = "EmissionModeUnavailableError";
   }
 }
+
+/**
+ * F.3 — the server half of the queue's FUERA_DE_CORTE (the UI is not the
+ * control): the consultation's Provet invoice was finalized before the saved
+ * cutoff (`before`, made by hand in Siigo Nube), or its `invoice_date` is
+ * absent or unreadable (`unknown`, fail closed). One code for both, its own
+ * text for each.
+ */
+class BeforeBillingStartError extends Error {
+  constructor(consultationId: string, cutoff: "before" | "unknown") {
+    super(
+      cutoff === "before"
+        ? `La factura de Provet de la consulta #${consultationId} se finalizó antes de la fecha de inicio de la app: ` +
+            "se factura en Siigo Nube, no aquí. No se envió nada a Siigo y la consulta no quedó bloqueada."
+        : `La factura de Provet de la consulta #${consultationId} no trae fecha de finalización legible, así que no se ` +
+            "puede saber si es anterior a la fecha de inicio de la app. No se emite: revísela en Provet Cloud. " +
+            "No se envió nada a Siigo y la consulta no quedó bloqueada.",
+    );
+    this.name = "BeforeBillingStartError";
+  }
+}
+
+const BILLING_START_MISSING_MESSAGE =
+  "El modo de emisión es Producción y no hay fecha de inicio de la app guardada. Un administrador debe fijarla en " +
+  "Ajustes antes de facturar: sin ella, la app podría volver a emitir ante la DIAN ventas ya facturadas a mano en " +
+  "Siigo Nube. No se envió nada a Siigo y la consulta no quedó bloqueada.";
 
 function emissionModeMismatchMessage(mode: EnvironmentMode): string {
   const configured = mode === "production" ? "Producción (timbra ante la DIAN)" : "Sandbox (no timbra ante la DIAN)";
@@ -467,6 +496,16 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: "emission_mode_mismatch", message: emissionModeMismatchMessage(mode) } }, { status: 400 });
     }
 
+    // F.3 (§19.2-A) — the billing cutoff, read before Provet like the mode:
+    // Producción without a saved cutoff is refused outright (Q2, fail closed);
+    // Pruebas without one emits as before. A saved cutoff applies in both
+    // modes, below, once the Provet invoice is known. A failed read throws
+    // `BillingStartStoreError` (→ 503): never read as "no cutoff".
+    const { billingStartAt } = await readBillingStart();
+    if (mode === "production" && billingStartAt === null) {
+      return NextResponse.json({ error: { code: "billing_start_missing", message: BILLING_START_MISSING_MESSAGE } }, { status: 409 });
+    }
+
     // C-12 (session 4). Independently re-derive Provet's header total for
     // this consultation BEFORE the claim is acquired and before Siigo is
     // touched — same ordering rule as the check below, and for the same
@@ -482,6 +521,23 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // Corte C — only a Finalized Provet invoice is a closed sale. Checked before its rows are read: an open
     // running account can carry thousands of them (production 5904: up to 3,030).
     if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
+    // F.3 — the queue's cutoff rule (`rowCutoffClass`), repeated here on this
+    // fresh read: only `after` (finalized at or after the cutoff) is the app's.
+    // Before the credit-note and row reads, and before the claim.
+    if (billingStartAt !== null) {
+      const cutoff = classifyFinalizedAt(ordinaryInvoice.invoice_date, new Date(billingStartAt));
+      if (cutoff !== "after") {
+        // A claim already held answers first, as `acquireInvoiceClaim` would:
+        // a cutoff moved later must never tell staff to bill by hand a sale the
+        // app emitted (`emitted`) or may have (`unknown`, `pending`). Read
+        // only; an `annulled` claim was voided and does not count.
+        const held = await getInvoiceClaim(consultationId).catch((dbErr: unknown) => {
+          throw new BillingStartStoreError("query_failed", "No se pudo leer el claim de la consulta.", { cause: dbErr });
+        });
+        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, consultationId);
+        throw new BeforeBillingStartError(consultationId, cutoff);
+      }
+    }
     const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
     const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
@@ -733,6 +789,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
     }
+    if (err instanceof BeforeBillingStartError) {
+      return NextResponse.json({ error: { code: "before_billing_start", message: err.message } }, { status: 409 });
+    }
     if (err instanceof EmissionFullyReversedError) {
       return NextResponse.json({ error: { code: "consultation_fully_reversed", message: err.message } }, { status: 409 });
     }
@@ -761,6 +820,29 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
             : {
                 code: "config_corrupt",
                 message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar. No se envió la factura a Siigo.",
+              },
+        },
+        { status: 503 },
+      );
+    }
+    // F.3 — only `readBillingStart` and the claim read of the cutoff branch
+    // throw it, both before the claim.
+    if (err instanceof BillingStartStoreError) {
+      const missing = err.code === "row_missing";
+      if (missing) console.error("[invoices] falta la fila de app_settings (docs/SQL_F_fecha_corte.sql); se bloquea la emisión.");
+      else console.error("[invoices] no se pudo verificar la fecha de corte antes del claim:", err.cause ?? err);
+      return NextResponse.json(
+        {
+          error: missing
+            ? {
+                code: "settings_missing",
+                message:
+                  "Falta la configuración de la fecha de corte en la base de datos (docs/SQL_F_fecha_corte.sql). Avise al administrador. " +
+                  "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
+              }
+            : {
+                code: "database_unavailable",
+                message: "No se pudo verificar la fecha de inicio de la app. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
               },
         },
         { status: 503 },

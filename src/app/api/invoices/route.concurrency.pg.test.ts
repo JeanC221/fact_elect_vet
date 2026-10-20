@@ -312,4 +312,46 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
     const misses = await pool!.query("SELECT 1 FROM audit_events WHERE event = 'claim.fence_miss' AND consultation_id = $1", [cid]);
     expect(misses.rowCount).toBe(0);
   });
+
+  it("F.3 — Producción without a cutoff, then a sale finalized before it: 409 with no claim row and no POST, audited `blocked`", async () => {
+    const cid = nextConsultation();
+    await pool!.query("UPDATE credentials_config SET mode = 'production' WHERE id = 1");
+    try {
+      const prodPayload = { ...payload, stamp: { send: true } };
+      const emitProd = (key: string) =>
+        sessionRequest("/api/invoices", EMPLOYEE_SESSION, { method: "POST", body: { consultationId: cid, expectedTotal: 80000, payload: prodPayload } })
+          .then((req) => {
+            req.headers.set("X-Idempotency-Key", key);
+            return POST(req);
+          })
+          .then(bodyOf);
+
+      const missing = await emitProd(keyFor(cid, 0));
+      expect(missing.status).toBe(409);
+      expect(missing.json.error?.code).toBe("billing_start_missing");
+      expect(await waitForAuditRow(pool!, "invoice.emit", "consultation_id", cid, "blocked")).toMatchObject({ code: "billing_start_missing" });
+
+      // The fixture's Provet invoice carries no invoice_date → `unknown`; one finalized a day before the cutoff → `before`.
+      await pool!.query("UPDATE app_settings SET billing_start_at = now() WHERE id = 1");
+      const unknown = await emitProd(keyFor(cid, 1));
+      vi.mocked(fetchInvoicesForConsultation).mockImplementation(async (consultationId) => [
+        {
+          id: ORDINARY_INVOICE_ID, url: null, status: "3", total: 80000, total_vat: 0, total_with_vat: 80000,
+          consultation: consultationId, credit_note: false, original_consultation: null, client: null, invoice_number: null,
+          invoice_date: new Date(Date.now() - 86_400_000).toISOString(),
+        },
+      ]);
+      const before = await emitProd(keyFor(cid, 2));
+      for (const b of [unknown, before]) {
+        expect(b.status).toBe(409);
+        expect(b.json.error?.code).toBe("before_billing_start");
+      }
+      expect(await claimRow(cid)).toBeNull();
+      expect(siigo.posts).toHaveLength(0);
+      expect(await historyRows(cid)).toEqual([]);
+    } finally {
+      await pool!.query("UPDATE credentials_config SET mode = 'sandbox' WHERE id = 1");
+      await pool!.query("UPDATE app_settings SET billing_start_at = NULL WHERE id = 1");
+    }
+  });
 });

@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
+import { billingStartScript, ensureSupabaseRoles } from "@/test/pgRouteHarness";
 
 /**
  * M.6a — `QUEUE_STATE_SQL` against a real Postgres
@@ -32,10 +31,7 @@ const JEAN = "00000000-0000-4000-8000-00000000000b";
 const RECEPCION = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
 const NAMES: Record<string, string> = { [ANDREA]: "Andrea", [JEAN]: "Jean", [RECEPCION[0]]: "Recepción 1", [RECEPCION[1]]: "Recepción 2", [RECEPCION[2]]: "Recepción 3" };
 const DEVICE_A = "a".repeat(32);
-const billingScript = (() => {
-  const sql = readFileSync(path.resolve(process.cwd(), "docs/SQL_F_fecha_corte.sql"), "utf8");
-  return sql.slice(sql.search(/^BEGIN;$/m), sql.search(/^COMMIT;$/m) + "COMMIT;".length).replaceAll("public.", `${SCHEMA}.`);
-})();
+const billingScript = billingStartScript(SCHEMA);
 const DEVICE_B = "b".repeat(32);
 
 async function stateOf(id: string, device: string | null = DEVICE_B) {
@@ -73,11 +69,7 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
         editing_until timestamptz NOT NULL,
         editing_user_id uuid REFERENCES ${SCHEMA}.staff_users (id) ON DELETE SET NULL,
         CHECK (editing_until > editing_since));`);
-    // F.2b — Supabase's API roles, so the script's REVOKE runs as in production.
-    await pool!.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-    END $$`);
+    await ensureSupabaseRoles(pool!);
     await pool!.query(billingScript);
     for (const [id, name] of Object.entries(NAMES)) {
       await pool!.query(`INSERT INTO ${SCHEMA}.staff_users (id, display_name) VALUES ($1, $2)`, [id, name]);

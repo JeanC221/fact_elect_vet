@@ -555,7 +555,11 @@ export function translateSiigoError(error: unknown): TranslatedError {
       error.code === "source_not_accepted" ||
       // Task 10.14 — the stored emission mode: "reload the page" / "check Ajustes", never "verify the data".
       error.code === "emission_mode_mismatch" ||
-      error.code === "config_corrupt"
+      error.code === "config_corrupt" ||
+      // F.3 — the billing cutoff: "bill it in Siigo Nube" / "an admin sets it in Ajustes", never "retry".
+      error.code === "billing_start_missing" ||
+      error.code === "before_billing_start" ||
+      error.code === "settings_missing"
     ) {
       return {
         code: error.code,

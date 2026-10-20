@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { Pool } from "pg";
 
 /**
@@ -9,7 +11,9 @@ import type { Pool } from "pg";
  *
  * Columns and CHECKs as production has them (SQL_T3_auditoria.sql,
  * SQL_T6_reconciliacion.sql, SQL_T8_identidad.sql, SQL_T11_estado_dian.sql,
- * SQL_C19_credit_note_claims.sql); only what those handlers touch. Like
+ * SQL_C19_credit_note_claims.sql); only what those handlers touch. F.3 —
+ * `app_settings` from the REAL `docs/SQL_F_fecha_corte.sql` (row seeded, no
+ * cutoff): `POST /api/invoices` reads it before the claim. Like
  * `sessionRequest.ts`, it imports nothing from `vitest` and is not collected
  * as a test (`include: ["src/**\/*.test.ts"]`).
  *
@@ -61,8 +65,38 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
       related_id text CHECK (length(related_id) <= 100), amount_cents bigint,
       detail jsonb CHECK (detail IS NULL OR (jsonb_typeof(detail) = 'object' AND pg_column_size(detail) <= 2048)),
       vercel_id text CHECK (length(vercel_id) <= 200), actor_user_id uuid);`);
+  await ensureSupabaseRoles(pool);
+  await pool.query(billingStartScript(schema));
   for (const person of staff) {
     await pool.query(`INSERT INTO ${schema}.staff_users (id, display_name) VALUES ($1, $2)`, [person.id, person.name]);
+  }
+}
+
+/**
+ * The transaction of `docs/SQL_F_fecha_corte.sql` (F.1), moved from `public`
+ * to `schema`. One copy for every `.pg` suite that needs `app_settings`; throws
+ * if the script loses its `BEGIN;`/`COMMIT;` lines instead of running nothing.
+ */
+export function billingStartScript(schema: string): string {
+  const sql = readFileSync(path.resolve(process.cwd(), "docs/SQL_F_fecha_corte.sql"), "utf8");
+  const begin = sql.search(/^BEGIN;\r?$/m);
+  const commit = sql.search(/^COMMIT;\r?$/m);
+  if (begin < 0 || commit < begin) throw new Error("docs/SQL_F_fecha_corte.sql sin BEGIN;/COMMIT; propios");
+  return sql.slice(begin, commit + "COMMIT;".length).replaceAll("public.", `${schema}.`);
+}
+
+/**
+ * Supabase's API roles (`anon`, `authenticated`), so a script's REVOKE runs
+ * as in production. Roles are cluster-wide and the `.pg` suites run in
+ * parallel: a role another worker created between the check and the CREATE
+ * is not an error.
+ */
+export async function ensureSupabaseRoles(pool: Pool): Promise<void> {
+  for (const role of ["anon", "authenticated"]) {
+    await pool.query(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE ${role} NOLOGIN; END IF;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+    END $$`);
   }
 }
 

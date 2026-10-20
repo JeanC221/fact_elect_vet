@@ -10155,6 +10155,30 @@ arriba.
 
 Siguiente: **F.3** (corte en servidor en `POST /api/invoices`, antes del claim).
 
+### 19.10 Resultado de F.3 (2026-10-20)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.3 del PLAN» de Jean.
+
+| Pieza | Qué quedó |
+|---|---|
+| Lectura | `readBillingStart()` una vez por emisión, **después** del modo (`credentials_config`) y **antes** de Provet. Fila ausente → 503 `settings_missing`; fallo de BD → 503 `database_unavailable`. Nunca se lee como «sin corte», en ningún modo |
+| Producción sin corte | **409 `billing_start_missing`** antes de Provet (Q2, falla cerrada). Pruebas sin corte: igual que hoy |
+| Con corte (ambos modos) | Tras comprobar que la factura de Provet es Finalized, `classifyFinalizedAt(invoice_date, corte)` (la misma regla de F.2). `before` o `unknown` → **409 `before_billing_start`** con texto propio para cada caso; antes de leer NC y filas de Provet, antes de la autenticación de Siigo y del claim |
+| Claim ya existente (hallazgo #1 del review) | Si la fila cae fuera del corte pero la consulta ya tiene claim `emitted`/`unknown`/`pending`, responde **409 `consultation_already_claimed`** con su texto de siempre, nunca «se factura en Siigo Nube». Caso: la app emitió y un admin movió el corte después. Claim `annulled` no cuenta. Solo lectura; si falla → 503 |
+| Auditoría | `billing_start_missing` / `before_billing_start` (409) y `settings_missing` (503) → `blocked` en `INVOICE_EMIT_CODE_OUTCOMES` |
+| Cajón | `errorTranslator` muestra el texto del servidor tal cual para los tres códigos (no «verifique los datos e intente nuevamente») |
+| Tests | Ruta +27 (×2 por modo de auditoría): Producción sin corte (sin Provet), Pruebas sin corte, 1 s antes del corte en ambos modos, `invoice_date` ausente/null/solo fecha/sin zona/imposible/texto → `unknown`, borde exacto inclusivo, mismo instante en UTC, noche COT = día siguiente UTC, Draft conserva su 409, orden de lecturas, fila ausente / BD caída, claim previo `emitted`/`unknown`/`pending`/`annulled`, auditoría. En todos los rechazos: **ningún `INSERT INTO invoice_claims`, ninguna autenticación ni POST a Siigo**. Mutación: sin la regla fallan 32; sin el bloqueo de Producción, 4. `.pg` +1 en Postgres 16 con el **SQL real** de F.1: Producción sin corte → 409; con corte, `unknown` y `before` → 409; ninguna fila en `invoice_claims`, 0 POST, auditoría `blocked` |
+| Harness `.pg` | `createEmissionSchema` aplica el SQL real de F.1. `billingStartScript` y `ensureSupabaseRoles` (tolerante a dos suites creando los roles a la vez) quedan en `pgRouteHarness.ts`; las dos suites `.pg` de F.1/F.2b dejan sus copias |
+
+`/code-review high`: 7 hallazgos. Aplicados 4: #1 (claim previo antes que el corte, arriba), #2 (roles: carrera entre
+suites `.pg` paralelas), #3 (tres copias del extractor del SQL → una), #6 (envoltorio de error redundante → se captura
+`BillingStartStoreError`), #7 (texto de `settings_missing` alineado con F.1 y con «la consulta no quedó bloqueada»).
+Descartados: #4 (dos lecturas seguidas antes de Provet: una ida extra a la BD frente a ≥ 3 a Provet; en paralelo el
+rechazo por modo ya no evitaría leer el corte), #5 (impedir pasar a Producción sin corte desde Ajustes: lo cubre C-10b
+de F.9 y el propio 409; tocar `credentials` está fuera de F.3).
+
+Siguiente: **F.4a** (mockup de Ajustes y de la cola).
+
 ---
 
 ## R. Registro de ejecución

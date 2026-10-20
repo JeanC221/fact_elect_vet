@@ -80,6 +80,8 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     items: null as unknown,
     /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
     config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
+    /** F.3 — the `app_settings` row (F.1); `null` = no row (script not run). Default: row, no cutoff. */
+    settings: { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null } as null | Record<string, unknown>,
     failOn: [] as string[],
     connectFails: false,
     snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
@@ -117,6 +119,9 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     }
     if (sql.includes("FROM credentials_config")) {
       return db.config ? { rowCount: 1, rows: [db.config] } : { rowCount: 0, rows: [] };
+    }
+    if (sql.includes("FROM app_settings")) {
+      return db.settings ? { rowCount: 1, rows: [db.settings] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
       return { rowCount: 1, rows: [{ payments: db.payments, items: db.items }] };
@@ -296,6 +301,7 @@ function resetDb() {
   db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
   db.items = snapshotItems();
   db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
+  db.settings = { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null };
   db.failOn = [];
   db.connectFails = false;
   db.snapshot = null;
@@ -2418,6 +2424,11 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     it("production stored, stamp.send true → emitted as sent, and the history records the stamp request", async () => {
       storeMode("production");
+      // F.3 — Producción needs a saved cutoff, and this sale finalized after it.
+      db.settings = { ...db.settings, billing_start_at: new Date("2026-10-21T13:00:00.000Z") };
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: "2026-10-21T09:30:00-05:00" },
+      ]);
       const res = await POST(makeRequest(withStamp(true, true)));
       expect(res.status).toBe(200);
       expect(vi.mocked(submitInvoice).mock.calls[0][0].stamp).toEqual({ send: true });
@@ -2443,6 +2454,212 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       await expectRefused(withStamp(false), 503, "config_corrupt");
       db.config = { mode: "sandbox", configured: "x", updated_at: new Date("2026-01-01T00:00:00.000Z") };
       await expectRefused(withStamp(false), 503, "config_corrupt");
+    });
+  });
+
+  describe("POST /api/invoices — F.3: the billing cutoff, before the claim", () => {
+    const stamped = { id: "INV-F3", number: 801, cufe: "CUFE-F3", status: "Accepted" as const, observations: undefined };
+    const withStamp = (send: boolean) => ({ ...validBody, payload: { ...validPayload, stamp: { send } } });
+    /** 2026-10-21 08:00 COT. */
+    const CUTOFF = "2026-10-21T13:00:00.000Z";
+    const setCutoff = (iso: string | null) => {
+      db.settings = { billing_start_at: iso === null ? null : new Date(iso), updated_at: new Date("2026-10-20T00:00:00.000Z"), updated_by_name: "Jean" };
+    };
+    const finalizedAt = (invoiceDate: unknown) =>
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: invoiceDate as string },
+      ]);
+    const production = () => {
+      db.config = { mode: "production", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    });
+
+    /** Nothing claimed, nothing sent to Siigo (not even its auth), no history row. */
+    async function expectRefused(body: unknown, status: number, code: string) {
+      const res = await POST(makeRequest(body));
+      const json = await res.json();
+      expect(res.status).toBe(status);
+      expect(json.error.code).toBe(code);
+      expect(claims.size).toBe(0);
+      expect(db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(db.invoices.size).toBe(0);
+      return json.error.message as string;
+    }
+
+    it("Producción without a saved cutoff → 409 billing_start_missing, before Provet", async () => {
+      production();
+      const message = await expectRefused(withStamp(true), 409, "billing_start_missing");
+      expect(message).toContain("Ajustes");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+    });
+
+    it("Pruebas without a saved cutoff → emits as before, whatever invoice_date says", async () => {
+      finalizedAt(undefined);
+      const res = await POST(makeRequest(withStamp(false)));
+      expect(res.status).toBe(200);
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    });
+
+    it.each([
+      ["Pruebas", false],
+      ["Producción", true],
+    ])("%s, finalized one second before the cutoff → 409 before_billing_start", async (_m, prod) => {
+      if (prod) production();
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-21T07:59:59-05:00");
+      const message = await expectRefused(withStamp(prod), 409, "before_billing_start");
+      expect(message).toContain("Siigo Nube");
+      expect(message).toContain(CONSULTATION_ID);
+    });
+
+    it.each([
+      ["absent", undefined],
+      ["null", null],
+      ["date only", "2026-10-21"],
+      ["no offset", "2026-10-21T09:00:00"],
+      ["impossible", "2026-02-30T09:00:00-05:00"],
+      ["not a date", "ayer"],
+    ])("invoice_date %s → unknown → 409 before_billing_start (fail closed)", async (_l, raw) => {
+      production();
+      setCutoff(CUTOFF);
+      finalizedAt(raw);
+      expect(await expectRefused(withStamp(true), 409, "before_billing_start")).toContain("fecha de finalización");
+    });
+
+    it("refused before the credit-note and row reads", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      await expectRefused(withStamp(false), 409, "before_billing_start");
+      expect(fetchCreditNotesForConsultation).not.toHaveBeenCalled();
+      expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["exactly at the cutoff (inclusive)", "2026-10-21T08:00:00-05:00"],
+      ["the same instant written in UTC", "2026-10-21T13:00:00Z"],
+      ["later the same day", "2026-10-21T15:43:38-05:00"],
+    ])("Producción, finalized %s → emits", async (_l, invoiceDate) => {
+      production();
+      setCutoff(CUTOFF);
+      finalizedAt(invoiceDate);
+      const res = await POST(makeRequest(withStamp(true)));
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    });
+
+    it("COT evening = next UTC day: 2026-10-20 20:00 COT is before a 2026-10-21 08:00 COT cutoff", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T20:00:00-05:00");
+      await expectRefused(withStamp(false), 409, "before_billing_start");
+    });
+
+    it.each([
+      ["emitted", "ya fue facturada (factura INV-OLD)"],
+      ["unknown", "no se pudo confirmar"],
+      ["pending", "Otro dispositivo"],
+    ])("a claim already held (%s) answers before the cutoff: 409 consultation_already_claimed, never «Siigo Nube»", async (status, text) => {
+      // E.g. the app emitted it, then an admin moved the cutoff later.
+      claims.set(CONSULTATION_ID, { status, invoice_id: status === "emitted" ? "INV-OLD" : null, claimed_at: new Date(), last_error: null });
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      const res = await POST(makeRequest(withStamp(false)));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("consultation_already_claimed");
+      expect(json.error.message).toContain(text);
+      expect(json.error.message).not.toContain("Siigo Nube, no aquí");
+      expect(claims.get(CONSULTATION_ID)?.status).toBe(status);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("an annulled claim does not count: 409 before_billing_start, the claim untouched", async () => {
+      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      const res = await POST(makeRequest(withStamp(false)));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("before_billing_start");
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("annulled");
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("the claim read of a refused row fails → 503 database_unavailable, nothing claimed", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      db.failOn = ["SELECT consultation_id, status"];
+      await expectRefused(withStamp(false), 503, "database_unavailable");
+    });
+
+    it("a Draft invoice keeps its own 409 (not Finalized), never reaches the cutoff", async () => {
+      setCutoff(CUTOFF);
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), status: "1", invoice_date: "2020-01-01T00:00:00-05:00" },
+      ]);
+      await expectRefused(withStamp(false), 409, "provet_invoice_not_finalized");
+    });
+
+    it("the cutoff is read once, after the mode and before Provet", async () => {
+      await POST(makeRequest(withStamp(false)));
+      const order = (text: string) =>
+        queryMock.mock.invocationCallOrder.filter((_, i) => String(queryMock.mock.calls[i][0]).includes(text));
+      expect(order("FROM app_settings")).toHaveLength(1);
+      expect(order("FROM app_settings")[0]).toBeGreaterThan(order("FROM credentials_config")[0]);
+      expect(order("FROM app_settings")[0]).toBeLessThan(vi.mocked(getProvetAccessToken).mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ["Pruebas", false],
+      ["Producción", true],
+    ])("%s: app_settings without its row → 503 settings_missing, never read as «no cutoff»", async (_m, prod) => {
+      if (prod) production();
+      db.settings = null;
+      await expectRefused(withStamp(prod), 503, "settings_missing");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("app_settings unreadable → 503 database_unavailable, nothing claimed", async () => {
+      db.failOn = ["FROM app_settings"];
+      await expectRefused(withStamp(false), 503, "database_unavailable");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("the mode mismatch is still answered first (no cutoff read)", async () => {
+      production();
+      await expectRefused(withStamp(false), 400, "emission_mode_mismatch");
+      expect(db.log.some((sql) => sql.includes("app_settings"))).toBe(false);
+    });
+
+    it("the refusals are audited as blocked", async () => {
+      production();
+      await POST(makeRequest(withStamp(true)));
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      await POST(makeRequest(withStamp(true)));
+      db.settings = null;
+      await POST(makeRequest(withStamp(true)));
+      // Read as written: under «hangs» the writer never settles.
+      await vi.waitFor(() => expect(audit.events).toHaveLength(3));
+      expect(audit.events.map(({ event: e }) => [e.code, e.http_status, e.outcome])).toEqual([
+        ["billing_start_missing", 409, "blocked"],
+        ["before_billing_start", 409, "blocked"],
+        ["settings_missing", 503, "blocked"],
+      ]);
     });
   });
 });

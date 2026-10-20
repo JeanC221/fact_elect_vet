@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
+import { billingStartScript, ensureSupabaseRoles } from "@/test/pgRouteHarness";
 
 /**
  * F.1 — `billingStartStore` against a real Postgres
@@ -20,8 +19,7 @@ const { readBillingStart, writeBillingStart, BillingStartStoreError } = await im
 const JEAN = "00000000-0000-4000-8000-00000000000b";
 const ANDREA = "00000000-0000-4000-8000-00000000000a";
 
-const sql = readFileSync(path.resolve(process.cwd(), "docs/SQL_F_fecha_corte.sql"), "utf8");
-const transaction = sql.slice(sql.search(/^BEGIN;$/m), sql.search(/^COMMIT;$/m) + "COMMIT;".length).replaceAll("public.", `${SCHEMA}.`);
+const transaction = billingStartScript(SCHEMA);
 const applyScript = () => pool!.query(transaction);
 
 /** A save from a screen that shows the value stored right now. */
@@ -36,11 +34,7 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 
 describe.skipIf(!url)("app_settings / billing cutoff on Postgres (F.1)", { timeout: 60_000 }, () => {
   beforeAll(async () => {
-    // Supabase's API roles, so the script's REVOKE runs as in production.
-    await pool!.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-    END $$`);
+    await ensureSupabaseRoles(pool!);
     await pool!.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE; CREATE SCHEMA ${SCHEMA}`);
     await pool!.query(`CREATE TABLE ${SCHEMA}.staff_users (id uuid PRIMARY KEY, display_name text NOT NULL)`);
     await pool!.query(`INSERT INTO ${SCHEMA}.staff_users VALUES ($1, 'Jean'), ($2, 'Andrea')`, [JEAN, ANDREA]);
