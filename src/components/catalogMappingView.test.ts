@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conflictNotice, savedStatus, unmappedSummary } from "@/components/catalogMappingView";
+import { conflictNotice, savedStatus, suggestionSummary, unmappedSummary } from "@/components/catalogMappingView";
 
 const base = { loaded: true, isSaving: false, dirty: false, changes: 0 };
 
@@ -38,5 +38,16 @@ describe("unmappedSummary (A-10)", () => {
     expect(unmappedSummary(4)?.title).toBe("4 ítems sin producto de Siigo");
     expect(unmappedSummary(1)?.title).toBe("1 ítem sin producto de Siigo");
     expect(unmappedSummary(4)?.text).toContain("no se pueden facturar");
+  });
+});
+
+describe("suggestionSummary", () => {
+  it("cuenta sugeridos por código y por nombre y lo pendiente", () => {
+    expect(suggestionSummary(3, 2, 7)).toMatchObject({ tone: "info", title: "Sugeridos 5 (3 por código, 2 por nombre) · quedan 7 para revisar a mano" });
+  });
+  it("sin coincidencias lo dice como aviso", () => {
+    const s = suggestionSummary(0, 0, 40);
+    expect(s.tone).toBe("warn");
+    expect(s.text).toContain("Quedan 40 para revisar a mano");
   });
 });

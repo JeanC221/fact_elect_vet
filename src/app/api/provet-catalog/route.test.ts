@@ -66,7 +66,13 @@ describe("GET /api/provet-catalog (H-16)", () => {
     vi.mocked(fetchCatalogItems).mockResolvedValue([raw("7", "Vacuna")] as never);
     const res = await GET(requestWithCookie("http://localhost/api/provet-catalog", cookie));
     const body = await res.json();
-    expect(body.items).toEqual([{ code: "7", name: "Vacuna", archived: false, hidden: false }]);
+    expect(body.items).toEqual([{ code: "7", itemCode: "C7", name: "Vacuna", archived: false, hidden: false }]);
+  });
+
+  it("un `code` vacío de Provet llega como itemCode null, no como cadena vacía", async () => {
+    vi.mocked(fetchCatalogItems).mockResolvedValue([raw("9", "Sin código", { code: "  " })] as never);
+    const body = await (await GET(requestWithCookie("http://localhost/api/provet-catalog", cookie))).json();
+    expect(body.items[0].itemCode).toBeNull();
   });
 
   it("traslada archived y hide_on_consultation, y deja null si Provet no lo dijo", async () => {
@@ -77,9 +83,9 @@ describe("GET /api/provet-catalog (H-16)", () => {
     ] as never);
     const body = await (await GET(requestWithCookie("http://localhost/api/provet-catalog", cookie))).json();
     expect(body.items).toEqual([
-      { code: "1", name: "A", archived: true, hidden: false },
-      { code: "2", name: "B", archived: false, hidden: true },
-      { code: "3", name: "C", archived: null, hidden: null },
+      { code: "1", itemCode: "C1", name: "A", archived: true, hidden: false },
+      { code: "2", itemCode: "C2", name: "B", archived: false, hidden: true },
+      { code: "3", itemCode: "C3", name: "C", archived: null, hidden: null },
     ]);
   });
 

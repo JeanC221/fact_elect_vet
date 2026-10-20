@@ -19,9 +19,11 @@ import {
   preserveSavedCodes,
   setItemMapping,
   snapshotMapping,
+  suggestItemMappings,
   type CatalogMapping as CatalogMappingState,
   type CatalogItemRef,
   type ItemMapping,
+  type ItemSuggestion,
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
@@ -54,6 +56,17 @@ function readPaymentTypesCache(): SiigoPaymentType[] {
 // test. Estuvo aquí como array literal hasta el 2026-09-22, y por eso nadie
 // revisó nunca que ofreciera `Nequi/Daviplata`, que la clínica no acepta.
 
+/** C-10 — suggestions still applied, plus what «Descartar sugerencias» needs to put back. */
+interface SuggestionState {
+  /** By Provet key; a row the person changed by hand leaves this map. */
+  applied: ReadonlyMap<string, ItemSuggestion>;
+  /** The saved entry each suggested row had before (`undefined`: none). */
+  previous: ReadonlyMap<string, ItemMapping | undefined>;
+  review: number;
+  touchedBefore: ReadonlySet<string>;
+  dirtyBefore: boolean;
+}
+
 export default function MappingPage() {
   const [provetItems, setProvetItems] = useState<MergedItemRef[]>([]);
   /**
@@ -75,6 +88,8 @@ export default function MappingPage() {
   // A-09: lo que la persona tocó desde el último guardado (fila o campo), solo para el contador de la cabecera.
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const touch = useCallback((key: string) => setTouched((t) => new Set(t).add(key)), []);
+  // C-10: sugerencias aplicadas sin guardar, y lo necesario para «Descartar sugerencias».
+  const [suggestion, setSuggestion] = useState<SuggestionState | null>(null);
   // A-12: aviso fijo cuando otro equipo guardó primero y se descartaron las ediciones de este.
   const [conflict, setConflict] = useState<{ title: string; text: string } | null>(null);
   const modeTag = useEmissionModeTag() ?? emissionModeTag(null);
@@ -247,7 +262,51 @@ export default function MappingPage() {
     setMapping((p) => ({ ...p, items: setItemMapping(p.items, provetCode, siigoProductId) }));
     setDirty(true);
     touch(`item:${provetCode}`);
+    // C-10: a row the person picked by hand is no longer a suggestion, and
+    // «Descartar sugerencias» must not undo it.
+    setSuggestion((s) => {
+      if (!s?.applied.has(provetCode)) return s;
+      const applied = new Map(s.applied);
+      applied.delete(provetCode);
+      return { ...s, applied };
+    });
   }, [touch]);
+
+  /** C-10 — applies only unequivocal matches, as unsaved changes. Nothing is written until «Guardar». */
+  const handleSuggest = useCallback(() => {
+    const { suggestions, review } = suggestItemMappings(itemRows, siigoProducts);
+    const applied = new Map(suggestions.map((sg) => [sg.provetCode, sg]));
+    const previous = new Map(suggestions.map((sg) => [sg.provetCode, mapping.items.find((m) => m.provetCode === sg.provetCode)]));
+    setSuggestion({ applied, previous, review, touchedBefore: touched, dirtyBefore: dirty });
+    if (suggestions.length === 0) return;
+    setMapping((p) => ({ ...p, items: suggestions.reduce((items, sg) => setItemMapping(items, sg.provetCode, sg.siigoProductId), p.items) }));
+    setTouched((t) => {
+      const next = new Set(t);
+      for (const sg of suggestions) next.add(`item:${sg.provetCode}`);
+      return next;
+    });
+    setDirty(true);
+  }, [itemRows, siigoProducts, mapping.items, touched, dirty]);
+
+  /** C-10 — puts back what each still-suggested row held before; rows changed by hand since are kept. */
+  const handleDiscardSuggestions = useCallback(() => {
+    if (!suggestion) return;
+    const { applied, previous, touchedBefore, dirtyBefore } = suggestion;
+    setMapping((p) => ({
+      ...p,
+      items: p.items.flatMap((m) => {
+        const sg = applied.get(m.provetCode);
+        if (!sg || m.siigoProductId !== sg.siigoProductId) return [m];
+        const before = previous.get(m.provetCode);
+        return before ? [before] : [];
+      }),
+    }));
+    const nextTouched = new Set(touched);
+    for (const code of applied.keys()) if (!touchedBefore.has(`item:${code}`)) nextTouched.delete(`item:${code}`);
+    setTouched(nextTouched);
+    if (!dirtyBefore && nextTouched.size === 0) setDirty(false);
+    setSuggestion(null);
+  }, [suggestion, touched]);
 
   const handlePaymentSelect = useCallback((provetMethod: string, siigoPaymentTypeId: number | null) => {
     setMapping((p) => ({ ...p, payments: p.payments.map((m) => m.provetMethod === provetMethod ? { ...m, siigoPaymentTypeId } : m) }));
@@ -279,6 +338,7 @@ export default function MappingPage() {
         // retried, instead of leaving this device stuck retrying against a stale version forever.
         if (status === 409 && data?.current) {
           setMapping(data.current);
+          setSuggestion(null);
           setConflict(conflictNotice(touched.size));
           setTouched(new Set());
           setToast(null);
@@ -302,7 +362,7 @@ export default function MappingPage() {
       window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
       window.dispatchEvent(new StorageEvent("storage", { key: FALLBACK_ITEM_CODE_KEY }));
       setFallbackItemCode(fallbackCodeOf(saved) ?? "");
-      setMapping(saved); setDirty(false); setTouched(new Set()); setConflict(null);
+      setMapping(saved); setDirty(false); setTouched(new Set()); setConflict(null); setSuggestion(null);
       setToast({ tone: "ok", title: "Catálogo guardado", text: "Ya vale para todos los puestos." });
     } catch {
       setToast({ tone: "err", title: "No se guardó el catálogo.", text: "No hay conexión con el servidor. Sus cambios siguen en pantalla: intente «Guardar» de nuevo." });
@@ -337,6 +397,9 @@ export default function MappingPage() {
       const next = reconcileKeepingPayments(mapping, itemsToReconcile(mapping.items), data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
       setMapping(next);
       setDirty(true);
+      // C-10: the reconciled mapping is a change of its own; discarding the
+      // suggestions afterwards must not report it as saved.
+      setSuggestion((sg) => sg && { ...sg, dirtyBefore: true });
       setSiigoProducts(data.products);
       setSiigoPaymentTypes(data.paymentTypes);
       setSiigoDocumentTypes(data.documentTypes);
@@ -482,7 +545,18 @@ export default function MappingPage() {
             </Field>
           </div>
         </section>
-        <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} loading={catalogAvailable === null} />
+        <CatalogMapping
+          rows={itemRows}
+          siigoProducts={siigoProducts}
+          onSelect={handleItemSelect}
+          isRefreshing={isSyncing}
+          onSync={handleSyncCatalogs}
+          loading={catalogAvailable === null}
+          suggestions={suggestion?.applied}
+          suggestionReview={suggestion?.review}
+          onSuggest={handleSuggest}
+          onDiscardSuggestions={handleDiscardSuggestions}
+        />
         <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} disabled={siigoPaymentTypes.length === 0} />
       </div>
       {toast && (

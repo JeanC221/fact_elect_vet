@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * Not Provet's own `code` field. The saved mapping is keyed on the item id —
  * `provetToQueue.ts` extracts it from `invoicerow.item` — and `/item/` returns
  * ids from that same space (measured 2026-09-18). Returning the `code` field
- * instead would make every saved mapping look unmapped at once.
+ * instead would make every saved mapping look unmapped at once. Provet's
+ * `code` travels separately as `itemCode`, used only to suggest mappings.
  *
  * ## Failure is a 502, never an empty list
  *
@@ -39,6 +40,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const raw = await fetchCatalogItems(token);
     const items: CatalogItemRef[] = raw.map((r) => ({
       code: r.id,
+      // Provet's own `code` field, kept apart from the key: only the mapping
+      // suggestions compare it with Siigo's product code.
+      itemCode: r.code.trim() || null,
       name: r.name,
       archived: r.archived,
       hidden: r.hide_on_consultation,

@@ -32,3 +32,25 @@ export function unmappedSummary(unmapped: number): { title: string; text: string
     text: "Las consultas que los usen no se pueden facturar. Elija el producto de Siigo en cada fila y pulse «Guardar».",
   };
 }
+
+/**
+ * C-10 — resumen de «Sugerir coincidencias». `byCode`/`byName` son las
+ * sugerencias aún aplicadas; `review`, las filas sin sugerencia. Si no salió
+ * ninguna lo dice sin rodeos: el trabajo sigue siendo a mano.
+ */
+export function suggestionSummary(byCode: number, byName: number, review: number): { tone: "info" | "warn"; title: string; text: string } {
+  const total = byCode + byName;
+  const left = `Quedan ${review} para revisar a mano`;
+  if (total === 0) {
+    return {
+      tone: "warn",
+      title: "Ninguna coincidencia inequívoca",
+      text: `${left}: ningún ítem tiene un único producto de Siigo con el mismo código o el mismo nombre.`,
+    };
+  }
+  return {
+    tone: "info",
+    title: `Sugeridos ${total} (${byCode} por código, ${byName} por nombre) · ${left.charAt(0).toLowerCase()}${left.slice(1)}`,
+    text: "Aún no se guardó nada. Revise las filas marcadas «Sugerido» —el producto decide IVA, cuenta e inventario en Siigo— y pulse «Guardar».",
+  };
+}
