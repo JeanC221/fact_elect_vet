@@ -214,3 +214,41 @@ docs/ui/captura/README.md (OUT_DIR=../despues/14.N) de los estados tocados, y co
 microtarea [x] en §15.4 con commit, tests y gates. Commit semántico en claude/great-ride-8ekqyr y push. Merge a main
 solo con «mergea» de Jean. Respuestas ultra-directas, en español, sin relleno; «no lo sé» si no se sabe.
 ```
+
+## T15 — Tabla de la cola, pestaña del navegador y login (Opus mockups, Sonnet ejecución)
+
+```
+Modelo: Opus SOLO para la microtarea 15.1 (mockups); 15.2, 15.3 y 15.4 con Sonnet, una por sesión (/clear entre ellas).
+
+Fase T15 de fact_elect_vet (§15.6 de docs/AUDIT_REPORT.md; viene de T14, ya mergeada en main). Lee §15 completo y
+docs/ui/mockups/ (sistema visual y tarjetas) antes de empezar.
+
+Pedido de Jean tras ver el preview de T14:
+1. Tabla de la cola (ConsultationQueue.tsx): que se vea CLARA la línea de cada persona con toda su info. Hoy el separador
+   `grid-line` #E2E8F0 sobre blanco es 1,23:1 (casi invisible) y las filas de varias líneas (estado + detalle) se confunden
+   con la siguiente. Investigación ya hecha: líneas horizontales solas = estándar para cualquier tamaño; cebra DESCARTADA
+   (la columna Estado ya usa colores). Propuesta: token `row-line` ≈ 1,6–2:1 (no tocar `grid-line` de otros usos), hover
+   claro, foco de fila por teclado, contenido alineado arriba, más aire en filas de varias líneas, sin líneas verticales.
+2. Pestaña del navegador: `layout.tsx` con `title.template` «%s · Facturación 38 Plus» y título propio por pantalla (Cola
+   de consultas, Historial, Ajustes, Credenciales, Catálogo, Mi perfil, Iniciar sesión); ícono = docs/ui/marca/logo-38plus.png
+   (447×447, fondo azul, perro y gato blancos) como `src/app/icon.png` y `apple-icon.png`. «[PRUEBAS]» en el título SOLO si se
+   puede sin tocar lógica ni leer el modo en servidor por página; si no, descartarlo y decirlo.
+3. Login: logo arriba, nombre «Facturación · 38 Plus», aviso de «Bloq Mayús» en la contraseña, foco inicial en el correo,
+   `autocomplete="username"` / `"current-password"`, pie «¿No puede entrar? Hable con administración.» (sin teléfono ni
+   correo), más peso visual de la tarjeta sin adornos. NO tocar auth.ts, la server action ni los mensajes de error.
+
+Estilo: igual que hoy (sobrio, clínico, «Enterprise Clinical Utility»; paleta del spec 03), PULIR no rediseñar.
+
+Ejecuta SOLO la microtarea que te indique Jean (15.1, 15.2, 15.3 o 15.4):
+- 15.1 (Opus): mockups «antes → propuesta» en docs/ui/mockups/ (tarjetas T-01 tabla, T-02 pestaña/ícono, T-03 login) con la
+  captura «antes» real (docs/ui/captura/README.md) a 1366×768 y 1920×1080, datos ficticios. Publicar como Artifact y PARAR:
+  no tocar src/ hasta el visto bueno de Jean.
+- 15.2/15.3/15.4 (Sonnet): implementar lo aprobado; capturas «después» en docs/ui/despues/15.N con el mismo script.
+
+Reglas: AGENTS.md (Next.js 16: leer node_modules/next/dist/docs/ antes de escribir código; metadata e íconos de archivo
+pueden haber cambiado). Cero cambios funcionales; no tocar src/services, src/schemas, rutas API ni validaciones. Tests verdes
+sin debilitarlos (si un test fija un texto que cambia a propósito, actualizarlo y decirlo). Gates: npx tsc --noEmit · npx
+vitest run · env -u NODE_ENV npx next build. CSP en bloqueo (nada externo). Marcar [x] en §15.6 con commit y gates. Rama
+claude/great-ride-8ekqyr (ya reiniciada desde main). Merge a main solo con «mergea» de Jean. Respuestas ultra-directas, en
+español, sin relleno; «no lo sé» si no se sabe; nunca pegar secretos.
+```
