@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Cog, KeyRound, Lock, User } from "lucide-react";
+import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, type LucideIcon } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
@@ -10,17 +10,28 @@ import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
 import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
+import { buttonClasses } from "@/components/ui/Button";
 import { verifySession } from "@/services/auth";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
-const linkBase =
-  "inline-flex items-center gap-2 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-sm font-semibold text-slate-text hover:bg-cool-grey";
+const linkRow =
+  "flex h-10 w-full items-center gap-2.5 rounded-md border border-grid-line bg-pure-white px-3 text-sm font-semibold text-slate-text transition-colors hover:bg-cool-grey";
+
+function LinkRow({ href, icon: Icon, children }: { href: string; icon: LucideIcon; children: string }) {
+  return (
+    <Link href={href} className={linkRow}>
+      <Icon className="h-4 w-4 text-muted" aria-hidden="true" />
+      {children}
+      <ChevronRight className="ml-auto h-4 w-4 text-muted" aria-hidden="true" />
+    </Link>
+  );
+}
 
 /**
  * Settings container — server component.
- * Embeds the real-time Service Semaphore (HealthCheckStatus) and exposes
- * clean navigation links: "Perfil" for everyone; "Credenciales" and "Catálogo"
+ * Embeds the connections status card (HealthCheckStatus) and exposes
+ * clean navigation links: "Mi perfil" for everyone; "Credenciales" and "Catálogo"
  * only when the verified JWT carries admin (authoritative, unlike the
  * client-only vet_role cookie used by NavBar). Redirects to /login if
  * unauthenticated. Guarded by `proxy.ts`; this is defense-in-depth.
@@ -38,19 +49,17 @@ export default async function SettingsPage() {
       <NavBar />
       <div className="flex flex-1 flex-col items-center gap-3 overflow-y-auto p-4">
         <div className="w-full max-w-md">
-          <Link
-            href="/"
-            className={`${linkBase} text-xs`}
-            aria-label="Volver al panel"
-          >
-            <ArrowLeft className="h-3 w-3" /> Panel
+          <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
           </Link>
         </div>
 
         <header className="w-full max-w-md">
-          <h1 className="text-base font-semibold text-clinical-blue">Configuración</h1>
-          <p className="text-xs text-muted">
-            Semáforo de servicios externos y accesos administrativos.
+          <h1 className="text-lg font-semibold text-slate-text">Ajustes</h1>
+          <p className="text-[13px] text-muted">
+            {isAdmin
+              ? "Conexiones con Provet y Siigo, herramientas de administración y su cuenta."
+              : "Conexiones con Provet y Siigo, y su cuenta."}
           </p>
         </header>
 
@@ -70,26 +79,18 @@ export default async function SettingsPage() {
         {isAdmin && <StalePendingPanel />}
         {isAdmin && <AuditPanel />}
 
-        <nav className="w-full max-w-md space-y-2">
-          <Link href="/settings/profile" className={`${linkBase} w-full`}>
-            <User className="h-4 w-4" /> Perfil
-          </Link>
-          <Link href={PASSWORD_CHANGE_PATH} className={`${linkBase} w-full`}>
-            <KeyRound className="h-4 w-4" /> Cambiar contraseña
-          </Link>
+        <nav aria-label="Su cuenta y administración" className="w-full max-w-md space-y-2">
+          <LinkRow href="/settings/profile" icon={User}>Mi perfil</LinkRow>
+          <LinkRow href={PASSWORD_CHANGE_PATH} icon={KeyRound}>Cambiar contraseña</LinkRow>
           {isAdmin ? (
             <>
-              <Link href="/settings/credentials" className={`${linkBase} w-full`}>
-                <Cog className="h-4 w-4" /> Credenciales
-              </Link>
-              <Link href="/settings/mapping" className={`${linkBase} w-full`}>
-                <Cog className="h-4 w-4" /> Catálogo
-              </Link>
+              <LinkRow href="/settings/credentials" icon={ShieldCheck}>Credenciales</LinkRow>
+              <LinkRow href="/settings/mapping" icon={List}>Catálogo</LinkRow>
             </>
           ) : (
-            <p className="flex items-center gap-2 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-xs text-muted">
-              <Lock className="h-3 w-3" />
-              Credenciales y Catálogo están reservados al administrador.
+            <p className="flex items-center gap-2 rounded-md border border-grid-line bg-cool-grey px-3 py-2.5 text-[13px] text-muted">
+              <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Credenciales y catálogo: solo el administrador.
             </p>
           )}
         </nav>

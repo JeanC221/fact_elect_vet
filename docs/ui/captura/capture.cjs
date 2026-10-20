@@ -584,7 +584,7 @@ async function groupAjustes() {
   await run("ajustes admin datos", async () => {
     const { page, ctx } = await open("admin");
     await page.goto(BASE + "/settings");
-    await waitText(page, "Sistema de monitoreo activo");
+    await waitText(page, "Conexiones");
     await sleep(1500);
     await shot(page, "06-ajustes", "admin-inicio", { pantalla: "Configuración (admin)", estado: "Semáforo con servicios online/degradado/caído", como: "GET /api/health interceptado" }, { hd: true });
     const ov = await L.pageOverflow(page);
@@ -666,12 +666,35 @@ async function groupAjustes() {
     await shot(page, "06-ajustes", "salud-cargando", { pantalla: "Configuración", estado: "Semáforo cargando", como: "GET /api/health retrasado 30 s" });
     await ctx.close();
   });
-  await run("ajustes empleado", async () => {
-    const { page, ctx } = await open("employee");
+  await run("ajustes salud siigo caido", async () => {
+    const down = { ...F.HEALTH, overall: "offline", services: [F.HEALTH.services[0], { ...F.HEALTH.services[1], state: "offline", latencyMs: null, detail: "No se pudo contactar el servicio de autenticacion de Siigo." }, { ...F.HEALTH.services[2], state: "offline", latencyMs: null, detail: "No se pudo contactar el servicio de autenticacion de Siigo." }] };
+    const { page, ctx } = await open("employee", { api: { "GET /api/health": () => ({ json: down }) } });
     await page.goto(BASE + "/settings");
-    await waitText(page, "Sistema de monitoreo activo");
+    await waitText(page, "Siigo no responde");
+    await sleep(500);
+    await page.locator("summary", { hasText: "Detalle técnico" }).first().click();
+    await shot(page, "06-ajustes", "salud-siigo-caido", { pantalla: "Ajustes (recepción)", estado: "Siigo no responde, detalle técnico abierto", como: "GET /api/health con Siigo y DIAN offline" });
+    await ctx.close();
+  });
+  await run("ajustes salud no se pudo revisar", async () => {
+    let n = 0;
+    const okHealth = { ...F.HEALTH, overall: "online", services: F.HEALTH.services.map((s) => ({ ...s, state: "online", latencyMs: s.latencyMs ?? 400, detail: "Operativo" })) };
+    const { page, ctx } = await open("employee", { api: { "GET /api/health": () => (n++ === 0 ? { json: okHealth } : err(500, "health_failed", "x")) } });
+    await page.goto(BASE + "/settings");
+    await waitText(page, "Todo funciona");
+    await page.getByRole("button", { name: "Actualizar" }).click();
+    await waitText(page, "No se pudo revisar las conexiones");
+    await sleep(500);
+    await shot(page, "06-ajustes", "salud-no-se-pudo-revisar", { pantalla: "Ajustes (recepción)", estado: "La revisión falló; se conserva la última", como: "Primer GET /api/health ok, «Actualizar» → 500" });
+    await ctx.close();
+  });
+  await run("ajustes empleado", async () => {
+    const okHealth = { ...F.HEALTH, overall: "online", services: F.HEALTH.services.map((s) => ({ ...s, state: "online", latencyMs: s.latencyMs ?? 400, detail: "Operativo" })) };
+    const { page, ctx } = await open("employee", { api: { "GET /api/health": () => ({ json: okHealth }) } });
+    await page.goto(BASE + "/settings");
+    await waitText(page, "Todo funciona");
     await sleep(800);
-    await shot(page, "06-ajustes", "empleado", { pantalla: "Configuración (recepción)", estado: "Vista de empleado", como: "Sesión de recepcion.prueba" }, { hd: true });
+    await shot(page, "06-ajustes", "empleado", { pantalla: "Ajustes (recepción)", estado: "Vista de empleado, todo funciona", como: "Sesión de recepcion.prueba; GET /api/health con los tres servicios online" }, { hd: true });
     await page.goto(BASE + "/settings/credentials");
     await sleep(1500);
     await shot(page, "06-ajustes", "empleado-intenta-credenciales", { pantalla: "Credenciales (recepción)", estado: "Empleado navega a /settings/credentials", como: "URL directa con sesión de empleado" });

@@ -8584,7 +8584,20 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `docs/ui/antes/01-login-*`; `capture.cjs` suma «cerró sesión» y «sin conexión» y espera el texto «Cree su contraseña» (con el build nuevo la URL
   se queda en «/» mientras muestra esa página; no verifiqué si ya pasaba antes); README: `locked_until bigint` (con `timestamptz` el limitador
   fallaba abierto, 22008). Sin captura: L-07 (en curso) y L-10 (el fixture de la cola sin sesión real). Gates: `tsc` ✓ · `vitest` 4309 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
+- [x] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
+  **Hecho (2026-10-20):** `HealthCheckStatus` reescrito: tarjeta «Conexiones» (borde único, sin sombra) con «Revisado a las HH:MM»,
+  resumen por peor estado (`summarizeHealth`: verde solo si los tres responden; Siigo caído = rojo con consecuencia y qué hacer; Provet caído = ámbar
+  «la cola puede estar desactualizada»; lento/sin datos = ámbar), filas «Funciona / Responde lento / No responde / Sin datos» con ícono, DIAN «· se
+  revisa a través de Siigo», detalle del servidor plegado en «Detalle técnico» (sin reescribir) y latencia solo en el `title`. El refresco de 60 s ya no
+  borra el resumen (gira el ícono, «Revisando…»); si la revisión falla: aviso ámbar «No se pudo revisar las conexiones» + «Reintentar», la última
+  revisión queda atenuada. `settings/page.tsx`: «Inicio», título «Ajustes» + subtítulo (distinto para admin), filas de enlace de 40 px con chevron,
+  íconos distintos (Credenciales = escudo, Catálogo = lista), nota «Credenciales y catálogo: solo el administrador.». `profile/page.tsx`: sin «Caja»
+  ni «Turno»; nombre · correo · rol, «Su sesión vence hoy a las 18:40» (`mappers/sessionExpiry.ts`, hora de Colombia), «Cerrar sesión en este equipo»
+  secundario y la nota de otros equipos con enlace a «Cambiar contraseña». **No hecho:** el ancho de 640 px y la rejilla de 3 columnas de A-04 (los
+  seis paneles siguen en 448 px; se unifican en 14.18) y las etiquetas «Operativo…» de `healthCheck.ts` (se traducen en el componente; 14.20d).
+  **Tests:** `HealthCheckStatus.test.ts` (resumen) y `sessionExpiry.test.ts` nuevos; ninguno existente cambió. Capturas: `docs/ui/despues/14.15/`
+  (39, 0 fallos) vs `docs/ui/antes/06-ajustes-*` y `09-perfil-*`; `capture.cjs` espera «Conexiones»/«Todo funciona» y suma «Siigo no responde» y «No se
+  pudo revisar». Gates: `tsc` ✓ · `vitest` 4317 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
 - [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
 - [ ] **14.18a/b — Paneles de administración** (AD-01…AD-11) — Sonnet · (a) `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`; (b) `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`

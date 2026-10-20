@@ -1,32 +1,25 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { CheckCircle2, KeyRound, LogOut, Mail } from "lucide-react";
+import Link from "next/link";
+import { Clock, LogOut } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { logoutAction } from "@/app/actions";
 import { verifySession } from "@/services/auth";
 import { findStaffUserById } from "@/services/staffUserStore";
 import { sessionUserId } from "@/services/sessionToken";
+import { formatSessionExpiry } from "@/mappers/sessionExpiry";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
-import { SESSION_COOKIE_NAME, SESSION_TTL_SECONDS } from "@/services/sessionCookies";
+import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
-// A-3: derived from the single source of truth in sessionCookies.ts instead
-// of a duplicated literal, so this label can't go stale the next time the
-// TTL changes (it already did once — 24h to 8h).
-const SESSION_TTL_HOURS = SESSION_TTL_SECONDS / 3600;
-
-/** Formats a unix-seconds expiry as a Colombian-localized timestamp. */
-function formatExpiry(exp: number): string {
-  return new Intl.DateTimeFormat("es-CO", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(exp * 1000));
-}
+const ROLE_LABEL = { admin: "Administrador", employee: "Recepción" } as const;
 
 /**
  * Profile page — server component.
  * Reads the session cookie, verifies the token, and displays the
- * authenticated employee's active shift ("Sesión de Caja Activa") plus a
- * prominent logout action. Redirects to /login if unauthenticated.
+ * authenticated person (name, email, role), when the session expires and the
+ * logout action. Redirects to /login if unauthenticated.
  */
 export default async function ProfilePage() {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
@@ -41,53 +34,32 @@ export default async function ProfilePage() {
     <main className="flex h-screen w-screen flex-col bg-cool-grey">
       <NavBar />
       <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
-        <section className="w-full max-w-sm rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
-          <header className="mb-4 space-y-1">
-            <h1 className="text-base font-semibold text-clinical-blue">
-              Perfil
-            </h1>
-            <p className="text-xs text-muted">
-              Estado de sesión del empleado autenticado.
-            </p>
-          </header>
-
+        <section className="w-full max-w-sm rounded-md border border-grid-line bg-pure-white p-4">
           <div className="space-y-3">
-            <div className="rounded-md border border-status-accepted-border bg-status-accepted-bg p-3">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-status-accepted-text" />
-                <span className="text-sm font-semibold text-status-accepted-text">
-                  Sesión de Caja Activa
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-status-accepted-text">
-                Turno abierto · validez {SESSION_TTL_HOURS}h.
-              </p>
-            </div>
+            <h1 className="text-lg font-semibold text-slate-text">Mi perfil</h1>
 
-            <div className="rounded-md border border-grid-line bg-cool-grey p-3">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <Mail className="h-3 w-3" />
-                <span className="font-medium">Operador en turno</span>
-              </div>
+            <dl className="grid grid-cols-[90px_1fr] gap-x-3 gap-y-1 text-[13px]">
               {displayName && (
-                <p className="mt-1 text-sm font-semibold text-slate-text">{displayName}</p>
+                <>
+                  <dt className="text-muted">Nombre</dt>
+                  <dd className="font-semibold text-slate-text">{displayName}</dd>
+                </>
               )}
-              <p className={displayName ? "text-xs text-muted" : "mt-1 text-sm font-semibold text-slate-text"}>
-                {payload.email}
-              </p>
-              <p className="mt-2 text-xs text-muted">
-                Vence: {formatExpiry(payload.exp)}
-              </p>
-            </div>
+              <dt className="text-muted">Correo</dt>
+              <dd className="break-all text-slate-text">{payload.email}</dd>
+              <dt className="text-muted">Rol</dt>
+              <dd className="text-slate-text">{payload.admin === true ? ROLE_LABEL.admin : ROLE_LABEL.employee}</dd>
+            </dl>
+
+            <Alert tone="info" icon={<Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={`Su sesión vence ${formatSessionExpiry(payload.exp)}`}>
+              Después tendrá que entrar de nuevo; no se pierde nada ya emitido.
+            </Alert>
 
             <form action={logoutAction}>
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-clinical-blue-hover active:bg-clinical-blue-active"
-              >
-                <LogOut className="h-4 w-4" />
-                Cerrar Sesión
-              </button>
+              <Button type="submit" variant="secondary" size="lg" block>
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Cerrar sesión en este equipo
+              </Button>
             </form>
 
             {/*
@@ -96,19 +68,13 @@ export default async function ProfilePage() {
               persona (§13.2-E); si se extravía un equipo, el administrador
               las cierra con `usuarios.ts cerrar-sesiones` (≤ 60 s, §13.2-C).
             */}
-            <div className="rounded-md border border-grid-line bg-cool-grey p-3">
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <KeyRound className="h-3 w-3" />
-                <span className="font-medium">Cerrar todas las sesiones</span>
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                Este botón cierra únicamente <strong>este</strong> dispositivo. Para
-                cerrar sus sesiones en los demás equipos, cambie su contraseña en{" "}
-                <strong>Configuración → Cambiar contraseña</strong>. Si se extravía
-                un equipo, pida al administrador que cierre sus sesiones: dejan de
-                funcionar en menos de un minuto.
-              </p>
-            </div>
+            <p className="text-xs text-muted">
+              ¿Dejó la sesión abierta en otro equipo?{" "}
+              <Link href={PASSWORD_CHANGE_PATH} className="font-semibold text-clinical-blue underline">
+                Cambie su contraseña
+              </Link>
+              : se cierran todas las demás. Si perdió un equipo, avise al administrador.
+            </p>
           </div>
         </section>
       </div>
