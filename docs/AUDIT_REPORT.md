@@ -8382,7 +8382,18 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `ui.test.ts` (render estático + funciones puras; el foco real con flechas no se prueba sin jsdom: se verifica al migrar
   14.4/14.11). Capturas: ninguna, ninguna pantalla usa aún estos componentes. Gates: `tsc` ✓ · `vitest` 4239 ✓ (102
   skipped) · `next build` ✓.
-- [ ] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
+- [x] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
+  **Hecho (2026-10-20):** Menú «Inicio / Ajustes / Credenciales / Catálogo / Mi perfil» con ícono, `aria-current="page"` y marca
+  «Facturación · 38 Plus»; «Cerrar sesión» con `buttonClasses`. Pestañas con `role="tablist"/"tab"` + `aria-selected`, activa con borde
+  superior azul y sin salto, «Cola de consultas / Historial de facturas»; contador de Notas crédito con `aria-label` («5 pendientes, 2
+  vencidas»). `EmissionModeTag` → `useEmissionModeTag` + `EmissionModeBadge` (sobre `Badge`: ícono + texto + explicación en `title`/lector;
+  Producción verde, Pruebas ámbar, sin confirmar rojo) + `EmissionModeStrip` (Q-09: franja ámbar «Modo Pruebas: …» bajo el menú; roja si
+  no se confirmó; nada en Producción). Desvíos del mockup: (1) **etiquetas del modo** siguen siendo las del mapper («Producción · timbra
+  DIAN», «Sandbox · no timbra»): su texto es 14.20a; (2) **sin nombre de usuario en el menú** (⚠ del mockup: exige leer la sesión en servidor);
+  (3) `CredentialsForm` (Producción en rojo) se corrige en 14.16 (A-05); (4) lo demás de Q-01 (título/«Actualizar desde Provet», fechas,
+  total, «ya facturadas hoy») es 14.5. Tests: `EmissionModeTag.test.ts` (4). Script de captura: las pestañas ahora son `role="tab"`
+  (`getByRole("tab", …)`) y «Historial de facturas». Capturas: `docs/ui/despues/14.4/` (grupos `cola` y `drawer`, 60, 0 fallos) vs
+  `docs/ui/antes/02-cola-*` y `03-drawer-modo-*`. Gates: `tsc` ✓ · `vitest` 4257 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
 - [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)

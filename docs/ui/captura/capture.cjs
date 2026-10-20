@@ -189,7 +189,7 @@ async function groupCola() {
     await gotoQueue(page, null);
     await sleep(2500);
     await shot(page, "02-cola", "sesion-expirada-401", { pantalla: "Cola de Consultas", estado: "Sesión expirada (401 en todas las API)", como: "Todas las llamadas /api/* responden 401 «Sesión requerida.»" });
-    await page.getByRole("button", { name: /Historial de Facturas/ }).click();
+    await page.getByRole("tab", { name: /Historial de facturas/ }).click();
     await sleep(800);
     await shot(page, "02-cola", "sesion-expirada-401-historial", { pantalla: "Historial de Facturas", estado: "Sesión expirada (401) vista en Historial", como: "Igual que el anterior, cambiando de pestaña" });
     await ctx.close();
@@ -384,7 +384,7 @@ async function groupDrawer() {
 async function gotoHistory(page) {
   await page.goto(BASE + "/");
   await sleep(1200);
-  await page.getByRole("button", { name: /Historial de Facturas/ }).click();
+  await page.getByRole("tab", { name: /Historial de facturas/ }).click();
   await sleep(1200);
 }
 async function groupHistorial() {
@@ -485,7 +485,7 @@ async function groupHistorial() {
 async function gotoCn(page) {
   await page.goto(BASE + "/");
   await sleep(1200);
-  await page.getByRole("button", { name: /Notas crédito/ }).click();
+  await page.getByRole("tab", { name: /Notas crédito/ }).click();
   await sleep(1000);
 }
 async function groupNotas() {

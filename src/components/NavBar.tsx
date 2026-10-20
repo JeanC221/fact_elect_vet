@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type LucideIcon, Cog, Home, LogOut, Settings, User } from "lucide-react";
+import { type LucideIcon, Home, KeyRound, List, LogOut, Settings, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
-import { EmissionModeTag } from "@/components/EmissionModeTag";
+import { EmissionModeBadge, EmissionModeStrip, useEmissionModeTag } from "@/components/EmissionModeTag";
+import { buttonClasses } from "@/components/ui/Button";
 
 interface NavItem {
   href: string;
@@ -15,11 +16,11 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: Home },
-  { href: "/settings", label: "Configuración", icon: Settings },
-  { href: "/settings/credentials", label: "Credenciales", icon: Cog, adminOnly: true },
-  { href: "/settings/mapping", label: "Catálogo", icon: Cog, adminOnly: true },
-  { href: "/settings/profile", label: "Perfil", icon: User },
+  { href: "/", label: "Inicio", icon: Home },
+  { href: "/settings", label: "Ajustes", icon: Settings },
+  { href: "/settings/credentials", label: "Credenciales", icon: KeyRound, adminOnly: true },
+  { href: "/settings/mapping", label: "Catálogo", icon: List, adminOnly: true },
+  { href: "/settings/profile", label: "Mi perfil", icon: User },
 ];
 
 /** Reads the client-readable vet_role cookie (UI display only — non-HttpOnly). */
@@ -30,49 +31,49 @@ function readIsAdmin(): boolean {
 
 /**
  * Clinical-nav bar used by the dashboard and settings pages.
- * Highlights the active route; server-confirmed emission mode + logout on the right.
+ * Highlights the active route (aria-current); server-confirmed emission mode + logout on the right,
+ * and a strip under the bar when the mode is Pruebas / unconfirmed (Q-09).
  * Admin-only links (Credenciales, Catálogo) are hidden for non-admins
  * based on the vet_role cookie; proxy.ts enforces the real guard.
- * Clinical palette, compact p-1, rounded-md, max 6px borders.
  */
 export function NavBar() {
   const pathname = usePathname();
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => setIsAdmin(readIsAdmin()), []);
+  const modeTag = useEmissionModeTag();
 
   return (
-    <header className="flex items-center justify-between border-b border-grid-line bg-pure-white px-3 py-1">
-      <div className="flex items-center gap-1">
-        <span className="mr-2 text-sm font-semibold text-clinical-blue">
-          Facturación 38 Plus Hospital Veterinario
-        </span>
-        <nav className="flex gap-0.5">
-          {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map(({ href, label, icon: Icon }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-colors ${active ? "bg-clinical-blue text-white" : "text-muted hover:bg-cool-grey"}`}
-              >
-                <Icon className="h-3 w-3" />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-      <div className="flex items-center gap-3">
-        <EmissionModeTag />
-        <form action={logoutAction}>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey"
-          >
-            <LogOut className="h-3 w-3" /> Cerrar sesión
-          </button>
-        </form>
-      </div>
-    </header>
+    <>
+      <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-grid-line bg-pure-white px-4">
+        <div className="flex items-center gap-1">
+          <span className="mr-3 whitespace-nowrap text-[15px] font-bold text-clinical-blue">Facturación · 38 Plus</span>
+          <nav aria-label="Principal" className="flex gap-1">
+            {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map(({ href, label, icon: Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-semibold transition-colors ${active ? "bg-info-bg text-clinical-blue" : "text-muted hover:bg-cool-grey hover:text-slate-text"}`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+        <div className="flex items-center gap-3">
+          {modeTag && <EmissionModeBadge tag={modeTag} />}
+          <form action={logoutAction}>
+            <button type="submit" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <LogOut className="h-4 w-4" aria-hidden="true" /> Cerrar sesión
+            </button>
+          </form>
+        </div>
+      </header>
+      <EmissionModeStrip tag={modeTag} />
+    </>
   );
 }

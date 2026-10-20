@@ -59,7 +59,7 @@ import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history" | "creditNotes";
 
-const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de Consultas" }, { id: "history", label: "Historial de Facturas" }, { id: "creditNotes", label: "Notas crédito" }];
+const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de consultas" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
@@ -440,15 +440,15 @@ export default function HomePage() {
     <main className="flex h-full w-full flex-col bg-cool-grey">
       <NavBar />
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-        <nav className="flex shrink-0 gap-1 px-1">
+        <div role="tablist" aria-label="Secciones" className="flex shrink-0 gap-1 px-1">
           {TABS.map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`rounded-md px-3 py-1 text-sm font-semibold ${tab === t.id ? "bg-clinical-blue text-white" : "border border-grid-line text-muted hover:bg-cool-grey"}`}>{t.label}
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex h-9 items-center gap-2 rounded-t-md border border-b-0 border-grid-line px-3.5 text-sm font-semibold ${tab === t.id ? "bg-pure-white text-slate-text shadow-[inset_0_3px_0_#0052CC]" : "bg-transparent text-muted hover:bg-pure-white/60"}`}>{t.label}
               {t.id === "creditNotes" && cnBadge !== null && (
-                <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} className={`ml-1.5 rounded-full px-1.5 text-2xs font-bold ${cnBadgeDanger ? "bg-status-rejected-text text-white" : tab === t.id ? "bg-white text-clinical-blue" : "bg-clinical-blue text-white"}`}>{cnBadge}</span>
+                <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} aria-label={cnLoadError !== null ? "No se pudo leer la lista de notas crédito" : `${cnPending} pendiente${cnPending === 1 ? "" : "s"}${cnOverdue > 0 ? `, ${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : ""}`} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-xs font-bold ${cnBadgeDanger ? "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text" : "border-grid-line bg-cool-grey text-slate-text"}`}>{cnBadge}</span>
               )}
             </button>
           ))}
-        </nav>
+        </div>
         {dianRejected > 0 && (
           <div role="alert" className="flex items-center gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2 text-sm font-semibold text-status-rejected-text">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
