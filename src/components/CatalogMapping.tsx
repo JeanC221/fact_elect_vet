@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
-import { unmappedSummary } from "./catalogMappingView";
+import { suggestionSummary, unmappedSummary } from "./catalogMappingView";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { rankSiigoProductsFor } from "@/mappers/catalogMapping";
-import type { ItemMappingRow } from "@/mappers/catalogMapping";
+import type { ItemMappingRow, ItemSuggestion, SuggestionReason } from "@/mappers/catalogMapping";
 import type { SiigoProduct } from "@/schemas/siigo";
 
 interface CatalogMappingProps {
@@ -21,7 +21,51 @@ interface CatalogMappingProps {
   onSync?: () => void;
   /** Los ítems de Provet todavía no llegaron: filas de relleno en vez de «sin ítems». */
   loading?: boolean;
+  /** C-10: sugerencias aplicadas sin guardar, por código de Provet. `undefined`: no se pidió ninguna. */
+  suggestions?: ReadonlyMap<string, ItemSuggestion>;
+  /** C-10: filas sin mapear que quedaron sin sugerencia. */
+  suggestionReview?: number;
+  onSuggest?: () => void;
+  onDiscardSuggestions?: () => void;
 }
+
+/** La fila aún tiene el producto que se le sugirió (y no uno elegido después a mano). */
+function suggestionStillApplied(row: ItemMappingRow, suggestions: ReadonlyMap<string, ItemSuggestion>): boolean {
+  const sg = suggestions.get(row.provetCode);
+  return sg !== undefined && row.siigoProductId === sg.siigoProductId;
+}
+
+const REASON_LABELS: Record<SuggestionReason, string> = { code: "por código", name: "por nombre" };
+
+interface ProductSelectProps {
+  provetCode: string;
+  value: string | null;
+  products: SiigoProduct[];
+  onSelect: (provetCode: string, siigoProductId: string | null) => void;
+}
+
+/**
+ * Memoizado: con ~2.400 productos por fila, elegir uno en una fila no debe
+ * volver a pintar los `<option>` de las demás. `products` llega de la caché de
+ * ranking, así que es la misma referencia mientras no cambie el catálogo.
+ */
+const ProductSelect = memo(function ProductSelect({ provetCode, value, products, onSelect }: ProductSelectProps) {
+  return (
+    <select
+      value={value ?? ""}
+      onChange={(e) => onSelect(provetCode, e.target.value || null)}
+      className="h-[30px] w-full rounded-md border border-input-border bg-pure-white px-1.5 text-[13px] text-slate-text"
+      aria-label={`Producto Siigo para ${provetCode}`}
+    >
+      <option value="">Elija un producto…</option>
+      {products.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.code} · {p.name} · {p.unit?.name ?? p.unit?.code ?? "sin unidad"}
+        </option>
+      ))}
+    </select>
+  );
+});
 
 const COLUMNS = [
   "Código en Provet",
@@ -41,15 +85,52 @@ const TAX_LABELS: Record<string, string> = {
 
 const NOTE = "mt-0.5 block text-xs text-muted";
 
-export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, onSync, loading = false }: CatalogMappingProps) {
+export function CatalogMapping({
+  rows,
+  siigoProducts,
+  onSelect,
+  isRefreshing,
+  onSync,
+  loading = false,
+  suggestions,
+  suggestionReview = 0,
+  onSuggest,
+  onDiscardSuggestions,
+}: CatalogMappingProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
-  const [onlyUnmapped, setOnlyUnmapped] = useState(false);
+  const [filter, setFilter] = useState<"all" | "unmapped" | "suggested">("all");
+
+  // Ranking por nombre de Provet, calculado una vez por nombre y catálogo:
+  // elegir un producto ya no reordena los 2.400 de cada fila visible.
+  const rankCache = useMemo(() => {
+    const cache = new Map<string, SiigoProduct[]>();
+    return (name: string): SiigoProduct[] => {
+      let ranked = cache.get(name);
+      if (!ranked) {
+        ranked = rankSiigoProductsFor(name, siigoProducts);
+        cache.set(name, ranked);
+      }
+      return ranked;
+    };
+  }, [siigoProducts]);
+
+  // Solo cuenta como sugerida la fila que aún tiene el producto sugerido.
+  const suggestedRows = useMemo(
+    () => (suggestions ? rows.filter((r) => suggestionStillApplied(r, suggestions)) : []),
+    [rows, suggestions],
+  );
+  const byCode = suggestedRows.filter((r) => suggestions?.get(r.provetCode)?.reason === "code").length;
+  const suggested = suggestions ? suggestionSummary(byCode, suggestedRows.length - byCode, suggestionReview) : null;
 
   const unmappedCount = rows.filter((r) => !r.mapped).length;
   // Si ya no queda ninguno, el filtro no puede dejar la tabla vacía.
-  const filtering = onlyUnmapped && unmappedCount > 0;
-  const visibleRows = useMemo(() => (filtering ? rows.filter((r) => !r.mapped) : rows), [rows, filtering]);
+  const filtering =
+    (filter === "unmapped" && unmappedCount > 0) || (filter === "suggested" && suggestedRows.length > 0) ? filter : "all";
+  const visibleRows = useMemo(
+    () => (filtering === "unmapped" ? rows.filter((r) => !r.mapped) : filtering === "suggested" ? suggestedRows : rows),
+    [rows, filtering, suggestedRows],
+  );
 
   const pagedRows = useMemo(() => {
     const start = (page - 1) * pageSize;
@@ -61,8 +142,8 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
     setPage(1);
   };
 
-  const toggleFilter = () => {
-    setOnlyUnmapped((v) => !v);
+  const toggleFilter = (which: "unmapped" | "suggested") => {
+    setFilter((f) => (f === which ? "all" : which));
     setPage(1);
   };
 
@@ -81,12 +162,42 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
           <span className="text-[13px] text-muted">{mappedCount} de {rows.length} listos</span>
         )}
         <span className="flex-1" />
+        {onSuggest && !suggestions && (
+          <Button size="sm" onClick={onSuggest} disabled={loading || siigoProducts.length === 0 || unmappedCount === 0}>
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Sugerir coincidencias
+          </Button>
+        )}
         {onSync && (
           <Button size="sm" onClick={onSync} disabled={isRefreshing || loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Sincronizar catálogos
           </Button>
         )}
       </div>
+      {suggested && (
+        <div className="px-4 pt-3">
+          <Alert
+            tone={suggested.tone}
+            icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            title={suggested.title}
+            actions={
+              <>
+                {suggestedRows.length > 0 && (
+                  <Button size="sm" onClick={() => toggleFilter("suggested")} aria-pressed={filtering === "suggested"}>
+                    {filtering === "suggested" ? "Ver todos" : "Ver solo sugeridas"}
+                  </Button>
+                )}
+                {onDiscardSuggestions && (
+                  <Button size="sm" onClick={onDiscardSuggestions}>
+                    <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> {suggestedRows.length > 0 ? "Descartar sugerencias" : "Cerrar"}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {suggested.text}
+          </Alert>
+        </div>
+      )}
       {summary && (
         <div className="px-4 pt-3">
           <Alert
@@ -94,8 +205,8 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
             icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
             title={summary.title}
             actions={
-              <Button size="sm" onClick={toggleFilter} aria-pressed={filtering}>
-                {filtering ? "Ver todos" : `Ver solo ${unmappedCount === 1 ? "ese" : `esos ${unmappedCount}`}`}
+              <Button size="sm" onClick={() => toggleFilter("unmapped")} aria-pressed={filtering === "unmapped"}>
+                {filtering === "unmapped" ? "Ver todos" : `Ver solo ${unmappedCount === 1 ? "ese" : `esos ${unmappedCount}`}`}
               </Button>
             }
           >
@@ -133,8 +244,7 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
                 </tr>
               ) : (
                 pagedRows.map((row) => {
-                  // Best-name-match first so the likely correct product is at the top of the dropdown.
-                  const rankedProducts = rankSiigoProductsFor(row.provetName, siigoProducts);
+                  const sg = suggestions && suggestionStillApplied(row, suggestions) ? suggestions.get(row.provetCode) : undefined;
                   return (
                     <tr key={row.provetCode} className="border-b border-grid-line align-top hover:bg-cool-grey">
                       <td className="truncate px-3 py-2 font-medium text-slate-text" title={row.provetCode}>
@@ -151,21 +261,20 @@ export function CatalogMapping({ rows, siigoProducts, onSelect, isRefreshing, on
                         )}
                       </td>
                       <td className="border-l border-grid-line px-3 py-2">
-                        <select
-                          value={row.siigoProductId ?? ""}
-                          onChange={(e) =>
-                            onSelect(row.provetCode, e.target.value || null)
-                          }
-                          className="h-[30px] w-full rounded-md border border-input-border bg-pure-white px-1.5 text-[13px] text-slate-text"
-                          aria-label={`Producto Siigo para ${row.provetCode}`}
-                        >
-                          <option value="">Elija un producto…</option>
-                          {rankedProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.code} · {p.name} · {p.unit?.name ?? p.unit?.code ?? "sin unidad"}
-                            </option>
-                          ))}
-                        </select>
+                        {/* Best-name-match first so the likely correct product is at the top of the dropdown. */}
+                        <ProductSelect
+                          provetCode={row.provetCode}
+                          value={row.siigoProductId}
+                          products={rankCache(row.provetName)}
+                          onSelect={onSelect}
+                        />
+                        {sg && (
+                          <div className="mt-1">
+                            <Badge tone="info" icon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}>
+                              Sugerido · {REASON_LABELS[sg.reason]}
+                            </Badge>
+                          </div>
+                        )}
                         {row.lowConfidence && (
                           <div className="mt-1 flex items-start gap-1 text-xs font-medium text-status-draft-text">
                             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

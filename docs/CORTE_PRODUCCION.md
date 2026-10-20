@@ -165,7 +165,7 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | C-08b | 2026-10-20 | 👤 Jean | ✅ *Reconcile claims* «disabled manually» (captura) |
 | C-08c | 2026-10-20 | 👤 Jean + 🤖 Claude | ✅ PARTE 1: modo `sandbox` (desde 2026-09-01); 1c vacía; 6 facturas Draft sin CUFE, `stamp_requested` NULL, `10000004850`–`10000004919`, 1–5 sep (consultas 34, 12, 33, 38, 18, 19; 38 y 19 sin claim); 4 claims `emitted`. Jean: «eran del sandbox de Provet». Ensayo ROLLBACK ⇒ 1b sigue 6/4/0/0 (el editor de Supabase respeta BEGIN/ROLLBACK). COMMIT ⇒ 1b = 0/0/0/0. Cierra R-M6 |
 | C-09 | 2026-10-20 | 👤 Jean | Variables Siigo + Provet de producción y Redeploy hechos **antes** de C-08 (orden alterado; sin emisiones: recepción aún no tiene la app, modo Pruebas). Verificación de Conexiones: pendiente |
-| C-10 | | | |
+| C-10 | 2026-10-20 | 👤 Jean + 🤖 Claude | En curso: ~59 ítems mapeados a mano contra 2.361 productos de Siigo. Botón **«Sugerir coincidencias»** en la rama: sugiere solo lo inequívoco (código propio de Provet = código de Siigo con un único producto; si no, nombre normalizado igual a un único producto), como cambios sin guardar con etiqueta «Sugerido · por código/nombre»; duplicados (p. ej. ketamina) quedan para revisar. Pendiente: «mergea», deploy, Sincronizar, Sugerir, revisar, Guardar; anotar X/Y/Z/W del resumen |
 | C-11 | | | |
 | C-12 | | | |
 | C-13 | | | |

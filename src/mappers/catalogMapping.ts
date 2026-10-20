@@ -44,6 +44,8 @@ export type CatalogMapping = z.infer<typeof catalogMappingSchema>;
 export interface ItemMappingRow {
   provetCode: string;
   provetName: string;
+  /** Provet's own `code` field (not the key, which is the item id). `null` when unknown. */
+  provetItemCode: string | null;
   siigoProductId: string | null;
   siigoProductName: string | null;
   siigoTaxClassification: SiigoProduct["tax_classification"] | null;
@@ -87,6 +89,8 @@ export interface PaymentMappingRow {
  */
 type ProvetItemRef = {
   code: string;
+  /** Provet's own `code` field. Optional: queue-derived items do not carry it. */
+  itemCode?: string | null;
   name: string;
   archived?: boolean | null;
   hidden?: boolean | null;
@@ -96,6 +100,8 @@ type ProvetItemRef = {
 /** An entry of Provet's master catalog (`GET /item/`). */
 export interface CatalogItemRef {
   code: string;
+  /** Provet's own `code` field; only the mapping suggestions read it. */
+  itemCode?: string | null;
   name: string;
   archived: boolean | null;
   hidden: boolean | null;
@@ -104,6 +110,7 @@ export interface CatalogItemRef {
 /** A catalog entry merged with what the queue saw, ready to map. */
 export interface MergedItemRef {
   code: string;
+  itemCode?: string | null;
   name: string;
   archived: boolean | null;
   hidden: boolean | null;
@@ -233,6 +240,77 @@ export function rankSiigoProductsFor(provetName: string, siigoProducts: SiigoPro
     .map((x) => x.p);
 }
 
+export type SuggestionReason = "code" | "name";
+export interface ItemSuggestion {
+  provetCode: string;
+  siigoProductId: string;
+  reason: SuggestionReason;
+}
+export interface ItemSuggestions {
+  suggestions: ItemSuggestion[];
+  /** Unmapped rows left without a suggestion: no match, or more than one candidate. */
+  review: number;
+}
+
+const normalizeCode = (s: string): string => s.trim().toUpperCase();
+/** Lower case, no accents, whitespace collapsed. Punctuation is kept: "Gel 5%" is not "Gel 5". */
+export const normalizeProductName = (s: string): string => norm(s).replace(/\s+/g, " ").trim();
+
+function uniqueIndex(products: SiigoProduct[], key: (p: SiigoProduct) => string): Map<string, SiigoProduct | null> {
+  const out = new Map<string, SiigoProduct | null>();
+  for (const p of products) {
+    const k = key(p);
+    if (k === "") continue;
+    // A second product with the same key makes it ambiguous for good.
+    out.set(k, out.has(k) ? null : p);
+  }
+  return out;
+}
+
+/**
+ * C-10 — suggest a Siigo product for each UNMAPPED item, only when the match
+ * is unequivocal. The product decides VAT, ledger account and inventory in
+ * Siigo, so "similar" is never enough:
+ *
+ *  1. Provet's own `code` (NOT the item id the mapping is keyed on — ids are
+ *     numbers and would collide with numeric Siigo codes by chance) equals
+ *     exactly one Siigo product code, trimmed and upper-cased.
+ *  2. Else the name, normalized (`normalizeProductName`), equals exactly one
+ *     Siigo product name.
+ *
+ * A code shared by several products ends the search for that item: it does not
+ * fall through to the name, since the code already says the catalog is
+ * ambiguous for it. Mapped rows are never touched nor counted. Products marked
+ * inactive are ignored even if a stale cache still holds them. Nothing is
+ * saved here: the screen applies these as unsaved changes for a person to
+ * review.
+ */
+export function suggestItemMappings(
+  rows: Pick<ItemMappingRow, "provetCode" | "provetName" | "provetItemCode" | "mapped">[],
+  siigoProducts: SiigoProduct[],
+): ItemSuggestions {
+  const products = siigoProducts.filter((p) => p.active !== false);
+  const byCode = uniqueIndex(products, (p) => normalizeCode(p.code));
+  const byName = uniqueIndex(products, (p) => normalizeProductName(p.name));
+  const suggestions: ItemSuggestion[] = [];
+  let review = 0;
+  for (const row of rows) {
+    if (row.mapped) continue;
+    const code = normalizeCode(row.provetItemCode ?? "");
+    let match: ItemSuggestion | null = null;
+    if (code !== "" && byCode.has(code)) {
+      const p = byCode.get(code);
+      if (p) match = { provetCode: row.provetCode, siigoProductId: p.id, reason: "code" };
+    } else {
+      const p = byName.get(normalizeProductName(row.provetName));
+      if (p) match = { provetCode: row.provetCode, siigoProductId: p.id, reason: "name" };
+    }
+    if (match) suggestions.push(match);
+    else review++;
+  }
+  return { suggestions, review };
+}
+
 /** Distinct Provet item {code,name}; first name wins; stable O(n). */
 export function extractProvetItems(consultations: Consultation[]): ProvetItemRef[] {
   const seen = new Set<string>();
@@ -256,7 +334,7 @@ export function buildItemMappingRows(items: ProvetItemRef[], siigoProducts: Siig
   return items.map((it) => {
     const id = byCode.get(it.code) ?? null;
     const p = id ? byId.get(id) ?? null : null;
-    return { provetCode: it.code, provetName: it.name, siigoProductId: p ? id : null,
+    return { provetCode: it.code, provetName: it.name, provetItemCode: it.itemCode ?? null, siigoProductId: p ? id : null,
       siigoProductName: p?.name ?? null, siigoTaxClassification: p?.tax_classification ?? null,
       siigoUnitName: p?.unit?.name ?? p?.unit?.code ?? null,
       mapped: Boolean(p), lowConfidence: Boolean(p) && nameSimilarity(it.name, p?.name ?? "") === 0,
