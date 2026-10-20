@@ -201,15 +201,20 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
     menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
     const away = (e: Event) => { if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false); };
     const dismiss = () => setOpen(false);
+    // El menú es `fixed`: si al desplazar la tabla el botón se mueve, el menú quedaría suelto y se cierra; un desplazamiento que no lo mueve no lo toca.
+    const onScroll = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (!r || !pos || Math.abs(r.bottom + 4 - pos.top) > 1) setOpen(false);
+    };
     document.addEventListener("mousedown", away);
     window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("mousedown", away);
       window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("scroll", onScroll, true);
     };
-  }, [open]);
+  }, [open, pos]);
 
   if (items.length === 0) return null;
 
