@@ -62,6 +62,8 @@ export interface ItemMappingRow {
   hidden: boolean | null;
   /** False only for a code the Provet catalog does not contain (a `ROW-` synthetic). */
   inCatalog: boolean;
+  /** Provet `type_code` of the item (1 procedure … 6 panel). `null` when the source did not say. */
+  provetTypeCode: number | null;
 }
 export interface PaymentMappingRow {
   provetMethod: string;
@@ -95,6 +97,7 @@ type ProvetItemRef = {
   archived?: boolean | null;
   hidden?: boolean | null;
   inCatalog?: boolean;
+  typeCode?: number | null;
 };
 
 /** An entry of Provet's master catalog (`GET /item/`). */
@@ -105,6 +108,8 @@ export interface CatalogItemRef {
   name: string;
   archived: boolean | null;
   hidden: boolean | null;
+  /** Provet `type_code`. Optional: only the unmapped-items export reads it. */
+  typeCode?: number | null;
 }
 
 /** A catalog entry merged with what the queue saw, ready to map. */
@@ -115,6 +120,7 @@ export interface MergedItemRef {
   archived: boolean | null;
   hidden: boolean | null;
   inCatalog: boolean;
+  typeCode?: number | null;
 }
 
 /** Archived or hidden — shown, but sorted after the ordinary ones. */
@@ -342,7 +348,8 @@ export function buildItemMappingRows(items: ProvetItemRef[], siigoProducts: Siig
       // absence of information is not evidence of absence, and defaulting to
       // false would paint every item of a queue-only source as "missing from
       // the catalog" — a claim nobody measured.
-      archived: it.archived ?? null, hidden: it.hidden ?? null, inCatalog: it.inCatalog ?? true };
+      archived: it.archived ?? null, hidden: it.hidden ?? null, inCatalog: it.inCatalog ?? true,
+      provetTypeCode: it.typeCode ?? null };
   });
 }
 /** Left-join provet methods -> siigo payment types via mapping; stale ids -> unmapped. */

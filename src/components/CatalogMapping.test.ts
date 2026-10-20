@@ -55,3 +55,18 @@ describe("CatalogMapping — sugerencias (C-10)", () => {
     expect(out).not.toContain("Ver solo sugeridas");
   });
 });
+
+describe("CatalogMapping — exportar sin mapear", () => {
+  it("con filas sin producto: botón de descarga y resumen por tipo junto al aviso", () => {
+    const out = html([{ provetCode: "1", siigoProductId: "A" }]);
+    expect(out).toContain("Descargar sin mapear (CSV)");
+    expect(out).toContain("Por tipo: 2 sin dato.");
+    expect(out).toContain("Archivados: 0 · ocultos en consultas: 0");
+  });
+
+  it("todo mapeado: ni botón ni resumen", () => {
+    const out = html([{ provetCode: "1", siigoProductId: "A" }, { provetCode: "2", siigoProductId: "B" }, { provetCode: "3", siigoProductId: "A" }]);
+    expect(out).not.toContain("Descargar sin mapear");
+    expect(out).not.toContain("Por tipo:");
+  });
+});
