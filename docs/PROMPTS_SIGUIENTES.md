@@ -276,3 +276,49 @@ debilitarlos. Gates: npx tsc --noEmit · npx vitest run · env -u NODE_ENV npx n
 §15.7 con commit y gates. Rama claude/great-ride-8ekqyr. Merge a main solo con «mergea» de Jean. Respuestas
 ultra-directas, en español, sin relleno; «no lo sé» si no se sabe; nunca pegar secretos.
 ```
+
+## C — Corte a producción: EJECUCIÓN (Opus, sesión nueva) — 2026-10-20
+
+> Sustituye al prompt «C» de arriba: el checklist ya existe (`docs/CORTE_PRODUCCION.md`, 2026-10-14). Esta sesión lo
+> **revisa contra el código actual y lo ejecuta con Jean paso a paso**.
+
+```
+Modelo: Opus. Fase C — EJECUCIÓN del corte a producción de fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
+
+Estado (2026-10-20): todo lo funcional está cerrado y en main: auditoría (docs/AUDIT_REPORT.md), fase M (varios PCs: claims
+con cerca, desbloqueo seguro, caché de la cola NC, medición de cupo), T14/T15/T16 (UI, responsive, textos), cola solo de
+facturas FINALIZADAS en Provet, Provet de producción (tenant 5904) ya leído y medido. Nadie ha emitido nada en producción.
+Pendientes que NO bloquean: T7 (sonido), 8.23 (test intermitente), §H M.3-1.
+
+Paso 0 — revisar, no confiar: docs/CORTE_PRODUCCION.md se escribió el 2026-10-14, ANTES de la fase M, T14–T16 y el
+cambio a «solo Finalized». Léelo completo y contrástalo con el código actual; corrige lo que haya cambiado (p. ej.:
+rutas y textos de Ajustes tras T14, el panel «Emisiones bloqueadas», la regla de desbloqueo con prueba de ausencia, la
+reconciliación horaria, R-M6 sobre claims de sandbox que chocan con ids de producción). Verifica en el código, no de
+memoria; di «no lo sé» si algo no se puede verificar.
+
+Después guía a Jean paso a paso (un paso por mensaje, esperando su confirmación o el resultado que pegue):
+1. Requisitos go/no-go (§1): Vercel Pro, Fluid compute, credenciales y resolución DIAN en Siigo, comprobantes FV/NC
+   electrónicos creados, permisos de Provet 5904, variables de Preview que no escriban sandbox en la base de producción.
+2. Día del corte (§2): respaldo manual verificado, desactivar «Reconcile claims», limpieza de datos de prueba con
+   docs/SQL_C_corte.sql (PARTE 1 solo lectura → Jean confirma → PARTE 2), variables de Production + Redeploy,
+   Mapeo (tipo FV/NC, vendedor, formas de pago, producto por ítem; revisar impuestos y ciudad {Co,08,08001}), Credenciales y
+   modo Producción, limpiar localStorage en cada PC, reactivar y lanzar «Reconcile claims».
+3. Riesgos a verificar con datos antes de emitir: (a) facturas Finalized con cientos de líneas (hasta ~673): ¿límite de
+   ítems por factura en Siigo? mirar la documentación de Siigo y, si no hay dato fiable, decir «no lo sé» y probar con una
+   factura de pocas líneas primero; (b) el pico en frío de /invoicerow/ (~140 llamadas contra 100/min) tras un despliegue:
+   ¿aparece un 429 pasajero?; (c) cuántas instancias abre Vercel con 5 PCs.
+4. Primera emisión real controlada (§4): UNA factura de bajo valor, con el «sí» explícito de Jean para esa emisión
+   concreta. Qué mirar: CUFE, estado DIAN, correo, XML/PDF, ciudad, redondeo, formas de pago. Con eso cerrar T9, T10
+   (redondeo y 429) y T11 P-1.
+5. Plan de reversa (§5) si falla: nunca borrar en Siigo; corregir con nota crédito (T12) o desde Siigo Nube.
+6. Simulacro M.12 (Jean + 2 PCs): con una consulta real lista, los dos pulsan «Emitir Factura» a la vez; comprobar 1 sola
+   factura en Siigo, el texto del otro PC y el claim.
+7. Cierre: registrar cada paso hecho en §6 de docs/CORTE_PRODUCCION.md y en docs/AUDIT_REPORT.md; recordar a Jean borrar
+   las credenciales de producción de .env.local.
+
+Reglas duras: Siigo de producción — toda escritura (factura, nota crédito, correo) solo con un «sí» explícito de Jean para
+esa emisión. Nunca pegar secretos en el chat ni en el repo. Merge a main = despliegue a producción: solo con «mergea» de
+Jean. Cambios de código solo si el corte los exige, con tests y gates (npx tsc --noEmit · npx vitest run ·
+env -u NODE_ENV npx next build); cualquier cambio fiscal con /code-review high. Tono: ultra-directo, tablas y viñetas,
+crítico (si algo del plan es riesgoso, dilo), sin relleno, nunca inventar.
+```
