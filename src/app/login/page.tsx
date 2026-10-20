@@ -1,6 +1,8 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import Image from "next/image";
 import { CheckCircle2 } from "lucide-react";
+import logo from "@/assets/logo-38plus.png";
 import { LoginForm, type LoginActionResult } from "@/components/LoginForm";
 import { Alert } from "@/components/ui/Alert";
 import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValues } from "@/mappers/auth";
@@ -86,15 +88,17 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
 
   return (
     <main className="flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4">
-      <section className="w-full max-w-sm space-y-3.5 rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
-        <header className="space-y-0.5">
-          <h1 className="text-lg font-semibold text-slate-text">Facturación · 38 Plus</h1>
+      <section className="w-full max-w-[400px] space-y-4 rounded-md border border-[#CBD5E1] bg-pure-white p-7 shadow-[0_1px_2px_rgba(26,32,44,0.06),0_8px_24px_rgba(26,32,44,0.08)]">
+        <header className="flex flex-col items-center gap-1 text-center">
+          <Image src={logo} alt="38 Plus" width={64} height={64} priority className="mb-2 h-16 w-16 rounded-xl" />
+          <h1 className="text-xl font-semibold text-slate-text">Facturación · 38 Plus</h1>
           <p className="text-[13px] text-muted">Acceso solo para el personal de la clínica.</p>
         </header>
         {loggedOut && (
           <Alert tone="ok" icon={<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Cerró sesión" />
         )}
         <LoginForm action={loginAction} />
+        <p className="border-t border-grid-line pt-3 text-center text-xs text-muted">¿No puede entrar? Hable con administración.</p>
       </section>
     </main>
   );

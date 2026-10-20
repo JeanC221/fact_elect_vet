@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Clock, Eye, EyeOff, Loader2, LogIn, OctagonAlert, WifiOff } from "lucide-react";
+import { AlertTriangle, Clock, Eye, EyeOff, Loader2, LogIn, OctagonAlert, WifiOff } from "lucide-react";
 import { authErrorToSpanish, loginFormSchema, type LoginFormValues } from "@/mappers/auth";
 import { Alert, type AlertTone } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -68,6 +68,7 @@ export function LoginForm({ action }: LoginFormProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
 
   const {
     register,
@@ -118,6 +119,7 @@ export function LoginForm({ action }: LoginFormProps) {
           id="email"
           type="email"
           autoComplete="username"
+          autoFocus
           className={inputClasses(!!emailError)}
           readOnly={isSubmitting}
           {...fieldAria("email", emailError)}
@@ -125,7 +127,21 @@ export function LoginForm({ action }: LoginFormProps) {
         />
       </Field>
 
-      <Field id="password" label="Contraseña" error={passwordError}>
+      <Field
+        id="password"
+        label="Contraseña"
+        error={passwordError}
+        help={
+          <span role="status" aria-live="polite" className="flex items-center gap-1 font-semibold text-status-draft-text">
+            {capsLock && (
+              <>
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Bloq Mayús está activado
+              </>
+            )}
+          </span>
+        }
+      >
         <div className="relative">
           <input
             id="password"
@@ -133,8 +149,10 @@ export function LoginForm({ action }: LoginFormProps) {
             autoComplete="current-password"
             className={`${inputClasses(!!passwordError)} pr-[76px]`}
             readOnly={isSubmitting}
-            {...fieldAria("password", passwordError)}
-            {...register("password")}
+            {...fieldAria("password", passwordError, true)}
+            {...register("password", { onBlur: () => setCapsLock(false) })}
+            onKeyDown={(e) => setCapsLock(e.getModifierState("CapsLock"))}
+            onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
           />
           <Button
             variant="ghost"
