@@ -74,9 +74,9 @@ describe("auditAdmin (task 3.11)", () => {
 
   it("words each error status", () => {
     expect(auditErrorMessage(401)).toContain("sesión");
-    expect(auditErrorMessage(403)).toContain("administrador");
+    expect(auditErrorMessage(403)).toContain("administración");
     expect(auditErrorMessage(400)).toContain("filtros");
-    expect(auditErrorMessage(503)).toContain("incompleta");
+    expect(auditErrorMessage(503)).toContain("a medias");
   });
 
   it("T14 14.18b: nombra cada evento en español y deja el id desconocido tal cual", () => {

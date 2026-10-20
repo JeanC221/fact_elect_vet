@@ -188,9 +188,9 @@ export function describeAuditTechnical(e: AuditEventWire): string {
 }
 
 export function auditErrorMessage(status: number): string {
-  if (status === 401) return "La sesión expiró. Vuelva a iniciar sesión.";
-  if (status === 403) return "Se requiere rol de administrador para ver la auditoría.";
-  if (status === 400) return "Los filtros de auditoría no son válidos.";
-  if (status === 503) return "No se pudo leer el registro de auditoría. No se muestra una lista incompleta.";
+  if (status === 401) return "Su sesión venció. Vuelva a iniciar sesión.";
+  if (status === 403) return "Esta sección es solo para administración.";
+  if (status === 400) return "Revise los filtros: alguno no es válido.";
+  if (status === 503) return "No se pudo leer el registro de auditoría. No se muestra una lista a medias.";
   return "No se pudo consultar la auditoría.";
 }

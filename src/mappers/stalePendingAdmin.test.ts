@@ -34,14 +34,14 @@ describe("stalePendingAdmin (task 2.18)", () => {
   });
 
   it("words open claim statuses, including an unrecognized one", () => {
-    expect(describeOpenClaim("unknown")).toBe("resultado incierto");
+    expect(describeOpenClaim("unknown")).toBe("resultado sin confirmar");
     expect(describeOpenClaim("pending")).toContain("sin terminar");
-    expect(describeOpenClaim("x")).toContain("x");
+    expect(describeOpenClaim("x")).toBe("estado no reconocido");
   });
 
   it("words each error status", () => {
     expect(stalePendingErrorMessage(401)).toContain("sesión");
-    expect(stalePendingErrorMessage(403)).toContain("administrador");
+    expect(stalePendingErrorMessage(403)).toContain("administración");
     expect(stalePendingErrorMessage(502)).toContain("Provet");
     expect(stalePendingErrorMessage(503)).toContain("emisiones");
   });

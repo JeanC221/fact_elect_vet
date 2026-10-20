@@ -25,7 +25,7 @@ export const loginFormSchema = z.object({
   password: z
     .string()
     .trim()
-    .min(8, "La contraseña debe tener al menos 8 caracteres")
+    .min(1, "Escriba su contraseña")
     .max(PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
 });
 

@@ -75,7 +75,7 @@ describe("claimStatusPresentation", () => {
 
   it("task 11.9b — an `annulling` with a reason (credit note without DIAN `Accepted`) is NOT releasable", () => {
     const p = claimStatusPresentation("annulling", "La DIAN rechazó la nota crédito NC-1: la factura F-1 sigue vigente.");
-    expect(p).toMatchObject({ label: "NC sin aceptación de la DIAN", tone: "danger", releasable: false });
+    expect(p).toMatchObject({ label: "Nota crédito sin aceptación de la DIAN", tone: "danger", releasable: false });
     expect(p.hint).toMatch(/se cierra solo cuando la DIAN la acepte/);
     // The reason only matters on `annulling`.
     expect(claimStatusPresentation("unknown", "timeout").releasable).toBe(true);
@@ -163,7 +163,27 @@ describe("interpretReleaseResponse", () => {
 
   it("explains a 403 as a role problem, not a database error", () => {
     expect(interpretReleaseResponse(403, { error: { code: "forbidden", message: "x" } }, "CON-1").message)
-      .toMatch(/administrador/i);
+      .toMatch(/administración/i);
+  });
+
+  it("14.20d (AD-04/AD-06): the release text names the action and the consequence; the credit-note one names the devolución", () => {
+    const m = releaseConfirmationMessage("48230");
+    expect(m).toContain("#48230");
+    expect(m).toContain("Siigo Nube");
+    expect(m).toContain("segundo documento");
+    expect(m).toContain("no se puede deshacer");
+    expect(m).not.toMatch(/la marca|ausencia/i);
+    expect(REINFORCED_RELEASE_WARNING).not.toMatch(/la marca|ausencias|reconciliaci/i);
+    expect(REINFORCED_RELEASE_WARNING).toContain("segundo documento");
+    expect(creditNoteReleaseConfirmationMessage("7731")).toContain("devolución #7731");
+  });
+
+  it("14.20d (AD-03): the status pills use reception words", () => {
+    expect(claimStatusPresentation("pending").label).toBe("Emisión sin terminar");
+    expect(claimStatusPresentation("unknown").label).toBe("Resultado sin confirmar");
+    expect(creditNoteClaimPresentation("pending").label).toBe("Devolución sin terminar");
+    expect(creditNoteClaimPresentation("unknown").label).toBe("Resultado sin confirmar");
+    expect(claimReleaseAvailability({ ...claim, status: "pending", reconcile: undefined } as never).blockedReason).toContain("10 minutos");
   });
 
   it("explains a 401 as an expired session", () => {
@@ -212,13 +232,13 @@ describe("credit-note claims (C-19)", () => {
   it("task 4.10 — a `rejected` claim parses (otherwise the whole list would read as an error) and is shown as such", () => {
     expect(parseCreditNoteClaimsResponse({ claims: [{ ...wire, status: "rejected", siigoCreditNoteId: "NC-S-1" }], count: 1 })?.[0].status).toBe("rejected");
     const p = creditNoteClaimPresentation("rejected");
-    expect(p).toMatchObject({ label: "NC rechazada por la DIAN", tone: "danger", releasable: true });
+    expect(p).toMatchObject({ label: "Rechazada por la DIAN", tone: "danger", releasable: true });
     expect(p.hint).toMatch(/Siigo no devolvió ningún documento/);
   });
 
   it("task 11.9b — a `rejected` pinned to a Siigo document is NOT releasable (the server refuses it too)", () => {
     const p = creditNoteClaimPresentation("rejected", "NC-S-1");
-    expect(p).toMatchObject({ label: "NC rechazada por la DIAN", tone: "danger", releasable: false });
+    expect(p).toMatchObject({ label: "Rechazada por la DIAN", tone: "danger", releasable: false });
     expect(p.hint).toMatch(/NC-S-1.*se cierra solo cuando la DIAN la acepte/);
   });
 
@@ -265,6 +285,15 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(heartbeatNotice(ok("not a date"), NOW)?.tone).toBe("warn");
     });
 
+    it("14.20d (AD-03): the stale notice has no «cron», «workflow» or «GitHub»; the scheduled task name is a last line for support", () => {
+      const stale = heartbeatNotice(ok(ago(HEARTBEAT_STALE_MS + 60_000)), NOW)?.text ?? "";
+      expect(stale).toContain("Revisar ahora en Siigo");
+      expect(stale).toContain("soporte técnico");
+      for (const t of [stale, heartbeatNotice({ status: "none" }, NOW)?.text, heartbeatNotice({ status: "unreadable" }, NOW)?.text, heartbeatNotice(ok("not a date"), NOW)?.text]) {
+        expect(t).not.toMatch(/\bcron\b|workflow|GitHub|reconciliaci/i);
+      }
+    });
+
     it("reports a failed pass even when it is recent", () => {
       expect(heartbeatNotice(ok(ago(60_000), "failed", "database_unavailable"), NOW)?.text).toContain("database_unavailable");
     });
@@ -293,9 +322,9 @@ describe("Task 6.11 — reconciliation status", () => {
         NOW,
       );
       expect(lines).toEqual({
-        checked: "Último chequeo hace 5 min",
-        absent: "Ausente 2 veces desde hace 20 min",
-        provenLabel: "Ausencia probada — liberación segura",
+        checked: "Revisión automática hace 5 min",
+        absent: "No encontró la factura en Siigo (2 búsquedas, desde hace 20 min)",
+        provenLabel: "Se puede desbloquear",
       });
       const unproven = claimReconcileLines(
         withState({ checkedAt: ago(5 * 60_000), absentCount: 2, firstAbsentAt: ago(6 * 60_000), absentProven: false }),
@@ -306,12 +335,12 @@ describe("Task 6.11 — reconciliation status", () => {
 
     it("says so when nothing was ever checked and has no absence line", () => {
       const lines = claimReconcileLines(withState({ checkedAt: null, absentCount: 0, firstAbsentAt: null, absentProven: false }), NOW);
-      expect(lines).toEqual({ checked: "Aún sin chequeo automático", absent: null, provenLabel: null });
+      expect(lines).toEqual({ checked: "Aún sin revisión automática", absent: null, provenLabel: null });
     });
 
     it("singular for one absence", () => {
       const lines = claimReconcileLines(withState({ checkedAt: ago(60_000), absentCount: 1, firstAbsentAt: ago(60_000), absentProven: false }), NOW);
-      expect(lines?.absent).toBe("Ausente 1 vez desde hace 1 min");
+      expect(lines?.absent).toBe("No encontró la factura en Siigo (1 búsqueda, desde hace 1 min)");
     });
   });
 
@@ -357,6 +386,18 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(interpretReconcileResponse(200, body({ stop })).kind).toBe("warn");
     });
 
+    it("14.20d (AD-05): the summary speaks of «bloqueos» reviewed in Siigo, not «pasada/tope/revisadas»", () => {
+      expect(interpretReconcileResponse(200, body({ candidates: 12, decided: 1, skipped: 0 })).message)
+        .toBe("Revisión terminada. Se revisaron 12 bloqueos en Siigo: 1 se resolvió solo y 11 siguen igual.");
+      expect(interpretReconcileResponse(200, body({ candidates: 3, decided: 2, skipped: 0 })).message).toContain("2 se resolvieron solos y 1 siguen igual");
+      const cut = interpretReconcileResponse(200, body({ stop: "deadline", candidates: 12, decided: 1, skipped: 7 }));
+      expect(cut.kind).toBe("warn");
+      expect(cut.message).toContain("5 de 12 revisados");
+      for (const stop of ["deadline", "siigo_cap", "siigo_error", "siigo_auth", "database_unavailable", "other"]) {
+        expect(interpretReconcileResponse(200, body({ stop })).message).not.toMatch(/pasada|tope|revisadas|resueltas/i);
+      }
+    });
+
     it("an unknown stop code is a warning, not success", () => {
       expect(interpretReconcileResponse(200, body({ stop: "something_new" })).kind).toBe("warn");
     });
@@ -364,7 +405,7 @@ describe("Task 6.11 — reconciliation status", () => {
     it("history repairs (6.12) are reported even with no blocked claims", () => {
       const r = interpretReconcileResponse(200, body({ candidates: 0, decided: 0, skipped: 0, historyRepairs: { repaired: 2 } }));
       expect(r.kind).toBe("ok");
-      expect(r.message).toContain("2 filas reparadas");
+      expect(r.message).toContain("2 documentos agregados al historial");
     });
 
     it("already_present alone adds nothing; a failed repair turns a clean pass into a warning", () => {
@@ -372,14 +413,14 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(interpretReconcileResponse(200, body({ historyRepairs: { claim_changed: 1 } }))).toMatchObject({ kind: "ok" });
       const r = interpretReconcileResponse(200, body({ historyRepairs: { repaired: 1, mismatch: 1 } }));
       expect(r.kind).toBe("warn");
-      expect(r.message).toContain("1 fila reparada");
-      expect(r.message).toContain("1 sin reparar");
+      expect(r.message).toContain("1 documento agregado al historial");
+      expect(r.message).toContain("1 sin agregar");
     });
 
     it("a stopped pass keeps its own severity and still reports the repairs", () => {
       const r = interpretReconcileResponse(200, body({ stop: "siigo_error", historyRepairs: { repaired: 1 } }));
       expect(r.kind).toBe("error");
-      expect(r.message).toContain("1 fila reparada");
+      expect(r.message).toContain("1 documento agregado al historial");
     });
 
     it("an unreadable historyRepairs makes the body unreadable", () => {
@@ -402,7 +443,7 @@ describe("Task 6.11 — reconciliation status", () => {
       expect(interpretReconcileResponse(503, failed)).toEqual({ kind: "error", message: "La reconciliación no pudo completarse." });
       expect(interpretReconcileResponse(500, null).kind).toBe("error");
       expect(interpretReconcileResponse(401, null).kind).toBe("error");
-      expect(interpretReconcileResponse(403, null).message).toContain("administrador");
+      expect(interpretReconcileResponse(403, null).message).toContain("administración");
     });
   });
 });

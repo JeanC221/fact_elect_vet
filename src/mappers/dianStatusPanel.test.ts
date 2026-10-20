@@ -52,8 +52,8 @@ describe("buildDianPanel — documents", () => {
       entry({ invoiceId: "c", status: "Accepted" }),
     ]);
     expect(v.rejected.map((r) => r.id)).toEqual(["b", "a"]);
-    expect(v.rejected[0].label).toBe("NC NC-7 · consulta #100");
-    expect(v.rejected[1]).toMatchObject({ errors: "NIT inválido", checked: "última consulta DIAN hace 1 h", age: "emitida hace 30 h" });
+    expect(v.rejected[0].label).toBe("Nota crédito NC-7 · consulta #100");
+    expect(v.rejected[1]).toMatchObject({ errors: "NIT inválido", checked: "última consulta hace 1 h", age: "emitida hace 30 h" });
   });
 
   it("Draft with stamp requested: < 1 h hidden, 1 h–72 h waiting, ≥ 72 h «Sin respuesta DIAN»", () => {
@@ -84,7 +84,7 @@ describe("buildDianPanel — claims a credit note without DIAN acceptance keeps 
     expect(v.blocked).toEqual([
       {
         key: "a:200",
-        text: "Anulación de la factura orig-1 (consulta #200) · NC nc-1: sin respuesta DIAN tras 72 h",
+        text: "Anulación de la factura orig-1 (consulta #200) · nota crédito nc-1: sin respuesta de la DIAN en 72 h",
         outOfLease: true,
       },
     ]);
@@ -97,7 +97,7 @@ describe("buildDianPanel — claims a credit note without DIAN acceptance keeps 
     expect(flag(nc({ emittedAt: hAgo(24 * 40), dianStatusChangedAt: hAgo(24 * 29) }))).toBe(false);
     expect(flag(nc({ emittedAt: hAgo(24 * 40), dianStatusChangedAt: hAgo(24 * 30) }))).toBe(true);
     expect(flag(nc({ emittedAt: hAgo(24 * 31) }))).toBe(true);
-    expect(build([nc({})], { claims: [claim({})] }).blocked[0].text).toContain("NC nc-1: rechazada por la DIAN");
+    expect(build([nc({})], { claims: [claim({})] }).blocked[0].text).toContain("nota crédito nc-1: rechazada por la DIAN");
   });
 
   it("rows the lease never takes are flagged at once: no stamp proof, legacy kind, Accepted, missing", () => {
@@ -105,20 +105,20 @@ describe("buildDianPanel — claims a credit note without DIAN acceptance keeps 
     const one = (row: InvoiceHistoryEntry | null) => build(row ? [row] : [], { claims: [claim({})] }).blocked[0];
     expect(one(entry({ ...base, documentKind: "credit_note", stampRequested: undefined }))).toMatchObject({ outOfLease: true });
     // A legacy row (no kind) still matches by target instead of reading as missing.
-    expect(one(entry({ ...base, documentKind: undefined }))).toMatchObject({ outOfLease: true, text: expect.stringContaining("NC nc-1: en espera") });
+    expect(one(entry({ ...base, documentKind: undefined }))).toMatchObject({ outOfLease: true, text: expect.stringContaining("nota crédito nc-1: en espera") });
     expect(one(entry({ ...base, documentKind: "credit_note", status: "Accepted" }))).toMatchObject({
       outOfLease: true,
-      text: expect.stringContaining("NC nc-1: aceptada por la DIAN, pero el bloqueo sigue abierto"),
+      text: expect.stringContaining("nota crédito nc-1: aceptada por la DIAN, pero el bloqueo sigue abierto"),
     });
-    expect(one(null)).toMatchObject({ outOfLease: true, text: expect.stringContaining("NC ?: documento no encontrado en el historial") });
+    expect(one(null)).toMatchObject({ outOfLease: true, text: expect.stringContaining("nota crédito ?: documento no encontrado en el historial") });
     // A partial note or an invoice with the same target is not the annulment's credit note.
-    expect(one(entry({ ...base, documentKind: "partial_credit_note" })).text).toContain("NC ?:");
+    expect(one(entry({ ...base, documentKind: "partial_credit_note" })).text).toContain("nota crédito ?:");
   });
 
   it("the newest credit note of the target is the one shown", () => {
     const old = entry({ invoiceId: "nc-old", status: "Rejected", documentKind: "credit_note", targetInvoiceId: "orig-1", emittedAt: hAgo(50) });
     const fresh = entry({ invoiceId: "nc-new", documentKind: "credit_note", targetInvoiceId: "orig-1", emittedAt: hAgo(2) });
-    expect(build([old, fresh], { claims: [claim({})] }).blocked[0].text).toContain("NC nc-new: en espera de la DIAN");
+    expect(build([old, fresh], { claims: [claim({})] }).blocked[0].text).toContain("nota crédito nc-new: en espera de la DIAN");
   });
 
   it("partial: `rejected` and `unknown` claims pinned to a Siigo document (4.10/11.9b, not releasable)", () => {
@@ -132,8 +132,8 @@ describe("buildDianPanel — claims a credit note without DIAN acceptance keeps 
       ],
     });
     expect(v.blocked).toEqual([
-      { key: "p:77", text: "NC parcial ncp-1 de la factura orig-2 (Provet #77): en espera de la DIAN", outOfLease: false },
-      { key: "p:79", text: "NC parcial ncp-1 de la factura orig-2 (Provet #79): en espera de la DIAN", outOfLease: false },
+      { key: "p:77", text: "Nota crédito parcial ncp-1 de la factura orig-2 (devolución #77 de Provet): en espera de la DIAN", outOfLease: false },
+      { key: "p:79", text: "Nota crédito parcial ncp-1 de la factura orig-2 (devolución #79 de Provet): en espera de la DIAN", outOfLease: false },
     ]);
   });
 

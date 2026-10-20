@@ -40,11 +40,11 @@ export type CredentialsConfig = z.infer<typeof credentialsConfigSchema>;
 
 /** Spanish labels for each credential field. */
 export const CREDENTIAL_LABELS: Record<keyof Credentials, string> = {
-  partnerId: "Partner-Id (Siigo)",
-  username: "Usuario (Siigo)",
-  accessKey: "Llave de acceso (Siigo)",
-  clientId: "Client ID (OAuth)",
-  clientSecret: "Client Secret (OAuth)",
+  partnerId: "Nombre del software (Partner-Id)",
+  username: "Usuario de Siigo",
+  accessKey: "Llave de acceso de Siigo",
+  clientId: "Client ID",
+  clientSecret: "Client Secret",
 };
 
 /** Fields that must be masked as secrets in the UI. */

@@ -64,22 +64,22 @@ export interface ClaimStatusPresentation {
 
 const STATUS_PRESENTATION: Record<InvoiceClaimStatusWire, ClaimStatusPresentation> = {
   pending: {
-    label: "En curso",
+    label: "Emisión sin terminar",
     tone: "warning",
     releasable: true,
-    hint: "La emisión quedó en curso. Si ningún dispositivo está facturando esta consulta, el proceso murió a mitad de camino.",
+    hint: "Si ningún puesto está facturando esta consulta, el proceso se cortó a mitad de camino.",
   },
   unknown: {
-    label: "Resultado desconocido",
+    label: "Resultado sin confirmar",
     tone: "danger",
     releasable: true,
-    hint: "Siigo falló de forma ambigua (timeout o 5xx). No hay prueba de que el documento NO se haya creado.",
+    hint: "Siigo falló sin decir si creó la factura. No hay prueba de que el documento NO se haya creado.",
   },
   annulling: {
     label: "Anulación en curso",
     tone: "warning",
     releasable: true,
-    hint: "Se está emitiendo una nota crédito para esta consulta. Si ningún dispositivo la está anulando, el proceso murió a mitad de camino — verifique en Siigo Nube antes de liberar.",
+    hint: "Se está emitiendo una nota crédito para esta consulta. Si ningún puesto la está anulando, el proceso se cortó a mitad de camino: verifique en Siigo Nube antes de desbloquear.",
   },
   emitted: {
     label: "Ya facturada",
@@ -103,7 +103,7 @@ const STATUS_PRESENTATION: Record<InvoiceClaimStatusWire, ClaimStatusPresentatio
 export function claimStatusPresentation(status: InvoiceClaimStatusWire, lastError: string | null = null): ClaimStatusPresentation {
   if (status === "annulling" && lastError !== null) {
     return {
-      label: "NC sin aceptación de la DIAN",
+      label: "Nota crédito sin aceptación de la DIAN",
       tone: "danger",
       releasable: false,
       hint: "La nota crédito está en Siigo sin aceptación de la DIAN: la factura sigue vigente. El bloqueo se cierra solo cuando la DIAN la acepte; no se desbloquea. Si la DIAN la rechazó, corríjala y reenvíela en Siigo Nube.",
@@ -149,31 +149,31 @@ export interface PanelNotice {
  */
 export function heartbeatNotice(heartbeat: HeartbeatWire, now: Date = new Date()): PanelNotice | null {
   if (heartbeat.status === "unreadable") {
-    return { tone: "warn", text: "No se pudo leer cuándo corrió la última reconciliación automática. No se sabe si el cron está vivo." };
+    return { tone: "warn", text: "No se pudo leer cuándo corrió la última revisión automática. No se sabe si está funcionando." };
   }
   if (heartbeat.status === "none") {
-    return { tone: "warn", text: "La reconciliación automática (cron horario) aún no ha corrido ninguna vez." };
+    return { tone: "warn", text: "La revisión automática aún no ha corrido ninguna vez. Use «Revisar ahora en Siigo»." };
   }
   const last = new Date(heartbeat.lastRunAt);
   if (Number.isNaN(last.getTime())) {
-    return { tone: "warn", text: "La fecha de la última reconciliación automática es ilegible. No se sabe si el cron está vivo." };
+    return { tone: "warn", text: "No se pudo leer la fecha de la última revisión automática. No se sabe si está funcionando." };
   }
   if (now.getTime() - last.getTime() > HEARTBEAT_STALE_MS) {
     return {
       tone: "bad",
-      text: `La última reconciliación automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h): el cron horario puede haber dejado de correr. Revise el workflow «reconcile-claims» en GitHub.`,
+      text: `La última revisión automática fue ${formatClaimAge(heartbeat.lastRunAt, now)} (más de 3 h). Debería correr cada hora. Mientras tanto, los bloqueos no se revisan solos: use «Revisar ahora en Siigo» y avise a soporte técnico. Para soporte: tarea programada «reconcile-claims».`,
     };
   }
   if (heartbeat.outcome === "failed") {
-    return { tone: "bad", text: `La última reconciliación automática (${formatClaimAge(heartbeat.lastRunAt, now)}) falló${heartbeat.code ? ` (${heartbeat.code})` : ""}. Los bloqueos no se están revisando.` };
+    return { tone: "bad", text: `La última revisión automática (${formatClaimAge(heartbeat.lastRunAt, now)}) falló${heartbeat.code ? ` (${heartbeat.code})` : ""}. Los bloqueos no se están revisando solos: use «Revisar ahora en Siigo».` };
   }
   return null;
 }
 
 export interface ClaimReconcileLines {
-  /** «Último chequeo hace 5 min», or that none happened yet. */
+  /** «Revisión automática hace 5 min», or that none happened yet. */
   checked: string;
-  /** «Ausente 2 veces desde hace 20 min», or null with no absences. */
+  /** «No la encontró en Siigo: 2 búsquedas, desde hace 20 min», or null with no absences. */
   absent: string | null;
   /** Only when the pass proved the absence. */
   provenLabel: string | null;
@@ -183,12 +183,12 @@ export function claimReconcileLines(claim: InvoiceClaimWire, now: Date = new Dat
   const r = claim.reconcile;
   if (!r) return null;
   return {
-    checked: r.checkedAt ? `Último chequeo ${formatClaimAge(r.checkedAt, now)}` : "Aún sin chequeo automático",
+    checked: r.checkedAt ? `Revisión automática ${formatClaimAge(r.checkedAt, now)}` : "Aún sin revisión automática",
     absent:
       r.absentCount > 0 && r.firstAbsentAt
-        ? `Ausente ${r.absentCount} ${r.absentCount === 1 ? "vez" : "veces"} desde ${formatClaimAge(r.firstAbsentAt, now)}`
+        ? `No encontró la factura en Siigo (${r.absentCount} ${r.absentCount === 1 ? "búsqueda" : "búsquedas"}, desde ${formatClaimAge(r.firstAbsentAt, now)})`
         : null,
-    provenLabel: r.absentProven ? "Ausencia probada — liberación segura" : null,
+    provenLabel: r.absentProven ? "Se puede desbloquear" : null,
   };
 }
 
@@ -210,8 +210,8 @@ export function claimReleaseAvailability(claim: InvoiceClaimWire): { releasable:
   return {
     releasable: false,
     blockedReason:
-      "Aún no se puede desbloquear: la revisión automática no ha comprobado que el documento no exista en Siigo " +
-      "(dos búsquedas con al menos 10 minutos de diferencia). Se habilita sola cuando lo compruebe.",
+      "Todavía no se puede desbloquear: la revisión automática debe buscar la factura en Siigo dos veces, " +
+      "con 10 minutos entre una y otra. El botón aparece solo cuando lo compruebe.",
   };
 }
 
@@ -222,8 +222,8 @@ export function needsReinforcedRelease(claim: InvoiceClaimWire): boolean {
 
 /** Extra paragraph of the release confirmation for a claim with `absent_count = 0` (§8.2-H). */
 export const REINFORCED_RELEASE_WARNING =
-  "ATENCIÓN: la reconciliación automática nunca comprobó que esta factura NO exista en Siigo (0 ausencias registradas). " +
-  "Busque la marca en Siigo Nube con cuidado; liberar una emisión que sí existe genera un segundo documento ante la DIAN.";
+  "La revisión automática nunca buscó esta factura en Siigo: nadie ha comprobado que no exista. " +
+  "Búsquela con cuidado en Siigo Nube antes de marcar la casilla: desbloquear una emisión que sí existe genera un segundo documento ante la DIAN.";
 
 export type ReconcileNowOutcome =
   | { kind: "ok"; message: string }
@@ -251,19 +251,19 @@ function historyRepairNote(counts: Record<string, number> | undefined): { text: 
   }
   if (repaired === 0 && failed === 0) return null;
   const parts = [];
-  if (repaired > 0) parts.push(`${repaired} ${repaired === 1 ? "fila reparada" : "filas reparadas"}`);
-  if (failed > 0) parts.push(`${failed} sin reparar (ver auditoría «history.repair»)`);
+  if (repaired > 0) parts.push(`${repaired} ${repaired === 1 ? "documento agregado" : "documentos agregados"} al historial`);
+  if (failed > 0) parts.push(`${failed} sin agregar (ver Auditoría, «Documento agregado al historial»)`);
   return { text: `Historial de facturas: ${parts.join(", ")}.`, failed: failed > 0 };
 }
 
 const STOP_ERRORS: Record<string, string> = {
-  database_unavailable: "La base de datos falló durante la pasada.",
-  siigo_error: "Siigo respondió con error y la pasada se cortó.",
-  siigo_auth: "No se pudo autenticar con Siigo; la pasada no revisó nada.",
+  database_unavailable: "La base de datos falló durante la revisión.",
+  siigo_error: "Siigo respondió con error y la revisión se cortó.",
+  siigo_auth: "No se pudo entrar a Siigo; no se revisó nada.",
 };
 const STOP_WARNINGS: Record<string, string> = {
-  deadline: "La pasada se quedó sin tiempo antes de revisar todo.",
-  siigo_cap: "La pasada llegó al tope de peticiones a Siigo antes de revisar todo.",
+  deadline: "La revisión se quedó sin tiempo antes de revisar todo.",
+  siigo_cap: "La revisión llegó al límite de consultas a Siigo antes de revisar todo.",
 };
 
 /**
@@ -272,33 +272,42 @@ const STOP_WARNINGS: Record<string, string> = {
  * unreadable 200 is an error too: nothing is claimed that the body does not say.
  */
 export function interpretReconcileResponse(status: number, body: unknown): ReconcileNowOutcome {
-  if (status === 401) return { kind: "error", message: "Su sesión expiró. Vuelva a iniciar sesión." };
-  if (status === 403) return { kind: "error", message: "Se requiere rol de administrador para reconciliar." };
+  if (status === 401) return { kind: "error", message: "Su sesión venció. Vuelva a iniciar sesión." };
+  if (status === 403) return { kind: "error", message: "Esta sección es solo para administración." };
   if (status !== 200) {
-    return { kind: "error", message: extractErrorMessage(body) ?? "No se pudo reconciliar. Inténtelo de nuevo en unos minutos." };
+    return { kind: "error", message: extractErrorMessage(body) ?? "No se pudo revisar en Siigo. Inténtelo de nuevo en unos minutos." };
   }
   const parsed = reconcileBodySchema.safeParse(body);
   if (!parsed.success) {
-    return { kind: "error", message: "El servidor devolvió una respuesta inesperada: no se sabe si la reconciliación corrió." };
+    return { kind: "error", message: "El servidor devolvió una respuesta inesperada: no se sabe si la revisión corrió." };
   }
   const r = parsed.data;
   if (r.throttled) {
-    return { kind: "warn", message: "Ya hubo una reconciliación hace menos de 2 minutos; no se hizo otra. Espere y reintente." };
+    return { kind: "warn", message: "Ya se hizo una revisión hace menos de 2 minutos; no se hizo otra. Espere y reintente." };
   }
   const stop = r.stop ?? null;
-  const summary = `${r.candidates ?? 0} revisadas, ${r.decided ?? 0} resueltas, ${r.skipped ?? 0} sin revisar.`;
+  const total = r.candidates ?? 0;
+  const skipped = r.skipped ?? 0;
+  const reviewed = Math.max(0, total - skipped);
+  const decided = r.decided ?? 0;
+  const stillBlocked = Math.max(0, reviewed - decided);
+  const resolvedText = decided === 1 ? "1 se resolvió solo" : `${decided} se resolvieron solos`;
+  const summary =
+    skipped > 0
+      ? `${reviewed} de ${total} revisados: ${resolvedText} y ${stillBlocked} siguen igual.`
+      : `Se revisaron ${reviewed} ${reviewed === 1 ? "bloqueo" : "bloqueos"} en Siigo: ${resolvedText} y ${stillBlocked} siguen igual.`;
   const history = historyRepairNote(r.historyRepairs);
   const withHistory = (text: string) => (history ? `${text} ${history.text}` : text);
   if (stop !== null && STOP_ERRORS[stop]) return { kind: "error", message: withHistory(`${STOP_ERRORS[stop]} ${summary}`) };
   if (stop !== null) {
-    return { kind: "warn", message: withHistory(`${STOP_WARNINGS[stop] ?? `La pasada terminó antes de tiempo (${stop}).`} ${summary}`) };
+    return { kind: "warn", message: withHistory(`${STOP_WARNINGS[stop] ?? `La revisión terminó antes de tiempo (${stop}).`} ${summary}`) };
   }
   // A failed history repair never reads as a clean pass, even when the claims all resolved.
   const kind = history?.failed ? "warn" : "ok";
   if ((r.candidates ?? 0) === 0) {
-    return { kind, message: withHistory("No había emisiones bloqueadas con la antigüedad mínima para reconciliar.") };
+    return { kind, message: withHistory("No había emisiones bloqueadas con la antigüedad mínima para revisar.") };
   }
-  return { kind, message: withHistory(`Reconciliación terminada: ${summary}`) };
+  return { kind, message: withHistory(`Revisión terminada. ${summary}`) };
 }
 
 /** Human-readable claim age, so an admin can tell a live emission from a wedged one. */
@@ -318,9 +327,8 @@ export function formatClaimAge(claimedAt: string, now: Date = new Date()): strin
 /** Confirmation text shown before a release. Names the consultation explicitly. */
 export function releaseConfirmationMessage(consultationId: string, reinforced = false): string {
   return (
-    `Va a desbloquear la consulta ${consultationId}. ` +
-    "Antes de continuar, verifique en Siigo Nube que NO exista una factura para esta consulta. " +
-    "Si existe y la desbloquea, podría emitirse un segundo documento ante la DIAN." +
+    `Busque en Siigo Nube una factura de la consulta #${consultationId}. ` +
+    "Si existe y la desbloquea, se puede emitir un segundo documento ante la DIAN, y eso no se puede deshacer." +
     (reinforced ? ` ${REINFORCED_RELEASE_WARNING}` : "")
   );
 }
@@ -370,10 +378,10 @@ export function interpretReleaseResponse(
     };
   }
   if (status === 403) {
-    return { kind: "error", message: "Se requiere rol de administrador para desbloquear consultas." };
+    return { kind: "error", message: "Esta sección es solo para administración." };
   }
   if (status === 401) {
-    return { kind: "error", message: "Su sesión expiró. Vuelva a iniciar sesión." };
+    return { kind: "error", message: "Su sesión venció. Vuelva a iniciar sesión." };
   }
   return {
     kind: "error",
@@ -414,31 +422,31 @@ export function parseCreditNoteClaimsResponse(raw: unknown): CreditNoteClaimWire
 
 const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPresentation> = {
   pending: {
-    label: "NC en curso",
+    label: "Devolución sin terminar",
     tone: "warning",
     releasable: true,
-    hint: "La nota crédito parcial quedó en curso. Si nadie la está emitiendo, el proceso murió a mitad de camino.",
+    hint: "Si nadie la está emitiendo, el proceso se cortó a mitad de camino.",
   },
   unknown: {
-    label: "NC con resultado desconocido",
+    label: "Resultado sin confirmar",
     tone: "danger",
     releasable: true,
-    hint: "Siigo falló de forma ambigua. No hay prueba de que la nota crédito NO se haya creado.",
+    hint: "Siigo falló sin decir si creó la nota crédito. No hay prueba de que NO se haya creado.",
   },
   rejected: {
-    label: "NC rechazada por la DIAN",
+    label: "Rechazada por la DIAN",
     tone: "danger",
     releasable: true,
     hint: "La DIAN la rechazó y Siigo no devolvió ningún documento. Verifique en Siigo Nube que no exista antes de desbloquearla: la app la ofrecerá de nuevo para emitir otra.",
   },
   resolved: {
-    label: "NC emitida",
+    label: "Nota crédito emitida",
     tone: "neutral",
     releasable: false,
     hint: "La nota crédito ya existe en Siigo.",
   },
   annulled: {
-    label: "NC anulada",
+    label: "Nota crédito anulada",
     tone: "neutral",
     releasable: false,
     hint: "Reservado; ningún flujo lo produce hoy.",
@@ -455,7 +463,7 @@ const CREDIT_NOTE_STATUS: Record<CreditNoteClaimWire["status"], ClaimStatusPrese
 export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"], siigoCreditNoteId: string | null = null): ClaimStatusPresentation {
   if (status === "rejected" && siigoCreditNoteId) {
     return {
-      label: "NC rechazada por la DIAN",
+      label: "Rechazada por la DIAN",
       tone: "danger",
       releasable: false,
       hint: `La DIAN rechazó la nota crédito ${siigoCreditNoteId}: no acredita nada ni cuenta para el tope. Corríjala y reenvíela en Siigo Nube; el bloqueo se cierra solo cuando la DIAN la acepte. No se desbloquea: el documento sigue en Siigo.`,
@@ -463,7 +471,7 @@ export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"
   }
   if (status === "unknown" && siigoCreditNoteId) {
     return {
-      label: "NC sin aceptación de la DIAN",
+      label: "Nota crédito sin aceptación de la DIAN",
       tone: "danger",
       releasable: false,
       hint: `Siigo devolvió la nota crédito ${siigoCreditNoteId} sin confirmar que la DIAN la aceptara. El documento existe: cuenta para el tope y no se desbloquea. Verifíquela en Siigo Nube.`,
@@ -474,8 +482,7 @@ export function creditNoteClaimPresentation(status: CreditNoteClaimWire["status"
 
 export function creditNoteReleaseConfirmationMessage(provetCreditNoteId: string): string {
   return (
-    `Va a desbloquear la nota crédito de Provet #${provetCreditNoteId}. ` +
-    "Antes de continuar, verifique en Siigo Nube que NO exista ya una nota crédito por ese valor sobre la factura. " +
-    "Si existe y la desbloquea, podría emitirse un segundo documento ante la DIAN."
+    `Busque en Siigo Nube una nota crédito por ese valor sobre la factura de la devolución #${provetCreditNoteId}. ` +
+    "Si existe y la desbloquea, se puede emitir un segundo documento ante la DIAN, y eso no se puede deshacer."
   );
 }
