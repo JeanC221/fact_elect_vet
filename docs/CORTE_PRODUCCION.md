@@ -160,10 +160,11 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | Bloqueo 🔴 cola (AUDIT §2) | 2026-10-14 | 🤖 Claude | Arreglo en la rama (lotes paralelos de `/invoicerow/` + mensaje de presupuesto). Simulación 38,2 s → 18,1 s a 1 s/página. **Pendiente:** «mergea» de Jean, desplegar y confirmar en Vercel → Logs la línea JSON de la cola (`totalMs` < 60.000, sin 429) con Provet 5904 |
 | Bloqueo 🔴 cola, 2.ª parte | 2026-10-14 | 👤 Jean + 🤖 Claude | Tras #52 la cola da **502 `requests_limit`** (429 en `/invoicerow/`). Arreglo: caché de filas por factura (`invoiceRowCache.ts`). Pendiente: «mergea», desplegar y confirmar que la cola carga y que la línea JSON del log no trae 429 |
 | C-05b | | | |
-| C-08a | | | |
-| C-08b | | | |
-| C-08c | | | |
-| C-09 | | | |
+| C-07 | 2026-10-20 | 👤 Jean | ✅ `SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID`, `SIIGO_API_BASE_URL` solo en Production (captura). Borradas por no leerse en el código: `SIIGO_CLIENT_ID`, `SIIGO_CLIENT_SECRET`, `NEXT_PUBLIC_ENVIRONMENT_MODE`. `NODE_ENV` se deja: cookies `vet_session`/`vet_role` con Secure ⇒ vale `production`. `BLOB_*` se dejan (integración; solo `scripts/migrate-blob-to-postgres.ts`) hasta después del corte. Preview sigue compartiendo `DATABASE_URL`: no usar Preview durante el corte |
+| C-08a | 2026-10-20 | 👤 Jean | ✅ *Nightly backup* manual en verde, artefacto `backup-2026-10-20` (43,9 KB), restore check fuente = restaurado, RLS en 9 tablas. Conteos: invoices 6, invoice_claims 4, credit_note_claims 0, audit_events 831 |
+| C-08b | 2026-10-20 | 👤 Jean | ✅ *Reconcile claims* «disabled manually» (captura) |
+| C-08c | 2026-10-20 | 👤 Jean + 🤖 Claude | ✅ PARTE 1: modo `sandbox` (desde 2026-09-01); 1c vacía; 6 facturas Draft sin CUFE, `stamp_requested` NULL, `10000004850`–`10000004919`, 1–5 sep (consultas 34, 12, 33, 38, 18, 19; 38 y 19 sin claim); 4 claims `emitted`. Jean: «eran del sandbox de Provet». Ensayo ROLLBACK ⇒ 1b sigue 6/4/0/0 (el editor de Supabase respeta BEGIN/ROLLBACK). COMMIT ⇒ 1b = 0/0/0/0. Cierra R-M6 |
+| C-09 | 2026-10-20 | 👤 Jean | Variables Siigo + Provet de producción y Redeploy hechos **antes** de C-08 (orden alterado; sin emisiones: recepción aún no tiene la app, modo Pruebas). Verificación de Conexiones: pendiente |
 | C-10 | | | |
 | C-11 | | | |
 | C-12 | | | |
