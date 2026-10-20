@@ -8555,7 +8555,18 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `ui.test.ts` de 14.3a. Script de captura: motivo por `#annul-reason` (obligatorio), botones dentro del `alertdialog`, «Emitir nota
   crédito de …». Capturas: `docs/ui/despues/14.12/` (grupos `historial` y `notas`, 33, 0 fallos) vs `docs/ui/antes/04-historial-anular-*`
   y `05-notas-credito-drawer-parcial-*`. Gates: `tsc` ✓ · `vitest` 4297 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
+- [x] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
+  **Hecho (2026-10-20):** `CreditNoteQueuePanel.tsx` pasa de tarjetas a tabla (Devolución en Provet · Consulta · Cliente · paciente ·
+  Valor «− $ 35.000» · Plazo · Estado · acción) con `Button`/`Badge`/`Alert`/`EmptyState`/`TableSkeleton`; mensajes a 12 px; aviso
+  info con el umbral real (`meta.alertBusinessDays`, hoy 3, no el 5 del mockup); «Es devolución total» en tono info con botón «Ir a
+  FE-…» (filtra el historial por esa factura) y «Falta la factura» con «Ir a la cola». Vacío y error dentro del mismo panel (el párrafo
+  suelto de `page.tsx` sale); error: «No se pudo consultar Provet» + qué hacer + «Reintentar» + texto del servidor plegado; se quita
+  «para no dar una falsa tranquilidad» del texto local. Pestaña: «!» → ícono + «sin datos». Cliente/paciente/n.º de factura salen de
+  lo ya cargado (historial y cola), sin lecturas nuevas. **Desvíos:** las etiquetas («VENCIDA · 5 días hábiles (límite 3)», «Reversión
+  total → Anular», mensajes) siguen siendo las del mapper: cambian en 14.20b, como dice la tarjeta; «—» en cliente cuando la factura/
+  consulta no está en lo cargado (así sale en las capturas, el fixture no las trae). Tests: `CreditNoteQueuePanel.test.ts` (10, nuevo);
+  ninguno existente cambió. Script de captura: `waitText` «Devolución #7731». Capturas: `docs/ui/despues/14.13/` (12, 0 fallos) vs
+  `docs/ui/antes/05-notas-credito-*`. Gates: `tsc` ✓ · `vitest` 4307 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
 - [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
 - [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`

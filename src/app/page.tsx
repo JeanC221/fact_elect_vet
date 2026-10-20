@@ -10,7 +10,7 @@ import { QuickEditDrawer } from "@/components/QuickEditDrawer";
 import { InvoiceHistory, isCreditNoteKind } from "@/components/InvoiceHistory";
 import { InvoiceSnapshotDrawer } from "@/components/InvoiceSnapshotDrawer";
 import { CreditNoteModal } from "@/components/CreditNoteModal";
-import { CreditNoteQueuePanel } from "@/components/CreditNoteQueuePanel";
+import { CreditNoteQueuePanel, type CreditNoteRowContext } from "@/components/CreditNoteQueuePanel";
 import { PartialCreditNoteDrawer } from "@/components/PartialCreditNoteDrawer";
 import { buildPartialPayloadFromQueueItem, parseCreditNoteQueueResponse, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
@@ -134,7 +134,7 @@ export default function HomePage() {
       const parsed = parseCreditNoteQueueResponse(data);
       if (!parsed) {
         setCnQueue(null);
-        setCnLoadError("Respuesta inesperada al consultar las notas crédito pendientes. No se muestra la lista para no dar una falsa tranquilidad.");
+        setCnLoadError("Respuesta inesperada al consultar las notas crédito pendientes.");
         return;
       }
       setCnQueue(parsed);
@@ -165,6 +165,18 @@ export default function HomePage() {
     const entry = id ? history.find((e) => e.invoiceId === id) : undefined;
     return entry ? buildInvoiceHistory([entry], rows)[0] ?? null : null;
   }, [cnTarget, history, rows]);
+  // H-11 — client, patient and invoice number of each pending credit note, from what is already loaded.
+  const cnHistoryRows = useMemo(() => buildInvoiceHistory(history, rows), [history, rows]);
+  const cnRowContext = useCallback((item: CreditNoteQueueItem): CreditNoteRowContext => {
+    const inv = item.siigoInvoiceId ? cnHistoryRows.find((r) => r.invoiceId === item.siigoInvoiceId) : undefined;
+    const row = rows.find((r) => r.id === item.consultationId);
+    return { client: inv?.clientName ?? row?.clientName, patient: inv?.patientName ?? row?.patientName, invoiceNumber: inv?.invoiceNumber };
+  }, [cnHistoryRows, rows]);
+  const handleCnGoToInvoice = useCallback((item: CreditNoteQueueItem) => {
+    historyPage.setStatus("All");
+    historyPage.setSearch(cnRowContext(item).invoiceNumber ?? item.siigoInvoiceId ?? "");
+    setTab("history");
+  }, [historyPage, cnRowContext]);
   const cnQueueClient = useMemo(() => (cnTarget ? rows.find((r) => r.id === cnTarget.consultationId) ?? null : null), [cnTarget, rows]);
   const selectedDetail = useMemo(
     () => (selectedRow ? buildQuickEditDetailFromQueueRow(selectedRow, options.mapping) : null),
@@ -480,7 +492,7 @@ export default function HomePage() {
   const cnPending = cnQueue?.items.length ?? 0;
   const cnOverdue = cnQueue?.meta.overdue ?? 0;
   const cnBadgeDanger = cnOverdue > 0 || cnLoadError !== null;
-  const cnBadge = cnLoadError !== null ? "!" : cnQueue !== null && cnPending > 0 ? String(cnPending) : null;
+  const cnBadge = cnLoadError !== null ? "sin datos" : cnQueue !== null && cnPending > 0 ? String(cnPending) : null;
 
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
@@ -491,7 +503,7 @@ export default function HomePage() {
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex h-9 items-center gap-2 rounded-t-md border border-b-0 border-grid-line px-3.5 text-sm font-semibold ${tab === t.id ? "bg-pure-white text-slate-text shadow-[inset_0_3px_0_#0052CC]" : "bg-transparent text-muted hover:bg-pure-white/60"}`}>{t.label}
               {t.id === "creditNotes" && cnBadge !== null && (
-                <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} aria-label={cnLoadError !== null ? "No se pudo leer la lista de notas crédito" : `${cnPending} pendiente${cnPending === 1 ? "" : "s"}${cnOverdue > 0 ? `, ${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : ""}`} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-xs font-bold ${cnBadgeDanger ? "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text" : "border-grid-line bg-cool-grey text-slate-text"}`}>{cnBadge}</span>
+                <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} aria-label={cnLoadError !== null ? "No se pudo leer la lista de notas crédito" : `${cnPending} pendiente${cnPending === 1 ? "" : "s"}${cnOverdue > 0 ? `, ${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : ""}`} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-xs font-bold ${cnBadgeDanger ? "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text" : "border-grid-line bg-cool-grey text-slate-text"}`}>{cnLoadError !== null && <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />}{cnBadge}</span>
               )}
             </button>
           ))}
@@ -514,12 +526,7 @@ export default function HomePage() {
           <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
         )}
         {tab === "creditNotes" && (
-          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-            <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} />
-            {!cnLoading && !cnLoadError && cnQueue !== null && cnPending === 0 && (
-              <p className="rounded-md border border-grid-line bg-pure-white p-3 text-sm text-muted">No hay notas crédito pendientes.</p>
-            )}
-          </div>
+          <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
         )}
         {tab === "history" && (
           <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />

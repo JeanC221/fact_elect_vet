@@ -490,7 +490,7 @@ async function groupNotas() {
   await run("nc lista", async () => {
     const { page, ctx } = await open("admin");
     await gotoCn(page);
-    await waitText(page, "NC Provet #7731");
+    await waitText(page, "Devolución #7731");
     await shot(page, "05-notas-credito", "lista-con-vencidas", { pantalla: "Notas crédito pendientes", estado: "Lista con vencidas, listas, sin factura, inciertas", como: "Fixture de 5 notas crédito de Provet" }, { hd: true });
     await page.getByRole("button", { name: "Emitir nota crédito" }).first().click();
     await sleep(600);
@@ -510,7 +510,7 @@ async function groupNotas() {
     await run("nc " + slug, async () => {
       const { page, ctx } = await open("admin", { api });
       await gotoCn(page);
-      await waitText(page, "NC Provet #7731");
+      await waitText(page, "Devolución #7731");
       await page.getByRole("button", { name: "Emitir nota crédito" }).first().click();
       await sleep(500);
       await page.locator("#nc-obs").fill("Devolución parcial acordada con el cliente (prueba).");
@@ -532,7 +532,7 @@ async function groupNotas() {
     await shot(page, "05-notas-credito", "error", { pantalla: "Notas crédito pendientes", estado: "Error al cargar", como: "502 con mensaje real de Provet 429" });
     await page.getByRole("tab", { name: /Cola de consultas/ }).click();
     await sleep(500);
-    await shot(page, "05-notas-credito", "error-badge-en-cola", { pantalla: "Cola de Consultas", estado: "Badge «!» en la pestaña Notas crédito", como: "Mismo error, vista desde la cola" });
+    await shot(page, "05-notas-credito", "error-badge-en-cola", { pantalla: "Cola de Consultas", estado: "Badge «sin datos» en la pestaña Notas crédito", como: "Mismo error, vista desde la cola" });
     await ctx.close();
   });
   await run("nc cargando", async () => {
