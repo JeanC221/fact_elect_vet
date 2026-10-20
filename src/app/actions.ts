@@ -11,5 +11,6 @@ import { clearRoleCookie, clearSessionCookie } from "@/services/sessionCookies";
 export async function logoutAction(): Promise<void> {
   (await cookies()).set(clearSessionCookie());
   (await cookies()).set(clearRoleCookie());
-  redirect("/login");
+  // L-06: el login sabe que fue una salida a propósito (aviso «Cerró sesión»).
+  redirect("/login?motivo=salida");
 }

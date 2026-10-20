@@ -21,7 +21,7 @@ const POLL_MS = 20_000;
 /** Pre-13.13 mirror of the whole history; deleted on load, never read again. */
 const LEGACY_STORAGE_KEY = "fact_vet.invoiceHistory";
 
-const LOAD_ERROR = "No se pudo consultar el historial de facturas. Reintente en un momento.";
+const LOAD_ERROR = "Es un problema de conexión con el servidor, no de sus facturas: no se perdió nada. La app vuelve a intentarlo sola cada 20 segundos.";
 
 /**
  * One page of the invoice history, read from the server. Page, size, status,
@@ -38,6 +38,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -53,6 +54,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
       if (!parsed) { setError(LOAD_ERROR); return; }
       setError(null);
       setHasLoaded(true);
+      setLoadedAt(Date.now());
       setEntries(parsed.entries);
       setTotal(parsed.total);
       setRejectedCount(parsed.counts.rejected);
@@ -103,6 +105,7 @@ export function useInvoiceHistoryPage({ paused = false }: { paused?: boolean } =
     notice,
     error,
     hasLoaded,
+    loadedAt,
     isLoading,
     page: query.page,
     pageSize: query.pageSize,

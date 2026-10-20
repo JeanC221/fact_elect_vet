@@ -253,9 +253,8 @@ export function diagnoseEmptyQueue(rowCount: number, meta: QueueMeta | undefined
     return {
       severity: "warning",
       message:
-        `Provet no devolvió ninguna consulta en los últimos ${meta.syncWindowDays} días. ` +
-        "Si esperaba ver consultas, es probable que la ventana de sincronización sea demasiado corta " +
-        "o que las credenciales de Provet apunten a otra cuenta.",
+        `Provet no devolvió consultas de los últimos ${meta.syncWindowDays} días. ` +
+        "Si esperaba ver consultas, avise a administración.",
     };
   }
   return {

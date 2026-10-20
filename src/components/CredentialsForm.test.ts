@@ -1,0 +1,47 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { CredentialsForm } from "@/components/CredentialsForm";
+
+const render = (initialMode: "sandbox" | "production", configured = false) =>
+  renderToStaticMarkup(
+    createElement(CredentialsForm, {
+      initialMode,
+      configuredMap: { partnerId: configured, username: configured },
+      onSave: () => undefined,
+      onTestConnection: async () => "ok" as const,
+    }),
+  );
+
+describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
+  it("sin jerga de desarrollo y con los textos aprobados", () => {
+    const html = render("production");
+    expect(html).not.toContain("stamp.send");
+    expect(html).not.toContain(".env");
+    expect(html).not.toContain("dejar en blanco");
+    expect(html).toContain("Las llaves de Siigo las configura el técnico en el servidor.");
+    expect(html).toContain("Escriba las 5 llaves para guardar o probar.");
+    expect(html).toContain("Guardar modo de emisión");
+    expect(html).toContain("Probar conexión con Siigo");
+    expect(html).toContain("Atajo: Ctrl + Enter para guardar");
+  });
+
+  it("modo: dos opciones de radio, con el modo vigente marcado y sin Producción en rojo", () => {
+    const html = render("production");
+    expect(html).toContain('type="radio"');
+    expect(html).toMatch(/value="production"[^>]*checked|checked[^>]*value="production"/);
+    expect(html).not.toMatch(/value="sandbox"[^>]*checked/);
+    expect(html).toContain("no van a la DIAN");
+    expect(html).toContain("facturas reales");
+    expect(html).not.toContain("status-rejected");
+  });
+
+  it("llaves ya puestas: «Configurada en el servidor»; sin ellas, nada", () => {
+    expect(render("sandbox", true)).toContain("Configurada en el servidor");
+    expect(render("sandbox", false)).not.toContain("Configurada en el servidor");
+  });
+
+  it("la confirmación del cambio de modo no se pinta hasta pedirla", () => {
+    expect(render("sandbox")).not.toContain("alertdialog");
+  });
+});

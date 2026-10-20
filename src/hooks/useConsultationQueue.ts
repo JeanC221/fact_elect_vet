@@ -5,6 +5,7 @@ import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { getTabId } from "./deviceIdStorage";
+import { classifyQueueFailure, type QueueConnectionNotice } from "./queueConnectionNotice";
 import { nextVerifiedInvoicedIds, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
 import { keepNewerStates, mergeQueueStates } from "@/mappers/queueStatePoll";
 import {
@@ -21,15 +22,6 @@ import {
   writeQueueCache,
   writeVerifiedInvoicedIds,
 } from "./consultationQueueCache";
-
-const FETCH_ERROR: TranslatedError = {
-  code: "provet_refresh_failed",
-  message:
-    "No se pudieron consultar las atenciones en Provet.",
-  severity: "warning",
-  quickAction: "none",
-  retryable: false,
-};
 
 /**
  * Rate-limiting decision (Hallazgo A4) — cross-device coordination NOT built.
@@ -63,7 +55,7 @@ const FETCH_ERROR: TranslatedError = {
  * Poll interval, shared by the timer and the throttle so both agree on what
  * "too soon" means. Floor of 5s guards against a misconfigured env var.
  */
-function resolvePollMs(): number {
+export function resolvePollMs(): number {
   const configured = Number(process.env.NEXT_PUBLIC_QUEUE_POLL_MS);
   return Number.isFinite(configured) && configured >= 5_000 ? configured : 20_000;
 }
@@ -77,7 +69,9 @@ export interface UseConsultationQueueResult {
   rows: ConsultationQueueRow[];
   isInitialLoading: boolean;
   isRefreshing: boolean;
-  fetchError: TranslatedError | null;
+  fetchError: TranslatedError | QueueConnectionNotice | null;
+  /** Hora (ms) de la última lista traída con éxito en esta sesión; `null` si aún no hubo ninguna. */
+  lastOkAt: number | null;
   /** Days of history behind the queue (server `meta`); null until the first live fetch. Display only. */
   syncWindowDays: number | null;
   /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cached rows are not verified). */
@@ -96,7 +90,9 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [rows, setRows] = useState<ConsultationQueueRow[]>([]);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [fetchError, setFetchError] = useState<TranslatedError | null>(null);
+  const [fetchError, setFetchError] = useState<TranslatedError | QueueConnectionNotice | null>(null);
+  const [lastOkAt, setLastOkAt] = useState<number | null>(null);
+  const lastOkRef = useRef<number | null>(null);
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
   const [verifiedInvoicedIds, setVerifiedInvoicedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -133,9 +129,11 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     let liveRows: ConsultationQueueRow[] = [];
     let meta: QueueMeta | undefined;
     let serverMessage: string | null = null;
+    let failStatus: number | null = null;
+    let thrown = false;
     try {
       try {
-        const { ok, data } = await apiRequest<{
+        const { ok, status, data } = await apiRequest<{
           rows?: ConsultationQueueRow[];
           meta?: QueueMeta;
           error?: { message?: string };
@@ -146,10 +144,12 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         }
         else {
           isNetworkError = true;
+          failStatus = status;
           serverMessage = data?.error?.message ?? null;
         }
       } catch {
         isNetworkError = true; // TypeError: offline / CORS / DNS
+        thrown = true;
       }
       let next = decideAfterFetch(liveRows, rowsRef.current, isNetworkError);
       if (!isNetworkError && meta?.queueState === "ok") {
@@ -161,6 +161,8 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       setRows(next);
       if (!isNetworkError) {
         writeQueueCache(next);
+        lastOkRef.current = Date.now();
+        setLastOkAt(lastOkRef.current);
         if (meta) setSyncWindowDays(meta.syncWindowDays);
         const status: QueueStateStatus = meta?.queueState === "ok" ? "ok" : "unavailable";
         setQueueStateStatus(status);
@@ -185,7 +187,15 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         // Cached rows: their queueState is not the server's current word.
         setQueueStateStatus("unavailable");
         syncVerifiedInvoicedIds();
-        setFetchError({ ...FETCH_ERROR, message: serverMessage ?? FETCH_ERROR.message });
+        setFetchError(classifyQueueFailure({
+          thrown,
+          status: failStatus,
+          serverMessage,
+          online: typeof navigator === "undefined" ? null : navigator.onLine,
+          lastOkAt: lastOkRef.current,
+          hasRows: next.length > 0,
+          pollSeconds: Math.round(resolvePollMs() / 1000),
+        }));
       }
       if (initial) setIsInitialLoading(false);
       else setIsRefreshing(false);
@@ -279,6 +289,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     isInitialLoading,
     isRefreshing,
     fetchError,
+    lastOkAt,
     syncWindowDays,
     queueStateStatus,
     verifiedInvoicedIds,

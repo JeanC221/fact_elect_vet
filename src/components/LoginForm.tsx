@@ -3,18 +3,61 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertTriangle, Loader2, LogIn } from "lucide-react";
-import { loginFormSchema, type LoginFormValues } from "@/mappers/auth";
+import { Clock, Eye, EyeOff, Loader2, LogIn, OctagonAlert, WifiOff } from "lucide-react";
+import { authErrorToSpanish, loginFormSchema, type LoginFormValues } from "@/mappers/auth";
+import { Alert, type AlertTone } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
+
+/** `locked`: pausa por intentos fallidos (aviso ámbar, no error de la persona). */
+export type LoginActionResult = { error: string | null; kind?: "locked" };
 
 interface LoginFormProps {
   /** Server action invoked with validated values; returns a Spanish error or null (redirect on success). */
-  action: (values: LoginFormValues) => Promise<{ error: string | null }>;
+  action: (values: LoginFormValues) => Promise<LoginActionResult>;
 }
 
-const INPUT =
-  "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
-const LABEL = "text-xs font-medium text-muted";
-const ERROR = "text-2xs text-status-rejected-text";
+interface Notice {
+  tone: AlertTone;
+  title: string;
+  text: string;
+  hint?: string;
+  icon: "stop" | "clock" | "offline";
+}
+
+const NOTICE_ICON = {
+  stop: <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />,
+  clock: <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />,
+  offline: <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />,
+};
+
+const OFFLINE_NOTICE: Notice = {
+  tone: "err",
+  icon: "offline",
+  title: "Sin conexión con el servidor",
+  text: "El intento no llegó: no cuenta como contraseña equivocada. Revise el internet de este equipo e intente de nuevo.",
+};
+
+/** Envuelve el texto del servidor (sin tocarlo) con título y qué hacer. */
+function noticeFor(res: LoginActionResult & { error: string }): Notice {
+  if (res.kind === "locked") {
+    return {
+      tone: "warn",
+      icon: "clock",
+      title: "Entrada en pausa por seguridad",
+      text: res.error,
+      hint: "Si no recuerda la contraseña, pídale al administrador una temporal en vez de seguir probando.",
+    };
+  }
+  const wrongCredentials = res.error === authErrorToSpanish("invalid_credentials");
+  return {
+    tone: "err",
+    icon: "stop",
+    title: "No pudo entrar",
+    text: res.error,
+    hint: wrongCredentials ? "¿Olvidó la contraseña? Pídale al administrador una contraseña temporal." : undefined,
+  };
+}
 
 /**
  * Presentational employee login form.
@@ -22,13 +65,14 @@ const ERROR = "text-2xs text-status-rejected-text";
  * Clinical palette, 1-column, rounded-md (6px). Ctrl/Cmd+Enter to submit.
  */
 export function LoginForm({ action }: LoginFormProps) {
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
     handleSubmit,
+    setFocus,
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginFormSchema),
@@ -37,21 +81,31 @@ export function LoginForm({ action }: LoginFormProps) {
 
   const onSubmit = async (values: LoginFormValues) => {
     setIsSubmitting(true);
-    setServerError(null);
+    setNotice(null);
     try {
       const res = await action(values);
-      if (res?.error) setServerError(res.error);
+      if (res?.error) {
+        setNotice(noticeFor({ ...res, error: res.error }));
+        setFocus("password");
+      }
       // res is undefined when the server action calls redirect("/") on success.
       // Next.js intercepts the redirect and navigates to the dashboard automatically.
+    } catch {
+      // Sin red la petición no llega: nunca un no-op silencioso (el intento no se cuenta).
+      setNotice(OFFLINE_NOTICE);
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const emailError = errors.email?.message;
+  const passwordError = errors.password?.message;
+
   return (
     <form
       onSubmit={handleSubmit(onSubmit)}
-      className="w-full max-w-sm space-y-3"
+      className="w-full space-y-3.5"
+      noValidate
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
@@ -59,71 +113,62 @@ export function LoginForm({ action }: LoginFormProps) {
         }
       }}
     >
-      <div className="space-y-1">
-        <label htmlFor="email" className={LABEL}>
-          Correo o usuario
-        </label>
+      <Field id="email" label="Correo" error={emailError}>
         <input
           id="email"
           type="email"
           autoComplete="username"
-          className={INPUT}
-          disabled={isSubmitting}
+          className={inputClasses(!!emailError)}
+          readOnly={isSubmitting}
+          {...fieldAria("email", emailError)}
           {...register("email")}
         />
-        {errors.email && <p className={ERROR}>{errors.email.message}</p>}
-      </div>
+      </Field>
 
-      <div className="space-y-1">
-        <label htmlFor="password" className={LABEL}>
-          Contraseña
-        </label>
+      <Field id="password" label="Contraseña" error={passwordError}>
         <div className="relative">
           <input
             id="password"
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
-            className={INPUT}
-            disabled={isSubmitting}
+            className={`${inputClasses(!!passwordError)} pr-[76px]`}
+            readOnly={isSubmitting}
+            {...fieldAria("password", passwordError)}
             {...register("password")}
           />
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setShowPassword((s) => !s)}
             disabled={isSubmitting}
-            className="absolute inset-y-0 right-1 px-1 text-2xs text-muted hover:text-clinical-blue disabled:opacity-40"
-            tabIndex={-1}
+            aria-pressed={showPassword}
+            className="absolute right-[3px] top-[3px]"
           >
+            {showPassword ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
             {showPassword ? "Ocultar" : "Ver"}
-          </button>
+          </Button>
         </div>
-        {errors.password && <p className={ERROR}>{errors.password.message}</p>}
-      </div>
+      </Field>
 
-      {serverError && (
-        <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{serverError}</span>
-        </div>
+      {notice && (
+        <Alert tone={notice.tone} icon={NOTICE_ICON[notice.icon]} title={notice.title}>
+          {notice.text}
+          {notice.hint && <div className="mt-1">{notice.hint}</div>}
+        </Alert>
       )}
 
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-50"
-      >
+      <Button type="submit" variant="primary" size="lg" block disabled={isSubmitting}>
         {isSubmitting ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Verificando...
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Entrando…
           </>
         ) : (
           <>
-            <LogIn className="h-4 w-4" /> Iniciar sesión
+            <LogIn className="h-4 w-4" aria-hidden="true" /> Iniciar sesión
           </>
         )}
-      </button>
-      <p className="text-center text-2xs text-muted">Ctrl+Enter para ingresar</p>
+      </Button>
+      <p className="text-center text-xs text-muted">Atajo: Ctrl + Enter</p>
     </form>
   );
 }
-

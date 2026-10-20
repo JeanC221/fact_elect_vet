@@ -40,11 +40,11 @@ export type CredentialsConfig = z.infer<typeof credentialsConfigSchema>;
 
 /** Spanish labels for each credential field. */
 export const CREDENTIAL_LABELS: Record<keyof Credentials, string> = {
-  partnerId: "Partner-Id (Siigo)",
-  username: "Usuario (Siigo)",
-  accessKey: "Llave de acceso (Siigo)",
-  clientId: "Client ID (OAuth)",
-  clientSecret: "Client Secret (OAuth)",
+  partnerId: "Nombre del software (Partner-Id)",
+  username: "Usuario de Siigo",
+  accessKey: "Llave de acceso de Siigo",
+  clientId: "Client ID",
+  clientSecret: "Client Secret",
 };
 
 /** Fields that must be masked as secrets in the UI. */
@@ -104,4 +104,20 @@ export function serializeCredentialsConfig(config: CredentialsConfig): string {
 /** Parse + Zod-validate a stored JSON blob; throws on corrupt/invalid input. */
 export function parseCredentialsConfig(stored: string): CredentialsConfig {
   return credentialsConfigSchema.parse(JSON.parse(stored));
+}
+
+/** What the «Probar conexión» check concluded (A-08): the route already tells a rejection from an outage. */
+export type ConnectionTestOutcome = "ok" | "rejected" | "unavailable";
+
+/** `error.code`s of `POST /api/credentials/health` that mean Siigo (or the format check) refused the keys; anything else is an outage. */
+const REJECTED_CODES: ReadonlySet<string> = new Set(["auth_failed", "invalid_partner_id", "invalid_credentials"]);
+
+/** `response` is null when the request itself failed (offline); the keys could not be tested, so it is «no responde». */
+export function connectionTestOutcome(
+  response: { ok: boolean; data: { ok?: boolean; error?: { code?: string } } | null } | null,
+): ConnectionTestOutcome {
+  if (!response) return "unavailable";
+  if (response.ok && response.data?.ok === true) return "ok";
+  const code = response.data?.error?.code;
+  return code !== undefined && REJECTED_CODES.has(code) ? "rejected" : "unavailable";
 }

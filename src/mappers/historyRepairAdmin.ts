@@ -32,24 +32,24 @@ export function parseHistoryOrphansResponse(raw: unknown): HistoryOrphanWire[] |
   return parsed.success ? parsed.data.orphans : null;
 }
 
-/** "factura · consulta #N · emitida hace X" (plus the Provet id of a partial credit note). */
+/** "Factura · consulta #N · emitida hace X" (plus the Provet id of a partial credit note). */
 export function describeOrphan(orphan: HistoryOrphanWire, now: Date = new Date()): string {
   const kind =
     orphan.kind === "invoice"
-      ? "factura"
+      ? "Factura"
       : orphan.kind === "annulment"
-        ? "nota crédito total"
-        : `nota crédito parcial${orphan.provetCreditNoteId ? ` (Provet #${orphan.provetCreditNoteId})` : ""}`;
+        ? "Nota crédito total"
+        : `Nota crédito parcial${orphan.provetCreditNoteId ? ` · devolución #${orphan.provetCreditNoteId}` : ""}`;
   const when = orphan.resolvedAt === null ? "fecha desconocida" : `emitida ${formatClaimAge(orphan.resolvedAt, now)}`;
   return `${kind} · consulta #${orphan.consultationId} · ${when}`;
 }
 
 /** Error text for a non-2xx answer to the list, by status. */
 export function historyOrphansErrorMessage(status: number): string {
-  if (status === 401) return "La sesión expiró. Vuelva a iniciar sesión.";
-  if (status === 403) return "Se requiere rol de administrador para ver los documentos sin historial.";
-  if (status === 503) return "La base de datos no respondió. No se muestra una lista incompleta.";
-  return "No se pudo consultar los documentos sin historial.";
+  if (status === 401) return "Su sesión venció. Vuelva a iniciar sesión.";
+  if (status === 403) return "Esta sección es solo para administración.";
+  if (status === 503) return "No se pudo leer el historial. No se muestra una lista incompleta.";
+  return "No se pudo buscar lo que falta en el historial.";
 }
 
 export type RepairResult = { tone: "ok" | "warn" | "bad"; message: string };
@@ -62,14 +62,14 @@ export type RepairResult = { tone: "ok" | "warn" | "bad"; message: string };
 export function interpretRepairResponse(status: number, body: unknown): RepairResult {
   if (status === 200) {
     const outcome = z.object({ outcome: z.enum(["repaired", "already_present"]) }).safeParse(body);
-    if (!outcome.success) return { tone: "bad", message: "Respuesta inesperada del servidor. Actualice la lista para ver el estado real." };
+    if (!outcome.success) return { tone: "bad", message: "Respuesta inesperada del servidor. Pulse «Buscar» para ver el estado real." };
     return outcome.data.outcome === "repaired"
-      ? { tone: "ok", message: "Historial reparado: la fila ya está escrita." }
-      : { tone: "ok", message: "Ya estaba en el historial; no se escribió nada." };
+      ? { tone: "ok", message: "Listo: ya aparece en el historial." }
+      : { tone: "ok", message: "Ya estaba en el historial; no se agregó nada." };
   }
   const message = extractErrorMessage(body);
-  if (status === 409) return { tone: "warn", message: message ?? "No se puede reparar este documento. No se escribió nada." };
-  if (status === 401) return { tone: "bad", message: "La sesión expiró. Vuelva a iniciar sesión." };
-  if (status === 403) return { tone: "bad", message: "Se requiere rol de administrador para reparar el historial." };
-  return { tone: "bad", message: message ?? `No se pudo reparar el historial (HTTP ${status}). No se escribió nada.` };
+  if (status === 409) return { tone: "warn", message: message ?? "No se puede agregar este documento al historial. No se escribió nada." };
+  if (status === 401) return { tone: "bad", message: "Su sesión venció. Vuelva a iniciar sesión." };
+  if (status === 403) return { tone: "bad", message: "Esta sección es solo para administración." };
+  return { tone: "bad", message: message ?? "No se pudo agregar el documento al historial. No se escribió nada. Pulse «Buscar» para ver el estado real y vuelva a intentar." };
 }

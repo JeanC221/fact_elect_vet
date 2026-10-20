@@ -341,7 +341,7 @@ export interface CreditNoteEmitRules {
  */
 const GUARD_REFUSALS = { unauthorized: [401], forbidden: [403] } as const;
 
-function creditNoteOutcome(rules: CreditNoteEmitRules, status: number, code: string | null): AuditOutcome {
+export function creditNoteOutcome(rules: CreditNoteEmitRules, status: number, code: string | null): AuditOutcome {
   if (code === null || rules.uncertain.includes(code)) return "uncertain";
   if (Object.prototype.hasOwnProperty.call(rules.blocked, code)) {
     return rules.blocked[code].includes(status) ? "blocked" : "uncertain";

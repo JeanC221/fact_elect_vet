@@ -192,3 +192,25 @@ PROCESO (en este orden; parar y esperar a Jean donde se indica)
 Reglas de la conversación con Jean: respuestas ultra-directas, tablas y viñetas, crítico (si una idea suya empeora
 la usabilidad, decirlo), sin relleno, «no lo sé» cuando no se sepa, nunca inventar. Nunca pegar secretos en el chat.
 ```
+
+### T14 — Ejecución (una microtarea por sesión, `/clear` entre ellas)
+
+Plan aprobado por Jean el 2026-10-19 (§15 de `docs/AUDIT_REPORT.md`). Orden: 14.1 → 14.2 → 14.3a → 14.3b → 14.8 → 14.9 → resto de
+pantallas → 14.20a–d → 14.21. El modelo de cada una está en §15.4 (Sonnet salvo 14.12 Opus y 14.19 Haiku). Prompt (cambiar
+solo el número):
+
+```
+Ejecuta la microtarea 14.N de T14 (§15.4 de docs/AUDIT_REPORT.md), con el modelo que indica.
+
+Lee primero: §15 completo (estado, diagnóstico, sistema visual, decisiones ⚠ resueltas en §15.5), y en
+docs/ui/mockups/_src/ las tarjetas de los IDs que cubre esta microtarea (cada tarjeta trae «qué cambia», «por qué» e
+«implementación» con archivo:línea). El mockup aprobado es la especificación: igual estructura, igual texto.
+
+Reglas: AGENTS.md (Next.js 16: leer node_modules/next/dist/docs/ antes de escribir código). Cero cambios funcionales;
+no tocar src/services, src/schemas, rutas API, validaciones ni textos literales de DIAN/Siigo salvo que la microtarea lo diga
+(14.7, 14.20). Tests verdes sin debilitarlos; si un test fija un texto que la microtarea cambia a propósito, actualizarlo
+y decirlo. Gates: npx tsc --noEmit · npx vitest run · env -u NODE_ENV npx next build. Capturas «después» con
+docs/ui/captura/README.md (OUT_DIR=../despues/14.N) de los estados tocados, y compararlas con docs/ui/antes/. Marcar la
+microtarea [x] en §15.4 con commit, tests y gates. Commit semántico en claude/great-ride-8ekqyr y push. Merge a main
+solo con «mergea» de Jean. Respuestas ultra-directas, en español, sin relleno; «no lo sé» si no se sabe.
+```

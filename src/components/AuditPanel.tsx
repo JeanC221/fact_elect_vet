@@ -1,36 +1,43 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { AlertTriangle, Loader2, Search } from "lucide-react";
+import { CheckCircle2, HelpCircle, List, Loader2, OctagonX, Search } from "lucide-react";
 import {
   AUDIT_EVENT_FILTERS,
+  auditActorLabel,
   auditErrorMessage,
+  auditOutcomeLabel,
   auditOutcomeTone,
   buildAuditQuery,
-  describeAuditContext,
-  describeAuditOutcome,
-  describeAuditRole,
+  describeAuditEvent,
+  describeAuditSubject,
+  describeAuditTechnical,
   formatAuditTime,
   mergeAuditPages,
   parseAuditResponse,
   type AuditEventWire,
 } from "@/mappers/auditAdmin";
 import { apiRequest } from "@/services/apiClient";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { inputClasses, selectClasses } from "@/components/ui/Field";
+import { PanelCard, PanelFailureAlert, PanelPurpose, panelFailure, type PanelFailure } from "@/components/ui/AdminPanel";
 
 /**
  * Task 3.11 — admin «Auditoría» panel. ON DEMAND only (button «Buscar», no mount
  * fetch). Read-only; «Cargar más» follows the route's cursor. An unreadable body
  * is an error, never «Sin eventos». Decisions live in `@/mappers/auditAdmin`.
+ * T14 14.18b (AD-10/AD-11): tabla de 1040 px con el evento en español (el id interno queda pequeño, para soporte).
  */
 
-// Full literal class names: Tailwind cannot see a template-built `status-${tone}-…`.
-const TONE_CLASS = {
-  accepted: "border-status-accepted-border bg-status-accepted-bg",
-  rejected: "border-status-rejected-border bg-status-rejected-bg",
-  draft: "border-status-draft-border bg-status-draft-bg",
-} as const;
+const OUTCOME_BADGE: Record<ReturnType<typeof auditOutcomeTone>, { tone: BadgeTone; Icon: typeof CheckCircle2 }> = {
+  accepted: { tone: "ok", Icon: CheckCircle2 },
+  rejected: { tone: "err", Icon: OctagonX },
+  draft: { tone: "warn", Icon: HelpCircle },
+};
 
-const inputClass = "rounded-md border border-grid-line bg-pure-white px-2 py-1 text-xs text-slate-text";
+const th = "px-3 py-2 text-left text-xs font-semibold text-muted";
+const td = "px-3 py-2 align-top";
 
 export function AuditPanel() {
   const [event, setEvent] = useState("");
@@ -38,31 +45,40 @@ export function AuditPanel() {
   const [events, setEvents] = useState<AuditEventWire[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PanelFailure | null>(null);
 
   const load = useCallback(
     async (more: boolean) => {
       setIsLoading(true);
-      setLoadError(null);
+      setFailure(null);
       try {
         const qs = buildAuditQuery({ event, consultationId }, more ? cursor : null);
         const { ok, status, data } = await apiRequest(`/api/audit-events${qs}`, { cache: "no-store" });
         if (!ok) {
           if (!more) setEvents(null);
-          setLoadError(auditErrorMessage(status));
+          setFailure(
+            panelFailure(status, {
+              title: status === 400 ? "Los filtros no son válidos" : "No se pudo leer el registro de auditoría",
+              text: status === 503 ? "No se muestra una lista a medias. Intente de nuevo en un minuto." : auditErrorMessage(status),
+            }),
+          );
           return;
         }
         const parsed = parseAuditResponse(data);
         if (parsed === null) {
           if (!more) setEvents(null);
-          setLoadError("El servidor devolvió una respuesta inesperada. No se muestra la lista para no dar una falsa tranquilidad.");
+          setFailure({
+            kind: "error",
+            title: "El servidor devolvió una respuesta inesperada",
+            text: "No se muestra la lista para no dar una falsa tranquilidad. Pulse «Buscar» para intentar de nuevo.",
+          });
           return;
         }
         setEvents((prev) => (more && prev ? mergeAuditPages(prev, parsed.events) : parsed.events));
         setCursor(parsed.nextCursor);
       } catch {
         if (!more) setEvents(null);
-        setLoadError("Error de red al consultar la auditoría.");
+        setFailure({ kind: "error", title: "No se pudo leer el registro de auditoría", text: "Error de red al consultar la auditoría. Revise la conexión y pulse «Buscar»." });
       } finally {
         setIsLoading(false);
       }
@@ -70,77 +86,129 @@ export function AuditPanel() {
     [event, consultationId, cursor],
   );
 
-  return (
-    <section className="flex w-full max-w-md flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-3">
-      <div className="flex items-center justify-between border-b border-grid-line pb-2">
-        <h2 className="text-base font-semibold text-slate-text">Auditoría</h2>
-        <button
-          type="button"
-          onClick={() => void load(false)}
-          disabled={isLoading}
-          className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50"
-        >
-          {isLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />} Buscar
-        </button>
-      </div>
+  const hasFilters = event !== "" || consultationId.trim() !== "";
+  const clearFilters = () => {
+    setEvent("");
+    setConsultationId("");
+    setEvents(null);
+    setCursor(null);
+    setFailure(null);
+  };
 
-      <div className="flex gap-2">
-        <select aria-label="Tipo de evento" value={event} onChange={(e) => setEvent(e.target.value)} className={`${inputClass} flex-1`}>
+  return (
+    <PanelCard title="Auditoría" wide meta="Hora de Colombia · más recientes primero">
+      <PanelPurpose>ver quién emitió, anuló, desbloqueó o cambió la configuración, y cuándo.</PanelPurpose>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="audit-event" className="text-xs font-semibold text-muted">Tipo</label>
+        <select id="audit-event" value={event} onChange={(e) => setEvent(e.target.value)} className={`${selectClasses()} !w-56`}>
           {AUDIT_EVENT_FILTERS.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+        <label htmlFor="audit-consultation" className="text-xs font-semibold text-muted">Consulta</label>
         <input
-          aria-label="Consulta"
+          id="audit-consultation"
           placeholder="N.º de consulta"
           value={consultationId}
           onChange={(e) => setConsultationId(e.target.value)}
-          className={`${inputClass} w-32`}
+          className={`${inputClasses()} !w-36`}
         />
+        <Button size="sm" onClick={() => void load(false)} disabled={isLoading}>
+          {isLoading && !events ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Search className="h-3.5 w-3.5" aria-hidden="true" />} Buscar
+        </Button>
       </div>
 
-      <p className="text-[11px] text-muted">
-        Rastro de emisiones, liberaciones, cambios de configuración e inicios de sesión. Más recientes primero; hora de Bogotá.
-      </p>
+      {failure && (
+        <PanelFailureAlert
+          failure={failure}
+          sessionText="Vuelva a entrar para ver la auditoría."
+          forbiddenText="Si necesita ver la auditoría, pídaselo a administración."
+        />
+      )}
 
-      {loadError && (
-        <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg p-2 text-xs text-status-rejected-text" role="alert">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{loadError}</span>
+      {events === null && !failure && !isLoading && (
+        <div className="flex items-center gap-2 rounded-md border border-grid-line px-3 py-4 text-[13px] text-muted">
+          <List className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Elija los filtros y pulse <b className="font-semibold text-slate-text">Buscar</b>.
+          </span>
+        </div>
+      )}
+
+      {events === null && !failure && isLoading && (
+        <div className="flex items-center gap-2 text-[13px] text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Buscando…
         </div>
       )}
 
       {events && events.length === 0 && (
-        <p className="rounded-md border border-grid-line bg-cool-grey px-2 py-1.5 text-xs text-muted">Sin eventos.</p>
-      )}
-
-      {events && events.length > 0 && (
-        <div className="flex flex-col gap-2">
-          {events.map((e) => {
-            return (
-              <div key={e.id} className={`flex flex-col gap-0.5 rounded-md border p-2 ${TONE_CLASS[auditOutcomeTone(e.outcome)]}`}>
-                <span className="text-xs font-semibold text-slate-text">
-                  {e.event} · {describeAuditOutcome(e.outcome)}
-                </span>
-                <span className="text-2xs text-muted">
-                  {formatAuditTime(e.occurredAt)} · {describeAuditRole(e.actorRole)}
-                </span>
-                {describeAuditContext(e) && <span className="text-2xs text-muted">{describeAuditContext(e)}</span>}
-              </div>
-            );
-          })}
-          {cursor && (
-            <button
-              type="button"
-              onClick={() => void load(true)}
-              disabled={isLoading}
-              className="rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50"
-            >
-              Cargar más
-            </button>
+        <div className="flex flex-col items-start gap-2 rounded-md border border-grid-line px-3 py-4 text-[13px] text-muted">
+          <p className="flex items-center gap-2 font-semibold text-slate-text">
+            <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+            {hasFilters ? "Ningún evento coincide con estos filtros" : "Todavía no hay eventos registrados"}
+          </p>
+          {hasFilters && <p>Pruebe con otro tipo o quite el filtro de consulta.</p>}
+          {hasFilters && (
+            <Button size="sm" onClick={clearFilters}>
+              Quitar filtros
+            </Button>
           )}
         </div>
       )}
-    </section>
+
+      {events && events.length > 0 && (
+        <>
+          <div className="overflow-x-auto rounded-md border border-grid-line">
+            <table className="w-full border-collapse text-[13px] text-slate-text">
+              <thead className="bg-cool-grey">
+                <tr>
+                  <th scope="col" className={th}>Cuándo</th>
+                  <th scope="col" className={th}>Qué pasó</th>
+                  <th scope="col" className={th}>Quién</th>
+                  <th scope="col" className={th}>Consulta / documento</th>
+                  <th scope="col" className={th}>Resultado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-grid-line">
+                {events.map((e) => {
+                  const { tone, Icon } = OUTCOME_BADGE[auditOutcomeTone(e.outcome)];
+                  const technical = describeAuditTechnical(e);
+                  return (
+                    <tr key={e.id}>
+                      <td className={`${td} whitespace-nowrap`}>{formatAuditTime(e.occurredAt)}</td>
+                      <td className={td}>
+                        <span className="font-semibold">{describeAuditEvent(e.event)}</span>
+                        <span className="block break-all font-mono text-xs text-muted">{e.event}</span>
+                      </td>
+                      <td className={td}>{auditActorLabel(e.actorRole)}</td>
+                      <td className={td}>{describeAuditSubject(e) || "—"}</td>
+                      <td className={td}>
+                        <Badge tone={tone} icon={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}>
+                          {auditOutcomeLabel(e.outcome)}
+                        </Badge>
+                        {technical && (
+                          <details className="mt-1 text-xs text-muted">
+                            <summary className="cursor-pointer">Detalle técnico</summary>
+                            <span className="font-mono">{technical}</span>
+                          </details>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {cursor && (
+            <div>
+              <Button size="sm" onClick={() => void load(true)} disabled={isLoading}>
+                {isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />} Cargar más
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </PanelCard>
   );
 }

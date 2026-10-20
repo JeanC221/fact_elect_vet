@@ -301,7 +301,8 @@ export function buildAnnulmentHistory(
 export function annulmentToastMessage(creditNoteId: string, invoiceId: string, creditNoteStatus: InvoiceStatus): string {
   if (creditNoteStatus === "Rejected") return `La DIAN rechazó la nota crédito ${creditNoteId}; la factura ${invoiceId} NO quedó anulada.`;
   if (creditNoteStatus === "Accepted") return `Nota crédito ${creditNoteId} generada · Factura ${invoiceId} anulada`;
-  return `Nota crédito ${creditNoteId} generada con estado ${creditNoteStatus}; la factura ${invoiceId} sigue vigente hasta que la DIAN acepte la nota crédito.`;
+  // M-24: sin «Draft» (inglés): lo que recepción necesita saber es que falta la respuesta y que la factura sigue vigente.
+  return `Nota crédito ${creditNoteId} enviada; falta la respuesta de la DIAN. La factura ${invoiceId} sigue vigente hasta que la DIAN la acepte.`;
 }
 
 /** The fields of the server's partial credit-note response the history needs. */

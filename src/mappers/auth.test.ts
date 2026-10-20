@@ -20,8 +20,11 @@ describe("loginFormSchema", () => {
     expect(() => loginFormSchema.parse({ ...valid, email: "no-arroba" })).toThrow();
   });
 
-  it("rejects a password shorter than 8 characters", () => {
-    expect(() => loginFormSchema.parse({ ...valid, password: "abc123" })).toThrow();
+  it("14.20d: the login has no minimum length (a short password just fails as «incorrecta»), but an empty one is refused", () => {
+    expect(loginFormSchema.parse({ ...valid, password: "abc123" }).password).toBe("abc123");
+    const empty = loginFormSchema.safeParse({ ...valid, password: "   " });
+    expect(empty.success).toBe(false);
+    expect(empty.success ? "" : empty.error.issues[0].message).toBe("Escriba su contraseña");
   });
 
   it("trims surrounding whitespace on email and password", () => {

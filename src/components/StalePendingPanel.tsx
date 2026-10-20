@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { AlertTriangle, Loader2, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, HelpCircle, Loader2, OctagonX, Search } from "lucide-react";
 import {
   parseStalePendingResponse,
   describeProvetInvoice,
@@ -11,6 +11,23 @@ import {
   type StalePendingResponse,
 } from "@/mappers/stalePendingAdmin";
 import { apiRequest } from "@/services/apiClient";
+import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  PanelCard,
+  PanelFailureAlert,
+  PanelItem,
+  PanelItemHead,
+  PanelList,
+  PanelMeta,
+  PanelPurpose,
+  PanelSub,
+  RawMessage,
+  WhatToDo,
+  panelFailure,
+  type PanelFailure,
+} from "@/components/ui/AdminPanel";
 
 /**
  * Task 2.18 — consultations that left the queue's sync window without a DIAN
@@ -18,113 +35,138 @@ import { apiRequest } from "@/services/apiClient";
  * (no polling, no mount fetch — one load reads ~30 days of Provet). Read-only:
  * a row disappears once the consultation is emitted from the queue's flow.
  * Decisions live in `@/mappers/stalePending` and `@/mappers/stalePendingAdmin`.
+ * T14 14.18b (AD-09): solo presentación; el mensaje de Siigo va textual y envuelto.
  */
 
-const rowClass = "flex flex-col gap-0.5 rounded-md border p-2";
+const icon = "h-4 w-4 shrink-0";
+const alertIcon = "mt-0.5 h-4 w-4 shrink-0";
+
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export function StalePendingPanel() {
   const [data, setData] = useState<StalePendingResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PanelFailure | null>(null);
 
   const load = useCallback(async () => {
     setIsLoading(true);
-    setLoadError(null);
+    setFailure(null);
     try {
       const { ok, status, data: body } = await apiRequest("/api/stale-pending", { cache: "no-store" });
       if (!ok) {
         setData(null);
-        setLoadError(stalePendingErrorMessage(status));
+        setFailure(
+          panelFailure(status, {
+            title: status === 502 ? "No se pudo consultar Provet" : "No se pudo buscar los pendientes antiguos",
+            text: `${stalePendingErrorMessage(status)} Pulse «Buscar» de nuevo en un minuto.`,
+          }),
+        );
         return;
       }
       const parsed = parseStalePendingResponse(body);
       if (parsed === null) {
         setData(null);
-        setLoadError("El servidor devolvió una respuesta inesperada. No se muestra la lista para no dar una falsa tranquilidad.");
+        setFailure({
+          kind: "error",
+          title: "El servidor devolvió una respuesta inesperada",
+          text: "No se muestra la lista para no dar una falsa tranquilidad. Pulse «Buscar» para intentar de nuevo.",
+        });
         return;
       }
       setData(parsed);
     } catch {
       setData(null);
-      setLoadError("Error de red al consultar los pendientes antiguos.");
+      setFailure({ kind: "error", title: "No se pudo buscar los pendientes antiguos", text: "Error de red al consultar los pendientes antiguos. Revise la conexión y pulse «Buscar»." });
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   return (
-    <section className="flex w-full max-w-md flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-3">
-      <div className="flex items-center justify-between border-b border-grid-line pb-2">
-        <h2 className="text-base font-semibold text-slate-text">Pendientes antiguos</h2>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={isLoading}
-          className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50"
-        >
-          {isLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />} Buscar
-        </button>
-      </div>
+    <PanelCard
+      title="Pendientes antiguos"
+      actions={
+        <Button size="sm" onClick={() => void load()} disabled={isLoading}>
+          {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Search className="h-3.5 w-3.5" aria-hidden="true" />} Buscar
+        </Button>
+      }
+    >
+      <PanelPurpose>
+        encontrar consultas {data ? `de hace más de ${data.meta.syncWindowDays} días ` : "antiguas "}que ya no están en la cola y nunca se facturaron desde esta app. Solo consulta; no emite ni desbloquea nada. Puede tardar un minuto.
+      </PanelPurpose>
 
-      <p className="text-[11px] text-muted">
-        Consultas que ya salieron de la cola (más antiguas que la ventana de sincronización) y no tienen documento
-        DIAN emitido por esta aplicación. Solo consulta — no emite ni libera nada. Puede tardar.
-      </p>
+      {failure && (
+        <PanelFailureAlert
+          failure={failure}
+          sessionText="Vuelva a entrar para buscar; no se emitió ni se desbloqueó nada."
+          forbiddenText="Si necesita revisar estos pendientes, pídaselo a administración."
+        />
+      )}
 
-      {loadError && (
-        <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg p-2 text-xs text-status-rejected-text" role="alert">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{loadError}</span>
+      {isLoading && !data && !failure && (
+        <div className="flex items-center gap-2 text-[13px] text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Buscando en Provet… puede tardar un minuto.
         </div>
       )}
 
       {data && (
-        <p className="text-2xs text-muted">
-          Rango: modificadas entre hace {data.meta.syncWindowDays + data.meta.rangeDays} y {data.meta.syncWindowDays} días ·{" "}
-          {data.meta.provetConsultations} consultas revisadas en Provet.
-        </p>
+        <PanelMeta>
+          Se revisaron {data.meta.provetConsultations} consultas de Provet, de hace {data.meta.syncWindowDays} a {data.meta.syncWindowDays + data.meta.rangeDays} días.
+        </PanelMeta>
       )}
 
       {data && data.stale.length === 0 && data.openClaims.length === 0 && (
-        <p className="rounded-md border border-status-accepted-border bg-status-accepted-bg px-2 py-1.5 text-xs text-status-accepted-text">
-          No hay pendientes antiguos en el rango.
-        </p>
+        <Alert tone="ok" icon={<CheckCircle2 className={alertIcon} aria-hidden="true" />} title="No hay pendientes antiguos">
+          No hay consultas sin facturar en este rango.
+        </Alert>
       )}
 
       {data && data.openClaims.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold text-status-rejected-text">
-            Emisión sin confirmar ({data.openClaims.length}) — verifique en Siigo y en «Emisiones bloqueadas»
-          </h3>
-          {data.openClaims.map((r) => (
-            <div key={r.consultationId} className={`${rowClass} border-status-rejected-border bg-status-rejected-bg`}>
-              <span className="text-xs font-semibold text-slate-text">consulta #{r.consultationId}</span>
-              <span className="text-2xs text-muted">
-                {describeOpenClaim(r.claimStatus)} {formatConsultationAge(r.claimedAt)} · {describeProvetInvoice(r)}
-              </span>
-              {r.lastError && <span className="text-2xs text-muted">{r.lastError}</span>}
-            </div>
-          ))}
-        </div>
+        <>
+          <PanelSub tone="err" icon={<OctagonX className={icon} aria-hidden="true" />}>
+            Emisión sin confirmar ({data.openClaims.length})
+          </PanelSub>
+          <PanelList label="Emisión sin confirmar">
+            {data.openClaims.map((r) => (
+              <PanelItem key={r.consultationId} tone="err">
+                <PanelItemHead
+                  who={`Consulta #${r.consultationId}`}
+                  detail={`· ${describeProvetInvoice(r)}`}
+                  end={
+                    <Badge tone="err" icon={<HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />}>
+                      {sentence(describeOpenClaim(r.claimStatus))}
+                    </Badge>
+                  }
+                />
+                <PanelMeta>iniciada {formatConsultationAge(r.claimedAt)}</PanelMeta>
+                {r.lastError && <RawMessage label="Mensaje de Siigo (textual)">{r.lastError}</RawMessage>}
+                <WhatToDo>busque la factura en Siigo Nube y resuelva el bloqueo en «Emisiones bloqueadas», más arriba en esta página.</WhatToDo>
+              </PanelItem>
+            ))}
+          </PanelList>
+        </>
       )}
 
       {data && data.stale.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold text-status-draft-text">Sin documento DIAN ({data.stale.length})</h3>
-          {data.stale.map((r) => (
-            <div key={r.consultationId} className={`${rowClass} border-status-draft-border bg-status-draft-bg`}>
-              <span className="text-xs font-semibold text-slate-text">
-                consulta #{r.consultationId} · creada {formatConsultationAge(r.created)}
-              </span>
-              <span className="text-2xs text-muted">
-                {describeProvetInvoice(r)}
-                {r.finished ? "" : " · no finalizada en Provet"}
-                {r.claimStatus === "annulled" ? " · factura DIAN anterior anulada" : ""}
-              </span>
-            </div>
-          ))}
-        </div>
+        <>
+          <PanelSub tone="warn" icon={<AlertTriangle className={icon} aria-hidden="true" />}>
+            Nunca facturadas desde esta app ({data.stale.length})
+          </PanelSub>
+          <PanelList label="Nunca facturadas desde esta app">
+            {data.stale.map((r) => (
+              <PanelItem key={r.consultationId} tone="warn">
+                <PanelItemHead
+                  who={`Consulta #${r.consultationId}`}
+                  detail={`· ${describeProvetInvoice(r)}${r.finished ? "" : " · sin finalizar en Provet"}${r.claimStatus === "annulled" ? " · factura DIAN anterior anulada" : ""}`}
+                  end={<span className="text-xs text-muted">creada {formatConsultationAge(r.created)}</span>}
+                />
+              </PanelItem>
+            ))}
+          </PanelList>
+        </>
       )}
-    </section>
+    </PanelCard>
   );
 }

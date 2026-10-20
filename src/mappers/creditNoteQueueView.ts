@@ -58,7 +58,7 @@ const STATES: Record<CreditNoteQueueState, StatePresentation> = {
   ready: { label: "Lista para emitir", tone: "ok", actionable: true },
   needs_invoice: { label: "Falta la factura", tone: "warning", actionable: false },
   invoice_blocked: { label: "Factura bloqueada", tone: "warning", actionable: false },
-  full_reversal: { label: "Reversión total → Anular", tone: "warning", actionable: false },
+  full_reversal: { label: "Es devolución total", tone: "warning", actionable: false },
   invalid: { label: "Revisar en Provet", tone: "danger", actionable: false },
   in_progress: { label: "Emisión en curso", tone: "neutral", actionable: false },
   unknown: { label: "Resultado incierto", tone: "danger", actionable: false },
@@ -70,10 +70,14 @@ export function creditNoteStatePresentation(state: CreditNoteQueueState): StateP
 }
 
 export function alertLabel(item: Pick<CreditNoteQueueItem, "alert" | "businessDaysPending">, threshold: number): string {
-  if (item.businessDaysPending === null) return "VENCIDA · fecha desconocida";
-  if (item.alert === "overdue") return `VENCIDA · ${item.businessDaysPending} días hábiles (límite ${threshold})`;
-  if (item.businessDaysPending === 0) return "Pendiente desde hoy";
-  return `Pendiente · ${item.businessDaysPending} de ${threshold} días hábiles`;
+  if (item.businessDaysPending === null) return "Vencida · fecha desconocida";
+  const days = (n: number) => `${n} ${n === 1 ? "día hábil" : "días hábiles"}`;
+  if (item.alert === "overdue") {
+    const late = item.businessDaysPending - threshold;
+    return late > 0 ? `Vencida hace ${days(late)}` : "Vencida desde hoy";
+  }
+  const left = threshold - item.businessDaysPending;
+  return `${left === 1 ? "Queda" : "Quedan"} ${days(left)}`;
 }
 
 /** The six DIAN concepts, verbatim; 2 (Anulación) shown but disabled for a partial. */

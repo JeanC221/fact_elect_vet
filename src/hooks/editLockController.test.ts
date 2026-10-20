@@ -193,22 +193,25 @@ describe("EditLockNotice", () => {
   const render = (status: EditLockSnapshot["status"], holder: EditLockSnapshot["holder"] = null) =>
     renderToStaticMarkup(createElement(EditLockNotice, { status, holder, onClose: () => {}, onTakeover: () => {}, onDismiss: () => {} }));
 
-  it("other: offers Cerrar and Continuar de todos modos", () => {
+  it("other: offers Cerrar and La facturo yo (E-05)", () => {
     const html = render("other", { role: "employee", since: "2026-10-05T15:30:00.000Z", until: "2026-10-05T15:31:30.000Z" });
     expect(html).toContain("otro puesto (recepción) desde 10:30");
     expect(html).toContain("Cerrar");
-    expect(html).toContain("Continuar de todos modos");
+    expect(html).toContain("La facturo yo");
+    expect(html).not.toContain("Continuar de todos modos");
   });
   it("names the holder when the server sends a name, and says «otro puesto» when it does not", () => {
     const named = { role: "employee" as const, name: "Andrea", since: "2026-10-05T15:30:00.000Z", until: "2026-10-05T15:31:30.000Z" };
-    expect(render("other", named)).toContain("Andrea tiene abierta esta consulta desde 10:30. Si ambos la emiten, solo se acepta la primera.");
+    expect(render("other", named)).toContain("Andrea tiene abierta esta consulta desde 10:30");
     expect(render("lost", named)).toContain("Andrea tomó esta consulta desde 10:30");
     expect(render("other", { ...named, name: undefined })).toContain("otro puesto (recepción)");
+    expect(render("other", named)).toContain("Si las dos la emiten, solo vale la primera; la segunda queda bloqueada.");
   });
   it("lost and unknown: informative, dismissable, no takeover", () => {
     expect(render("lost")).toContain("tomó esta consulta");
     expect(render("unknown")).toContain("No se pudo comprobar");
-    expect(render("unknown")).not.toContain("Continuar de todos modos");
+    expect(render("unknown")).toContain("Puede seguir; si ve dudas, pregunte en recepción.");
+    expect(render("unknown")).not.toContain("La facturo yo");
   });
   it("held and idle render nothing", () => {
     expect(render("held")).toBe("");

@@ -1,6 +1,8 @@
-import { AlertTriangle } from "lucide-react";
+import { Pencil } from "lucide-react";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
 import { formatQueueTime } from "@/mappers/queueStateWire";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 
 interface EditLockNoticeProps extends EditLockSnapshot {
   onClose: () => void;
@@ -8,26 +10,30 @@ interface EditLockNoticeProps extends EditLockSnapshot {
   onDismiss: () => void;
 }
 
-const BOX = "flex flex-col gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text";
-const BTN = "rounded-md border border-grid-line bg-pure-white px-2 py-1 text-xs font-semibold text-slate-text hover:bg-cool-grey";
-
-/** What the warning says about the other workstation. */
-export function editLockMessage(status: EditLockSnapshot["status"], holder: EditLockSnapshot["holder"]): string | null {
+/** What the warning says about the other workstation: what happened (`title`) and what it means (`text`). */
+export function editLockMessage(status: EditLockSnapshot["status"], holder: EditLockSnapshot["holder"]): { title: string; text: string } | null {
   const roleLabel = holder?.role === "admin" ? "administración" : "recepción";
   const since = holder ? formatQueueTime(holder.since) : null;
   const from = since ? ` desde ${since}` : "";
   const name = holder?.name;
   if (status === "other") {
-    return name
-      ? `${name} tiene abierta esta consulta${from}. Si ambos la emiten, solo se acepta la primera.`
-      : `Esta consulta está abierta en otro puesto (${roleLabel})${from}. Si ambos la editan, el primero en emitir gana.`;
+    return {
+      title: name ? `${name} tiene abierta esta consulta${from}` : `Esta consulta está abierta en otro puesto (${roleLabel})${from}`,
+      text: "Si las dos la emiten, solo vale la primera; la segunda queda bloqueada. Pregúntele antes de seguir.",
+    };
   }
   if (status === "lost") {
-    return name
-      ? `${name} tomó esta consulta${from}. Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.`
-      : `Otro puesto (${roleLabel}) tomó esta consulta${from}. Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.`;
+    return {
+      title: name ? `${name} tomó esta consulta${from}` : `Otro puesto (${roleLabel}) tomó esta consulta${from}`,
+      text: "Puede seguir y emitir, pero revise que no la estén emitiendo en el otro puesto.",
+    };
   }
-  if (status === "unknown") return "No se pudo comprobar si otro puesto tiene abierta esta consulta.";
+  if (status === "unknown") {
+    return {
+      title: "No se pudo comprobar si otro puesto tiene abierta esta consulta",
+      text: "Puede seguir; si ve dudas, pregunte en recepción.",
+    };
+  }
   return null;
 }
 
@@ -39,21 +45,22 @@ export function EditLockNotice({ status, holder, onClose, onTakeover, onDismiss 
   const message = editLockMessage(status, holder);
   if (message === null) return null;
   return (
-    <div role="alert" className={BOX}>
-      <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{message}</span>
-      </div>
-      <div className="flex justify-end gap-2">
-        {status === "other" ? (
+    <Alert
+      tone="warn"
+      icon={<Pencil className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+      title={message.title}
+      actions={
+        status === "other" ? (
           <>
-            <button type="button" onClick={onClose} className={BTN}>Cerrar</button>
-            <button type="button" onClick={onTakeover} className={BTN}>Continuar de todos modos</button>
+            <Button variant="primary" size="sm" onClick={onClose}>Cerrar</Button>
+            <Button variant="secondary" size="sm" onClick={onTakeover}>La facturo yo</Button>
           </>
         ) : (
-          <button type="button" onClick={onDismiss} className={BTN}>Entendido</button>
-        )}
-      </div>
-    </div>
+          <Button variant="secondary" size="sm" onClick={onDismiss}>Entendido</Button>
+        )
+      }
+    >
+      {message.text}
+    </Alert>
   );
 }

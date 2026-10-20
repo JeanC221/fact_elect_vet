@@ -44,7 +44,7 @@ describe("dianCheckToastMessage", () => {
     [{ result: "checked", outcome: "accepted", entry: null }, /aceptó el documento FV-1/],
     [{ result: "checked", outcome: "rejected", entry: null }, /rechazó el documento FV-1.*Siigo Nube/],
     [{ result: "checked", outcome: "unchanged", entry: row("A", "Rejected") }, /sigue rechazado/],
-    [{ result: "checked", outcome: "unchanged", entry: row("A", "Draft") }, /sigue sin respuesta de la DIAN\.$/],
+    [{ result: "checked", outcome: "unchanged", entry: row("A", "Draft") }, /sigue sin respuesta de la DIAN\. Es normal hasta 1 hora; la app vuelve a preguntar sola\.$/],
     // A concurrent pass settled it first (`row_changed`): the row says so, not «pending».
     [{ result: "checked", outcome: "unchanged", entry: row("A", "Accepted") }, /ya está aceptado/],
     [{ result: "checked", outcome: "unchanged", entry: null }, /sin cambios en el estado DIAN/],

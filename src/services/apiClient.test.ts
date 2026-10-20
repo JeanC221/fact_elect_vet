@@ -109,3 +109,20 @@ describe("apiRequest — response handling", () => {
     expect(result.data).toEqual({ current: { updatedAt: "2026-09-15" } });
   });
 });
+
+describe("apiRequest — sesión vencida (T14 14.7)", () => {
+  it("avisa a los oyentes solo con 401 y no cambia el resultado", async () => {
+    const { onSessionExpired } = await import("./apiClient");
+    const listener = vi.fn();
+    const off = onSessionExpired(listener);
+    fetchMock.mockResolvedValue(res({ error: { message: "Sesión requerida." } }, 403));
+    await apiRequest("/api/x");
+    expect(listener).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(res({ error: { message: "Sesión requerida." } }, 401));
+    expect(await apiRequest("/api/x")).toEqual({ ok: false, status: 401, data: { error: { message: "Sesión requerida." } } });
+    expect(listener).toHaveBeenCalledTimes(1);
+    off();
+    await apiRequest("/api/x");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

@@ -18,10 +18,14 @@ const PAGE_PROPS = {
 function html(entries: InvoiceHistoryEntry[], props: Record<string, unknown> = {}): string {
   return renderToStaticMarkup(createElement(InvoiceHistory, { ...PAGE_PROPS, entries, rows: [], total: entries.length, now: NOW, ...props }));
 }
+/** The row plus the rejection-reason row under it (H-05), up to the next document row. */
 function tr(markup: string, id: string): string {
-  const m = markup.split("<tr ").find((c) => c.includes(`title="${id}"`));
-  if (!m) throw new Error(`row ${id} not rendered`);
-  return m;
+  const chunks = markup.split("<tr ");
+  const i = chunks.findIndex((c) => c.includes(`title="${id}"`));
+  if (i < 0) throw new Error(`row ${id} not rendered`);
+  let end = i + 1;
+  while (end < chunks.length && !chunks[end].includes("title=\"")) end++;
+  return chunks.slice(i, end).join("<tr ");
 }
 
 describe("InvoiceHistory — DIAN state per row (11.11)", () => {
@@ -29,9 +33,9 @@ describe("InvoiceHistory — DIAN state per row (11.11)", () => {
 
   it("Rejected: label, detail, last check and the Siigo Nube instruction", () => {
     const r = tr(html([rejected]), "R");
-    expect(r).toContain("Rechazada por la DIAN");
+    expect(r).toContain("Rechazada");
     expect(r).toContain("NIT del adquirente inválido");
-    expect(r).toContain("Última consulta DIAN: hace 15 min");
+    expect(r).toContain("Última consulta a la DIAN: hace 15 min");
     expect(r).toContain("reenvíela desde Siigo Nube");
   });
   it("Rejected without dian_errors: no detail block", () => {
@@ -49,11 +53,11 @@ describe("InvoiceHistory — DIAN state per row (11.11)", () => {
     const noStamp = entry("N", { documentKind: "invoice" });
     const accepted = entry("A", { status: "Accepted", stampRequested: true, documentKind: "invoice" });
     const m = html([eligible, noStamp, accepted, rejected], { onCheckDian: () => {} });
-    expect(tr(m, "E")).toContain('aria-label="Consultar DIAN"');
-    expect(tr(m, "R")).toContain('aria-label="Consultar DIAN"');
-    expect(tr(m, "N")).not.toContain("Consultar DIAN");
-    expect(tr(m, "A")).not.toContain("Consultar DIAN");
-    expect(tr(html([eligible]), "E")).not.toContain("Consultar DIAN");
+    expect(tr(m, "E")).toContain('aria-label="Preguntar a la DIAN"');
+    expect(tr(m, "R")).toContain('aria-label="Preguntar a la DIAN"');
+    expect(tr(m, "N")).not.toContain("Preguntar a la DIAN");
+    expect(tr(m, "A")).not.toContain("Preguntar a la DIAN");
+    expect(tr(html([eligible]), "E")).not.toContain("Preguntar a la DIAN");
   });
 });
 
@@ -98,16 +102,70 @@ describe("InvoiceHistory — server page (13.13)", () => {
   it("shows the server's total and does not slice the rows it is given", () => {
     const entries = Array.from({ length: 20 }, (_, i) => entry(`P${i}`));
     const m = html(entries, { total: 142 });
-    expect(m).toContain("142 resultados");
+    expect(m).toContain("142 documentos");
     expect(entries.every((e) => m.includes(`title="${e.invoiceId}"`))).toBe(true);
   });
-  it("a failed read says so instead of «Sin facturas emitidas»", () => {
-    const m = html([], { loadError: "No se pudo consultar el historial de facturas." });
-    expect(m).toContain("No se pudo consultar el historial");
-    expect(m).not.toContain("Sin facturas emitidas");
+  it("a failed read says so instead of «Todavía no hay documentos»", () => {
+    const m = html([], { loadError: "Es un problema de conexión con el servidor." });
+    expect(m).toContain("No se pudo cargar el historial");
+    expect(m).toContain("Es un problema de conexión");
+    expect(m).not.toContain("Todavía no hay documentos");
+    expect(m).not.toContain("Ningún documento coincide");
   });
-  it("empty without filters vs empty with a search", () => {
-    expect(html([])).toContain("Sin facturas emitidas");
-    expect(html([], { search: "zzz" })).toContain("Sin resultados para la búsqueda");
+  it("empty without filters vs empty with a search (H-03)", () => {
+    expect(html([])).toContain("Todavía no hay documentos");
+    const m = html([], { search: "zzz", status: "Annulled" });
+    expect(m).toContain("Ningún documento coincide");
+    expect(m).toContain("No hay documentos anulados con «zzz».");
+    expect(m).not.toContain("Todavía no hay documentos");
+  });
+});
+
+describe("InvoiceHistory — presentation (T14 H-01…H-06)", () => {
+  const cn = entry("N", { status: "Accepted", documentKind: "credit_note", formSnapshot: { paidAmount: 85000 } as InvoiceHistoryEntry["formSnapshot"] });
+  const partial = entry("P", { status: "Accepted", documentKind: "partial_credit_note", formSnapshot: { paidAmount: 310000 } as InvoiceHistoryEntry["formSnapshot"] });
+  const inv = entry("F", { status: "Accepted", documentKind: "invoice", formSnapshot: { paidAmount: 85000 } as InvoiceHistoryEntry["formSnapshot"] });
+
+  it("H-01: total as pesos, «−» on a credit note, «—» on a partial one (its row carries the original invoice's amount)", () => {
+    const m = html([inv, cn, partial]);
+    expect(tr(m, "F")).toContain("$85.000");
+    expect(tr(m, "F")).not.toContain("−");
+    expect(tr(m, "N")).toContain("− $85.000");
+    expect(tr(m, "P")).not.toContain("$310.000");
+  });
+  it("H-01: the document kind under the number; «Draft» reads «Esperando respuesta»; «Anular» is a labelled button", () => {
+    const m = html([inv, cn, partial, entry("W")], { onAnnul: () => {} });
+    expect(tr(m, "F")).toContain("Factura");
+    expect(tr(m, "N")).toContain("Nota crédito");
+    expect(tr(m, "P")).toContain("Nota crédito parcial");
+    expect(tr(m, "W")).toContain("Esperando respuesta");
+    expect(m).not.toContain("Borrador");
+    expect(tr(m, "F")).toMatch(/>Anular<\/button>/);
+  });
+  it("H-01: the filter reads «Esperando respuesta» and the count says «documentos»", () => {
+    const m = html([inv]);
+    expect(m).toContain("Filtrar por estado");
+    expect(m).toContain("Aceptados");
+    expect(m).toContain("1 documento");
+  });
+  it("H-02: first load shows skeleton rows; a page change says «Actualizando…»", () => {
+    expect(html([], { isLoading: true })).toContain('aria-busy="true"');
+    expect(html([], { isLoading: true })).toContain("Cargando…");
+    expect(html([inv], { isRefreshing: true })).toContain("Actualizando…");
+    expect(html([inv])).not.toContain("Actualizando…");
+  });
+  it("H-04: error with a retry button, and the old rows stay visible with the time of their data", () => {
+    const m = html([inv], { loadError: "x", onRetry: () => {}, loadedAt: new Date("2026-10-06T15:41:00Z").getTime() });
+    expect(m).toContain("Reintentar ahora");
+    expect(m).toContain('role="alert"');
+    expect(m).toContain("Datos de las 10:41");
+    expect(m).toContain('title="F"');
+  });
+  it("H-05: the DIAN text is shown verbatim, under the row, with what to do", () => {
+    const r = tr(html([entry("R", { status: "Rejected", dianErrors: "Regla FAJ43b: El NIT no existe." })]), "R");
+    expect(r).toContain("Mensaje de la DIAN (textual)");
+    expect(r).toContain("Regla FAJ43b: El NIT no existe.");
+    expect(r).toContain("Qué hacer");
+    expect(r).toContain("Ocultar motivo");
   });
 });

@@ -192,7 +192,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       items.push({ ...base, state, message, ...extra });
 
     if (claim?.status === "pending") {
-      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, revise el panel de Emisiones Bloqueadas.");
+      push("in_progress", "Emisión en curso desde otro dispositivo (o interrumpida). Si no avanza, avise a administración (Ajustes → Emisiones bloqueadas).");
       continue;
     }
     if (claim?.status === "unknown" && claim.siigoCreditNoteId) {
@@ -201,7 +201,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (claim?.status === "unknown") {
-      push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y resuélvalo en Emisiones Bloqueadas.`);
+      push("unknown", `Resultado incierto del último intento${claim.lastError ? ` (${claim.lastError})` : ""}. Verifique en Siigo Nube y avise a administración (Ajustes → Emisiones bloqueadas).`);
       continue;
     }
     if (claim?.status === "rejected") {
@@ -213,7 +213,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
       continue;
     }
     if (!invoiceClaim) {
-      push("needs_invoice", `Emita primero la factura de la consulta #${consultationId}. La nota crédito se habilita cuando la factura exista en Siigo.`);
+      push("needs_invoice", `Facture primero la consulta #${consultationId}.`);
       continue;
     }
     if (invoiceClaim.status !== "emitted") {
@@ -223,7 +223,7 @@ export function buildCreditNoteQueue(input: CreditNoteQueueInput): CreditNoteQue
     if (analysis.kind === "full") {
       push(
         "full_reversal",
-        `Provet revirtió la factura completa. Anúlela con el botón Anular del historial (factura ${invoiceClaim.invoiceId ?? "—"}); no se emite desde aquí.`,
+        "Anule la factura desde el historial.",
         { siigoInvoiceId: invoiceClaim.invoiceId },
       );
       continue;

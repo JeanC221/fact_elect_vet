@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
+import { ReconciliationBar } from "@/components/ReconciliationBar";
 import { quickEditFormSchema, quickEditFormStoredSchema, buildInvoicePayloadFromQuickEdit, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
 import { IDENTIFICATION_TYPES, identificationTypes } from "@/mappers/identificationTypes";
 
@@ -109,7 +110,7 @@ describe("QuickEditDrawer address and city (9.10)", () => {
     gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {},
   }));
   const selectedCity = (out: string) => out.match(/data-testid="city-select"[^>]*>.*?<option value="([^"]*)" selected=""/)?.[1] ?? "";
-  const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>Emitir Factura/.test(out);
+  const emitDisabled = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
 
   it("Provet's street prefilled and its city preselected by exact match; Provet's text shown", () => {
     const out = render(detail({ customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }), "barranquilla");
@@ -142,20 +143,33 @@ describe("QuickEditDrawer address and city (9.10)", () => {
 });
 
 describe("QuickEditDrawer — unmapped items (10.10)", () => {
-  const render = (unmappedItems?: { name: string; code: string; reason: "no_mapping" | "product_not_in_catalog" | "fallback_not_in_catalog" }[]) =>
+  const render = (unmappedItems?: { name: string; code: string; reason: "no_mapping" | "product_not_in_catalog" | "fallback_not_in_catalog" }[], isAdmin = false) =>
     renderToStaticMarkup(createElement(QuickEditDrawer, {
+      isAdmin,
       detail: detail({ customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }), isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1, unmappedItems,
       gate: { mode: "sandbox", modeConfirmed: true, canEmit: true, reason: null } as never,
       onClose: () => {}, onSubmit: () => {},
     }));
-  const submitDisabled = (out: string) => /<button type="button"[^>]*disabled=""[^>]*>Emitir Factura/.test(out);
+  const submitDisabled = (out: string) => /<button type="button"[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
 
   it("names each unmapped line and blocks the button before submit", () => {
     const out = render([{ name: "Consulta", code: "P1", reason: "no_mapping" }]);
     expect(out).toContain('data-testid="unmapped-items"');
     expect(out).toContain("«Consulta» (código P1 sin mapear)");
-    expect(out).toContain("Ajustes → Mapeo de Catálogo");
     expect(submitDisabled(out)).toBe(true);
+  });
+
+  it("E-04: reception is told to ask administration (no link to a screen it cannot open); admin keeps the text and the link", () => {
+    const items = [{ name: "Consulta", code: "P1", reason: "no_mapping" as const }];
+    const rec = render(items);
+    expect(rec).toContain("«Consulta» no tiene producto en Siigo");
+    expect(rec).toContain("Avise a administración");
+    expect(rec).toContain("Detalle para administración");
+    expect(rec).toContain("Sin producto en Siigo</span>");
+    expect(rec).not.toContain("/settings/mapping");
+    const adm = render(items, true);
+    expect(adm).toContain("Ajustes → Mapeo de Catálogo");
+    expect(adm).toContain('href="/settings/mapping"');
   });
 
   it("with every line mapped, no notice and the button stays enabled", () => {
@@ -163,5 +177,134 @@ describe("QuickEditDrawer — unmapped items (10.10)", () => {
     expect(out).not.toContain("unmapped-items");
     expect(submitDisabled(out)).toBe(false);
     expect(submitDisabled(render())).toBe(false);
+  });
+});
+
+describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
+  const render = (d: QuickEditDetail, over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(QuickEditDrawer, {
+    detail: d, isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1,
+    gate: { mode: "production", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {}, ...over,
+  }));
+  const ready = detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 85000 }], customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } });
+
+  it("E-01: title says who is billed; footer carries the summary, the value on the button and the mode", () => {
+    const out = render(ready);
+    expect(out).toContain("Facturar consulta #C1");
+    expect(out).toContain("María José Pérez Gómez · Firulais");
+    expect(out).toContain("Total $ 85.000 · Pagado $ 85.000");
+    expect(out).toContain("Cuadra");
+    expect(out).toContain("Emitir factura de $ 85.000");
+    expect(out).toContain("Producción · facturas reales");
+    expect(out).toContain("Ctrl+Enter emite · Esc cierra");
+    expect(out).not.toContain("missing-reasons");
+  });
+
+  it("E-01: fields are grouped and labelled for their inputs", () => {
+    const out = render(ready);
+    for (const t of ["Cliente", "Pago", "Lo que se factura", "Tipo de documento", "Número de documento", "Forma de pago", "Valor pagado"]) expect(out).toContain(t);
+    expect(out).toMatch(/<label for="qe-email"[^>]*>Correo<\/label><input[^>]*id="qe-email"/);
+  });
+
+  it("E-01: address, city and responsibility stay folded when valid, open on their own when not", () => {
+    expect(render(ready)).not.toMatch(/<details[^>]*open/);
+    expect(render(detail({ customer: { ...person, street: "", city: "Medellín" } }))).toMatch(/<details[^>]*open/);
+  });
+
+  it("E-02: a disabled button lists what is missing; the field errors wait for a touch", () => {
+    const out = render(detail({ email: "", identificationNumber: "", paymentMethod: "", customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }));
+    expect(out).toContain('data-testid="missing-reasons"');
+    for (const t of ["número de documento", "correo válido", "forma de pago"]) expect(out).toContain(`>${t}</button>`);
+    expect(out).not.toContain("Revise el correo");
+    expect(out).not.toContain("Escriba el correo");
+    expect(emitDisabledAny(out)).toBe(true);
+  });
+
+  it("E-03: an unbalanced payment says the gap in words, in formatted pesos", () => {
+    const out = render(ready);
+    expect(out).not.toContain("reconciliation-bar");
+    const short = renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85000, paidAmount: 80000 }));
+    expect(short).toContain("Faltan $ 5.000");
+    expect(short).toContain("$ 80.000");
+    expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85000, paidAmount: 90000 }))).toContain("Sobran $ 5.000");
+    expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85000, paidAmount: 85000 }))).toContain("Cuadra");
+  });
+});
+
+const emitDisabledAny = (out: string) => /<button[^>]*disabled=""[^>]*>(<svg[^>]*>.*?<\/svg>)?Emitir factura de/.test(out);
+
+describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
+  const render = (over: Record<string, unknown> = {}, d: QuickEditDetail = ready) => renderToStaticMarkup(createElement(QuickEditDrawer, {
+    detail: d, isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1,
+    gate: { mode: "production", modeConfirmed: true, canEmit: true, reason: "confirmed" } as never, onClose: () => {}, onSubmit: () => {}, ...over,
+  }));
+  const ready = detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 85000 }], customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } });
+
+  it("E-09: the translated message is the title; Siigo's raw text is folded below it, never instead of it", () => {
+    const out = render({ errorMessage: "El dígito de verificación no corresponde al NIT", errorDetail: "The identification check digit is invalid.", errorCode: "invalid_nit_dv", errorQuickAction: "edit_identification" });
+    expect(out).toContain("El dígito de verificación no corresponde al NIT");
+    expect(out).toMatch(/<summary[^>]*>Mensaje de Siigo \(textual\)<\/summary>The identification check digit is invalid\./);
+    expect(out).toContain("Corregir documento");
+    expect(out).toContain("Reintentar emisión de $ 85.000");
+  });
+
+  it("E-08: a DIAN rejection quotes the DIAN text, says what to do and locks the button with the reason", () => {
+    const out = render({ errorMessage: "La DIAN rechazó la factura FE-1-2191. No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.", errorCode: "rejected", errorDetail: "Regla FAD06: El correo del adquiriente no es válido." });
+    expect(out).toContain("La DIAN rechazó la factura FE-1-2191");
+    expect(out).toContain("Mensaje de la DIAN (textual)");
+    expect(out).toContain("Regla FAD06: El correo del adquiriente no es válido.");
+    expect(out).toContain("<b>Qué hacer:</b> No la vuelva a emitir aquí");
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Rechazada: se corrige en Siigo Nube</);
+    // No DIAN text came back: the box is left out, the rest stays.
+    expect(render({ errorMessage: "La DIAN rechazó la factura 9. No la vuelva a emitir aquí.", errorCode: "rejected" })).not.toContain("Mensaje de la DIAN");
+  });
+
+  it("E-10: an unknown outcome is the only thing to read; the button becomes «Cerrar el panel» and no retry is offered", () => {
+    const out = render({ errorMessage: "No sabemos si la factura se creó. No la vuelva a emitir: la cola mostrará el resultado en unos segundos.", errorCode: "emission_response_lost", emissionBlocked: true });
+    expect(out).toContain("No sabemos si la factura se creó");
+    expect(out).toContain("Si en 30 minutos sigue «Resultado sin confirmar», avise a administración");
+    expect(out).toContain("Cerrar el panel");
+    expect(out).not.toContain("No enviada");
+    expect(out).not.toContain("Emitir factura de");
+    expect(out).not.toContain("Reintentar emisión");
+  });
+
+  it("E-07: emitting shows progress in the footer (retry n of m), no blur layer, form kept visible", () => {
+    const out = render({ isSubmitting: true, retryAttempt: 2, maxRetries: 5 });
+    expect(out).toContain("Emitiendo la factura a la DIAN…");
+    expect(out).toContain("Siigo está ocupado. Reintentando: intento 2 de 5.");
+    expect(out).toContain("No cierre el panel ni recargue.");
+    expect(out).not.toContain("backdrop-blur");
+    expect(out).toContain("María José");
+  });
+
+  it("E-06: a row already invoiced elsewhere gets a title, a «Cerrar» button and the reason on the locked button", () => {
+    const out = render({ queueStateStatus: "ok", rowState: { state: "FACTURADO", reason: null, invoiceId: "FE-1-2187" } });
+    expect(out).toContain("Ya está facturada");
+    expect(out).toContain("Esta consulta ya fue facturada (factura FE-1-2187) desde otro puesto.");
+    expect(out).toContain("No se puede emitir: ya está facturada");
+  });
+
+  it("E-11: an unconfirmed mode blocks with the reason on the button and a «Reintentar» action", () => {
+    const out = render({ gate: { mode: "sandbox", modeConfirmed: false, canEmit: false, reason: "unconfirmed" }, onRetryMode: () => {} });
+    expect(out).toContain("Bloqueado hasta confirmar el modo");
+    expect(out).toContain("Reintentar");
+  });
+
+  it("E-12: mismatch names both figures; the checkbox names the figure it confirms", () => {
+    const out = render({}, detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 70000 }], totalMismatch: { expectedTotal: 85000, itemsTotal: 70000, deltaCents: 1500000 }, customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }));
+    expect(out).toContain("Los totales de Provet no cuadran");
+    expect(out).toContain("La factura de Provet dice");
+    expect(out).toContain("$ 85.000");
+    expect(out).toContain("Las líneas suman");
+    expect(out).toContain("Revisé las líneas: el valor a facturar es <b>$ 70.000</b>");
+    expect(out).not.toContain("neto");
+  });
+
+  it("E-04: missing Siigo settings — reception cannot fix them and is told so", () => {
+    const out = render({ documentTypeId: undefined });
+    expect(out).toContain("Falta una configuración de Siigo");
+    expect(out).toContain("usted no puede arreglarlo desde aquí");
+    expect(out).not.toContain("/settings/mapping");
+    expect(render({ documentTypeId: undefined, isAdmin: true })).toContain("Falta configurar el tipo de documento");
   });
 });

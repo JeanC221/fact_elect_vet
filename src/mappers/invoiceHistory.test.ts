@@ -155,8 +155,9 @@ describe("annulmentToastMessage (11.9a)", () => {
   });
   it("Draft → the invoice stays valid until the DIAN accepts the credit note (never «se marcó anulada»)", () => {
     const msg = annulmentToastMessage("NC-1", "INV-1", "Draft");
-    expect(msg).toBe("Nota crédito NC-1 generada con estado Draft; la factura INV-1 sigue vigente hasta que la DIAN acepte la nota crédito.");
+    expect(msg).toBe("Nota crédito NC-1 enviada; falta la respuesta de la DIAN. La factura INV-1 sigue vigente hasta que la DIAN la acepte.");
     expect(msg).not.toContain("anulada");
+    expect(msg).not.toContain("Draft");
   });
 });
 

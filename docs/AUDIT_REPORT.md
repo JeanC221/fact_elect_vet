@@ -8275,6 +8275,486 @@ no se corrió en esta microtarea (solo docs); la última medición de bundle es 
 
 ---
 
+## 15. Tarea 14 — Pulido de UI/UX (desglose)
+
+Planificación (2026-10-19, Opus, sesión de solo investigación y mockups, base `06990d8`). Pedido de Jean: que la app se
+vea como lo que es (software de facturación de una clínica: sobrio, claro, denso, sin adornos) y sea **más amigable**
+para recepción y para Andrea, **sin rediseñar**: mismas pantallas, misma estructura, cada acción en el mismo lugar. Todos
+los estados cuentan (carga, vacío, éxito, advertencia, error, caídas, 429, sesión vencida, sin conexión, otro PC, respuesta
+perdida, rechazo DIAN, confirmaciones irreversibles, modo Pruebas/Producción). **No se tocó `src/`.**
+
+> **Estado: APROBADO (Jean, 2026-10-19: «me gusta todo, vamos con eso»).** Todas las propuestas A de los mockups quedan
+> aprobadas; en cada decisión ⚠ rige **la recomendación** (tabla de §15.5). Las opciones B (E-01B, H-07B, AD-04B) quedan
+> **descartadas**: eran alternativas que no recomendé. §15.4 ya no es borrador: se ejecuta en orden, una microtarea por sesión.
+
+### 15.1 Entregables de esta sesión
+
+| Qué | Dónde |
+|---|---|
+| Mockups «antes → propuesta», autónomos (CSS/JS en línea, sin dependencias externas), 1366×768 y 1920×1080, datos ficticios | `docs/ui/mockups/*.html` (fuente en `docs/ui/mockups/_src/`, se regeneran con `node docs/ui/mockups/_src/build.mjs`) |
+| Capturas «antes» de cada pantalla y estado (Playwright, `next start` + Postgres 16 local con TLS, APIs interceptadas, datos ficticios) | `docs/ui/antes/*.png` (**159**, 2026-10-19; login re-capturado tras el corte por límite de uso) + `docs/ui/antes/INDICE.md` (cómo se forzó cada estado). 75 tarjetas; las opciones B (E-01B, H-07B, AD-04B) muestran la misma captura que su A. Sin captura (no se pudieron forzar): L-05, L-07, L-10, Q-04, A-07 |
+| Investigación (fuentes) · diagnóstico · sistema visual · decisiones ⚠ | `docs/ui/mockups/index.html` |
+| Tabla de 38 mensajes hoy → propuesta, con su origen | `docs/ui/mockups/07-mensajes.html` |
+
+IDs de los mockups: **L-** login (10) · **Q-** cola, menú y avisos globales (11) · **E-** panel de emisión (13 + E-01B) ·
+**H-** historial, anulación y notas crédito (13 + H-07B) · **A-** ajustes, credenciales, catálogo, perfil (13) ·
+**AD-** paneles de administración (12 + AD-04B) · **M-** mensajes (38).
+
+### 15.2 Diagnóstico (resumen; el detalle con archivo:línea está en cada tarjeta de los mockups)
+
+1. **El panel de emisión oculta el mensaje traducido:** `QuickEditDrawer.tsx:415` pinta `errorDetail ?? errorMessage` y
+   `page.tsx:468` le pasa el `detail` crudo de Siigo ⇒ se ve el texto del servidor (a veces inglés, o «payload», `page.tsx:358`)
+   en vez de la traducción de `errorTranslator.ts` (que está en `src/services/`, no en `src/mappers/`).
+2. **«Emitir Factura» se sale de la pantalla en 1366×768:** el pie está dentro del `<aside>` que desplaza
+   (`QuickEditDrawer.tsx:185,417`). Y se deshabilita sin motivo visible en varios casos (`:170,280,286,296`).
+3. **Errores pintados como éxito:** el toast es único, verde con ✓, 3 s, sin `role` (`page.tsx:155,473`), usado también para
+   rechazos DIAN y errores; en Catálogo igual (`mapping/page.tsx:456-460`).
+4. **Jerga y datos internos visibles:** `PROVET_TOKEN_URL`/`HTTP 502` (de `provetApi.ts` vía `useConsultationQueue.ts:149,188`),
+   «Sandbox · no timbra» (`emissionModeState.ts:166-168`), `stamp.send`/`.env`/§2.1 (Credenciales), «(registro sin claim)»
+   (`queueState.ts:250`), «Draft» (`invoiceHistory.ts:304`), «huérfanos», ids de evento crudos en Auditoría.
+5. **Producción cambia de color:** verde en `EmissionModeTag.tsx:8-12`, rojo en `CredentialsForm.tsx:23-26`.
+6. **Irreversibles:** anulación titulada con el GUID de Siigo, motivo preseleccionado, botón azul normal, Ctrl+Enter confirma;
+   tras respuesta perdida/409 el botón vuelve a activarse mientras el texto dice «no la vuelva a emitir»
+   (`CreditNoteModal.tsx:31,45,57,90`; igual en `PartialCreditNoteDrawer.tsx:118`). Cambio de modo y desbloqueo sin confirmación clara.
+7. **Estados que faltan:** sin internet se culpa a Provet (`useConsultationQueue.ts:28`); 401 = «Sesión requerida.» sin acción;
+   login sin red no dice nada (`LoginForm.tsx:41-48`); recargas de historial sin indicador; sin skeleton (spec 03 §6).
+8. **Consistencia y accesibilidad:** ~14 variantes de botón primario/secundario, 7 estilos de insignia, **97 usos de texto
+   de 10–11 px** (`text-2xs`, `text-[10px]`, `text-[11px]`) incluidos errores de validación y detalle de rechazos, **0
+   `focus-visible`** en `src/`, inputs con `focus:outline-none`, borde de campo `#E2E8F0` (1,23:1 sobre blanco), motivos solo en `title`.
+9. **Datos:** total del historial sin formato (`InvoiceHistory.tsx:165`), barra de cuadre con números crudos
+   (`ReconciliationBar.tsx:24-43`), las NC no se distinguen de las facturas, «$ X COP» doble, fechas `YYYY-MM-DD`.
+
+### 15.3 Sistema visual mínimo (propuesta)
+
+Misma paleta del spec 03 + **4 tokens** (`danger` #B42318/#912018 · `info` #0B3D91/#E8F0FC/#B3CCF2 · `input-border`
+#8090A6 (3,25:1) · anillo de foco `clinical-blue` 2 px) y **9 componentes base** en `src/components/ui/`: `Button` (primary,
+secondary, danger, ghost, icon; 28/32/40 px), `Badge` (ícono + texto, 5 tonos), `Alert` (título · texto · acciones · detalle
+plegable), `Toast` (tono; error/advertencia no se cierran solos), `Drawer` (480 px, pie fijo, Esc, foco), `ConfirmDialog`
+(resumen + consecuencia + verbo exacto), `EmptyState`, `TableSkeleton`, `SegmentedControl`. Escala de texto 12/13/14/16/18
+(nada < 12 px); espacio 4/8/12/16/24; radio 6 px. Fuente del sistema (sin Inter: no se carga hoy y la CSP impide CDNs).
+
+### 15.4 Microtareas (aprobadas 2026-10-19)
+
+Reglas comunes: cero cambios en `src/mappers` fiscales, `src/services`, `src/schemas`, rutas API, validaciones y textos
+literales de DIAN/Siigo (se envuelven); tests verdes sin debilitarlos; gates `npx tsc --noEmit`, `npx vitest run`,
+`env -u NODE_ENV npx next build`; **aceptación con capturas antes/después** (`docs/ui/antes/` + `docs/ui/despues/<id>/`,
+mismo script de captura). Merge a `main` solo con «mergea» de Jean.
+
+- [x] **14.1 — Tokens y foco global** — Modelo: **Sonnet** · `tailwind.config.ts`, `src/app/globals.css` · aceptación: foco
+  visible en todos los controles (Tab por la cola), scrollbar con tokens · `feat(ui): tokens T14 y foco visible`
+  **Hecho (2026-10-19):** tokens `danger`(+`hover`), `info`(`text/bg/border`), `input-border` en Tailwind; regla global
+  `:root :focus-visible:focus-visible` (anillo `clinical-blue` 2 px, offset 2 px) fuera de `@layer` y con especificidad
+  (0,3,0) para ganar a los `focus:outline-none` de los campos hasta que cada pantalla migre; `.scrollbar-thin` usa tokens
+  (+ `scrollbar-color` para Firefox). Sin tocar componentes. Capturas: `docs/ui/despues/14.1/` (cola; nuevas
+  `02-cola-foco-buscador` y `02-cola-foco-tab-controles`, añadidas a `capture.cjs`); el anillo se ve también en el buscador
+  (que tiene `focus:outline-none`). Gates: `tsc` ✓ · `vitest` 4215 ✓ (102 skipped, los de siempre) · `next build` ✓.
+- [x] **14.2 — Button, Badge, Alert** — Sonnet · `src/components/ui/{Button,Badge,Alert}.tsx` (+ tests de render puro si el
+  repo lo permite sin jsdom; si no, de las funciones de clases) · migra `StatusBadge`, `QueueStateBadge`, `ErrorBanner` sin
+  cambiar textos · `feat(ui): componentes base Button/Badge/Alert`
+  **Hecho (2026-10-19):** `src/components/ui/{Button,Badge,Alert}.tsx`. Button: primary/secondary/danger/ghost/icon,
+  28/32/40 px, `type="button"` por defecto, `buttonClasses()` para enlaces. Badge: 5 tonos (ok/warn/err/info/neutral), ícono +
+  texto, 12 px, `min-h` 22 (con `h` fijo «Rechazada por la DIAN» se desbordaba en 2 líneas; corregido tras la captura).
+  Alert: título · texto · acciones · detalle plegable, `role="alert"` en error/advertencia y `status` en info/éxito.
+  Migrados sin cambiar textos: `StatusBadge`, `QueueStateBadge` («En proceso» pasa de ámbar a `info`, como el mockup),
+  `ErrorBanner` (mensaje = título; el `detail` sigue visible, el plegado es de 14.6/14.9). Tests: `src/components/ui/ui.test.ts`
+  (`renderToStaticMarkup`, sin jsdom). Capturas: `docs/ui/despues/14.2/` (grupos cola e historial, 43; se cortó antes de
+  terminar «cola» por tiempo: faltan las de drawer/otros, que esta microtarea no toca). Gates: `tsc` ✓ · `vitest` 4223 ✓
+  (102 skipped) · `next build` ✓.
+- [x] **14.3a — Drawer y ConfirmDialog** — Sonnet · `src/components/ui/{Drawer,ConfirmDialog}.tsx` (solo crear; los usan
+  14.8/14.9/14.12/14.16/14.18a) · aceptación: pie fijo, Esc cierra, foco atrapado dentro y devuelto al abrir/cerrar, verbo
+  exacto y botón `danger` en lo irreversible · `feat(ui): componentes base Drawer y ConfirmDialog`
+  **Hecho (2026-10-19):** `src/components/ui/{Drawer,ConfirmDialog,useDialogBehavior}.tsx|ts`. Drawer: 480 px (`wide` 560),
+  encabezado fijo · cuerpo con scroll · pie fijo, `role="dialog"` + `aria-modal`, `busy` bloquea Esc/clic fuera/X, slot
+  `overlay` (para «Emitiendo…»). ConfirmDialog: `alertdialog`, título con la acción, resumen, consecuencia, error, verbo exacto
+  en botón `danger` (o `primary`), **sin Ctrl+Enter**, foco inicial en «Cancelar». Hook compartido: Esc cierra, Tab/Shift+Tab
+  atrapados, foco devuelto al elemento previo al cerrar. `Button` acepta `ref` (React 19). Tests en `ui.test.ts` (render
+  estático + `nextFocusIndex`; el foco real y Esc en navegador no se prueban sin jsdom: se verifican al migrar 14.8/14.12).
+  Capturas: ninguna, ningún componente está usado aún por una pantalla (no hay estado tocado). Gates: `tsc` ✓ · `vitest`
+  4233 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.3b — Toast, EmptyState, TableSkeleton, SegmentedControl** — Sonnet · `src/components/ui/*` (solo crear) ·
+  aceptación: toast de error/advertencia no se cierra solo y usa `role="alert"` (éxito `role="status"`), SegmentedControl
+  con flechas del teclado · `feat(ui): componentes base de estados`
+  **Hecho (2026-10-19):** `src/components/ui/{Toast,EmptyState,TableSkeleton,SegmentedControl}.tsx`. Toast: tonos
+  ok/info/warn/err; err/warn `role="alert"` y **no se cierran solos**, ok/info `role="status"` y se cierran a los 5 s;
+  `ToastRegion` apila abajo a la derecha. EmptyState: ícono · título 15 px · texto · acción. TableSkeleton: `<tbody
+  aria-busy>` con filas de 44 px (alto de fila real), `motion-safe:animate-pulse`, etiqueta solo para lectores.
+  SegmentedControl: `radiogroup`, una parada de Tab, flechas/Inicio/Fin cambian y enfocan (`nextSegmentIndex`). Tests en
+  `ui.test.ts` (render estático + funciones puras; el foco real con flechas no se prueba sin jsdom: se verifica al migrar
+  14.4/14.11). Capturas: ninguna, ninguna pantalla usa aún estos componentes. Gates: `tsc` ✓ · `vitest` 4239 ✓ (102
+  skipped) · `next build` ✓.
+- [x] **14.4 — Menú, pestañas y etiqueta de modo** (Q-01, Q-09, Q-10) — Sonnet · `NavBar.tsx`, `EmissionModeTag.tsx`, `page.tsx` (pestañas)
+  **Hecho (2026-10-20):** Menú «Inicio / Ajustes / Credenciales / Catálogo / Mi perfil» con ícono, `aria-current="page"` y marca
+  «Facturación · 38 Plus»; «Cerrar sesión» con `buttonClasses`. Pestañas con `role="tablist"/"tab"` + `aria-selected`, activa con borde
+  superior azul y sin salto, «Cola de consultas / Historial de facturas»; contador de Notas crédito con `aria-label` («5 pendientes, 2
+  vencidas»). `EmissionModeTag` → `useEmissionModeTag` + `EmissionModeBadge` (sobre `Badge`: ícono + texto + explicación en `title`/lector;
+  Producción verde, Pruebas ámbar, sin confirmar rojo) + `EmissionModeStrip` (Q-09: franja ámbar «Modo Pruebas: …» bajo el menú; roja si
+  no se confirmó; nada en Producción). Desvíos del mockup: (1) **etiquetas del modo** siguen siendo las del mapper («Producción · timbra
+  DIAN», «Sandbox · no timbra»): su texto es 14.20a; (2) **sin nombre de usuario en el menú** (⚠ del mockup: exige leer la sesión en servidor);
+  (3) `CredentialsForm` (Producción en rojo) se corrige en 14.16 (A-05); (4) lo demás de Q-01 (título/«Actualizar desde Provet», fechas,
+  total, «ya facturadas hoy») es 14.5. Tests: `EmissionModeTag.test.ts` (4). Script de captura: las pestañas ahora son `role="tab"`
+  (`getByRole("tab", …)`) y «Historial de facturas». Capturas: `docs/ui/despues/14.4/` (grupos `cola` y `drawer`, 60, 0 fallos) vs
+  `docs/ui/antes/02-cola-*` y `03-drawer-modo-*`. Gates: `tsc` ✓ · `vitest` 4257 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
+  **Hecho (2026-10-20):** Q-01: «Cola de consultas» + subtítulo («22 por facturar · últimos 30 días»), búsqueda con etiqueta
+  («Cliente, paciente o n.º de consulta»), «Actualizar desde Provet» (`Button`), filtros en `SegmentedControl` («Por facturar /
+  Sin finalizar en Provet / Todas» con conteos), Total alineado a la derecha con cifras tabulares, fecha «20/10 08:15» (hora de
+  Colombia, `formatQueueDate`), «N ya facturadas · ver en el Historial» (enlace → pestaña Historial, `onShowHistory`), cabeceras con
+  `aria-sort`, 12–13 px (nada de `text-2xs` en la cola), «Consulta» como «#id». Q-02: `TableSkeleton` + «Trayendo consultas de
+  Provet…» (sin «Facturar» hasta que hay filas). Q-03: `queueStatusView` (insignia + línea de 12 px): «Por facturar», «La está
+  revisando Camila · desde las 10:30 · puede abrirla igual», «Emitiendo · Camila», «Resultado sin confirmar · No la facture de
+  nuevo», «Rechazada por la DIAN», «Sin verificar · No se pudo comprobar · espere o recargue» (el `title` del botón ya no dice
+  «Verificando estado…»); ícono giratorio solo en «Emitiendo» y con `motion-safe`; el texto crudo del servidor (`last_error`,
+  «registro sin claim», ids) sale de la fila y va a «Detalle técnico» plegado **solo para admin** (`isAdmin`). Q-04: filtro
+  «Sin finalizar en Provet», fila «Finalícela en Provet para facturar» y línea explicativa arriba. Q-05: `EmptyState` por filtro
+  (nunca «Sin consultas pendientes» en «Todas»), «Borrar búsqueda», «La lista se actualiza sola cada N segundos» (N = el sondeo
+  real del hook, `resolvePollMs` exportado). `Pagination` (compartida con Historial, Catálogo y Ajustes): «Mostrando 1–15 de 37»,
+  «Filas por página», «Página 1 de 3», botones `Button` icon. Corrección heredada de 14.2: `Button` secundario perdía el borde
+  (`border-transparent` en la base ganaba a `border-input-border`); ahora el transparente va solo en primary/danger/ghost/icon.
+  **Desvíos del mockup (a propósito):** (1) «ya facturadas» **sin «hoy»**: `hiddenInvoiced` cuenta la ventana de la cola (últimos N
+  días), no el día; decir «hoy» sería falso. (2) **Sin «Facturada · FE-1-2187»**: la cola solo trae el id de Siigo (GUID), no el
+  número; la insignia dice «Facturada». (3) **Sin «actualizada 10:41»** en el subtítulo/vacío: el hook no guarda la hora del
+  último sondeo (es de 14.6). (4) Textos de `queueState.ts`/`consultationQueueCache.ts` intactos (microtarea de textos); «rebill»
+  muestra «Factura anulada · puede refacturarse» y deja el mensaje con el id en «Detalle técnico». (5) Sin ícono en «Facturar»
+  (como el mockup). Tests: `ConsultationQueue.test.ts` actualizado **a propósito** donde el texto cambió («Pendiente» → «Por
+  facturar», «En curso en Provet» → «Sin finalizar en Provet», «ocultas» → «ya facturadas», `aria-selected` → `aria-checked`,
+  «Sin consultas por facturar.» → «No hay consultas por facturar», «Verificando estado…» → «No se pudo comprobar…», y el helper
+  `facturarDisabled` ya no busca el `<svg>` del botón) + casos nuevos (Q-02, Q-04, Q-05, `formatQueueDate`); `t8StaffNamesUi`
+  intacto (`queueStateDetail` se conserva). Script de captura: filtros ahora `role="radio"`, placeholder y «Actualizar desde
+  Provet». Capturas: `docs/ui/despues/14.5/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-*`. Gates: `tsc` ✓ ·
+  `vitest` 4262 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
+  **Hecho (2026-10-20):** `queueConnectionNotice.ts` (puro) separa «qué pasó» (fijo) del texto del servidor: sin internet
+  (`fetch` rechazado o `navigator.onLine === false`) → «Este equipo no tiene conexión a internet»; 429 (estado o «HTTP 429» en el
+  texto) → «Provet está recibiendo demasiadas consultas», sin botón; 502/503 con mensaje → «Provet no responde» + «Reintentar ahora» +
+  «cada N segundos» (N = sondeo real); 5xx sin cuerpo → «El servidor de facturación no responde» (rojo, «Reintentar»). El texto
+  crudo (`PROVET_TOKEN_URL`, «HTTP 502») va plegado en «Detalle para el administrador» **solo para admin** (`isAdmin`). `ErrorBanner`
+  recibe `onRetry`/`isAdmin` e íconos por causa; `useConsultationQueue` guarda `lastOkAt` y `page.tsx` pasa `listAsOf` →
+  subtítulo «· lista de las 10:41» (hora de Colombia) solo con aviso. Sin tocar `provetApi.ts` ni servicios. **Desvíos:** (1) 401/403/otros
+  4xx conservan el texto del servidor («Sesión requerida.»): es 14.7; (2) sin hora conocida (lista de caché, sin sondeo exitoso en la
+  sesión) dice «la última lista guardada en este equipo» en vez de inventar una hora; (3) la tabla no se atenúa (opacity del mockup Q-07);
+  (4) los 3 avisos del mockup Q-07 son alternativos, se muestra uno según la causa. **Corregido a petición de Jean:** con la cola vacía y aviso de conexión, el vacío dice «No se pudo traer la lista de consultas · No sabemos si hay consultas por facturar» (prop `connectionIssue`; antes decía «ya está facturado»). Tests: `queueConnectionNotice.test.ts` (8), `ErrorBanner.test.ts` (3) y 1 caso en `ConsultationQueue.test.ts`; ninguno existente cambió. Capturas:
+  `docs/ui/despues/14.6/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-{provet-caido-real,provet-429,provet-tiempo-agotado,sin-conexion}`.
+  Gates: `tsc` ✓ · `vitest` 4274 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
+  **Hecho (2026-10-20):** `apiClient.ts` expone `onSessionExpired(listener)` y `notifySessionExpired(status)`; `apiRequest` avisa solo con
+  401 y **devuelve el mismo `{ ok, status, data }`** (ningún llamador cambia). `page.tsx` se suscribe y también avisa en la descarga PDF/XML
+  (único `fetch` crudo). `SessionExpiredDialog` (nuevo): `alertdialog` «Su sesión terminó» + texto M-04 del mockup, foco en «Iniciar sesión»
+  (→ `/login`), **sin Esc ni clic fuera** (no hay nada que cerrar). Sin tocar servicios fiscales, rutas ni `proxy.ts`. **Desvíos:** (1) solo
+  la ventana en `/` (la cola/historial); Ajustes y Credenciales siguen mostrando el texto del servidor en su propio aviso (sus pantallas son
+  14.15–14.17); (2) el aviso «Sesión requerida.» de la cola queda detrás de la ventana (14.6 lo dejó como texto del servidor). Tests:
+  `apiClient.test.ts` (+1: solo 401, resultado intacto, desuscribir) y `SessionExpiredDialog.test.ts` (2); ninguno existente cambió. Script
+  de captura: se quitó el paso «cambiar a Historial» tras el 401 (la ventana tapa las pestañas); queda `02-cola-sesion-expirada-401`.
+  Capturas: `docs/ui/despues/14.7/` (grupo `cola`, 21, 0 fallos) vs `docs/ui/antes/02-cola-sesion-expirada-401-*`. Gates: `tsc` ✓ ·
+  `vitest` 4277 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
+  **Hecho (2026-10-19):** `QuickEditDrawer` sobre el componente `Drawer` (pie fijo, Esc/foco del hook; Ctrl+Enter se queda
+  en el panel). Título «Facturar consulta #id» + cliente · paciente · fecha; secciones Cliente / Pago / Lo que se factura;
+  «Tipo de documento», «Número de documento», «Correo», «Forma de pago», «Valor pagado» (+ «Cambiar»/«Listo»), sin «COP»
+  repetido; etiquetas con `for`, `aria-invalid`/`aria-describedby`; nada < 12 px. Pie: «Total · Pagado · Cuadra / Faltan /
+  Sobran», «Emitir factura de $ X», «Modo: …», «Ctrl+Enter emite · Esc cierra». E-02: errores tras tocar el campo o intentar
+  emitir (Ctrl+Enter o enlace de la lista); lista «Para emitir falta:» con enlaces que enfocan el campo; «Revise el correo:
+  le falta algo después de la arroba» (en el panel, `consultationQueue.ts` intacto). Dirección/ciudad/responsabilidad plegadas,
+  se abren solas si alguno tiene error (muestran el error sin esperar al toque). E-03: `ReconciliationBar` con pesos
+  formateados y «Faltan/Sobran $ X», visible también con el editor cerrado cuando no cuadra. **Mismo `canSubmit`**, misma regla
+  de cuadre (la barra sigue comparando `detail.total`, el botón y el pie la suma de líneas: contradicción conocida, §15.5 E-03).
+  Tests: `QuickEditDrawer.test.ts` cambia a propósito la búsqueda del botón («Emitir Factura» → «Emitir factura de …», con
+  ícono) y añade 5 casos (título, pie, etiquetas, plegado, lista de faltantes, barra). Script de captura actualizado
+  (`Facturar consulta #`, `Emitir factura de`, `Elija la forma de pago`, «Cambiar»). Desvíos del mockup: sin «(canino)» (el
+  detalle no trae especie) y fecha `YYYY-MM-DD` (formato de fechas es de otra microtarea). Banners/errores (E-04…E-12)
+  intactos: son 14.9. Capturas: `docs/ui/despues/14.8/` (38, grupo `drawer`) vs `docs/ui/antes/03-drawer-*`. Gates: `tsc` ✓ ·
+  `vitest` 4244 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
+  **Hecho (2026-10-20):** avisos del panel sobre `Alert`/`Button`, arriba del cuerpo (antes quedaban al final, bajo el scroll;
+  ahora el error se trae a la vista). E-09/M-10: título = mensaje traducido, texto de Siigo plegado en «Mensaje de Siigo
+  (textual)», botón «Corregir documento / Ajustar el pago / Corregir el correo» que enfoca el campo, pie «Reintentar emisión de $ X».
+  M-11: «payload» sale (`page.tsx`, error local con su texto). E-08/M-14: título «La DIAN rechazó la factura N», recuadro «Mensaje de la DIAN
+  (textual)», «Qué hacer», botón bloqueado «Rechazada: se corrige en Siigo Nube» (**nuevo en `canSubmit`: `!rejected`**; antes el botón seguía
+  activo hasta que el sondeo marcaba la fila). ⚠ E-08 verificado: la respuesta de emisión **sí** pasa `stamp` (`...response`), pero Siigo
+  no documenta en qué campo viene el motivo: se muestra `stamp.errors` y, si no, `stamp.observations`; sin ninguno el recuadro se omite.
+  E-10/M-13: «No sabemos si la factura se creó» + «Qué hacer» (30 min), botón → «Cerrar el panel», formulario atenuado; se quitó «No enviada —
+  reintentar» (`ErrorBanner`). E-07/M-12: sin `backdrop-blur`; progreso en el pie con «Reintentando: intento n de 5»; el `ErrorBanner` de la
+  página ya no repite error/reintento con el panel abierto. E-05/M-16: `EditLockNotice` con un solo texto, «Cerrar» / «La facturo yo». E-06:
+  fila ya facturada/en curso con título y botón «Cerrar»; el pie dice el motivo («No se puede emitir: ya está facturada»); `drawerRowStatus.ts` intacto.
+  E-11: `EmissionModeBanner` con `Alert` y «Reintentar» de 12 px; textos de `EMISSION_GATE_MESSAGES` intactos (14.20a). E-12: totales en grande y
+  casilla «Revisé las líneas: el valor a facturar es $ X» (mismo `netConfirmed`). E-04/M-15: recepción ve «Avise a administración» (sin enlace
+  a Ajustes), la línea se marca «Sin producto en Siigo»; administración conserva el texto con enlace (`isAdmin` de la cookie `vet_role`,
+  solo UI). Tests: `editLockController.test.ts` cambia a propósito (textos E-05), `QuickEditDrawer.test.ts` (E-04 admin/recepción) y 8
+  casos nuevos (E-04…E-12). Desvío: «Otro caso:» del mockup es rótulo de la maqueta, no texto. Capturas: `docs/ui/despues/14.9/` (38, grupo
+  `drawer`, 0 fallos; se tomaron como admin, por eso E-04 muestra el enlace) vs `docs/ui/antes/03-drawer-*`.
+  Gates: `tsc` ✓ · `vitest` 4253 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
+  **Hecho (2026-10-20):** `page.tsx` usa `Toast`/`ToastRegion` (14.3b): `showToast(título, tono = "ok", detalle?)`; ok/info se cierran a los
+  5 s, warn/err no se cierran solos y llevan `role="alert"` (el `setTimeout` de 3 s y el verde único se quitaron). Tonos: éxitos (sync,
+  descarga, NC emitida, factura aceptada, anulación aceptada) → ok; anulación con NC rechazada (M-25) → **err**, NC sin respuesta → warn;
+  «Consultar DIAN» (`toastTones.ts`, espeja las ramas del mensaje): aceptada ok · rechazada err · sin respuesta warn · «hace menos de 1 min» /
+  sin cambios info · fallo de red o de lectura err; guardas de «Anular» (no es factura / no aceptada / sin CUFE) → warn. E-13/M-19: «Factura N
+  emitida.» + «cliente · $ valor · aceptada por la DIAN» (sin CUFE, que ya está en el Historial); «esperando a la DIAN» → ámbar «Factura
+  enviada, esperando a la DIAN.» + «No hay que hacer nada.». M-33: descarga fallida → rojo «No se pudo descargar el PDF de FE-….» +
+  «Intente de nuevo en un minuto.» (el mensaje del traductor hablaba de emitir). **Desvíos:** (1) no se añadió «Siigo no respondió» del
+  mockup: no sabemos la causa (podría ser 404/401); (2) el valor del aviso es la suma de líneas (`sumQuickEditItems`), no el total de Provet;
+  (3) «La fila pasa a Facturada · FE-… un momento antes» (E-13) no se hizo: la cola solo trae el GUID de Siigo (ya desviado en 14.5);
+  (4) los textos de `annulmentToastMessage`/`dianCheckToastMessage` (M-24/M-32) siguen intactos: son 14.20b; (5) Catálogo/Credenciales (M-37)
+  quedan para 14.16/14.17. Tests: `toastTones.test.ts` (2); ninguno existente cambió. Capturas: `docs/ui/despues/14.10/` (grupos `cola`,
+  `historial`, `drawer`, 80, 0 fallos) vs `docs/ui/antes/` (`03-drawer-exito-toast`, `04-historial-descarga-pdf-toast`,
+  `04-historial-anular-exito`, `04-historial-consulta-dian-toast`); **no hay captura de los toasts rojo/ámbar** (el script no fuerza
+  NC rechazada ni descarga fallida): su tono/rol está cubierto por `ui.test.ts` y `toastTones.test.ts`. Gates: `tsc` ✓ · `vitest` 4279 ✓
+  (102 skipped) · `next build` ✓.
+- [x] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
+  **Hecho (2026-10-20):** H-01: «Historial de facturas» + «N documentos», búsqueda en el encabezado, filtros en `SegmentedControl`
+  («Todos / Aceptados / Esperando respuesta / Rechazados / Anulados»), columna «Documento» con «Factura / Nota crédito / Nota
+  crédito parcial» (sin CUFE: está en «Lo que se envió»), total `$85.000` a la derecha con «−» en notas crédito, fecha `20/10/26`,
+  «Estado en la DIAN» («Borrador» → «Esperando respuesta», «Rechazada por la DIAN» → «Rechazada»), «Anular» como botón de texto rojo
+  separado de los íconos, texto ≥ 12 px. H-02: `TableSkeleton` en la primera carga y «Actualizando…» + tabla atenuada al cambiar de
+  página/filtro (`isRefreshing`). H-03: «Todavía no hay documentos» vs «Ningún documento coincide» + «Quitar filtro y búsqueda».
+  H-04: `Alert` rojo con «Reintentar ahora» (`reload` del hook) y, si hay filas viejas, atenuadas con «Datos de las HH:MM» (el hook
+  guarda `loadedAt`; su texto de error es local). H-05: aviso global con `Alert` en 3 partes + «Ver rechazadas» (activa el filtro);
+  el motivo se abre solo bajo la fila (13 px, DIAN textual en recuadro «Mensaje de la DIAN (textual)», «Qué hacer», «Ocultar motivo»).
+  H-06: `InvoiceSnapshotDrawer` sobre `Drawer` (Esc, foco, pie/cuerpo), título «Factura FE-… · lo que se envió», secciones
+  Cliente/Pago/DIAN, «Todavía no lo asigna la DIAN». **Verificado el ⚠ de H-01:** la nota crédito **parcial** copia el formulario de la
+  factura original (`buildPartialCreditNoteEntry`, `invoiceHistory.ts:335`), así que su total mostrado era el de la factura: ahora
+  se ve «—» (con `title`) y el drawer omite «Valor pagado»; guardar el valor real de la NC parcial es un arreglo aparte (Opus), no de
+  T14. Desvíos: (1) «Factura afectada» al pasar el cursor y «con NC-…» en «Anulada» no se hicieron: la fila no trae el id de la
+  factura afectada; (2) `formatCOP` da `$85.000` (sin espacio, como la cola) en vez de `$ 85.000`; (3) el motivo del rechazo abre por
+  defecto (no tras clic) para que lo crítico no quede oculto. Textos que cambian a propósito y sus tests: «Rechazada por la DIAN» →
+  «Rechazada», «Consultar DIAN» → «Preguntar a la DIAN» (aria-label), «Última consulta DIAN» → «Última consulta a la DIAN»,
+  «N resultados» → «N documentos», vacíos y error (`InvoiceHistory.test.ts`, +6 tests). Script de captura: filtros como `radio`,
+  nuevo placeholder, «Ver lo que se envió», «Preguntar a la DIAN». Capturas: `docs/ui/despues/14.11/` (grupo `historial`, 21, 0
+  fallos) vs `docs/ui/antes/04-historial-*`. Gates: `tsc` ✓ · `vitest` 4285 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
+  **Hecho (2026-10-20):** ambos sobre `ConfirmDialog` (Esc, foco atrapado, sin atajo para confirmar). `ConfirmDialog` gana `subtitle`,
+  `showClose` (X), `wide` (560 px), `notice` (aviso sin envoltorio) y `acknowledgeLabel` (un solo botón «Entendido, cerrar»; recibe el
+  foco), y el foco ya no se pierde al deshabilitarse el verbo mientras envía. H-07/M-22: «Anular la factura FV-1-2061» (número, no el
+  GUID), resumen Cliente · documento / Paciente / Emitida dd/mm/aaaa · por X / Total `$85.000` (antes el número crudo), **motivo vacío
+  obligatorio** («Elija un motivo…», botón rojo «Anular factura» deshabilitado hasta elegir), consecuencia «Esto no se puede deshacer…»;
+  **se quitó Ctrl+Enter** (⚠ H-07 A). H-08: «Anulando la factura …» + resumen con motivo + «Enviando la nota crédito a Siigo… intento n
+  de 5» (`retryWithBackoff` ya aceptaba `onRetry`) + «No cierre esta ventana ni recargue la página». H-09: con resultado incierto o
+  conflicto **desaparece el verbo** y queda «Entendido, cerrar» (⚠ H-09); «Qué hacer ahora» con los pasos del mockup tras respuesta
+  perdida. Qué cuenta como incierto lo decide la misma tabla que la auditoría: `creditNoteOutcome` (`auditEvent.ts`, **solo se
+  exportó**) con `ANNULMENT_EMIT_RULES` / `PARTIAL_CREDIT_NOTE_EMIT_RULES` (p. ej. 500 `default`, `ambiguous_reconciliation`,
+  `annulment_time_budget_exhausted`, 502 `credit_note_unknown`), además del código M.4 del navegador; conflicto = 409
+  `annulment_not_allowed`/`annulment_blocked_by_credit_note` o `credit_note_already_claimed`. Con resultado incierto también se recargan
+  historial/cola/notas crédito (antes solo con respuesta perdida o 409). M-23: la traducción genérica («No se pudo emitir la factura…»)
+  nunca es título en una nota crédito: si la ruta lo rechazó antes de Siigo, su mensaje; si Siigo lo rechazó, «No se pudo crear la nota
+  crédito.» + «Mensaje de Siigo (textual)» plegado; los textos del traductor no cambian (`creditNoteErrorView.ts`, puro). H-13/M-29:
+  «Nota crédito parcial para FE-…» + «Devolución #7731 registrada en Provet», resumen Cliente/Paciente · consulta/Factura (número ·
+  total · fecha), tabla «Lo que se devuelve», «Motivo» con el texto DIAN tal cual y «código N» aparte, la opción 2 «Anulación total: use
+  Anular en el historial», «Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.», botón rojo «Emitir nota
+  crédito de $28.000»; las opciones salen de `reasonOptionsForPartial`. M-26: `invalid_payload`/`invalid_idempotency_key` y errores
+  técnicos del navegador → «No se pudo emitir la nota crédito.» + «No se envió nada a Siigo. Actualice la lista y vuelva a intentarlo.» +
+  «Detalle técnico» plegado. **Desvíos:** (1) la factura afectada (número, cliente, total, fecha) solo se muestra si está en la página
+  de historial cargada (o cliente/paciente en la cola); si no, el título dice «…para la consulta #48190» y el resumen solo la consulta:
+  no se añadió una lectura nueva al abrir (cero cambios funcionales). Es lo que muestran las capturas (el fixture no tiene esa factura
+  en el historial). (2) Sin «(queda en $ X)»: no se conocen las NC parciales anteriores. (3) «seguirá «Aceptada»» en vez de «Aceptada
+  por la DIAN» (es la insignia real desde 14.11). (4) El texto M.4 y el de `annulmentToastMessage` no cambian (14.20b). (5) El selector
+  nativo corta el texto DIAN largo del motivo 1 a 1366 px (se ve completo al abrirlo). Tests: `CreditNoteModal.test.ts` cambia **a
+  propósito**: se quitan los 4 casos de `shouldConfirmOnShortcut` (Ctrl+Enter ya no existe; la guarda M.9 contra el doble POST la cubre
+  ahora el botón deshabilitado mientras envía) y se añaden 16 (modal, drawer, `annulmentErrorView`, `partialCreditNoteErrorView`,
+  `partialReasonOptions`); `isClaimConflict` intacto. `/code-review high`: 9 hallazgos; corregidos 1–7 y 9 (inciertos de la parcial y
+  de la anulación por la tabla de auditoría, `default` crudo plegado, 409 no-claim con el texto de la ruta, error técnico por tipo, foco
+  tras enviar, opciones desde el mapper, documento vacío); el 8 (quitar la prop `error` de `ConfirmDialog`, ya sin uso) no: la cubre
+  `ui.test.ts` de 14.3a. Script de captura: motivo por `#annul-reason` (obligatorio), botones dentro del `alertdialog`, «Emitir nota
+  crédito de …». Capturas: `docs/ui/despues/14.12/` (grupos `historial` y `notas`, 33, 0 fallos) vs `docs/ui/antes/04-historial-anular-*`
+  y `05-notas-credito-drawer-parcial-*`. Gates: `tsc` ✓ · `vitest` 4297 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
+  **Hecho (2026-10-20):** `CreditNoteQueuePanel.tsx` pasa de tarjetas a tabla (Devolución en Provet · Consulta · Cliente · paciente ·
+  Valor «− $ 35.000» · Plazo · Estado · acción) con `Button`/`Badge`/`Alert`/`EmptyState`/`TableSkeleton`; mensajes a 12 px; aviso
+  info con el umbral real (`meta.alertBusinessDays`, hoy 3, no el 5 del mockup); «Es devolución total» en tono info con botón «Ir a
+  FE-…» (filtra el historial por esa factura) y «Falta la factura» con «Ir a la cola». Vacío y error dentro del mismo panel (el párrafo
+  suelto de `page.tsx` sale); error: «No se pudo consultar Provet» + qué hacer + «Reintentar» + texto del servidor plegado; se quita
+  «para no dar una falsa tranquilidad» del texto local. Pestaña: «!» → ícono + «sin datos». Cliente/paciente/n.º de factura salen de
+  lo ya cargado (historial y cola), sin lecturas nuevas. **Desvíos:** las etiquetas («VENCIDA · 5 días hábiles (límite 3)», «Reversión
+  total → Anular», mensajes) siguen siendo las del mapper: cambian en 14.20b, como dice la tarjeta; «—» en cliente cuando la factura/
+  consulta no está en lo cargado (así sale en las capturas, el fixture no las trae). Tests: `CreditNoteQueuePanel.test.ts` (10, nuevo);
+  ninguno existente cambió. Script de captura: `waitText` «Devolución #7731». Capturas: `docs/ui/despues/14.13/` (12, 0 fallos) vs
+  `docs/ui/antes/05-notas-credito-*`. Gates: `tsc` ✓ · `vitest` 4307 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
+  **Hecho (2026-10-20):** L-01…L-05, L-07…L-10 y «Cerró sesión» de L-06. Nuevo `ui/Field.tsx` (`Field`, `inputClasses`, `fieldAria`): campos de
+  34 px con borde `input-border`, error de 12 px con ícono + `aria-invalid`/`aria-describedby`, foco por el anillo global. Login: «Correo»,
+  título «Facturación · 38 Plus», «Ver» como `Button` con `aria-pressed` y alcanzable con Tab, `noValidate` (sale el texto del zod, no la burbuja
+  del navegador), campos `readOnly` (no `disabled`) mientras entra para devolver el foco a la contraseña tras un error, «Entrando…», atajo a 12 px;
+  avisos con `Alert`: «No pudo entrar» (+ qué hacer, solo si el texto es el de credenciales), ámbar «Entrada en pausa por seguridad» (la acción
+  devuelve `kind: "locked"`, `loginRateLimitStore` intacto) y `catch` nuevo «Sin conexión con el servidor» (L-05). `logoutAction` → `/login?motivo=salida`
+  y el login muestra «Cerró sesión» (la ventana «venció» sigue fuera: toca `proxy.ts`). Contraseña: «Cree su contraseña» (mcp) con «Nombre · correo»
+  (`findStaffUserById`, si falla solo el correo), regla de longitud como ayuda del campo (el error la reemplaza), «Ver contraseñas», `Alert` «No se
+  cambió la contraseña», «Guardar contraseña nueva», «Ajustes» (se quita el `aria-label` que contradecía el texto visible). L-10: el cambio
+  redirige a `/?aviso=clave`; `page.tsx` muestra el toast verde «Contraseña cambiada.» una vez y limpia la URL (`replaceState`, sin `useSearchParams`).
+  Textos de `mappers/auth` y sus errores sin tocar (el mínimo de 8 del login es de 14.20). **Tests:** `password/page.test.ts`: redirect esperado
+  `/?aviso=clave` (cambio a propósito) + `staffUserStore` mockeado (para que `query` siga contando solo escrituras de auditoría) + caso del nombre;
+  `login/page.test.ts`: `kind: "locked"`; `actions.test.ts` nuevo (motivo=salida). Capturas: `docs/ui/despues/14.14/` (12, 0 fallos) vs
+  `docs/ui/antes/01-login-*`; `capture.cjs` suma «cerró sesión» y «sin conexión» y espera el texto «Cree su contraseña» (con el build nuevo la URL
+  se queda en «/» mientras muestra esa página; no verifiqué si ya pasaba antes); README: `locked_until bigint` (con `timestamptz` el limitador
+  fallaba abierto, 22008). Sin captura: L-07 (en curso) y L-10 (el fixture de la cola sin sesión real). Gates: `tsc` ✓ · `vitest` 4309 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
+  **Hecho (2026-10-20):** `HealthCheckStatus` reescrito: tarjeta «Conexiones» (borde único, sin sombra) con «Revisado a las HH:MM»,
+  resumen por peor estado (`summarizeHealth`: verde solo si los tres responden; Siigo caído = rojo con consecuencia y qué hacer; Provet caído = ámbar
+  «la cola puede estar desactualizada»; lento/sin datos = ámbar), filas «Funciona / Responde lento / No responde / Sin datos» con ícono, DIAN «· se
+  revisa a través de Siigo», detalle del servidor plegado en «Detalle técnico» (sin reescribir) y latencia solo en el `title`. El refresco de 60 s ya no
+  borra el resumen (gira el ícono, «Revisando…»); si la revisión falla: aviso ámbar «No se pudo revisar las conexiones» + «Reintentar», la última
+  revisión queda atenuada. `settings/page.tsx`: «Inicio», título «Ajustes» + subtítulo (distinto para admin), filas de enlace de 40 px con chevron,
+  íconos distintos (Credenciales = escudo, Catálogo = lista), nota «Credenciales y catálogo: solo el administrador.». `profile/page.tsx`: sin «Caja»
+  ni «Turno»; nombre · correo · rol, «Su sesión vence hoy a las 18:40» (`mappers/sessionExpiry.ts`, hora de Colombia), «Cerrar sesión en este equipo»
+  secundario y la nota de otros equipos con enlace a «Cambiar contraseña». **No hecho:** el ancho de 640 px y la rejilla de 3 columnas de A-04 (los
+  seis paneles siguen en 448 px; se unifican en 14.18) y las etiquetas «Operativo…» de `healthCheck.ts` (se traducen en el componente; 14.20d).
+  **Tests:** `HealthCheckStatus.test.ts` (resumen) y `sessionExpiry.test.ts` nuevos; ninguno existente cambió. Capturas: `docs/ui/despues/14.15/`
+  (39, 0 fallos) vs `docs/ui/antes/06-ajustes-*` y `09-perfil-*`; `capture.cjs` espera «Conexiones»/«Todo funciona» y suma «Siigo no responde» y «No se
+  pudo revisar». Gates: `tsc` ✓ · `vitest` 4317 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
+  **Hecho (2026-10-20):** cabecera con «Inicio», título, `EmissionModeBadge` (mismo color que la barra; «Modo sin confirmar» mientras carga o con 503)
+  y «Cerrar sesión»; tarjeta de 640 px. Alerta informativa sin `.env`/§2.1/`stamp.send`; campos con `Field`/`inputClasses` (borde `input-border`,
+  errores con ícono, `aria-describedby`), «Configurada en el servidor» en vez de «• Configurado», sin placeholder «dejar en blanco», «Ver/Ocultar»
+  como botón (con `aria-label` y ya enfocable). Modo = dos tarjetas de radio (Pruebas ámbar · Producción verde, ya no roja) con su explicación.
+  «Guardar modo de emisión» / «Probar conexión con Siigo» / «Atajo: Ctrl + Enter para guardar». **Confirmación** (A-06/A-07, `ConfirmDialog`) solo si
+  el modo elegido difiere del vigente: azul «Pasar a Producción», roja «Volver a Pruebas»; Ctrl+Enter abre la ventana pero nunca la confirma; lo que se
+  guarda y el servidor no cambian. Carga: «Consultando el modo actual…» + relleno (antes la tarjeta quedaba vacía). 503: `Alert` ámbar sin «almacenamiento
+  no disponible». Toast con `Toast`/`ToastRegion` (error no se cierra solo). Prueba de conexión en tres resultados con la `error.code` que la ruta ya
+  devolvía: «Conexión correcta: Siigo aceptó las llaves» · «Siigo rechazó las llaves» (`auth_failed`/`invalid_partner_id`/`invalid_credentials`) ·
+  «Siigo no responde» (resto y sin red): `connectionTestOutcome()` en `mappers/credentials.ts`. **Texto de M-36:** la tarjeta A-08 dice «Siigo aceptó las
+  llaves» y la tabla M-36 «Siigo responde y las credenciales son válidas»; se usó la de A-08 (la prueba solo valida usuario, llave y Partner-Id).
+  **No hecho (a propósito):** `CREDENTIAL_LABELS` («Partner-Id (Siigo)»…, 14.20d) y la etiqueta «Producción · timbra DIAN»/«Sandbox · no timbra» de
+  la cabecera (`emissionModeState.ts`, 14.20a): siguen con el texto viejo hasta esas microtareas. **Tests:** `CredentialsForm.test.ts` (4, render puro) y
+  `connectionTestOutcome` en `credentials.test.ts` (3); ninguno existente cambió. Capturas: `docs/ui/despues/14.16/` (15, 0 fallos) vs
+  `docs/ui/antes/07-credenciales-*`; `capture.cjs` espera «Guardar modo de emisión», elige el radio y suma `confirmar-produccion`, `confirmar-pruebas`,
+  `cargando`, `probar-conexion-rechazada` y `probar-conexion-no-responde`. Gates: `tsc` ✓ · `vitest` 4324 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
+  **Hecho (2026-10-20):** título «Catálogo: Provet → Siigo», «Inicio», `EmissionModeBadge` y estado con ícono: «Cargando…» · «Guardando…» · «Todo guardado» · «N cambios sin guardar»
+  (cuenta lo tocado desde el último guardado; tras sincronizar, «Cambios sin guardar» sin número). Guardar con giro, deshabilitado y con guarda contra doble clic (`isSaving`,
+  solo pinta/evita el reenvío; lo guardado no cambia). Avisos `Alert` sin «almacenamiento no disponible»; campo de respaldo con `Field` («el código tal como aparece en Siigo»);
+  `EmissionSettings` con «Comprobante de factura / de nota crédito / Vendedor en Siigo», insignia «Completa» o «Incompleta», «Sin elegir» por campo y el texto de «Sincronizar catálogos
+  (más abajo…)». Ítems: «N de M listos», resumen rojo «N ítems sin producto de Siigo» con «Ver solo esos N» / «Ver todos» (filtro local), badges «Listo»/«Sin producto», notas visibles
+  (Archivado / Oculto / «Línea sin ítem en Provet…») en vez de `title`, 12 px mínimo, relleno `TableSkeleton` mientras llegan los ítems (el botón Sincronizar espera). Pagos: mismos badges
+  («Listo», «Sin tipo de pago», «Inactivo en Siigo») con la nota visible. **Toasts** con `Toast`/`ToastRegion` (M-37): error rojo que no se cierra solo, éxito verde 5 s. **409 (M-38):**
+  `Alert` fijo «Otro equipo guardó el catálogo antes que usted: sus N cambios no se guardaron» (las ediciones se siguen descartando, como antes; conservarlas = otra tarea, A-12).
+  Nuevo `selectClasses()` en `ui/Field.tsx` (`read-only:` de `inputClasses` también pinta de gris los `<select>`). **Decisiones:** (1) se conservó la ayuda de «Ciudad por defecto»
+  («Sin ciudad por defecto, la factura no se emite hasta elegir una») aunque la tarjeta A-09 no la muestra: es información de comportamiento; (2) `CredentialsForm`/otras pantallas con
+  `inputClasses` en `<select>` no se tocaron (fuera de esta microtarea). **Tests:** `catalogMappingView.test.ts` (8); ninguno existente cambió. Capturas: `docs/ui/despues/14.17/`
+  (17, 0 fallos) vs `docs/ui/antes/08-mapeo-*`; `capture.cjs` actualiza selectores («Ítems y servicios», «Métodos de pago», «Sincronizar catálogos») y suma `items-solo-sin-producto`,
+  `cargando`, `guardando`, `guardar-sin-conexion`. Gates: `tsc` ✓ · `vitest` 4332 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.18a — Paneles de administración (1/2)** (AD-01…AD-06) — Sonnet · commit `5842498` · `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`
+  **Hecho (2026-10-20):** nuevo `ui/AdminPanel.tsx` (`PanelCard` 760 px con «Para qué sirve», `PanelSub`, `PanelItem`, `RawMessage`, `WhatToDo` y
+  `SessionExpiredAlert`, que 14.18b reutiliza). Ajustes (admin) ensancha la columna a 760 px (`settings/page.tsx`, `HealthCheckStatus wide`); los 4
+  paneles de 14.18b siguen en 448 px hasta esa microtarea. **Estado DIAN (AD-01/02):** grupos con ícono y conteo («Rechazados por la DIAN», «Sin respuesta
+  de la DIAN en 72 h · la app ya no pregunta sola», «Enviados, esperando a la DIAN hace más de 1 h»), rechazo de la DIAN **textual y a la vista** («Mensaje de
+  la DIAN (textual)», ya no en `<details>` a 10 px) + «Qué hacer», «Nota crédito» en vez de «NC» (anomalías), «Consultando el historial…», vacío verde «Todo
+  al día con la DIAN», «Consultado a las HH:MM». **401 distinto de «no se pudo leer»** sin tocar servicios: el panel escucha `onSessionExpired` (14.7)
+  durante su carga; `dianPanelLoad` sigue devolviendo `null`. **Emisiones bloqueadas (AD-03…AD-06):** registros con borde por severidad, «Consulta #id»,
+  insignia con ícono, «Mensaje de Siigo (textual)» en recuadro, «Revisar ahora en Siigo» (ya no «Reconciliar ahora»; el `aria-label` que contradecía el
+  texto visible se quitó), «Revisando en Siigo…»; **desbloqueo en línea con casilla** «Ya verifiqué en Siigo Nube que NO existe…» + botón rojo
+  «Desbloquear consulta #id» (deshabilitado hasta marcar; foco en la casilla; Esc cancela; el servidor vuelve a comprobar todo, como antes); aviso reforzado
+  rojo aparte cuando la revisión automática nunca buscó la factura (mismo `REINFORCED_RELEASE_WARNING`). Errores: 401 «Su sesión venció» + «Iniciar sesión»,
+  403 «Esta sección es solo para administración», lectura fallida «No se pudo leer la lista de bloqueos» sin «lista parcial». Notas crédito parciales:
+  «Devolución #id de Provet · consulta #…», el vacío verde estándar, la misma casilla/botón rojo «Desbloquear devolución #id», el fallo ya no sale en
+  gris, y **«Actualizar» recarga también esta sección** (llama al `load` que ya existía). **Desvíos (a propósito):** (1) los textos de
+  `invoiceClaimsAdmin.ts` (etiquetas «En curso»/«Resultado desconocido», pistas, aviso horario con «cron/workflow», líneas «Último chequeo / Ausente / Ausencia
+  probada», «12 revisadas, 1 resueltas…», `releaseConfirmationMessage`) siguen intactos: son 14.20d; (2) sin cliente/paciente ni «FE-1-2160» en los
+  bloqueos: `InvoiceClaimWire`/`CreditNoteClaimWire` solo traen consulta y GUID de Siigo (no se tocó la API); (3) sin «Revisión automática hace 18 min» en el
+  encabezado de Estado DIAN: `loadDianPanel` no expone el latido; (4) 403: «pídaselo a administración» (el mockup nombra a Andrea; no se escribe un nombre en
+  el código); (5) el aviso de la revisión automática va como un solo texto (título), sin la línea «Para soporte». **Tests:** `AdminPanels.test.ts` (6, render
+  puro); ninguno existente cambió. Script de captura: casilla + botón «Desbloquear consulta #», «Revisar ahora en Siigo», y grupo nuevo 401/403 de Estado
+  DIAN y Emisiones. Capturas: `docs/ui/despues/14.18a/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{estado-dian,emisiones,nc}-*`.
+  Gates: `tsc` ✓ · `vitest` 4338 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.18b — Paneles de administración (2/2)** (AD-07…AD-11) — Sonnet · commit `5e8cda9` · `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
+  **Hecho (2026-10-20):** los 4 paneles usan `ui/AdminPanel.tsx` (760 px; Auditoría 1040 px con `PanelCard wide`). Nuevos `panelFailure`/`PanelFailureAlert`: 401 «Su sesión venció»
+  + «Iniciar sesión», 403 «Esta sección es solo para administración», el resto con título y texto propios (ya no «La lista mostrada puede no estar completa» con la lista vaciada).
+  **Reparar historial (AD-07):** «Pulse Buscar para revisar», «Documentos emitidos que faltan en el historial (N)», «El historial está completo», botón «Agregar al historial»
+  (insignia «Agregada» al terminar), `Alert` por resultado. **Facturas revertidas en Provet y vigentes aquí (AD-08):** título, insignia con conteo, «Para qué sirve» con
+  los días de la ventana, aviso de parciales con `Alert`, «Falta anular», «Qué hacer». **Pendientes antiguos (AD-09):** «Se revisaron N consultas de Provet, de hace A a B días»,
+  grupos «Emisión sin confirmar» (rojo, «Mensaje de Siigo (textual)» en recuadro + «Qué hacer») y «Nunca facturadas desde esta app». **Auditoría (AD-10/11):** tabla Cuándo · Qué pasó
+  (nombre en español + id interno gris) · Quién («administración»/«recepción») · Consulta / documento · Resultado (insignia con ícono; «Detalle técnico» plegado), filtros con
+  etiqueta, «Elija los filtros y pulse Buscar», «Ningún evento coincide con estos filtros» + «Quitar filtros». **Mappers (solo funciones nuevas, con test):** `AUDIT_EVENT_LABELS`/`describeAuditEvent`,
+  `auditOutcomeLabel`, `auditActorLabel`, `describeAuditSubject`, `describeAuditTechnical` en `auditAdmin.ts`; el filtro «Liberaciones de factura/nota crédito» pasa a «Desbloqueos…»
+  (único texto existente cambiado a propósito; no lo fijaba ningún test). **Desvíos (a propósito):** (1) «Ir a la factura» (AD-08) no se hizo: no hay estado entre páginas, el mockup
+  lo deja como texto; (2) sin «FE-1-…», cliente ni nombre de quien actuó: `AnnulmentCandidateWire`, `HistoryOrphanWire` y `AuditEventWire` no los traen (API intacta); la factura local
+  (GUID) y el id del documento de Siigo ya no se muestran en Reparar/Anulaciones; (3) la devolución se llama «devolución #N» sin decir «total» (el detector también incluye parciales);
+  (4) `describeOrphan`, `interpretRepairResponse` («Historial reparado: la fila ya está escrita.»), `historyOrphansErrorMessage`, `describeProvetInvoice`, `describeOpenClaim`,
+  `stalePendingErrorMessage`, `describeAuditContext`, `auditErrorMessage` siguen con su texto: son 14.20d; los componentes los envuelven. **Tests:** `AdminPanels.test.ts` (+4),
+  `auditAdmin.test.ts` (+3); ninguno existente cambió. Capturas: `docs/ui/despues/14.18b/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{reparar-historial,anulaciones,pendientes-antiguos,auditoria}-*`;
+  `capture.cjs` actualiza el título de Anulaciones y el botón «Agregar al historial», y `fixtures.cjs` usa ids de evento/resultado reales de auditoría (antes inventados: `success`, `claim.release`…).
+  Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx` · aceptación:
+  un solo título «Esta pantalla no cargó»; «Recargar» recarga de verdad; código de referencia copiable a 12 px · `feat(ui): páginas de error con un solo título y recargar real`
+  **Hecho (2026-10-20):** `error.tsx` y `global-error.tsx` con el mismo título, texto y aviso «no la emita otra vez»; «Ir al panel» → «Ir a la cola» (`/`); `global-error` usa
+  `window.location.reload()` (antes `reset()`; decisión Q-11 = Sí); emoji ⚠️ quitado (ícono de lucide); `not-found.tsx` → «Esta página no existe» con lupa.
+  Botones con `Button`/`buttonClasses` (`src/components/ui/Button.tsx`). **Desvíos (a propósito):** (1) `global-error` sigue con estilos en línea (no carga `globals.css` porque
+  reemplaza al layout raíz) con los mismos valores hex de los tokens; (2) el código de referencia solo aparece si Next entrega `digest` (sin código no hay nada que copiar; el
+  mockup lo muestra siempre). **Textos:** solo UI; ningún texto de DIAN/Siigo. **Tests:** ninguno referenciaba estos textos; ninguno cambió. Capturas: `docs/ui/despues/14.19/`
+  (`11-no-encontrada-pagina-{1366,1920}`, `12-error-pagina-error-{1366,1920}`) vs `docs/ui/antes/` (mismos nombres). `global-error` no se capturó (solo se ve con el layout raíz roto).
+  Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** (**a, b, c y d hechas**) — Sonnet · (a) `emissionModeState.ts`,
+  `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,
+  `creditNoteQueue.ts`; (c) `queueState.ts` (servidor); (d) `invoiceClaimsAdmin.ts`, `auditAdmin.ts`, `historyRepairAdmin.ts`,
+  `stalePendingAdmin.ts`, `dianStatusPanel.ts`, `credentials.ts`, `auth.ts`, `healthCheck.ts` (etiquetas) · una microtarea por
+  letra; cada texto nuevo con su test
+  **14.20a hecha (2026-10-20):** `emissionModeState.ts`: etiquetas «Producción · facturas reales» / «Pruebas · no van a la DIAN»; `EMISSION_GATE_MESSAGES` (M-18) sin «Sandbox»/«timbrar»
+  («No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.»); `modeSaveOutcome` dice «Pruebas».
+  `consultationQueue.ts` (zod, M-17): correo → «Revise el correo: le falta algo después de la arroba», decimales → «El valor admite máximo 2 decimales». `consultationQueueCache.ts`
+  (M-21): «Provet no devolvió consultas de los últimos N días. Si esperaba ver consultas, avise a administración.» **No tocado (sin texto en el mockup):** los demás mensajes zod
+  (nombre, identificación, teléfono, método de pago, monto positivo, nombres, dirección, ciudad, responsabilidad), la rama «Provet devolvió N consultas, pero ninguna llegó a la cola» y
+  `emissionModeTag(null)` («Modo sin confirmar»). **Tests actualizados a propósito:** `emissionModeState.test.ts` (etiquetas y «Pruebas» en `modeSaveOutcome`); **nuevos:** gate sin
+  jerga, zod M-17, M-21 (`consultationQueue.test.ts`, `consultationQueueCache.test.ts`). Capturas: `docs/ui/despues/14.20a/` (grupos `cola`, `drawer`, `credenciales`, 74, 0 fallos) vs
+  `docs/ui/antes/`. Gates: `tsc` ✓ · `vitest` 4349 ✓ (102 skipped) · `next build` ✓.
+  **14.20b hecha (2026-10-20, commit `1640635`):** M-24: `annulmentToastMessage` (rama distinta de Aceptada/Rechazada) → «Nota crédito X enviada; falta la respuesta de la DIAN. La factura Y sigue vigente hasta que la DIAN la acepte.» (sin «Draft»); `page.tsx` le pasa el **número** (NC/FV) en vez del GUID cuando se conoce (si no, el id). M-25 (Rechazada) y Aceptada sin cambio de texto. M-32: `dianCheckToastMessage` (Draft) añade «Es normal hasta 1 hora; la app vuelve a preguntar sola.» ⚠ **Caveat:** el comentario previo del mapper evitaba prometer que la app volverá a leer (puede no hacerlo: ventana de 72 h, fila forzada, 404); se usó el texto del mockup aprobado, que lo promete; si se quiere exactitud, condicionarlo a la antigüedad de la fila (no lo sé hoy desde este mapper). M-27/H-11: `creditNoteQueueView.ts` `alertLabel` → «Vencida hace N días hábiles» (N = días − límite; «Vencida desde hoy» si son iguales; «Vencida · fecha desconocida») y «Quedan N días hábiles» / «Queda 1 día hábil» (límite − días); etiqueta «Reversión total → Anular» → «Es devolución total». `creditNoteQueue.ts` (M-28 + notas de H-11): «Si no avanza, avise a administración (Ajustes → Emisiones bloqueadas).» (en curso y resultado incierto sin documento), «Facture primero la consulta #N.», «Anule la factura desde el historial.» (ya sin el GUID). **No tocado:** «Vence hoy» del mockup (con la regla real, el límite ya es vencida), mensaje de `unknown` con documento en Siigo («No se desbloquea desde Emisiones Bloqueadas…», tiene test fijo y no está en el mockup), `claim.lastError`, `analysis.message` y los textos de `services/` y rutas que aún citan «Emisiones Bloqueadas» (`invoiceClaims.ts`, `creditNoteClaims.ts`, `errorTranslator.ts`). **Tests actualizados a propósito:** `invoiceHistory.test.ts` (Draft), `dianCheck.test.ts`, `creditNoteQueueView.test.ts` (`alertLabel` y etiqueta), `creditNoteQueue.test.ts` (M-28 ×2, «Facture primero…», «Anule la factura…»); +1 caso nuevo. Capturas: `docs/ui/despues/14.20b/` (grupos `historial` y `notas`, 33, 0 fallos) vs `docs/ui/antes/`; en las de la cola de NC el texto de cada fila viene del fixture interceptado (el `message` del servidor), así que lo que cambia a la vista son las etiquetas de plazo y estado. Gates: `tsc` ✓ · `vitest` 4350 ✓ (102 skipped) · `next build` ✓.
+  **14.20c hecha (2026-10-20):** `queueState.ts` (M-20): legacy sin claim → «Facturada» (antes «Facturada (registro sin claim)»); estado de claim desconocido → «Estado desconocido: no la facture; avise a administración» (sin el valor de BD). El resto de mensajes de `queueState.ts` no tiene texto en el mockup y queda igual («Emitiéndose», «Anulación en curso», «Abierta en otro puesto (…)», «registro pendiente de reparar», «Emisiones bloqueadas»…); el error crudo (`last_error`) ya iba solo en «Detalle técnico» para admin (14.5), sin cambio. **Tests actualizados a propósito:** `queueState.test.ts` (legacy_history; unknown_status ahora fija el texto y que no filtra el valor de BD), fixture de `ConsultationQueue.test.ts`; `docs/ui/captura/fixtures.cjs` con los textos nuevos. Capturas: `docs/ui/despues/14.20c/` (grupo `cola`, 21, 0 fallos) vs `docs/ui/antes/`; los textos nuevos solo se ven en «Detalle técnico» (admin), así que a la vista no cambia nada más. Gates: `tsc` ✓ · `vitest` 4350 ✓ (102 skipped) · `next build` ✓.
+  **14.20d hecha (2026-10-20, commit `41255b2`):** AD-01…AD-11, M-35 y L-02 en los mappers. `invoiceClaimsAdmin.ts`: etiquetas «Emisión sin terminar» / «Resultado sin confirmar» / «Devolución sin terminar» / «Rechazada por la DIAN» / «Nota crédito sin aceptación de la DIAN»; aviso de la revisión automática sin «cron»/«workflow»/«GitHub» («Debería correr cada hora… use «Revisar ahora en Siigo» y avise a soporte técnico. Para soporte: tarea programada «reconcile-claims».»); líneas «Revisión automática hace N» / «No encontró la factura en Siigo (N búsquedas, desde hace X)» / «Se puede desbloquear»; `blockedReason` («…debe buscar la factura en Siigo dos veces, con 10 minutos entre una y otra…»); `REINFORCED_RELEASE_WARNING`, `releaseConfirmationMessage` y `creditNoteReleaseConfirmationMessage` sin «marca»/«ausencias» y con «segundo documento… no se puede deshacer» (conservan id, «Siigo Nube»); `interpretReconcileResponse`: «Revisión terminada. Se revisaron N bloqueos en Siigo: D se resolvieron solos y R siguen igual.» (R = revisados − resueltos; si hubo cortes, «A de N revisados»), sin «pasada/tope/revisadas»; 401 «Su sesión venció», 403 «Esta sección es solo para administración»; «filas reparadas» → «documentos agregados al historial». `historyRepairAdmin.ts`: «Listo: ya aparece en el historial.», «Factura/Nota crédito … · devolución #N», errores 401/403/503 en palabras de recepción, sin «HTTP N». `stalePendingAdmin.ts`: «resultado sin confirmar», «estado no reconocido» (ya no muestra el valor interno), `$ N`, 401/403. `dianStatusPanel.ts`: «Nota crédito NC-7» (antes «NC»), «sin respuesta de la DIAN en 72 h», «última consulta hace…». `auditAdmin.ts` `auditErrorMessage`: 401/403/400/503 sin «rol de administrador»/«incompleta». `credentials.ts` `CREDENTIAL_LABELS`: «Nombre del software (Partner-Id)», «Usuario de Siigo», «Llave de acceso de Siigo», «Client ID», «Client Secret». `auth.ts` (L-02): el login **ya no exige 8 caracteres** (`min(1, "Escriba su contraseña")`; una clave corta falla como «incorrecta» y no revela la regla; el mínimo de 10 al cambiarla no se toca). **No tocado (a propósito):** `healthCheck.ts` (`Operativo/Respuesta lenta…` y `LABELS`: el componente ya los traduce y no se ven; `healthCheck.test.ts` los fija), `describeAuditContext` (ya no lo usa la UI; lo fija su test) y los textos de `services/`/rutas. **Desvíos del mockup:** (1) «La revisión automática no corre desde hace 4 horas» → «La última revisión automática fue hace 4 h (más de 3 h)» (`formatClaimAge` da «hace N h»); (2) el resumen de «Revisar ahora» no dice «hace 25 y 12 min» (no hay ambas edades); (3) «Listo: FE-1-2177 ya aparece…» queda sin número (`HistoryOrphanWire` no lo trae); (4) 403 sin nombre de persona. **Tests actualizados a propósito:** `invoiceClaimsAdmin.test.ts` (etiquetas, líneas de revisión, filas agregadas, 403), `dianStatusPanel.test.ts` («Nota crédito», «72 h», «última consulta»), `historyRepairAdmin.test.ts`, `stalePendingAdmin.test.ts`, `auditAdmin.test.ts` (403/503), `auth.test.ts` (login sin mínimo); **nuevos:** aviso sin jerga, resumen de revisión, textos de desbloqueo y etiquetas. Capturas: `docs/ui/despues/14.20d/` (grupos `login`, `ajustes`, `credenciales`, 65, 0 fallos) vs `docs/ui/antes/`. Gates: `tsc` ✓ · `vitest` 4354 ✓ (102 skipped) · `next build` ✓.
+- [x] **14.21 — Capturas «después» y cierre de T14** — Sonnet · `docs/ui/despues/`, este archivo
+  **Hecho (2026-10-20, commit `12b795d`):** captura completa (todos los grupos, `OUT_DIR=../despues/14.21`) sobre `7fdc42d` con `next build` + `next start` + Postgres 16 local + APIs interceptadas:
+  **182 capturas, 0 fallos** (`docs/ui/despues/14.21/`) vs 159 «antes». Cobertura: las 159 «antes» menos 1 (`02-cola-sesion-expirada-401-historial`: el script ya no la
+  genera; el 401 en cualquier pantalla abre la misma ventana «Su sesión terminó» de 14.7, que cubre `02-cola-sesion-expirada-401`) + 24 estados nuevos que el «antes» no tenía
+  (login «Cerró sesión» y sin conexión; etiquetas de modo ×4; foco ×2; Ajustes sesión vencida/sin permiso/salud ×6; confirmaciones de credenciales y desbloqueo ×3; sondeo de
+  conexión ×2; skeleton de Credenciales y de Catálogo, guardado de Catálogo ×4 en total). Revisadas a ojo drawer y historial a 1366: «Emitir factura de $ 85.000» visible en el pie, insignias con ícono, `$ N.NNN`,
+  fechas cortas, NC con signo y etiqueta «Nota crédito», motivo de rechazo con «Qué hacer». **Diagnóstico §15.2, estado de cierre** (grep en `src/`): texto < 12 px **0** (antes 97);
+  `focus:outline-none` **1** (el resto migró; el anillo global de 14.1 cubre ese); `focus-visible` presente (antes 0); borde de campo `#E2E8F0` **0**; **112** importaciones de
+  `src/components/ui/*` (Button, Badge, Alert, Toast, Drawer, ConfirmDialog, EmptyState, TableSkeleton, SegmentedControl). **Sin captura desde el inicio (no se pueden forzar):** L-05,
+  L-07, L-10, Q-04, A-07 y `global-error` (14.19). **Fuera de T14 por decisión (§15.5):** E-03 (regla de cuadre), A-12 (conservar ediciones al conflicto del catálogo), AD-12, L-06
+  «venció». Sin cambios de código en esta microtarea. Gates: `tsc` ✓ · `vitest` 4354 ✓ (102 skipped) · `next build` ✓.
+  **T14 cerrada** (14.1…14.21 hechas; falta solo el merge a `main`, con «mergea» de Jean).
+
+Orden: 14.1 → 14.2 → 14.3a → 14.3b → pantallas (cualquier orden; 14.8/14.9 primero por impacto) → 14.20 → 14.21.
+
+### 15.5 Decisiones ⚠ (resueltas 2026-10-19: rige la recomendación)
+
+| ID | Decisión | Resuelto |
+|---|---|---|
+| E-01 / E-01B | Confirmación aparte antes de cada emisión | **No** (A): resumen y valor en el botón |
+| E-01 | Plegar dirección/ciudad/responsabilidad (solo clientes nuevos en Siigo) | **Sí**, se abre solo si hay error en esos campos |
+| H-07 / H-07B | Anular: motivo vacío obligatorio, sin Ctrl+Enter; escribir el número | **A sí**; B (escribir el número) **no** |
+| H-09 | Ocultar «Anular/Emitir» tras respuesta perdida o conflicto | **Sí** |
+| Q-08 | Ventana «Su sesión terminó» al recibir un 401 (toca `apiClient.ts`) | **Sí** (14.7) |
+| Q-09 | Franja «Modo Pruebas» bajo el menú | **Sí** |
+| Q-11 | `global-error`: «Recargar» recarga la página | **Sí** |
+| A-06 / A-07 | Confirmar el cambio de modo Producción ↔ Pruebas | **Sí**; volver a Pruebas en rojo |
+| L-06 | «Su sesión venció» en el login (toca `proxy.ts`) | **Solo «Cerró sesión»** en T14; «venció» queda fuera |
+| AD-04 / AD-04B | Desbloquear con casilla «Ya verifiqué en Siigo Nube» | **A** (en línea) |
+| AD-12 | Resumen «Qué necesita atención» arriba de Ajustes | **No** en T14 |
+| E-03 | Unificar qué total compara la barra de cuadre | **Fuera de T14** (regla de cuadre, Opus); en T14 solo formato y texto |
+| A-12 | Conservar ediciones locales ante conflicto al guardar el catálogo | **Fuera de T14**; en T14 solo el aviso honesto |
+
+
+### 15.6 T15 — Tabla de la cola, pestaña del navegador y login (2026-10-20, pedido de Jean tras ver el preview del PR #62)
+
+Hallazgo: las líneas de la tabla no se quitaron; **`grid-line` `#E2E8F0` sobre blanco es 1,23:1** (casi invisible) y las filas
+de varias líneas (estado + detalle) no se distinguen de la siguiente persona. Investigación: líneas horizontales solas son el
+estándar para cualquier tamaño de datos; la cebra se descarta aquí porque «Estado» ya usa colores. Hoy tampoco hay ícono propio
+(`src/app` sin `icon`/`favicon`) y todas las pestañas dicen lo mismo («Facturación 38 Plus», `layout.tsx`).
+
+Decisiones de Jean: logo = `docs/ui/marca/logo-38plus.png` (447×447, fondo azul `#0B4F9E` aprox., perro y gato blancos); nombre en
+el login «Facturación · 38 Plus» (como está); ayuda: «administración» a secas, sin teléfono ni correo (Jean es el admin y la
+dueña lo conoce).
+
+- [ ] **15.1 — Mockups T15** — Opus · `docs/ui/mockups/` (tarjetas nuevas T-01 tabla, T-02 pestaña/ícono, T-03 login) con
+  captura «antes» y propuesta; **parar y esperar el visto bueno de Jean antes de tocar `src/`**
+- [ ] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
+  `grid-line` de los demás usos), hover y foco de fila, contenido alineado arriba, más aire en filas de varias líneas; mismos
+  textos y botones; tests verdes
+- [ ] **15.3 — Título por pantalla e ícono** — Sonnet · `layout.tsx` (`title.template` «%s · Facturación 38 Plus»), `metadata` por
+  página (Cola, Historial, Notas crédito no, Ajustes, Credenciales, Catálogo, Perfil, Iniciar sesión), `src/app/icon.png` (+
+  `apple-icon.png`) desde el logo; «[PRUEBAS]» en el título cuando el modo es Pruebas **solo si se puede sin tocar lógica** (si
+  exige leer el modo en servidor para cada página, se descarta y se dice)
+- [ ] **15.4 — Login** — Sonnet · `LoginForm.tsx`, `login/page.tsx`: logo arriba, aviso de «Bloq Mayús», foco inicial en el correo,
+  `autocomplete="username"` / `"current-password"`, pie «¿No puede entrar? Hable con administración.», más peso visual de la
+  tarjeta sin adornos; no cambia `auth.ts`, la acción ni los mensajes de error
+
+---
+
 ## 16. Fase M — Varios PCs a la vez (desglose)
 
 Planificación (2026-10-14, Opus, sesión de solo planificación, base `38fd41b`). Pedido de Jean: con 4–5 PCs abiertos
@@ -9867,3 +10347,24 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   M.10 dejó una sola definición en `src/test/pgRouteHarness.ts` (`createEmissionSchema`).
   Migrarlas al helper evita que una migración futura deje una copia vieja. Fuera de M.10 (tocar suites ya cerradas).
   Fuente: `/code-review high` de M.10 (#6).
+- **(T14 diag, abierto, medio) El total de una nota crédito parcial en el historial podría ser el de la factura original.**
+  El servidor arma la fila de la NC copiando el `formSnapshot` de la factura (`invoiceHistoryStore.ts:384` →
+  `invoiceHistory.ts:333`; igual en la anulación, `:288`) y la tabla toma `total = formSnapshot.paidAmount`
+  (`invoiceHistory.ts:457`). Deducido del código, **no verificado con datos**. Destino: verificar con una NC parcial de
+  sandbox; si se confirma, microtarea propia (Opus: monto de un documento DIAN mostrado), no T14.
+- **(T14 diag, abierto, bajo) La barra de cuadre y el botón de emitir comparan totales distintos.** `ReconciliationBar`
+  recibe `detail.total` (`QuickEditDrawer.tsx:306`) y `balanced` usa `sumQuickEditItems` (`:140`): con NC o descuadre la
+  barra puede decir «Balanceado» mientras el panel dice que no cuadra. Regla de cuadre ⇒ fuera de T14 (Opus).
+- **(T14 diag, abierto, bajo) Catálogo: un 409 al guardar descarta en silencio las ediciones locales**
+  (`mapping/page.tsx:256-262`). T14 solo propone el aviso honesto (A-12); conservarlas es otra tarea.
+- **(T14 diag, abierto, bajo) Credenciales: el placeholder dice «dejar en blanco para mantener» pero el esquema exige las 5
+  llaves** (`CredentialsForm.tsx:67` vs `credentials.ts:26-29`): para cambiar solo el modo hay que reescribirlas. T14 corrige
+  el texto (A-05); separar modo y llaves es comportamiento.
+- **(T14 diag, abierto, bajo) «Actualizar» de Emisiones bloqueadas no recarga la sección de notas crédito parciales**
+  (`InvoiceClaimsPanel.tsx:67`). Propuesto en AD-06 (⚠ decisión).
+- **(T14 diag, abierto, bajo) Login exige 8 caracteres y el cambio de contraseña 10** (`auth.ts:28` vs `:39,65`); «Correo
+  o usuario» pero el campo es `type="email"` (`LoginForm.tsx:64,68`).
+- **(T14 diag, abierto, bajo) Paginación fuera de rango tras un sondeo:** si la cola se achica, `page` no se re-acota
+  (`ConsultationQueue.tsx:68,92-95`) ⇒ tabla vacía y «Mostrando 31–30 de 30».
+- **(T14 diag, abierto, bajo) `HealthCheckStatus` pone `isConnected=false` al empezar cada refresco** (`:39`): la franja
+  parpadea cada 60 s y dice «Sistema de monitoreo activo» aunque un servicio esté caído. Propuesto en A-01/A-03.

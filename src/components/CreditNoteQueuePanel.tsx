@@ -1,9 +1,15 @@
 "use client";
 
-import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
 import { formatCOP } from "@/mappers/consultationQueue";
+import { Alert } from "@/components/ui/Alert";
+import { Badge, type BadgeTone } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 
 /**
  * C-19 — "Notas crédito pendientes": every Provet credit note that still needs
@@ -15,77 +21,168 @@ import { formatCOP } from "@/mappers/consultationQueue";
  * An unreadable or failed load is shown as an error, never as an empty list:
  * "no hay pendientes" must only ever mean there are none.
  */
+export interface CreditNoteRowContext {
+  client?: string;
+  patient?: string;
+  /** Number of the affected invoice (FE-…), when it is in the loaded history page. */
+  invoiceNumber?: string;
+}
+
 interface Props {
   data: CreditNoteQueueResponse | null;
   isLoading: boolean;
   loadError: string | null;
   onRefresh: () => void;
   onEmit: (item: CreditNoteQueueItem) => void;
+  /** Client, patient and invoice number of a row, from the history and queue already loaded (no extra request). */
+  context?: (item: CreditNoteQueueItem) => CreditNoteRowContext;
+  /** «Es devolución total»: takes the user to that invoice in the history. */
+  onGoToInvoice?: (item: CreditNoteQueueItem) => void;
+  /** «Falta la factura»: takes the user to the queue. */
+  onGoToQueue?: () => void;
 }
 
-const TONE: Record<"ok" | "warning" | "danger" | "neutral", string> = {
-  ok: "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text",
-  warning: "border-status-draft-border bg-status-draft-bg text-status-draft-text",
-  danger: "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text",
-  neutral: "border-grid-line bg-cool-grey text-muted",
-};
+const COLUMNS = 7;
+const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
+const TD = "px-2.5 py-1.5 align-middle";
 
-export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit }: Props) {
+const STATE_TONE: Record<ReturnType<typeof creditNoteStatePresentation>["tone"], BadgeTone> = { ok: "ok", warning: "warn", danger: "err", neutral: "neutral" };
+const ICON = "h-3 w-3";
+
+function stateIcon(tone: BadgeTone): ReactNode {
+  if (tone === "ok") return <CheckCircle2 className={ICON} aria-hidden="true" />;
+  if (tone === "err") return <OctagonAlert className={ICON} aria-hidden="true" />;
+  if (tone === "warn") return <AlertTriangle className={ICON} aria-hidden="true" />;
+  return <Info className={ICON} aria-hidden="true" />;
+}
+
+/** Tone of the «Estado» badge: a full reversal is not a problem, it is a pointer to «Anular» (H-11). */
+export function creditNoteBadgeTone(item: Pick<CreditNoteQueueItem, "state">): BadgeTone {
+  if (item.state === "full_reversal") return "info";
+  return STATE_TONE[creditNoteStatePresentation(item.state).tone];
+}
+
+/** «− $ 35.000» (the value the credit note takes off the invoice). */
+export function creditNoteAmount(totalCents: number | null): string | null {
+  return totalCents === null ? null : `− ${formatCOP(totalCents / 100).replace("$", "$ ")}`;
+}
+
+export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, onEmit, context, onGoToInvoice, onGoToQueue }: Props) {
   const items = data?.items ?? [];
   const overdue = data?.meta.overdue ?? 0;
-  if (!loadError && data !== null && items.length === 0) return null;
+  const threshold = data?.meta.alertBusinessDays ?? 3;
+  const initialLoading = isLoading && data === null && !loadError;
+  const empty = !loadError && data !== null && items.length === 0;
 
   return (
-    <section className={`flex flex-col gap-2 rounded-md border bg-pure-white p-2 ${overdue > 0 ? "border-status-rejected-border" : "border-grid-line"}`}>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-text">
-          Notas crédito pendientes
-          {items.length > 0 && <span className="rounded-md border border-grid-line px-1.5 text-2xs text-muted">{items.length}</span>}
-          {overdue > 0 && (
-            <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 text-2xs font-semibold ${TONE.danger}`}>
-              <AlertTriangle className="h-3 w-3" /> {overdue} vencida{overdue === 1 ? "" : "s"}
-            </span>
-          )}
-        </h2>
-        <button type="button" onClick={onRefresh} disabled={isLoading} className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50" aria-label="Actualizar notas crédito pendientes">
-          <RefreshCw className={`h-3 w-3 ${isLoading ? "animate-spin" : ""}`} /> Actualizar
-        </button>
+    <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
+      <div className="flex shrink-0 items-center gap-3 border-b border-grid-line px-4 py-2.5">
+        <h2 className="text-sm font-semibold text-slate-text">Notas crédito pendientes</h2>
+        {items.length > 0 && (
+          <span className="text-[13px] text-muted">
+            {items.length} por emitir
+            {overdue > 0 && <> · <b className="font-semibold text-status-rejected-text">{overdue} vencida{overdue === 1 ? "" : "s"}</b></>}
+          </span>
+        )}
+        <span className="flex-1" />
+        <Button variant="secondary" size="sm" onClick={onRefresh} disabled={isLoading} aria-label="Actualizar notas crédito pendientes">
+          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar
+        </Button>
       </div>
 
       {loadError && (
-        <div className={`flex items-start gap-2 rounded-md border p-2 text-xs ${TONE.danger}`} role="alert">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{loadError}</span>
+        <div className="p-3">
+          <Alert
+            tone="err"
+            icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            title="No se pudo consultar Provet"
+            actions={
+              <Button variant="secondary" size="sm" onClick={onRefresh} disabled={isLoading}>
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Reintentar
+              </Button>
+            }
+            detail={<p className="mt-1 break-words">{loadError}</p>}
+          >
+            No sabemos si hay devoluciones por emitir. No se perdió nada. Intente de nuevo en un minuto; si sigue igual, revise en Provet.
+          </Alert>
         </div>
       )}
-      {isLoading && data === null && !loadError && (
-        <div className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3 w-3 animate-spin" /> Consultando notas crédito…</div>
+
+      {empty && (
+        <EmptyState icon={<CheckCircle2 />} title="No hay devoluciones por emitir">
+          Cuando alguien registre una devolución en Provet, aparecerá aquí.
+        </EmptyState>
       )}
 
       {items.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {items.map((item) => {
-            const p = creditNoteStatePresentation(item.state);
-            return (
-              <li key={item.provetCreditNoteId} className="flex flex-wrap items-center gap-2 rounded-md border border-grid-line px-2 py-1.5 text-xs">
-                <span className="font-semibold text-slate-text">NC Provet #{item.provetCreditNoteId}</span>
-                <span className="text-muted">Consulta #{item.consultationId}</span>
-                {item.totalCents !== null && <span className="font-medium text-slate-text">{formatCOP(item.totalCents / 100)}</span>}
-                <span className={`rounded-md border px-1.5 py-0.5 text-2xs font-semibold ${TONE[p.tone]}`}>{p.label}</span>
-                <span className={`rounded-md border px-1.5 py-0.5 text-2xs font-semibold ${item.alert === "overdue" ? TONE.danger : TONE.neutral}`}>
-                  {alertLabel(item, data?.meta.alertBusinessDays ?? 3)}
-                </span>
-                <span className="basis-full text-2xs text-muted">{item.message}</span>
-                {p.actionable && (
-                  <button type="button" onClick={() => onEmit(item)} className="rounded-md bg-clinical-blue px-2 py-1 text-[11px] font-semibold text-white hover:bg-clinical-blue-hover">
-                    Emitir nota crédito
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="shrink-0 px-3 pt-3">
+          <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Son devoluciones que alguien registró en Provet.">
+            Hay que emitir la nota crédito antes de {threshold} días hábiles.
+          </Alert>
+        </div>
       )}
+
+      {(initialLoading || items.length > 0) && (
+        <div className="scrollbar-thin mt-2 min-h-0 flex-1 overflow-auto">
+          <table className="w-full border-collapse text-[13px]" aria-busy={initialLoading}>
+            <thead className="sticky top-0 z-10 bg-cool-grey">
+              <tr className="border-b border-grid-line">
+                <th className={TH}>Devolución en Provet</th>
+                <th className={TH}>Consulta</th>
+                <th className={TH}>Cliente · paciente</th>
+                <th className={`${TH} text-right`}>Valor</th>
+                <th className={TH}>Plazo</th>
+                <th className={TH}>Estado</th>
+                <th className={TH}><span className="sr-only">Acción</span></th>
+              </tr>
+            </thead>
+            {initialLoading ? (
+              <TableSkeleton rows={4} columns={COLUMNS} label="Consultando notas crédito…" />
+            ) : (
+              <tbody>
+                {items.map((item) => {
+                  const p = creditNoteStatePresentation(item.state);
+                  const tone = creditNoteBadgeTone(item);
+                  const ctx = context?.(item) ?? {};
+                  const amount = creditNoteAmount(item.totalCents);
+                  return (
+                    <tr key={item.provetCreditNoteId} className="border-b border-grid-line hover:bg-cool-grey">
+                      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}</td>
+                      <td className={`${TD} whitespace-nowrap text-slate-text`}>
+                        #{item.consultationId}
+                        {ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}
+                      </td>
+                      <td className={`${TD} text-slate-text`}>
+                        {ctx.client || ctx.patient ? [ctx.client, ctx.patient].filter(Boolean).join(" · ") : <span className="text-muted">—</span>}
+                      </td>
+                      <td className={`${TD} whitespace-nowrap text-right tabular-nums text-slate-text`}>{amount ?? <span className="text-muted">—</span>}</td>
+                      <td className={`${TD} whitespace-nowrap`}>
+                        <Badge tone={item.alert === "overdue" ? "err" : "neutral"} icon={<Clock className={ICON} aria-hidden="true" />}>
+                          {alertLabel(item, threshold)}
+                        </Badge>
+                      </td>
+                      <td className={`${TD} max-w-[22rem]`}>
+                        <Badge tone={tone} icon={stateIcon(tone)}>{p.label}</Badge>
+                        {item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
+                      </td>
+                      <td className={`${TD} whitespace-nowrap text-right`}>
+                        {p.actionable ? (
+                          <Button variant="primary" size="sm" onClick={() => onEmit(item)}>Emitir nota crédito</Button>
+                        ) : item.state === "full_reversal" && onGoToInvoice ? (
+                          <Button variant="ghost" size="sm" onClick={() => onGoToInvoice(item)}>{ctx.invoiceNumber ? `Ir a ${ctx.invoiceNumber}` : "Ir a la factura"}</Button>
+                        ) : item.state === "needs_invoice" && onGoToQueue ? (
+                          <Button variant="ghost" size="sm" onClick={onGoToQueue}>Ir a la cola</Button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            )}
+          </table>
+        </div>
+      )}
+      {isLoading && data !== null && <span className="sr-only" role="status"><Loader2 aria-hidden="true" /> Actualizando…</span>}
     </section>
   );
 }

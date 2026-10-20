@@ -41,7 +41,7 @@ export function parseHistoryBody(raw: unknown): InvoiceHistoryEntry[] | null {
   return parsed.success ? parsed.data : null;
 }
 
-const KIND_LABEL = { invoice: "Factura", credit_note: "NC", partial_credit_note: "NC parcial" } as const;
+const KIND_LABEL = { invoice: "Factura", credit_note: "Nota crédito", partial_credit_note: "Nota crédito parcial" } as const;
 const docLabel = (e: InvoiceHistoryEntry) =>
   `${e.documentKind ? KIND_LABEL[e.documentKind] : "Documento"} ${e.invoiceNumber ?? e.invoiceId} · consulta #${e.consultationId}`;
 const ageMs = (e: InvoiceHistoryEntry, now: Date) => now.getTime() - e.emittedAt.getTime();
@@ -52,7 +52,7 @@ function line(e: InvoiceHistoryEntry, now: Date): DianDocLine {
     id: e.invoiceId,
     label: docLabel(e),
     age: `emitida ${formatDianCheckedAgo(e.emittedAt, now)}`,
-    checked: e.dianCheckedAt ? `última consulta DIAN ${formatDianCheckedAgo(e.dianCheckedAt, now)}` : null,
+    checked: e.dianCheckedAt ? `última consulta ${formatDianCheckedAgo(e.dianCheckedAt, now)}` : null,
     errors: e.dianErrors ?? null,
   };
 }
@@ -74,7 +74,7 @@ const STATE_TEXT: Record<string, string> = {
 function rowState(e: InvoiceHistoryEntry | undefined, now: Date): { text: string; outOfLease: boolean } {
   if (!e) return { text: "documento no encontrado en el historial", outOfLease: true };
   const late = e.status === "Draft" && ageMs(e, now) >= DRAFT_GIVE_UP_MS;
-  return { text: late ? "sin respuesta DIAN tras 72 h" : STATE_TEXT[e.status] ?? `estado en historial: ${e.status}`, outOfLease: !leased(e, now) };
+  return { text: late ? "sin respuesta de la DIAN en 72 h" : STATE_TEXT[e.status] ?? `estado en historial: ${e.status}`, outOfLease: !leased(e, now) };
 }
 
 /** 11.9a/11.9b — claims a credit note without DIAN acceptance keeps closed (not releasable from the app). `history` newest first. */
@@ -92,7 +92,7 @@ function blockedCreditNotes(
     const s = rowState(nc, now);
     out.push({
       key: `a:${c.consultationId}`,
-      text: `Anulación de la factura ${c.invoiceId ?? "?"} (consulta #${c.consultationId}) · NC ${nc?.invoiceId ?? "?"}: ${s.text}`,
+      text: `Anulación de la factura ${c.invoiceId ?? "?"} (consulta #${c.consultationId}) · nota crédito ${nc?.invoiceId ?? "?"}: ${s.text}`,
       outOfLease: s.outOfLease,
     });
   }
@@ -102,7 +102,7 @@ function blockedCreditNotes(
     const s = rowState(history.find((e) => e.invoiceId === c.siigoCreditNoteId), now);
     out.push({
       key: `p:${c.provetCreditNoteId}`,
-      text: `NC parcial ${c.siigoCreditNoteId} de la factura ${c.siigoInvoiceId} (Provet #${c.provetCreditNoteId}): ${s.text}`,
+      text: `Nota crédito parcial ${c.siigoCreditNoteId} de la factura ${c.siigoInvoiceId} (devolución #${c.provetCreditNoteId} de Provet): ${s.text}`,
       outOfLease: s.outOfLease,
     });
   }

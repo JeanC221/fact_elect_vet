@@ -64,7 +64,7 @@ export function describeProvetInvoice(
   const inv = row.provetInvoice;
   const total = inv ? inv.total.toLocaleString("es-CO", { maximumFractionDigits: 2 }) : "";
   return [
-    inv ? `factura Provet #${inv.number ?? inv.id} · $${total}` : "sin factura en Provet",
+    inv ? `factura Provet #${inv.number ?? inv.id} · $ ${total}` : "sin factura en Provet",
     row.multipleProvetInvoices ? "varias facturas en Provet" : null,
     row.hasCreditNote ? "con nota crédito en Provet" : null,
   ].filter(Boolean).join(" · ");
@@ -72,10 +72,10 @@ export function describeProvetInvoice(
 
 /** Staff wording of an open (non-emitted) claim status. */
 export function describeOpenClaim(status: string): string {
-  if (status === "unknown") return "resultado incierto";
+  if (status === "unknown") return "resultado sin confirmar";
   if (status === "pending") return "emisión sin terminar";
   if (status === "annulling") return "anulación sin terminar";
-  return `estado «${status}»`;
+  return "estado no reconocido";
 }
 
 /** Age of the consultation, from its Provet `created`. */
@@ -85,9 +85,9 @@ export function formatConsultationAge(created: string, now: Date = new Date()): 
 
 /** Error text for a non-2xx answer, by status. */
 export function stalePendingErrorMessage(status: number): string {
-  if (status === 401) return "La sesión expiró. Vuelva a iniciar sesión.";
-  if (status === 403) return "Se requiere rol de administrador para ver los pendientes antiguos.";
+  if (status === 401) return "Su sesión venció. Vuelva a iniciar sesión.";
+  if (status === 403) return "Esta sección es solo para administración.";
   if (status === 502) return "No se pudo consultar Provet. No se muestra una lista incompleta.";
   if (status === 503) return "No se pudo leer el registro de emisiones. No se muestra una lista incompleta.";
-  return "No se pudo consultar los pendientes antiguos.";
+  return "No se pudo buscar los pendientes antiguos.";
 }

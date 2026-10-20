@@ -1,6 +1,8 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { LoginForm } from "@/components/LoginForm";
+import { CheckCircle2 } from "lucide-react";
+import { LoginForm, type LoginActionResult } from "@/components/LoginForm";
+import { Alert } from "@/components/ui/Alert";
 import { loginFormSchema, authErrorToSpanish, lockoutMessage, type LoginFormValues } from "@/mappers/auth";
 import { AuthError, StaffUserStoreError, authenticate, recordLogin, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
@@ -14,7 +16,8 @@ import {
   createSessionCookie,
 } from "@/services/sessionCookies";
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ motivo?: string | string[] }> } = {}) {
+  const loggedOut = (await searchParams)?.motivo === "salida";
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   // A session that cannot be checked right now (staff_users down) is not sent
   // to "/": the form shows instead. Any other error is a bug and propagates.
@@ -28,7 +31,7 @@ export default async function LoginPage() {
     redirect("/");
   }
 
-  async function loginAction(values: LoginFormValues): Promise<{ error: string | null }> {
+  async function loginAction(values: LoginFormValues): Promise<LoginActionResult> {
     "use server";
     // Audit (task 3.9, §7.2-A5/A8): scheduled with after(), so it never changes
     // what the login answers nor when; neither task can throw. Failures are
@@ -43,7 +46,7 @@ export default async function LoginPage() {
     const attempt = await reserveLoginAttempt(parsed.data.email, clientIpKey(await headers()));
     if (!attempt.allowed) {
       schedule(() => recordLoginFailure("locked_out"));
-      return { error: lockoutMessage(attempt.retryAfterSeconds) };
+      return { error: lockoutMessage(attempt.retryAfterSeconds), kind: "locked" };
     }
 
     let sessionToken: string;
@@ -80,14 +83,15 @@ export default async function LoginPage() {
   }
 
   return (
-    <main className="flex h-screen w-screen items-center justify-center overflow-hidden bg-cool-grey p-4">
-      <section className="w-full max-w-sm rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
-        <header className="mb-4 space-y-1">
-          <h1 className="text-base font-semibold text-clinical-blue">
-            Facturación
-          </h1>
-          <p className="text-xs text-muted">Acceso restringido a personal autorizado.</p>
+    <main className="flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4">
+      <section className="w-full max-w-sm space-y-3.5 rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
+        <header className="space-y-0.5">
+          <h1 className="text-lg font-semibold text-slate-text">Facturación · 38 Plus</h1>
+          <p className="text-[13px] text-muted">Acceso solo para el personal de la clínica.</p>
         </header>
+        {loggedOut && (
+          <Alert tone="ok" icon={<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Cerró sesión" />
+        )}
         <LoginForm action={loginAction} />
       </section>
     </main>

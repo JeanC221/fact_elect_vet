@@ -1,20 +1,20 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { ArrowLeft, LogOut } from "lucide-react";
+import { ArrowLeft, LogOut, User } from "lucide-react";
+import { buttonClasses } from "@/components/ui/Button";
 import { PasswordChangeForm } from "@/components/PasswordChangeForm";
 import { logoutAction } from "@/app/actions";
 import { authErrorToSpanish, lockoutMessage, passwordChangeSchema, type PasswordChangeFormValues } from "@/mappers/auth";
 import { describePasswordChanged } from "@/mappers/auditEvent";
 import { AuthError, StaffUserStoreError, changeStaffPassword, verifySession } from "@/services/auth";
 import { releaseLoginAttempt, reserveLoginAttempt } from "@/services/loginRateLimitStore";
+import { findStaffUserById } from "@/services/staffUserStore";
+import { sessionUserId } from "@/services/sessionToken";
 import { clientIpKey } from "@/services/clientIp";
 import { writeAuditEvent } from "@/services/auditLog";
 import { schedule } from "@/services/withAudit";
 import { SESSION_COOKIE_NAME, createRoleCookie, createSessionCookie } from "@/services/sessionCookies";
-
-const linkBase =
-  "inline-flex items-center gap-2 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-xs font-semibold text-slate-text hover:bg-cool-grey";
 
 /** The session of the request, or `null`. A `staff_users` failure propagates (→ `error.tsx`). */
 async function currentSession() {
@@ -75,34 +75,49 @@ export default async function PasswordPage() {
     (await cookies()).set(createRoleCookie(result.admin));
     const vercelId = (await headers()).get("x-vercel-id");
     schedule(() => writeAuditEvent({ ...describePasswordChanged(result.admin, result.userId), vercel_id: vercelId }));
-    redirect("/");
+    // L-10: señal para el aviso «Contraseña cambiada» en el Inicio.
+    redirect("/?aviso=clave");
   }
+
+  // L-08: con quién se entró (PC compartido). Un fallo de lectura solo quita el nombre.
+  const displayName = session.mcp ? await findStaffUserById(sessionUserId(session)).then((u) => u?.displayName ?? null, () => null) : null;
 
   return (
     <main className="flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4">
-      <section className="w-full max-w-sm space-y-4 rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
+      <section className="w-full max-w-sm space-y-3.5 rounded-md border border-grid-line bg-pure-white p-5 shadow-sm">
         {!session.mcp && (
-          <Link href="/settings" className={linkBase} aria-label="Volver a configuración">
-            <ArrowLeft className="h-3 w-3" /> Configuración
+          <Link href="/settings" className={`${buttonClasses({ variant: "secondary", size: "sm" })} self-start`}>
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Ajustes
           </Link>
         )}
-        <header className="space-y-1">
-          <h1 className="text-base font-semibold text-clinical-blue">Cambiar contraseña</h1>
-          <p className="text-xs text-muted">
+        <header className="space-y-0.5">
+          <h1 className="text-lg font-semibold text-slate-text">{session.mcp ? "Cree su contraseña" : "Cambiar contraseña"}</h1>
+          <p className="text-[13px] text-muted">
             {session.mcp
               ? "Antes de continuar, reemplace la contraseña temporal que le entregaron por una que solo usted conozca."
               : "Al cambiarla se cierran sus sesiones en otros equipos; esta sigue abierta."}
           </p>
         </header>
 
+        {session.mcp && (
+          <div className="flex items-center gap-2 rounded-md border border-grid-line bg-cool-grey px-3 py-2.5 text-[13px] text-slate-text">
+            <User className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+            <span>
+              {displayName && (
+                <>
+                  <b>{displayName}</b> ·{" "}
+                </>
+              )}
+              {session.email}
+            </span>
+          </div>
+        )}
+
         <PasswordChangeForm email={session.email} action={changePasswordAction} />
 
         <form action={logoutAction}>
-          <button
-            type="submit"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-xs font-semibold text-slate-text hover:bg-cool-grey"
-          >
-            <LogOut className="h-3 w-3" /> Cerrar sesión
+          <button type="submit" className={buttonClasses({ variant: "secondary", block: true })}>
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
           </button>
         </form>
       </section>

@@ -3,6 +3,7 @@ import {
   parseCachedMode,
   resolveEmissionGate,
   modeSaveOutcome,
+  EMISSION_GATE_MESSAGES,
   emissionModeTag,
   type CachedModeRead,
 } from "./emissionModeState";
@@ -139,18 +140,32 @@ describe("modeSaveOutcome — the credentials page claims success only on a 2xx"
     const outcome = modeSaveOutcome({ ok: false, status: 500 }, "sandbox");
     expect(outcome).toEqual({
       saved: false,
-      message: "No se guardó el modo Sandbox (el servidor respondió 500). El modo vigente no cambió; recargue y vuelva a intentarlo.",
+      message: "No se guardó el modo Pruebas (el servidor respondió 500). El modo vigente no cambió; recargue y vuelva a intentarlo.",
     });
   });
 });
 
 describe("emissionModeTag — header tag mirrors the server, never a literal", () => {
   it("labels each server answer", () => {
-    expect(emissionModeTag("production")).toEqual({ kind: "production", label: "Producción · timbra DIAN" });
-    expect(emissionModeTag("sandbox")).toEqual({ kind: "sandbox", label: "Sandbox · no timbra" });
+    expect(emissionModeTag("production")).toEqual({ kind: "production", label: "Producción · facturas reales" });
+    expect(emissionModeTag("sandbox")).toEqual({ kind: "sandbox", label: "Pruebas · no van a la DIAN" });
   });
 
   it("does not guess when the server did not answer", () => {
     expect(emissionModeTag(null)).toEqual({ kind: "unknown", label: "Modo sin confirmar" });
+  });
+});
+
+describe("EMISSION_GATE_MESSAGES (M-18) — palabras de recepción", () => {
+  it("sin «Sandbox», «sandbox» ni «timbr…»; los bloqueos dicen que la emisión queda bloqueada", () => {
+    for (const m of Object.values(EMISSION_GATE_MESSAGES)) {
+      if (m === null) continue;
+      expect(m).not.toMatch(/sandbox|timbr/i);
+    }
+    expect(EMISSION_GATE_MESSAGES.unconfirmed).toBe(
+      "No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.",
+    );
+    expect(EMISSION_GATE_MESSAGES.cached_sandbox).toContain("la emisión queda bloqueada");
+    expect(EMISSION_GATE_MESSAGES.loading).toBe("Verificando si la app está en Producción o en Pruebas…");
   });
 });
