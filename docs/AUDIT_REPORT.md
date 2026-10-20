@@ -9339,6 +9339,168 @@ y cualquier escritura en Siigo (sandbox con autorización explícita de Jean; pr
 
 ---
 
+## 17. Fase P — Pagos reales: dividido, anticipos, crédito (desglose)
+
+Planificación (2026-10-20, Opus, sesión de solo planificación, base `f01e46f`). Pedido de Jean: que la app soporte los
+casos reales de pago de la clínica, no solo contado con una forma. **Diseño, hallazgos con fuentes y preguntas:
+`docs/DISENO_PAGOS.md`.** Mockup: `docs/ui/mockups/10-pagos.html` (P-01…P-08), **sin aprobar**. No se tocó `src/`.
+
+### 17.1 Qué se verificó y cómo
+
+| Fuente | Resultado |
+|---|---|
+| Doc oficial Siigo API (factura, edición, NC, recibos de caja, formas de pago, errores; leída hoy por lector externo, el proxy no resuelve `developers.siigo.com`) | `payments[]` múltiple con Σ = total [DOC]; `due_date` documentado, **contradicción** creación/edición sobre mezclar crédito; `advance_payment` existe pero **no referencia ningún RC**; `GET /v1/vouchers` **sin filtro por cliente** documentado; `type` del catálogo = Cartera / Proveedor / Cartera-Proveedor |
+| Manual de Siigo Nube + respuestas de soporte | El cruce de anticipos se hace en la UI («Formas de pago → Cruzar anticipo») y «solo al generar la factura» |
+| Código (lectura) | Un solo pago (`provetToSiigo.ts:483`); claim por consulta; NC total copia `payments`; NC parcial usa la etiqueta del método original; **no existe «facturada fuera de la app»** |
+| Llamadas reales | **Ninguna.** El contenedor no tiene credenciales; P.0a–P.0c las corre Jean |
+
+### 17.2 Decisiones de diseño (resumen de `DISENO_PAGOS.md`)
+
+- **v1:** pago dividido (≤ 3 formas), registro de facturas hechas en Siigo Nube, detección de anticipos con desvío a
+  Siigo Nube. **Condicional:** crédito (palabra de la dueña) y cruce de anticipos desde la app (rama A, no recomendada).
+- Modelo `PaymentPlan` en centavos enteros, validación pura repetida en el servidor (V1–V9, `DISENO_PAGOS.md` §2.2).
+- `invoices.payments jsonb` + `detail.payments` en `audit_events`; evento nuevo `invoice.external`.
+- El caso diario (una forma por el total) **no suma clics**.
+
+### 17.3 Microtareas
+
+Orden: **P.0a → P.0c** (mediciones, en paralelo) → **P.1** (urgente, independiente de P.0) → **P.0b** (sandbox, con
+permiso) → **P.2 → P.3 → P.4 → P.5** → P.7 → P.9. **P.6** y **P.8** solo con el «sí» de Jean a J4 / rama A.
+Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «mergea»; **P.1 puede mergearse solo**.
+
+- [ ] **P.0a — Medición de solo lectura en Siigo de producción: catálogo, anticipos y la factura con 3 RC** — Modelo: **Sonnet**
+  - Archivos: `scripts/medir-pagos-siigo.ts` (nuevo).
+  - Cambio: solo `GET`, ≤ 1 `/auth` + 12 `GET`, sin reintentos, salida sin datos personales (documentos enmascarados):
+    (1) `/v1/payment-types?document_type=FV` completo (`id, name, type, active, due_date`) — ¿hay un tipo «anticipo»?;
+    (2) `/v1/document-types?type=FV` → `advance_payment`; (3) `/v1/invoices?name=<FV de la captura de Jean>` y su detalle
+    → `payments`, `advance_payment`, `balance`; (4) `/v1/vouchers?name=RC-1-7946-1` (y los otros dos) → `type`,
+    `balance`, `items`; (5) `/v1/vouchers?customer_identification=<doc>&page_size=5` — ¿filtra o ignora? (criterio T2);
+    (6) `/v1/vouchers` de los últimos 30 días: cuántos `AdvancePayment` y si traen `balance`.
+  - Aceptación: salida pegada por Jean; registrada en `EVIDENCIA_APIS.md` §1.17 como OBSERVADO; decide rama A/B de P.7–P.8.
+  - Tests: ninguno (script de medición, patrón `medir-t12.ts`).
+  - `/code-review high`: no (solo lectura).
+  - Commit: `chore(scripts): read-only Siigo payments/vouchers probe (P.0a)`.
+- [ ] **P.0b — Sonda en sandbox de Siigo: emisión mixta, crédito, `advance_payment`, NC** — Modelo: **Opus**
+  - **Cada corrida necesita el «sí» explícito de Jean** (J7). Producción: prohibido.
+  - Archivos: `scripts/probar-pagos-sandbox.ts` (nuevo; guardas de `probar-t10-redondeo.ts`: sandbox + usuario
+    `@siigoapi.com`, `stamp.send: false`, `mail.send: false`, cupo en código ≤ 1 `/auth` + 8 POST + 8 GET + 1 NC).
+  - Casos: S1 efectivo + tarjeta, Σ = total → 201 y `GET` devuelve los 2 pagos; S2 Σ ≠ total → `invalid_total_payments`;
+    S3 solo crédito con `due_date`; S4 crédito + efectivo (resuelve la contradicción); S5 tipo `Cartera/Proveedor` si el
+    sandbox tiene uno; S6 `advance_payment` (si el tipo FV lo permite) — qué guarda y qué `balance`; S7 NC total de S1
+    copiando los 2 pagos (con permiso aparte); S8 NC total de S3 sin `due_date` → ¿`parameter_required`?
+  - Aceptación: tabla en `EVIDENCIA_APIS.md` §1.17; V6 de `DISENO_PAGOS.md` §2.2 confirmada o cambiada.
+  - Tests: `scripts/probar-pagos-sandbox.test.ts` (nuevo) solo para las guardas (sin sandbox ⇒ no envía nada; cupo).
+  - `/code-review high`: **sí** (escribe en Siigo).
+  - Commit: `chore(scripts): sandbox probe for mixed payments, credit and advance_payment (P.0b)`.
+- [ ] **P.0c — Medición de solo lectura en Provet 5904: pagos y prepagos** — Modelo: **Sonnet**
+  - Archivos: `scripts/medir-pagos-provet.ts` (nuevo).
+  - Cambio: solo `GET`: `/invoicepayment/` de 30 días (distribución de `payment_type`, cuántas facturas con > 1 pago,
+    cuántos `8` prepago), `/unallocatedpayment/` (status 200/403, conteo, campos). Sin nombres ni documentos en la salida.
+  - Aceptación: salida pegada; `EVIDENCIA_APIS.md` §2.x; responde J1/J2 con datos.
+  - Tests: ninguno. `/code-review high`: no.
+  - Commit: `chore(scripts): read-only Provet payments probe (P.0c)`.
+- [ ] **P.1 — «Facturada en Siigo Nube»: registrar una factura hecha a mano** — Modelo: **Opus** (+ `/code-review high`)
+  - **Urgente: bloquea C-18** (`DISENO_PAGOS.md` §5). No depende de P.0.
+  - Archivos: `docs/SQL_P1_claim_external.sql` (nuevo: `CHECK` de `invoice_claims.status` + `'external'`),
+    `src/services/invoiceClaims.ts` (`registerExternalInvoice` con el mismo `INSERT … ON CONFLICT` que la emisión),
+    `src/app/api/invoices/external/route.ts` (nuevo: `GET /v1/invoices?name=` en Siigo, exige documento del cliente
+    igual; total distinto ⇒ motivo obligatorio), `src/mappers/auditEvent.ts` (`invoice.external`), estado de cola
+    (`drawerRowStatus.ts`/`queueStateStore.ts`), reconciliador ignora `external`. UI mínima (modal P-05) en el mismo
+    cambio o en P.1-UI (Sonnet) si pasa de 3 archivos de código.
+  - Aceptación: (1) dos PCs: registrar vs. emitir la misma consulta ⇒ 1 ganador (suite `.pg` de M.1, caso nuevo);
+    (2) FV inexistente o de otro cliente ⇒ 409 sin escribir; (3) la consulta sale de la cola en todos los PCs;
+    (4) deshacer solo admin, con motivo, auditado; (5) «Anular» oculto para `external`.
+  - Tests: unitarios de ruta + `.pg` de concurrencia + `drawerRowStatus.test.ts`.
+  - Commit: `feat(claims): register invoices issued manually in Siigo Nube (P.1)`.
+- [ ] **P.2 — Modelo `PaymentPlan` y validación** — Modelo: **Opus** (+ `/code-review high`)
+  - Requiere: P.0b S1/S2 en verde.
+  - Archivos: `src/mappers/paymentPlan.ts` (nuevo), `src/mappers/provetToSiigo.ts` (arma `payments` desde el plan;
+    `PaymentTypeRequiresDueDateError` se queda para líneas `method`), `src/mappers/consultationQueue.ts` (form → plan).
+  - Cambio: tipos de `DISENO_PAGOS.md` §2.1 (solo `kind: "method"`), `validatePaymentPlan` V1–V5, centavos enteros.
+    Un plan de 1 línea produce **el mismo payload byte a byte que hoy**.
+  - Aceptación: test de no regresión (payload de 1 pago idéntico al actual sobre los fixtures existentes); tests de
+    V1–V5 con bordes (0, 1 centavo de diferencia, 3 líneas, método repetido, método sin mapear).
+  - Tests: `paymentPlan.test.ts` (nuevo), `provetToSiigo.test.ts`.
+  - Commit: `feat(payments): payment plan model with server-grade validation (P.2)`.
+- [ ] **P.3 — Ruta de emisión, historial y auditoría con varios pagos** — Modelo: **Opus** (+ `/code-review high`)
+  - Archivos: `docs/SQL_P3_invoice_payments.sql` (columna `invoices.payments jsonb NULL`), `src/app/api/invoices/route.ts`
+    (repite V1–V5 con mapeo y total del servidor; `historyPaymentMethod` deja de leer solo `payments[0]`),
+    `src/services/invoiceHistoryStore.ts`, `src/mappers/auditEvent.ts` (`detail.payments` compacto).
+  - Aceptación: payload con Σ ≠ total o id no mapeado ⇒ 400 **antes** del claim (no gasta Idempotency-Key); historial
+    «Efectivo + Tarjeta débito»; `detail` ≤ 2 KB con 3 pagos; filas viejas (`payments` NULL) se muestran igual que hoy.
+  - Tests: `route.test.ts`, `invoiceHistoryStore` (`.pg`), `auditEvent.test.ts`.
+  - Commit: `feat(invoices): accept and record multi-payment invoices (P.3)`.
+- [ ] **P.4 — UI de pago dividido (P-01, P-02, P-03, P-08)** — Modelo: **Sonnet**
+  - Requiere: mockup aprobado por ID; P.2 y P.3.
+  - Archivos: `src/components/QuickEditDrawer.tsx`, `src/components/ReconciliationBar.tsx`, historial (columna Pago).
+  - Aceptación: con 1 línea el flujo y los atajos son idénticos (Ctrl+Enter, foco); nueva fila con «lo que falta»;
+    motivo de bloqueo visible (E-02/E-03); accesible con teclado; capturas antes/después en `docs/ui/despues/`.
+  - Tests: componentes (Testing Library) para agregar/quitar/cuadrar; `canSubmit` con plan.
+  - `/code-review high`: no.
+  - Commit: `feat(ui): split payment in the emission drawer (P.4)`.
+- [ ] **P.5 — Notas crédito con pago dividido** — Modelo: **Opus** (+ `/code-review high`)
+  - Requiere: P.0b S7; respuesta de la contadora a K5.
+  - Archivos: `src/mappers/creditNoteFromSiigo.ts` (sin cambio si S7 confirma que el `GET` trae todos los pagos;
+    test nuevo), `src/mappers/creditNoteQueueView.ts` + `src/mappers/partialCreditNote.ts` (medio de devolución elegido
+    entre los de la factura, valor ≤ lo pagado por ese medio; regla de K5).
+  - Aceptación: NC total de una factura de 2 pagos copia los 2; NC parcial bloquea un medio que no estaba en la factura
+    o un valor mayor; facturas `external`/crédito/anticipo ⇒ «Anúlela en Siigo Nube».
+  - Tests: `creditNoteFromSiigo.test.ts`, `partialCreditNote.test.ts`.
+  - Commit: `feat(credit-notes): credit notes for split-payment invoices (P.5)`.
+- [ ] **P.6 — Venta a crédito con vencimiento (CONDICIONAL: palabra de la dueña, J4/K6)** — Modelo: **Opus** (+ `/code-review high`)
+  - Cambio fiscal: `src/mappers/paymentMethods.ts` («Crédito»), `01_PROJECT_REQUIREMENTS.md` §1.2.1 y
+    `src/mappers/paymentMethods.test.ts` **en el mismo commit**, con fecha y palabra de la dueña.
+  - Archivos: además `paymentPlan.ts` (`kind: "credit"`, V6–V7), `provetToSiigo.ts`, `QuickEditDrawer.tsx` (P-07),
+    `creditNoteFromSiigo.ts` (copiar `due_date` o bloquear según P.0b S8).
+  - Aceptación: crédito va solo (salvo que P.0b S4 pruebe lo contrario); `due_date` en zona Colombia; NC de factura a
+    crédito no sale sin `due_date` válido.
+  - Commit: `feat(payments): credit sales with due date (P.6)`.
+- [ ] **P.7 — Detección de anticipos en Siigo y desvío a Siigo Nube (P-04 / P-04B)** — Modelo: **Opus** (+ `/code-review high`)
+  - Requiere: P.0a (rama de lectura) y P.1.
+  - Archivos: `src/services/siigoVouchers.ts` (nuevo, solo `GET`, caché corta por documento, presupuesto de 100/min
+    compartido), `src/app/api/consultations/...` o ruta nueva `GET /api/customer-advances?doc=`, `QuickEditDrawer.tsx`.
+  - Cambio: si P.0a prueba que se pueden leer RC `AdvancePayment` con saldo por cliente ⇒ P-04 automático; si no ⇒
+    P-04B (pregunta obligatoria «¿Dejó anticipos o abonos?» cuando la consulta supera un umbral o es hospitalización).
+    El servidor **también** bloquea (no solo la UI); «emitir de todas formas» solo admin con motivo auditado.
+  - Aceptación: con anticipos detectados, recepción no puede emitir; fallo de Siigo al leer ⇒ fail-closed para
+    recepción con mensaje claro (decisión J3); sin anticipos, cero latencia visible añadida (> 1 s ⇒ en segundo plano).
+  - Commit: `feat(payments): detect Siigo advances and route to Siigo Nube (P.7)`.
+- [ ] **P.8 — Cruzar anticipos desde la app (CONDICIONAL: rama A, «sí» de Jean tras P.0)** — Modelo: **Opus** (+ `/code-review high`)
+  - Solo si P.0a/P.0b prueban un mecanismo de API que nombra el RC y Jean lo aprueba con el volumen de J1.
+  - Archivos: `docs/SQL_P8_advance_applications.sql` (tabla con índice único parcial por `voucher_id`), servicio de
+    apartado en la **misma transacción** que el claim, cercado por intento (M.2a), reconciliador.
+  - Aceptación: suite `.pg`: 25 intentos de aplicar el mismo RC a 25 consultas ⇒ 1 ganador; liberación solo con 4xx
+    probado o ausencia probada; riesgo residual del cruce manual simultáneo documentado y aceptado por Jean.
+  - Commit: `feat(payments): apply Siigo advances from the app (P.8)`.
+- [ ] **P.9 — Aviso «Cartera/Proveedor» según evidencia** — Modelo: **Haiku**
+  - Requiere: C-16 con una factura real en Efectivo → CAJA RECEPCION aceptada (o P.0b S5).
+  - Archivos: `src/components/PaymentMapping.tsx:119-125` (y su test si existe).
+  - Cambio: quitar «Puede fallar en facturas de venta»; dejar la categoría como dato. Si la evidencia sale en contra,
+    convertirlo en bloqueo con el texto de Siigo.
+  - Commit: `fix(ui): drop unfounded Cartera/Proveedor warning (P.9)`.
+
+### 17.4 Riesgos abiertos
+
+| # | Riesgo | Sev. | Estado |
+|---|---|---|---|
+| R-P1 | Consulta facturada a mano en Siigo Nube re-emitida desde otro PC | 🔴 | **P.1**; mientras tanto, procedimiento `DISENO_PAGOS.md` §5.2-4 |
+| R-P2 | Cuenta con anticipos emitida desde la app (dinero contado dos veces) | 🔴 | P.7; mientras tanto, pregunta obligatoria de recepción (§5.2-1) |
+| R-P3 | Pago mixto rechazado o guardado distinto en Siigo | 🟠 | P.0b antes de P.2 |
+| R-P4 | NC de factura a crédito sin `due_date` | 🟡 | Hoy no aplica (crédito bloqueado); P.6/P.0b S8 |
+| R-P5 | Cruce simultáneo del mismo RC en Siigo Nube y en la app | 🟠 | Solo existe en la rama A; motivo para no hacerla |
+| R-P6 | `GET /v1/vouchers` sin filtro por cliente ⇒ costo de lectura alto (100/min) | 🟡 | P.0a lo mide; P.7 con caché y presupuesto |
+
+### 17.5 Preguntas para Jean y para la contadora
+
+En `docs/DISENO_PAGOS.md` §6 (J1–J10 con recomendación; K1–K8 para copiar a la contadora).
+
+### 17.6 Fuera de alcance
+
+Recibos de caja (abonos o anticipos) creados desde la app, retenciones, propinas/vueltas, conciliación bancaria,
+leer de Provet la forma de pago como fuente de verdad (sigue siendo la recepcionista, decisión 2026-10-12).
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |

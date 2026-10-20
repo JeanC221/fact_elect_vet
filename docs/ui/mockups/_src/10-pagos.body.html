@@ -1,0 +1,244 @@
+<div class="pg-intro">
+  <h1>Fase P · Pagos reales en el panel de emisión</h1>
+  <p>Propuesta para <code>docs/DISENO_PAGOS.md</code>. El caso de todos los días no cambia: <b>una sola forma de pago por el total, sin clics nuevos</b>. Se agrega dividir el pago, el aviso de anticipos en Siigo y el registro de facturas hechas a mano en Siigo Nube. Crédito y cruce de anticipos desde la app están marcados <b>condicionales</b>: dependen de una medición y de la dueña.</p>
+  <p class="muted">Responda por ID: «P-02 sí», «P-04 cambia X», «P-06 no». Nada de esto se implementa sin su aprobación.</p>
+  <p class="muted">Todos los datos son ficticios (clientes, valores, números de RC y de factura).</p>
+</div>
+
+<section class="pg-state" data-frame data-before="03-drawer-listo-para-emitir-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">P-01</span><h2>Pago de contado con una forma de pago (sin cambios para recepción)</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Nada en el flujo: una fila «Forma de pago + Valor», el valor viene lleno con el total.</li>
+      <li>Debajo, un enlace discreto «Dividir el pago en varias formas». No aparece si la consulta ya cuadra con una sola fila y nadie lo pide.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Es el 90 %+ de las facturas (a confirmar con P.0c). Cualquier clic extra aquí se paga decenas de veces al día.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>QuickEditDrawer.tsx</code>: la sección Pago pasa a ser una lista de filas con una sola fila por defecto. Microtarea P.4 (Sonnet).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer" role="dialog" aria-label="Facturar consulta #48210">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-sec"><div class="x-sec-t">Cliente</div><div class="x-summary t13"><b>María Pérez Prueba</b> · CC 1045678901 · maria.perez@correo.example <a href="#" style="float:right">Editar</a></div></div>
+      <div class="x-sec"><div class="x-sec-t">Pago</div>
+        <div style="display:grid;grid-template-columns:1fr 150px;gap:10px">
+          <div class="x-field"><label class="x-label">Forma de pago</label><div class="x-input" style="justify-content:space-between">Efectivo {{I:chev-r}}</div></div>
+          <div class="x-field"><label class="x-label">Valor</label><div class="x-input"><b>$ 85.000</b></div></div>
+        </div>
+        <a href="#" class="t13">+ Dividir el pago en varias formas</a>
+      </div>
+      <div class="x-sec"><div class="x-sec-t">Lo que se factura</div>
+        <table class="x-table" style="border:1px solid var(--line)"><tbody>
+          <tr><td style="height:36px">Consulta general</td><td class="num mut">1</td><td class="num">$ 60.000</td></tr>
+          <tr><td style="height:36px">Desparasitante oral</td><td class="num mut">1</td><td class="num">$ 25.000</td></tr>
+          <tr><td style="height:36px" class="b">Total de la consulta</td><td></td><td class="num b">$ 85.000</td></tr>
+        </tbody></table>
+      </div>
+    </div>{{DFOOT}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: la app envía un solo pago por el total (provetToSiigo.ts:483). Un pago dividido se factura a mano en Siigo Nube.">
+  <div class="pg-state-h"><span class="pg-id">P-02</span><h2>Pago dividido: parte efectivo, parte tarjeta, parte transferencia</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Hasta <b>3 filas</b> (a confirmar, J6). Cada forma de pago aparece una sola vez.</li>
+      <li>Al agregar una fila, su valor se llena con <b>lo que falta</b> para cuadrar (no con cero).</li>
+      <li>La barra «Total · Pagado · Diferencia» y el pie dicen el desglose: «Efectivo $ 50.000 + Tarjeta débito $ 30.000 + Transferencia $ 5.000».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Siigo documenta <code>payments[]</code> con varios medios y Σ = total (<code>invalid_total_payments</code>). Cada medio va a su cuenta (caja, banco): un solo pago descuadra la caja de recepción contra el banco.</li><li>⚠ Aún sin emisión mixta observada: la cierra P.0b en sandbox.</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.2 (modelo y validación, Opus) + P.3 (ruta e historial, Opus) + P.4 (UI, Sonnet). Suma en centavos enteros.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-sec"><div class="x-sec-t">Cliente</div><div class="x-summary t13"><b>María Pérez Prueba</b> · CC 1045678901 · maria.perez@correo.example <a href="#" style="float:right">Editar</a></div></div>
+      <div class="x-sec"><div class="x-sec-t">Pago · dividido</div>
+        <div style="display:grid;grid-template-columns:1fr 150px 32px;gap:8px;align-items:end">
+          <div class="x-field"><label class="x-label">Forma de pago</label><div class="x-input" style="justify-content:space-between">Efectivo {{I:chev-r}}</div></div>
+          <div class="x-field"><label class="x-label">Valor</label><div class="x-input">$ 50.000</div></div>
+          <button class="x-btn icon" aria-label="Quitar Efectivo">{{I:x}}</button>
+          <div class="x-input" style="justify-content:space-between">Tarjeta débito {{I:chev-r}}</div>
+          <div class="x-input">$ 30.000</div>
+          <button class="x-btn icon" aria-label="Quitar Tarjeta débito">{{I:x}}</button>
+          <div class="x-input" style="justify-content:space-between">Transferencia {{I:chev-r}}</div>
+          <div class="x-input">$ 5.000</div>
+          <button class="x-btn icon" aria-label="Quitar Transferencia">{{I:x}}</button>
+        </div>
+        <span class="x-help">Máximo 3 formas de pago. Cada una una sola vez.</span>
+        <div class="x-recon"><div><div class="mut">Total de la consulta</div><div class="v">$ 85.000</div></div><div><div class="mut">Pagado</div><div class="v">$ 85.000</div></div><div class="ok"><div>Diferencia</div><div class="v row gap4">{{I:check}}Cuadra</div></div></div>
+      </div>
+      <div class="x-sec"><div class="x-sec-t">Lo que se factura</div>
+        <table class="x-table" style="border:1px solid var(--line)"><tbody>
+          <tr><td style="height:36px">Consulta general</td><td class="num mut">1</td><td class="num">$ 60.000</td></tr>
+          <tr><td style="height:36px">Desparasitante oral</td><td class="num mut">1</td><td class="num">$ 25.000</td></tr>
+          <tr><td style="height:36px" class="b">Total de la consulta</td><td></td><td class="num b">$ 85.000</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    {{DFOOT:{"sum":false,"note":"<div class=\"row t13\" style=\"justify-content:space-between\"><span class=\"mut\">Efectivo $ 50.000 + Tarjeta débito $ 30.000 + Transferencia $ 5.000</span><span class=\"x-fok b\">Cuadra</span></div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before="03-drawer-pago-descuadrado-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">P-03</span><h2>El pago dividido no cuadra</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Misma regla que hoy (E-03): no se emite si Σ pagos ≠ total. La diferencia se dice en pesos y en palabras.</li>
+      <li>Acción de un clic: «Poner los $ 5.000 que faltan en Efectivo» (la última fila editada).</li>
+      <li>Si sobra: «Sobran $ 5.000». No se permite pagar de más (no hay cambio/vueltas en la factura).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Siigo rechaza con <code>invalid_total_payments</code>, que hoy se traduce como error de datos del cliente (EVIDENCIA §1.7). Mejor bloquear antes de gastar una Idempotency-Key.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>validatePaymentPlan</code> (P.2) da el motivo; la UI (P.4) solo lo muestra. El servidor repite la validación (P.3).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-sec"><div class="x-sec-t">Cliente</div><div class="x-summary t13"><b>María Pérez Prueba</b> · CC 1045678901 <a href="#" style="float:right">Editar</a></div></div>
+      <div class="x-sec"><div class="x-sec-t">Pago · dividido</div>
+        <div style="display:grid;grid-template-columns:1fr 150px 32px;gap:8px;align-items:end">
+          <div class="x-field"><label class="x-label">Forma de pago</label><div class="x-input" style="justify-content:space-between">Efectivo {{I:chev-r}}</div></div>
+          <div class="x-field"><label class="x-label">Valor</label><div class="x-input err">$ 50.000</div></div>
+          <button class="x-btn icon" aria-label="Quitar Efectivo">{{I:x}}</button>
+          <div class="x-input" style="justify-content:space-between">Tarjeta crédito {{I:chev-r}}</div>
+          <div class="x-input">$ 30.000</div>
+          <button class="x-btn icon" aria-label="Quitar Tarjeta crédito">{{I:x}}</button>
+        </div>
+        <div class="x-recon"><div><div class="mut">Total de la consulta</div><div class="v">$ 85.000</div></div><div><div class="mut">Pagado</div><div class="v">$ 80.000</div></div><div class="bad"><div>Diferencia</div><div class="v row gap4">{{I:alert}}Faltan $ 5.000</div></div></div>
+        <button class="x-btn secondary sm" style="align-self:flex-start">Poner los $ 5.000 que faltan en Efectivo</button>
+      </div>
+    </div>
+    {{DFOOT:{"disabled":true,"sum":false,"note":"<div class=\"x-alert err\" style=\"padding:8px 10px\"><div class=\"grow\"><div class=\"t\">El pago no cuadra: faltan $ 5.000</div><div class=\"d\">La suma de las formas de pago debe ser igual al total.</div></div></div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: la app no mira los recibos de caja de Siigo. Emitir aquí una cuenta pagada con anticipos cuenta el dinero dos veces.">
+  <div class="pg-state-h"><span class="pg-id">P-04</span><h2>El cliente tiene anticipos en Siigo: esta factura va por Siigo Nube</h2><span class="pg-ab">Recomendada para la v1</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Al abrir el panel, la app busca (solo lectura) recibos de caja tipo <b>Anticipo</b> del mismo documento con saldo. Si hay, el botón «Emitir» se cambia por <b>«Ya la facturé en Siigo Nube»</b>.</li>
+      <li>El aviso lista los RC con fecha y valor, y el paso a paso: Siigo Nube → Factura → Formas de pago → <b>Cruzar anticipo</b>.</li>
+      <li>«Emitir de todas formas» solo para administración, con motivo escrito (p. ej. «el anticipo es de otra mascota»).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>La API de Siigo <b>no documenta</b> cómo cruzar un RC en la factura (solo <code>advance_payment</code>, sin RC). Siigo Nube sí lo hace en la factura, y su soporte dice que el cruce «solo se puede al generar la factura».</li><li>⚠ Que la app pueda leer «anticipos con saldo por cliente» depende de P.0a: <code>GET /v1/vouchers</code> no documenta filtro por cliente.</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.7 (lectura de RC, Opus por ser regla de bloqueo fiscal) + P.1 (registro de factura hecha en Siigo Nube).</li><li>Si P.0a dice que no se pueden leer, queda la pregunta manual «¿Este cliente dejó anticipos o abonos?» (P-04B en el diseño).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-alert warn" role="alert">{{I:receipt}}<div class="grow"><div class="t">Este cliente tiene 3 anticipos en Siigo por $ 1.850.000</div><div class="d">RC-1-501-1 (16/10) $ 600.000 · RC-1-512-1 (18/10) $ 650.000 · RC-1-530-1 (19/10) $ 600.000. Si factura aquí, ese dinero queda contado dos veces. Facture en Siigo Nube y en <b>Formas de pago</b> elija <b>Cruzar anticipo</b>.</div><div class="acts"><button class="x-btn secondary sm">Abrir Siigo Nube</button></div></div></div>
+      <div class="x-sec"><div class="x-sec-t">Cliente</div><div class="x-summary t13"><b>María Pérez Prueba</b> · CC 1045678901</div></div>
+      <div class="x-sec"><div class="x-sec-t">Lo que se factura</div>
+        <table class="x-table" style="border:1px solid var(--line)"><tbody>
+          <tr><td style="height:36px">Hospitalización día</td><td class="num mut">5</td><td class="num">$ 1.250.000</td></tr>
+          <tr><td style="height:36px">Medicamentos y fluidos</td><td class="num mut">1</td><td class="num">$ 600.000</td></tr>
+          <tr><td style="height:36px" class="b">Total de la consulta</td><td></td><td class="num b">$ 1.850.000</td></tr>
+        </tbody></table>
+      </div>
+    </div>
+    {{DFOOT:{"btn":"secondary","label":"Ya la facturé en Siigo Nube: registrar el número","sum":false,"note":"<div class=\"t12 mut\">Administración: <a href=\"#\">emitir aquí de todas formas</a> (pide motivo)</div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: una consulta facturada a mano en Siigo Nube sigue «Por facturar» en la cola, y otro PC puede emitirla otra vez.">
+  <div class="pg-state-h"><span class="pg-id">P-05</span><h2>Registrar una factura hecha a mano en Siigo Nube</h2><span class="pg-ab">Urgente · antes de C-18</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Ventana con el número de la factura (p. ej. <code>FV-1-2203</code>). La app la busca en Siigo (solo lectura) y muestra cliente, fecha y total.</li>
+      <li>Solo se acepta si el <b>documento del cliente coincide</b>; si el total no coincide con Provet, se pide confirmar con motivo.</li>
+      <li>La consulta sale de «Por facturar» en todos los PCs (toma el mismo claim que una emisión: nadie la puede emitir mientras tanto ni después).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Mientras pagos divididos, anticipos y crédito vayan a mano, <b>la cola no se entera</b>: con 4–5 PCs es un duplicado fiscal esperando ocurrir.</li><li>Una factura duplicada aceptada por la DIAN solo se corrige con NC.</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.1 (Opus + <code>/code-review high</code>): estado nuevo de claim <code>external</code> (cambio de <code>CHECK</code>), <code>GET /v1/invoices?name=</code>, auditoría <code>invoice.external</code>. Deshacer: solo admin, con motivo.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b"></div>{{DFOOT:{"disabled":true,"sum":false,"label":"Emitir factura de $ 1.850.000"}}}</aside>
+    <div class="x-backdrop" style="z-index:35"></div>
+    <div class="x-modal" style="z-index:36;width:480px" role="dialog" aria-label="Registrar factura hecha en Siigo Nube">
+      <div class="x-modal-h"><div class="grow"><h3>¿Con qué factura de Siigo Nube se cobró?</h3><div class="t13 mut">Consulta #48210 · María Pérez Prueba · $ 1.850.000</div></div></div>
+      <div class="x-modal-b">
+        <div class="x-field"><label class="x-label">Número de la factura</label><div class="x-input">FV-1-2203</div><span class="x-help">Como aparece en Siigo Nube. La app lo busca en Siigo, no lo inventa.</span></div>
+        <div class="x-summary"><dl class="x-kv" style="grid-template-columns:110px 1fr"><dt>Encontrada</dt><dd class="b">FV-1-2203 · 20/10/2026</dd><dt>Cliente</dt><dd>CC 1045678901 <span class="x-fok">{{I:check}}coincide</span></dd><dt>Total</dt><dd>$ 1.850.000 <span class="x-fok">{{I:check}}igual a Provet</span></dd><dt>Pago</dt><dd>Cruce de anticipos (3 RC)</dd></dl></div>
+        <p class="t13 mut" style="margin:0">La consulta sale de la cola en todos los equipos. Solo administración puede deshacerlo.</p>
+      </div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">Cancelar</button><button class="x-btn primary lg">{{I:check}}Registrar FV-1-2203</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Condicional: solo si P.0a/P.0b prueban que la API cruza un RC concreto en la factura. Hoy no está documentado.">
+  <div class="pg-state-h"><span class="pg-id">P-06</span><h2>Cruzar anticipos desde la app (y el saldo con otra forma)</h2><span class="pg-ab">Condicional · rama A</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Los RC de anticipo con saldo aparecen como casillas, marcados por defecto si su suma no pasa del total.</li>
+      <li>El saldo («Faltan $ 250.000») se paga con una forma normal.</li>
+      <li>Un RC marcado aquí queda <b>apartado</b>: otro PC lo ve gris («apartado por Camila, consulta #48190»).</li>
+    </ul></div>
+    <div><b>Opinión (crítica)</b><ul><li><b>No la recomiendo para la v1.</b> Depende de un contrato que Siigo no publica, el apartado no protege contra un cruce hecho a mano en Siigo Nube al mismo tiempo, y la anulación (NC) de una factura cruzada no está documentada.</li><li>Las hospitalizaciones son pocas al mes (a confirmar, J1): P-04 + P-05 resuelven el riesgo sin ese costo.</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.8 (Opus, tabla <code>advance_applications</code> con índice único parcial por RC, misma transacción que el claim). Solo con «sí» de Jean tras P.0.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-sec"><div class="x-sec-t">Pago · anticipos en Siigo</div>
+        <label class="x-check x-summary"><span class="x-box on"></span><span class="grow">RC-1-501-1 · 16/10 · Anticipo</span><b>$ 600.000</b></label>
+        <label class="x-check x-summary"><span class="x-box on"></span><span class="grow">RC-1-512-1 · 18/10 · Anticipo</span><b>$ 650.000</b></label>
+        <label class="x-check x-summary" style="opacity:.55"><span class="x-box"></span><span class="grow">RC-1-530-1 · 19/10 · apartado por Camila (consulta #48190)</span><b>$ 600.000</b></label>
+        <div style="display:grid;grid-template-columns:1fr 150px;gap:8px">
+          <div class="x-field"><label class="x-label">Saldo con</label><div class="x-input" style="justify-content:space-between">Tarjeta débito {{I:chev-r}}</div></div>
+          <div class="x-field"><label class="x-label">Valor</label><div class="x-input">$ 600.000</div></div>
+        </div>
+        <div class="x-recon"><div><div class="mut">Total</div><div class="v">$ 1.850.000</div></div><div><div class="mut">Anticipos + pago</div><div class="v">$ 1.850.000</div></div><div class="ok"><div>Diferencia</div><div class="v row gap4">{{I:check}}Cuadra</div></div></div>
+      </div>
+    </div>
+    {{DFOOT:{"label":"Emitir factura de $ 1.850.000","sum":false,"note":"<div class=\"row t13 mut\">2 anticipos $ 1.250.000 + Tarjeta débito $ 600.000</div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy la app bloquea a propósito cualquier forma de pago con vencimiento (PaymentTypeRequiresDueDateError).">
+  <div class="pg-state-h"><span class="pg-id">P-07</span><h2>Venta a crédito con fecha de vencimiento</h2><span class="pg-ab">Condicional · palabra de la dueña</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Forma de pago nueva «Crédito» (cambio fiscal: necesita la palabra de la dueña, J4). Al elegirla aparece «Vence el» con opciones 15 / 30 / 60 días o fecha.</li>
+      <li><b>A crédito va sola</b>: no se mezcla con otras formas (la doc de Siigo se contradice; se elige la regla estricta hasta P.0b).</li>
+      <li>El cobro posterior (recibo de caja) se hace en Siigo Nube, no en la app.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Siigo: <code>payments[].due_date</code> obligatorio si el medio maneja vencimiento, formato <code>yyyy-MM-dd</code>; solo uno con vencimiento. La edición de facturas dice además «no más de una forma de pago si una tiene vencimiento».</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.6 (Opus): <code>PaymentTypeRequiresDueDateError</code> se queda para el pago de contado; la anulación T12 debe copiar <code>due_date</code> o bloquear.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">
+      <div class="x-sec"><div class="x-sec-t">Cliente</div><div class="x-summary t13"><b>Inversiones Mascota Feliz SAS</b> · NIT 900123456-7</div></div>
+      <div class="x-sec"><div class="x-sec-t">Pago</div>
+        <div style="display:grid;grid-template-columns:1fr 150px;gap:10px">
+          <div class="x-field"><label class="x-label">Forma de pago</label><div class="x-input" style="justify-content:space-between">Crédito {{I:chev-r}}</div></div>
+          <div class="x-field"><label class="x-label">Valor</label><div class="x-input"><b>$ 85.000</b></div></div>
+        </div>
+        <div class="x-field"><label class="x-label">Vence el</label><div class="x-seg" role="group"><button>15 días</button><button aria-pressed="true">30 días</button><button>60 días</button><button>Otra fecha</button></div><span class="x-help">19/11/2026. El cobro se registra después en Siigo Nube (recibo de caja).</span></div>
+        <span class="x-help">{{I:info}} A crédito no se combina con otras formas de pago.</span>
+      </div>
+    </div>
+    {{DFOOT:{"label":"Emitir factura a crédito de $ 85.000","sum":false,"note":"<div class=\"row t13 mut\">Crédito $ 85.000 · vence 19/11/2026</div>"}}}</aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy el historial muestra una sola forma de pago por factura.">
+  <div class="pg-state-h"><span class="pg-id">P-08</span><h2>Cola e historial: pago dividido y facturas hechas en Siigo Nube</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Historial, columna Pago: «Efectivo + Tarjeta débito» con el desglose al pasar el mouse.</li>
+      <li>Cola: estado <b>«Facturada en Siigo Nube · FV-1-2203»</b> (gris, sin botón «Facturar»), igual en todos los PCs.</li>
+      <li>Anular desde la app una factura con pago dividido: la NC copia los mismos pagos. Con anticipos o crédito: «Anúlela en Siigo Nube» hasta que P.0b lo mida.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>La NC total ya copia <code>payments</code> de la factura (<code>creditNoteFromSiigo.ts:178</code>); la NC parcial usa hoy «el método de la factura original» (una sola etiqueta), que con pago dividido ya no existe: regla nueva en P.5.</li></ul></div>
+    <div><b>Implementación</b><ul><li>P.3 (columna <code>payments jsonb</code> en <code>invoices</code>) + P.5 (NC, Opus) + P.4 (UI).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue}}<main class="x-main"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>
+      <tr><td><b>#48190</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 1.850.000</td><td>Anticipos (Siigo)</td><td>20/10 <span class="mut">9:00</span></td><td><span class="x-badge neutral">{{I:check}}Facturada en Siigo Nube · FV-1-2203</span><span class="x-cell-note wide">registrada por Laura P. · 10:12</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr>
+      <tr><td><b>#48195</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 85.000</td><td title="Efectivo $ 50.000 · Tarjeta débito $ 35.000">Efectivo + Tarjeta débito</td><td>20/10 <span class="mut">9:40</span></td><td><span class="x-badge ok">{{I:check}}Facturada · FE-1-2204</span></td><td class="actions"><button class="x-btn primary sm" disabled>Facturar</button></td></tr>
+      {{QROWS:8}}
+    </tbody></table></div></section></main>
+  </template>
+</section>

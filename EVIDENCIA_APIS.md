@@ -564,6 +564,25 @@ Lectura:
   `taxed_price` normal, cubierto por A1/B1/C1), y que el descuento de Provet esté **con IVA incluido** (supuesto del mapper).
 - **Si algún día se enviara `discount` a Siigo**, es valor sobre base neta, no sobre el precio con IVA.
 
+### 1.17 DOCUMENTADO (clase A) — Pagos: varios medios, crédito, `advance_payment` y recibos de caja (leído 2026-10-20)
+
+Insumo de la fase P (`docs/AUDIT_REPORT.md` §17, `docs/DISENO_PAGOS.md` §1). **Nada OBSERVADO**: el contenedor no
+tenía credenciales. `developers.siigo.com` no resuelve desde el proxy de la sesión; se leyó con un lector externo.
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `payments[]` admite varios medios; Σ `value` = Σ totales de ítem (`invalid_total_payments`) | `/invoice/1-create-invoice/`, `/manejo-de-errores/` | [DOC] (reconfirma §1.15) |
+| Crear: «solo se permite un medio con vencimiento». Editar: «no puedes colocar más de una forma de pago cuando al menos una tenga vencimiento» | `/invoice/1-create-invoice/` vs `/invoice/2-update-invoice` | [DOC] **contradictorio** → P.0b S4 |
+| `advance_payment` («Valor de anticipo o copago») exige la marca `advance_payment` del tipo FV (`/document-types`) y **no nombra ningún RC**; `invalid_amount` dice «mayor al subtotal», la tabla dice «no superar el total» | `/invoice/*`, `/catalog/6-ge-types-of-receipt/`, `/manejo-de-errores/` | [DOC] contradictorio; si cruza anticipos: **no lo sé** |
+| Recibos de caja: `DebtPayment` (con `items[].due`) y `AdvancePayment` (sin `items`), `payment` singular; `Detailed` eliminado | `/voucher/1-create-voucher`, `/novedades/` | [DOC] |
+| `GET /v1/vouchers`: filtros `name`, `created_*`, `updated_*`, `date_*`, `page`, `page_size`; **sin filtro por cliente ni tipo** | `/voucher/5-get-vouchers` | [DOC] |
+| `GET /v1/vouchers/{id}`: `type` y `balance` («saldo del recibo») en la tabla; el ejemplo JSON no trae `balance` | `/voucher/4-get-voucher` | [DOC] parcial |
+| Formas de pago: `type` = «Cartera, proveedor o cartera/proveedor» | `/catalog/7-get-payment-methods` | [DOC] — «Cartera/Proveedor» sirve en ambos lados; nada dice que falle en FV |
+| Siigo Nube cruza anticipos en la factura («Formas de pago → Cruzar anticipo») y, según soporte, «solo al generar la factura» | `siigonube.portaldeclientes.siigo.com/cruzar-anticipos-en-factura-de-venta/` | [DOC, manual y soporte] |
+
+Pendiente para OBSERVADO: P.0a (lectura en producción) y P.0b (sandbox, con permiso de Jean por corrida).
+Vigencia: clase A; reverificar si Siigo cambia la doc.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal
