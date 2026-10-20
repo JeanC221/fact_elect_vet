@@ -9898,6 +9898,137 @@ V-A3 (§18.2.2) suponía releer el saldo de cada RC en Siigo. **No existe.** Sus
 | K-A11 | Contadora | ¿A qué cuenta va la forma de pago «ANTICIPO DE CLIENTES» (`40987`) y la de «DATAFONO TRANSITORIO»? ¿Es la que usa «Cruzar anticipo» en Siigo Nube? |
 | D-3 | Dueña | Desde que la app cruce anticipos, ¿acepta que las facturas con recibo de caja se hagan **solo** en la app (Siigo Nube no cruza RC nuevos)? Sin esto, la app no puede saber si un RC sigue abierto |
 
+### 18.10 Hallazgo 2026-10-20: facturas hechas a mano no salen de la cola (→ §19)
+
+Consulta #16471 «Por facturar» con **FV-3-19861** ya hecha en Siigo Nube, aceptada y pagada [JEAN]. La app no lee
+Siigo para armar la cola. Impacto en esta fase: mientras las ventas con RC se facturen en Siigo Nube (§18.5), **todas**
+quedan «Por facturar» en la app. Lo cubre la **fase F (§19)**: fecha de corte (regla dura) + lectura de Siigo con
+confirmación. Cambia P.1 (`DISENO_PAGOS.md`): la marca manual «Facturada en Siigo Nube» pasa a respaldo de lo que
+§19.2-B no case. P2.7 (aviso «Tiene anticipos») alimenta la regla de proceso §19.2-C.
+
+
+## 19. Fase F — Facturas hechas fuera de la app: fecha de corte + lectura de Siigo (desglose)
+
+Planificación (2026-10-20, solo planificación + script de medición; **no se tocó `src/`**). Disparador: hallazgo de
+Jean en producción con la app en modo **Pruebas**. **Bloquea C-11 y C-15** (`docs/CORTE_PRODUCCION.md`): sin esto, la
+primera emisión en Producción puede duplicar ante la DIAN una factura hecha a mano.
+
+Etiquetas como §18: **[OBS]** medido · **[DOC]** documentación · **[CÓDIGO]** leído en el repo · **[JEAN]** visto por
+Jean · **NO LO SÉ**.
+
+### 19.0 El hallazgo
+
+| Dato | Estado |
+|---|---|
+| Consulta **#16471** ($90.000) sale **«Por facturar»** en la cola | [JEAN] 2026-10-20 |
+| En Siigo Nube ya existe **FV-3-19861** para esa venta, hecha a mano por la clínica, **aceptada por la DIAN y pagada** | [JEAN] |
+| La app solo sabe lo que **ella** emitió: `invoice_claims` + `invoices`. No lee nada de Siigo para armar la cola | [CÓDIGO] `queueStateStore.ts`, `provetToQueue.ts` |
+| La cola entra por `modified__gte` = hoy − 5 d sobre `/consultation/` y solo muestra facturas de Provet `status = 3` | [CÓDIGO] `provetApi.ts:45-73`, `provetInvoiceStatus.ts:10` |
+| En Producción, «Emitir» sobre #16471 crearía una **segunda FV real** (otro CUFE). Se corrige solo con NC | Inferencia directa del código; el claim por consulta no lo impide (no hay claim: la app nunca la emitió) |
+| **Corrección de alcance (§18.0):** hoy la clínica cruza **RC de anticipo** en casi todas las ventas; la app **no** sabe cruzarlos. «Lo que la app factura» desde la fecha de corte es, hasta P2.5, **solo contado sin RC**, que es una fracción pequeña. La regla de proceso (§19.2-C) tiene que decirlo así o recepción la va a incumplir | [CÓDIGO] + §18.0 |
+
+### 19.1 Qué se sabe y qué falta medir
+
+| Pregunta | Lo que hay | Estado |
+|---|---|---|
+| Campo de Provet con la **fecha de finalización** de la factura | `invoice_date` = fecha de negocio, editable en borrador, y existe `POST /invoice/{id}/invoice_date/` («cambiar la fecha de la factura») [DOC] `API_PROVET_CLOUD_GUIAS.md` §1, `REFERENCIA` l.1229. `created` = alta del registro, «no sirve para contabilidad» [DOC]. `modified` cambia con pagos/extras (lo usa la caché de filas) → **descartado**. Ninguna clave tipo `finalized_at` está declarada en `provetInvoiceRawSchema`; el objeto tiene ~45 claves [OBS 2026-09-11] sin listarlas | **NO LO SÉ** → F.0 (PV1–PV3) |
+| ¿`invoice_date` se puede cambiar **después** de finalizar? | El endpoint existe; si aplica a Finalized, no está dicho | **NO LO SÉ** → F.0 (PV2 compara `invoice_date` con las demás fechas) |
+| `GET /v1/invoices`: ¿filtra por `customer_identification`? | Documentado [DOC]. En `/v1/vouchers` el mismo parámetro se **ignora** [OBS §1.18 Q5] | **NO LO SÉ** para `/invoices` → F.0 SG2 |
+| ¿Filtra por `date_start`/`date_end` (elaboración) y `created_start`/`created_end`? | Documentado. `date_start` en `/v1/vouchers` **pareció ignorado** [OBS §1.18 Q6]. El reconciliador usa `created_start/created_end` en `/v1/invoices` [CÓDIGO `invoiceReconciliation.ts:153`] y T12 leyó un listado de 90 d [OBS §1.13], pero **nadie comprobó que toda fila devuelta cumpla el filtro** | **NO LO SÉ** → F.0 SG3 |
+| ¿El listado trae `customer.identification`, `total`, `date`? | El detalle sí (`customer`, `date`, `total` en claves raíz) [OBS §1.13]. El listado no trae `stamp` [OBS §1.4]. En `/v1/vouchers` el listado sí trae `customer.identification` (300/300) [OBS §1.18] | Probable, **sin medir** en `/invoices` → F.0 SG1 |
+| Tamaño de la ventana | ≈ 40 FV/día [JEAN] ⇒ 5 d ≈ 200 ⇒ **2–3 páginas de 100** por refresco | Estimado → F.0 SG4 lo mide |
+| Límite | 100 peticiones/min por empresa [DOC §1.15]; **0 × 429** capturados; `Retry-After` no documentado | [DOC] |
+
+### 19.2 Diseño
+
+#### A. Fecha de corte (regla dura)
+
+| Pieza | Decisión (recomendada; las abiertas en §19.5) |
+|---|---|
+| Valor | **`billing_start_at timestamptz`** (día **y** hora, COT en pantalla). Se fija al hacer C-11. Día solo dejaría la mañana del corte en zona gris |
+| Dónde | Tabla nueva **`app_settings`** (una fila `id = 1`, `CHECK (id = 1)`, `updated_at`, `updated_by`), RLS como el resto (`docs/SQL_F_fecha_corte.sql`). No se mezcla con `credentials_config` (otro ciclo de vida) |
+| Quién | Solo admin (`routeAuthz`), `PUT /api/settings/billing-start`; evento **`config.billing_start`** en `audit_events` con valor anterior y nuevo |
+| Regla (pura, `src/mappers/billingCutoff.ts`) | `classify(finalizedAt, cutoff)` → `before` \| `after` \| `unknown`. Campo `finalizedAt` = el que diga F.0. **`unknown` (sin campo o ilegible) no se ofrece** (falla cerrada), con rótulo propio «Sin fecha de finalización en Provet» |
+| Sin fecha de corte guardada | **Pruebas:** todo como hoy. **Producción:** «Emitir» rechazado en servidor (`billing_start_missing`, 409, antes del claim). Falla cerrada |
+| Cola | Filas `before` → sección/filtro aparte **«Anterior al inicio de la app»**, sin botón. No cuentan como «Por facturar» |
+| Servidor | `POST /api/invoices` repite la regla **antes del claim** (la UI no es control). Lee Provet igual que hoy; no hay llamada nueva |
+
+#### B. Lectura de Siigo (heurística, aviso + confirmación)
+
+| Pieza | Decisión |
+|---|---|
+| Índice | `src/services/siigoInvoiceIndex.ts`: facturas de Siigo de `[inicio de la ventana − 1 d, mañana]` (filtro que F.0 pruebe que funciona; si ninguno filtra, páginas en orden hasta salir de la ventana), **caché por instancia** con `ttlFlight` (single-flight), **TTL 5 min**, tope 5 páginas. El sondeo de 30 s **lee la caché**, no a Siigo |
+| Exclusiones | Documentos con marca `FEV:` en `observations` (los hizo la app; ya los cubre `invoice_claims`) |
+| Fallo de Siigo | La cola **no oculta nada**: aviso «No se pudo leer Siigo (último dato: hace N min)». Se sirve el último índice bueno; si no hay, las filas salen sin marca |
+| Coincidencia (pura, `src/mappers/siigoExternalMatch.ts`) | **documento** del cliente (solo dígitos; NIT con o sin dígito de verificación) **∧ total exacto** (centavos, `round2`) **∧ \|fecha Siigo `date` − fecha de finalización Provet\| ≤ 1 día** (COT) |
+| Resultados por fila | `none` · `one {name}` → **«Ya facturada en Siigo · FV-3-19861»** · `many {names[]}` → **«Posible factura en Siigo: FV-…, FV-… — revise»**, sin elegir |
+| Colisiones | Una FV que casa con **dos** filas (mismo cliente, mismo total, mismo día) → las dos filas quedan `many`/ambiguas; nunca se «consume» una FV para una fila. Consumidor final (documento genérico) → ver §19.5 Q5 |
+| «Emitir» con coincidencia | Diálogo con los números de Siigo y una casilla explícita «Revisé Siigo Nube: esta consulta **no** está en FV-…». **No es bloqueo duro** (la coincidencia es heurística) |
+| Búsqueda **en vivo** al emitir | En `POST /api/invoices`, **antes del claim** y sin caché: busca coincidencias para esa consulta (por `customer_identification` si SG2 prueba que filtra; si no, ventana de fechas ≤ 3 páginas). Si hay coincidencia y el cuerpo no trae `confirmedExternalMatches` **igual** al conjunto encontrado → **409 `external_invoice_match`** con los nombres; la UI abre el diálogo y reenvía. Una FV nueva que no estaba confirmada → 409 otra vez |
+| Fallo de la búsqueda en vivo | **Producción: 503, no emite** («No se pudo verificar en Siigo; reintente»). Antes del claim: no gasta Idempotency-Key ni bloquea la consulta |
+| Auditoría | `invoice.external_match_confirmed` (consulta, nombres confirmados, usuario) |
+| Presupuesto | Índice: ≤ 3 GET / 5 min / instancia. En vivo: ≤ 3 GET por emisión. Muy por debajo de 100/min; el 429 usa `RateLimitWait` existente |
+| Relación con P.1 (`DISENO_PAGOS.md`) | P.1 era marcar a mano «Facturada en Siigo Nube». Con B, una FV hecha en Siigo Nube **aparece sola** en la fila. P.1 queda para lo que B no case (total distinto, otro documento). Se reevalúa tras F.8 |
+
+**Esto no reemplaza A.** A es la regla dura para todo lo anterior al corte (no depende de que la heurística case);
+B cubre lo que se facture a mano **después** del corte.
+
+#### C. Regla de proceso (Jean + dueña; texto para recepción)
+
+1. **Desde la fecha de corte**, lo que la app factura **solo se factura en la app**: hoy = **contado, una forma de
+   pago, sin anticipo (RC)**, sin crédito. Nadie lo hace a mano en Siigo Nube.
+2. **Lo que la app no soporta sigue a mano en Siigo Nube:** cuentas con anticipo/abono (hospitalización, RC-1),
+   pago dividido, crédito (fase P, §17–§18).
+3. **Cómo se distingue en la cola (hoy, sin P2.7):** la app **no detecta** anticipos. Recepción pregunta (§5.2 de
+   `DISENO_PAGOS.md`). Tras facturar a mano, la fila pasa sola a «Ya facturada en Siigo · FV-…» en ≤ 5 min (B); si
+   no pasa (total o documento distintos), **no** se emite: se avisa al admin.
+4. Con P2.7, la fila con RC abierto del cliente mostrará «Tiene anticipos» y la regla 1 se amplía.
+
+### 19.3 Microtareas
+
+Orden: **F.0** → (Jean da visto bueno al diseño con los datos) → F.1 → F.2 → F.3 → F.4a → F.4 → F.5 → F.6 → F.7 →
+F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates en todas las de código: `npx tsc --noEmit` ·
+`npx vitest run` · `env -u NODE_ENV npx next build`. Merge a `main` solo con «mergea».
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / tests |
+|---|---|---|---|---|---|
+| **F.0** | Medición solo lectura (Provet + Siigo de producción) | `scripts/medir-corte-app.ts` (**ya en este commit**; 6 llamadas Provet, ≤ 13 Siigo, topes en código) | **Sonnet** (interpretar) | no | 👤 Jean corre `npx tsx --env-file=.env.local scripts/medir-corte-app.ts --consulta=16471 --fv=FV-3-19861`, pega la salida; Claude la registra en `EVIDENCIA_APIS.md` §1.19 / §2.15. Fija: campo de finalización, filtros que sirven, si el listado trae documento/total/fecha, tamaño de la ventana. Luego C-19 |
+| **F.1** | Fecha de corte: tabla, store, ruta admin, auditoría | `docs/SQL_F_fecha_corte.sql`, `src/services/billingStartStore.ts`, `src/app/api/settings/billing-start/route.ts`, `src/mappers/auditEvent.ts` | **Opus** | **sí** (gobierna la emisión) | No admin → 403; valor inválido/futuro lejano → 400; evento `config.billing_start` con antes/después; test `.pg` de la fila única |
+| **F.2** | Regla pura de corte + campo `finalizedAt` en la cola | `src/mappers/billingCutoff.ts`, `src/schemas/provetApi.ts`, `src/mappers/provetToQueue.ts`, `src/mappers/queueState.ts` | **Opus** | sí | Tests: antes/igual/después del corte (borde exacto al minuto, COT vs UTC), campo ausente → `unknown`, Draft/Voided sin cambios, NC sin cambios |
+| **F.3** | Corte en servidor | `src/app/api/invoices/route.ts` | **Opus** | **sí** | Producción sin corte → 409 `billing_start_missing`; consulta `before`/`unknown` → 409 `before_billing_start`; ambos **antes del claim** (test: ninguna fila en `invoice_claims`, ningún POST a Siigo) |
+| **F.4a** | Mockup | `docs/ui/mockups/12-corte-y-siigo.html` (Ajustes: tarjeta de corte; cola: sección «Anterior al inicio de la app», fila «Ya facturada en Siigo», «Posible…», diálogo) | **Sonnet** | no | «sí» de Jean por pantalla |
+| **F.4** | UI de la fecha de corte | `src/app/settings/…`, `src/components/ConsultationQueue.tsx`, `QueueStateBadge.tsx` | **Sonnet** | no | Solo admin edita; recepción ve la sección sin botón; tests de componente |
+| **F.5** | Regla pura de coincidencia | `src/mappers/siigoExternalMatch.ts` | **Opus** | sí | Tests: 1 coincidencia; total distinto por 1 centavo → none; fecha ±1 sí / ±2 no; dos consultas del mismo cliente el mismo día con el mismo total → ambas ambiguas; con totales distintos → cada una su FV; NIT con/sin DV; marca `FEV:` excluida; documento vacío → none; consumidor final según Q5 |
+| **F.6** | Índice de Siigo con caché por instancia | `src/services/siigoInvoiceIndex.ts` (`ttlFlight`, TTL 5 min, ≤ 5 páginas), cableado en `src/app/api/consultations/route.ts` | **Opus** | **sí** | Sondeos de 30 s × 10 → 1 lectura a Siigo; Siigo caído → cola completa + aviso; página truncada → aviso, no «sin coincidencias» |
+| **F.7** | Marca en la fila | `src/mappers/queueStateWire.ts`, `src/components/QueueCells.tsx`, `ConsultationQueue.tsx` | **Sonnet** | no | «Ya facturada en Siigo · <número>» / «Posible…»; tests de componente |
+| **F.8a** | Contrato 409 + confirmación | `src/schemas/invoiceRequest.ts` (`confirmedExternalMatches?: string[]`) | **Opus** | sí (con F.8) | — |
+| **F.8** | Búsqueda en vivo al emitir + diálogo | `src/app/api/invoices/route.ts`, `src/services/siigoInvoiceIndex.ts` (`liveMatches`), `src/components/QuickEditDrawer.tsx`, `src/mappers/auditEvent.ts` | **Opus** (servidor) + **Sonnet** (diálogo) | **sí** | Ruta real + Siigo falso: coincidencia sin confirmar → 409 sin claim; confirmación igual → emite y audita; FV nueva no confirmada → 409; lectura falla → 503 sin claim; 429 → una espera (`RateLimitWait`) |
+| **F.9** | Docs y checklist | `docs/CORTE_PRODUCCION.md` (C-10b «Fijar fecha de corte» antes de C-11; C-11/C-15 dependen de F.1–F.8), texto de §19.2-C para recepción, `PROJECT_STATE.md` | **Sonnet** | no | Jean aprueba el texto |
+
+### 19.4 Riesgos
+
+| # | Riesgo | Sev. | Cobertura |
+|---|---|---|---|
+| R-F1 | Provet **no** tiene un campo fiable de finalización (o `invoice_date` se puede cambiar tras finalizar) | 🔴 | F.0 decide. Plan B: fecha de la primera vez que la app ve la factura en `status = 3` (requiere guardar estado; peor) o `invoice_date` con aviso. **No se implementa F.2 sin F.0** |
+| R-F2 | Venta facturada a mano **después** del corte con total o documento distintos (descuento en Siigo, NIT sin DV, otro tercero) → B no casa → duplicado posible | 🔴 | Regla de proceso C-1 + diálogo; no hay cierre técnico total. P.1 (marca manual) queda como respaldo |
+| R-F3 | `customer_identification` / filtros de fecha ignorados en `/v1/invoices` (como en `/v1/vouchers`) | 🟠 | Paginación en orden con tope; si el orden tampoco sirve, el índice no es viable a 5 min → se replantea con Jean |
+| R-F4 | Falso positivo: cliente frecuente con dos ventas iguales en días seguidos | 🟡 | `many` + confirmación, nunca bloqueo |
+| R-F5 | Caché de minutos: FV hecha a mano hace 2 min no se ve en la fila | 🟠 | Búsqueda **en vivo** al emitir (F.8) |
+| R-F6 | Siigo caído / 429 al emitir → no se puede emitir | 🟡 | Aceptado: con Siigo caído tampoco se crea la FV |
+| R-F7 | Redondeo: el total de Siigo difiere en centavos del de Provet en facturas manuales | 🟡 | F.0 SG1 compara #16471; si difiere, Q3 |
+| R-F8 | Datos personales: el índice guarda documentos de clientes en memoria | 🟡 | Solo en memoria de la instancia, nunca en logs ni BD; logs solo con recuentos |
+
+### 19.5 Preguntas para Jean (con recomendación)
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| Q1 | ¿Fecha de corte con hora o solo día? | **Con hora**, fijada en el momento de C-11 |
+| Q2 | En Producción sin fecha de corte guardada, ¿se bloquea «Emitir»? | **Sí** (falla cerrada) |
+| Q3 | ¿Total exacto o tolerancia? | **Exacto** (lo pediste). Si F.0 muestra centavos de diferencia en #16471, tolerancia de ±1 peso |
+| Q4 | Si la búsqueda en vivo falla al emitir, ¿bloquear o dejar emitir con confirmación? | **Bloquear** (503, reintentar) |
+| Q5 | Consumidor final (documento genérico): ¿se marca por total + fecha? | Sí, pero siempre como **«Posible…»**, nunca «Ya facturada» |
+| Q6 | ¿Qué fecha de corte para producción? | La de C-11. Todo lo finalizado antes queda en «Anterior al inicio de la app» |
+
 
 ---
 
