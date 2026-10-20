@@ -241,7 +241,7 @@ describe("proxy — A-4 file-convention contract", () => {
   it("keeps the matcher byte-identical across the middleware→proxy migration", async () => {
     const { config } = await import("./proxy");
     expect(config.matcher).toEqual([
-      "/((?!login|_next/static|_next/image|favicon.ico).*)",
+      "/((?!login|_next/static|_next/image|favicon.ico|icon.png|apple-icon.png).*)",
     ]);
   });
 });

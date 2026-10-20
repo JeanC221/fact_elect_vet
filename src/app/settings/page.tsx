@@ -28,6 +28,8 @@ function LinkRow({ href, icon: Icon, children }: { href: string; icon: LucideIco
   );
 }
 
+export const metadata = { title: "Ajustes" };
+
 /**
  * Settings container — server component.
  * Embeds the connections status card (HealthCheckStatus) and exposes

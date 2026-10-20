@@ -15,6 +15,8 @@ import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
 
 const ROLE_LABEL = { admin: "Administrador", employee: "Recepción" } as const;
 
+export const metadata = { title: "Mi perfil" };
+
 /**
  * Profile page — server component.
  * Reads the session cookie, verifies the token, and displays the

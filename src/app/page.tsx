@@ -80,6 +80,11 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
+  // T15 (15.3): the three tabs share route `/`, so only the client can name the browser tab (the root `title.template` does not apply to its own segment).
+  useEffect(() => {
+    const label = tab === "history" ? "Historial" : tab === "creditNotes" ? "Notas crédito" : "Cola de consultas";
+    document.title = `${label} · Facturación 38 Plus`;
+  }, [tab]);
   // E-04: UI-only hint from the client-readable `vet_role` cookie (proxy.ts enforces the real guard).
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => setIsAdmin(document.cookie.split("; ").some((c) => c === "vet_role=admin")), []);

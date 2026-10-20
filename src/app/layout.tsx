@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Facturación 38 Plus",
+  title: { template: "%s · Facturación 38 Plus", default: "Facturación 38 Plus" },
   description:
     "Dashboard clínico para emisión automatizada de facturación electrónica DIAN — Provet Cloud ↔ Siigo Nube.",
 };

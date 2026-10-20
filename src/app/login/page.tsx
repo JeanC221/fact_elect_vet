@@ -16,6 +16,8 @@ import {
   createSessionCookie,
 } from "@/services/sessionCookies";
 
+export const metadata = { title: "Iniciar sesión" };
+
 export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ motivo?: string | string[] }> } = {}) {
   const loggedOut = (await searchParams)?.motivo === "salida";
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;

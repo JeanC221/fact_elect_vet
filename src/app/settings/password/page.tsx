@@ -22,6 +22,8 @@ async function currentSession() {
   return token ? verifySession(token) : null;
 }
 
+export const metadata = { title: "Cambiar contraseña" };
+
 /**
  * T8 (8.8, §13.2-E) — `/settings/password`: a person replaces their password.
  * The only page an `mcp` session reaches (`proxy.ts` redirects every other
