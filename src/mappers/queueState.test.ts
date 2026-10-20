@@ -386,3 +386,69 @@ describe("queueRowState — M.6a: who started the attempt in flight", () => {
     expect(long.endsWith("…")).toBe(true);
   });
 });
+
+describe("F.2 — billing cutoff over §9.2-B", () => {
+  const BEFORE = { state: "FUERA_DE_CORTE", reason: "before_billing_start" };
+  const UNKNOWN = { state: "FUERA_DE_CORTE", reason: "finalized_at_unknown" };
+
+  it("no cutoff class (null/absent) or `after` → exactly today's state", () => {
+    for (const cutoff of [undefined, null, "after"] as const) {
+      expect(queueRowState(input({ cutoff }))).toEqual({ state: "PENDIENTE", reason: null, message: null });
+      expect(queueRowState(input({ cutoff, lock: OTHER })).state).toBe("EN_EDICION");
+    }
+  });
+
+  it("PENDIENTE before the cutoff → FUERA_DE_CORTE, not billable", () => {
+    const r = queueRowState(input({ cutoff: "before" }));
+    expect(r).toMatchObject(BEFORE);
+    expect(r.message).toMatch(/Siigo Nube/);
+    expect(canBill(r.state)).toBe(false);
+  });
+
+  it("unknown finalization → FUERA_DE_CORTE with its own reason (fail closed)", () => {
+    const r = queueRowState(input({ cutoff: "unknown" }));
+    expect(r).toMatchObject(UNKNOWN);
+    expect(canBill(r.state)).toBe(false);
+  });
+
+  it("a live lock does not bring the button back, but it is still reported", () => {
+    const r = queueRowState(input({ cutoff: "before", lock: OTHER }));
+    expect(r).toMatchObject(BEFORE);
+    expect(r.since).toBeUndefined();
+    expect(r.editing).toEqual({ mine: false, role: "employee", until: OTHER.until, name: null });
+    expect(queueRowState(input({ cutoff: "unknown", lock: MINE }))).toMatchObject({ ...UNKNOWN, editing: { mine: true } });
+  });
+
+  it("an annulled claim (rebill) outside the cutoff is not offered again; its credit note stays visible", () => {
+    const r = queueRowState(input({ cutoff: "before", claim: claim({ status: "annulled", invoiceId: "NC-1" }) }));
+    expect(r).toMatchObject({ ...BEFORE, creditNoteId: "NC-1" });
+    expect(canBill(r.state)).toBe(false);
+    expect(queueRowState(input({ cutoff: "unknown", claim: claim({ status: "annulled", invoiceId: null }) }))).toEqual({
+      ...UNKNOWN,
+      message: expect.any(String),
+    });
+  });
+
+  it("claim and history states are never touched by the cutoff", () => {
+    const cases: Partial<QueueStateInput>[] = [
+      { claim: claim() },
+      { claim: claim({ attemptStartedAt: minAgo(60) }) },
+      { claim: claim({ status: "unknown" }) },
+      { claim: claim({ status: "emitted", invoiceId: "FV-1" }), history: HISTORY_OK },
+      { claim: claim({ status: "annulling" }) },
+      { claim: claim({ status: "mystery" }) },
+      { history: HISTORY_OK },
+    ];
+    for (const c of cases) {
+      for (const cutoff of ["before", "unknown"] as const) {
+        expect(queueRowState(input({ ...c, cutoff }))).toEqual(queueRowState(input(c)));
+      }
+    }
+  });
+
+  it("each call returns its own object (the shared template is not handed out)", () => {
+    const a = queueRowState(input({ cutoff: "before" }));
+    a.message = "x";
+    expect(queueRowState(input({ cutoff: "before" })).message).not.toBe("x");
+  });
+});

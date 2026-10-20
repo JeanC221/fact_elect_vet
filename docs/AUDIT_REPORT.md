@@ -10094,6 +10094,37 @@ repetido: patrón previo, fuera de alcance), #8 (3 consultas en vez de 1 CTE: m�
 
 Siguiente: **F.2** (regla pura de corte + `finalizedAt` = `invoice_date`).
 
+### 19.8 Resultado de F.2 (2026-10-20)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.2» de Jean.
+
+| Pieza | Qué quedó |
+|---|---|
+| Regla | `src/mappers/billingCutoff.ts`: `parseFinalizedAt` (Provet → ISO UTC; exige fecha **y** hora **con zona**, rechaza fechas imposibles; si no → `null`), `classifyFinalizedAt` (`>=` corte → `after`, **borde incluido**; ilegible → `unknown`), `rowCutoffClass` (`null` = la regla no aplica: sin corte guardado, o factura de Provet no Finalized) |
+| Esquema | `provetInvoiceRawSchema.invoice_date` (texto crudo; no-texto → ausente) |
+| Fila | `ConsultationQueueRow.finalizedAt?: string \| null`: solo con factura Finalized; Draft/Open/Voided → `null`; la NC nunca aporta su fecha. Fila cacheada antes de F.2 (sin campo) → `unknown` |
+| Estado | `QueueState` nuevo **`FUERA_DE_CORTE`** con razones `before_billing_start` / `finalized_at_unknown`. `queueRowState` acepta `cutoff?` y **solo** reemplaza salidas facturables (PENDIENTE, `rebill`, EN_EDICION); claim, historial, EN_PROCESO, ERROR y FACTURADO intactos. Conserva `creditNoteId` y `editing` |
+| UI mínima (para que compile y falle cerrado) | Badge «Anterior al inicio de la app» / «Sin fecha de finalización en Provet»; panel con «Emitir» bloqueado; el sondeo ligero reconoce el estado nuevo. La sección aparte queda para F.4 |
+| Tests | +44: regla (borde al segundo/milisegundo/minuto, COT vs UTC, noche COT = día siguiente UTC, sin zona/solo fecha/imposible → `unknown`), mapper (Draft/Open/Voided, NC, sin factura), `queueRowState` (claim/historial nunca cambian), panel, sondeo, badge |
+
+**Hueco del plan (hallazgos #1–#2 del review): nada llama todavía a la regla.** Ninguna microtarea F.3–F.9 cablea
+`rowCutoffClass` en `GET /api/consultations` ni en `GET /api/queue-state`, y la segunda **no tiene datos de Provet**:
+si solo se cablea la primera, el sondeo de 5–10 s devuelve PENDIENTE y reactiva el botón. Se añade **F.2b**:
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación |
+|---|---|---|---|---|---|
+| **F.2b** | Cablear el corte en las dos rutas de la cola | `src/app/api/consultations/route.ts` (lee `readBillingStart` por petición, fuera de la caché; pasa `rowCutoffClass` a `queueRowState`), `src/app/api/queue-state/route.ts` (la clase sale del último payload de `queueReadCache` de la instancia; fila sin clase conocida y facturable → `queueState: null`, que el cliente ignora y conserva el estado anterior) | **Opus** | **sí** | Lectura del corte falla → `queueState: "unavailable"` (nunca «sin corte»); sondeo ligero nunca convierte FUERA_DE_CORTE en PENDIENTE; Pruebas sin corte = hoy |
+
+Orden nuevo: F.2 → **F.2b** → F.3 …
+
+`/code-review high`: 9 hallazgos. Aplicados 4: #3 (`creditNoteId` se conserva), #4 (icono propio, no el reloj de
+«Por facturar»), #5 (doc de `offerClose`), #9 (`editing` se conserva). #1–#2 → F.2b (arriba). Descartados: #6
+(lista de estados duplicada `STATES`/`canBill`: patrón previo, fuera de alcance), #7 (doble parseo: 200 filas, y el
+parseo estricto también protege filas que vuelven de `sessionStorage`), #8 (doble filtro «solo Finalized» en mapper y
+regla: defensa en profundidad intencional).
+
+Siguiente: **F.2b** (cableado en las rutas de la cola).
+
 ---
 
 ## R. Registro de ejecución
@@ -10214,6 +10245,7 @@ Siguiente: **F.2** (regla pura de corte + `finalizedAt` = `invoice_date`).
 | plan P2 | (este commit) | — | 2026-10-20 | Solo docs + `scripts/medir-anticipos-siigo.ts` (solo GET, ≤ 20 peticiones). §18: la API no documenta cruzar un RC en `POST /v1/invoices`; `GET /v1/vouchers` sin filtro por cliente; ramas A (nativa, por probar) / B (crédito + `POST /v1/journals` con `due`) / D (manual). 13 microtareas P2.x, preguntas D-1/D-2 y K-A1…K-A10; primera factura real = venta sin RC. `tsc` 0 |
 | P2.0 (1.ª) | (este commit) | — | 2026-10-20 | Solo docs + script. Medición de Jean (12 peticiones, 0×429): forma de pago `40987` «ANTICIPO DE CLIENTES» (`due_date=true`); `advance_payment=false` en las 3 FV; `RC-1` = tipo `12706`, visible por `/v1/vouchers`; **RC sin `balance`**; filtro por cliente y `date_start` ignorados. Nueva rama A′; V-A3 rediseñado (§18.9). Script ampliado (Q3 vencimiento, Q6 filtros, Q7 FV recientes; tope 26). `tsc` 0 |
 | F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
+| F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

@@ -17,7 +17,7 @@ export interface DrawerRowStatus {
   text: string;
   /** «Emitir Factura» stays off while this banner is up. */
   blocksEmit: true;
-  /** The consultation is already invoiced: the panel offers «Cerrar» instead of a retry. */
+  /** Nothing to do from this panel (already invoiced, or F.2: billed outside the app): it offers «Cerrar» instead of a retry. */
   offerClose: boolean;
 }
 
@@ -36,6 +36,16 @@ export function drawerRowStatus(
     case "PENDIENTE":
     case "EN_EDICION":
       return null;
+    case "FUERA_DE_CORTE":
+      return {
+        tone: "amber",
+        text:
+          reason === "before_billing_start"
+            ? "Esta consulta se finalizó en Provet antes del inicio de la app. Se factura en Siigo Nube, no aquí."
+            : "Provet no informa cuándo se finalizó esta consulta. No la emita aquí; avise a administración.",
+        blocksEmit: true,
+        offerClose: true,
+      };
     case "FACTURADO":
       return {
         tone: "green",

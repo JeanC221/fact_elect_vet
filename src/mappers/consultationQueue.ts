@@ -91,6 +91,12 @@ export interface ConsultationQueueRow {
   items: QuickEditItem[];
   patientName: string; total: number; paymentMethod: string;
   provetStatus: ProvetStatus; createdAt: Date;
+  /**
+   * F.2 — Provet's `invoice_date` as UTC ISO when the invoice is Finalized and
+   * the value is a full instant; `null` otherwise. Optional: a row cached
+   * before F.2 has none, and `rowCutoffClass` reads that as `unknown`.
+   */
+  finalizedAt?: string | null;
   /** C-11 guard. `null` when header and rows agree to the cent, OR when `fullyReversed` is true — see below. */
   totalMismatch: QueueTotalMismatch | null;
   /**

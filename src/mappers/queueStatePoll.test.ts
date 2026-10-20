@@ -41,6 +41,14 @@ describe("parseQueueStateResponse", () => {
     expect(out?.states.get("1")?.attemptName).toBe("Andrea");
   });
 
+  it("F.2 — keeps FUERA_DE_CORTE (an unknown state would be dropped and the row would keep a billable one)", () => {
+    const out = parseQueueStateResponse({
+      rows: [{ id: "1", queueState: st("FUERA_DE_CORTE", { reason: "before_billing_start" }) }],
+      meta: { queueState: "ok", serverNow: "2026-10-21T13:00:00Z" },
+    });
+    expect(out?.states.get("1")?.state).toBe("FUERA_DE_CORTE");
+  });
+
   it("unavailable carries no states", () => {
     expect(parseQueueStateResponse({ rows: [{ id: "1", queueState: null }], meta: { queueState: "unavailable", serverNow: null } })).toEqual({ status: "unavailable", states: new Map() });
   });

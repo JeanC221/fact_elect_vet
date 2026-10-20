@@ -103,6 +103,12 @@ export const provetInvoiceRawSchema = z
     invoice_number: txt.nullable().catch(null),
     /** Corte C — part of the invoice-row cache fingerprint (`invoiceRowCache.ts`). */
     modified: z.string().nullish().catch(null),
+    /**
+     * F.2 — the moment the invoice was finalized (EVIDENCIA §2.15). Kept raw:
+     * `parseFinalizedAt` (billingCutoff.ts) decides whether it is a usable
+     * instant. Anything that is not a string reads as absent (`unknown`).
+     */
+    invoice_date: z.string().nullish().catch(null),
   })
   .passthrough();
 

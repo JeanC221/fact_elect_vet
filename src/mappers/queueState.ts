@@ -1,5 +1,6 @@
 import { attemptOlderThan, clampMinutes, MIN_AGE_FLOOR_MINUTES } from "@/mappers/claimReconciliation";
 import type { CredentialRole } from "@/services/auth";
+import type { BillingCutoffClass } from "@/mappers/billingCutoff";
 
 /**
  * Task 5.3 — the billing state of one queue row (`docs/AUDIT_REPORT.md` §9.2-B).
@@ -15,7 +16,7 @@ import type { CredentialRole } from "@/services/auth";
  * as absent would offer a consultation that may already hold a DIAN document.
  */
 
-export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR";
+export type QueueState = "PENDIENTE" | "EN_EDICION" | "EN_PROCESO" | "FACTURADO" | "ERROR" | "FUERA_DE_CORTE";
 
 /** §9.2-B `reason` column; `editing_elsewhere` is row 2 (no billing context to report). */
 export type QueueStateReason =
@@ -31,7 +32,9 @@ export type QueueStateReason =
   | "orphan_annulling"
   | "annulment_unconfirmed"
   | "rebill"
-  | "unknown_status";
+  | "unknown_status"
+  | "before_billing_start"
+  | "finalized_at_unknown";
 
 /** The `invoice_claims` columns the rule reads (5.4 returns them raw). */
 export interface QueueClaimInput {
@@ -75,6 +78,8 @@ export interface QueueStateInput {
   now: Date;
   /** `RECONCILE_MIN_AGE_MINUTES`; clamped to T6's floor exactly as the reconciler does. */
   minAgeMinutes: number;
+  /** F.2 — `rowCutoffClass` of the row; `null`/absent = the cutoff rule does not apply. */
+  cutoff?: BillingCutoffClass | null;
 }
 
 export interface QueueRowState {
@@ -230,8 +235,36 @@ function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, sta
   }
 }
 
-/** §9.2-B for one row. */
+/**
+ * F.2 (§19.2-A) — the cutoff only ever takes a row OUT of billing: it replaces
+ * the billable outcomes (PENDIENTE, `rebill` included, and EN_EDICION) and
+ * leaves every claim/history state alone, so it can never hide an invoice in
+ * flight, an error or a FACTURADO. `creditNoteId` (an app invoice annulled
+ * earlier) and `editing` (a soft lock still held) are facts, so they are kept.
+ */
+const CUTOFF_ROWS: Record<Exclude<BillingCutoffClass, "after">, QueueRowState> = {
+  before: {
+    state: "FUERA_DE_CORTE",
+    reason: "before_billing_start",
+    message: "Finalizada en Provet antes del inicio de la app; se factura en Siigo Nube",
+  },
+  unknown: {
+    state: "FUERA_DE_CORTE",
+    reason: "finalized_at_unknown",
+    message: "Sin fecha de finalización en Provet; no se puede facturar aquí",
+  },
+};
+
+/** §9.2-B for one row, then the billing cutoff (F.2). */
 export function queueRowState(input: QueueStateInput): QueueRowState {
+  const row = claimLockState(input);
+  const cutoff = input.cutoff ?? null;
+  if (cutoff === null || cutoff === "after" || !canBill(row.state)) return row;
+  const { creditNoteId, editing } = row;
+  return { ...CUTOFF_ROWS[cutoff], ...(creditNoteId ? { creditNoteId } : {}), ...(editing ? { editing } : {}) };
+}
+
+function claimLockState(input: QueueStateInput): QueueRowState {
   const { claim, history, lock, now } = input;
   assertDate(now, "Hora del servidor");
   if (lock) {
