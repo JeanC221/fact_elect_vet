@@ -27,7 +27,8 @@ export function nextSegmentIndex(current: number, count: number, key: string): n
 }
 
 export function segmentClasses(selected: boolean): string {
-  return `h-[30px] border-r border-input-border px-3 text-[13px] font-semibold last:border-r-0 ${
+  // T16: bajo 640 px las opciones pueden pasar a una segunda línea; cada una se dibuja con su propio borde.
+  return `min-h-[30px] border-r border-input-border px-3 text-[13px] font-semibold last:border-r-0 max-sm:rounded-md max-sm:border max-sm:px-2.5 ${
     selected ? "bg-clinical-blue text-pure-white" : "bg-pure-white text-muted hover:bg-cool-grey"
   }`;
 }
@@ -54,7 +55,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, l
   }
 
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-md border border-input-border">
+    <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-md border border-input-border max-sm:flex-wrap max-sm:gap-1 max-sm:overflow-visible max-sm:rounded-none max-sm:border-0">
       {options.map((o, i) => {
         const selected = i === selectedIndex;
         return (

@@ -2,9 +2,10 @@
 
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, RefreshCw, Search } from "lucide-react";
-import { QueueStateBadge } from "./QueueStateBadge";
-import { Badge } from "@/components/ui/Badge";
+import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
+import { AlertTriangle, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
+import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
+import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -13,10 +14,7 @@ import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { canBillState } from "@/mappers/queueStateWire";
 import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
-import {
-  formatCOP,
-  type ConsultationQueueRow,
-} from "@/mappers/consultationQueue";
+import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
@@ -89,6 +87,9 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
 const COLUMNS = 8;
 const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
 const TD = "px-2.5 py-2.5 align-top";
+/** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
+const LG_ONLY = "hidden lg:table-cell";
+const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
 
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
@@ -191,6 +192,10 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   const loadingEmpty = pagedRows.length === 0 && isInitialLoading;
   const showEmpty = pagedRows.length === 0 && !isInitialLoading;
   const clearSearch = () => { setSearch(""); setPage(1); };
+  // T16 (Q3): en el celular la cola solo consulta: tarjetas sin «Facturar» y el estado de la consulta en solo lectura.
+  const readOnly = useIsReadOnlyViewport();
+  const [viewId, setViewId] = useState<string | null>(null);
+  const viewRow = readOnly && viewId !== null ? rows.find((r) => r.id === viewId) ?? null : null;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
@@ -219,11 +224,18 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           />
         </label>
         {onRefresh && (
-          <Button variant="secondary" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
+          <Button variant="secondary" className="max-lg:h-9" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar desde Provet
           </Button>
         )}
       </div>
+
+      {readOnly && (
+        <div role="status" className="flex shrink-0 items-start gap-1.5 border-b border-info-border bg-info-bg px-4 py-1.5 text-[13px] text-info-text">
+          <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span><b className="font-semibold">Solo consulta.</b> Para facturar, use un computador o una tablet.</span>
+        </div>
+      )}
 
       {stateUnverified && (
         <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs font-medium text-status-draft-text">
@@ -260,15 +272,39 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
       </div>
 
       <div className="scrollbar-thin flex-1 overflow-auto">
+        {readOnly ? (
+          <ul className="flex flex-col">
+            {pagedRows.map((row) => {
+              const date = formatQueueDate(row.createdAt);
+              return (
+                <li key={row.id} className="border-b border-row-line">
+                  <button type="button" onClick={() => setViewId(row.id)} className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-row-hover">
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="flex items-baseline justify-between gap-3 text-[13px]">
+                        <span className="font-semibold text-slate-text">#{row.id} <span className="font-normal text-muted">· {date.day} {date.time}</span></span>
+                        <span className="text-right font-medium tabular-nums text-slate-text"><QueueTotalContent row={row} /></span>
+                      </span>
+                      <span className="break-words text-sm font-semibold text-slate-text">{row.clientName}</span>
+                      <span className="break-words text-xs text-muted">{[row.clientDoc, row.patientName, row.paymentMethod].filter(Boolean).join(" · ")}</span>
+                      {/* El detalle técnico (solo administración) va plegado en el estado de la consulta, no dentro de un botón. */}
+                      <QueueStatusContent row={row} isAdmin={false} />
+                    </span>
+                    <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
         <table className="w-full border-collapse text-[13px]">
           <thead className="sticky top-0 z-10 bg-cool-grey">
             <tr className="border-b border-row-line">
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
+              <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <th className={TH}>Estado</th>
               <th className={TH}><span className="sr-only">Acción</span></th>
             </tr>
@@ -279,8 +315,6 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           <tbody>
             {pagedRows.map((row) => {
               const date = formatQueueDate(row.createdAt);
-              // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
-              const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
               return (
                 <tr
                   key={row.id}
@@ -288,6 +322,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                 >
                   <td className={`${TD} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
                     #{row.id}
+                    <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
                   </td>
                   <td className={TD}>
                     <div className="max-w-[190px] truncate text-slate-text" title={row.clientName}>
@@ -296,84 +331,29 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     <div className="max-w-[190px] truncate text-xs text-muted" title={row.clientDoc}>
                       {row.clientDoc}
                     </div>
+                    <div className={`${BELOW_LG_NOTE} max-w-[190px] truncate`} title={row.patientName}>{row.patientName}</div>
                   </td>
-                  <td className={`${TD} text-slate-text`}>
+                  <td className={`${TD} ${LG_ONLY} text-slate-text`}>
                     {row.patientName}
                   </td>
                   <td className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
-                    {/* C-3(c): must go through formatCOP like every other
-                        rendering of this same amount (the drawer's "Monto
-                        pagado", the mismatch/reversal badges below). Printing
-                        the raw float here made 33.5 read as "33.5" in this
-                        column and "$34" in the drawer for the identical
-                        consultation. */}
-                    {formatCOP(row.total)}
-                    {/* C-11: the disagreement is shown where the number is, not
-                        as a separate badge, so the two amounts sit side by side. */}
-                    {row.totalMismatch && (
-                      <div
-                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-rejected-text"
-                        title={`La factura de Provet dice ${formatCOP(row.totalMismatch.expectedTotal)} y sus líneas suman ${formatCOP(row.totalMismatch.itemsTotal)}.`}
-                      >
-                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        Líneas: {formatCOP(row.totalMismatch.itemsTotal)}
-                      </div>
-                    )}
-                    {/* C-16: NOT a mismatch — factura y nota crédito se cancelan a
-                        la fecha. Distinto de totalMismatch a propósito: aquí los
-                        dos importes de Provet son correctos, no hay nada que revisar. */}
-                    {row.fullyReversed && (
-                      <div
-                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-draft-text"
-                        title="Esta consulta fue facturada y luego revertida por completo con una nota crédito por el mismo importe. No hay nada que emitir."
-                      >
-                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        Revertida (nota crédito)
-                      </div>
-                    )}
-                    {/* C-18: not a mismatch either — items/total agree exactly
-                        (items are the ordinaria's rows alone), but Provet
-                        already refunded part of this consultation, so it
-                        still needs review before the ordinaria can be
-                        emitted at its gross amount. */}
-                    {row.hasCreditNote && !row.totalMismatch && !row.fullyReversed && (
-                      <div
-                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-rejected-text"
-                        title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria."
-                      >
-                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        Nota crédito asociada
-                      </div>
-                    )}
+                    <QueueTotalContent row={row} />
+                    <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>
                   </td>
-                  <td className={`${TD} text-slate-text`}>
+                  <td className={`${TD} ${LG_ONLY} text-slate-text`}>
                     {row.paymentMethod}
                   </td>
-                  <td className={`${TD} whitespace-nowrap text-slate-text`}>
+                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
                     {date.day} <span className="text-muted">{date.time}</span>
                   </td>
                   <td className={TD}>
-                    {openInProvet ? (
-                      <div className="flex flex-col items-start gap-1">
-                        <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>Sin finalizar en Provet</Badge>
-                        <span className="text-xs text-muted">Finalícela en Provet para facturar</span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-start gap-1">
-                        <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
-                        {row.provetStatus === "pending" && (
-                          <span className="inline-flex items-center gap-0.5 text-xs text-muted">
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                            Sin finalizar en Provet
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <QueueStatusContent row={row} isAdmin={isAdmin} />
                   </td>
                   <td className={`${TD} text-right`}>
                     <Button
                       variant="primary"
                       size="sm"
+                      className="max-lg:h-9"
                       onClick={() => {
                         try { onInvoiceClick?.(row.id); }
                         catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", row.id, err); }
@@ -415,8 +395,11 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           </tbody>
           )}
         </table>
+        )}
         {showEmpty && <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
       </div>
+
+      <ConsultationReadOnlySummary row={viewRow} isAdmin={isAdmin} onClose={() => setViewId(null)} />
 
       <Pagination
         page={page}

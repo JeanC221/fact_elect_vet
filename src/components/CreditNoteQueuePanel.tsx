@@ -45,6 +45,8 @@ interface Props {
 const COLUMNS = 7;
 const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
 const TD = "px-2.5 py-1.5 align-middle";
+/** T16 (R-07): bajo 1024 px «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan como nota bajo «Devolución». */
+const LG_ONLY = "hidden lg:table-cell";
 
 const STATE_TONE: Record<ReturnType<typeof creditNoteStatePresentation>["tone"], BadgeTone> = { ok: "ok", warning: "warn", danger: "err", neutral: "neutral" };
 const ICON = "h-3 w-3";
@@ -85,7 +87,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
           </span>
         )}
         <span className="flex-1" />
-        <Button variant="secondary" size="sm" onClick={onRefresh} disabled={isLoading} aria-label="Actualizar notas crédito pendientes">
+        <Button variant="secondary" size="sm" className="max-lg:h-9" onClick={onRefresh} disabled={isLoading} aria-label="Actualizar notas crédito pendientes">
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar
         </Button>
       </div>
@@ -128,8 +130,8 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
             <thead className="sticky top-0 z-10 bg-cool-grey">
               <tr className="border-b border-grid-line">
                 <th className={TH}>Devolución en Provet</th>
-                <th className={TH}>Consulta</th>
-                <th className={TH}>Cliente · paciente</th>
+                <th className={`${TH} ${LG_ONLY}`}>Consulta</th>
+                <th className={`${TH} ${LG_ONLY}`}>Cliente · paciente</th>
                 <th className={`${TH} text-right`}>Valor</th>
                 <th className={TH}>Plazo</th>
                 <th className={TH}>Estado</th>
@@ -145,15 +147,20 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                   const tone = creditNoteBadgeTone(item);
                   const ctx = context?.(item) ?? {};
                   const amount = creditNoteAmount(item.totalCents);
+                  const clientPatient = [ctx.client, ctx.patient].filter(Boolean).join(" · ");
                   return (
                     <tr key={item.provetCreditNoteId} className="border-b border-grid-line hover:bg-cool-grey">
-                      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}</td>
-                      <td className={`${TD} whitespace-nowrap text-slate-text`}>
+                      <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}
+                        <span className="mt-0.5 block whitespace-normal text-xs font-normal text-muted lg:hidden">
+                          Consulta #{item.consultationId}{ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}{clientPatient && <> · {clientPatient}</>}
+                        </span>
+                      </td>
+                      <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
                         #{item.consultationId}
                         {ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}
                       </td>
-                      <td className={`${TD} text-slate-text`}>
-                        {ctx.client || ctx.patient ? [ctx.client, ctx.patient].filter(Boolean).join(" · ") : <span className="text-muted">—</span>}
+                      <td className={`${TD} ${LG_ONLY} text-slate-text`}>
+                        {clientPatient ? clientPatient : <span className="text-muted">—</span>}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-right tabular-nums text-slate-text`}>{amount ?? <span className="text-muted">—</span>}</td>
                       <td className={`${TD} whitespace-nowrap`}>
@@ -161,17 +168,17 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                           {alertLabel(item, threshold)}
                         </Badge>
                       </td>
-                      <td className={`${TD} max-w-[22rem]`}>
+                      <td className={`${TD} min-w-[180px] max-w-[22rem]`}>
                         <Badge tone={tone} icon={stateIcon(tone)}>{p.label}</Badge>
                         {item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-right`}>
                         {p.actionable ? (
-                          <Button variant="primary" size="sm" onClick={() => onEmit(item)}>Emitir nota crédito</Button>
+                          <Button variant="primary" size="sm" className="max-lg:h-9" onClick={() => onEmit(item)}>Emitir nota crédito</Button>
                         ) : item.state === "full_reversal" && onGoToInvoice ? (
-                          <Button variant="ghost" size="sm" onClick={() => onGoToInvoice(item)}>{ctx.invoiceNumber ? `Ir a ${ctx.invoiceNumber}` : "Ir a la factura"}</Button>
+                          <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={() => onGoToInvoice(item)}>{ctx.invoiceNumber ? `Ir a ${ctx.invoiceNumber}` : "Ir a la factura"}</Button>
                         ) : item.state === "needs_invoice" && onGoToQueue ? (
-                          <Button variant="ghost" size="sm" onClick={onGoToQueue}>Ir a la cola</Button>
+                          <Button variant="ghost" size="sm" className="max-lg:h-9" onClick={onGoToQueue}>Ir a la cola</Button>
                         ) : null}
                       </td>
                     </tr>

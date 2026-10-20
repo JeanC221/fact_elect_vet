@@ -58,7 +58,7 @@ node capture.cjs cola drawer             # solo esos grupos
 OUT_DIR=../despues/14.8 node capture.cjs drawer   # «después» de una microtarea
 ```
 
-Grupos: `login cola drawer historial notas ajustes credenciales mapeo perfil otros`. Cada captura queda descrita en
+Grupos: `login cola drawer historial notas ajustes credenciales mapeo perfil otros movil` (`movil` solo con `VIEW_W` < 640: cola e historial en tarjetas). Cada captura queda descrita en
 `manifest.json` (pantalla, estado, cómo se forzó); `docs/ui/antes/INDICE.md` se generó de ahí. Chromium:
 `/opt/pw-browsers/chromium-1194` (ajustar `executablePath` en `lib.cjs` si cambia la versión).
 

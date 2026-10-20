@@ -40,7 +40,7 @@ export function HistoryFilterBar({
         <h2 className="text-base font-semibold text-slate-text">Historial de facturas</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">{subtitle}</span>
         <span className="flex-1" />
-        <label className="relative">
+        <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
           <span className="sr-only">Buscar en el historial</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input
@@ -48,7 +48,7 @@ export function HistoryFilterBar({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Cliente, documento de identidad o número"
-            className="h-8 w-[340px] rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
+            className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
           />
         </label>
       </div>

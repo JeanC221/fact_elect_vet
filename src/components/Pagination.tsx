@@ -39,7 +39,7 @@ export function Pagination({
         )}
       </div>
       <span className="flex-1" />
-      <label className="flex items-center gap-2">
+      <label className="flex items-center gap-2 max-sm:hidden">
         Filas por página
         <select
           value={pageSize}
@@ -53,11 +53,11 @@ export function Pagination({
           ))}
         </select>
       </label>
-      <Button variant="icon" size="sm" onClick={() => onPageChange(page - 1)} disabled={!canPrev} aria-label="Página anterior">
+      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" onClick={() => onPageChange(page - 1)} disabled={!canPrev} aria-label="Página anterior">
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
       </Button>
       <span className="text-slate-text">Página {page} de {totalPages}</span>
-      <Button variant="icon" size="sm" onClick={() => onPageChange(page + 1)} disabled={!canNext} aria-label="Página siguiente">
+      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" onClick={() => onPageChange(page + 1)} disabled={!canNext} aria-label="Página siguiente">
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </Button>
     </div>

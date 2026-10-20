@@ -63,6 +63,7 @@ import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
 import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
 import { useQueueStatePoll } from "@/hooks/useQueueStatePoll";
+import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history" | "creditNotes";
@@ -80,6 +81,9 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
+  // T16 (Q2/Q3): en un celular la app solo consulta — sin emitir, anular ni notas crédito, y sin la pestaña Notas crédito.
+  const readOnly = useIsReadOnlyViewport();
+  useEffect(() => { if (readOnly && tab === "creditNotes") setTab("queue"); }, [readOnly, tab]);
   // T15 (15.3): the three tabs share route `/`, so only the client can name the browser tab (the root `title.template` does not apply to its own segment).
   useEffect(() => {
     const label = tab === "history" ? "Historial" : tab === "creditNotes" ? "Notas crédito" : "Cola de consultas";
@@ -500,6 +504,15 @@ export default function HomePage() {
 
   const emissionHeld = selectedId !== null && emissionHolds.has(selectedId);
 
+  // T16: si la ventana pasa a modo consulta (p. ej. se gira el celular) con un panel de emisión, anulación o nota crédito abierto, se cierra
+  // (sin tocar uno que está enviando: ese termina y se ve al volver).
+  useEffect(() => {
+    if (!readOnly) return;
+    handleClose();
+    if (!isAnnulling) setAnnulTarget(null);
+    if (!cnSubmitting) setCnTarget(null);
+  }, [readOnly, handleClose, isAnnulling, cnSubmitting]);
+
   const dianRejected = historyPage.rejectedCount;
   // C-UX.1 — the credit-note queue lives in its own tab, so its count must stay visible from the others:
   // red when any is overdue (or the list could not be read), never silent.
@@ -514,7 +527,7 @@ export default function HomePage() {
       <SessionExpiredDialog open={sessionExpired} />
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
         <div role="tablist" aria-label="Secciones" className="flex shrink-0 gap-1 px-1">
-          {TABS.map((t) => (
+          {TABS.filter((t) => !(readOnly && t.id === "creditNotes")).map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex h-9 items-center gap-2 rounded-t-md border border-b-0 border-grid-line px-3.5 text-sm font-semibold ${tab === t.id ? "bg-pure-white text-slate-text shadow-[inset_0_3px_0_#0052CC]" : "bg-transparent text-muted hover:bg-pure-white/60"}`}>{t.label}
               {t.id === "creditNotes" && cnBadge !== null && (
                 <span data-testid="cn-tab-badge" title={cnLoadError ?? (cnOverdue > 0 ? `${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : undefined)} aria-label={cnLoadError !== null ? "No se pudo leer la lista de notas crédito" : `${cnPending} pendiente${cnPending === 1 ? "" : "s"}${cnOverdue > 0 ? `, ${cnOverdue} vencida${cnOverdue === 1 ? "" : "s"}` : ""}`} className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full border px-1.5 text-xs font-bold ${cnBadgeDanger ? "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text" : "border-grid-line bg-cool-grey text-slate-text"}`}>{cnLoadError !== null && <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />}{cnBadge}</span>
@@ -543,11 +556,11 @@ export default function HomePage() {
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
         )}
         {tab === "history" && (
-          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
+          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={readOnly ? undefined : handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
-        <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />
-        <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
-        <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
+        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />}
+        {!readOnly && <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
+        {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         <ToastRegion>
           {toast && (

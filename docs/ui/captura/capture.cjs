@@ -963,15 +963,44 @@ async function groupOtros() {
   });
 }
 
-const GROUPS = { login: groupLogin, cola: groupCola, drawer: groupDrawer, historial: groupHistorial, notas: groupNotas, ajustes: groupAjustes, credenciales: groupCredenciales, mapeo: groupMapeo, perfil: groupPerfil, otros: groupOtros };
+// ============================================================================ MÓVIL (T16 16.4: solo consulta)
+// Solo tiene sentido con VIEW_W < 640: cola y historial en tarjetas, estado de una consulta en solo lectura, sin «Facturar» ni «Anular».
+async function groupMovil() {
+  await run("movil cola tarjetas + estado", async () => {
+    const { page, ctx } = await open("admin");
+    await gotoQueue(page);
+    await shot(page, "12-movil", "cola-tarjetas", { pantalla: "Cola de Consultas (celular)", estado: "Tarjetas de solo lectura", como: "Fixture normal; viewport < 640" });
+    await page.getByRole("radio", { name: /Todas/ }).click();
+    await sleep(400);
+    await shot(page, "12-movil", "cola-filtro-todas", { pantalla: "Cola de Consultas (celular)", estado: "Filtro «Todas»", como: "Clic en «Todas»" });
+    await page.getByRole("button", { name: /48213/ }).first().click();
+    await waitText(page, "Para facturar, abra esta consulta");
+    await sleep(500);
+    await shot(page, "12-movil", "consulta-estado", { pantalla: "Estado de una consulta (celular)", estado: "Resumen de solo lectura a pantalla completa", como: "Toque en una tarjeta" });
+    await ctx.close();
+  });
+  await run("movil historial tarjetas", async () => {
+    const { page, ctx } = await open("admin");
+    await gotoHistory(page);
+    await waitText(page, "FV-1-2061");
+    await shot(page, "12-movil", "historial-tarjetas", { pantalla: "Historial (celular)", estado: "Tarjetas con Ver y PDF", como: "Fixture de 14 documentos" });
+    await page.getByRole("radio", { name: "Rechazados" }).click();
+    await sleep(600);
+    await shot(page, "12-movil", "historial-rechazados", { pantalla: "Historial (celular)", estado: "Filtro «Rechazados» con el motivo abierto", como: "Clic en «Rechazados»" });
+    await ctx.close();
+  });
+}
+
+const GROUPS = { login: groupLogin, cola: groupCola, drawer: groupDrawer, historial: groupHistorial, notas: groupNotas, ajustes: groupAjustes, credenciales: groupCredenciales, mapeo: groupMapeo, perfil: groupPerfil, otros: groupOtros, movil: groupMovil };
 
 (async () => {
   const wanted = process.argv.slice(2);
-  const order = ["cola", "drawer", "historial", "notas", "ajustes", "credenciales", "mapeo", "perfil", "otros", "login"];
+  const order = ["cola", "drawer", "historial", "notas", "ajustes", "credenciales", "mapeo", "perfil", "otros", "login", "movil"];
   // Sessions first: the login group creates failed attempts.
   await L.sessionFor("admin");
   await L.sessionFor("employee");
-  for (const g of order) if (!wanted.length || wanted.includes(g)) { console.log(`\n=== ${g}`); await GROUPS[g](); }
+  const phone = +(process.env.VIEW_W || 9999) < 640;
+  for (const g of order) if ((!wanted.length && (g !== "movil" || phone)) || wanted.includes(g)) { console.log(`\n=== ${g}`); await GROUPS[g](); }
   await L.close();
   console.log(`\nCapturas: ${L.manifest.length}. Fallos: ${L.failures.length}`);
   for (const f of L.failures) console.log(" -", f.name, ":", f.error);

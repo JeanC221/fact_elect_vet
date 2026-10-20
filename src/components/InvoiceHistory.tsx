@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Code, Eye, FileText, Loader2, OctagonAlert, RefreshCw, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
+import { Ban, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { StatusBadge } from "./StatusBadge";
 import { HistoryFilterBar, STATUS_LABELS } from "./HistoryFilterBar";
@@ -30,6 +31,16 @@ const COLUMNS = 10;
 const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
 const TD = "px-2.5 py-1.5 align-middle";
 const NOTE = "mt-0.5 max-w-[190px] truncate text-xs font-normal text-muted";
+/**
+ * T16 (R-05): bajo 1280 px Pago, Emitida y Anulada por dejan de ser columnas; bajo 1024 también Paciente y Emitida por.
+ * Su dato baja como nota de otra celda (`XL_NOTE` / `LG_NOTE`), que se muestra justo cuando la columna se oculta.
+ */
+const XL_ONLY = "hidden xl:table-cell";
+const LG_ONLY = "hidden lg:table-cell";
+const XL_NOTE = `${NOTE} xl:hidden`;
+const LG_NOTE = `${NOTE} lg:hidden`;
+/** Celda de Acciones fija a la derecha: «Ver» y «PDF» no salen de la pantalla aunque la tabla desplace. */
+const STICKY_ACTIONS = "sticky right-0 bg-pure-white group-hover:bg-cool-grey";
 
 type SortColumn = HistorySortColumn;
 
@@ -113,6 +124,154 @@ export function noMatchText(status: HistoryStatusFilter, search: string): string
   return `No hay documentos con «${q}».`;
 }
 
+/** Estado en la DIAN de un documento + «Ver motivo» + «consultada hace…». Una sola fuente para la tabla y las tarjetas. */
+function HistoryStatusContent({ r, reasonOpen, onToggleReason, checkedAgo }: { r: InvoiceHistoryRow; reasonOpen: boolean; onToggleReason: (id: string) => void; checkedAgo: string | null }) {
+  const showReason = r.status === "Rejected" && !!r.dianErrors;
+  return (
+    <>
+      <StatusBadge status={r.status} />
+      {showReason && (
+        <button
+          type="button"
+          onClick={() => onToggleReason(r.invoiceId)}
+          aria-expanded={reasonOpen}
+          className="mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline"
+        >
+          {reasonOpen ? "Ocultar motivo" : "Ver motivo y qué hacer"}
+        </button>
+      )}
+      {r.status === "Draft" && checkedAgo && <div className={NOTE}>consultada {checkedAgo}</div>}
+    </>
+  );
+}
+
+/** H-05: por qué la DIAN rechazó el documento. Una sola fuente para la tabla y las tarjetas. */
+function RejectionReason({ r, checkedAgo }: { r: InvoiceHistoryRow; checkedAgo: string | null }) {
+  return (
+    <div className="rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2.5 text-status-rejected-text">
+      <div className="font-semibold">Por qué la rechazó</div>
+      <div className="mt-1.5 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-slate-text">
+        <div className="text-xs font-semibold text-muted">Mensaje de la DIAN (textual)</div>
+        <p className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[13px]">{r.dianErrors}</p>
+      </div>
+      <p className="mt-2">
+        <b>Qué hacer:</b> corrija los datos y reenvíela desde Siigo Nube. Aquí no se emite de nuevo.
+        {checkedAgo && ` Última consulta a la DIAN: ${checkedAgo}.`}
+      </p>
+    </div>
+  );
+}
+
+/** «Ver lo que se envió» y «Descargar PDF»: lo único que el celular conserva de las acciones. Una sola fuente para la tabla y las tarjetas. */
+function ViewAndPdfButtons({ r, busyRow, busyDownload, onViewSnapshot, onDownload }: { r: InvoiceHistoryRow; busyRow: boolean; busyDownload: { invoiceId: string; format: "pdf" | "xml" } | null; onViewSnapshot?: (row: InvoiceHistoryRow) => void; onDownload?: (invoiceId: string, format: "pdf" | "xml") => void }) {
+  return (
+    <>
+      {onViewSnapshot && (
+        <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" onClick={() => onViewSnapshot(r)} aria-label="Ver lo que se envió" title="Ver lo que se envió">
+          <Eye className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
+      <Button variant="icon" size="sm" className="max-lg:h-9 max-lg:w-9" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
+        {busyRow && busyDownload?.format === "pdf" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}
+      </Button>
+    </>
+  );
+}
+
+interface MoreItem { key: string; label: string; icon: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void }
+
+/**
+ * T16 (R-05b): «⋯ Más acciones» para la tablet (< 1024 px), donde cinco botones no caben junto al estado. Solo lista lo que aplica
+ * y llama a los mismos manejadores de la fila; no tiene lógica de descarga ni de anulación propia. Menú con teclado: flechas, Esc,
+ * y el foco vuelve a «⋯».
+ */
+function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+    const away = (e: Event) => { if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false); };
+    const dismiss = () => setOpen(false);
+    document.addEventListener("mousedown", away);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("scroll", dismiss, true);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", dismiss, true);
+    };
+  }, [open]);
+
+  if (items.length === 0) return null;
+
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") { e.preventDefault(); close(true); return; }
+    const enabled = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+    const at = enabled.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "ArrowDown" ? (at + 1) % enabled.length : e.key === "ArrowUp" ? (at - 1 + enabled.length) % enabled.length : e.key === "Home" ? 0 : e.key === "End" ? enabled.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    enabled[next]?.focus();
+  };
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        variant="icon"
+        size="sm"
+        className="max-lg:h-9 max-lg:w-9 lg:hidden"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          const r = trigger.current?.getBoundingClientRect();
+          if (r) setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+          setOpen((v) => !v);
+        }}
+      >
+        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+      </Button>
+      {open && pos && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKey}
+          style={{ top: pos.top, right: pos.right }}
+          className="fixed z-40 min-w-[220px] rounded-md border border-grid-line bg-pure-white py-1 shadow-[0_8px_24px_rgba(26,32,44,0.16)]"
+        >
+          {items.map((it, i) => (
+            <div key={it.key}>
+              {it.danger && i > 0 && <hr className="my-1 border-grid-line" />}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                onClick={() => { close(true); it.onSelect(); }}
+                className={`flex h-11 w-full items-center gap-2 px-3 text-left text-[13px] font-medium disabled:opacity-45 ${it.danger ? "text-danger hover:bg-status-rejected-bg" : "text-slate-text hover:bg-cool-grey"}`}
+              >
+                {it.icon}
+                {it.label}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function InvoiceHistory({
   entries,
   rows,
@@ -152,6 +311,8 @@ export function InvoiceHistory({
       return next;
     });
 
+  // T16 (Q3): en el celular el historial solo consulta: tarjetas con «Ver» y «PDF», sin anular ni XML ni «Preguntar a la DIAN».
+  const readOnly = useIsReadOnlyViewport();
   const filtering = status !== "All" || search.trim() !== "";
   const initialLoading = isLoading && slice.length === 0;
   const stale = loadError !== null && slice.length > 0;
@@ -200,19 +361,50 @@ export function InvoiceHistory({
       )}
       {notice && <p role="status" className="border-b border-grid-line px-4 py-1.5 text-[13px] text-muted">{notice}</p>}
       <div className={`scrollbar-thin flex-1 overflow-auto ${stale || isRefreshing ? "opacity-60" : ""}`}>
+        {readOnly && (
+          <p role="status" className="flex items-start gap-1.5 border-b border-info-border bg-info-bg px-4 py-1.5 text-[13px] text-info-text">
+            <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span><b className="font-semibold">Solo consulta.</b> Para anular una factura, use un computador o una tablet.</span>
+          </p>
+        )}
+        {readOnly ? (
+          <ul aria-busy={initialLoading || isRefreshing} className="flex flex-col">
+            {slice.map((r) => {
+              const busyRow = busyDownload?.invoiceId === r.invoiceId;
+              const showReason = r.status === "Rejected" && !!r.dianErrors;
+              const reasonOpen = showReason && !closedReasons.has(r.invoiceId);
+              const checkedAgo = r.dianCheckedAt ? formatDianCheckedAgo(r.dianCheckedAt, now ?? new Date()) : null;
+              return (
+                <li key={r.invoiceId} className="flex flex-col gap-1.5 border-b border-grid-line px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="font-semibold text-slate-text">{r.invoiceNumber ?? r.invoiceId} <span className="font-normal text-muted">· {documentKindLabel(r.documentKind)}</span></span>
+                    <span className="whitespace-nowrap font-medium tabular-nums text-slate-text">{historyTotalText(r)}</span>
+                  </div>
+                  <div className="break-words text-sm font-semibold text-slate-text">{r.clientName}</div>
+                  <div className="break-words text-xs text-muted">{[r.clientDoc, r.patientName, r.paymentMethod, formatHistoryDate(r.emittedAt)].filter(Boolean).join(" · ")}</div>
+                  <div><HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} /></div>
+                  {reasonOpen && <RejectionReason r={r} checkedAgo={checkedAgo} />}
+                  <div className="-ml-1 flex items-center gap-1">
+                    <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
         <table className="w-full border-collapse text-[13px]" aria-busy={initialLoading || isRefreshing}>
           <thead className="sticky top-0 z-10 bg-cool-grey">
             <tr className="border-b border-grid-line">
               <SortableHeader label="Documento" column="invoiceId" sort={sort} onSort={onSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
-              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={TH} />
+              <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={`${TH} text-right`} align="right" />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={TH} />
-              <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={TH} />
-              <th className={TH}>Emitida por</th>
-              <th className={TH}>Anulada por</th>
+              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
+              <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
+              <th className={`${TH} ${LG_ONLY}`}>Emitida por</th>
+              <th className={`${TH} ${XL_ONLY}`}>Anulada por</th>
               <SortableHeader label="Estado en la DIAN" column="status" sort={sort} onSort={onSort} className={TH} />
-              <th className={`${TH} text-right`}>Acciones</th>
+              <th className={`${TH} text-right ${STICKY_ACTIONS.replace("bg-pure-white group-hover:bg-cool-grey", "bg-cool-grey")}`}>Acciones</th>
             </tr>
           </thead>
           {initialLoading ? (
@@ -225,84 +417,75 @@ export function InvoiceHistory({
                 const showReason = r.status === "Rejected" && !!r.dianErrors;
                 const reasonOpen = showReason && !closedReasons.has(r.invoiceId);
                 const checkedAgo = r.dianCheckedAt ? formatDianCheckedAgo(r.dianCheckedAt, now ?? new Date()) : null;
+                const canXml = r.status === "Accepted" && !creditNote;
+                const canAnnul = r.status === "Accepted" && !creditNote && !!onAnnul;
+                const canDian = !!onCheckDian && canCheckDian(r);
+                const more: MoreItem[] = [
+                  ...(canXml ? [{ key: "xml", label: "Descargar XML", icon: <Code className="h-4 w-4" aria-hidden="true" />, disabled: busyRow, onSelect: () => onDownload?.(r.invoiceId, "xml") }] : []),
+                  ...(canDian ? [{ key: "dian", label: "Preguntar a la DIAN", icon: <RefreshCw className="h-4 w-4" aria-hidden="true" />, disabled: busyDianCheck === r.invoiceId, onSelect: () => onCheckDian?.(r.invoiceId) }] : []),
+                  ...(canAnnul ? [{ key: "annul", label: "Anular factura", icon: <Ban className="h-4 w-4" aria-hidden="true" />, danger: true, onSelect: () => onAnnul?.(r.invoiceId) }] : []),
+                ];
                 return [
-                  <tr key={r.invoiceId} className={`h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
+                  <tr key={r.invoiceId} className={`group h-11 hover:bg-cool-grey ${reasonOpen ? "" : "border-b border-grid-line"}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={r.invoiceId}>
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
+                      <div className={XL_NOTE}>{formatHistoryDate(r.emittedAt)}</div>
+                      {r.emittedByName && <div className={LG_NOTE}>Emitió: {r.emittedByName}</div>}
+                      {r.annulledByName && <div className={LG_NOTE}>Anuló: {r.annulledByName}</div>}
                     </td>
                     <td className={TD}>
                       <div className="max-w-[190px] truncate text-slate-text" title={r.clientName}>{r.clientName}</div>
                       <div className={NOTE} title={r.clientDoc}>{r.clientDoc}</div>
+                      <div className={LG_NOTE} title={r.patientName}>{r.patientName}</div>
                     </td>
-                    <td className={`${TD} text-slate-text`}>{r.patientName}</td>
+                    <td className={`${TD} ${LG_ONLY} text-slate-text`}>{r.patientName}</td>
                     <td
                       className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}
                       title={r.documentKind === "partial_credit_note" ? "El valor de esta nota crédito parcial está en Siigo Nube." : undefined}
                     >
                       {historyTotalText(r)}
+                      <div className={`${XL_NOTE} text-right`}>{r.paymentMethod}</div>
                     </td>
-                    <td className={`${TD} text-slate-text`}>{r.paymentMethod}</td>
-                    <td className={`${TD} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
-                    <td className={`${TD} text-slate-text`}>{r.emittedByName ?? <span className="text-muted">—</span>}</td>
-                    <td className={`${TD} text-slate-text`}>{r.annulledByName ?? <span className="text-muted">—</span>}</td>
+                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.paymentMethod}</td>
+                    <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
+                    <td className={`${TD} ${LG_ONLY} text-slate-text`}>
+                      {r.emittedByName ?? <span className="text-muted">—</span>}
+                      {r.annulledByName && <div className={XL_NOTE}>Anuló: {r.annulledByName}</div>}
+                    </td>
+                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.annulledByName ?? <span className="text-muted">—</span>}</td>
                     <td className={TD}>
-                      <StatusBadge status={r.status} />
-                      {showReason && (
-                        <button
-                          type="button"
-                          onClick={() => toggleReason(r.invoiceId)}
-                          aria-expanded={reasonOpen}
-                          className="mt-0.5 block text-xs text-clinical-blue underline-offset-2 hover:underline"
-                        >
-                          {reasonOpen ? "Ocultar motivo" : "Ver motivo y qué hacer"}
-                        </button>
-                      )}
-                      {r.status === "Draft" && checkedAgo && <div className={NOTE}>consultada {checkedAgo}</div>}
+                      <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} />
                     </td>
-                    <td className={`${TD} text-right`}>
+                    <td className={`${TD} text-right ${STICKY_ACTIONS}`}>
                       <div className="flex items-center justify-end gap-1">
-                        {onViewSnapshot && (
-                          <Button variant="icon" size="sm" onClick={() => onViewSnapshot(r)} aria-label="Ver lo que se envió" title="Ver lo que se envió">
-                            <Eye className="h-4 w-4" aria-hidden="true" />
+                        <ViewAndPdfButtons r={r} busyRow={busyRow} busyDownload={busyDownload} onViewSnapshot={onViewSnapshot} onDownload={onDownload} />
+                        <MoreActionsMenu items={more} label="Más acciones" />
+                        <div className="hidden items-center gap-1 lg:flex">
+                          <Button variant="icon" size="sm" disabled={busyRow || r.status !== "Accepted" || creditNote} onClick={() => onDownload?.(r.invoiceId, "xml")} aria-label="Descargar XML" title={creditNote ? "El XML de la nota crédito no está disponible" : r.status === "Accepted" ? "Descargar XML" : "El XML está disponible solo después de que la DIAN acepte el documento"}>
+                            {busyRow && busyDownload?.format === "xml" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Code className="h-4 w-4" aria-hidden="true" />}
                           </Button>
-                        )}
-                        <Button variant="icon" size="sm" disabled={busyRow} onClick={() => onDownload?.(r.invoiceId, "pdf")} aria-label="Descargar PDF" title="Descargar PDF">
-                          {busyRow && busyDownload?.format === "pdf" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}
-                        </Button>
-                        <Button variant="icon" size="sm" disabled={busyRow || r.status !== "Accepted" || creditNote} onClick={() => onDownload?.(r.invoiceId, "xml")} aria-label="Descargar XML" title={creditNote ? "El XML de la nota crédito no está disponible" : r.status === "Accepted" ? "Descargar XML" : "El XML está disponible solo después de que la DIAN acepte el documento"}>
-                          {busyRow && busyDownload?.format === "xml" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <Code className="h-4 w-4" aria-hidden="true" />}
-                        </Button>
-                        {onCheckDian && canCheckDian(r) && (
-                          <Button variant="icon" size="sm" disabled={busyDianCheck === r.invoiceId} onClick={() => onCheckDian(r.invoiceId)} aria-label="Preguntar a la DIAN" title="Preguntar a la DIAN cómo va este documento">
-                            {busyDianCheck === r.invoiceId ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                          </Button>
-                        )}
-                        {r.status === "Accepted" && !creditNote && onAnnul && (
-                          <>
-                            <span className="mx-1 h-5 w-px bg-grid-line" aria-hidden="true" />
-                            <Button variant="ghost" size="sm" onClick={() => onAnnul(r.invoiceId)} aria-label="Anular factura" title="Anular factura" className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
-                              Anular
+                          {canDian && (
+                            <Button variant="icon" size="sm" disabled={busyDianCheck === r.invoiceId} onClick={() => onCheckDian?.(r.invoiceId)} aria-label="Preguntar a la DIAN" title="Preguntar a la DIAN cómo va este documento">
+                              {busyDianCheck === r.invoiceId ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
                             </Button>
-                          </>
-                        )}
+                          )}
+                          {canAnnul && (
+                            <>
+                              <span className="mx-1 h-5 w-px bg-grid-line" aria-hidden="true" />
+                              <Button variant="ghost" size="sm" onClick={() => onAnnul?.(r.invoiceId)} aria-label="Anular factura" title="Anular factura" className="px-1.5 text-danger hover:bg-status-rejected-bg hover:text-danger-hover">
+                                Anular
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </td>
                   </tr>,
                   reasonOpen && (
                     <tr key={`${r.invoiceId}-motivo`} className="border-b border-grid-line">
                       <td colSpan={COLUMNS} className="px-3 pb-3 pt-1">
-                        <div className="rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2.5 text-status-rejected-text">
-                          <div className="font-semibold">Por qué la rechazó</div>
-                          <div className="mt-1.5 rounded-md border border-grid-line bg-pure-white px-3 py-2 text-slate-text">
-                            <div className="text-xs font-semibold text-muted">Mensaje de la DIAN (textual)</div>
-                            <p className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[13px]">{r.dianErrors}</p>
-                          </div>
-                          <p className="mt-2">
-                            <b>Qué hacer:</b> corrija los datos y reenvíela desde Siigo Nube. Aquí no se emite de nuevo.
-                            {checkedAgo && ` Última consulta a la DIAN: ${checkedAgo}.`}
-                          </p>
-                        </div>
+                        <RejectionReason r={r} checkedAgo={checkedAgo} />
                       </td>
                     </tr>
                   ),
@@ -311,6 +494,7 @@ export function InvoiceHistory({
             </tbody>
           )}
         </table>
+        )}
         {!initialLoading && slice.length === 0 && !loadError && (
           filtering ? (
             <EmptyState
