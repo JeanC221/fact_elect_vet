@@ -10009,7 +10009,7 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 
 | # | Riesgo | Sev. | Cobertura |
 |---|---|---|---|
-| R-F1 | Provet **no** tiene un campo fiable de finalización (o `invoice_date` se puede cambiar tras finalizar) | 🔴 | F.0 decide. Plan B: fecha de la primera vez que la app ve la factura en `status = 3` (requiere guardar estado; peor) o `invoice_date` con aviso. **No se implementa F.2 sin F.0** |
+| R-F1 | Provet **no** tiene un campo fiable de finalización (o `invoice_date` se puede cambiar tras finalizar) | 🟠 (era 🔴; F.0 §19.6) | F.0 decide. Plan B: fecha de la primera vez que la app ve la factura en `status = 3` (requiere guardar estado; peor) o `invoice_date` con aviso. **No se implementa F.2 sin F.0** |
 | R-F2 | Venta facturada a mano **después** del corte con total o documento distintos (descuento en Siigo, NIT sin DV, otro tercero) → B no casa → duplicado posible | 🔴 | Regla de proceso C-1 + diálogo; no hay cierre técnico total. P.1 (marca manual) queda como respaldo |
 | R-F3 | `customer_identification` / filtros de fecha ignorados en `/v1/invoices` (como en `/v1/vouchers`) | 🟠 | Paginación en orden con tope; si el orden tampoco sirve, el índice no es viable a 5 min → se replantea con Jean |
 | R-F4 | Falso positivo: cliente frecuente con dos ventas iguales en días seguidos | 🟡 | `many` + confirmación, nunca bloqueo |
@@ -10029,6 +10029,44 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 | Q5 | Consumidor final (documento genérico): ¿se marca por total + fecha? | Sí, pero siempre como **«Posible…»**, nunca «Ya facturada» |
 | Q6 | ¿Qué fecha de corte para producción? | La de C-11. Todo lo finalizado antes queda en «Anterior al inicio de la app» |
 
+
+
+### 19.6 Resultado de F.0 (2026-10-20T21:26Z) y qué cambia
+
+Evidencia: `EVIDENCIA_APIS.md` §1.19 (Siigo) y §2.15 (Provet). 18 peticiones, 0 × 429.
+
+| Pregunta de §19.1 | Respuesta |
+|---|---|
+| Campo de finalización | **`invoice_date`** (fecha + hora, −05:00). En #16471 = cierre de la consulta (15:43:38); en 50/50 posterior al borrador y nunca posterior a `modified`. `date_paid` descartado. No hay `finalized_*`. Sigue sin probar que no se edite tras finalizar → R-F1 baja a 🟠 |
+| `customer_identification` en `/v1/invoices` | **Filtra** (4/4) |
+| Filtros de fecha | **Funcionan** `date_start` y `created_start`; el **final es exclusivo** (medianoche) → siempre día siguiente |
+| Listado con documento / total / fecha | **Sí**: `customer.identification`, `total`, `date` (día) |
+| Tamaño de la ventana | **195 FV** en 6 días ⇒ **2 GET** por refresco |
+| `metadata.created` | Hora de Colombia, sin offset |
+| ¿La regla habría casado #16471? | **Sí**: documento igual, total igual, 0 días |
+
+**Dato nuevo que cambia la lectura del hallazgo.** #16471 **no es una venta vieja**: se finalizó en Provet hoy a las
+15:43 y se facturó a mano en Siigo **12 minutos después**. Además, 167 facturas Finalized en Provet frente a 195 FV en
+Siigo para la misma ventana: **hoy la clínica factura a mano prácticamente todo, el mismo día**. Consecuencias:
+
+1. La fecha de corte (A) cubre #16471 solo porque el corte será posterior (C-11). A protege el **histórico**; **B es
+   la protección real** del día a día mientras se siga facturando en Siigo Nube.
+2. El día del corte la cola en Producción tendrá **decenas de filas** que coinciden con FV manuales: B no es un borde,
+   es el caso normal hasta P2.5.
+3. Riesgo nuevo **R-F9 🟠**: carrera de minutos — recepción factura en Siigo Nube mientras otra persona pulsa «Emitir»
+   en la app. La búsqueda en vivo (F.8) la cierra salvo que las dos ocurran en el mismo minuto; ahí solo la regla de
+   proceso.
+
+**Cambios al diseño:**
+
+| Pieza | Antes | Ahora |
+|---|---|---|
+| F.2 `finalizedAt` | según F.0 | `invoice.invoice_date` (con hora). Ausente o ilegible → `unknown` (no se ofrece) |
+| F.6 índice | filtro por decidir | `created_start = inicio de la ventana − 1 d`, `created_end = mañana` (`yyyy-MM-dd`), ≤ 5 páginas; además filtro en memoria por `date` (una FV con fecha de elaboración anterior al corte no se pierde porque la coincidencia mira `date` ±1) |
+| F.8 en vivo | por cliente o ventana | `customer_identification=<doc>` (1 GET, pagina si > 100) y **se verifica en memoria que cada fila sea del cliente** (no se confía en el filtro a ciegas). Combinación con `date_start`: no medida, no se usa |
+| Gates | — | Test de `windowQuery`-like: el final siempre es día siguiente (SG3) |
+
+F.0 queda **hecha**. Siguiente: visto bueno de Jean a §19.2 + §19.5 (Q1–Q6) → F.1.
 
 ---
 
