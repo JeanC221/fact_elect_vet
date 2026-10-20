@@ -45,7 +45,8 @@ import {
   type TranslatedError,
   type QuickAction,
 } from "@/services/errorTranslator";
-import { apiRequest } from "@/services/apiClient";
+import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/apiClient";
+import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
@@ -74,6 +75,8 @@ export default function HomePage() {
   const [translatedError, setTranslatedError] = useState<TranslatedError | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  useEffect(() => onSessionExpired(() => setSessionExpired(true)), []);
   // Task 4.5 — Siigo accepted the document but the server could not record it.
   // Not a timed toast: it stays until dismissed (the user must not re-emit).
   const [historyWarning, setHistoryWarning] = useState<TranslatedError | null>(null);
@@ -206,6 +209,7 @@ export default function HomePage() {
     setBusyDownload({ invoiceId, format });
     try {
       const res = await fetch(`/api/invoices/${invoiceId}/${format}`);
+      notifySessionExpired(res.status);
       if (!res.ok) {
         const data = await res.json().catch(() => null);
         throw new SiigoApiError(data?.error?.code ?? "default", data?.error?.message ?? `Error al descargar el ${format.toUpperCase()}.`, res.status);
@@ -439,6 +443,7 @@ export default function HomePage() {
   return (
     <main className="flex h-full w-full flex-col bg-cool-grey">
       <NavBar />
+      <SessionExpiredDialog open={sessionExpired} />
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
         <div role="tablist" aria-label="Secciones" className="flex shrink-0 gap-1 px-1">
           {TABS.map((t) => (

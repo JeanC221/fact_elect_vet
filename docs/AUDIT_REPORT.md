@@ -8435,7 +8435,17 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   (4) los 3 avisos del mockup Q-07 son alternativos, se muestra uno según la causa. **Corregido a petición de Jean:** con la cola vacía y aviso de conexión, el vacío dice «No se pudo traer la lista de consultas · No sabemos si hay consultas por facturar» (prop `connectionIssue`; antes decía «ya está facturado»). Tests: `queueConnectionNotice.test.ts` (8), `ErrorBanner.test.ts` (3) y 1 caso en `ConsultationQueue.test.ts`; ninguno existente cambió. Capturas:
   `docs/ui/despues/14.6/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-{provet-caido-real,provet-429,provet-tiempo-agotado,sin-conexion}`.
   Gates: `tsc` ✓ · `vitest` 4274 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
+- [x] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
+  **Hecho (2026-10-20):** `apiClient.ts` expone `onSessionExpired(listener)` y `notifySessionExpired(status)`; `apiRequest` avisa solo con
+  401 y **devuelve el mismo `{ ok, status, data }`** (ningún llamador cambia). `page.tsx` se suscribe y también avisa en la descarga PDF/XML
+  (único `fetch` crudo). `SessionExpiredDialog` (nuevo): `alertdialog` «Su sesión terminó» + texto M-04 del mockup, foco en «Iniciar sesión»
+  (→ `/login`), **sin Esc ni clic fuera** (no hay nada que cerrar). Sin tocar servicios fiscales, rutas ni `proxy.ts`. **Desvíos:** (1) solo
+  la ventana en `/` (la cola/historial); Ajustes y Credenciales siguen mostrando el texto del servidor en su propio aviso (sus pantallas son
+  14.15–14.17); (2) el aviso «Sesión requerida.» de la cola queda detrás de la ventana (14.6 lo dejó como texto del servidor). Tests:
+  `apiClient.test.ts` (+1: solo 401, resultado intacto, desuscribir) y `SessionExpiredDialog.test.ts` (2); ninguno existente cambió. Script
+  de captura: se quitó el paso «cambiar a Historial» tras el 401 (la ventana tapa las pestañas); queda `02-cola-sesion-expirada-401`.
+  Capturas: `docs/ui/despues/14.7/` (grupo `cola`, 21, 0 fallos) vs `docs/ui/antes/02-cola-sesion-expirada-401-*`. Gates: `tsc` ✓ ·
+  `vitest` 4277 ✓ (102 skipped) · `next build` ✓.
 - [x] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
   **Hecho (2026-10-19):** `QuickEditDrawer` sobre el componente `Drawer` (pie fijo, Esc/foco del hook; Ctrl+Enter se queda
   en el panel). Título «Facturar consulta #id» + cliente · paciente · fecha; secciones Cliente / Pago / Lo que se factura;

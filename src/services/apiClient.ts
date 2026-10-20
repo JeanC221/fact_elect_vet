@@ -36,6 +36,27 @@ export interface ApiResult<T> {
   data: T | null;
 }
 
+type SessionExpiredListener = () => void;
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+/**
+ * T14 14.7 (Q-08) — UI only. Subscribes to «the server answered 401» so the page can show
+ * «Su sesión terminó». It changes nothing about the result: every caller still gets
+ * `{ ok, status, data }` exactly as before. Returns the unsubscribe function.
+ */
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+/** Tells the listeners a 401 happened. Also used by the one caller that reads a raw `fetch` (the PDF/XML download). */
+export function notifySessionExpired(status: number): void {
+  if (status !== 401) return;
+  for (const listener of [...sessionExpiredListeners]) listener();
+}
+
 export async function apiRequest<T = unknown>(
   path: string,
   options: ApiRequestOptions = {},
@@ -56,5 +77,6 @@ export async function apiRequest<T = unknown>(
   });
 
   const data = (await res.json().catch(() => null)) as T | null;
+  notifySessionExpired(res.status);
   return { ok: res.ok, status: res.status, data };
 }
