@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
@@ -15,6 +15,8 @@ import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import {
   buildInvoicePayloadFromQuickEdit,
   buildQuickEditDetailFromQueueRow,
+  formatCOP,
+  sumQuickEditItems,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
 import {
@@ -46,6 +48,8 @@ import {
   type QuickAction,
 } from "@/services/errorTranslator";
 import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/apiClient";
+import { annulmentToastTone, dianCheckToastTone } from "@/components/toastTones";
+import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
@@ -62,6 +66,14 @@ type Tab = "queue" | "history" | "creditNotes";
 
 const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de consultas" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
+function ToastIcon({ tone }: { tone: ToastTone }) {
+  const cls = "mt-0.5 h-4 w-4 shrink-0";
+  if (tone === "ok") return <CheckCircle2 className={cls} aria-hidden="true" />;
+  if (tone === "info") return <Info className={cls} aria-hidden="true" />;
+  if (tone === "warn") return <AlertTriangle className={cls} aria-hidden="true" />;
+  return <OctagonAlert className={cls} aria-hidden="true" />;
+}
+
 export default function HomePage() {
   const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
@@ -74,7 +86,7 @@ export default function HomePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [translatedError, setTranslatedError] = useState<TranslatedError | null>(null);
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: ToastTone; title: string; detail?: string } | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   useEffect(() => onSessionExpired(() => setSessionExpired(true)), []);
   // Task 4.5 — Siigo accepted the document but the server could not record it.
@@ -158,13 +170,15 @@ export default function HomePage() {
     [selectedDetail, mapping, siigoProducts, fallbackItemCode],
   );
 
-  const showToast = useCallback((msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3000); }, []);
+  // H-10: every toast declares its tone. Success/info close by themselves (5 s, inside `Toast`); warn/err wait for the user.
+  const showToast = useCallback((title: string, tone: ToastTone = "ok", detail?: string) => setToast({ tone, title, detail }), []);
+  const dismissToast = useCallback(() => setToast(null), []);
 
   // Wrap the hook's refresh so a manual sync surfaces a success toast (fetch
   // logic, persistence & fallback live in useConsultationQueue).
   const handleRefreshConsultations = useCallback(async () => {
     const r = await handleRefresh();
-    if (r.ok) showToast(`${r.count} consultas sincronizadas desde Provet`);
+    if (r.ok) showToast(`${r.count} consultas sincronizadas desde Provet`, "ok");
   }, [handleRefresh, showToast]);
 
   // `isRefreshing` is deliberately NOT here. The poll (every 20 s) and the manual refresh both set it, and with
@@ -207,6 +221,9 @@ export default function HomePage() {
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
     setBusyDownload({ invoiceId, format });
+    const entry = history.find((e) => e.invoiceId === invoiceId);
+    const readableName = entry?.invoiceNumber ?? invoiceId;
+    const isCreditNote = isCreditNoteKind(entry?.documentKind);
     try {
       const res = await fetch(`/api/invoices/${invoiceId}/${format}`);
       notifySessionExpired(res.status);
@@ -218,15 +235,13 @@ export default function HomePage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const entry = history.find((e) => e.invoiceId === invoiceId);
-      const readableName = entry?.invoiceNumber ?? invoiceId;
-      const isCreditNote = isCreditNoteKind(entry?.documentKind);
       a.download = `${isCreditNote ? "nota-credito" : "factura"}-${readableName}.${format}`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast(`${format.toUpperCase()} de la ${isCreditNote ? "nota crédito" : "factura"} ${readableName} descargado con éxito.`);
-    } catch (error) {
-      showToast(translateSiigoError(error).message);
+      showToast(`${format.toUpperCase()} de la ${isCreditNote ? "nota crédito" : "factura"} ${readableName} descargado con éxito.`, "ok");
+    } catch {
+      // M-33: the translator's «No se pudo emitir la factura…» is about emitting, not downloading: say what failed.
+      showToast(`No se pudo descargar el ${format.toUpperCase()} de ${readableName}.`, "err", "Intente de nuevo en un minuto.");
     } finally {
       setBusyDownload(null);
     }
@@ -239,11 +254,11 @@ export default function HomePage() {
     try {
       const { ok, data } = await apiRequest<{ error?: { message?: string } }>(`/api/invoices/${encodeURIComponent(invoiceId)}/dian-status`, { method: "POST" });
       const parsed = ok ? parseDianCheckResponse(data) : null;
-      if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento."); return; }
+      if (!parsed) { showToast(data?.error?.message ?? "No se pudo consultar el estado DIAN. Reintente en un momento.", "err"); return; }
       historyPage.patchEntries((prev) => applyDianCheckToHistory(prev, parsed.entry));
-      showToast(dianCheckToastMessage(label, parsed));
+      showToast(dianCheckToastMessage(label, parsed), dianCheckToastTone(parsed));
     } catch {
-      showToast("Error de red al consultar el estado DIAN. Reintente en un momento.");
+      showToast("Error de red al consultar el estado DIAN. Reintente en un momento.", "err");
     } finally {
       // Another row's check may have started meanwhile: clear only this one's.
       setBusyDianCheck((current) => (current === invoiceId ? null : current));
@@ -252,9 +267,9 @@ export default function HomePage() {
 
   const handleAnnul = useCallback((invoiceId: string) => {
     const row = buildInvoiceHistory(history, rows).find((r) => r.invoiceId === invoiceId);
-    if (row && isCreditNoteKind(row.documentKind)) { showToast("Una nota crédito no se puede anular."); return; }
-    if (!row || row.status !== "Accepted") { showToast("Solo se pueden anular facturas aceptadas por la DIAN."); return; }
-    if (!row.cufe) { showToast("La factura no tiene CUFE; no se puede emitir nota crédito."); return; }
+    if (row && isCreditNoteKind(row.documentKind)) { showToast("Una nota crédito no se puede anular.", "warn"); return; }
+    if (!row || row.status !== "Accepted") { showToast("Solo se pueden anular facturas aceptadas por la DIAN.", "warn"); return; }
+    if (!row.cufe) { showToast("La factura no tiene CUFE; no se puede emitir nota crédito.", "warn"); return; }
     setAnnulTarget(row); setAnnulError(null);
   }, [history, rows, showToast]);
 
@@ -295,7 +310,7 @@ export default function HomePage() {
       void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
-      showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus));
+      showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus), annulmentToastTone(creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);
@@ -341,7 +356,7 @@ export default function HomePage() {
       void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${data.id}`);
       setCnTarget(null);
-      showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`);
+      showToast(`Nota crédito ${data.id} emitida (NC Provet #${cnTarget.provetCreditNoteId})`, "ok");
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);
@@ -407,11 +422,16 @@ export default function HomePage() {
       // re-billable annulled consultation has history rows and must stay listed.
       void handleRefresh();
       const number = response.number ?? response.id;
-      if (response.status === "Accepted") { setSelectedId(null); showToast(`Factura ${number} generada con éxito · CUFE: ${response.cufe}`); }
+      if (response.status === "Accepted") {
+        setSelectedId(null);
+        // E-13: number, client and value; the CUFE is in the history, not in a toast.
+        const client = selectedDetail?.clientName;
+        showToast(`Factura ${number} emitida.`, "ok", [client, formatCOP(sumQuickEditItems(selectedDetail?.items ?? [])).replace("$", "$ "), "aceptada por la DIAN"].filter(Boolean).join(" · "));
+      }
       else if (response.status === "Rejected") { setTranslatedError({ code: "rejected", message: `La DIAN rechazó la factura ${number}. No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube.`, detail: response.stamp?.errors || response.stamp?.observations || undefined, severity: "error", quickAction: "none", retryable: false }); }
       else {
         setSelectedId(null);
-        showToast("Factura guardada como borrador en Siigo (pendiente de timbrar).");
+        showToast("Factura enviada, esperando a la DIAN.", "warn", "No hay que hacer nada.");
       }
     } catch (error) {
       console.error("Invoice emission failed:", error);
@@ -480,12 +500,11 @@ export default function HomePage() {
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
         <PartialCreditNoteDrawer item={cnTarget} isSubmitting={cnSubmitting} errorMessage={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
-        {toast && (
-          <div className="fixed bottom-4 right-4 z-50 flex max-w-md items-center gap-2 rounded-md border border-status-accepted-border bg-status-accepted-bg px-3 py-2 text-sm font-semibold text-status-accepted-text">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span className="break-all">{toast}</span>
-          </div>
-        )}
+        <ToastRegion>
+          {toast && (
+            <Toast tone={toast.tone} icon={<ToastIcon tone={toast.tone} />} title={toast.title} onDismiss={dismissToast}>{toast.detail}</Toast>
+          )}
+        </ToastRegion>
       </div>
     </main>
   );

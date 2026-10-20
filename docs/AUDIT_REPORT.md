@@ -8482,7 +8482,23 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   casos nuevos (E-04…E-12). Desvío: «Otro caso:» del mockup es rótulo de la maqueta, no texto. Capturas: `docs/ui/despues/14.9/` (38, grupo
   `drawer`, 0 fallos; se tomaron como admin, por eso E-04 muestra el enlace) vs `docs/ui/antes/03-drawer-*`.
   Gates: `tsc` ✓ · `vitest` 4253 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
+- [x] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
+  **Hecho (2026-10-20):** `page.tsx` usa `Toast`/`ToastRegion` (14.3b): `showToast(título, tono = "ok", detalle?)`; ok/info se cierran a los
+  5 s, warn/err no se cierran solos y llevan `role="alert"` (el `setTimeout` de 3 s y el verde único se quitaron). Tonos: éxitos (sync,
+  descarga, NC emitida, factura aceptada, anulación aceptada) → ok; anulación con NC rechazada (M-25) → **err**, NC sin respuesta → warn;
+  «Consultar DIAN» (`toastTones.ts`, espeja las ramas del mensaje): aceptada ok · rechazada err · sin respuesta warn · «hace menos de 1 min» /
+  sin cambios info · fallo de red o de lectura err; guardas de «Anular» (no es factura / no aceptada / sin CUFE) → warn. E-13/M-19: «Factura N
+  emitida.» + «cliente · $ valor · aceptada por la DIAN» (sin CUFE, que ya está en el Historial); «esperando a la DIAN» → ámbar «Factura
+  enviada, esperando a la DIAN.» + «No hay que hacer nada.». M-33: descarga fallida → rojo «No se pudo descargar el PDF de FE-….» +
+  «Intente de nuevo en un minuto.» (el mensaje del traductor hablaba de emitir). **Desvíos:** (1) no se añadió «Siigo no respondió» del
+  mockup: no sabemos la causa (podría ser 404/401); (2) el valor del aviso es la suma de líneas (`sumQuickEditItems`), no el total de Provet;
+  (3) «La fila pasa a Facturada · FE-… un momento antes» (E-13) no se hizo: la cola solo trae el GUID de Siigo (ya desviado en 14.5);
+  (4) los textos de `annulmentToastMessage`/`dianCheckToastMessage` (M-24/M-32) siguen intactos: son 14.20b; (5) Catálogo/Credenciales (M-37)
+  quedan para 14.16/14.17. Tests: `toastTones.test.ts` (2); ninguno existente cambió. Capturas: `docs/ui/despues/14.10/` (grupos `cola`,
+  `historial`, `drawer`, 80, 0 fallos) vs `docs/ui/antes/` (`03-drawer-exito-toast`, `04-historial-descarga-pdf-toast`,
+  `04-historial-anular-exito`, `04-historial-consulta-dian-toast`); **no hay captura de los toasts rojo/ámbar** (el script no fuerza
+  NC rechazada ni descarga fallida): su tono/rol está cubierto por `ui.test.ts` y `toastTones.test.ts`. Gates: `tsc` ✓ · `vitest` 4279 ✓
+  (102 skipped) · `next build` ✓.
 - [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
 - [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
 - [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
