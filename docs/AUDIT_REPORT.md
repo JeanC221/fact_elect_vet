@@ -8652,7 +8652,24 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   puro); ninguno existente cambió. Script de captura: casilla + botón «Desbloquear consulta #», «Revisar ahora en Siigo», y grupo nuevo 401/403 de Estado
   DIAN y Emisiones. Capturas: `docs/ui/despues/14.18a/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{estado-dian,emisiones,nc}-*`.
   Gates: `tsc` ✓ · `vitest` 4338 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.18b — Paneles de administración (2/2)** (AD-07…AD-11) — Sonnet · `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel` (usar `ui/AdminPanel.tsx`; 760 px)
+- [x] **14.18b — Paneles de administración (2/2)** (AD-07…AD-11) — Sonnet · commit `5e8cda9` · `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
+  **Hecho (2026-10-20):** los 4 paneles usan `ui/AdminPanel.tsx` (760 px; Auditoría 1040 px con `PanelCard wide`). Nuevos `panelFailure`/`PanelFailureAlert`: 401 «Su sesión venció»
+  + «Iniciar sesión», 403 «Esta sección es solo para administración», el resto con título y texto propios (ya no «La lista mostrada puede no estar completa» con la lista vaciada).
+  **Reparar historial (AD-07):** «Pulse Buscar para revisar», «Documentos emitidos que faltan en el historial (N)», «El historial está completo», botón «Agregar al historial»
+  (insignia «Agregada» al terminar), `Alert` por resultado. **Facturas revertidas en Provet y vigentes aquí (AD-08):** título, insignia con conteo, «Para qué sirve» con
+  los días de la ventana, aviso de parciales con `Alert`, «Falta anular», «Qué hacer». **Pendientes antiguos (AD-09):** «Se revisaron N consultas de Provet, de hace A a B días»,
+  grupos «Emisión sin confirmar» (rojo, «Mensaje de Siigo (textual)» en recuadro + «Qué hacer») y «Nunca facturadas desde esta app». **Auditoría (AD-10/11):** tabla Cuándo · Qué pasó
+  (nombre en español + id interno gris) · Quién («administración»/«recepción») · Consulta / documento · Resultado (insignia con ícono; «Detalle técnico» plegado), filtros con
+  etiqueta, «Elija los filtros y pulse Buscar», «Ningún evento coincide con estos filtros» + «Quitar filtros». **Mappers (solo funciones nuevas, con test):** `AUDIT_EVENT_LABELS`/`describeAuditEvent`,
+  `auditOutcomeLabel`, `auditActorLabel`, `describeAuditSubject`, `describeAuditTechnical` en `auditAdmin.ts`; el filtro «Liberaciones de factura/nota crédito» pasa a «Desbloqueos…»
+  (único texto existente cambiado a propósito; no lo fijaba ningún test). **Desvíos (a propósito):** (1) «Ir a la factura» (AD-08) no se hizo: no hay estado entre páginas, el mockup
+  lo deja como texto; (2) sin «FE-1-…», cliente ni nombre de quien actuó: `AnnulmentCandidateWire`, `HistoryOrphanWire` y `AuditEventWire` no los traen (API intacta); la factura local
+  (GUID) y el id del documento de Siigo ya no se muestran en Reparar/Anulaciones; (3) la devolución se llama «devolución #N» sin decir «total» (el detector también incluye parciales);
+  (4) `describeOrphan`, `interpretRepairResponse` («Historial reparado: la fila ya está escrita.»), `historyOrphansErrorMessage`, `describeProvetInvoice`, `describeOpenClaim`,
+  `stalePendingErrorMessage`, `describeAuditContext`, `auditErrorMessage` siguen con su texto: son 14.20d; los componentes los envuelven. **Tests:** `AdminPanels.test.ts` (+4),
+  `auditAdmin.test.ts` (+3); ninguno existente cambió. Capturas: `docs/ui/despues/14.18b/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{reparar-historial,anulaciones,pendientes-antiguos,auditoria}-*`;
+  `capture.cjs` actualiza el título de Anulaciones y el botón «Agregar al historial», y `fixtures.cjs` usa ids de evento/resultado reales de auditoría (antes inventados: `success`, `claim.release`…).
+  Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`
 - [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,
   `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,
