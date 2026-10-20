@@ -24,7 +24,7 @@ CREATE ROLE anon; CREATE ROLE authenticated;
 CREATE TABLE invoices (id serial primary key, consultation_id text);
 CREATE TABLE invoice_claims (consultation_id text primary key);
 CREATE TABLE credit_note_claims (id serial primary key);
-CREATE TABLE login_rate_limits (email_hash text primary key, failures int not null default 0, locked_until timestamptz);
+CREATE TABLE login_rate_limits (email_hash text primary key, failures int not null default 0, locked_until bigint);
 SQL
 for f in SQL_T3_auditoria SQL_T5_cola SQL_T8_identidad; do psql "$U" -q -f docs/$f.sql; done
 psql "$U" -q -c "ALTER TABLE login_rate_limits ADD COLUMN IF NOT EXISTS attempts jsonb NOT NULL DEFAULT '[]'::jsonb"

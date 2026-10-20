@@ -226,8 +226,9 @@ describe("loginAction — aggregated auth.login_failed (task 3.9)", () => {
   it("locked out → same answer, no password check; the row says locked_out", async () => {
     vi.useFakeTimers();
     reserve.mockResolvedValue(lockedOut);
-    const res = (await submit()) as { error: string };
+    const res = (await submit()) as { error: string; kind?: string };
     expect(res.error).toMatch(/^Demasiados intentos fallidos\. Espere 10 minutos/);
+    expect(res.kind).toBe("locked"); // L-04: el formulario pinta ámbar, no rojo
     expect(authenticate).not.toHaveBeenCalled();
     await runAfterTasks();
     await vi.advanceTimersByTimeAsync(LOGIN_FAILED_WINDOW_MS);

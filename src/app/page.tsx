@@ -196,6 +196,12 @@ export default function HomePage() {
   // H-10: every toast declares its tone. Success/info close by themselves (5 s, inside `Toast`); warn/err wait for the user.
   const showToast = useCallback((title: string, tone: ToastTone = "ok", detail?: string) => setToast({ tone, title, detail }), []);
   const dismissToast = useCallback(() => setToast(null), []);
+  // L-10: tras cambiar la contraseña, /settings/password redirige a «/?aviso=clave»; se muestra una vez y se limpia la URL.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("aviso") !== "clave") return;
+    window.history.replaceState(null, "", window.location.pathname);
+    showToast("Contraseña cambiada.", "ok", "Se cerraron sus sesiones en otros equipos. Esta sigue abierta.");
+  }, [showToast]);
 
   // Wrap the hook's refresh so a manual sync surfaces a success toast (fetch
   // logic, persistence & fallback live in useConsultationQueue).

@@ -53,6 +53,24 @@ async function groupLogin() {
     await shot(page, "01-login", "credenciales-incorrectas", { pantalla: "Login", estado: "Credenciales incorrectas", como: "Correo ficticio inexistente + clave errónea contra el servidor real" });
     await ctx.close();
   });
+  await run("login cerró sesión", async () => {
+    const { page, ctx } = await open(null);
+    await page.goto(BASE + "/login?motivo=salida");
+    await sleep(600);
+    await shot(page, "01-login", "cerro-sesion", { pantalla: "Login", estado: "Aviso «Cerró sesión» (L-06)", como: "Navegación a /login?motivo=salida (lo que hace logoutAction)" });
+    await ctx.close();
+  });
+  await run("login sin conexión", async () => {
+    const { page, ctx } = await open(null);
+    await page.goto(BASE + "/login");
+    await page.fill("input[type=email]", "recepcion.prueba@ejemplo.co");
+    await page.fill("input[type=password]", "Prueba-UI-2026!");
+    await ctx.setOffline(true);
+    await page.keyboard.press("Enter");
+    await sleep(1500);
+    await shot(page, "01-login", "sin-conexion", { pantalla: "Login", estado: "Sin conexión al entrar (L-05)", como: "Contexto del navegador sin red + Enter" });
+    await ctx.close();
+  });
   await run("login bloqueo", async () => {
     const { page, ctx } = await open(null);
     await page.goto(BASE + "/login");
@@ -72,7 +90,7 @@ async function groupLogin() {
     await page.fill("input[type=email]", L.USERS.nueva);
     await page.fill("input[type=password]", L.PASSWORD);
     await page.keyboard.press("Enter");
-    await page.waitForURL(/settings\/password/, { timeout: 20000 });
+    await waitText(page, "Cree su contraseña"); // la URL puede quedarse en «/» (redirige el proxy en el fetch RSC)
     await sleep(1000);
     await shot(page, "01-login", "cambio-contrasena-obligatorio", { pantalla: "Cambio de contraseña obligatorio", estado: "Redirección tras login de usuario nuevo", como: "Login real de nueva.prueba (must_change_password) → /settings/password" }, { hd: true });
     // Validation errors (client-side, nothing is submitted to the server)

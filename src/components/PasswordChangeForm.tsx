@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertTriangle, KeyRound, Loader2 } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, OctagonAlert } from "lucide-react";
 import { PASSWORD_MIN_LENGTH, authErrorToSpanish, passwordChangeSchema, type PasswordChangeFormValues } from "@/mappers/auth";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
+import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 
 interface PasswordChangeFormProps {
   /** Email of the session, for password managers only (hidden `username` field). */
@@ -12,11 +15,6 @@ interface PasswordChangeFormProps {
   /** Server action invoked with validated values; returns a Spanish error or null (redirect on success). */
   action: (values: PasswordChangeFormValues) => Promise<{ error: string | null }>;
 }
-
-const INPUT =
-  "w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
-const LABEL = "text-xs font-medium text-muted";
-const ERROR = "text-2xs text-status-rejected-text";
 
 const FIELDS = [
   { name: "currentPassword", label: "Contraseña actual", autoComplete: "current-password" },
@@ -61,7 +59,8 @@ export function PasswordChangeForm({ email, action }: PasswordChangeFormProps) {
   return (
     <form
       onSubmit={handleSubmit(onSubmit)}
-      className="w-full space-y-3"
+      className="w-full space-y-3.5"
+      noValidate
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
@@ -71,57 +70,48 @@ export function PasswordChangeForm({ email, action }: PasswordChangeFormProps) {
     >
       <input type="email" autoComplete="username" value={email} readOnly hidden />
 
-      {FIELDS.map((field) => (
-        <div key={field.name} className="space-y-1">
-          <label htmlFor={field.name} className={LABEL}>
-            {field.label}
-          </label>
-          <input
-            id={field.name}
-            type={showPasswords ? "text" : "password"}
-            autoComplete={field.autoComplete}
-            className={INPUT}
-            disabled={isSubmitting}
-            {...register(field.name)}
-          />
-          {errors[field.name] && <p className={ERROR}>{errors[field.name]?.message}</p>}
-        </div>
-      ))}
+      {FIELDS.map((field) => {
+        const error = errors[field.name]?.message;
+        const help = field.name === "newPassword" ? `Mínimo ${PASSWORD_MIN_LENGTH} caracteres. Una frase larga sirve, por ejemplo tres palabras.` : undefined;
+        return (
+          <Field key={field.name} id={field.name} label={field.label} error={error} help={help}>
+            <input
+              id={field.name}
+              type={showPasswords ? "text" : "password"}
+              autoComplete={field.autoComplete}
+              className={inputClasses(!!error)}
+              readOnly={isSubmitting}
+              {...fieldAria(field.name, error, !!help)}
+              {...register(field.name)}
+            />
+          </Field>
+        );
+      })}
 
-      <div className="flex items-center justify-between text-2xs text-muted">
-        <span>Mínimo {PASSWORD_MIN_LENGTH} caracteres. Una frase larga sirve.</span>
-        <button
-          type="button"
-          onClick={() => setShowPasswords((s) => !s)}
-          disabled={isSubmitting}
-          className="px-1 hover:text-clinical-blue disabled:opacity-40"
-        >
-          {showPasswords ? "Ocultar" : "Ver"}
-        </button>
+      <div className="flex justify-end">
+        <Button variant="ghost" size="sm" onClick={() => setShowPasswords((s) => !s)} disabled={isSubmitting} aria-pressed={showPasswords}>
+          {showPasswords ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+          {showPasswords ? "Ocultar contraseñas" : "Ver contraseñas"}
+        </Button>
       </div>
 
       {serverError && (
-        <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{serverError}</span>
-        </div>
+        <Alert tone="err" icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No se cambió la contraseña">
+          {serverError}
+        </Alert>
       )}
 
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-50"
-      >
+      <Button type="submit" variant="primary" size="lg" block disabled={isSubmitting}>
         {isSubmitting ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Guardando...
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Guardando…
           </>
         ) : (
           <>
-            <KeyRound className="h-4 w-4" /> Cambiar contraseña
+            <KeyRound className="h-4 w-4" aria-hidden="true" /> Guardar contraseña nueva
           </>
         )}
-      </button>
+      </Button>
     </form>
   );
 }

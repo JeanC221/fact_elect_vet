@@ -8567,7 +8567,23 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   consulta no está en lo cargado (así sale en las capturas, el fixture no las trae). Tests: `CreditNoteQueuePanel.test.ts` (10, nuevo);
   ninguno existente cambió. Script de captura: `waitText` «Devolución #7731». Capturas: `docs/ui/despues/14.13/` (12, 0 fallos) vs
   `docs/ui/antes/05-notas-credito-*`. Gates: `tsc` ✓ · `vitest` 4307 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
+- [x] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
+  **Hecho (2026-10-20):** L-01…L-05, L-07…L-10 y «Cerró sesión» de L-06. Nuevo `ui/Field.tsx` (`Field`, `inputClasses`, `fieldAria`): campos de
+  34 px con borde `input-border`, error de 12 px con ícono + `aria-invalid`/`aria-describedby`, foco por el anillo global. Login: «Correo»,
+  título «Facturación · 38 Plus», «Ver» como `Button` con `aria-pressed` y alcanzable con Tab, `noValidate` (sale el texto del zod, no la burbuja
+  del navegador), campos `readOnly` (no `disabled`) mientras entra para devolver el foco a la contraseña tras un error, «Entrando…», atajo a 12 px;
+  avisos con `Alert`: «No pudo entrar» (+ qué hacer, solo si el texto es el de credenciales), ámbar «Entrada en pausa por seguridad» (la acción
+  devuelve `kind: "locked"`, `loginRateLimitStore` intacto) y `catch` nuevo «Sin conexión con el servidor» (L-05). `logoutAction` → `/login?motivo=salida`
+  y el login muestra «Cerró sesión» (la ventana «venció» sigue fuera: toca `proxy.ts`). Contraseña: «Cree su contraseña» (mcp) con «Nombre · correo»
+  (`findStaffUserById`, si falla solo el correo), regla de longitud como ayuda del campo (el error la reemplaza), «Ver contraseñas», `Alert` «No se
+  cambió la contraseña», «Guardar contraseña nueva», «Ajustes» (se quita el `aria-label` que contradecía el texto visible). L-10: el cambio
+  redirige a `/?aviso=clave`; `page.tsx` muestra el toast verde «Contraseña cambiada.» una vez y limpia la URL (`replaceState`, sin `useSearchParams`).
+  Textos de `mappers/auth` y sus errores sin tocar (el mínimo de 8 del login es de 14.20). **Tests:** `password/page.test.ts`: redirect esperado
+  `/?aviso=clave` (cambio a propósito) + `staffUserStore` mockeado (para que `query` siga contando solo escrituras de auditoría) + caso del nombre;
+  `login/page.test.ts`: `kind: "locked"`; `actions.test.ts` nuevo (motivo=salida). Capturas: `docs/ui/despues/14.14/` (12, 0 fallos) vs
+  `docs/ui/antes/01-login-*`; `capture.cjs` suma «cerró sesión» y «sin conexión» y espera el texto «Cree su contraseña» (con el build nuevo la URL
+  se queda en «/» mientras muestra esa página; no verifiqué si ya pasaba antes); README: `locked_until bigint` (con `timestamptz` el limitador
+  fallaba abierto, 22008). Sin captura: L-07 (en curso) y L-10 (el fixture de la cola sin sesión real). Gates: `tsc` ✓ · `vitest` 4309 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`
 - [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
 - [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`

@@ -8,7 +8,8 @@ import type { ReactElement } from "react";
  * `staff.password_changed` after answering, and the refusals.
  */
 
-const { query, afterTasks, verifySession, changeStaffPassword, reserve, release, cookieSet, redirect } = vi.hoisted(() => ({
+const { findStaffUserById, query, afterTasks, verifySession, changeStaffPassword, reserve, release, cookieSet, redirect } = vi.hoisted(() => ({
+  findStaffUserById: vi.fn(),
   query: vi.fn(),
   afterTasks: [] as Array<() => unknown>,
   verifySession: vi.fn(),
@@ -34,6 +35,11 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/services/loginRateLimitStore", () => ({ reserveLoginAttempt: reserve, releaseLoginAttempt: release }));
+// L-08: the page reads the person's name; mocked so `query` keeps counting only audit writes.
+vi.mock("@/services/staffUserStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/staffUserStore")>()),
+  findStaffUserById,
+}));
 vi.mock("@/services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/auth")>()),
   verifySession,
@@ -89,6 +95,8 @@ async function runAfterTasks(): Promise<void> {
 
 beforeEach(() => {
   query.mockReset();
+  findStaffUserById.mockReset();
+  findStaffUserById.mockResolvedValue({ displayName: "Ana Pérez" });
   query.mockResolvedValue({ rowCount: 1 });
   afterTasks.length = 0;
   verifySession.mockReset();
@@ -113,6 +121,15 @@ describe("PasswordPage — render", () => {
     await expect(PasswordPage()).rejects.toMatchObject({ digest: "NEXT_REDIRECT;/login" });
   });
 
+  it("with mcp, shows who is signed in (name · email); a failed name read leaves only the email", async () => {
+    const text = (node: unknown): string => JSON.stringify(node);
+    expect(text(await PasswordPage())).toContain("Ana Pérez");
+    findStaffUserById.mockRejectedValue(new Error("db down"));
+    const page = text(await PasswordPage());
+    expect(page).not.toContain("Ana Pérez");
+    expect(page).toContain("ana@clinica.co");
+  });
+
   it("a person gets the form (with their email for password managers); with mcp, no way back to the panel", async () => {
     const page = await PasswordPage();
     expect(find(page, isForm)?.props.email).toBe("ana@clinica.co");
@@ -132,7 +149,7 @@ describe("PasswordPage — render", () => {
 
 describe("changePasswordAction — success", () => {
   it("rate limit → change → limit cleared → new cookie → redirect /, event after the answer", async () => {
-    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/" });
+    expect(await submit()).toEqual({ thrown: "NEXT_REDIRECT;/?aviso=clave" });
     expect(reserve.mock.calls[0][0]).toBe("ana@clinica.co"); // same email key as the login
     expect(changeStaffPassword).toHaveBeenCalledWith(PERSON, VALUES.currentPassword, VALUES.newPassword);
     expect(release).toHaveBeenCalledWith(RESERVATION, "success");
