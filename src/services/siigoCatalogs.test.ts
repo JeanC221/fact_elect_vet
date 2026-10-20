@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SiigoApiError } from "./siigoApi";
-import { fetchPaymentTypes, fetchProducts, fetchDocumentTypes, fetchAllDocumentTypes, fetchSellers } from "./siigoCatalogs";
+import { fetchPaymentTypes, fetchProducts, fetchDocumentTypes, fetchAllDocumentTypes, fetchSellers, CATALOG_MAX_PAGES } from "./siigoCatalogs";
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
@@ -209,10 +209,18 @@ describe("catalog pagination (10.18, B11)", () => {
     expect(callAt(2)[0]).toBe("https://api.siigo.com/v1/products?page=3&page_size=100");
   });
 
-  it("fails explicitly (catalog_truncated) when 10 pages are not enough", async () => {
-    fetchMock.mockImplementation(async () => pageOf(0, 100, 1500, 1));
+  it("reads a catalog above 1,000 records completely (production account, C-10)", async () => {
+    for (let page = 1; page <= 15; page++) fetchMock.mockResolvedValueOnce(pageOf((page - 1) * 100, 100, 1500, page));
+    const result = await fetchProducts("tok", "pid");
+    expect(result).toHaveLength(1500);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
+  });
+
+  it("fails explicitly (catalog_truncated) when CATALOG_MAX_PAGES pages are not enough", async () => {
+    fetchMock.mockImplementation(async () => pageOf(0, 100, 6000, 1));
     await expect(fetchProducts("tok", "pid")).rejects.toMatchObject({ code: "catalog_truncated" });
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(CATALOG_MAX_PAGES);
+    expect(CATALOG_MAX_PAGES).toBe(50);
   });
 
   it("keeps status and Retry-After of a 429 on a later page", async () => {

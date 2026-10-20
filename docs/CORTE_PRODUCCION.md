@@ -1,7 +1,9 @@
 # Corte a producción — checklist (Fase C)
 
 Provet Cloud (producción, tenant 5904) → Siigo Nube (producción) → DIAN.
-Escrito el 2026-10-14 contra el código de la rama `claude/great-ride-8ekqyr`, no de memoria. Cada paso dice
+Escrito el 2026-10-14 contra el código de la rama `claude/great-ride-8ekqyr`, no de memoria. **Revisado el 2026-10-20**
+contra el código posterior a la fase M, T14–T16 y la cola «solo Finalized» (ver §0-bis; las filas afectadas ya están
+corregidas). Cada paso dice
 **quién** lo hace (👤 Jean / 🤖 Claude), **qué** se hace y **cómo se comprueba**. Se ejecutan en orden. Un paso
 sin comprobación en verde bloquea el siguiente.
 
@@ -27,7 +29,23 @@ sin comprobación en verde bloquea el siguiente.
 | El catálogo de productos y formas de pago con que **cada PC** arma las líneas está en `localStorage` del navegador, sin TTL; solo lo refresca «Sincronizar» en `/settings/mapping` (solo admin) | `hooks/emissionOptionsStorage.ts:19-25` | Cada PC que emite necesita limpieza + sincronización (C-12) |
 | Token de Siigo en memoria por instancia, clave = partner + hash(usuario:llave) | `siigoAuth.ts:36, 96-105` | Cambiar credenciales + redesplegar basta; no hay caché en BD que limpiar |
 | No existe columna de «ambiente» en las tablas; la única señal es `invoices.stamp_requested` | `api/invoices/route.ts:613` | La limpieza (C-08) se apoya en «no hay ningún documento con CUFE» |
-| **Corregido en esta rama (2026-10-14):** `/settings/credentials` mostraba «Credenciales validadas — modo Producción» aunque el `PUT` fallara; la barra de navegación y Mapeo decían «Sandbox» fijo | `settings/credentials/page.tsx`, `components/EmissionModeTag.tsx`, `mappers/emissionModeState.ts` (`modeSaveOutcome`, `emissionModeTag`) | El aviso verde ahora solo sale con un 2xx del servidor, y la etiqueta del encabezado refleja el modo que responde el servidor: **«Producción · timbra DIAN»** / «Sandbox · no timbra» / «Modo sin confirmar» |
+| **Corregido en esta rama (2026-10-14):** `/settings/credentials` mostraba «Credenciales validadas — modo Producción» aunque el `PUT` fallara; la barra de navegación y Mapeo decían «Sandbox» fijo | `settings/credentials/page.tsx`, `components/EmissionModeTag.tsx`, `mappers/emissionModeState.ts` (`modeSaveOutcome`, `emissionModeTag`) El aviso verde ahora solo sale con un 2xx del servidor, y la etiqueta del encabezado refleja el modo que responde el servidor. **Textos actuales (T15):** **«Producción · facturas reales»** / «Pruebas · no van a la DIAN» / «Modo sin confirmar» (`emissionModeState.ts:165-168`) |
+
+## 0-bis. Cambios verificados en el código el 2026-10-20
+
+| Tema | Antes (checklist 10-14) | Ahora (código) | Dónde |
+|---|---|---|---|
+| Nombre de Mapeo | «Ajustes → Mapeo» | Enlace **«Catálogo»** (misma ruta `/settings/mapping`, solo admin); botón **«Sincronizar catálogos»** en la tabla de ítems | `NavBar.tsx:22`, `settings/page.tsx:103`, `CatalogMapping.tsx:86` |
+| Modo de emisión | Interruptor Sandbox/Producción | Tarjetas **«Pruebas» / «Producción»** → diálogo «¿Pasar a Producción?» → **«Pasar a Producción»**; botón **«Guardar modo de emisión»**; aviso verde «Modo Producción guardado en el servidor» | `CredentialsForm.tsx:29-35,192,208-224`, `emissionModeState.ts:146` |
+| Probar credenciales | «Probar conexion» con Siigo + Provet | **«Probar conexión con Siigo»**; los campos de Provet se quitaron del formulario (cbd356b). Provet solo se prueba en el semáforo **«Conexiones»** de Ajustes, con el OAuth2 de la cola (20c2fa3) | `CredentialsForm.tsx:199`, `HealthCheckStatus.tsx:118` |
+| Panel de claims | «Ajustes → panel de claims» | **«Emisiones bloqueadas»** en Ajustes (admin, solo ≥ 640 px). Desbloquear `pending`/`unknown`/`annulling` sin motivo exige **`absentProven`** del reconciliador (dos búsquedas en Siigo con ≥ 10 min entre ellas); `unknown` ambiguo («facturas con la misma marca») es manual. El reconciliador solo mira claims con ≥ 15 min (por defecto; piso 10) | `InvoiceClaimsPanel.tsx:281`, `invoiceClaimsAdmin.ts:203-216`, `claimReconciliation.ts:23-28` |
+| Reconciliación | «horaria» | Cron **`23 * * * *`** (cada hora a :23) + *Run workflow*. Consecuencia: un claim atascado tarda **≥ 1 h** en poder desbloquearse | `.github/workflows/reconcile-claims.yml` |
+| Cola | Todas las consultas | Solo consultas cuya factura de Provet está **Finalized** (`status = "3"`) | `provetInvoiceStatus.ts:10-13`, `provetToQueue.ts` |
+| Caché en el navegador | Solo catálogo/pagos en `localStorage` | Además `fact_vet.verifiedInvoicedConsultations.v1` (localStorage) **oculta consultas «facturadas» cuando el servidor no responde**: con ids de sandbox que choquen con 5904 ocultaría consultas reales. Y la cola cacheada en `sessionStorage` (por pestaña) | `consultationQueueCache.ts:171-177` |
+| R-M6 | — | 4 claims `emitted` de sandbox (al 2026-10-14) con `consultation_id` que pueden chocar con ids reales de 5904: una consulta real saldría como facturada. Se cierra con C-08c | AUDIT §16.5 |
+| Notas crédito en `invoices` | — | Una NC se guarda en `invoices` con `stamp_requested` = true siempre. Si hubo NC de prueba después del 10-14, **1c no sale vacía** y PARTE 2 aborta: es esperado, se revisa fila por fila, no se edita el SQL a ciegas | `invoiceHistoryStore.ts:101`, `creditNoteFromSiigo.ts` |
+| Tablas | 7 tablas | Sin tablas nuevas en fase M (las columnas de cerca/ausencia están en `invoice_claims`); `SQL_C_corte.sql` sigue cubriendo todo | grep de `INSERT/UPDATE/DELETE` en `src/` |
+| No verificado | — | La regla «6 min» para desbloquear citada en AUDIT R-M1: no la encontré en el código; lo que sí hay es `absentProven` + edad mínima del reconciliador | — |
 
 ---
 
@@ -54,11 +72,11 @@ Ventana sugerida: fuera de horario de atención. **Desde C-09 hasta terminar C-1
 |---|---|---|---|
 | **C-08a** | 👤 Jean | Respaldo manual: GitHub → Actions → *Nightly backup* → *Run workflow* (`simulate_failure` = false) | Ejecución en verde y artefacto `backup-AAAA-MM-DD` descargable. Sin esto **no** se sigue |
 | **C-08b** | 👤 Jean | GitHub → Actions → *Reconcile claims* → **Disable workflow** durante la ventana (evita que la reconciliación horaria compare claims de sandbox contra la cuenta de producción) | El workflow aparece como deshabilitado |
-| **C-08c** | 👤 Jean + 🤖 Claude | Limpieza de datos de prueba con `docs/SQL_C_corte.sql`: **PARTE 1** (solo lectura) → pegar resultado aquí → Jean confirma que todo es de prueba → **PARTE 2** (termina en `ROLLBACK`) → si los conteos cuadran, `COMMIT` | 1c sale **vacía** (ningún CUFE/Accepted). Tras el `COMMIT`: `invoices`, `invoice_claims`, `credit_note_claims` = 0. `audit_events` no se toca |
-| **C-09** | 👤 Jean | **Variables de entorno de Production** en Vercel (tabla §3) y **Redeploy** del último despliegue de producción (Deployments → ⋯ → Redeploy). Las variables solo se aplican a despliegues nuevos | 1) Inicio de sesión normal. 2) Ajustes → semáforo de salud: **Siigo** y **Provet** en verde (`GET /api/health` hace un `/auth` real contra `SIIGO_API_BASE_URL`). 3) La cola carga consultas del tenant 5904 |
-| **C-10** | 👤 Jean (admin) | Ajustes → **Mapeo**: **Sincronizar** → elegir tipo **FV electrónico**, tipo **NC**, **vendedor**, **formas de pago** (Efectivo, Tarjeta, Transferencia… según Provet), **producto por cada ítem** de Provet y el **código de respaldo** → revisar ciudad por defecto (Barranquilla 08/08001) y responsabilidad fiscal (`R-99-PN`) → **Guardar** | «Guardado» en verde. SQL de solo lectura: `SELECT document_type_id, credit_note_document_type_id, seller_id, jsonb_array_length(items), payments, version, updated_at FROM catalog_mapping WHERE id=1;` → ids distintos de los de sandbox (FV sandbox `26562`, vendedor `10929`; pagos de prueba `10948`, `5636`, `8466`, `11100` deben coincidir **por id** con lo que muestra el desplegable, no solo por nombre) |
-| **C-11** | 👤 Jean (admin) | Ajustes → **Credenciales**: escribir las credenciales (solo se valida formato; no se guardan) → **Probar conexion** (debe salir OK) → interruptor **Producción** → Guardar | 1) Aviso verde **«Modo Producción guardado en el servidor»** (si sale rojo, no cambió nada). 2) Insignia `stamp.send = true`. 3) Barra de navegación: **«Producción · timbra DIAN»**. 4) SQL: `SELECT mode, updated_at FROM credentials_config WHERE id=1;` → `production`, y un `config.emission_mode` nuevo en `audit_events` |
-| **C-12** | 👤 Jean | **En cada PC que emite:** borrar datos del sitio (Chrome → candado → Configuración del sitio → Borrar datos) → entrar como **admin** → Mapeo → **Sincronizar** (no hace falta Guardar) → cerrar sesión → entrar con el usuario de recepción | En el cajón de emisión no aparece `product_not_in_catalog` y el banner de modo no muestra advertencia. Anotar qué PCs se hicieron |
+| **C-08c** | 👤 Jean + 🤖 Claude | Limpieza de datos de prueba con `docs/SQL_C_corte.sql`: **PARTE 1** (solo lectura) → pegar resultado aquí → Jean confirma que todo es de prueba → **PARTE 2** (termina en `ROLLBACK`) → si los conteos cuadran, `COMMIT` Los conteos 6/4/0 de PARTE 2 son del 10-14: **copiarlos de 1b del día**. 1c sale **vacía** (ningún CUFE/Accepted; ver §0-bis si hay NC de prueba). Tras el `COMMIT`: `invoices`, `invoice_claims`, `credit_note_claims` = 0. `audit_events` no se toca |
+| **C-09** | 👤 Jean | **Variables de entorno de Production** en Vercel (tabla §3) y **Redeploy** del último despliegue de producción (Deployments → ⋯ → Redeploy). Las variables solo se aplican a despliegues nuevos | 1) Inicio de sesión normal. 2) Ajustes → **Conexiones**: **Siigo** y **Provet** en verde (`GET /api/health` hace un `/auth` real contra `SIIGO_API_BASE_URL`). 3) La cola carga consultas del tenant 5904 |
+| **C-10** | 👤 Jean (admin) | Ajustes → **Catálogo**: **Sincronizar catálogos** → elegir tipo **FV electrónico**, tipo **NC**, **vendedor**, **formas de pago** (Efectivo, Tarjeta, Transferencia… según Provet), **producto por cada ítem** de Provet y el **código de respaldo** → revisar ciudad por defecto (Barranquilla 08/08001) y responsabilidad fiscal (`R-99-PN`) → **Guardar** | «Guardado» en verde. SQL de solo lectura: `SELECT document_type_id, credit_note_document_type_id, seller_id, jsonb_array_length(items), payments, version, updated_at FROM catalog_mapping WHERE id=1;` → ids distintos de los de sandbox (FV sandbox `26562`, vendedor `10929`; pagos de prueba `10948`, `5636`, `8466`, `11100` deben coincidir **por id** con lo que muestra el desplegable, no solo por nombre) |
+| **C-11** | 👤 Jean (admin) | Ajustes → **Credenciales**: escribir las credenciales de Siigo (no se guardan) → **Probar conexión con Siigo** (debe salir OK) → tarjeta **Producción** → **Guardar modo de emisión** → **Pasar a Producción** | 1) Aviso verde **«Modo Producción guardado en el servidor»** (si sale rojo, no cambió nada). 2) Barra de navegación: **«Producción · facturas reales»**. 4) SQL: `SELECT mode, updated_at FROM credentials_config WHERE id=1;` → `production`, y un `config.emission_mode` nuevo en `audit_events` |
+| **C-12** | 👤 Jean | **En cada PC que emite:** cerrar todas las pestañas de la app → borrar datos del sitio (Chrome → candado → Configuración del sitio → Borrar datos; borra también `verifiedInvoicedConsultations`, §0-bis) → entrar como **admin** → Catálogo → **Sincronizar catálogos** (no hace falta Guardar) → cerrar sesión → entrar con el usuario de recepción | En el cajón de emisión no aparece `product_not_in_catalog` y el banner de modo no muestra advertencia. Anotar qué PCs se hicieron |
 | **C-13** | 👤 Jean | Reactivar *Reconcile claims* (Enable workflow) y lanzarlo a mano (*Run workflow*) | Ejecución en verde = `CRON_SECRET` correcto en producción (401/503 en rojo indicarían secreto distinto o ausente) |
 
 ---
@@ -112,7 +130,7 @@ emisión; se respeta.
 
 | Situación | Qué pasó | Qué hacer |
 |---|---|---|
-| Error **antes** de crear el documento (400/409 de Siigo: `document_settings`, id inválido, mapeo) | No existe documento; no se consumió consecutivo | Corregir C-10/C-04 y reintentar la misma consulta. Si el claim quedó `pending`/`unknown`, revisar en Siigo Nube por la marca `FEV:` en observaciones antes de liberar (Ajustes → panel de claims, admin) |
+| Error **antes** de crear el documento (400/409 de Siigo: `document_settings`, id inválido, mapeo) | No existe documento; no se consumió consecutivo | Corregir C-10/C-04 y reintentar la misma consulta. Si el claim quedó `pending`/`unknown`, revisar en Siigo Nube por la marca `FEV:` en observaciones; liberar en Ajustes → **Emisiones bloqueadas** solo cuando el reconciliador pruebe la ausencia (≥ 1 h, §0-bis) |
 | **Tiempo agotado / respuesta ambigua** | Puede existir el documento | **No re-emitir.** Esperar la reconciliación (busca por `FEV:<clave>`) o revisar en Siigo Nube. El claim `unknown` se libera solo con ausencia probada |
 | Documento creado y **Rechazado** por la DIAN | Factura en Siigo, sin validez | **No emitirla otra vez desde la app.** Corregir y reenviar desde Siigo Nube (mensaje de la app, T11). El claim queda bloqueado hasta que el admin decida |
 | Documento **Aceptado** pero con datos o valor errados | Factura DIAN válida | Anular con **nota crédito total** desde el historial (T12: solo si el original está `Accepted`; obsequios/descuentos no se anulan desde la app → Siigo Nube). Luego emitir la correcta |
@@ -130,6 +148,7 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 
 | Paso | Fecha | Quién | Resultado / evidencia |
 |---|---|---|---|
+| Revisión del checklist contra el código actual | 2026-10-20 | 🤖 Claude | §0-bis. Corregidos: nombres de UI (Catálogo, tarjetas de modo, «Probar conexión con Siigo», Conexiones, Emisiones bloqueadas), regla de desbloqueo, cron :23, caché `verifiedInvoicedConsultations`, NC en 1c, conteos de PARTE 2 |
 | Checklist escrito y verificado contra el código | 2026-10-14 | 🤖 Claude | Este archivo + `docs/SQL_C_corte.sql`. Corregidos en la rama: aviso falso de guardado del modo y etiqueta «Sandbox» fija (tests en `emissionModeState.test.ts`) |
 | C-01 | 2026-10-14 | 👤 Jean | **Pendiente.** Sigue en Hobby. Decisión: no bloquea la preparación (C-02…C-13, sin facturas reales), **sí bloquea C-15** (primera factura DIAN real) |
 | C-02 | 2026-10-14 | 👤 Jean | ✅ Fluid compute activado (según Jean; sin captura) |
@@ -141,10 +160,11 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | Bloqueo 🔴 cola (AUDIT §2) | 2026-10-14 | 🤖 Claude | Arreglo en la rama (lotes paralelos de `/invoicerow/` + mensaje de presupuesto). Simulación 38,2 s → 18,1 s a 1 s/página. **Pendiente:** «mergea» de Jean, desplegar y confirmar en Vercel → Logs la línea JSON de la cola (`totalMs` < 60.000, sin 429) con Provet 5904 |
 | Bloqueo 🔴 cola, 2.ª parte | 2026-10-14 | 👤 Jean + 🤖 Claude | Tras #52 la cola da **502 `requests_limit`** (429 en `/invoicerow/`). Arreglo: caché de filas por factura (`invoiceRowCache.ts`). Pendiente: «mergea», desplegar y confirmar que la cola carga y que la línea JSON del log no trae 429 |
 | C-05b | | | |
-| C-08a | | | |
-| C-08b | | | |
-| C-08c | | | |
-| C-09 | | | |
+| C-07 | 2026-10-20 | 👤 Jean | ✅ `SIIGO_USERNAME`, `SIIGO_ACCESS_KEY`, `SIIGO_PARTNER_ID`, `SIIGO_API_BASE_URL` solo en Production (captura). Borradas por no leerse en el código: `SIIGO_CLIENT_ID`, `SIIGO_CLIENT_SECRET`, `NEXT_PUBLIC_ENVIRONMENT_MODE`. `NODE_ENV` se deja: cookies `vet_session`/`vet_role` con Secure ⇒ vale `production`. `BLOB_*` se dejan (integración; solo `scripts/migrate-blob-to-postgres.ts`) hasta después del corte. Preview sigue compartiendo `DATABASE_URL`: no usar Preview durante el corte |
+| C-08a | 2026-10-20 | 👤 Jean | ✅ *Nightly backup* manual en verde, artefacto `backup-2026-10-20` (43,9 KB), restore check fuente = restaurado, RLS en 9 tablas. Conteos: invoices 6, invoice_claims 4, credit_note_claims 0, audit_events 831 |
+| C-08b | 2026-10-20 | 👤 Jean | ✅ *Reconcile claims* «disabled manually» (captura) |
+| C-08c | 2026-10-20 | 👤 Jean + 🤖 Claude | ✅ PARTE 1: modo `sandbox` (desde 2026-09-01); 1c vacía; 6 facturas Draft sin CUFE, `stamp_requested` NULL, `10000004850`–`10000004919`, 1–5 sep (consultas 34, 12, 33, 38, 18, 19; 38 y 19 sin claim); 4 claims `emitted`. Jean: «eran del sandbox de Provet». Ensayo ROLLBACK ⇒ 1b sigue 6/4/0/0 (el editor de Supabase respeta BEGIN/ROLLBACK). COMMIT ⇒ 1b = 0/0/0/0. Cierra R-M6 |
+| C-09 | 2026-10-20 | 👤 Jean | Variables Siigo + Provet de producción y Redeploy hechos **antes** de C-08 (orden alterado; sin emisiones: recepción aún no tiene la app, modo Pruebas). Verificación de Conexiones: pendiente |
 | C-10 | | | |
 | C-11 | | | |
 | C-12 | | | |

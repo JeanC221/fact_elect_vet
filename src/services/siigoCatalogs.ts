@@ -73,8 +73,13 @@ async function getFromSiigo(
 
 /** Items per catalog page (B11); the doc's default of 25 would need 4x the requests. */
 const CATALOG_PAGE_SIZE = 100;
-/** Hard stop for paging a catalog; hitting it with items left is an explicit error, never a silent cut. */
-const CATALOG_MAX_PAGES = 10;
+/**
+ * Hard stop for paging a catalog; hitting it with items left is an explicit error, never a silent cut.
+ * 50 (5,000 records): the clinic's production Siigo account has more than 1,000 products (corte C-10,
+ * 2026-10-20), so the former 10 pages stopped the sync. Pages stay serial (one GET at a time) to keep
+ * the Siigo request rate as before; the sync route's maxDuration covers the longer read.
+ */
+export const CATALOG_MAX_PAGES = 50;
 
 /** Siigo's paginated list envelope — GET /v1/products returns this, not a bare array. */
 const siigoPaginatedSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
