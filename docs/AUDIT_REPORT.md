@@ -8751,8 +8751,9 @@ dueña lo conoce).
     **#EEF3FB** (muted 4,91:1); foco de fila con `focus-within` (sin `tabIndex` nuevo); avisos del total pasan a su propia
     línea; `autocomplete` del login **ya estaba** (T14); `app/page.tsx` es cliente y Cola/Historial/Notas crédito son pestañas
     de la misma ruta ⇒ título por `document.title`; **«[PRUEBAS]» descartado** (el modo solo se conoce en el cliente).
-    Decisiones ⚠: recorte del logo para `icon.png` (recomendado sí; `apple-icon.png` tal cual) y título propio para Notas
-    crédito (recomendado sí). Gates: sin cambios en `src/`; ver el mensaje del commit.
+    Decisiones ⚠ **resueltas por Jean (2026-10-20, «1. Dale 2. Dale»):** `icon.png` = logo **recortado** al círculo
+    (`apple-icon.png` tal cual) y **Notas crédito con título propio** («Notas crédito · Facturación 38 Plus»); 15.3 las aplica.
+    Gates: sin cambios en `src/`; ver el mensaje del commit.
 - [ ] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
   `grid-line` de los demás usos), hover y foco de fila, contenido alineado arriba, más aire en filas de varias líneas; mismos
   textos y botones; tests verdes
