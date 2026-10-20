@@ -33,7 +33,7 @@ const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
 const TD = "px-2.5 py-1.5 align-middle";
 const NOTE = "mt-0.5 max-w-[190px] truncate text-xs font-normal text-muted";
 /**
- * T16 (R-05): bajo 1280 px Pago, Emitida y Anulada por dejan de ser columnas; bajo 1024 también Paciente y Emitida por.
+ * T16 (R-05): bajo 1280 px Pago, Emitida, Emitida por y Anulada por dejan de ser columnas; bajo 1024 también Paciente.
  * Su dato baja como nota de otra celda (`XL_NOTE` / `LG_NOTE`), que se muestra justo cuando la columna se oculta.
  */
 const XL_ONLY = "hidden xl:table-cell";
@@ -408,7 +408,7 @@ export function InvoiceHistory({
               <SortableHeader label="Total" column="total" sort={sort} onSort={onSort} className={`${TH} text-right`} align="right" />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
               <SortableHeader label="Emitida" column="emittedAt" sort={sort} onSort={onSort} className={`${TH} ${XL_ONLY}`} />
-              <th className={`${TH} ${LG_ONLY}`}>Emitida por</th>
+              <th className={`${TH} ${XL_ONLY}`}>Emitida por</th>
               <th className={`${TH} ${XL_ONLY}`}>Anulada por</th>
               <SortableHeader label="Estado en la DIAN" column="status" sort={sort} onSort={onSort} className={TH} />
               <th className={`${TH} text-right ${STICKY_ACTIONS.replace("bg-pure-white group-hover:bg-cool-grey", "bg-cool-grey")}`}>Acciones</th>
@@ -438,8 +438,8 @@ export function InvoiceHistory({
                       {r.invoiceNumber ?? r.invoiceId}
                       <div className={NOTE}>{documentKindLabel(r.documentKind)}</div>
                       <div className={XL_NOTE}>{formatHistoryDate(r.emittedAt)}</div>
-                      {r.emittedByName && <div className={LG_NOTE}>Emitió: {r.emittedByName}</div>}
-                      {r.annulledByName && <div className={LG_NOTE}>Anuló: {r.annulledByName}</div>}
+                      {r.emittedByName && <div className={XL_NOTE}>Emitió: {r.emittedByName}</div>}
+                      {r.annulledByName && <div className={XL_NOTE}>Anuló: {r.annulledByName}</div>}
                     </td>
                     <td className={TD}>
                       <div className="max-w-[190px] truncate text-slate-text" title={r.clientName}>{r.clientName}</div>
@@ -456,10 +456,7 @@ export function InvoiceHistory({
                     </td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.paymentMethod}</td>
                     <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-slate-text`}>{formatHistoryDate(r.emittedAt)}</td>
-                    <td className={`${TD} ${LG_ONLY} text-slate-text`}>
-                      {r.emittedByName ?? <span className="text-muted">—</span>}
-                      {r.annulledByName && <div className={XL_NOTE}>Anuló: {r.annulledByName}</div>}
-                    </td>
+                    <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.emittedByName ?? <span className="text-muted">—</span>}</td>
                     <td className={`${TD} ${XL_ONLY} text-slate-text`}>{r.annulledByName ?? <span className="text-muted">—</span>}</td>
                     <td className={TD}>
                       <HistoryStatusContent r={r} reasonOpen={reasonOpen} onToggleReason={toggleReason} checkedAgo={checkedAgo} />

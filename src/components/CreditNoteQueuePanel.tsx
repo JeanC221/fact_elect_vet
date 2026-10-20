@@ -151,7 +151,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                   return (
                     <tr key={item.provetCreditNoteId} className="border-b border-grid-line hover:bg-cool-grey">
                       <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`}>Devolución #{item.provetCreditNoteId}
-                        <span className="mt-0.5 block whitespace-normal text-xs font-normal text-muted lg:hidden">
+                        <span className="mt-0.5 block max-w-[230px] whitespace-normal text-xs font-normal text-muted lg:hidden">
                           Consulta #{item.consultationId}{ctx.invoiceNumber && <> · {ctx.invoiceNumber}</>}{clientPatient && <> · {clientPatient}</>}
                         </span>
                       </td>
@@ -168,7 +168,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                           {alertLabel(item, threshold)}
                         </Badge>
                       </td>
-                      <td className={`${TD} min-w-[180px] max-w-[22rem]`}>
+                      <td className={`${TD} min-w-[180px] max-w-[200px] lg:max-w-[22rem]`}>
                         <Badge tone={tone} icon={stateIcon(tone)}>{p.label}</Badge>
                         {item.state !== "ready" && <span className="mt-0.5 block text-xs text-muted">{item.message}</span>}
                       </td>
