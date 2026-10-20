@@ -15,6 +15,8 @@ import {
   describeCreditNoteClaimRelease,
   describeCatalogMappingChange,
   describeEmissionModeChange,
+  describeBillingStartChange,
+  BILLING_START_REFUSALS,
   describeEditTakeover,
   describeHistoryRepair,
   describeLogin,
@@ -479,6 +481,68 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
   it("non-numeric versions are dropped by the sanitizer, never stringified", () => {
     const described = describeCatalogMappingChange({ request: { version: "3" }, status: 200, response: { version: -1 } });
     expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
+  });
+});
+
+describe("describeBillingStartChange (F.1)", () => {
+  const err = (code: string) => ({ error: { code, message: "m" } });
+  const TO = "2026-10-21T13:00:00.000Z";
+
+  it("200 → ok with the cutoff before and after, as the response echoes them", () => {
+    const described = describeBillingStartChange({
+      request: { billingStartAt: "2026-10-21T08:00:00-05:00" }, status: 200,
+      response: { billingStartAt: TO, previousBillingStartAt: "2026-10-20T20:00:00.000Z", updatedAt: TO, updatedByName: "Jean" },
+    });
+    expect(described).toEqual({
+      event: "config.billing_start", outcome: "ok", http_status: 200, code: "saved",
+      detail: { from: "2026-10-20T20:00:00.000Z", to: TO },
+    });
+    // The person's name never reaches `detail` (the allow-list drops it too).
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toEqual({ from: "2026-10-20T20:00:00.000Z", to: TO });
+  });
+
+  it("the first save keeps from = null through the sanitizer", () => {
+    const described = describeBillingStartChange({ request: {}, status: 200, response: { billingStartAt: TO, previousBillingStartAt: null } });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toEqual({ from: null, to: TO });
+  });
+
+  it.each([
+    [400, "invalid_payload"], [400, "billing_start_out_of_range"], [401, "unauthorized"], [403, "forbidden"],
+    [409, "billing_start_conflict"], [503, "settings_missing"], [503, "storage_unavailable"],
+  ])(
+    "%i %s → blocked, with the value that was asked for",
+    (status, code) => {
+      expect(describeBillingStartChange({ request: { billingStartAt: TO }, status, response: err(code) })).toEqual({
+        event: "config.billing_start", outcome: "blocked", http_status: status, code, detail: { to: TO },
+      });
+    },
+  );
+
+  it("a refusal normalises the asked value to UTC, as the 200 stores it", () => {
+    const described = describeBillingStartChange({ request: { billingStartAt: "2026-10-21T08:00:00-05:00" }, status: 400, response: err("billing_start_out_of_range") });
+    expect(described?.detail).toEqual({ to: TO });
+  });
+
+  it("a refusal with a non-date value stores no detail", () => {
+    const described = describeBillingStartChange({ request: { billingStartAt: "x".repeat(500) }, status: 400, response: err("invalid_payload") });
+    expect(sanitizeAuditEvent({ ...described, actor_role: "admin" })?.detail).toBeNull();
+  });
+
+  it.each([[500, "storage_error"], [503, "invalid_payload"], [409, "unknown"], [400, "billing_start_conflict"]])("%i %s → uncertain", (status, code) => {
+    expect(describeBillingStartChange({ request: {}, status, response: err(code) })?.outcome).toBe("uncertain");
+  });
+
+  it("a thrown handler → uncertain unhandled_exception", () => {
+    expect(describeBillingStartChange({ request: {}, status: null, response: undefined })).toMatchObject({
+      outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE,
+    });
+  });
+
+  it("every refusal is listed at exactly one status", () => {
+    expect(BILLING_START_REFUSALS).toEqual({
+      invalid_payload: 400, billing_start_out_of_range: 400, billing_start_conflict: 409, settings_missing: 503,
+      storage_unavailable: 503, unauthorized: 401, forbidden: 403,
+    });
   });
 });
 

@@ -10068,6 +10068,32 @@ Siigo para la misma ventana: **hoy la clínica factura a mano prácticamente tod
 
 F.0 queda **hecha**. Siguiente: visto bueno de Jean a §19.2 + §19.5 (Q1–Q6) → F.1.
 
+### 19.7 Resultado de F.1 (2026-10-20)
+
+Arrancada con la orden «Empieza F.1» de Jean, tomando las recomendaciones de **Q1** (con hora) y **Q2** (falla
+cerrada) como vistas buenas. Ninguna otra Q afecta a F.1.
+
+| Pieza | Qué quedó |
+|---|---|
+| SQL | `docs/SQL_F_fecha_corte.sql`: `app_settings` (`id = 1` con `CHECK`, `billing_start_at timestamptz` nulo, `updated_at`, `updated_by` → `staff_users` `ON DELETE SET NULL`), **fila sembrada**, RLS + `REVOKE`. Idempotente: no borra una fecha ya fijada. **👤 Correr antes de desplegar F.1** (V1–V4) |
+| Store | `src/services/billingStartStore.ts`: `readBillingStart`, `writeBillingStart({ at, expected, staffUserId })`. Solo `UPDATE` (nunca `INSERT`); «antes» leído con `SELECT … FOR UPDATE`. Errores: `row_missing`, `conflict` (con el valor actual), `query_failed` (antes del COMMIT, revertido), `commit_unknown` |
+| Ruta | `GET /api/settings/billing-start` (cualquier sesión) · `PUT` (solo admin, también en `proxy.ts`). Cuerpo `{ billingStartAt, expectedBillingStartAt }`, ambos ISO **con zona**; sin borrar (null no se acepta) |
+| Respuestas | 400 `invalid_payload` · 400 `billing_start_out_of_range` (fuera de **[ahora − 1 d, ahora + 7 d]**) · 409 `billing_start_conflict` (otro admin lo cambió; trae `current`) · 503 `settings_missing` / `storage_unavailable` (no se escribió nada) · 500 `storage_error` (el COMMIT pudo entrar) · GET nunca responde «sin corte» si no pudo leer |
+| Auditoría | `config.billing_start` con `detail { from, to }` (UTC). Rechazos → `blocked` con `to`; 500 → `uncertain` |
+| Tests | Ruta 30, store (fases de la transacción) 6, describer 16, proxy 2; `.pg` 10/10 en Postgres 16 local con el **SQL real**: fila única, RLS, idempotencia, 8 guardados simultáneos ⇒ 1 gana y 7 `conflict` (probado por mutación: sin `FOR UPDATE` falla) |
+
+**Decisión aceptada (hallazgo #1 del review):** un corte adelantado por error no se puede volver más de 1 día atrás
+desde la API. Esa es la dirección peligrosa (volvería facturable lo hecho a mano). Se corrige a mano en el SQL Editor,
+después de revisar Siigo Nube.
+
+`/code-review high`: 8 hallazgos. Aplicados 3: #2 (concurrencia → `expectedBillingStartAt` + 409), #3 (`to` en UTC
+también en rechazos), #4 (500 solo si el COMMIT pudo entrar; antes → 503 `blocked`). Descartados: #1 (arriba), #5
+(`updatedAt` de la siembra: la UI muestra «sin fecha» cuando `billingStartAt` es null), #6 (`inTransaction`
+compartido: el store necesita distinguir el fallo del COMMIT, que ese helper no da), #7 (mapa de `GUARD_REFUSALS`
+repetido: patrón previo, fuera de alcance), #8 (3 consultas en vez de 1 CTE: más clara y probada por mutación).
+
+Siguiente: **F.2** (regla pura de corte + `finalizedAt` = `invoice_date`).
+
 ---
 
 ## R. Registro de ejecución
@@ -10187,6 +10213,7 @@ F.0 queda **hecha**. Siguiente: visto bueno de Jean a §19.2 + §19.5 (Q1–Q6) 
 | M.10 | `4a10fed` | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 | plan P2 | (este commit) | — | 2026-10-20 | Solo docs + `scripts/medir-anticipos-siigo.ts` (solo GET, ≤ 20 peticiones). §18: la API no documenta cruzar un RC en `POST /v1/invoices`; `GET /v1/vouchers` sin filtro por cliente; ramas A (nativa, por probar) / B (crédito + `POST /v1/journals` con `due`) / D (manual). 13 microtareas P2.x, preguntas D-1/D-2 y K-A1…K-A10; primera factura real = venta sin RC. `tsc` 0 |
 | P2.0 (1.ª) | (este commit) | — | 2026-10-20 | Solo docs + script. Medición de Jean (12 peticiones, 0×429): forma de pago `40987` «ANTICIPO DE CLIENTES» (`due_date=true`); `advance_payment=false` en las 3 FV; `RC-1` = tipo `12706`, visible por `/v1/vouchers`; **RC sin `balance`**; filtro por cliente y `date_start` ignorados. Nueva rama A′; V-A3 rediseñado (§18.9). Script ampliado (Q3 vencimiento, Q6 filtros, Q7 FV recientes; tope 26). `tsc` 0 |
+| F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
 
 ## H. Hallazgos durante la ejecución
 
