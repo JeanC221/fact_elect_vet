@@ -8,6 +8,16 @@ const { F, open, shot, waitText, run, err, sleep, BASE } = L;
 const ROW = "48213"; // happy-path consultation
 const rowBtn = (page, id) => page.locator("tr", { hasText: id }).getByRole("button", { name: "Facturar" });
 
+
+/** T16: bajo 1024 px XML, «Preguntar a la DIAN» y «Anular» están en el menú «⋯ Más acciones» de la fila. */
+async function rowAction(page, doc, name) {
+  const row = page.locator("tr", { hasText: doc });
+  const inline = row.getByRole("button", { name, exact: true });
+  if (await inline.isVisible()) return inline.click();
+  await row.getByRole("button", { name: "Más acciones" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
+
 async function gotoQueue(page, wait = "48213") {
   await page.goto(BASE + "/");
   if (wait) await waitText(page, wait);
@@ -434,7 +444,7 @@ async function groupHistorial() {
     await page.keyboard.press("Escape");
     await page.mouse.click(50, 400);
     await sleep(500);
-    await page.locator("tr", { hasText: "FV-1-2060" }).getByRole("button", { name: "Preguntar a la DIAN" }).click();
+    await rowAction(page, "FV-1-2060", "Preguntar a la DIAN");
     await sleep(1200);
     await shot(page, "04-historial", "consulta-dian-toast", { pantalla: "Historial de Facturas", estado: "Consulta DIAN: aceptada (toast)", como: "POST /api/invoices/{id}/dian-status → outcome accepted" });
     await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Descargar PDF" }).click();
@@ -446,7 +456,7 @@ async function groupHistorial() {
     const { page, ctx } = await open("admin", { api: { "POST /api/invoices/*/dian-status": () => ({ json: { result: "throttled", entry: null } }) } });
     await gotoHistory(page);
     await waitText(page, "FV-1-2061");
-    await page.locator("tr", { hasText: "FV-1-2059" }).getByRole("button", { name: "Preguntar a la DIAN" }).click();
+    await rowAction(page, "FV-1-2059", "Preguntar a la DIAN");
     await sleep(1000);
     await shot(page, "04-historial", "consulta-dian-limitada", { pantalla: "Historial de Facturas", estado: "Consulta DIAN repetida antes de 1 min", como: "dian-status responde result=throttled" });
     await ctx.close();
@@ -467,7 +477,7 @@ async function groupHistorial() {
     const { page, ctx, api } = await open("admin", { api: { "POST /api/credit-notes": () => ({ json: {}, delay: 60000 }) } });
     await gotoHistory(page);
     await waitText(page, "FV-1-2061");
-    await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Anular factura" }).click();
+    await rowAction(page, "FV-1-2061", "Anular factura");
     await sleep(600);
     await shot(page, "04-historial", "anular-modal", { pantalla: "Anular factura (CreditNoteModal)", estado: "Abierto", como: "Clic en el ícono de anular de FV-1-2061" });
     await page.locator("#annul-reason").selectOption("duplicate_invoice");
@@ -486,7 +496,7 @@ async function groupHistorial() {
       const { page, ctx } = await open("admin", { api: handler ? { "POST /api/credit-notes": handler } : {} });
       await gotoHistory(page);
       await waitText(page, "FV-1-2061");
-      await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Anular factura" }).click();
+      await rowAction(page, "FV-1-2061", "Anular factura");
       await sleep(500);
       await page.locator("#annul-reason").selectOption("billing_error");
       await page.getByRole("alertdialog").getByRole("button", { name: "Anular factura", exact: true }).click();
