@@ -9273,6 +9273,15 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
     del 100 %). Riesgo real restante: el **pico en frío** de una instancia que despierta (~140 llamadas a `/invoicerow/`
     en ~40 s contra 100/min) y cuántas instancias abre Vercel con 5 PCs (**no lo sé**; Fluid suele reutilizar una).
     Mitigación si aparecen 429: persistir filas en Postgres (ya listado como arreglo duradero) o subir el TTL de 30 s.
+- [x] **C-UX2 — Quitar Client ID/Client Secret del formulario de Credenciales** — Sonnet · **Hecho (2026-10-20).** Jean vio en
+  Ajustes → Credenciales dos campos que no son de Siigo. Verificado: «Probar conexión» y `POST /api/health` solo leen
+  `partnerId`, `username` y `accessKey`; el `client_id`/`client_secret` de Provet salen de `PROVET_CLIENT_ID`/`PROVET_CLIENT_SECRET`
+  en Vercel (`provetAuth.ts:95`). Cambio: `credentialsSchema`, etiquetas, `SECRET_FIELDS`, `FIELD_ORDER`, `CredentialsForm`,
+  `settings/credentials/page.tsx` y el texto «Escriba las 3 llaves…». Compatibilidad: una pestaña vieja que aún envíe los dos
+  campos no falla (zod los descarta); la columna `configured` de la BD acepta claves sueltas. Tests: +1 (campos ajenos se
+  ignoran) y 6 ajustados. Gates: `tsc` 0 · `vitest` **4.355** + 102 saltados · build exit 0. Sin cambios en autenticación,
+  rutas ni variables de Vercel. No verificado: que «Guardar modo de emisión» no dependa de esos campos más allá del esquema
+  (el esquema era lo único que los leía).
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.

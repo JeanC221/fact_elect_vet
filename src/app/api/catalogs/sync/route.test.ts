@@ -44,7 +44,6 @@ function authed(url: string, init: RequestInit = {}) {
 
 const validCreds = {
   partnerId: "VETPARTNER01", username: "api-user@vet.com", accessKey: "secret-access-key",
-  clientId: "client-id", clientSecret: "client-secret",
 };
 
 describe("POST /api/catalogs/sync", () => {
