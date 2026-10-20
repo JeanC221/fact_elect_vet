@@ -8728,6 +8728,31 @@ Orden: 14.1 → 14.2 → 14.3a → 14.3b → pantallas (cualquier orden; 14.8/14
 | E-03 | Unificar qué total compara la barra de cuadre | **Fuera de T14** (regla de cuadre, Opus); en T14 solo formato y texto |
 | A-12 | Conservar ediciones locales ante conflicto al guardar el catálogo | **Fuera de T14**; en T14 solo el aviso honesto |
 
+
+### 15.6 T15 — Tabla de la cola, pestaña del navegador y login (2026-10-20, pedido de Jean tras ver el preview del PR #62)
+
+Hallazgo: las líneas de la tabla no se quitaron; **`grid-line` `#E2E8F0` sobre blanco es 1,23:1** (casi invisible) y las filas
+de varias líneas (estado + detalle) no se distinguen de la siguiente persona. Investigación: líneas horizontales solas son el
+estándar para cualquier tamaño de datos; la cebra se descarta aquí porque «Estado» ya usa colores. Hoy tampoco hay ícono propio
+(`src/app` sin `icon`/`favicon`) y todas las pestañas dicen lo mismo («Facturación 38 Plus», `layout.tsx`).
+
+Decisiones de Jean: logo = `docs/ui/marca/logo-38plus.png` (447×447, fondo azul `#0B4F9E` aprox., perro y gato blancos); nombre en
+el login «Facturación · 38 Plus» (como está); ayuda: «administración» a secas, sin teléfono ni correo (Jean es el admin y la
+dueña lo conoce).
+
+- [ ] **15.1 — Mockups T15** — Opus · `docs/ui/mockups/` (tarjetas nuevas T-01 tabla, T-02 pestaña/ícono, T-03 login) con
+  captura «antes» y propuesta; **parar y esperar el visto bueno de Jean antes de tocar `src/`**
+- [ ] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
+  `grid-line` de los demás usos), hover y foco de fila, contenido alineado arriba, más aire en filas de varias líneas; mismos
+  textos y botones; tests verdes
+- [ ] **15.3 — Título por pantalla e ícono** — Sonnet · `layout.tsx` (`title.template` «%s · Facturación 38 Plus»), `metadata` por
+  página (Cola, Historial, Notas crédito no, Ajustes, Credenciales, Catálogo, Perfil, Iniciar sesión), `src/app/icon.png` (+
+  `apple-icon.png`) desde el logo; «[PRUEBAS]» en el título cuando el modo es Pruebas **solo si se puede sin tocar lógica** (si
+  exige leer el modo en servidor para cada página, se descarta y se dice)
+- [ ] **15.4 — Login** — Sonnet · `LoginForm.tsx`, `login/page.tsx`: logo arriba, aviso de «Bloq Mayús», foco inicial en el correo,
+  `autocomplete="username"` / `"current-password"`, pie «¿No puede entrar? Hable con administración.», más peso visual de la
+  tarjeta sin adornos; no cambia `auth.ts`, la acción ni los mensajes de error
+
 ---
 
 ## 16. Fase M — Varios PCs a la vez (desglose)
