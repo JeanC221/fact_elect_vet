@@ -1,72 +1,65 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Search } from "lucide-react";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import {
   HISTORY_STATUS_FILTERS,
   type HistoryStatusFilter,
 } from "@/mappers/invoiceHistory";
 
-const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
-  All: "Todas",
-  Accepted: "Aceptadas",
-  Draft: "Borradores",
-  Rejected: "Rechazadas",
-  Annulled: "Anuladas",
+/** H-01: la columna se llama «Estado en la DIAN», así la etiqueta del filtro es corta. */
+export const STATUS_LABELS: Record<HistoryStatusFilter, string> = {
+  All: "Todos",
+  Accepted: "Aceptados",
+  Draft: "Esperando respuesta",
+  Rejected: "Rechazados",
+  Annulled: "Anulados",
 };
 
 interface HistoryFilterBarProps {
   search: string;
   status: HistoryStatusFilter;
-  resultCount: number;
+  /** Conteo / estado de carga junto al título («128 documentos», «Cargando…»). */
+  subtitle: ReactNode;
   onSearchChange: (value: string) => void;
   onStatusChange: (status: HistoryStatusFilter) => void;
 }
 
-/** Presentational search + DIAN status tabs. No internal state (parent-owned). */
+/** Presentational title row (título · conteo · búsqueda) + DIAN status filter. No internal state (parent-owned). */
 export function HistoryFilterBar({
   search,
   status,
-  resultCount,
+  subtitle,
   onSearchChange,
   onStatusChange,
 }: HistoryFilterBarProps) {
   return (
-    <div className="flex flex-col gap-2 border-b border-grid-line px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-1">
-        {HISTORY_STATUS_FILTERS.map((f) => {
-          const active = f === status;
-          return (
-            <button
-              key={f}
-              type="button"
-              onClick={() => onStatusChange(f)}
-              className={`rounded-md px-2 py-1 text-xs font-semibold ${
-                active
-                  ? "bg-clinical-blue text-white"
-                  : "border border-grid-line text-muted hover:bg-cool-grey"
-              }`}
-            >
-              {STATUS_LABELS[f]}
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex items-center gap-2">
-        <span className="text-2xs text-muted">{resultCount} resultados</span>
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted"
-            aria-hidden="true"
-          />
+    <>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
+        <h2 className="text-base font-semibold text-slate-text">Historial de facturas</h2>
+        <span className="flex items-center gap-1.5 text-[13px] text-muted">{subtitle}</span>
+        <span className="flex-1" />
+        <label className="relative">
+          <span className="sr-only">Buscar en el historial</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Cliente, NIT o factura..."
-            className="w-56 rounded-md border border-grid-line bg-pure-white py-1 pl-7 pr-2 text-xs text-slate-text focus:border-clinical-blue focus:outline-none"
+            placeholder="Cliente, documento de identidad o número"
+            className="h-8 w-[340px] rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
           />
-        </div>
+        </label>
       </div>
-    </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2">
+        <SegmentedControl
+          label="Filtrar por estado"
+          value={status}
+          onChange={onStatusChange}
+          options={HISTORY_STATUS_FILTERS.map((f) => ({ value: f, label: STATUS_LABELS[f] }))}
+        />
+      </div>
+    </>
   );
 }

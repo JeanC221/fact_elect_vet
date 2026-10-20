@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
+import { Button } from "@/components/ui/Button";
 import { NavBar } from "@/components/NavBar";
 import { ConsultationQueue } from "@/components/ConsultationQueue";
 import { QuickEditDrawer } from "@/components/QuickEditDrawer";
@@ -475,10 +477,16 @@ export default function HomePage() {
           ))}
         </div>
         {dianRejected > 0 && (
-          <div role="alert" className="flex items-center gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-3 py-2 text-sm font-semibold text-status-rejected-text">
-            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{dianRejected === 1 ? "1 factura rechazada por la DIAN" : `${dianRejected} facturas rechazadas por la DIAN`}. Corríjalas y reenvíelas desde Siigo Nube; no las emita de nuevo aquí.</span>
-          </div>
+          <Alert
+            tone="err"
+            icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            title={dianRejected === 1 ? "1 factura rechazada por la DIAN" : `${dianRejected} facturas rechazadas por la DIAN`}
+            actions={<Button variant="secondary" size="sm" onClick={() => { setTab("history"); historyPage.setStatus("Rejected"); }}>Ver rechazadas</Button>}
+          >
+            {dianRejected === 1
+              ? "No tiene validez legal. No la emita otra vez desde aquí: se duplicaría. Corrija los datos y reenvíela desde Siigo Nube."
+              : "No tienen validez legal. No las emita otra vez desde aquí: se duplicarían. Corrija los datos y reenvíelas desde Siigo Nube."}
+          </Alert>
         )}
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
@@ -494,7 +502,7 @@ export default function HomePage() {
           </div>
         )}
         {tab === "history" && (
-          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} loadError={historyPage.error} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
+          <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />
         <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />

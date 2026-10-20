@@ -396,27 +396,27 @@ async function groupHistorial() {
     await gotoHistory(page);
     await waitText(page, "FV-1-2061");
     await shot(page, "04-historial", "lista", { pantalla: "Historial de Facturas", estado: "Lista con aceptadas, borradores, rechazada, anuladas y notas crédito", como: "Fixture de 14 documentos" }, { hd: true });
-    await page.getByText("Ver detalle del rechazo").click();
+    await page.getByRole("button", { name: "Ocultar motivo" }).first().waitFor();
     await sleep(400);
-    await shot(page, "04-historial", "detalle-rechazo", { pantalla: "Historial de Facturas", estado: "Detalle del rechazo DIAN desplegado", como: "Clic en «Ver detalle del rechazo»" });
-    for (const [label, slug] of [["Aceptadas", "filtro-aceptadas"], ["Borradores", "filtro-borradores"], ["Rechazadas", "filtro-rechazadas"], ["Anuladas", "filtro-anuladas"]]) {
-      await page.getByRole("button", { name: label, exact: true }).click();
+    await shot(page, "04-historial", "detalle-rechazo", { pantalla: "Historial de Facturas", estado: "Detalle del rechazo DIAN desplegado", como: "El motivo del rechazo se abre solo bajo la fila (H-05)" });
+    for (const [label, slug] of [["Aceptados", "filtro-aceptadas"], ["Esperando respuesta", "filtro-borradores"], ["Rechazados", "filtro-rechazadas"], ["Anulados", "filtro-anuladas"]]) {
+      await page.getByRole("radio", { name: label, exact: true }).click();
       await sleep(900);
       await shot(page, "04-historial", slug, { pantalla: "Historial de Facturas", estado: `Filtro «${label}»`, como: "Clic en el filtro (filtrado por el fixture del servidor)" });
     }
-    await page.getByRole("button", { name: "Todas", exact: true }).click();
-    await page.getByPlaceholder("Cliente, NIT o factura...").fill("zzzz");
+    await page.getByRole("radio", { name: "Todos", exact: true }).click();
+    await page.getByPlaceholder("Cliente, documento de identidad o número").fill("zzzz");
     await sleep(1200);
     await shot(page, "04-historial", "busqueda-sin-resultados", { pantalla: "Historial de Facturas", estado: "Búsqueda sin resultados", como: "Texto «zzzz»" });
-    await page.getByPlaceholder("Cliente, NIT o factura...").fill("");
+    await page.getByPlaceholder("Cliente, documento de identidad o número").fill("");
     await sleep(1200);
-    await page.getByRole("button", { name: "Ver datos enviados" }).first().click();
+    await page.getByRole("button", { name: "Ver lo que se envió" }).first().click();
     await sleep(600);
     await shot(page, "04-historial", "snapshot-drawer", { pantalla: "Datos enviados (InvoiceSnapshotDrawer)", estado: "Abierto", como: "Clic en el ojo de la primera factura" });
     await page.keyboard.press("Escape");
     await page.mouse.click(50, 400);
     await sleep(500);
-    await page.locator("tr", { hasText: "FV-1-2060" }).getByRole("button", { name: "Consultar DIAN" }).click();
+    await page.locator("tr", { hasText: "FV-1-2060" }).getByRole("button", { name: "Preguntar a la DIAN" }).click();
     await sleep(1200);
     await shot(page, "04-historial", "consulta-dian-toast", { pantalla: "Historial de Facturas", estado: "Consulta DIAN: aceptada (toast)", como: "POST /api/invoices/{id}/dian-status → outcome accepted" });
     await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Descargar PDF" }).click();
@@ -428,7 +428,7 @@ async function groupHistorial() {
     const { page, ctx } = await open("admin", { api: { "POST /api/invoices/*/dian-status": () => ({ json: { result: "throttled", entry: null } }) } });
     await gotoHistory(page);
     await waitText(page, "FV-1-2061");
-    await page.locator("tr", { hasText: "FV-1-2059" }).getByRole("button", { name: "Consultar DIAN" }).click();
+    await page.locator("tr", { hasText: "FV-1-2059" }).getByRole("button", { name: "Preguntar a la DIAN" }).click();
     await sleep(1000);
     await shot(page, "04-historial", "consulta-dian-limitada", { pantalla: "Historial de Facturas", estado: "Consulta DIAN repetida antes de 1 min", como: "dian-status responde result=throttled" });
     await ctx.close();

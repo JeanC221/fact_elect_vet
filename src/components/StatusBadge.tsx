@@ -12,12 +12,12 @@ const STATUS_CONFIG: Record<
     Icon: CheckCircle2,
   },
   Draft: {
-    label: "Borrador",
+    label: "Esperando respuesta",
     tone: "warn",
     Icon: Clock,
   },
   Rejected: {
-    label: "Rechazada por la DIAN",
+    label: "Rechazada",
     tone: "err",
     Icon: AlertTriangle,
   },

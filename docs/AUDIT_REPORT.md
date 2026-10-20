@@ -8499,7 +8499,27 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `04-historial-anular-exito`, `04-historial-consulta-dian-toast`); **no hay captura de los toasts rojo/ámbar** (el script no fuerza
   NC rechazada ni descarga fallida): su tono/rol está cubierto por `ui.test.ts` y `toastTones.test.ts`. Gates: `tsc` ✓ · `vitest` 4279 ✓
   (102 skipped) · `next build` ✓.
-- [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
+- [x] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
+  **Hecho (2026-10-20):** H-01: «Historial de facturas» + «N documentos», búsqueda en el encabezado, filtros en `SegmentedControl`
+  («Todos / Aceptados / Esperando respuesta / Rechazados / Anulados»), columna «Documento» con «Factura / Nota crédito / Nota
+  crédito parcial» (sin CUFE: está en «Lo que se envió»), total `$85.000` a la derecha con «−» en notas crédito, fecha `20/10/26`,
+  «Estado en la DIAN» («Borrador» → «Esperando respuesta», «Rechazada por la DIAN» → «Rechazada»), «Anular» como botón de texto rojo
+  separado de los íconos, texto ≥ 12 px. H-02: `TableSkeleton` en la primera carga y «Actualizando…» + tabla atenuada al cambiar de
+  página/filtro (`isRefreshing`). H-03: «Todavía no hay documentos» vs «Ningún documento coincide» + «Quitar filtro y búsqueda».
+  H-04: `Alert` rojo con «Reintentar ahora» (`reload` del hook) y, si hay filas viejas, atenuadas con «Datos de las HH:MM» (el hook
+  guarda `loadedAt`; su texto de error es local). H-05: aviso global con `Alert` en 3 partes + «Ver rechazadas» (activa el filtro);
+  el motivo se abre solo bajo la fila (13 px, DIAN textual en recuadro «Mensaje de la DIAN (textual)», «Qué hacer», «Ocultar motivo»).
+  H-06: `InvoiceSnapshotDrawer` sobre `Drawer` (Esc, foco, pie/cuerpo), título «Factura FE-… · lo que se envió», secciones
+  Cliente/Pago/DIAN, «Todavía no lo asigna la DIAN». **Verificado el ⚠ de H-01:** la nota crédito **parcial** copia el formulario de la
+  factura original (`buildPartialCreditNoteEntry`, `invoiceHistory.ts:335`), así que su total mostrado era el de la factura: ahora
+  se ve «—» (con `title`) y el drawer omite «Valor pagado»; guardar el valor real de la NC parcial es un arreglo aparte (Opus), no de
+  T14. Desvíos: (1) «Factura afectada» al pasar el cursor y «con NC-…» en «Anulada» no se hicieron: la fila no trae el id de la
+  factura afectada; (2) `formatCOP` da `$85.000` (sin espacio, como la cola) en vez de `$ 85.000`; (3) el motivo del rechazo abre por
+  defecto (no tras clic) para que lo crítico no quede oculto. Textos que cambian a propósito y sus tests: «Rechazada por la DIAN» →
+  «Rechazada», «Consultar DIAN» → «Preguntar a la DIAN» (aria-label), «Última consulta DIAN» → «Última consulta a la DIAN»,
+  «N resultados» → «N documentos», vacíos y error (`InvoiceHistory.test.ts`, +6 tests). Script de captura: filtros como `radio`,
+  nuevo placeholder, «Ver lo que se envió», «Preguntar a la DIAN». Capturas: `docs/ui/despues/14.11/` (grupo `historial`, 21, 0
+  fallos) vs `docs/ui/antes/04-historial-*`. Gates: `tsc` ✓ · `vitest` 4285 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
 - [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
 - [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)

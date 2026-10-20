@@ -1,83 +1,89 @@
 "use client";
 
-import { X } from "lucide-react";
+import type { ReactNode } from "react";
+import { Info } from "lucide-react";
+import { Alert } from "@/components/ui/Alert";
+import { Drawer } from "@/components/ui/Drawer";
 import { formatCOP } from "@/mappers/consultationQueue";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
+import { documentKindLabel, formatHistoryDate } from "./InvoiceHistory";
 
 interface InvoiceSnapshotDrawerProps {
   row: InvoiceHistoryRow | null;
   onClose: () => void;
 }
 
-const FIELD = "text-xs";
-const LABEL = "text-2xs font-medium text-muted";
-const VALUE = "mt-0.5 rounded-md border border-grid-line bg-cool-grey px-2 py-1 text-slate-text";
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
+      <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-1.5 text-sm">{children}</dl>
+    </section>
+  );
+}
+const Dt = ({ children }: { children: ReactNode }) => <dt className="text-xs text-muted">{children}</dt>;
+const Dd = ({ children, strong }: { children: ReactNode; strong?: boolean }) => (
+  <dd className={`min-w-0 break-words text-slate-text ${strong ? "font-semibold" : ""}`}>{children}</dd>
+);
 
+/** «10:12» en hora de Colombia. */
+function timeOf(value: Date): string {
+  return new Intl.DateTimeFormat("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).format(new Date(value));
+}
+
+/** H-06: «lo que se envió» — solo lectura. Esc cierra (Drawer). */
 export function InvoiceSnapshotDrawer({ row, onClose }: InvoiceSnapshotDrawerProps) {
-  if (row === null) return null;
-  const s = row.formSnapshot;
+  const s = row?.formSnapshot;
+  const title = row ? (
+    <>
+      {documentKindLabel(row.documentKind)} {row.invoiceNumber ?? row.invoiceId} · lo que se envió
+      <span className="mt-0.5 block text-[13px] font-normal text-muted">
+        Emitida el {formatHistoryDate(row.emittedAt)} a las {timeOf(row.emittedAt)}
+        {row.emittedByName ? ` por ${row.emittedByName}` : ""}
+      </span>
+    </>
+  ) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside className="scrollbar-thin flex h-full w-[480px] max-w-full flex-col overflow-y-auto border-l border-grid-line bg-pure-white">
-        <header className="flex items-center justify-between border-b border-grid-line px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-text">Datos enviados · {row.invoiceNumber ?? row.invoiceId}</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey">
-            <X className="h-4 w-4" />
-          </button>
-        </header>
-        <div className="flex-1 space-y-3 p-3">
+    <Drawer open={row !== null} title={title} onClose={onClose}>
+      {row && (
+        <>
           {!s ? (
-            <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs text-muted">
+            <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Sin el detalle del formulario">
               Esta factura fue emitida antes de que la app empezara a guardar el detalle exacto del formulario. Solo se conserva lo mostrado en la tabla del historial.
-            </div>
+            </Alert>
           ) : (
             <>
-              <p className="text-2xs text-muted">
-                Datos enviados en facturación. Estos valores se enviaron a DIAN y no pueden modificarse; si hay errores, genere una nota crédito y vuelva a facturar.
-              </p>
-              <div className={FIELD}>
-                <div className={LABEL}>Nombre del Cliente</div>
-                <div className={VALUE}>{s.name}</div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className={FIELD}>
-                  <div className={LABEL}>Tipo ID</div>
-                  <div className={VALUE}>{s.identificationType}</div>
-                </div>
-                <div className={FIELD}>
-                  <div className={LABEL}>Número / NIT</div>
-                  <div className={VALUE}>{s.identificationNumber}</div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className={FIELD}>
-                  <div className={LABEL}>Correo electrónico</div>
-                  <div className={VALUE}>{s.email}</div>
-                </div>
-                <div className={FIELD}>
-                  <div className={LABEL}>Teléfono</div>
-                  <div className={VALUE}>{s.phone}</div>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className={FIELD}>
-                  <div className={LABEL}>Método de pago</div>
-                  <div className={VALUE}>{s.paymentMethod}</div>
-                </div>
-                <div className={FIELD}>
-                  <div className={LABEL}>Monto pagado (COP)</div>
-                  <div className={VALUE}>{formatCOP(s.paidAmount)} COP</div>
-                </div>
-              </div>
+              <Alert tone="info" icon={<Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Solo lectura">
+                Estos datos ya están en la DIAN y no se pueden cambiar. Si hay un error, genere una nota crédito y vuelva a facturar.
+              </Alert>
+              <Section title="Cliente">
+                <Dt>Nombre</Dt><Dd>{s.name}</Dd>
+                <Dt>Documento</Dt><Dd>{s.identificationType} {s.identificationNumber}</Dd>
+                <Dt>Correo</Dt><Dd>{s.email}</Dd>
+                <Dt>Teléfono</Dt><Dd>{s.phone}</Dd>
+              </Section>
+              <Section title="Pago">
+                <Dt>Forma de pago</Dt><Dd>{s.paymentMethod}</Dd>
+                {/* La nota crédito parcial copia el formulario de la factura original: su valor pagado no es el de la nota. */}
+                {row.documentKind !== "partial_credit_note" && <><Dt>Valor pagado</Dt><Dd strong>{formatCOP(s.paidAmount)}</Dd></>}
+              </Section>
             </>
           )}
-          <div className={FIELD}>
-            <div className={LABEL}>CUFE</div>
-            <div className={VALUE}>{row.cufe || "— (sin timbrar)"}</div>
-          </div>
-        </div>
-      </aside>
-    </div>
+          <Section title="DIAN">
+            <Dt>CUFE</Dt>
+            <Dd>
+              {row.cufe ? (
+                <>
+                  <span className="break-all">{row.cufe}</span> <span className="text-xs text-muted">(código único de la DIAN)</span>
+                </>
+              ) : (
+                <span className="text-muted">Todavía no lo asigna la DIAN</span>
+              )}
+            </Dd>
+          </Section>
+        </>
+      )}
+    </Drawer>
   );
 }
