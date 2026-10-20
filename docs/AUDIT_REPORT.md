@@ -8789,8 +8789,16 @@ con aviso en pantalla pequeña. App nativa descartada. El login ya se adapta (`w
   (2026-10-20): R-01…R-08 tal cual; Q1–Q4 = lo recomendado:** Q1 aviso de Ajustes/Admin solo en celular (&lt;640; en Ajustes
   solo reemplaza los paneles de administración, R-08b); Q2 pestaña Notas crédito oculta en celular; Q3 modo consulta si
   ancho &lt; 640 **o** alto &lt; 500 (`screens.raw` de Tailwind 3.4); Q4 solo botones a 36–40 px en tablet, campos siguen en 34 px.
-- [ ] **16.3 — Base** — Sonnet · `Drawer` fluido (`w-full sm:w-[480px]`), buscador fluido, menú superior con colapso,
-  Perfil/Contraseña apilados, aviso en Ajustes/Admin; portátil 1024–1279 sin desborde.
+- [x] **16.3 — Base** — Sonnet · `Drawer` fluido (`w-full sm:w-[480px]`), buscador fluido, menú superior con colapso,
+  Perfil/Contraseña apilados, aviso en Ajustes/Admin; portátil 1024–1279 sin desborde. **Hecho** (commit `bb34009`):
+  `Drawer` `w-full sm:w-[480px|560px]` + `sm:border-l`; buscador de la cola `flex-[0_1_340px] min-w-[200px]` (100 % en <640);
+  `NavBar` con botón «Menú» (<1024: `aria-expanded/controls`, Esc, clic fuera, cierra al navegar, mismo `NAV_ITEMS`, Credenciales/Catálogo
+  ocultos en <640 con nota), marca «38 Plus» en <640, `EmissionModeBadge compact` (solo «Producción»/«Pruebas» bajo 1280, nunca oculta);
+  Perfil y rejillas del snapshot en 1 columna en <640; `ui/DesktopOnlyNotice` en Credenciales, Catálogo y (compacto) en los paneles de
+  administración de Ajustes (<640). Sin cambios en `src/services`, `src/schemas`, rutas API ni validaciones. Medido: sin desborde de página a
+  1024/768/390 en `/`, Ajustes, Perfil, Credenciales y Catálogo. Capturas «después» en `docs/ui/despues/16.3/` (README: 1024 y 768 completas;
+  390 sin los 49 estados de paneles/formularios que ahora están ocultos a propósito). **Gates:** `tsc --noEmit` ✅ · `vitest run` 4354 ✅
+  (169 archivos, 102 saltados) · `env -u NODE_ENV next build` ✅. Pendiente para 16.4: cola e historial (el Historial a 1024 sigue sin ver «Acciones»).
 - [ ] **16.4 — Cola e Historial** — Sonnet · tablet: columnas secundarias ocultas; móvil: tarjetas de solo lectura. Mismas
   celdas y lógica (sin duplicarla); sin cambios en `src/services`, `src/schemas` ni rutas API.
 
