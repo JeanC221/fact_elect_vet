@@ -29,7 +29,7 @@ export interface QueueStatusView {
   spin?: boolean;
   /** 12 px line under the badge: who and what to do. */
   note: string | null;
-  /** Server text that may carry internal wording (`last_error`, «registro sin claim»): shown folded, and only to administration. */
+  /** Server text that may carry internal wording (`last_error`, «registro pendiente de reparar»): shown folded, and only to administration. */
   technical: string | null;
 }
 

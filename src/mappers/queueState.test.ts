@@ -69,7 +69,7 @@ describe("queueRowState — §9.2-B, one test per row", () => {
   });
 
   it("4 · history without a claim (B9) → FACTURADO legacy_history, even with a foreign lock", () => {
-    const expected = { state: "FACTURADO", reason: "legacy_history", message: "Facturada (registro sin claim)" };
+    const expected = { state: "FACTURADO", reason: "legacy_history", message: "Facturada" };
     for (const claimRowStatus of [null, "Draft", "Annulled"]) {
       expect(queueRowState(input({ history: { hasRows: true, claimRowStatus } }))).toEqual(expected);
       expect(queueRowState(input({ history: { hasRows: true, claimRowStatus }, lock: OTHER }))).toEqual(expected);
@@ -256,6 +256,8 @@ describe("queueRowState — §9.2-B, one test per row", () => {
     const row = queueRowState(input({ claim: claim({ status }), lock: MINE }));
     expect(row.state).toBe("ERROR");
     expect(row.reason).toBe("unknown_status");
+    expect(row.message).toBe("Estado desconocido: no la facture; avise a administración");
+    expect(row.message).not.toContain(status || "\u0000");
     expect(canBill(row.state)).toBe(false);
   });
 });

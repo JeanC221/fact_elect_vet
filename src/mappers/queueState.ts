@@ -225,7 +225,7 @@ function fromClaimStatus(claim: QueueClaimInput, history: QueueHistoryInput, sta
       return {
         state: "ERROR",
         reason: "unknown_status",
-        message: trimMessage(`Estado de emisión no reconocido: ${claim.status}`, "Estado de emisión no reconocido"),
+        message: "Estado desconocido: no la facture; avise a administración",
       };
   }
 }
@@ -247,7 +247,7 @@ export function queueRowState(input: QueueStateInput): QueueRowState {
   }
   if (history.hasRows) {
     // B9 — no claim to guard it: offering it would let `acquireInvoiceClaim` stamp a second invoice.
-    return { state: "FACTURADO", reason: "legacy_history", message: "Facturada (registro sin claim)" };
+    return { state: "FACTURADO", reason: "legacy_history", message: "Facturada" };
   }
   return billable({ state: "PENDIENTE", reason: null, message: null }, lock, now);
 }

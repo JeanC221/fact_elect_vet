@@ -116,7 +116,7 @@ const QS = {
   UNKNOWN: { state: "ERROR", reason: "unknown", message: "Siigo no respondió (HTTP 504) al crear la factura; el resultado no se pudo confirmar", since: minsAgo(40) },
   ANN_UNCONF: { state: "ERROR", reason: "annulment_unconfirmed", message: "La nota crédito no fue aceptada; la factura sigue vigente", invoiceId: guid(2031) },
   REBILL: { state: "PENDIENTE", reason: "rebill", message: `Factura anulada (nota crédito ${guid(88)}); puede refacturarse`, creditNoteId: guid(88) },
-  UNK_STATUS: { state: "ERROR", reason: "unknown_status", message: "Estado de emisión no reconocido: stale_lock" },
+  UNK_STATUS: { state: "ERROR", reason: "unknown_status", message: "Estado desconocido: no la facture; avise a administración" },
   FACT: (n) => ({ state: "FACTURADO", reason: null, message: null, invoiceId: guid(n) }),
 };
 

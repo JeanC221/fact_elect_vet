@@ -170,7 +170,7 @@ describe("partitionQueueRows", () => {
 });
 
 describe("13.12 — fallback filter from the last verified server state", () => {
-  const LEGACY = S("FACTURADO", "legacy_history", "Facturada (registro sin claim)"); // B9: no claim
+  const LEGACY = S("FACTURADO", "legacy_history", "Facturada"); // B9: no claim
   const INVOICED = S("FACTURADO", null, null);
   const live = [row("P", CASES.PENDIENTE), row("F", INVOICED), row("L", LEGACY), row("R", CASES.REBILL)];
   const ids = (r: { rows: ConsultationQueueRow[] }) => r.rows.map((x) => x.id);
