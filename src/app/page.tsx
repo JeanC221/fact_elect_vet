@@ -50,7 +50,7 @@ import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse 
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
 import { EMISSION_GATE_MESSAGES } from "@/mappers/emissionModeState";
-import { useConsultationQueue } from "@/hooks/useConsultationQueue";
+import { resolvePollMs, useConsultationQueue } from "@/hooks/useConsultationQueue";
 import { useInvoiceHistoryPage } from "@/hooks/useInvoiceHistoryPage";
 import { loadOriginalInvoiceEntries } from "@/mappers/invoiceHistoryPage";
 import { useEditLock } from "@/hooks/useEditLock";
@@ -458,7 +458,7 @@ export default function HomePage() {
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} />
+          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} />
         )}
         {tab === "creditNotes" && (
           <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue, countByQueueFilter, filterByQueueFilter } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -39,20 +39,23 @@ function tr(markup: string, id: string): string {
   return m;
 }
 
-const facturarDisabled = (rowHtml: string): boolean => /<button[^>]*disabled=""[^>]*>[^<]*<svg[\s\S]*?Facturar/.test(rowHtml);
+const facturarDisabled = (rowHtml: string): boolean => /<button[^>]*disabled=""[^>]*>Facturar</.test(rowHtml);
 
 describe("ConsultationQueue — server billing state per row (5.7)", () => {
   const rows = Object.entries(CASES).map(([id, q]) => row(id, q));
   const markup = html(rows);
 
   it("shows a badge and the server's message for each state", () => {
-    expect(tr(markup, "PENDIENTE")).toContain("Pendiente");
+    // T14 14.5 (Q-03): the badge says who and the line under it says what to do, in 12 px; the server's own texts are untouched.
+    expect(tr(markup, "PENDIENTE")).toContain("Por facturar");
     expect(tr(markup, "REBILL")).toContain("puede refacturarse");
-    expect(tr(markup, "EDITING")).toContain("En edición");
-    expect(tr(markup, "EDITING")).toContain("Abierta en otro puesto (recepción) desde 10:30");
-    expect(tr(markup, "EMITTING")).toContain("En proceso");
-    expect(tr(markup, "EMITTING")).toContain("Emitiéndose desde 10:30");
-    expect(tr(markup, "UNKNOWN")).toContain("Error");
+    expect(tr(markup, "EDITING")).toContain("La está revisando otro puesto");
+    expect(tr(markup, "EDITING")).toContain("desde las 10:30 · puede abrirla igual");
+    expect(tr(markup, "EMITTING")).toContain("Emitiendo");
+    expect(tr(markup, "EMITTING")).toContain("desde las 10:30");
+    expect(tr(markup, "UNKNOWN")).toContain("Resultado sin confirmar");
+    expect(tr(markup, "UNKNOWN")).toContain("No la facture de nuevo");
+    expect(tr(markup, "ORPHAN")).toContain("No la facture de nuevo");
     expect(tr(markup, "ORPHAN")).toContain("revisión automática");
   });
 
@@ -75,12 +78,13 @@ describe("ConsultationQueue — server billing state per row (5.7)", () => {
     expect(facturarDisabled(tr(m, "DONE"))).toBe(true);
   });
 
-  it("M.8 (Q2): a row without server state is «Sin verificar» with «Facturar» disabled («Verificando estado…»)", () => {
+  it("M.8 (Q2): a row without server state is «Sin verificar» with «Facturar» disabled and the reason on the row", () => {
     const m = html([row("X", null), row("Y"), row("Z", CASES.PENDIENTE)]);
     for (const id of ["X", "Y"]) {
       expect(tr(m, id)).toContain("Sin verificar");
       expect(facturarDisabled(tr(m, id)), id).toBe(true);
-      expect(tr(m, id)).toContain("Verificando estado…");
+      expect(tr(m, id)).toContain("No se pudo comprobar · espere o recargue");
+      expect(tr(m, id)).not.toContain("Verificando estado");
     }
     expect(facturarDisabled(tr(m, "Z"))).toBe(false);
   });
@@ -95,9 +99,10 @@ describe("ConsultationQueue — server billing state per row (5.7)", () => {
   });
 
   it("shows the hidden-invoiced counter and the persistent unverified warning only when told to", () => {
-    expect(html([row("A", CASES.PENDIENTE)], { hiddenInvoiced: 3 })).toContain("3 facturadas ocultas");
-    expect(html([row("A", CASES.PENDIENTE)], { hiddenInvoiced: 1 })).toContain("1 facturada oculta");
-    expect(html([row("A", CASES.PENDIENTE)])).not.toContain("ocultas");
+    expect(html([row("A", CASES.PENDIENTE)], { hiddenInvoiced: 3 })).toContain("3 ya facturadas");
+    expect(html([row("A", CASES.PENDIENTE)], { hiddenInvoiced: 1 })).toContain("1 ya facturada");
+    expect(html([row("A", CASES.PENDIENTE)], { hiddenInvoiced: 3, onShowHistory: () => {} })).toContain("ver en el Historial");
+    expect(html([row("A", CASES.PENDIENTE)])).not.toContain("ya facturada");
     expect(html([row("A")], { stateUnverified: true })).toContain("No se pudo verificar el estado de facturación");
     expect(html([row("A", CASES.PENDIENTE)])).not.toContain("No se pudo verificar");
   });
@@ -231,10 +236,10 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("renders «Por facturar» active by default, with the three counts visible and the in-progress rows out of the table", () => {
     const m = html(mixed);
     expect(m).toContain("Por facturar (3)");
-    expect(m).toContain("En curso en Provet (2)");
+    expect(m).toContain("Sin finalizar en Provet (2)");
     expect(m).toContain("Todas (5)");
-    expect(m).toMatch(/aria-selected="true"[^>]*>Por facturar/);
-    expect(m).toContain("3 consultas");
+    expect(m).toMatch(/aria-checked="true"[^>]*>Por facturar/);
+    expect(m).toContain("3 por facturar");
     expect(m).toContain('title="C1"');
     expect(m).not.toContain('title="P1"');
   });
@@ -242,7 +247,37 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   it("keeps the in-progress count visible even when nothing is ready to bill", () => {
     const m = html([pend("P1")]);
     expect(m).toContain("Por facturar (0)");
-    expect(m).toContain("En curso en Provet (1)");
-    expect(m).toContain("Sin consultas por facturar.");
+    expect(m).toContain("Sin finalizar en Provet (1)");
+    expect(m).toContain("No hay consultas por facturar");
+    expect(m).toContain("Hay 1 consulta sin finalizar en Provet.");
+  });
+
+  it("Q-04: the filter is called «Sin finalizar en Provet» everywhere — «En curso» is gone", () => {
+    const m = html(mixed);
+    expect(m).toContain("Sin finalizar en Provet (2)");
+    expect(m).not.toContain("En curso");
+  });
+
+  it("Q-05: «Todas» and «Sin finalizar» empty states never claim «Sin consultas pendientes»", () => {
+    expect(html([])).not.toContain("Sin consultas pendientes");
+    expect(html([], { refreshSeconds: 20 })).toContain("La lista se actualiza sola cada 20 segundos.");
+    expect(html([], { refreshSeconds: 20 })).toContain("avise a administración");
+  });
+
+  it("Q-02: while loading with no rows, a skeleton replaces the rows and no «Facturar» button exists yet", () => {
+    const m = html([], { isInitialLoading: true });
+    expect(m).toContain("Trayendo consultas de Provet…");
+    expect(m).toContain("Cargando consultas desde Provet…");
+    expect(m).toContain('aria-busy="true"');
+    expect(m).not.toContain("Facturar<");
+  });
+});
+
+describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
+  it("«dd/MM» y «HH:mm», sin año", () => {
+    expect(formatQueueDate(new Date("2026-10-18T15:12:00Z"))).toEqual({ day: "18/10", time: "10:12" });
+  });
+  it("las 21:00 de Colombia siguen siendo el mismo día (no el siguiente en UTC)", () => {
+    expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18/10", time: "21:00" });
   });
 });

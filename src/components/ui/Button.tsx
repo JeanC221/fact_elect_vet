@@ -4,14 +4,14 @@ export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "icon
 export type ButtonSize = "sm" | "md" | "lg";
 
 const BASE =
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-transparent font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45";
+  "inline-flex items-center justify-center gap-1.5 rounded-md border font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-clinical-blue text-pure-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active",
+  primary: "border-transparent bg-clinical-blue text-pure-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active",
   secondary: "border-input-border bg-pure-white text-slate-text hover:bg-cool-grey",
-  danger: "bg-danger text-pure-white hover:bg-danger-hover",
-  ghost: "bg-transparent text-clinical-blue hover:bg-info-bg",
-  icon: "bg-transparent text-muted hover:bg-cool-grey hover:text-slate-text",
+  danger: "border-transparent bg-danger text-pure-white hover:bg-danger-hover",
+  ghost: "border-transparent bg-transparent text-clinical-blue hover:bg-info-bg",
+  icon: "border-transparent bg-transparent text-muted hover:bg-cool-grey hover:text-slate-text",
 };
 
 // Alturas del sistema (§15.3): 28 en tablas · 32 normal · 40 acción principal de un panel o ventana.

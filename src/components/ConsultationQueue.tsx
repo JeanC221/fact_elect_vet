@@ -1,15 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Clock, FileText, Loader2, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, RefreshCw, Search } from "lucide-react";
 import { QueueStateBadge } from "./QueueStateBadge";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { canBillState } from "@/mappers/queueStateWire";
 import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
 import {
   formatCOP,
-  formatDate,
   type ConsultationQueueRow,
 } from "@/mappers/consultationQueue";
 
@@ -26,13 +30,19 @@ interface ConsultationQueueProps {
   hiddenInvoiced?: number;
   /** Task 5.7: billing state could not be verified — persistent warning, rows filtered by history. */
   stateUnverified?: boolean;
+  /** T14 Q-01: «N ya facturadas · ver en el Historial» lleva a esa pestaña. */
+  onShowHistory?: () => void;
+  /** T14 Q-03: administración ve el texto técnico del servidor, plegado, bajo el estado. */
+  isAdmin?: boolean;
+  /** T14 Q-05: cada cuántos segundos se actualiza sola la lista (el sondeo del hook). */
+  refreshSeconds?: number;
 }
 
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
 export type QueueFilter = "closed" | "pending" | "all";
 export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
   { id: "closed", label: "Por facturar" },
-  { id: "pending", label: "En curso en Provet" },
+  { id: "pending", label: "Sin finalizar en Provet" },
   { id: "all", label: "Todas" },
 ];
 
@@ -52,7 +62,14 @@ export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFi
 }
 
 /** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
-export const UNVERIFIED_ROW_TITLE = "Verificando estado… No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
+export const UNVERIFIED_ROW_TITLE = "No se pudo comprobar el estado de esta consulta. No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
+
+/** «18/10» y «10:12» en hora de Colombia (UTC-5): la fecha en la cola va sin año y con la hora, para distinguir las del mismo día. */
+export function formatQueueDate(value: Date): { day: string; time: string } {
+  const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).formatToParts(new Date(value));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return { day: `${get("day")}/${get("month")}`, time: `${get("hour")}:${get("minute")}` };
+}
 
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
 const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | number | Date> = {
@@ -64,7 +81,67 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
   createdAt: (r) => r.createdAt,
 };
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false }: ConsultationQueueProps) {
+const COLUMNS = 8;
+const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
+const TD = "px-2.5 py-1.5 align-middle";
+
+function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null): string {
+  if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
+  const n = counts[filter];
+  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
+  return syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
+}
+
+/** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
+function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, onClearSearch }: { filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
+  if (search.trim()) {
+    return (
+      <EmptyState
+        icon={<Search />}
+        title={`Sin resultados para «${search.trim()}»`}
+        action={<Button variant="secondary" size="sm" onClick={onClearSearch}>Borrar búsqueda</Button>}
+      >
+        Revise el nombre o el número de consulta, o borre la búsqueda.
+      </EmptyState>
+    );
+  }
+  const auto = refreshSeconds ? `La lista se actualiza sola cada ${refreshSeconds} segundos.` : "La lista se actualiza sola.";
+  if (filter === "closed") {
+    const waiting = counts.pending;
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas por facturar">
+        <span className="flex flex-col gap-1">
+          <span>
+            Todo lo finalizado en Provet ya está facturado.
+            {waiting > 0 && ` Hay ${waiting} ${waiting === 1 ? "consulta sin finalizar" : "consultas sin finalizar"} en Provet.`}
+          </span>
+          <span>Si esperaba ver consultas, avise a administración.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
+  if (filter === "pending") {
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin finalizar en Provet">
+        <span className="flex flex-col gap-1">
+          <span>Las ventas abiertas en Provet aparecen aquí hasta que las finalicen.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
+  return (
+    <EmptyState icon={<Info />} title="No hay consultas">
+      <span className="flex flex-col gap-1">
+        <span>Provet no devolvió consultas{syncWindowDays ? ` de los últimos ${syncWindowDays} días` : ""}. Si esperaba ver consultas, avise a administración.</span>
+        <span className="text-xs">{auto}</span>
+      </span>
+    </EmptyState>
+  );
+}
+
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -95,119 +172,119 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   }, [sorted, page, pageSize]);
 
   const handleSort = (column: SortColumn) => { setSort((s) => nextSortState(s, column)); setPage(1); };
-  const TH = "border-r border-grid-line px-3 py-2 text-left";
+  const loadingEmpty = pagedRows.length === 0 && isInitialLoading;
+  const showEmpty = pagedRows.length === 0 && !isInitialLoading;
+  const clearSearch = () => { setSearch(""); setPage(1); };
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
-      <div className="flex items-center justify-between border-b border-grid-line px-3 py-2">
-        <h2 className="text-base font-semibold text-slate-text">Cola de Consultas</h2>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">
-            {filtered.length} consultas{syncWindowDays ? ` · últimos ${syncWindowDays} días` : ""}
-          </span>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted" aria-hidden="true" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Cliente, paciente o consulta..."
-              className="w-56 rounded-md border border-grid-line bg-pure-white py-1 pl-7 pr-2 text-xs text-slate-text focus:border-clinical-blue focus:outline-none"
-            />
-          </div>
-          {onRefresh && (
-            <button type="button" onClick={onRefresh} disabled={isRefreshing} className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey disabled:opacity-40">
-              <RefreshCw className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`} aria-hidden="true" /> Refrescar Atenciones
-            </button>
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
+        <h2 className="text-base font-semibold text-slate-text">Cola de consultas</h2>
+        <span className="flex items-center gap-1.5 text-[13px] text-muted">
+          {loadingEmpty ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
+              Trayendo consultas de Provet…
+            </>
+          ) : (
+            queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays)
           )}
-        </div>
+        </span>
+        <span className="flex-1" />
+        <label className="relative">
+          <span className="sr-only">Buscar en la cola</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder="Cliente, paciente o n.º de consulta"
+            className="h-8 w-[280px] rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
+          />
+        </label>
+        {onRefresh && (
+          <Button variant="secondary" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar desde Provet
+          </Button>
+        )}
       </div>
 
       {stateUnverified && (
-        <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-3 py-1.5 text-xs font-medium text-status-draft-text">
-          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs font-medium text-status-draft-text">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           No se pudo verificar el estado de facturación. Se muestra la lista según el historial; revise antes de facturar.
         </div>
       )}
-      {hiddenInvoiced > 0 && (
-        <div className="border-b border-grid-line px-3 py-1 text-2xs text-muted">
-          {hiddenInvoiced} {hiddenInvoiced === 1 ? "facturada oculta" : "facturadas ocultas"}
-        </div>
-      )}
 
-      <div role="tablist" aria-label="Filtro de la cola" className="flex shrink-0 items-center gap-1 border-b border-grid-line px-3 py-1.5">
-        {QUEUE_FILTER_OPTIONS.map((opt) => {
-          const active = queueFilter === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => { setQueueFilter(opt.id); setPage(1); }}
-              className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${active ? "border-clinical-blue bg-clinical-blue text-white" : "border-grid-line text-muted hover:bg-cool-grey"}`}
-            >
-              {opt.label} ({counts[opt.id]})
-            </button>
-          );
-        })}
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2">
+        <SegmentedControl
+          label="Filtrar la cola"
+          value={queueFilter}
+          onChange={(id) => { setQueueFilter(id); setPage(1); }}
+          options={QUEUE_FILTER_OPTIONS.map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
+        />
+        {queueFilter === "pending" && (
+          <span className="flex items-center gap-1.5 text-[13px] text-muted">
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Por facturar».
+          </span>
+        )}
+        <span className="flex-1" />
+        {hiddenInvoiced > 0 && queueFilter !== "pending" && (
+          <span className="text-[13px] text-muted">
+            {onShowHistory ? (
+              <button type="button" onClick={onShowHistory} className="text-clinical-blue underline-offset-2 hover:underline">
+                {hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"} · ver en el Historial
+              </button>
+            ) : (
+              <>{hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"}</>
+            )}
+          </span>
+        )}
       </div>
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto">
-        <table className="w-full table-fixed border-collapse text-xs">
-          <thead className="sticky top-0 z-10 bg-pure-white">
+      <div className="scrollbar-thin flex-1 overflow-auto">
+        <table className="w-full border-collapse text-[13px]">
+          <thead className="sticky top-0 z-10 bg-cool-grey">
             <tr className="border-b border-grid-line">
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={TH} />
-              <th className={`${TH} font-semibold text-muted`}>Estado</th>
-              <th className="px-3 py-2" />
+              <th className={TH}>Estado</th>
+              <th className={TH}><span className="sr-only">Acción</span></th>
             </tr>
           </thead>
+          {loadingEmpty ? (
+            <TableSkeleton rows={10} columns={COLUMNS} label="Cargando consultas desde Provet…" />
+          ) : (
           <tbody>
-            {pagedRows.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-muted">
-                  {isInitialLoading ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                      Cargando consultas desde Provet…
-                    </span>
-                  ) : search.trim() ? (
-                    "Sin resultados para la búsqueda."
-                  ) : queueFilter === "closed" ? (
-                    "Sin consultas por facturar."
-                  ) : queueFilter === "pending" ? (
-                    "Sin consultas en curso en Provet."
-                  ) : (
-                    "Sin consultas pendientes."
-                  )}
-                </td>
-              </tr>
-            ) : (
-              pagedRows.map((row) => (
+            {pagedRows.map((row) => {
+              const date = formatQueueDate(row.createdAt);
+              // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
+              const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
+              return (
                 <tr
                   key={row.id}
-                  className="border-b border-grid-line hover:bg-cool-grey"
+                  className="h-11 border-b border-grid-line hover:bg-cool-grey"
                 >
-                  <td className="truncate px-3 py-2 font-medium text-slate-text" title={row.id}>
-                    {row.id}
+                  <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={row.id}>
+                    #{row.id}
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2">
-                    <div className="truncate text-slate-text" title={row.clientName}>
+                  <td className={TD}>
+                    <div className="max-w-[190px] truncate text-slate-text" title={row.clientName}>
                       {row.clientName}
                     </div>
-                    <div className="truncate text-muted" title={row.clientDoc}>
+                    <div className="max-w-[190px] truncate text-xs text-muted" title={row.clientDoc}>
                       {row.clientDoc}
                     </div>
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">
+                  <td className={`${TD} text-slate-text`}>
                     {row.patientName}
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 font-medium text-slate-text">
+                  <td className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
                     {/* C-3(c): must go through formatCOP like every other
                         rendering of this same amount (the drawer's "Monto
                         pagado", the mismatch/reversal badges below). Printing
@@ -219,7 +296,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         as a separate badge, so the two amounts sit side by side. */}
                     {row.totalMismatch && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-2xs font-medium text-status-rejected-text"
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-rejected-text"
                         title={`La factura de Provet dice ${formatCOP(row.totalMismatch.expectedTotal)} y sus líneas suman ${formatCOP(row.totalMismatch.itemsTotal)}.`}
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -231,7 +308,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         dos importes de Provet son correctos, no hay nada que revisar. */}
                     {row.fullyReversed && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-2xs font-medium text-status-draft-text"
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-draft-text"
                         title="Esta consulta fue facturada y luego revertida por completo con una nota crédito por el mismo importe. No hay nada que emitir."
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -245,7 +322,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         emitted at its gross amount. */}
                     {row.hasCreditNote && !row.totalMismatch && !row.fullyReversed && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-2xs font-medium text-status-rejected-text"
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-rejected-text"
                         title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria."
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -253,26 +330,34 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       </div>
                     )}
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 text-slate-text">
+                  <td className={`${TD} text-slate-text`}>
                     {row.paymentMethod}
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 text-muted">
-                    {formatDate(row.createdAt)}
+                  <td className={`${TD} whitespace-nowrap text-slate-text`}>
+                    {date.day} <span className="text-muted">{date.time}</span>
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 text-center">
-                    <div className="flex flex-col items-center gap-1">
-                      <QueueStateBadge queueState={row.queueState} />
-                      {row.provetStatus === "pending" && (
-                        <span className="inline-flex items-center gap-0.5 text-2xs text-muted">
-                          <Clock className="h-3 w-3" aria-hidden="true" />
-                          Sin finalizar en Provet
-                        </span>
-                      )}
-                    </div>
+                  <td className={TD}>
+                    {openInProvet ? (
+                      <div className="flex flex-col items-start gap-0.5">
+                        <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>Sin finalizar en Provet</Badge>
+                        <span className="text-xs text-muted">Finalícela en Provet para facturar</span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-start gap-0.5">
+                        <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
+                        {row.provetStatus === "pending" && (
+                          <span className="inline-flex items-center gap-0.5 text-xs text-muted">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            Sin finalizar en Provet
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
-                  <td className="border-l border-grid-line px-3 py-2 text-center">
-                    <button
-                      type="button"
+                  <td className={`${TD} text-right`}>
+                    <Button
+                      variant="primary"
+                      size="sm"
                       onClick={() => {
                         try { onInvoiceClick?.(row.id); }
                         catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", row.id, err); }
@@ -304,17 +389,17 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                           ? "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar."
                           : undefined
                       }
-                      className="inline-flex items-center gap-1 rounded-md bg-clinical-blue px-2 py-1 text-xs font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <FileText className="h-3 w-3" aria-hidden="true" />
                       Facturar
-                    </button>
+                    </Button>
                   </td>
                 </tr>
-              ))
-            )}
+              );
+            })}
           </tbody>
+          )}
         </table>
+        {showEmpty && <QueueEmpty filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
       </div>
 
       <Pagination

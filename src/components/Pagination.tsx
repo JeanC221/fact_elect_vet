@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 
 export const PAGE_SIZE_OPTIONS = [15, 25, 50] as const;
 export type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
@@ -29,51 +30,36 @@ export function Pagination({
   const canNext = page < totalPages;
 
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-grid-line bg-pure-white px-3 py-2 text-xs">
-      <div className="text-muted">
-        Mostrando <span className="font-medium text-slate-text">{start}</span>
-        –<span className="font-medium text-slate-text">{end}</span> de{" "}
-        <span className="font-medium text-slate-text">{total}</span> registros
+    <div className="flex shrink-0 items-center gap-3 border-t border-grid-line bg-pure-white px-4 py-2 text-[13px] text-muted">
+      <div>
+        {total === 0 ? (
+          <>Mostrando <b className="font-semibold text-slate-text">0</b> de <b className="font-semibold text-slate-text">0</b></>
+        ) : (
+          <>Mostrando <b className="font-semibold text-slate-text">{start}–{end}</b> de <b className="font-semibold text-slate-text">{total}</b></>
+        )}
       </div>
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-1 text-muted">
-          Filas:
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="rounded-md border border-grid-line bg-pure-white px-1 py-0.5 text-xs text-slate-text focus:border-clinical-blue focus:outline-none"
-          >
-            {PAGE_SIZE_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onPageChange(page - 1)}
-            disabled={!canPrev}
-            className="rounded-md border border-grid-line p-1 text-slate-text disabled:cursor-not-allowed disabled:opacity-40 hover:bg-cool-grey"
-            aria-label="Página anterior"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="text-slate-text">
-            {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            onClick={() => onPageChange(page + 1)}
-            disabled={!canNext}
-            className="rounded-md border border-grid-line p-1 text-slate-text disabled:cursor-not-allowed disabled:opacity-40 hover:bg-cool-grey"
-            aria-label="Página siguiente"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+      <span className="flex-1" />
+      <label className="flex items-center gap-2">
+        Filas por página
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          className="h-[30px] rounded-md border border-input-border bg-pure-white px-2 text-[13px] text-slate-text"
+        >
+          {PAGE_SIZE_OPTIONS.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button variant="icon" size="sm" onClick={() => onPageChange(page - 1)} disabled={!canPrev} aria-label="Página anterior">
+        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+      </Button>
+      <span className="text-slate-text">Página {page} de {totalPages}</span>
+      <Button variant="icon" size="sm" onClick={() => onPageChange(page + 1)} disabled={!canNext} aria-label="Página siguiente">
+        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+      </Button>
     </div>
   );
 }

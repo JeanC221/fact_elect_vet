@@ -8394,7 +8394,34 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   total, «ya facturadas hoy») es 14.5. Tests: `EmissionModeTag.test.ts` (4). Script de captura: las pestañas ahora son `role="tab"`
   (`getByRole("tab", …)`) y «Historial de facturas». Capturas: `docs/ui/despues/14.4/` (grupos `cola` y `drawer`, 60, 0 fallos) vs
   `docs/ui/antes/02-cola-*` y `03-drawer-modo-*`. Gates: `tsc` ✓ · `vitest` 4257 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
+- [x] **14.5 — Cola** (Q-01…Q-05) — Sonnet · `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `Pagination.tsx`, `SortableHeader.tsx`
+  **Hecho (2026-10-20):** Q-01: «Cola de consultas» + subtítulo («22 por facturar · últimos 30 días»), búsqueda con etiqueta
+  («Cliente, paciente o n.º de consulta»), «Actualizar desde Provet» (`Button`), filtros en `SegmentedControl` («Por facturar /
+  Sin finalizar en Provet / Todas» con conteos), Total alineado a la derecha con cifras tabulares, fecha «20/10 08:15» (hora de
+  Colombia, `formatQueueDate`), «N ya facturadas · ver en el Historial» (enlace → pestaña Historial, `onShowHistory`), cabeceras con
+  `aria-sort`, 12–13 px (nada de `text-2xs` en la cola), «Consulta» como «#id». Q-02: `TableSkeleton` + «Trayendo consultas de
+  Provet…» (sin «Facturar» hasta que hay filas). Q-03: `queueStatusView` (insignia + línea de 12 px): «Por facturar», «La está
+  revisando Camila · desde las 10:30 · puede abrirla igual», «Emitiendo · Camila», «Resultado sin confirmar · No la facture de
+  nuevo», «Rechazada por la DIAN», «Sin verificar · No se pudo comprobar · espere o recargue» (el `title` del botón ya no dice
+  «Verificando estado…»); ícono giratorio solo en «Emitiendo» y con `motion-safe`; el texto crudo del servidor (`last_error`,
+  «registro sin claim», ids) sale de la fila y va a «Detalle técnico» plegado **solo para admin** (`isAdmin`). Q-04: filtro
+  «Sin finalizar en Provet», fila «Finalícela en Provet para facturar» y línea explicativa arriba. Q-05: `EmptyState` por filtro
+  (nunca «Sin consultas pendientes» en «Todas»), «Borrar búsqueda», «La lista se actualiza sola cada N segundos» (N = el sondeo
+  real del hook, `resolvePollMs` exportado). `Pagination` (compartida con Historial, Catálogo y Ajustes): «Mostrando 1–15 de 37»,
+  «Filas por página», «Página 1 de 3», botones `Button` icon. Corrección heredada de 14.2: `Button` secundario perdía el borde
+  (`border-transparent` en la base ganaba a `border-input-border`); ahora el transparente va solo en primary/danger/ghost/icon.
+  **Desvíos del mockup (a propósito):** (1) «ya facturadas» **sin «hoy»**: `hiddenInvoiced` cuenta la ventana de la cola (últimos N
+  días), no el día; decir «hoy» sería falso. (2) **Sin «Facturada · FE-1-2187»**: la cola solo trae el id de Siigo (GUID), no el
+  número; la insignia dice «Facturada». (3) **Sin «actualizada 10:41»** en el subtítulo/vacío: el hook no guarda la hora del
+  último sondeo (es de 14.6). (4) Textos de `queueState.ts`/`consultationQueueCache.ts` intactos (microtarea de textos); «rebill»
+  muestra «Factura anulada · puede refacturarse» y deja el mensaje con el id en «Detalle técnico». (5) Sin ícono en «Facturar»
+  (como el mockup). Tests: `ConsultationQueue.test.ts` actualizado **a propósito** donde el texto cambió («Pendiente» → «Por
+  facturar», «En curso en Provet» → «Sin finalizar en Provet», «ocultas» → «ya facturadas», `aria-selected` → `aria-checked`,
+  «Sin consultas por facturar.» → «No hay consultas por facturar», «Verificando estado…» → «No se pudo comprobar…», y el helper
+  `facturarDisabled` ya no busca el `<svg>` del botón) + casos nuevos (Q-02, Q-04, Q-05, `formatQueueDate`); `t8StaffNamesUi`
+  intacto (`queueStateDetail` se conserva). Script de captura: filtros ahora `role="radio"`, placeholder y «Actualizar desde
+  Provet». Capturas: `docs/ui/despues/14.5/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-*`. Gates: `tsc` ✓ ·
+  `vitest` 4262 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
 - [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
 - [x] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)

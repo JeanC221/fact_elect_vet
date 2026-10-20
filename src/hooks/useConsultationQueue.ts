@@ -63,7 +63,7 @@ const FETCH_ERROR: TranslatedError = {
  * Poll interval, shared by the timer and the throttle so both agree on what
  * "too soon" means. Floor of 5s guards against a misconfigured env var.
  */
-function resolvePollMs(): number {
+export function resolvePollMs(): number {
   const configured = Number(process.env.NEXT_PUBLIC_QUEUE_POLL_MS);
   return Number.isFinite(configured) && configured >= 5_000 ? configured : 20_000;
 }

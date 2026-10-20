@@ -15,7 +15,7 @@ async function gotoQueue(page, wait = "48213") {
 }
 async function openDrawer(page, id = ROW) {
   // The row may sit on another filter segment.
-  if (!(await page.locator("tr", { hasText: id }).count())) await page.getByRole("tab", { name: /Todas/ }).click();
+  if (!(await page.locator("tr", { hasText: id }).count())) await page.getByRole("radio", { name: /Todas/ }).click();
   await rowBtn(page, id).click();
   await waitText(page, `Facturar consulta #${id}`);
   await sleep(900);
@@ -113,16 +113,16 @@ async function groupCola() {
     await shot(page, "02-cola", "lista-por-facturar", { pantalla: "Cola de Consultas", estado: "Lista con datos (filtro «Por facturar»)", como: "Fixture de 33 consultas (24 finalizadas, 6 en curso, 3 facturadas ocultas) con todos los estados de cola" }, { hd: true });
     const ov = await L.pageOverflow(page);
     if (ov.v || ov.h) console.log("   ! desbordamiento de página", ov);
-    await page.getByRole("tab", { name: /En curso en Provet/ }).click();
+    await page.getByRole("radio", { name: /Sin finalizar en Provet/ }).click();
     await sleep(500);
     await shot(page, "02-cola", "filtro-en-curso", { pantalla: "Cola de Consultas", estado: "Filtro «En curso en Provet»", como: "Clic en el segmento" });
-    await page.getByRole("tab", { name: /Todas/ }).click();
+    await page.getByRole("radio", { name: /Todas/ }).click();
     await sleep(500);
     await shot(page, "02-cola", "filtro-todas", { pantalla: "Cola de Consultas", estado: "Filtro «Todas»", como: "Clic en el segmento" });
-    await page.getByRole("tab", { name: /Por facturar/ }).click();
+    await page.getByRole("radio", { name: /Por facturar/ }).click();
     await page.getByRole("button", { name: /Filas|15/ }).first().isVisible().catch(() => {});
     // Foco visible con teclado (14.1): Tab hasta el buscador y hasta un botón de fila
-    await page.getByPlaceholder("Cliente, paciente o consulta...").focus();
+    await page.getByPlaceholder("Cliente, paciente o n.º de consulta").focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await sleep(200);
@@ -136,16 +136,16 @@ async function groupCola() {
     const next = page.getByRole("button", { name: /siguiente|Siguiente|›|>/ }).last();
     if (await next.isEnabled().catch(() => false)) { await next.click(); await sleep(400); }
     await shot(page, "02-cola", "pagina-2", { pantalla: "Cola de Consultas", estado: "Segunda página de «Por facturar»", como: "Clic en la flecha de paginación" });
-    await page.getByPlaceholder("Cliente, paciente o consulta...").fill("zzzz-no-existe");
+    await page.getByPlaceholder("Cliente, paciente o n.º de consulta").fill("zzzz-no-existe");
     await sleep(500);
     await shot(page, "02-cola", "busqueda-sin-resultados", { pantalla: "Cola de Consultas", estado: "Búsqueda sin resultados", como: "Texto «zzzz-no-existe» en el buscador" });
-    await page.getByPlaceholder("Cliente, paciente o consulta...").fill("");
+    await page.getByPlaceholder("Cliente, paciente o n.º de consulta").fill("");
     // Hover a disabled «Facturar» to show the tooltip-only explanation
     await page.locator("tr", { hasText: "48215" }).getByRole("button", { name: "Facturar" }).hover({ force: true });
     await sleep(1500);
     await shot(page, "02-cola", "boton-deshabilitado-hover", { pantalla: "Cola de Consultas", estado: "«Facturar» deshabilitado (solo explicado con title)", como: "Hover sobre la fila emitiéndose en otro puesto" });
     // Manual refresh toast
-    await page.getByRole("button", { name: /Refrescar Atenciones/ }).click();
+    await page.getByRole("button", { name: /Actualizar desde Provet/ }).click();
     await sleep(1200);
     await shot(page, "02-cola", "refresco-toast", { pantalla: "Cola de Consultas", estado: "Toast tras «Refrescar Atenciones»", como: "Clic en Refrescar (respuesta fixture)" });
     await ctx.close();
@@ -153,7 +153,7 @@ async function groupCola() {
   await run("cola vacía por facturar", async () => {
     const rows = F.ROWS.filter((r) => r.provetStatus === "pending");
     const { page, ctx } = await open("admin", { api: { "GET /api/consultations": () => ({ json: F.queueBody(rows) }) } });
-    await gotoQueue(page, "Sin consultas por facturar");
+    await gotoQueue(page, "No hay consultas por facturar");
     await shot(page, "02-cola", "vacia-por-facturar", { pantalla: "Cola de Consultas", estado: "«Por facturar» vacío (solo hay en curso)", como: "Fixture solo con consultas no finalizadas en Provet" });
     await ctx.close();
   });
@@ -532,7 +532,7 @@ async function groupNotas() {
     const { page, ctx } = await open("admin", { api: { "GET /api/credit-note-queue": () => err(502, "requests_limit", "Provet /invoice/ falló (HTTP 429).") } });
     await gotoCn(page);
     await shot(page, "05-notas-credito", "error", { pantalla: "Notas crédito pendientes", estado: "Error al cargar", como: "502 con mensaje real de Provet 429" });
-    await page.getByRole("button", { name: /Cola de Consultas/ }).click();
+    await page.getByRole("tab", { name: /Cola de consultas/ }).click();
     await sleep(500);
     await shot(page, "05-notas-credito", "error-badge-en-cola", { pantalla: "Cola de Consultas", estado: "Badge «!» en la pestaña Notas crédito", como: "Mismo error, vista desde la cola" });
     await ctx.close();
