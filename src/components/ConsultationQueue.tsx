@@ -88,7 +88,7 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
 
 const COLUMNS = 8;
 const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
-const TD = "px-2.5 py-1.5 align-middle";
+const TD = "px-2.5 py-2.5 align-top";
 
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
@@ -262,7 +262,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
       <div className="scrollbar-thin flex-1 overflow-auto">
         <table className="w-full border-collapse text-[13px]">
           <thead className="sticky top-0 z-10 bg-cool-grey">
-            <tr className="border-b border-grid-line">
+            <tr className="border-b border-row-line">
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={TH} />
@@ -284,9 +284,9 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
               return (
                 <tr
                   key={row.id}
-                  className="h-11 border-b border-grid-line hover:bg-cool-grey"
+                  className="group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover"
                 >
-                  <td className={`${TD} whitespace-nowrap font-semibold text-slate-text`} title={row.id}>
+                  <td className={`${TD} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
                     #{row.id}
                   </td>
                   <td className={TD}>
@@ -312,7 +312,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         as a separate badge, so the two amounts sit side by side. */}
                     {row.totalMismatch && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-rejected-text"
+                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-rejected-text"
                         title={`La factura de Provet dice ${formatCOP(row.totalMismatch.expectedTotal)} y sus líneas suman ${formatCOP(row.totalMismatch.itemsTotal)}.`}
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -324,7 +324,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         dos importes de Provet son correctos, no hay nada que revisar. */}
                     {row.fullyReversed && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-draft-text"
+                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-draft-text"
                         title="Esta consulta fue facturada y luego revertida por completo con una nota crédito por el mismo importe. No hay nada que emitir."
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -338,7 +338,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                         emitted at its gross amount. */}
                     {row.hasCreditNote && !row.totalMismatch && !row.fullyReversed && (
                       <div
-                        className="mt-0.5 inline-flex items-center gap-0.5 text-xs font-medium text-status-rejected-text"
+                        className="mt-0.5 flex items-center justify-end gap-0.5 text-xs font-medium text-status-rejected-text"
                         title="Esta consulta tiene una nota crédito real de Provet asociada. Revísela antes de emitir la factura ordinaria."
                       >
                         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -354,12 +354,12 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                   </td>
                   <td className={TD}>
                     {openInProvet ? (
-                      <div className="flex flex-col items-start gap-0.5">
+                      <div className="flex flex-col items-start gap-1">
                         <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>Sin finalizar en Provet</Badge>
                         <span className="text-xs text-muted">Finalícela en Provet para facturar</span>
                       </div>
                     ) : (
-                      <div className="flex flex-col items-start gap-0.5">
+                      <div className="flex flex-col items-start gap-1">
                         <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
                         {row.provetStatus === "pending" && (
                           <span className="inline-flex items-center gap-0.5 text-xs text-muted">

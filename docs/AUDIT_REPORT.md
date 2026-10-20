@@ -8755,9 +8755,10 @@ dueña lo conoce).
     Decisiones ⚠ **resueltas por Jean (2026-10-20, «1. Dale 2. Dale»):** `icon.png` = logo **recortado** al círculo
     (`apple-icon.png` tal cual) y **Notas crédito con título propio** («Notas crédito · Facturación 38 Plus»); 15.3 las aplica.
     Gates: sin cambios en `src/`; ver el mensaje del commit.
-- [ ] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
+- [x] **15.2 — Tabla de la cola** — Sonnet · `ConsultationQueue.tsx`, `tailwind.config.ts` (token `row-line`, ≈ 1,6–2:1; no cambia
   `grid-line` de los demás usos), hover y foco de fila, contenido alineado arriba, más aire en filas de varias líneas; mismos
   textos y botones; tests verdes
+  **Hecho (2026-10-20):** `tailwind.config.ts` (`row-line` #B8C2D0, `row-hover` #EEF3FB; `grid-line` intacto). `ConsultationQueue.tsx`: `TD` → `py-2.5 align-top`; `<tr>` → `group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover` (sin `h-11`); primera celda con `group-focus-within:shadow-[inset_3px_0_0_#0052CC]`; línea bajo el encabezado con `row-line`; `gap-0.5` → `gap-1` en la celda Estado; avisos del total `inline-flex` → `flex justify-end`. Sin `tabIndex`, textos ni lógica cambiados; ningún test tocado. **Sin capturas «después»:** no se arrancó Postgres/`next start` en esta sesión; pendiente de verlas en el preview. Gates: `tsc` ✓ · `vitest` 4354 ✓ (102 skipped) · `next build` ✓.
 - [ ] **15.3 — Título por pantalla e ícono** — Sonnet · `layout.tsx` (`title.template` «%s · Facturación 38 Plus»), `metadata` por
   página (Cola, Historial, Notas crédito no, Ajustes, Credenciales, Catálogo, Perfil, Iniciar sesión), `src/app/icon.png` (+
   `apple-icon.png`) desde el logo; «[PRUEBAS]» en el título cuando el modo es Pruebas **solo si se puede sin tocar lógica** (si
