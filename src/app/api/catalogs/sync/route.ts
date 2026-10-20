@@ -14,6 +14,8 @@ import {
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
+/** Up to CATALOG_MAX_PAGES serial product pages (production account > 1,000 products, C-10). */
+export const maxDuration = 300;
 
 /**
  * Honest contract for what this route actually returns.
