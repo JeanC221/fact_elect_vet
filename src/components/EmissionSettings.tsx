@@ -1,6 +1,8 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { selectClasses } from "@/components/ui/Field";
 import type { SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 
 interface EmissionSettingsProps {
@@ -14,49 +16,45 @@ interface EmissionSettingsProps {
   onSellerChange: (id: number | null) => void;
 }
 
-/** Single labeled select for a required Siigo emission setting, with a status pill. */
+/** Lista cerrada de un ajuste de emisión obligatorio. Sin elegir, lo dice junto a la etiqueta. */
 function SettingSelect({
+  id,
   label,
   hint,
   value,
   options,
   onChange,
 }: {
+  id: string;
   label: string;
   hint: string;
   value: number | null;
   options: { id: number; label: string; disabled?: boolean }[];
   onChange: (id: number | null) => void;
 }) {
-  const configured = value !== null;
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-semibold text-slate-text">{label}</label>
-        {configured ? (
-          <span className="inline-flex items-center gap-1 rounded-md border border-status-accepted-border bg-status-accepted-bg px-2 py-0.5 text-[11px] font-semibold text-status-accepted-text">
-            <CheckCircle2 className="h-3 w-3" /> Configurado
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-0.5 text-[11px] font-semibold text-status-draft-text">
-            <AlertTriangle className="h-3 w-3" /> Sin configurar
-          </span>
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-[13px] font-medium text-slate-text">{label}</label>
+        {value === null && (
+          <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>Sin elegir</Badge>
         )}
       </div>
-      <p className="text-[11px] text-muted">{hint}</p>
       <select
+        id={id}
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-        className="w-full rounded-md border border-grid-line bg-pure-white px-2 py-1.5 text-sm text-slate-text focus:border-clinical-blue focus:outline-none"
-        aria-label={label}
+        className={selectClasses()}
+        aria-describedby={`${id}-help`}
       >
-        <option value="">— Seleccione —</option>
+        <option value="">Elija una opción…</option>
         {options.map((opt) => (
           <option key={opt.id} value={opt.id} disabled={opt.disabled}>
             {opt.label}
           </option>
         ))}
       </select>
+      <p id={`${id}-help`} className="text-xs text-muted">{hint}</p>
     </div>
   );
 }
@@ -76,38 +74,41 @@ export function EmissionSettings({
   const allConfigured = documentTypeId !== null && creditNoteDocumentTypeId !== null && sellerId !== null;
 
   return (
-    <section className="flex flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-3">
-      <div className="flex items-center justify-between border-b border-grid-line pb-2">
-        <h2 className="text-base font-semibold text-slate-text">Configuración de Emisión</h2>
-        {!allConfigured && (
-          <span className="text-[11px] font-semibold text-status-draft-text">
-            Requerido antes de facturar o anular
-          </span>
+    <section className="flex flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-4">
+      <div className="flex items-center justify-between gap-2 border-b border-grid-line pb-2">
+        <h2 className="text-base font-semibold text-slate-text">Configuración de emisión</h2>
+        {allConfigured ? (
+          <Badge tone="ok" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}>Completa</Badge>
+        ) : (
+          <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>Incompleta: se necesita para facturar y anular</Badge>
         )}
       </div>
       {documentTypes.length === 0 && sellers.length === 0 ? (
-        <p className="text-xs text-muted">
-          Sincronice catálogos arriba para ver los tipos de comprobante y vendedores reales de su cuenta Siigo.
+        <p className="text-[13px] text-muted">
+          Use «Sincronizar catálogos» (más abajo, en la tabla de ítems) para ver los comprobantes y vendedores reales de su cuenta de Siigo.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <SettingSelect
-            label="Tipo de comprobante — Factura de Venta (FV)"
-            hint="Usado en cada factura emitida. Debe existir y estar activo en Siigo Nube."
+            id="emission-invoice-doc"
+            label="Comprobante de factura"
+            hint="Se usa en cada factura. Debe estar activo en Siigo Nube."
             value={documentTypeId}
             options={fvTypes.map((d) => ({ id: d.id, label: `${d.name} (${d.code})`, disabled: !d.active }))}
             onChange={onDocumentTypeChange}
           />
           <SettingSelect
-            label="Tipo de comprobante — Nota Crédito (NC)"
-            hint="Usado al anular una factura aceptada por la DIAN."
+            id="emission-credit-note-doc"
+            label="Comprobante de nota crédito"
+            hint="Se usa al anular o devolver."
             value={creditNoteDocumentTypeId}
             options={ncTypes.map((d) => ({ id: d.id, label: `${d.name} (${d.code})`, disabled: !d.active }))}
             onChange={onCreditNoteDocumentTypeChange}
           />
           <SettingSelect
-            label="Vendedor (Siigo)"
-            hint="Vendedor asociado a cada factura emitida desde esta app."
+            id="emission-seller"
+            label="Vendedor en Siigo"
+            hint="Queda asociado a cada factura emitida desde esta app."
             value={sellerId}
             options={sellers.map((s) => ({ id: s.id, label: `${s.first_name} ${s.last_name}`.trim(), disabled: !s.active }))}
             onChange={onSellerChange}

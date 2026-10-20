@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, OctagonAlert } from "lucide-react";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
+import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
 import type { PaymentMappingRow } from "@/mappers/catalogMapping";
 import type { SiigoPaymentType } from "@/schemas/siigo";
 
@@ -15,8 +17,8 @@ interface PaymentMappingProps {
 }
 
 const COLUMNS = [
-  "Método Provet",
-  "Tipo de Pago Siigo",
+  "Método en Provet",
+  "Tipo de pago en Siigo",
   "Categoría",
   "Estado",
 ] as const;
@@ -49,26 +51,25 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
 
   return (
     <section className="flex flex-col rounded-md border border-grid-line bg-pure-white">
-      <div className="flex items-center justify-between border-b border-grid-line px-3 py-2">
-        <h2 className="text-base font-semibold text-slate-text">Métodos de Pago</h2>
-        <span className="text-xs text-muted">
-          {mappedCount}/{rows.length} mapeados
-        </span>
+      <div className="flex items-center gap-3 border-b border-grid-line px-4 py-2.5">
+        <h2 className="text-base font-semibold text-slate-text">Métodos de pago</h2>
+        <span className="text-[13px] text-muted">{mappedCount} de {rows.length} listos</span>
       </div>
       {disabled && (
-        <div className="flex items-start gap-2 border-b border-grid-line bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>Sin catálogo de medios de pago de Siigo en este equipo. Use «Sincronizar catálogos»; mientras tanto el mapeo de pagos no se modifica al guardar.</span>
+        <div className="px-4 pt-3">
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Este equipo no tiene los tipos de pago de Siigo">
+            Pulse «Sincronizar catálogos» en la tabla de ítems. Mientras tanto, los pagos ya guardados no se modifican al guardar.
+          </Alert>
         </div>
       )}
-      <div className="scrollbar-thin max-h-[40vh] overflow-y-auto">
-        <table className="w-full table-fixed border-collapse text-xs">
+      <div className="scrollbar-thin mt-2 max-h-[40vh] overflow-y-auto">
+        <table className="w-full table-fixed border-collapse text-[13px]">
           <thead className="sticky top-0 z-10 bg-pure-white">
             <tr className="border-b border-grid-line">
               {COLUMNS.map((col, i) => (
                 <th
                   key={col}
-                  className={`px-3 py-2 text-left font-semibold text-muted ${
+                  className={`px-3 py-2 text-left text-xs font-semibold text-muted ${
                     i < COLUMNS.length - 1 ? "border-r border-grid-line" : ""
                   }`}
                 >
@@ -81,12 +82,12 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
             {pagedRows.length === 0 ? (
               <tr>
                 <td colSpan={COLUMNS.length} className="px-3 py-6 text-center text-muted">
-                  Sin métodos para mapear.
+                  No hay métodos de pago para conectar.
                 </td>
               </tr>
             ) : (
               pagedRows.map((row) => (
-                <tr key={row.provetMethod} className="border-b border-grid-line hover:bg-cool-grey">
+                <tr key={row.provetMethod} className="border-b border-grid-line align-top hover:bg-cool-grey">
                   <td className="truncate px-3 py-2 font-medium text-slate-text" title={row.provetMethod}>
                     {row.provetMethod}
                   </td>
@@ -97,10 +98,10 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                       onChange={(e) =>
                         onSelect(row.provetMethod, e.target.value ? Number(e.target.value) : null)
                       }
-                      className="w-full rounded-md border border-grid-line bg-pure-white px-1 py-1 text-xs text-slate-text focus:border-clinical-blue focus:outline-none"
+                      className="h-[30px] w-full rounded-md border border-input-border bg-pure-white px-1.5 text-[13px] text-slate-text disabled:opacity-50"
                       aria-label={`Tipo de pago Siigo para ${row.provetMethod}`}
                     >
-                      <option value="">— Sin mapear —</option>
+                      <option value="">Elija un tipo de pago…</option>
                       {selectableTypes.map((pt) => (
                         <option key={pt.id} value={pt.id}>
                           {pt.name}
@@ -116,27 +117,27 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 text-muted">
                     {row.siigoPaymentCategory === "CarteraProveedor" ? (
-                      <span className="inline-flex items-center gap-1 text-status-draft-text" title="Puede fallar en facturas de venta según la configuración de la cuenta. Prefiera una opción marcada solo 'Cartera'.">
-                        <AlertTriangle className="h-3 w-3 shrink-0" />
-                        {CATEGORY_LABELS.CarteraProveedor}
-                      </span>
+                      <>
+                        <span className="inline-flex items-center gap-1 text-status-draft-text">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          {CATEGORY_LABELS.CarteraProveedor}
+                        </span>
+                        <span className="mt-0.5 block text-xs">Puede fallar en facturas de venta. Prefiera una opción marcada solo «Cartera».</span>
+                      </>
                     ) : (
                       row.siigoPaymentCategory ? CATEGORY_LABELS[row.siigoPaymentCategory] ?? row.siigoPaymentCategory : "—"
                     )}
                   </td>
                   <td className="border-l border-grid-line px-3 py-2">
                     {row.mapped && row.siigoPaymentActive === false ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-0.5 text-xs font-semibold text-status-rejected-text" title="Esta forma de pago está inactiva en Siigo Nube. Emitir con ella fallará.">
-                        <AlertTriangle className="h-3 w-3" /> Inactivo en Siigo
-                      </span>
+                      <>
+                        <Badge tone="err" icon={<OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />}>Inactivo en Siigo</Badge>
+                        <span className="mt-0.5 block text-xs text-muted">Está inactiva en Siigo Nube: emitir con ella fallará.</span>
+                      </>
                     ) : row.mapped ? (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-status-accepted-border bg-status-accepted-bg px-2 py-0.5 text-xs font-semibold text-status-accepted-text">
-                        <CheckCircle2 className="h-3 w-3" /> Mapeado
-                      </span>
+                      <Badge tone="ok" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}>Listo</Badge>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-0.5 text-xs font-semibold text-status-draft-text">
-                        <AlertTriangle className="h-3 w-3" /> Sin mapear
-                      </span>
+                      <Badge tone="err" icon={<OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />}>Sin tipo de pago</Badge>
                     )}
                   </td>
                 </tr>

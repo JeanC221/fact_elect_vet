@@ -8615,7 +8615,20 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `connectionTestOutcome` en `credentials.test.ts` (3); ninguno existente cambió. Capturas: `docs/ui/despues/14.16/` (15, 0 fallos) vs
   `docs/ui/antes/07-credenciales-*`; `capture.cjs` espera «Guardar modo de emisión», elige el radio y suma `confirmar-produccion`, `confirmar-pruebas`,
   `cargando`, `probar-conexion-rechazada` y `probar-conexion-no-responde`. Gates: `tsc` ✓ · `vitest` 4324 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
+- [x] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
+  **Hecho (2026-10-20):** título «Catálogo: Provet → Siigo», «Inicio», `EmissionModeBadge` y estado con ícono: «Cargando…» · «Guardando…» · «Todo guardado» · «N cambios sin guardar»
+  (cuenta lo tocado desde el último guardado; tras sincronizar, «Cambios sin guardar» sin número). Guardar con giro, deshabilitado y con guarda contra doble clic (`isSaving`,
+  solo pinta/evita el reenvío; lo guardado no cambia). Avisos `Alert` sin «almacenamiento no disponible»; campo de respaldo con `Field` («el código tal como aparece en Siigo»);
+  `EmissionSettings` con «Comprobante de factura / de nota crédito / Vendedor en Siigo», insignia «Completa» o «Incompleta», «Sin elegir» por campo y el texto de «Sincronizar catálogos
+  (más abajo…)». Ítems: «N de M listos», resumen rojo «N ítems sin producto de Siigo» con «Ver solo esos N» / «Ver todos» (filtro local), badges «Listo»/«Sin producto», notas visibles
+  (Archivado / Oculto / «Línea sin ítem en Provet…») en vez de `title`, 12 px mínimo, relleno `TableSkeleton` mientras llegan los ítems (el botón Sincronizar espera). Pagos: mismos badges
+  («Listo», «Sin tipo de pago», «Inactivo en Siigo») con la nota visible. **Toasts** con `Toast`/`ToastRegion` (M-37): error rojo que no se cierra solo, éxito verde 5 s. **409 (M-38):**
+  `Alert` fijo «Otro equipo guardó el catálogo antes que usted: sus N cambios no se guardaron» (las ediciones se siguen descartando, como antes; conservarlas = otra tarea, A-12).
+  Nuevo `selectClasses()` en `ui/Field.tsx` (`read-only:` de `inputClasses` también pinta de gris los `<select>`). **Decisiones:** (1) se conservó la ayuda de «Ciudad por defecto»
+  («Sin ciudad por defecto, la factura no se emite hasta elegir una») aunque la tarjeta A-09 no la muestra: es información de comportamiento; (2) `CredentialsForm`/otras pantallas con
+  `inputClasses` en `<select>` no se tocaron (fuera de esta microtarea). **Tests:** `catalogMappingView.test.ts` (8); ninguno existente cambió. Capturas: `docs/ui/despues/14.17/`
+  (17, 0 fallos) vs `docs/ui/antes/08-mapeo-*`; `capture.cjs` actualiza selectores («Ítems y servicios», «Métodos de pago», «Sincronizar catálogos») y suma `items-solo-sin-producto`,
+  `cargando`, `guardando`, `guardar-sin-conexion`. Gates: `tsc` ✓ · `vitest` 4332 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.18a/b — Paneles de administración** (AD-01…AD-11) — Sonnet · (a) `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`; (b) `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
 - [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`
 - [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,

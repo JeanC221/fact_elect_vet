@@ -7,6 +7,12 @@ export function inputClasses(invalid = false): string {
   return `h-[34px] w-full rounded-md border bg-pure-white px-2.5 text-sm text-slate-text read-only:bg-cool-grey read-only:text-muted disabled:opacity-50 ${border}`;
 }
 
+/** Lista desplegable con el mismo aspecto que un campo. Aparte porque `read-only:` también alcanza a los `<select>`. */
+export function selectClasses(invalid = false): string {
+  const border = invalid ? "border-danger ring-1 ring-inset ring-danger" : "border-input-border";
+  return `h-[34px] w-full rounded-md border bg-pure-white px-2 text-sm text-slate-text disabled:opacity-50 ${border}`;
+}
+
 /** Error de un campo: 12 px, negrita, con ícono (no solo color). Ligar con `aria-describedby`. */
 export function FieldError({ id, children }: { id: string; children: ReactNode }) {
   return (

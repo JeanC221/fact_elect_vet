@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, AlertTriangle, CheckCircle2, LogOut, Save } from "lucide-react";
+import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, LogOut, OctagonAlert, Pencil, Save } from "lucide-react";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { CatalogMapping } from "@/components/CatalogMapping";
@@ -32,7 +32,13 @@ import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, Sii
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 import { apiRequest } from "@/services/apiClient";
 import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
-import { EmissionModeTag } from "@/components/EmissionModeTag";
+import { EmissionModeBadge, useEmissionModeTag } from "@/components/EmissionModeTag";
+import { conflictNotice, savedStatus } from "@/components/catalogMappingView";
+import { Alert } from "@/components/ui/Alert";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { Field, fieldAria, inputClasses, selectClasses } from "@/components/ui/Field";
+import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
+import { emissionModeTag } from "@/mappers/emissionModeState";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
 
@@ -60,8 +66,16 @@ export default function MappingPage() {
   const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: [], version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: ToastTone; title: string; text?: string } | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  // A-09: lo que la persona tocó desde el último guardado (fila o campo), solo para el contador de la cabecera.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const touch = useCallback((key: string) => setTouched((t) => new Set(t).add(key)), []);
+  // A-12: aviso fijo cuando otro equipo guardó primero y se descartaron las ediciones de este.
+  const [conflict, setConflict] = useState<{ title: string; text: string } | null>(null);
+  const modeTag = useEmissionModeTag() ?? emissionModeTag(null);
 
   // 10.11: no mock seed — the saved snapshot is taken from this list, and a
   // fixture code in it would let the server guard accept a code Siigo lacks.
@@ -194,7 +208,10 @@ export default function MappingPage() {
             setMapping((m) => reconcileKeepingPayments({ ...parsed, payments: m.payments }, toReconcile, currentProducts, provetMethods, currentPaymentTypes, currentDocumentTypes, currentSellers));
           } catch { /* corrupt blob → keep current */ }
         }
-      } catch { /* unexpected error → item list stays empty; user can still sync catalogs */ }
+      } catch {
+        /* unexpected error → item list stays empty; user can still sync catalogs */
+        if (!cancelled) setCatalogAvailable((v) => v ?? false);
+      }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,20 +244,25 @@ export default function MappingPage() {
     // already in the saved mapping — see `setItemMapping`.
     setMapping((p) => ({ ...p, items: setItemMapping(p.items, provetCode, siigoProductId) }));
     setDirty(true);
-  }, []);
+    touch(`item:${provetCode}`);
+  }, [touch]);
 
   const handlePaymentSelect = useCallback((provetMethod: string, siigoPaymentTypeId: number | null) => {
     setMapping((p) => ({ ...p, payments: p.payments.map((m) => m.provetMethod === provetMethod ? { ...m, siigoPaymentTypeId } : m) }));
     setDirty(true);
-  }, []);
+    touch(`payment:${provetMethod}`);
+  }, [touch]);
 
   // 10.11: part of the mapping now — takes effect on "Guardar", for every device.
   const handleFallbackItemCodeChange = useCallback((value: string) => {
     setFallbackItemCode(value);
     setDirty(true);
-  }, []);
+    touch("fallback");
+  }, [touch]);
 
   const handleSave = useCallback(async () => {
+    if (isSaving) return;
+    setIsSaving(true);
     // 10.11: every mapped item is saved with its product's code and taxes —
     // the server checks the invoice payload against this snapshot (10.12).
     const next = snapshotMapping({ ...mapping, updatedAt: new Date().toISOString() }, siigoProducts, fallbackItemCode);
@@ -255,13 +277,20 @@ export default function MappingPage() {
         // retried, instead of leaving this device stuck retrying against a stale version forever.
         if (status === 409 && data?.current) {
           setMapping(data.current);
+          setConflict(conflictNotice(touched.size));
+          setTouched(new Set());
+          setToast(null);
           // The fallback field is separate state: without this, a retry would
           // write back this device's stale value over the other device's.
           const current = fallbackCodeOf(data.current);
           if (current !== undefined) setFallbackItemCode(current ?? "");
         }
-        setToast(data?.error?.message ?? "Error al guardar el mapeo en el servidor");
-        setTimeout(() => setToast(null), 4000);
+        if (status === 409 && data?.current) return;
+        setToast({
+          tone: "err",
+          title: "No se guardó el catálogo.",
+          text: data?.error?.message ?? "El servidor no pudo guardarlo. Sus cambios siguen en pantalla: intente «Guardar» de nuevo.",
+        });
         return;
       }
       const saved = data as CatalogMappingState;
@@ -271,13 +300,14 @@ export default function MappingPage() {
       window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
       window.dispatchEvent(new StorageEvent("storage", { key: FALLBACK_ITEM_CODE_KEY }));
       setFallbackItemCode(fallbackCodeOf(saved) ?? "");
-      setMapping(saved); setDirty(false); setToast("Mapeo guardado — visible para todos los dispositivos");
-      setTimeout(() => setToast(null), 2500);
+      setMapping(saved); setDirty(false); setTouched(new Set()); setConflict(null);
+      setToast({ tone: "ok", title: "Catálogo guardado", text: "Ya vale para todos los puestos." });
     } catch {
-      setToast("Error de red al guardar el mapeo");
-      setTimeout(() => setToast(null), 2500);
+      setToast({ tone: "err", title: "No se guardó el catálogo.", text: "No hay conexión con el servidor. Sus cambios siguen en pantalla: intente «Guardar» de nuevo." });
+    } finally {
+      setIsSaving(false);
     }
-  }, [mapping, siigoProducts, fallbackItemCode]);
+  }, [mapping, siigoProducts, fallbackItemCode, isSaving, touched]);
 
   /**
    * Rate-limiting decision (Hallazgo A4) — no cross-session lock.
@@ -298,7 +328,10 @@ export default function MappingPage() {
         method: "POST",
         body: "{}",
       });
-      if (!ok || !data?.paymentTypes || !data?.products || !data?.documentTypes || !data?.sellers) { setToast(data?.error?.message ?? "Error al sincronizar"); setTimeout(() => setToast(null), 2500); return; }
+      if (!ok || !data?.paymentTypes || !data?.products || !data?.documentTypes || !data?.sellers) {
+        setToast({ tone: "err", title: "No se sincronizaron los catálogos.", text: data?.error?.message ?? "Siigo no respondió bien. Intente de nuevo en un minuto." });
+        return;
+      }
       const next = reconcileKeepingPayments(mapping, itemsToReconcile(mapping.items), data.products, provetMethods, data.paymentTypes, data.documentTypes, data.sellers);
       setMapping(next);
       setDirty(true);
@@ -316,108 +349,98 @@ export default function MappingPage() {
       window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_PAYMENT_TYPES_KEY }));
       window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_DOCUMENT_TYPES_KEY }));
       window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_SELLERS_KEY }));
-      setToast("Catalogos sincronizados en vivo");
-      setTimeout(() => setToast(null), 2500);
-    } catch { setToast("Error de red al sincronizar"); setTimeout(() => setToast(null), 2500); }
+      setToast({ tone: "ok", title: "Catálogos sincronizados", text: "Revise las filas y pulse «Guardar» para conservar los cambios." });
+    } catch {
+      setToast({ tone: "err", title: "No se sincronizaron los catálogos.", text: "No hay conexión con el servidor. Intente de nuevo." });
+    }
     finally { setIsSyncing(false); }
   }, [itemsToReconcile, provetMethods, mapping]);
 
   const handleDocumentTypeChange = useCallback((id: number | null) => {
     setMapping((p) => ({ ...p, documentTypeId: id }));
     setDirty(true);
-  }, []);
+    touch("documentType");
+  }, [touch]);
 
   const handleCreditNoteDocumentTypeChange = useCallback((id: number | null) => {
     setMapping((p) => ({ ...p, creditNoteDocumentTypeId: id }));
     setDirty(true);
-  }, []);
+    touch("creditNoteDocumentType");
+  }, [touch]);
 
   const handleSellerChange = useCallback((id: number | null) => {
     setMapping((p) => ({ ...p, sellerId: id }));
     setDirty(true);
-  }, []);
+    touch("seller");
+  }, [touch]);
 
   // T9 (9.10): closed lists only — the select's empty option stores `null`.
   const handleFiscalDefaultChange = useCallback((patch: Pick<CatalogMappingState, "defaultCity"> | Pick<CatalogMappingState, "defaultFiscalResponsibility">) => {
     setMapping((p) => ({ ...p, ...patch }));
     setDirty(true);
-  }, []);
+    touch(`fiscal:${Object.keys(patch)[0]}`);
+  }, [touch]);
+
+  const status = savedStatus({ loaded, isSaving, dirty, changes: touched.size });
+  const statusStyle = { loading: "text-muted", saving: "text-muted", dirty: "text-status-draft-text", saved: "text-status-accepted-text" }[status.kind];
+  const StatusIcon = { loading: Loader2, saving: Loader2, dirty: Pencil, saved: CheckCircle2 }[status.kind];
 
   return (
     <main className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-cool-grey p-2">
-      <header className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 rounded-md border border-grid-line bg-pure-white px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey"
-            aria-label="Volver al panel"
-          >
-            <ArrowLeft className="h-3 w-3" /> Panel
-          </Link>
-          <h1 className="text-base font-semibold text-clinical-blue">Mapeo de Catálogo — Provet ↔ Siigo</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1 text-xs">
-            {loaded && !dirty ? (
-              <span className="font-semibold text-status-accepted-text"><CheckCircle2 className="mr-1 inline h-3 w-3" />Guardado</span>
-            ) : (
-              <span className="font-semibold text-status-draft-text">Pendiente de guardar</span>
-            )}
-          </span>
-          <EmissionModeTag />
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={!dirty}
-            className="inline-flex items-center gap-1 rounded-md bg-clinical-blue px-2 py-1 text-xs font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Save className="h-3 w-3" /> Guardar
-          </button>
-          <form action={logoutAction}>
-            <button type="submit" className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey">
-              <LogOut className="h-3 w-3" /> Cerrar sesión
-            </button>
-          </form>
-        </div>
+      <header className="flex items-center gap-3 px-1">
+        <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
+        </Link>
+        <h1 className="text-lg font-semibold text-slate-text">Catálogo: Provet → Siigo</h1>
+        <span className="flex-1" />
+        <span role="status" className={`inline-flex items-center gap-1 text-[13px] font-semibold ${statusStyle}`}>
+          <StatusIcon className={`h-3.5 w-3.5 ${status.kind === "loading" || status.kind === "saving" ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
+          {status.label}
+        </span>
+        <EmissionModeBadge tag={modeTag} />
+        <Button variant="primary" size="sm" onClick={handleSave} disabled={!dirty || isSaving}>
+          {isSaving ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}
+          {isSaving ? "Guardando…" : "Guardar"}
+        </Button>
+        <form action={logoutAction}>
+          <Button type="submit" variant="secondary" size="sm">
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
+          </Button>
+        </form>
       </header>
-      <div className="scrollbar-thin flex h-[calc(100vh-64px)] flex-col gap-2 overflow-y-auto">
+      <div className="scrollbar-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+        {conflict && (
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={conflict.title} onDismiss={() => setConflict(null)}>
+            {conflict.text}
+          </Alert>
+        )}
         {readWarning && (
-          <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>
-              No se pudo confirmar el mapeo más reciente en el servidor (almacenamiento no
-              disponible). Se está mostrando la última copia guardada en este dispositivo — puede
-              no incluir cambios hechos desde otro equipo. Al guardar, el servidor rechazará el
-              cambio si detecta una versión más nueva.
-            </span>
-          </div>
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No se pudo confirmar el catálogo guardado en el servidor">
+            Se muestra la última copia guardada en este equipo; puede no incluir cambios hechos desde otro equipo. Al guardar, el servidor rechazará el cambio si hay una versión más nueva.
+          </Alert>
         )}
         {catalogAvailable === false && (
-          <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>
-              No se pudo cargar el catálogo de Provet. Se muestran solo los ítems que aparecen en
-              facturas recientes, más los que ya tenían mapeo guardado. Ningún mapeo guardado se
-              pierde, pero los ítems que nunca se han facturado no aparecen hasta que el catálogo
-              vuelva a responder.
-            </span>
-          </div>
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No se pudo cargar el catálogo de Provet">
+            Se muestran solo los ítems de facturas recientes y los que ya estaban conectados. No se pierde ninguna conexión guardada, pero los ítems que nunca se han facturado no aparecen hasta que Provet responda.
+          </Alert>
         )}
-        <div className="rounded-md border border-grid-line bg-pure-white p-3">
-          <label className="block text-xs font-semibold text-slate-text">
-            Código de ítem de respaldo (Siigo)
-          </label>
-          <p className="mb-2 text-[11px] text-muted">
-            Se usa cuando una consulta llega sin ítems. Debe ser el código EXACTO de un producto/servicio del catálogo sincronizado de Siigo. Se guarda con el mapeo (botón Guardar) y aplica a todos los dispositivos.
-          </p>
-          <input
-            type="text"
-            value={fallbackItemCode}
-            onChange={(e) => handleFallbackItemCodeChange(e.target.value)}
-            placeholder="ej. CONS-GEN-01"
-            maxLength={50}
-            className="w-full rounded-md border border-grid-line px-2 py-1 text-sm"
-          />
+        <div className="space-y-1 rounded-md border border-grid-line bg-pure-white p-4">
+          <Field
+            id="fallback-item-code"
+            label="Código de respaldo en Siigo"
+            help="Se usa cuando una consulta llega de Provet sin ítems. Escriba el código tal como aparece en el catálogo de Siigo. Se guarda con «Guardar» y aplica a todos los puestos."
+          >
+            <input
+              id="fallback-item-code"
+              type="text"
+              value={fallbackItemCode}
+              onChange={(e) => handleFallbackItemCodeChange(e.target.value)}
+              placeholder="ej. CONS-GEN-01"
+              maxLength={50}
+              className={`${inputClasses()} max-w-[320px]`}
+              {...fieldAria("fallback-item-code", undefined, true)}
+            />
+          </Field>
         </div>
         <EmissionSettings
           documentTypes={siigoDocumentTypes}
@@ -429,34 +452,41 @@ export default function MappingPage() {
           onCreditNoteDocumentTypeChange={handleCreditNoteDocumentTypeChange}
           onSellerChange={handleSellerChange}
         />
-        <div className="rounded-md border border-grid-line bg-pure-white p-3">
-          <p className="block text-xs font-semibold text-slate-text">Cliente nuevo en Siigo — valores por defecto</p>
-          <p className="mb-2 text-[11px] text-muted">
-            Solo se usan cuando el cliente aún no existe en Siigo. La ciudad por defecto se preselecciona si la ciudad de Provet no está en la lista; sin ella, la factura no se emite hasta elegir una. La recepcionista puede cambiar ambas en el formulario.
+        <section className="rounded-md border border-grid-line bg-pure-white p-4">
+          <h2 className="text-base font-semibold text-slate-text">Cliente nuevo en Siigo: valores por defecto</h2>
+          <p className="mb-3 mt-1 text-xs text-muted">
+            Solo se usan si el cliente todavía no existe en Siigo. Recepción puede cambiarlos al facturar.
           </p>
           <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs text-muted">
-              Ciudad por defecto
-              <select value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+            <Field id="default-city" label="Ciudad por defecto" help="Se preselecciona si la ciudad de Provet no está en la lista. Sin ciudad por defecto, la factura no se emite hasta elegir una.">
+              <select id="default-city" value={mapping.defaultCity ?? ""} onChange={(e) => handleFiscalDefaultChange({ defaultCity: e.target.value || null })} className={selectClasses()} {...fieldAria("default-city", undefined, true)}>
                 <option value="">Sin ciudad por defecto</option>
                 {FISCAL_CITIES.map((c) => (<option key={c.key} value={c.key}>{c.label}</option>))}
               </select>
-            </label>
-            <label className="text-xs text-muted">
-              Responsabilidad fiscal por defecto
-              <select value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className="mt-1 w-full rounded-md border border-grid-line px-2 py-1 text-sm text-slate-text">
+            </Field>
+            <Field id="default-fiscal" label="Responsabilidad fiscal por defecto">
+              <select id="default-fiscal" value={mapping.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY} onChange={(e) => handleFiscalDefaultChange({ defaultFiscalResponsibility: e.target.value })} className={selectClasses()}>
                 {FISCAL_RESPONSIBILITIES.map((r) => (<option key={r.code} value={r.code}>{r.label}</option>))}
               </select>
-            </label>
+            </Field>
           </div>
-        </div>
-        <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} />
+        </section>
+        <CatalogMapping rows={itemRows} siigoProducts={siigoProducts} onSelect={handleItemSelect} isRefreshing={isSyncing} onSync={handleSyncCatalogs} loading={catalogAvailable === null} />
         <PaymentMapping rows={paymentRows} siigoPaymentTypes={siigoPaymentTypes} onSelect={handlePaymentSelect} disabled={siigoPaymentTypes.length === 0} />
       </div>
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md border border-status-accepted-border bg-status-accepted-bg px-3 py-2 text-sm font-semibold text-status-accepted-text">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />{toast}
-        </div>
+        <ToastRegion>
+          <Toast
+            tone={toast.tone}
+            icon={toast.tone === "ok"
+              ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              : <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            title={toast.title}
+            onDismiss={dismissToast}
+          >
+            {toast.text}
+          </Toast>
+        </ToastRegion>
       )}
     </main>
   );

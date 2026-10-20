@@ -805,13 +805,13 @@ async function groupMapeo() {
   await run("mapeo cargado", async () => {
     const { page, ctx } = await open("admin", { storage: { catalogs: true, extra: { "fact_vet.catalogMapping": JSON.stringify(F.MAPPING) } } });
     await page.goto(BASE + "/settings/mapping");
-    await waitText(page, "Ítems / Servicios");
+    await waitText(page, "Ítems y servicios");
     await sleep(1500);
     await shot(page, "08-mapeo", "cargado", { pantalla: "Mapeo de catálogo", estado: "Cargado (configuración de emisión arriba)", como: "Mapeo del servidor + catálogos Siigo en localStorage" }, { hd: true });
-    await scrollMain(page, "Ítems / Servicios");
-    await shot(page, "08-mapeo", "items", { pantalla: "Mapeo de catálogo › Ítems", estado: "Tabla de ítems mapeados", como: "Scroll interno hasta «Ítems / Servicios»" });
-    await scrollMain(page, "Métodos de Pago");
-    await shot(page, "08-mapeo", "pagos", { pantalla: "Mapeo de catálogo › Métodos de pago", estado: "Mapeo de pagos", como: "Scroll interno hasta «Métodos de Pago»" });
+    await scrollMain(page, "Ítems y servicios");
+    await shot(page, "08-mapeo", "items", { pantalla: "Mapeo de catálogo › Ítems", estado: "Tabla de ítems mapeados", como: "Scroll interno hasta «Ítems y servicios»" });
+    await scrollMain(page, "Métodos de pago");
+    await shot(page, "08-mapeo", "pagos", { pantalla: "Mapeo de catálogo › Métodos de pago", estado: "Mapeo de pagos", como: "Scroll interno hasta «Métodos de pago»" });
     // Dirty + save
     await page.getByRole("combobox", { name: /Producto Siigo para 1102/ }).selectOption({ index: 0 }).catch(() => {});
     await sleep(300);
@@ -823,26 +823,30 @@ async function groupMapeo() {
   await run("mapeo sin mapear", async () => {
     const { page, ctx } = await open("admin", { storage: { catalogs: true, extra: { "fact_vet.catalogMapping": JSON.stringify(F.MAPPING_PARTIAL) } }, api: { "GET /api/catalog-mapping": () => ({ json: F.MAPPING_PARTIAL }) } });
     await page.goto(BASE + "/settings/mapping");
-    await waitText(page, "Ítems / Servicios");
+    await waitText(page, "Ítems y servicios");
     await sleep(1500);
     await shot(page, "08-mapeo", "sin-vendedor", { pantalla: "Mapeo de catálogo", estado: "Sin vendedor configurado", como: "Mapeo parcial (sellerId null)" });
-    await page.getByRole("heading", { name: "Ítems / Servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.getByRole("heading", { name: "Ítems y servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
     await sleep(400);
     await shot(page, "08-mapeo", "items-sin-mapear", { pantalla: "Mapeo de catálogo › Ítems", estado: "Ítems sin mapear", como: "Mapeo parcial (4 de 9 ítems)" });
-    await page.getByRole("heading", { name: "Métodos de Pago" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.getByRole("heading", { name: "Métodos de pago" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
     await sleep(400);
     await shot(page, "08-mapeo", "pagos-sin-mapear", { pantalla: "Mapeo de catálogo › Métodos de pago", estado: "Pagos sin mapear / tipo inactivo", como: "Mapeo parcial de pagos" });
+    await page.getByRole("heading", { name: "Ítems y servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.getByRole("button", { name: /Ver solo/ }).click();
+    await sleep(400);
+    await shot(page, "08-mapeo", "items-solo-sin-producto", { pantalla: "Catálogo › Ítems", estado: "Filtro «Ver solo esos N» (A-10)", como: "Mapeo parcial + botón del resumen" });
     await ctx.close();
   });
   await run("mapeo sin catálogos locales", async () => {
     const { page, ctx, api } = await open("admin", { storage: { catalogs: false }, api: { "POST /api/catalogs/sync": () => ({ json: F.CATALOG_SYNC, delay: 30000 }) } });
     await page.goto(BASE + "/settings/mapping");
-    await waitText(page, "Ítems / Servicios");
+    await waitText(page, "Ítems y servicios");
     await sleep(1500);
     await shot(page, "08-mapeo", "sin-catalogos-siigo", { pantalla: "Mapeo de catálogo", estado: "Equipo sin catálogos de Siigo sincronizados", como: "localStorage vacío" });
-    await page.getByRole("button", { name: /Sincronizar Catálogos/ }).click();
+    await page.getByRole("button", { name: /Sincronizar catálogos/ }).click();
     await sleep(1200);
-    await page.getByRole("heading", { name: "Ítems / Servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.getByRole("heading", { name: "Ítems y servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
     await shot(page, "08-mapeo", "sincronizando", { pantalla: "Mapeo de catálogo", estado: "Sincronizando catálogos", como: "POST /api/catalogs/sync retrasado 30 s" });
     await ctx.close();
   });
@@ -859,7 +863,7 @@ async function groupMapeo() {
     await page.goto(BASE + "/settings/mapping");
     await sleep(3000);
     await shot(page, "08-mapeo", "lectura-no-disponible", { pantalla: "Mapeo de catálogo", estado: "Mapeo del servidor no disponible (503) + catálogo Provet caído", como: "GET /api/catalog-mapping 503 y /api/provet-catalog 502" });
-    await page.getByRole("button", { name: /Sincronizar Catálogos/ }).click();
+    await page.getByRole("button", { name: /Sincronizar catálogos/ }).click();
     await sleep(1000);
     await shot(page, "08-mapeo", "sincronizar-error", { pantalla: "Mapeo de catálogo", estado: "Error al sincronizar (toast)", como: "POST /api/catalogs/sync 502 con mensaje técnico de Siigo" });
     await sleep(2500);
@@ -867,6 +871,34 @@ async function groupMapeo() {
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await sleep(900);
     await shot(page, "08-mapeo", "guardar-conflicto", { pantalla: "Mapeo de catálogo", estado: "Error al guardar: conflicto de versión (toast)", como: "PUT /api/catalog-mapping 409" });
+    await ctx.close();
+  });
+  await run("mapeo cargando y guardando", async () => {
+    const { page, ctx } = await open("admin", {
+      storage: { catalogs: true, extra: { "fact_vet.catalogMapping": JSON.stringify(F.MAPPING) } },
+      api: { "GET /api/provet-catalog": () => ({ json: { items: [] }, delay: 20000 }), "GET /api/consultations": () => ({ json: { rows: [] }, delay: 20000 }), "PUT /api/catalog-mapping": () => ({ json: F.MAPPING, delay: 20000 }) },
+    });
+    await page.goto(BASE + "/settings/mapping");
+    await sleep(1800);
+    await shot(page, "08-mapeo", "cargando", { pantalla: "Catálogo", estado: "Cargando los ítems (A-11)", como: "GET /api/provet-catalog y /api/consultations retrasados 20 s" });
+    await page.locator("input[placeholder='ej. CONS-GEN-01']").fill("CONS-GEN-02");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await sleep(600);
+    await shot(page, "08-mapeo", "guardando", { pantalla: "Catálogo", estado: "Guardando (A-11)", como: "PUT /api/catalog-mapping retrasado 20 s" });
+    await ctx.close();
+  });
+  await run("mapeo error al guardar", async () => {
+    const { page, ctx } = await open("admin", {
+      storage: { catalogs: true, extra: { "fact_vet.catalogMapping": JSON.stringify(F.MAPPING) } },
+      api: { "PUT /api/catalog-mapping": () => ({ abort: true }) },
+    });
+    await page.goto(BASE + "/settings/mapping");
+    await waitText(page, "Ítems y servicios");
+    await sleep(1500);
+    await page.locator("input[placeholder='ej. CONS-GEN-01']").fill("CONS-GEN-02");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await sleep(900);
+    await shot(page, "08-mapeo", "guardar-sin-conexion", { pantalla: "Catálogo", estado: "Error al guardar sin conexión (A-12)", como: "PUT /api/catalog-mapping abortado" });
     await ctx.close();
   });
 }
