@@ -9531,6 +9531,10 @@ normal) queda bloqueada por esta fase, no solo por P.1.
 
 ### 18.1 Respuestas a las 5 preguntas
 
+> **Actualizado por la medición P2.0 (§18.9, `EVIDENCIA_APIS.md` §1.18):** existe la forma de pago `40987`
+> «ANTICIPO DE CLIENTES» (Q1); `advance_payment` está apagado en las 3 FV (Q1); el RC **no trae `balance`** (Q2);
+> `RC-1` es un recibo normal visible por `/v1/vouchers` (Q4, H2 descartada).
+
 #### Q1 — ¿`POST /v1/invoices` puede cruzar un RC existente?
 
 | Hecho | Fuente | Estado |
@@ -9683,7 +9687,9 @@ Orden: **P2.0 + P2.0b** (ya) → **P2.1** (sandbox, con «sí») → **decisión
 P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 → P2.9. Gates en todas las de código:
 `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`. Merge a `main` solo con «mergea».
 
-- [ ] **P2.0 — Medición de solo lectura en producción** — Modelo: **Sonnet** (interpretar la salida)
+- [ ] **P2.0 — Medición de solo lectura en producción** — Modelo: **Sonnet** (interpretar la salida) — **1.ª corrida
+  hecha** (`EVIDENCIA_APIS.md` §1.18, §18.9); **2.ª pendiente** con el script ampliado (Q3 vencimiento del RC, Q6
+  filtros de fecha y orden, Q7 cómo salen por API las FV hechas en Siigo Nube con anticipo)
   - Archivos: `scripts/medir-anticipos-siigo.ts` (**ya en este commit**; solo `GET` + `/auth`, ≤ 20 peticiones,
     tope duro 22, sin nombres ni documentos, RC/FV como «RC#n»/«FV#1»).
   - 👤 Jean: `npx tsx --env-file=.env.local scripts/medir-anticipos-siigo.ts --rc=RC-1-7941 --fv=FV-3-<n>` con una
@@ -9696,8 +9702,12 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
   - Archivos: `scripts/probar-anticipos-sandbox.ts` (nuevo, guardas de `probar-t10-redondeo.ts`: host sandbox,
     usuario `@siigoapi.com`, `stamp.send: false`, `mail.send: false`, cupo en código: 1 `/auth`, ≤ 10 POST, ≤ 15 GET),
     `scripts/probar-anticipos-sandbox.test.ts` (solo guardas).
-  - Casos: S-A1 crear 2 RC `AdvancePayment` del mismo tercero; S-A2 FV con la forma de pago «anticipo» si P2.0 Q1
-    la encontró; S-A3 FV con `advance_payment` = total (si el tipo FV lo permite) y releer saldo del RC; S-A4 FV
+  - Requisito 👤: crear en el sandbox una forma de pago igual a `40987` «ANTICIPO DE CLIENTES» (misma cuenta que le
+    diga la contadora, K-A11) y un RC de anticipo de prueba con la misma configuración que `RC-1`.
+  - Casos: S-A1 crear 2 RC `AdvancePayment` del mismo tercero; **S-A2 FV con `payments: [{ id: <40987 del sandbox>,
+    value: Σ RC, due_date: fecha FV }]`** — ¿201?, ¿qué muestra Siigo Nube en «Medio de pago» y en «Cuánto me deben»
+    del tercero (Jean lo mira), qué forma de pago sale en el XML?; S-A3 (`advance_payment`) **descartado**: la marca
+    está apagada en las 3 FV de producción (§1.18); S-A4 FV
     a crédito + CC Db 2805 (`due` RC) / Cr 1305 (`due` FV) y releer saldo RC y `balance` FV; S-A5 CC por más del
     saldo ⇒ ¿`invalid_amount`?; S-A6 RC `DebtPayment` con forma de pago ligada a 2805 (rama C); S-A7 FV con 2
     `payments` contado; S-A8 crédito + contado en la misma FV.
@@ -9812,12 +9822,82 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
 |---|---|---|---|
 | R-A1 | Venta con RC emitida desde la app como contado (caja doble, 2805 falso) | 🔴 | §18.5 (no se usa la app con RC) hasta P2.5; P2.7 avisa si hay RC |
 | R-A2 | La API no permite cruzar y la dueña no acepta «crédito» | 🔴 | Rama D: la app no emite ventas normales. Decisión de producto, no técnica |
-| R-A3 | `balance` del RC no existe o no baja al cruzar ⇒ saldos invisibles | 🟠 | P2.0 Q3; si se confirma, solo rama A es segura |
-| R-A4 | RC generados por Siigo POS no visibles por `/v1/vouchers` (H2) | 🔴 | P2.0 Q3; si se confirma, la fase se replantea |
+| R-A3 | `balance` del RC no existe o no baja al cruzar ⇒ saldos invisibles | 🔴 | **Confirmado** (P2.0, §1.18): la API no da saldo por RC. Diseño corregido en §18.9.3 |
+| R-A4 | RC generados por Siigo POS no visibles por `/v1/vouchers` (H2) | — | **Descartado** (P2.0: `RC-1` = tipo `12706` «Recibo», sale por `/v1/vouchers?name=`) |
 | R-A5 | Cruce manual simultáneo en Siigo Nube del mismo RC | 🟠 | Relectura de saldo + `invalid_amount` + regla «un solo lugar» |
 | R-A6 | CC fallido tras FV aceptada (rama B) | 🟠 | `cross_pending` + reconciliador P2.6 |
 | R-A7 | Consumidor final / RC a nombre de otro: emparejamiento ambiguo | 🟡 | Bloqueo + K-A6/K-A9 |
 | R-A8 | 100 peticiones/min compartidas entre espejo, relecturas y emisión | 🟡 | Presupuesto en `siigoVouchers.ts`; relectura ≤ 10 por emisión |
+
+### 18.9 Resultado de P2.0 (1.ª corrida, 2026-10-20) y qué cambia
+
+Evidencia completa: `EVIDENCIA_APIS.md` §1.18. 12 peticiones, 0 errores 429.
+
+#### 18.9.1 Lo que quedó resuelto
+
+| Pregunta | Antes | Ahora |
+|---|---|---|
+| ¿Forma de pago de anticipo en el catálogo? | No lo sé | **Sí: `40987` «ANTICIPO DE CLIENTES», `Cartera`, `due_date=true`** [OBS] |
+| ¿`advance_payment`? | No lo sé | **Fuera**: marca apagada en las FV `28190`, `60345` (FV-3) y `12707` [OBS]. Activarla es un cambio de configuración que no se propone |
+| ¿El RC sale por la API? | Hipótesis H2 (POS) | **Sí**: `RC-1` = tipo `12706` «Recibo»; `GET /v1/vouchers?name=` lo encuentra [OBS] |
+| ¿El RC trae saldo? | Doc ambigua | **No**: `balance` ausente en el detalle y en 300/300 del listado [OBS] |
+| ¿El RC trae su vencimiento? | Lo decía Jean | **Sí**: `items[].due {prefix, consecutive, quote, date}` [OBS]; que sea el propio RC lo confirma la 2.ª corrida |
+| ¿Filtro por cliente? | Doc: no | **Ignorado** (`total_results` 8142 igual que sin filtro) [OBS] |
+| ¿Filtro por fecha? | Doc: sí | `date_start=yyyy-MM-dd` **parece ignorado** (también 8142) [OBS]; 2.ª corrida prueba 4 variantes |
+| Volumen | ~1.039/periodo | 8142 RC en total, **todos `AdvancePayment`** en los 300 más recientes; 176 clientes en 300 RC [OBS] |
+| Tipo de CC para cruces | — | Candidatos `49862` «Ajustes contables de cartera» (777) y `49495` «RC CLIENTES» (16). Lo decide la contadora |
+
+#### 18.9.2 Nueva rama principal: A′ — forma de pago 40987
+
+`POST /v1/invoices` con `payments: [{ id: 40987, value: Σ RC aplicados, due_date: <fecha FV> }]` (una sola línea:
+solo se admite un medio con vencimiento). Es, con alta probabilidad, la forma de pago que usa «Cruzar anticipo» en
+Siigo Nube; Q7 de la 2.ª corrida lo confirma si las FV hechas allí salen con `payments` = `40987`.
+
+| Punto | Estado |
+|---|---|
+| ¿Lo acepta la API? | **No lo sé** → P2.1 S-A2 (sandbox) |
+| ¿Qué cuenta debita? | La API no expone la cuenta de una forma de pago. Probablemente 28050501: **K-A11** a la contadora |
+| ¿Cruza **el RC** (su vencimiento) o abre otro vencimiento en 2805 a nombre de la FV? | **No lo sé.** La API no tiene dónde decir qué RC. Si abre otro: el saldo del tercero en 2805 queda bien (Db FV = Cr RC), pero los dos vencimientos quedan abiertos en «Cuánto me deben» hasta un CC «Ajustes contables de cartera» (Db 2805 vto RC · Cr 2805 vto FV). Ese CC lo haría la app (como en B) |
+| ¿Qué forma de pago ve la DIAN? | **No lo sé**: `due_date=true` puede salir como «crédito» en el XML; Siigo Nube imprime «Contado» al cruzar (Jean). P2.1 S-A2 mira el XML |
+| Diferencia con B | Sin pasar por 1305 ni por «Crédito»; si el CC no hace falta, es un solo documento |
+
+Orden de preferencia: **A′ → B → D**. B sigue igual (§18.1 Q3).
+
+#### 18.9.3 Corrección del diseño: el saldo del RC no se puede leer
+
+V-A3 (§18.2.2) suponía releer el saldo de cada RC en Siigo. **No existe.** Sustituto:
+
+1. **Saldo propio:** saldo disponible de un RC = `payment.value` del RC − Σ reservas `pending|applied` de la app.
+   Exacto solo si **nadie más** cruza ese RC.
+2. **Corte de arranque:** solo son candidatos los RC con `metadata.created` ≥ fecha de arranque de P2 en
+   producción. Los anteriores ya pudieron cruzarse en Siigo Nube y la app no lo sabría ⇒ van a Siigo Nube.
+3. **Regla operativa (no cambia cómo se cobra, sí dónde se cruza):** desde el arranque, una consulta con RC se
+   factura **solo en la app**; Siigo Nube no cruza RC posteriores al corte. Sin esta regla, el saldo propio miente.
+   Requiere el «sí» de la dueña (D-3).
+4. **Guardia opcional por tercero:** `POST /v1/test-balance-report-by-thirdparty` con cuenta 28050501 y el documento
+   del cliente da el saldo 2805 del tercero (Excel). No crea documentos, pero es POST y su latencia/costo no se
+   conocen: medirlo es **P2.0c**, con «sí» de Jean. Si sirve: Σ aplicado ≤ saldo del tercero bloquea los cruces
+   hechos fuera de la app.
+5. El espejo de P2.2 deja de guardar «saldo leído» (no hay) y guarda `value`, `items[].due` y `metadata.created`.
+
+#### 18.9.4 Cambios a las microtareas
+
+| Microtarea | Cambio |
+|---|---|
+| P2.0 | 1.ª corrida hecha; **2.ª corrida** con el script ampliado (Q3 vencimiento, Q6 filtros y orden, Q7 FV recientes). 👤 `--fv=` con el nombre real (p. ej. `FV-3-19627`) |
+| **P2.0c (nueva)** | Medir `POST /v1/test-balance-report-by-thirdparty` (cuenta 28050501, 1 tercero): ¿responde?, ¿cuánto tarda?, ¿el Excel trae el saldo? Solo con «sí» explícito de Jean (es POST, aunque no crea documentos). Modelo: **Sonnet** |
+| P2.1 | S-A2 concreto con la forma de pago `40987`; S-A3 descartado; añadir S-A9: tras S-A2, ¿Siigo Nube muestra el RC cruzado o abierto en «Cuánto me deben»? (Jean mira la pantalla) |
+| P2.2 | Sin columna de saldo leído; cursor según Q6 (si ningún filtro de fecha sirve: páginas en orden hasta un id ya visto) |
+| P2.3 | V-A3 = saldo propio + corte + guardia de tercero si P2.0c sirve |
+| P2.5 | Rama A′ como primera opción; el CC de cruce de vencimientos solo si S-A2/S-A9 lo exigen |
+
+#### 18.9.5 Preguntas nuevas
+
+| # | Para | Pregunta |
+|---|---|---|
+| K-A11 | Contadora | ¿A qué cuenta va la forma de pago «ANTICIPO DE CLIENTES» (`40987`) y la de «DATAFONO TRANSITORIO»? ¿Es la que usa «Cruzar anticipo» en Siigo Nube? |
+| D-3 | Dueña | Desde que la app cruce anticipos, ¿acepta que las facturas con recibo de caja se hagan **solo** en la app (Siigo Nube no cruza RC nuevos)? Sin esto, la app no puede saber si un RC sigue abierto |
+
 
 ---
 
@@ -9937,6 +10017,7 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
 | M.6a | `b87d7d3` | 4.245 (4.183 + 62 saltados sin `TEST_PG_URL`) | 2026-10-19 | `GET /api/queue-state` (sesión, ≤ 200 ids, sin Provet/Siigo/caché, `no-store`) + `attempt_name` en el cruce. Postgres 16 local: `queueStateStore.pg.test.ts` 7/7 (5 PCs × 30 con sondeos: siempre el nombre del ganador). `/code-review high`: 7 hallazgos, 3 aplicados. `tsc` 0, build exit 0 |
 | M.10 | `4a10fed` | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 | plan P2 | (este commit) | — | 2026-10-20 | Solo docs + `scripts/medir-anticipos-siigo.ts` (solo GET, ≤ 20 peticiones). §18: la API no documenta cruzar un RC en `POST /v1/invoices`; `GET /v1/vouchers` sin filtro por cliente; ramas A (nativa, por probar) / B (crédito + `POST /v1/journals` con `due`) / D (manual). 13 microtareas P2.x, preguntas D-1/D-2 y K-A1…K-A10; primera factura real = venta sin RC. `tsc` 0 |
+| P2.0 (1.ª) | (este commit) | — | 2026-10-20 | Solo docs + script. Medición de Jean (12 peticiones, 0×429): forma de pago `40987` «ANTICIPO DE CLIENTES» (`due_date=true`); `advance_payment=false` en las 3 FV; `RC-1` = tipo `12706`, visible por `/v1/vouchers`; **RC sin `balance`**; filtro por cliente y `date_start` ignorados. Nueva rama A′; V-A3 rediseñado (§18.9). Script ampliado (Q3 vencimiento, Q6 filtros, Q7 FV recientes; tope 26). `tsc` 0 |
 
 ## H. Hallazgos durante la ejecución
 

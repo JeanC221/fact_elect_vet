@@ -583,6 +583,26 @@ tenía credenciales. `developers.siigo.com` no resuelve desde el proxy de la ses
 Pendiente para OBSERVADO: P.0a (lectura en producción) y P.0b (sandbox, con permiso de Jean por corrida).
 Vigencia: clase A; reverificar si Siigo cambia la doc.
 
+### 1.18 OBSERVADO (clase A) — Anticipos en Siigo de producción (P2.0, 1.ª corrida, 2026-10-20T20:46Z)
+
+`scripts/medir-anticipos-siigo.ts` contra `api.siigo.com`, corrido por Jean: 12 peticiones (1 `/auth` + 11 `GET`),
+0 respuestas 429. 1 RC de anticipo conocido; la FV no se midió (ver Q4). Insumo de `docs/AUDIT_REPORT.md` §18.9.
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| Q1 | `/v1/payment-types?document_type=FV`: 10 formas. Entre ellas **`40987` «ANTICIPO DE CLIENTES», `type=Cartera`, `due_date=true`**; `40876` CAJA RECEPCION y `20691` CAJA GENERAL `CarteraProveedor` sin vencimiento; `40989` DATAFONO TRANSITORIO y `2928` Bancolombia `Cartera` sin vencimiento; `2927` Crédito, `9434`/`9435` Clientes Nacionales/Extranjero con vencimiento | Existe una forma de pago de anticipo usable en `payments[]` (rama A′ de §18.9). Por tener `due_date=true` exige `payments[].due_date` y solo puede ir **una** línea así por FV [DOC §1.17] |
+| Q2 | FV: `28190` (código 2) y **`60345` (código 3, la FV-3 de la clínica)** electrónicas y activas; `12707` no electrónica inactiva. **`advance_payment=false` en las 3** | El campo `advance_payment` queda fuera sin cambiar la configuración de la FV |
+| Q2 | RC: **`12706` código 1 «Recibo» (= `RC-1`)**, `61248` código 2 «OTROS RC», `61597` código 999 | `RC-1` es un recibo normal, no un documento POS aparte |
+| Q2 | CC: 28 tipos; entre ellos **`49862` código 777 «Ajustes contables de cartera»**, `49495` código 16 «RC CLIENTES», `12728` código 1 «Ajustes contables» | Candidatos para el comprobante de cruce (K-A2/K-A8) |
+| Q3 | El RC se encuentra con `GET /v1/vouchers?name=` (nombre tal cual). Detalle: `type=AdvancePayment`, `document.id=12706`, `payment` {id `40989` DATAFONO TRANSITORIO, value}, **`items[1].due {prefix, consecutive, quote, date}` + `items[].value`**, `metadata.created`. **`balance` AUSENTE** | H2 de §18.1 Q4 (RC invisible por ser POS) **descartada**. El RC lleva su propio vencimiento (lo que un CC necesita referenciar). **La API no da el saldo pendiente del RC**, contra la tabla de la doc |
+| Q4 | `GET /v1/invoices?name=FV-3-<n>` → **400 `invalid_type: name`**: llegó el marcador, no un número real | No medido. El script ahora rechaza nombres mal formados |
+| Q5 | `GET /v1/vouchers?customer_identification=…&page_size=25` → `total_results=8142`, 0/25 del cliente | **Parámetro ignorado** (igual que §2.14 de Provet). No hay listado por cliente |
+| Q6 | `date_start=<7 días>` (formato `yyyy-MM-dd`) → **`total_results=8142`, igual que sin filtro**; 300 leídos, **300/300 `AdvancePayment`**, 0/300 con `balance`, 300/300 con `customer.identification`, 176 clientes distintos | Con ese formato `date_start` **parece ignorado** (2.ª corrida prueba 4 variantes). La clínica solo usa anticipos (ningún `DebtPayment` en 300). 8142 RC en total ⇒ el espejo inicial son ~82 páginas |
+
+Pendiente (2.ª corrida, script ya ampliado): vencimiento del RC (`items[].due` = el propio RC), filtro de fecha que
+sí aplica y orden del listado, y **cómo devuelve la API las FV hechas en Siigo Nube con anticipo** (Q7: ¿`payments`
+con `40987`?, `due_date`, `balance`).
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

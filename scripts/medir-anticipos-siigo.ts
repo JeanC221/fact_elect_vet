@@ -19,8 +19,11 @@
  *       o con el RC), `advance_payment`, `balance`, alguna clave que nombre el RC?
  *   Q5  ¿`GET /v1/vouchers` filtra por cliente si se le pasa `customer_identification` (no documentado)
  *       o lo ignora?
- *   Q6  Volumen y forma del listado de 7 días: cuántos RC por `type`, si el listado trae `balance` y
- *       `customer.identification`, cuántos con saldo > 0.
+ *   Q6  Qué filtro de fecha aplica de verdad (`date_start`/`created_start`, dos formatos) y en qué orden
+ *       llega el listado (para el espejo de P2.2).
+ *   Q7  Cómo devuelve la API las facturas recientes: firmas de `payments`, si aparece la forma de pago
+ *       «ANTICIPO DE CLIENTES», con qué `due_date` y `balance` (sin valores por factura).
+ *   2.ª corrida (2026-10-20): Q3 imprime además el vencimiento propio del RC (`items[].due`).
  *
  * PRIVACIDAD: imprime ESTRUCTURA (claves, tipos, presencia), conteos y montos (valores, saldos), que
  * no son datos personales. Nunca imprime nombres de clientes, documentos de identidad, correos,
@@ -38,8 +41,9 @@
  *   GET  /v1/vouchers/{id}                       ≤ 3
  *   GET  /v1/invoices?name=… + /v1/invoices/{id} ≤ 2
  *   GET  /v1/vouchers?customer_identification=…  1
- *   GET  /v1/vouchers (7 días, ≤ 3 páginas)      ≤ 3
- *   Total                                        ≤ 20 (+ ≤ 2 reintentos de 429; tope duro 22 en código)
+ *   GET  /v1/vouchers (5 variantes de filtro + 1 página) 6
+ *   GET  /v1/invoices (3 días, 1 página)         1
+ *   Total                                        ≤ 24 (+ ≤ 2 reintentos de 429; tope duro 26 en código)
  *
  * Salvaguardas: timeout de 30 s por petición; ante un 429 reintenta UNA vez si `Retry-After` ≤ 30 s,
  * si no, lo reporta y no insiste; nunca hay bucles abiertos. El informe termina con el nº real de
@@ -66,8 +70,10 @@ const MAX_RETRY_AFTER_S = 30;
 const MAX_RC = 3;
 const LIST_DAYS = 7;
 const LIST_PAGE_SIZE = 100;
-const LIST_MAX_PAGES = 3;
-const REQUEST_BUDGET = 22; // 20 planificadas + margen para los reintentos de 429
+const INVOICE_SAMPLE_DAYS = 3;
+const ADVANCE_PAYMENT_TYPE_NAME = /anticipo/i;
+const DOCUMENT_NAME = /^[A-Za-z]{1,5}-\d{1,5}-\d{1,10}(-\d{1,3})?$/;
+const REQUEST_BUDGET = 26; // 24 planificadas + margen para los reintentos de 429
 
 type Rec = Record<string, unknown>;
 
@@ -177,6 +183,9 @@ function parseArgs(argv: string[]): { rcs: string[]; fv: string | null } {
   const rcs = argv.filter((a) => a.startsWith("--rc=")).map((a) => a.slice(5).trim()).filter(Boolean);
   const fv = argv.find((a) => a.startsWith("--fv="))?.slice(5).trim() || null;
   if (rcs.length > MAX_RC) throw new Error(`Máximo ${MAX_RC} --rc (recibió ${rcs.length}).`);
+  // 1.ª corrida: `--fv=FV-3-<n>` llegó tal cual y Siigo respondió 400 `invalid_type: name`.
+  const bad = [...rcs, ...(fv ? [fv] : [])].find((n) => !DOCUMENT_NAME.test(n));
+  if (bad !== undefined) throw new Error(`«${bad}» no es un nombre de comprobante. Páselo tal como sale en Siigo Nube, p. ej. --fv=FV-3-19627 --rc=RC-1-7941.`);
   return { rcs, fv };
 }
 
@@ -190,7 +199,7 @@ function dateDaysAgo(days: number): string {
 // Secciones
 // ---------------------------------------------------------------------------
 
-async function q1PaymentTypes(h: Record<string, string>): Promise<void> {
+async function q1PaymentTypes(h: Record<string, string>): Promise<Set<number>> {
   L("## Q1 — Formas de pago para FV (GET /v1/payment-types?document_type=FV)");
   const res = await http("GET", "/v1/payment-types?document_type=FV", h);
   const list = resultsOf(res.json);
@@ -204,6 +213,7 @@ async function q1PaymentTypes(h: Record<string, string>): Promise<void> {
     printShape(list[0]);
   }
   L("");
+  return new Set(list.filter((p) => ADVANCE_PAYMENT_TYPE_NAME.test(String(p.name ?? ""))).map((p) => Number(p.id)));
 }
 
 async function q2DocumentTypes(h: Record<string, string>): Promise<void> {
@@ -261,6 +271,14 @@ async function q3Vouchers(h: Record<string, string>, rcs: string[]): Promise<Fou
     L(`  balance=${"balance" in v ? money(v.balance) : "AUSENTE"} · items=${items.length}`);
     if (payment) L(`  payment: id=${payment.id} · value=${money(payment.value)} · ${String(payment.name ?? "").slice(0, 40)}`);
     for (const p of payments) L(`  payments[]: id=${p.id} · value=${money(p.value)} · ${String(p.name ?? "").slice(0, 40)}`);
+    for (const it of items.filter(isRec)) {
+      const due = isRec(it.due) ? it.due : {};
+      // El prefijo es del comprobante (p. ej. «RC-1»), no un dato personal.
+      L(
+        `  items[].due: prefix=${String(due.prefix ?? "n/d").slice(0, 12)} · consecutive = number del RC: ${due.consecutive === v.number ? "SÍ" : "NO"} · ` +
+          `quote=${due.quote ?? "n/d"} · due.date = fecha del RC: ${due.date === v.date ? "SÍ" : "NO"} · value = payment.value: ${payment && num(it.value) === num(payment.value) ? "SÍ" : "NO"}`,
+      );
+    }
     L(`  claves con aire de anticipo/cruce: ${advanceLikeKeys(v).join(", ") || "(ninguna)"}`);
     L("  Forma completa:");
     printShape(v);
@@ -318,37 +336,88 @@ async function q5CustomerFilter(h: Record<string, string>, found: FoundVoucher[]
   L("");
 }
 
+/** `total_results` de una consulta de 1 elemento (para ver si un filtro se aplica o se ignora). */
+async function totalFor(h: Record<string, string>, query: string): Promise<string> {
+  const res = await http("GET", `/v1/vouchers?${query}${query ? "&" : ""}page=1&page_size=1`, h);
+  if (res.status !== 200) return `HTTP ${res.status}${siigoErrorDetail(res.json)}`;
+  return isRec(res.json) && isRec(res.json.pagination) ? String(res.json.pagination.total_results) : "n/d";
+}
+
 async function q6List(h: Record<string, string>): Promise<void> {
-  L(`## Q6 — Listado de RC de los últimos ${LIST_DAYS} días (GET /v1/vouchers?date_start=…, ≤ ${LIST_MAX_PAGES} páginas de ${LIST_PAGE_SIZE})`);
+  L("## Q6 — Filtros de fecha de /v1/vouchers y orden del listado");
+  // 1.ª corrida: `date_start=yyyy-MM-dd` dio el mismo total (8142) que sin filtro ⇒ probablemente ignorado.
+  const day = dateDaysAgo(LIST_DAYS);
+  const variants: Array<[string, string]> = [
+    ["sin filtro", ""],
+    [`date_start=${LIST_DAYS}d (yyyy-MM-dd)`, `date_start=${day}`],
+    [`date_start=${LIST_DAYS}d (RFC3339)`, `date_start=${encodeURIComponent(`${day}T00:00:00Z`)}`],
+    [`created_start=${LIST_DAYS}d (yyyy-MM-dd)`, `created_start=${day}`],
+    [`created_start=${LIST_DAYS}d (RFC3339)`, `created_start=${encodeURIComponent(`${day}T00:00:00Z`)}`],
+  ];
+  for (const [label, query] of variants) L(`  ${label.padEnd(32)} total_results=${await totalFor(h, query)}`);
+
+  const res = await http("GET", `/v1/vouchers?page=1&page_size=${LIST_PAGE_SIZE}`, h);
+  const list = resultsOf(res.json);
   const byType = new Map<string, number>();
-  let withBalanceKey = 0;
-  let withPositiveBalance = 0;
-  let withCustomerId = 0;
-  let seen = 0;
-  let totalResults: unknown = "n/d";
-  const customers = new Set<string>();
-  for (let page = 1; page <= LIST_MAX_PAGES; page++) {
-    const res = await http("GET", `/v1/vouchers?date_start=${dateDaysAgo(LIST_DAYS)}&page=${page}&page_size=${LIST_PAGE_SIZE}`, h);
-    const list = resultsOf(res.json);
-    if (isRec(res.json) && isRec(res.json.pagination)) totalResults = res.json.pagination.total_results;
-    L(`página ${page}: HTTP ${res.status} · ${list.length} RC${res.status !== 200 ? siigoErrorDetail(res.json) : ""}`);
-    for (const v of list) {
-      seen++;
-      const t = String(v.type ?? "n/d");
-      byType.set(t, (byType.get(t) ?? 0) + 1);
-      if ("balance" in v) withBalanceKey++;
-      if ((num(v.balance) ?? 0) > 0) withPositiveBalance++;
-      const cid = isRec(v.customer) ? str(v.customer.identification) : null;
-      if (cid) {
-        withCustomerId++;
-        customers.add(cid);
-      }
+  const dates = list.map((v) => str(v.date)).filter((d): d is string => d !== null);
+  const created = list.map((v) => (isRec(v.metadata) ? str(v.metadata.created) : null)).filter((d): d is string => d !== null);
+  for (const v of list) byType.set(String(v.type ?? "n/d"), (byType.get(String(v.type ?? "n/d")) ?? 0) + 1);
+  const sortedAsc = (a: string[]) => a.every((x, k) => k === 0 || a[k - 1] <= x);
+  const sortedDesc = (a: string[]) => a.every((x, k) => k === 0 || a[k - 1] >= x);
+  const order = (a: string[]) => (a.length < 2 ? "n/d" : sortedDesc(a) ? "descendente" : sortedAsc(a) ? "ascendente" : "sin orden");
+  L(`página 1 sin filtro: HTTP ${res.status} · ${list.length} RC · por type: ${[...byType.entries()].map(([k, n]) => `${k}=${n}`).join(" · ") || "(nada)"}`);
+  L(`  date: ${[...dates].sort()[0] ?? "n/d"} … ${[...dates].sort().at(-1) ?? "n/d"} · orden ${order(dates)}`);
+  L(`  metadata.created: ${[...created].sort()[0]?.slice(0, 10) ?? "n/d"} … ${[...created].sort().at(-1)?.slice(0, 10) ?? "n/d"} · orden ${order(created)}`);
+  L(`  con clave balance: ${list.filter((v) => "balance" in v).length}/${list.length}`);
+  L("");
+}
+
+/** Q7 — cómo devuelve la API las facturas recientes (las hechas en Siigo Nube cruzando anticipos incluidas). */
+async function q7InvoiceSample(h: Record<string, string>, advanceTypeIds: Set<number>): Promise<void> {
+  L(`## Q7 — Facturas de los últimos ${INVOICE_SAMPLE_DAYS} días: ¿cómo aparece el cruce de anticipos en payments?`);
+  const res = await http("GET", `/v1/invoices?created_start=${dateDaysAgo(INVOICE_SAMPLE_DAYS)}&page=1&page_size=100`, h);
+  const list = resultsOf(res.json);
+  const total = isRec(res.json) && isRec(res.json.pagination) ? res.json.pagination.total_results : "n/d";
+  L(`HTTP ${res.status} · ${list.length} en la página · total_results=${total}${res.status !== 200 ? siigoErrorDetail(res.json) : ""}`);
+  const signatures = new Map<string, number>();
+  const docs = new Map<string, number>();
+  let withAdvance = 0;
+  let advBalanceZero = 0;
+  let advDueEqDate = 0;
+  let advSumEqTotal = 0;
+  let advMixed = 0;
+  let emptyPayments = 0;
+  let emptyBalanceZero = 0;
+  for (const inv of list) {
+    const payments = Array.isArray(inv.payments) ? inv.payments.filter(isRec) : [];
+    const ids = payments.map((p) => Number(p.id));
+    const sig = ids.length === 0 ? "(vacío)" : [...new Set(ids)].sort((a, b) => a - b).join("+") + ` ×${ids.length}`;
+    signatures.set(sig, (signatures.get(sig) ?? 0) + 1);
+    const doc = String(isRec(inv.document) ? inv.document.id : "n/d");
+    docs.set(doc, (docs.get(doc) ?? 0) + 1);
+    const balanceZero = num(inv.balance) === 0;
+    if (ids.length === 0) {
+      emptyPayments++;
+      if (balanceZero) emptyBalanceZero++;
     }
-    if (list.length < LIST_PAGE_SIZE) break;
+    if (ids.some((id) => advanceTypeIds.has(id))) {
+      withAdvance++;
+      if (balanceZero) advBalanceZero++;
+      if (payments.some((p) => advanceTypeIds.has(Number(p.id)) && p.due_date === inv.date)) advDueEqDate++;
+      const sum = payments.reduce((acc, p) => acc + (num(p.value) ?? 0), 0);
+      if (num(inv.total) !== null && Math.round(sum * 100) === Math.round((inv.total as number) * 100)) advSumEqTotal++;
+      if (ids.some((id) => !advanceTypeIds.has(id))) advMixed++;
+    }
   }
-  L(`total_results (7 días) = ${totalResults} · leídos ${seen}`);
-  L(`por type: ${[...byType.entries()].map(([k, n]) => `${k}=${n}`).join(" · ") || "(nada)"}`);
-  L(`con clave balance: ${withBalanceKey}/${seen} · balance > 0: ${withPositiveBalance}/${seen} · con customer.identification: ${withCustomerId}/${seen} · clientes distintos: ${customers.size}`);
+  L(`  document.id: ${[...docs.entries()].map(([k, n]) => `${k}=${n}`).join(" · ") || "(nada)"}`);
+  L(`  firmas de payments (ids de forma de pago × nº de líneas): ${[...signatures.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}: ${n}`).join(" · ") || "(nada)"}`);
+  L(`  payments vacío: ${emptyPayments} (balance 0: ${emptyBalanceZero})`);
+  L(`  con forma de pago de anticipo (${[...advanceTypeIds].join(", ") || "ninguna en el catálogo"}): ${withAdvance} · balance 0: ${advBalanceZero} · due_date = fecha FV: ${advDueEqDate} · Σ pagos = total: ${advSumEqTotal} · mezcladas con otra forma: ${advMixed}`);
+  const sample = list.find((inv) => Array.isArray(inv.payments) && inv.payments.filter(isRec).some((p) => advanceTypeIds.has(Number(p.id))));
+  if (sample) {
+    L("  Forma completa de la 1.ª con anticipo (sin valores):");
+    printShape(sample);
+  }
   L("");
 }
 
@@ -369,12 +438,13 @@ async function main(): Promise<void> {
   L("=".repeat(78));
   L("");
 
-  log("Q1..."); await q1PaymentTypes(h);
+  log("Q1..."); const advanceTypeIds = await q1PaymentTypes(h);
   log("Q2..."); await q2DocumentTypes(h);
   log("Q3..."); const found = await q3Vouchers(h, rcs);
   log("Q4..."); await q4Invoice(h, fv);
   log("Q5..."); await q5CustomerFilter(h, found);
   log("Q6..."); await q6List(h);
+  log("Q7..."); await q7InvoiceSample(h, advanceTypeIds);
 
   L("## Consumo");
   L(`Peticiones HTTP: ${requestCount} (presupuesto ≤ ${REQUEST_BUDGET}) · 429 recibidos: ${rateLimited}`);
