@@ -163,7 +163,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
                         {clientPatient ? clientPatient : <span className="text-muted">—</span>}
                       </td>
                       <td className={`${TD} whitespace-nowrap text-right tabular-nums text-slate-text`}>{amount ?? <span className="text-muted">—</span>}</td>
-                      <td className={`${TD} whitespace-nowrap`}>
+                      <td className={`${TD} max-lg:max-w-[150px] lg:whitespace-nowrap`}>
                         <Badge tone={item.alert === "overdue" ? "err" : "neutral"} icon={<Clock className={ICON} aria-hidden="true" />}>
                           {alertLabel(item, threshold)}
                         </Badge>
