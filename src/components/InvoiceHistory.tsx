@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { Ban, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
@@ -201,7 +202,7 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
     menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
     const away = (e: Event) => { if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false); };
     const dismiss = () => setOpen(false);
-    // El menú es `fixed`: si al desplazar la tabla el botón se mueve, el menú quedaría suelto y se cierra; un desplazamiento que no lo mueve no lo toca.
+    // El menú va en el <body> (un `fixed` dentro de la celda fija quedaría tapado por las celdas fijas de las filas de abajo) y es `fixed`: si al desplazar la tabla el botón se mueve, el menú quedaría suelto y se cierra; un desplazamiento que no lo mueve no lo toca.
     const onScroll = () => {
       const r = trigger.current?.getBoundingClientRect();
       if (!r || !pos || Math.abs(r.bottom + 4 - pos.top) > 1) setOpen(false);
@@ -247,7 +248,7 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </Button>
-      {open && pos && (
+      {open && pos && createPortal(
         <div
           ref={menu}
           role="menu"
@@ -271,7 +272,8 @@ function MoreActionsMenu({ items, label }: { items: MoreItem[]; label: string })
               </button>
             </div>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
