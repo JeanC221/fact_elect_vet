@@ -1,20 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, AlertTriangle, CheckCircle2, LogOut } from "lucide-react";
+import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, LogOut } from "lucide-react";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { CredentialsForm } from "@/components/CredentialsForm";
+import { EmissionModeBadge } from "@/components/EmissionModeTag";
+import { Alert } from "@/components/ui/Alert";
+import { Button, buttonClasses } from "@/components/ui/Button";
+import { Toast, ToastRegion } from "@/components/ui/Toast";
 import {
+  connectionTestOutcome,
   credentialsSchema,
   parseCredentialsConfig,
   serializeCredentialsConfig,
-  stampSendFor,
+  type ConnectionTestOutcome,
   type Credentials,
   type CredentialsConfig,
   type EnvironmentMode,
 } from "@/mappers/credentials";
-import { modeSaveOutcome } from "@/mappers/emissionModeState";
+import { emissionModeTag, modeSaveOutcome } from "@/mappers/emissionModeState";
 import { apiRequest } from "@/services/apiClient";
 
 const STORAGE_KEY = "fact_vet.credentialsConfig";
@@ -34,6 +39,7 @@ export default function CredentialsPage() {
   const [configured, setConfigured] = useState<Record<string, boolean>>(emptyConfigured);
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const dismissToast = useCallback(() => setToast(null), []);
   const [readWarning, setReadWarning] = useState(false);
 
   useEffect(() => {
@@ -95,95 +101,75 @@ export default function CredentialsPage() {
         setConfigured(nextConfigured);
       }
       setToast({ ok: outcome.saved, text: outcome.message });
-      setTimeout(() => setToast(null), outcome.saved ? 2500 : 8000);
     },
     [configured],
   );
 
   // Live credential validation: POSTs values to /api/credentials/health (never persisted).
-  const handleTestConnection = useCallback(async (values: Credentials): Promise<boolean> => {
+  // The route tells «Siigo rejected the keys» (auth_failed) from «Siigo does not answer»; the form shows each one.
+  const handleTestConnection = useCallback(async (values: Credentials): Promise<ConnectionTestOutcome> => {
     try {
-      const { ok, data } = await apiRequest<{ ok?: boolean }>("/api/credentials/health", {
+      const response = await apiRequest<{ ok?: boolean; error?: { code?: string } }>("/api/credentials/health", {
         method: "POST",
         body: values,
       });
-      return ok && data?.ok === true;
+      return connectionTestOutcome(response);
     } catch {
-      return false;
+      return connectionTestOutcome(null);
     }
   }, []);
 
-  const stampSend = stampSendFor(mode);
+  // Until the server answers there is no mode to show; a 503 keeps the local copy but the tag stays «sin confirmar».
+  const tag = emissionModeTag(loaded && !readWarning ? mode : null);
 
   return (
-    <main className="flex h-screen w-screen flex-col gap-2 overflow-hidden bg-cool-grey p-2">
-      <header className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 rounded-md border border-grid-line bg-pure-white px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey"
-            aria-label="Volver al panel"
-          >
-            <ArrowLeft className="h-3 w-3" /> Panel
-          </Link>
-          <h1 className="text-base font-semibold text-clinical-blue">Credenciales & Modo de Emisión</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <span
-            className={
-              "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold " +
-              (stampSend
-                ? "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text"
-                : "border-status-draft-border bg-status-draft-bg text-status-draft-text")
-            }
-          >
-            stamp.send = {String(stampSend)}
-          </span>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-xs font-semibold text-muted hover:bg-cool-grey"
-            >
-              <LogOut className="h-3 w-3" /> Cerrar sesión
-            </button>
-          </form>
-        </div>
+    <main className="flex h-screen w-screen flex-col gap-3 overflow-hidden bg-cool-grey p-3">
+      <header className="flex items-center gap-3">
+        <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
+        </Link>
+        <h1 className="text-lg font-semibold text-slate-text">Credenciales y modo de emisión</h1>
+        <span className="flex-1" />
+        <EmissionModeBadge tag={tag} />
+        <form action={logoutAction}>
+          <Button type="submit" variant="secondary" size="sm">
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Cerrar sesión
+          </Button>
+        </form>
       </header>
-      <div className="scrollbar-thin flex h-[calc(100vh-64px)] flex-col gap-2 overflow-y-auto">
+      <div className="scrollbar-thin flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto">
         {readWarning && (
-          <div className="mx-auto flex w-full max-w-md items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-3 py-2 text-xs text-status-draft-text">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>
-              No se pudo confirmar el modo de emisión actual en el servidor (almacenamiento no
-              disponible). Se está mostrando la última copia guardada en este dispositivo — puede
-              no coincidir con lo configurado desde otro equipo. Verifique antes de emitir facturas
-              en modo producción.
-            </span>
+          <div className="w-full max-w-[640px]">
+            <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No se pudo confirmar el modo en el servidor">
+              Se muestra el último modo que vio este equipo; puede no ser el actual. No cambie el modo hasta que se confirme.{" "}
+              <b>Actualice la página</b> en un minuto.
+            </Alert>
           </div>
         )}
-        <section className="mx-auto w-full max-w-md rounded-md border border-grid-line bg-pure-white p-4">
-          <p className="mb-3 text-xs text-muted">
-            Los valores de las llaves se configuran en <code>.env</code> / capa cifrada (§2.1).
-            Este panel valida formato y modo de emisión; no almacena secretos.
-          </p>
-          {loaded && (
+        <section className="w-full max-w-[640px] rounded-md border border-grid-line bg-pure-white p-4">
+          {loaded ? (
             <CredentialsForm initialMode={mode} configuredMap={configured} onSave={handleSave} onTestConnection={handleTestConnection} />
+          ) : (
+            <div aria-busy="true" className="space-y-3">
+              <p role="status" className="flex items-center gap-2 text-[13px] text-muted">
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> Consultando el modo actual…
+              </p>
+              {["w-3/5 h-3", "w-[90%] h-[34px]", "w-1/2 h-3", "w-[90%] h-[34px]", "w-full h-[70px]"].map((c, i) => (
+                <div key={i} aria-hidden="true" className={`rounded-md bg-grid-line motion-safe:animate-pulse ${c}`} />
+              ))}
+            </div>
           )}
         </section>
       </div>
       {toast && (
-        <div
-          role={toast.ok ? "status" : "alert"}
-          className={
-            "fixed bottom-4 right-4 z-50 flex max-w-md items-center gap-2 rounded-md border px-3 py-2 text-sm font-semibold " +
-            (toast.ok
-              ? "border-status-accepted-border bg-status-accepted-bg text-status-accepted-text"
-              : "border-status-rejected-border bg-status-rejected-bg text-status-rejected-text")
-          }
-        >
-          {toast.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
-          {toast.text}
-        </div>
+        <ToastRegion>
+          <Toast
+            tone={toast.ok ? "ok" : "err"}
+            icon={toast.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
+            title={toast.text}
+            onDismiss={dismissToast}
+          />
+        </ToastRegion>
       )}
     </main>
   );

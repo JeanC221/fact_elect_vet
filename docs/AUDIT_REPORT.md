@@ -8598,7 +8598,23 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   **Tests:** `HealthCheckStatus.test.ts` (resumen) y `sessionExpiry.test.ts` nuevos; ninguno existente cambió. Capturas: `docs/ui/despues/14.15/`
   (39, 0 fallos) vs `docs/ui/antes/06-ajustes-*` y `09-perfil-*`; `capture.cjs` espera «Conexiones»/«Todo funciona» y suma «Siigo no responde» y «No se
   pudo revisar». Gates: `tsc` ✓ · `vitest` 4317 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
+- [x] **14.16 — Credenciales y modo** (A-05…A-08, M-35, M-36) — Sonnet · `credentials/page.tsx`, `CredentialsForm.tsx`
+  **Hecho (2026-10-20):** cabecera con «Inicio», título, `EmissionModeBadge` (mismo color que la barra; «Modo sin confirmar» mientras carga o con 503)
+  y «Cerrar sesión»; tarjeta de 640 px. Alerta informativa sin `.env`/§2.1/`stamp.send`; campos con `Field`/`inputClasses` (borde `input-border`,
+  errores con ícono, `aria-describedby`), «Configurada en el servidor» en vez de «• Configurado», sin placeholder «dejar en blanco», «Ver/Ocultar»
+  como botón (con `aria-label` y ya enfocable). Modo = dos tarjetas de radio (Pruebas ámbar · Producción verde, ya no roja) con su explicación.
+  «Guardar modo de emisión» / «Probar conexión con Siigo» / «Atajo: Ctrl + Enter para guardar». **Confirmación** (A-06/A-07, `ConfirmDialog`) solo si
+  el modo elegido difiere del vigente: azul «Pasar a Producción», roja «Volver a Pruebas»; Ctrl+Enter abre la ventana pero nunca la confirma; lo que se
+  guarda y el servidor no cambian. Carga: «Consultando el modo actual…» + relleno (antes la tarjeta quedaba vacía). 503: `Alert` ámbar sin «almacenamiento
+  no disponible». Toast con `Toast`/`ToastRegion` (error no se cierra solo). Prueba de conexión en tres resultados con la `error.code` que la ruta ya
+  devolvía: «Conexión correcta: Siigo aceptó las llaves» · «Siigo rechazó las llaves» (`auth_failed`/`invalid_partner_id`/`invalid_credentials`) ·
+  «Siigo no responde» (resto y sin red): `connectionTestOutcome()` en `mappers/credentials.ts`. **Texto de M-36:** la tarjeta A-08 dice «Siigo aceptó las
+  llaves» y la tabla M-36 «Siigo responde y las credenciales son válidas»; se usó la de A-08 (la prueba solo valida usuario, llave y Partner-Id).
+  **No hecho (a propósito):** `CREDENTIAL_LABELS` («Partner-Id (Siigo)»…, 14.20d) y la etiqueta «Producción · timbra DIAN»/«Sandbox · no timbra» de
+  la cabecera (`emissionModeState.ts`, 14.20a): siguen con el texto viejo hasta esas microtareas. **Tests:** `CredentialsForm.test.ts` (4, render puro) y
+  `connectionTestOutcome` en `credentials.test.ts` (3); ninguno existente cambió. Capturas: `docs/ui/despues/14.16/` (15, 0 fallos) vs
+  `docs/ui/antes/07-credenciales-*`; `capture.cjs` espera «Guardar modo de emisión», elige el radio y suma `confirmar-produccion`, `confirmar-pruebas`,
+  `cargando`, `probar-conexion-rechazada` y `probar-conexion-no-responde`. Gates: `tsc` ✓ · `vitest` 4324 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.17 — Catálogo y pagos** (A-09…A-12, M-37, M-38) — Sonnet · `mapping/page.tsx`, `CatalogMapping.tsx`, `PaymentMapping.tsx`, `EmissionSettings.tsx`
 - [ ] **14.18a/b — Paneles de administración** (AD-01…AD-11) — Sonnet · (a) `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`; (b) `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
 - [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`

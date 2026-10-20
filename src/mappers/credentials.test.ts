@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildCredentialsRows,
+  connectionTestOutcome,
   credentialsConfigSchema,
   credentialsSchema,
   CREDENTIAL_LABELS,
@@ -146,5 +147,25 @@ describe("serialize / parse credentialsConfig", () => {
     const shape = credentialsConfigSchema.shape;
     expect(shape).not.toHaveProperty("partnerId");
     expect(shape).not.toHaveProperty("clientSecret");
+  });
+});
+
+describe("connectionTestOutcome (14.16)", () => {
+  const res = (ok: boolean, data: { ok?: boolean; error?: { code?: string } } | null) => ({ ok, data });
+  it("ok only with a 2xx and ok=true", () => {
+    expect(connectionTestOutcome(res(true, { ok: true }))).toBe("ok");
+    expect(connectionTestOutcome(res(true, {}))).toBe("unavailable");
+  });
+  it("auth_failed / invalid_partner_id / invalid_credentials = Siigo rejected the keys", () => {
+    for (const code of ["auth_failed", "invalid_partner_id", "invalid_credentials"]) {
+      expect(connectionTestOutcome(res(false, { ok: false, error: { code } }))).toBe("rejected");
+    }
+  });
+  it("outages, unknown codes, empty bodies and offline = Siigo does not answer", () => {
+    for (const code of ["service_unavailable", "request_timeout", "request_budget_exhausted", "default"]) {
+      expect(connectionTestOutcome(res(false, { ok: false, error: { code } }))).toBe("unavailable");
+    }
+    expect(connectionTestOutcome(res(false, null))).toBe("unavailable");
+    expect(connectionTestOutcome(null)).toBe("unavailable");
   });
 });

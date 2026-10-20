@@ -710,10 +710,10 @@ async function groupCredenciales() {
   await run("credenciales producción", async () => {
     const { page, ctx } = await open("admin");
     await page.goto(BASE + "/settings/credentials");
-    await waitText(page, "Guardar credenciales");
+    await waitText(page, "Guardar modo de emisión");
     await sleep(600);
     await shot(page, "07-credenciales", "produccion", { pantalla: "Credenciales y modo de emisión", estado: "Modo Producción cargado", como: "GET /api/emission-mode → production" }, { hd: true });
-    await page.getByRole("button", { name: /Guardar credenciales/ }).click();
+    await page.getByRole("button", { name: /Guardar modo de emisión/ }).click();
     await sleep(600);
     await shot(page, "07-credenciales", "validacion", { pantalla: "Credenciales y modo de emisión", estado: "Errores de validación", como: "Guardar con campos vacíos" });
     await ctx.close();
@@ -721,20 +721,23 @@ async function groupCredenciales() {
   await run("credenciales sandbox + guardar", async () => {
     const { page, ctx } = await open("admin", { api: { "GET /api/emission-mode": () => ({ json: F.EMISSION_MODE("sandbox") }) } });
     await page.goto(BASE + "/settings/credentials");
-    await waitText(page, "Guardar credenciales");
+    await waitText(page, "Guardar modo de emisión");
     await sleep(600);
     await shot(page, "07-credenciales", "sandbox", { pantalla: "Credenciales y modo de emisión", estado: "Modo Sandbox (Pruebas) cargado", como: "GET /api/emission-mode → sandbox" });
     const inputs = page.locator("main form input:not([type=hidden])");
     const vals = ["PartnerPrueba01", "usuario.prueba@ejemplo.co", "llave-ficticia-123", "client-id-ficticio", "secreto-ficticio-456"];
     const n = await inputs.count();
     for (let i = 0; i < Math.min(n, vals.length); i++) await inputs.nth(i).fill(vals[i]);
-    await page.getByRole("button", { name: "Producción", exact: true }).click().catch(() => {});
+    await page.getByRole("radio", { name: /Producción/ }).check().catch(() => {});
     await sleep(300);
-    await shot(page, "07-credenciales", "cambio-a-produccion", { pantalla: "Credenciales y modo de emisión", estado: "Cambio a Producción antes de guardar", como: "Campos ficticios + clic en «Producción»" });
+    await shot(page, "07-credenciales", "cambio-a-produccion", { pantalla: "Credenciales y modo de emisión", estado: "Producción elegida antes de guardar", como: "Campos ficticios + «Producción» elegida" });
     await page.getByRole("button", { name: /Probar conexi/ }).click();
     await sleep(1000);
     await shot(page, "07-credenciales", "probar-conexion-ok", { pantalla: "Credenciales y modo de emisión", estado: "Probar conexión: OK", como: "POST /api/credentials/health → ok" });
-    await page.getByRole("button", { name: /Guardar credenciales/ }).click();
+    await page.getByRole("button", { name: /Guardar modo de emisión/ }).click();
+    await sleep(500);
+    await shot(page, "07-credenciales", "confirmar-produccion", { pantalla: "Credenciales y modo de emisión", estado: "Confirmar el paso a Producción (A-06)", como: "Guardar con un modo distinto del vigente" });
+    await page.getByRole("button", { name: "Pasar a Producción" }).click();
     await sleep(1000);
     await shot(page, "07-credenciales", "guardado-ok", { pantalla: "Credenciales y modo de emisión", estado: "Guardado con éxito (toast)", como: "PUT /api/emission-mode 200" });
     await ctx.close();
@@ -742,14 +745,14 @@ async function groupCredenciales() {
   await run("credenciales error guardar", async () => {
     const { page, ctx } = await open("admin", { api: { "PUT /api/emission-mode": () => err(500, "database_unavailable", "x"), "POST /api/credentials/health": () => ({ json: { ok: false } }) } });
     await page.goto(BASE + "/settings/credentials");
-    await waitText(page, "Guardar credenciales");
+    await waitText(page, "Guardar modo de emisión");
     const inputs = page.locator("main form input:not([type=hidden])");
     const vals = ["PartnerPrueba01", "usuario.prueba@ejemplo.co", "llave-ficticia-123", "client-id-ficticio", "secreto-ficticio-456"];
     for (let i = 0; i < vals.length; i++) await inputs.nth(i).fill(vals[i]).catch(() => {});
     await page.getByRole("button", { name: /Probar conexi/ }).click();
     await sleep(1000);
     await shot(page, "07-credenciales", "probar-conexion-falla", { pantalla: "Credenciales y modo de emisión", estado: "Probar conexión: falla", como: "POST /api/credentials/health → ok=false" });
-    await page.getByRole("button", { name: /Guardar credenciales/ }).click();
+    await page.getByRole("button", { name: /Guardar modo de emisión/ }).click();
     await sleep(1000);
     await shot(page, "07-credenciales", "guardado-error", { pantalla: "Credenciales y modo de emisión", estado: "Error al guardar (toast)", como: "PUT /api/emission-mode 500" });
     await ctx.close();
@@ -759,6 +762,36 @@ async function groupCredenciales() {
     await page.goto(BASE + "/settings/credentials");
     await sleep(2000);
     await shot(page, "07-credenciales", "lectura-no-disponible", { pantalla: "Credenciales y modo de emisión", estado: "Servidor no pudo leer el modo (503)", como: "GET /api/emission-mode 503" });
+    await ctx.close();
+  });
+  await run("credenciales volver a pruebas + resultados de la prueba", async () => {
+    const { page, ctx } = await open("admin", { api: { "POST /api/credentials/health": () => ({ status: 502, json: { ok: false, error: { code: "auth_failed", message: "x" } } }) } });
+    await page.goto(BASE + "/settings/credentials");
+    await waitText(page, "Guardar modo de emisión");
+    const inputs = page.locator("main form input:not([type=hidden]):not([type=radio])");
+    const vals = ["PartnerPrueba01", "usuario.prueba@ejemplo.co", "llave-ficticia-123", "client-id-ficticio", "secreto-ficticio-456"];
+    for (let i = 0; i < vals.length; i++) await inputs.nth(i).fill(vals[i]).catch(() => {});
+    await page.getByRole("button", { name: /Probar conexi/ }).click();
+    await sleep(800);
+    await shot(page, "07-credenciales", "probar-conexion-rechazada", { pantalla: "Credenciales y modo de emisión", estado: "Probar conexión: Siigo rechazó las llaves", como: "POST /api/credentials/health 502 auth_failed" });
+    await page.getByRole("radio", { name: /Pruebas/ }).check();
+    await page.getByRole("button", { name: /Guardar modo de emisión/ }).click();
+    await sleep(500);
+    await shot(page, "07-credenciales", "confirmar-pruebas", { pantalla: "Credenciales y modo de emisión", estado: "Confirmar el regreso a Pruebas (A-07)", como: "Producción vigente → elegir Pruebas y guardar" });
+    await ctx.close();
+  });
+  await run("credenciales siigo no responde + cargando", async () => {
+    const { page, ctx } = await open("admin", { api: { "POST /api/credentials/health": () => ({ status: 502, json: { ok: false, error: { code: "service_unavailable", message: "x" } } }), "GET /api/emission-mode": () => ({ delay: 4000, json: F.EMISSION_MODE("sandbox") }) } });
+    await page.goto(BASE + "/settings/credentials");
+    await sleep(900);
+    await shot(page, "07-credenciales", "cargando", { pantalla: "Credenciales y modo de emisión", estado: "Cargando el modo actual", como: "GET /api/emission-mode con 4 s de retraso" });
+    await waitText(page, "Guardar modo de emisión");
+    const inputs = page.locator("main form input:not([type=hidden]):not([type=radio])");
+    const vals = ["PartnerPrueba01", "usuario.prueba@ejemplo.co", "llave-ficticia-123", "client-id-ficticio", "secreto-ficticio-456"];
+    for (let i = 0; i < vals.length; i++) await inputs.nth(i).fill(vals[i]).catch(() => {});
+    await page.getByRole("button", { name: /Probar conexi/ }).click();
+    await sleep(800);
+    await shot(page, "07-credenciales", "probar-conexion-no-responde", { pantalla: "Credenciales y modo de emisión", estado: "Probar conexión: Siigo no responde", como: "POST /api/credentials/health 502 service_unavailable" });
     await ctx.close();
   });
 }

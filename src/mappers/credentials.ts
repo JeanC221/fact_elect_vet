@@ -105,3 +105,19 @@ export function serializeCredentialsConfig(config: CredentialsConfig): string {
 export function parseCredentialsConfig(stored: string): CredentialsConfig {
   return credentialsConfigSchema.parse(JSON.parse(stored));
 }
+
+/** What the «Probar conexión» check concluded (A-08): the route already tells a rejection from an outage. */
+export type ConnectionTestOutcome = "ok" | "rejected" | "unavailable";
+
+/** `error.code`s of `POST /api/credentials/health` that mean Siigo (or the format check) refused the keys; anything else is an outage. */
+const REJECTED_CODES: ReadonlySet<string> = new Set(["auth_failed", "invalid_partner_id", "invalid_credentials"]);
+
+/** `response` is null when the request itself failed (offline); the keys could not be tested, so it is «no responde». */
+export function connectionTestOutcome(
+  response: { ok: boolean; data: { ok?: boolean; error?: { code?: string } } | null } | null,
+): ConnectionTestOutcome {
+  if (!response) return "unavailable";
+  if (response.ok && response.data?.ok === true) return "ok";
+  const code = response.data?.error?.code;
+  return code !== undefined && REJECTED_CODES.has(code) ? "rejected" : "unavailable";
+}
