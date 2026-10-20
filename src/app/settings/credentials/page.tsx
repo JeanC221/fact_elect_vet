@@ -29,8 +29,6 @@ const FIELD_KEYS: (keyof Credentials)[] = [
   "partnerId",
   "username",
   "accessKey",
-  "clientId",
-  "clientSecret",
 ];
 
 const emptyConfigured = (): Record<string, boolean> =>

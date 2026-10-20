@@ -45,8 +45,6 @@ const validCreds = {
   partnerId: "VETPARTNER01",
   username: "api-user@vet.com",
   accessKey: "secret-access-key",
-  clientId: "client-id",
-  clientSecret: "client-secret",
 };
 
 describe("POST /api/credentials/health", () => {

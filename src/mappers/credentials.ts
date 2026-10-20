@@ -12,7 +12,9 @@ export const environmentModeSchema = z.enum(["sandbox", "production"]);
 export type EnvironmentMode = z.infer<typeof environmentModeSchema>;
 
 /**
- * Siigo/Provet credentials form schema.
+ * Siigo credentials form schema (the only three values Siigo's `/auth` takes). Provet's OAuth2 client id/secret live in
+ * Vercel (`PROVET_CLIENT_ID`/`PROVET_CLIENT_SECRET`), never in this form; unknown keys in a body (an older open tab
+ * still sending them) are stripped, not rejected.
  * Partner-Id: 3-100 alphanumeric chars (§2.3 API Integration Standards).
  * Other fields: non-empty trimmed strings.
  */
@@ -25,8 +27,6 @@ export const credentialsSchema = z.object({
     .regex(/^[A-Za-z0-9]+$/, "Partner-Id solo admite caracteres alfanuméricos"),
   username: z.string().trim().min(1, "El usuario es obligatorio").max(100),
   accessKey: z.string().trim().min(1, "La llave de acceso es obligatoria").max(200),
-  clientId: z.string().trim().min(1, "El Client ID es obligatorio").max(100),
-  clientSecret: z.string().trim().min(1, "El Client Secret es obligatorio").max(200),
 });
 export type Credentials = z.infer<typeof credentialsSchema>;
 
@@ -43,15 +43,10 @@ export const CREDENTIAL_LABELS: Record<keyof Credentials, string> = {
   partnerId: "Nombre del software (Partner-Id)",
   username: "Usuario de Siigo",
   accessKey: "Llave de acceso de Siigo",
-  clientId: "Client ID",
-  clientSecret: "Client Secret",
 };
 
 /** Fields that must be masked as secrets in the UI. */
-export const SECRET_FIELDS: ReadonlySet<keyof Credentials> = new Set([
-  "accessKey",
-  "clientSecret",
-]);
+export const SECRET_FIELDS: ReadonlySet<keyof Credentials> = new Set(["accessKey"]);
 
 export interface CredentialsFieldRow {
   id: keyof Credentials;
@@ -65,8 +60,6 @@ const FIELD_ORDER: (keyof Credentials)[] = [
   "partnerId",
   "username",
   "accessKey",
-  "clientId",
-  "clientSecret",
 ];
 
 /**

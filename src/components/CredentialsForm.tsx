@@ -20,7 +20,7 @@ interface CredentialsFormProps {
   onTestConnection: (values: Credentials) => Promise<ConnectionTestOutcome>;
 }
 
-const FIELD_ORDER: (keyof Credentials)[] = ["partnerId", "username", "accessKey", "clientId", "clientSecret"];
+const FIELD_ORDER: (keyof Credentials)[] = ["partnerId", "username", "accessKey"];
 const MODE_ORDER: EnvironmentMode[] = ["sandbox", "production"];
 
 /** Mismo modo, mismos colores que la barra de la app (A-05): Producción verde, Pruebas ámbar. */
@@ -83,7 +83,7 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
   const [pending, setPending] = useState<Credentials | null>(null);
   const { register, handleSubmit, formState: { errors }, getValues } = useForm<Credentials>({
     resolver: zodResolver(credentialsSchema),
-    defaultValues: { partnerId: "", username: "", accessKey: "", clientId: "", clientSecret: "" },
+    defaultValues: { partnerId: "", username: "", accessKey: "" },
   });
   const save = async (values: Credentials) => {
     setIsSubmitting(true);
@@ -105,7 +105,7 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" onKeyDown={onKey}>
       <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el técnico en el servidor.">
-        Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 5 llaves para guardar o probar.
+        Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 3 llaves para guardar o probar.
       </Alert>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-3">

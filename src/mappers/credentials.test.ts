@@ -17,7 +17,6 @@ import {
 
 const validCredentials: Credentials = {
   partnerId: "ABC123", username: "usuario@vet.com", accessKey: "secret-access-key",
-  clientId: "client-id-value", clientSecret: "client-secret-value",
 };
 
 describe("credentialsSchema", () => {
@@ -53,8 +52,13 @@ describe("credentialsSchema", () => {
     expect(r.success).toBe(false);
   });
 
-  it("rejects empty username, accessKey, clientId, clientSecret", () => {
-    for (const field of ["username", "accessKey", "clientId", "clientSecret"] as (keyof Credentials)[]) {
+  it("ignores Provet's client id/secret from an older open tab (stripped, not rejected, never echoed)", () => {
+    const r = credentialsSchema.parse({ ...validCredentials, clientId: "x", clientSecret: "y" });
+    expect(r).toEqual(validCredentials);
+  });
+
+  it("rejects empty username and accessKey", () => {
+    for (const field of ["username", "accessKey"] as (keyof Credentials)[]) {
       const r = credentialsSchema.safeParse({ ...validCredentials, [field]: "  " });
       expect(r.success).toBe(false);
     }
@@ -97,20 +101,20 @@ describe("maskSecret", () => {
 describe("buildCredentialsRows", () => {
   const config: CredentialsConfig = {
     mode: "sandbox",
-    configured: { partnerId: true, username: true, accessKey: true, clientId: false, clientSecret: false },
+    configured: { partnerId: true, username: true, accessKey: true },
     updatedAt: "2026-08-26T00:00:00.000Z",
   };
 
-  it("builds 5 rows in fixed order with labels", () => {
+  it("builds 3 rows in fixed order with labels", () => {
     const rows = buildCredentialsRows(config, validCredentials);
-    const ids = ["partnerId", "username", "accessKey", "clientId", "clientSecret"] as const;
+    const ids = ["partnerId", "username", "accessKey"] as const;
     expect(rows.map((r) => r.id)).toEqual(ids);
     expect(rows.map((r) => r.label)).toEqual(ids.map((id) => CREDENTIAL_LABELS[id]));
   });
 
-  it("marks only accessKey and clientSecret as secret", () => {
+  it("marks only accessKey as secret", () => {
     const rows = buildCredentialsRows(config, validCredentials);
-    expect(rows.filter((r) => r.secret).map((r) => r.id)).toEqual(["accessKey", "clientSecret"]);
+    expect(rows.filter((r) => r.secret).map((r) => r.id)).toEqual(["accessKey"]);
     expect(SECRET_FIELDS.has("partnerId")).toBe(false);
   });
 
@@ -118,14 +122,14 @@ describe("buildCredentialsRows", () => {
     const rows = buildCredentialsRows(config, validCredentials);
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(byId.partnerId.masked).toBe("••••••••");
-    expect(byId.clientId.masked).toBe("");
+    expect(byId.accessKey.masked).toBe("••••••••");
   });
 });
 
 describe("serialize / parse credentialsConfig", () => {
   const config: CredentialsConfig = {
     mode: "production",
-    configured: { partnerId: true, username: true, accessKey: true, clientId: true, clientSecret: true },
+    configured: { partnerId: true, username: true, accessKey: true },
     updatedAt: "2026-08-26T00:00:00.000Z",
   };
 
@@ -146,7 +150,7 @@ describe("serialize / parse credentialsConfig", () => {
   it("credentialsConfigSchema carries no secret value fields", () => {
     const shape = credentialsConfigSchema.shape;
     expect(shape).not.toHaveProperty("partnerId");
-    expect(shape).not.toHaveProperty("clientSecret");
+    expect(shape).not.toHaveProperty("accessKey");
   });
 });
 
