@@ -207,7 +207,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           )}
         </span>
         <span className="flex-1" />
-        <label className="relative">
+        <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
           <span className="sr-only">Buscar en la cola</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
           <input
@@ -215,7 +215,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Cliente, paciente o n.º de consulta"
-            className="h-8 w-[280px] rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
+            className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
           />
         </label>
         {onRefresh && (

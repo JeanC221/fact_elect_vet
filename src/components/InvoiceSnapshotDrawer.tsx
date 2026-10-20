@@ -17,7 +17,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
       <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
-      <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-1.5 text-sm">{children}</dl>
+      <dl className="grid grid-cols-1 gap-x-3 sm:grid-cols-[130px_1fr] gap-y-1.5 text-sm">{children}</dl>
     </section>
   );
 }

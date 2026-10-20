@@ -43,13 +43,20 @@ export function useEmissionModeTag(): Tag | null {
   return tag;
 }
 
-/** Etiqueta con ícono + texto + explicación (Q-10). `data-mode` lo usan las pruebas y las capturas. */
-export function EmissionModeBadge({ tag }: { tag: Tag }) {
+/** Etiqueta con ícono + texto + explicación (Q-10). `compact`: bajo 1280 px solo el modo («Producción»); el texto largo queda en el title. `data-mode` lo usan las pruebas y las capturas. */
+export function EmissionModeBadge({ tag, compact = false }: { tag: Tag; compact?: boolean }) {
   const Icon = ICON[tag.kind];
   return (
     <span data-mode={tag.kind} title={MEANING[tag.kind]}>
       <Badge tone={TONE[tag.kind]} icon={<Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>
-        {tag.label}
+        {compact ? (
+          <>
+            <span className="xl:hidden">{tag.label.split(" · ")[0]}</span>
+            <span className="hidden xl:inline">{tag.label}</span>
+          </>
+        ) : (
+          tag.label
+        )}
         <span className="sr-only">. {MEANING[tag.kind]}</span>
       </Badge>
     </span>

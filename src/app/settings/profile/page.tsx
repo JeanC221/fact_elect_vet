@@ -40,7 +40,7 @@ export default async function ProfilePage() {
           <div className="space-y-3">
             <h1 className="text-lg font-semibold text-slate-text">Mi perfil</h1>
 
-            <dl className="grid grid-cols-[90px_1fr] gap-x-3 gap-y-1 text-[13px]">
+            <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[90px_1fr] sm:gap-y-1 text-[13px]">
               {displayName && (
                 <>
                   <dt className="text-muted">Nombre</dt>

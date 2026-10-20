@@ -11,6 +11,7 @@ import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { AuditPanel } from "@/components/AuditPanel";
 import { buttonClasses } from "@/components/ui/Button";
+import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { verifySession } from "@/services/auth";
 import { PASSWORD_CHANGE_PATH } from "@/mappers/routeAuthz";
 import { SESSION_COOKIE_NAME } from "@/services/sessionCookies";
@@ -76,12 +77,22 @@ export default async function SettingsPage() {
           `isAdmin` check only avoids showing an employee a panel whose every
           request would 403.
         */}
-        {isAdmin && <DianStatusPanel />}
-        {isAdmin && <InvoiceClaimsPanel />}
-        {isAdmin && <HistoryRepairPanel />}
-        {isAdmin && <AnnulmentDetectorPanel />}
-        {isAdmin && <StalePendingPanel />}
-        {isAdmin && <AuditPanel />}
+        {isAdmin && (
+          <>
+            <DesktopOnlyNotice compact title="Herramientas de administración">
+              Estado DIAN, emisiones bloqueadas, desbloqueos y auditoría se usan desde un computador o una tablet.
+            </DesktopOnlyNotice>
+            {/* T16 (R-08b): bajo 640 px los paneles de administración no se muestran (los desbloqueos tienen costo fiscal). */}
+            <div className="hidden w-full flex-col items-center gap-3 sm:contents">
+              <DianStatusPanel />
+              <InvoiceClaimsPanel />
+              <HistoryRepairPanel />
+              <AnnulmentDetectorPanel />
+              <StalePendingPanel />
+              <AuditPanel />
+            </div>
+          </>
+        )}
 
         <nav aria-label="Su cuenta y administración" className={`w-full ${column} space-y-2`}>
           <LinkRow href="/settings/profile" icon={User}>Mi perfil</LinkRow>
