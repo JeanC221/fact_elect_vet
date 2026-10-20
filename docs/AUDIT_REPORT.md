@@ -8670,7 +8670,15 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `auditAdmin.test.ts` (+3); ninguno existente cambió. Capturas: `docs/ui/despues/14.18b/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{reparar-historial,anulaciones,pendientes-antiguos,auditoria}-*`;
   `capture.cjs` actualiza el título de Anulaciones y el botón «Agregar al historial», y `fixtures.cjs` usa ids de evento/resultado reales de auditoría (antes inventados: `success`, `claim.release`…).
   Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`
+- [x] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx` · aceptación:
+  un solo título «Esta pantalla no cargó»; «Recargar» recarga de verdad; código de referencia copiable a 12 px · `feat(ui): páginas de error con un solo título y recargar real`
+  **Hecho (2026-10-20):** `error.tsx` y `global-error.tsx` con el mismo título, texto y aviso «no la emita otra vez»; «Ir al panel» → «Ir a la cola» (`/`); `global-error` usa
+  `window.location.reload()` (antes `reset()`; decisión Q-11 = Sí); emoji ⚠️ quitado (ícono de lucide); `not-found.tsx` → «Esta página no existe» con lupa.
+  Botones con `Button`/`buttonClasses` (`src/components/ui/Button.tsx`). **Desvíos (a propósito):** (1) `global-error` sigue con estilos en línea (no carga `globals.css` porque
+  reemplaza al layout raíz) con los mismos valores hex de los tokens; (2) el código de referencia solo aparece si Next entrega `digest` (sin código no hay nada que copiar; el
+  mockup lo muestra siempre). **Textos:** solo UI; ningún texto de DIAN/Siigo. **Tests:** ninguno referenciaba estos textos; ninguno cambió. Capturas: `docs/ui/despues/14.19/`
+  (`11-no-encontrada-pagina-{1366,1920}`, `12-error-pagina-error-{1366,1920}`) vs `docs/ui/antes/` (mismos nombres). `global-error` no se capturó (solo se ve con el layout raíz roto).
+  Gates: `tsc` ✓ · `vitest` 4345 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,
   `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,
   `creditNoteQueue.ts`; (c) `queueState.ts` (servidor); (d) `invoiceClaimsAdmin.ts`, `auditAdmin.ts`, `historyRepairAdmin.ts`,
