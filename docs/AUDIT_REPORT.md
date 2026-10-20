@@ -8422,7 +8422,21 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   intacto (`queueStateDetail` se conserva). Script de captura: filtros ahora `role="radio"`, placeholder y «Actualizar desde
   Provet». Capturas: `docs/ui/despues/14.5/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-*`. Gates: `tsc` ✓ ·
   `vitest` 4262 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
+- [x] **14.6 — Avisos de conexión de la cola** (Q-06, Q-07, M-01…M-03) — Sonnet · `useConsultationQueue.ts`, `ErrorBanner.tsx`
+  **Hecho (2026-10-20):** `queueConnectionNotice.ts` (puro) separa «qué pasó» (fijo) del texto del servidor: sin internet
+  (`fetch` rechazado o `navigator.onLine === false`) → «Este equipo no tiene conexión a internet»; 429 (estado o «HTTP 429» en el
+  texto) → «Provet está recibiendo demasiadas consultas», sin botón; 502/503 con mensaje → «Provet no responde» + «Reintentar ahora» +
+  «cada N segundos» (N = sondeo real); 5xx sin cuerpo → «El servidor de facturación no responde» (rojo, «Reintentar»). El texto
+  crudo (`PROVET_TOKEN_URL`, «HTTP 502») va plegado en «Detalle para el administrador» **solo para admin** (`isAdmin`). `ErrorBanner`
+  recibe `onRetry`/`isAdmin` e íconos por causa; `useConsultationQueue` guarda `lastOkAt` y `page.tsx` pasa `listAsOf` →
+  subtítulo «· lista de las 10:41» (hora de Colombia) solo con aviso. Sin tocar `provetApi.ts` ni servicios. **Desvíos:** (1) 401/403/otros
+  4xx conservan el texto del servidor («Sesión requerida.»): es 14.7; (2) sin hora conocida (lista de caché, sin sondeo exitoso en la
+  sesión) dice «la última lista guardada en este equipo» en vez de inventar una hora; (3) la tabla no se atenúa (opacity del mockup Q-07);
+  (4) los 3 avisos del mockup Q-07 son alternativos, se muestra uno según la causa. **Observado, no cambiado:** con la cola vacía y aviso
+  de conexión, el vacío dice «Todo lo finalizado en Provet ya está facturado» (texto de 14.5, engañoso si la causa es la conexión).
+  Tests: `queueConnectionNotice.test.ts` (8) y `ErrorBanner.test.ts` (3); ninguno existente cambió. Capturas:
+  `docs/ui/despues/14.6/` (grupo `cola`, 22, 0 fallos) vs `docs/ui/antes/02-cola-{provet-caido-real,provet-429,provet-tiempo-agotado,sin-conexion}`.
+  Gates: `tsc` ✓ · `vitest` 4273 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.7 — Sesión vencida** (Q-08, M-04) — Sonnet · `apiClient.ts` (evento 401), `SessionExpiredDialog.tsx`, `page.tsx` (aprobado ⚠)
 - [x] **14.8 — Panel de emisión: estructura** (E-01, E-02, E-03 formato) — Sonnet · `QuickEditDrawer.tsx`, `ReconciliationBar.tsx` (mismo `canSubmit`)
   **Hecho (2026-10-19):** `QuickEditDrawer` sobre el componente `Drawer` (pie fijo, Esc/foco del hook; Ctrl+Enter se queda

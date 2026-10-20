@@ -62,7 +62,7 @@ type Tab = "queue" | "history" | "creditNotes";
 const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de consultas" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
   // E-04: UI-only hint from the client-readable `vet_role` cookie (proxy.ts enforces the real guard).
   const [isAdmin, setIsAdmin] = useState(false);
@@ -456,9 +456,9 @@ export default function HomePage() {
           </div>
         )}
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
-        <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} />
+        <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} />
+          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} />
         )}
         {tab === "creditNotes" && (
           <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">

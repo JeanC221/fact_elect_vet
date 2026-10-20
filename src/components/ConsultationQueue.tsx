@@ -1,5 +1,6 @@
 "use client";
 
+import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, RefreshCw, Search } from "lucide-react";
 import { QueueStateBadge } from "./QueueStateBadge";
@@ -36,6 +37,8 @@ interface ConsultationQueueProps {
   isAdmin?: boolean;
   /** T14 Q-05: cada cuántos segundos se actualiza sola la lista (el sondeo del hook). */
   refreshSeconds?: number;
+  /** Q-06: hora (ms) de la lista que se muestra cuando falló la última consulta; `null` si la lista está al día. */
+  listAsOf?: number | null;
 }
 
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
@@ -85,11 +88,12 @@ const COLUMNS = 8;
 const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
 const TD = "px-2.5 py-1.5 align-middle";
 
-function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null): string {
+function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
   const n = counts[filter];
   const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
-  return syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
+  const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
+  return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
 }
 
 /** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
@@ -141,7 +145,7 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, on
   );
 }
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -187,7 +191,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
               Trayendo consultas de Provet…
             </>
           ) : (
-            queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays)
+            queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays, listAsOf)
           )}
         </span>
         <span className="flex-1" />
