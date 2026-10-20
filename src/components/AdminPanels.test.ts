@@ -2,6 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DianDocList } from "@/components/DianDocList";
+import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
+import { AuditPanel } from "@/components/AuditPanel";
+import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
+import { StalePendingPanel } from "@/components/StalePendingPanel";
 import { DianStatusPanel } from "@/components/DianStatusPanel";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { PanelCard, SessionExpiredAlert } from "@/components/ui/AdminPanel";
@@ -62,5 +66,39 @@ describe("paneles en su primer pintado (AD-02, AD-03)", () => {
     expect(m).not.toContain("Reconciliar ahora");
     expect(m).toContain("Consultando…");
     expect(m).not.toContain("No hay consultas bloqueadas");
+  });
+});
+
+describe("paneles de 14.18b en su primer pintado (AD-07…AD-11)", () => {
+  it("Reparar historial: «Pulse Buscar para revisar», sin jerga de base de datos", () => {
+    const m = renderToStaticMarkup(createElement(HistoryRepairPanel));
+    expect(m).toContain("Para qué sirve:");
+    expect(m).toContain("Pulse");
+    expect(m).toContain("para revisar");
+    expect(m).not.toContain("huérfanos");
+    expect(m).not.toContain("El historial está completo");
+  });
+  it("Facturas revertidas en Provet: título nuevo, aviso de parciales y «Consultando Provet…» sin vacío falso", () => {
+    const m = renderToStaticMarkup(createElement(AnnulmentDetectorPanel));
+    expect(m).toContain("Facturas revertidas en Provet y vigentes aquí");
+    expect(m).not.toContain("sin reconciliar");
+    expect(m).toContain("Consultando Provet…");
+    expect(m).not.toContain("No hay facturas por anular");
+    expect(m).toContain("max-w-[760px]");
+  });
+  it("Pendientes antiguos: «Buscar», sin «ventana de sincronización» y sin vacío falso", () => {
+    const m = renderToStaticMarkup(createElement(StalePendingPanel));
+    expect(m).toContain("Pendientes antiguos");
+    expect(m).not.toContain("ventana de sincronización");
+    expect(m).not.toContain("No hay pendientes antiguos");
+  });
+  it("Auditoría: 1040 px, filtros con etiqueta y «Elija los filtros y pulse Buscar» antes de buscar", () => {
+    const m = renderToStaticMarkup(createElement(AuditPanel));
+    expect(m).toContain("max-w-[1040px]");
+    expect(m).toContain('for="audit-event"');
+    expect(m).toContain("Elija los filtros y pulse");
+    expect(m).toContain("Desbloqueos de factura");
+    expect(m).not.toContain("Liberaciones");
+    expect(m).not.toContain("Sin eventos");
   });
 });

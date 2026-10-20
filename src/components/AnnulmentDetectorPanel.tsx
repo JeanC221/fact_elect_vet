@@ -1,13 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
 import {
   parseAnnulmentDetectorResponse,
   formatDetectedAge,
   type AnnulmentCandidateWire,
 } from "@/mappers/annulmentDetectorAdmin";
 import { apiRequest } from "@/services/apiClient";
+import { Alert } from "@/components/ui/Alert";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  PanelCard,
+  PanelFailureAlert,
+  PanelItem,
+  PanelItemHead,
+  PanelList,
+  PanelMeta,
+  PanelPurpose,
+  WhatToDo,
+  panelFailure,
+  type PanelFailure,
+} from "@/components/ui/AdminPanel";
 
 /**
  * H-14 — read-only admin detector for a Provet-side annulment (credit note)
@@ -21,41 +36,47 @@ import { apiRequest } from "@/services/apiClient";
  * All decisions (parsing, wording) live in `@/mappers/annulmentDetectorAdmin`
  * and `@/mappers/annulmentDetector`; this file only renders and calls fetch —
  * same split as `InvoiceClaimsPanel.tsx`.
+ * T14 14.18b (AD-08): «Facturas revertidas en Provet y vigentes aquí»; solo presentación.
  */
+
+const alertIcon = "mt-0.5 h-4 w-4 shrink-0";
 
 export function AnnulmentDetectorPanel() {
   const [candidates, setCandidates] = useState<AnnulmentCandidateWire[] | null>(null);
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PanelFailure | null>(null);
 
   const load = useCallback(async () => {
     setIsLoading(true);
-    setLoadError(null);
+    setFailure(null);
     try {
       const { ok, status, data } = await apiRequest("/api/annulment-detector", { cache: "no-store" });
       if (!ok) {
         setCandidates(null);
-        setLoadError(
-          status === 403
-            ? "Se requiere rol de administrador para ver las anulaciones sin reconciliar."
-            : status === 502
-              ? "No se pudo consultar Provet. La lista mostrada puede no estar completa."
-              : "No se pudo consultar las anulaciones sin reconciliar.",
+        setFailure(
+          panelFailure(status, {
+            title: status === 502 ? "No se pudo consultar Provet" : "No se pudo leer la lista",
+            text: "No sabemos si hay facturas por anular. Pulse «Actualizar» en un minuto; si sigue igual, avise a soporte técnico.",
+          }),
         );
         return;
       }
       const parsed = parseAnnulmentDetectorResponse(data);
       if (parsed === null) {
         setCandidates(null);
-        setLoadError("El servidor devolvió una respuesta inesperada. No se muestra la lista para no dar una falsa tranquilidad.");
+        setFailure({
+          kind: "error",
+          title: "El servidor devolvió una respuesta inesperada",
+          text: "No se muestra la lista para no dar una falsa tranquilidad. Pulse «Actualizar» en un minuto.",
+        });
         return;
       }
       setCandidates(parsed.candidates);
       setSyncWindowDays(parsed.syncWindowDays);
     } catch {
       setCandidates(null);
-      setLoadError("Error de red al consultar las anulaciones sin reconciliar.");
+      setFailure({ kind: "error", title: "No se pudo leer la lista", text: "Error de red. No sabemos si hay facturas por anular; revise la conexión y pulse «Actualizar»." });
     } finally {
       setIsLoading(false);
     }
@@ -66,74 +87,74 @@ export function AnnulmentDetectorPanel() {
   }, [load]);
 
   return (
-    <section className="flex w-full max-w-md flex-col gap-3 rounded-md border border-grid-line bg-pure-white p-3">
-      <div className="flex items-center justify-between border-b border-grid-line pb-2">
-        <h2 className="text-base font-semibold text-slate-text">Anulaciones sin reconciliar</h2>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={isLoading}
-          className="inline-flex items-center gap-1 rounded-md border border-grid-line px-2 py-1 text-[11px] font-semibold text-slate-text hover:bg-cool-grey disabled:opacity-50"
-          aria-label="Actualizar la lista de anulaciones sin reconciliar"
-        >
-          <RefreshCw className={`h-3 w-3 ${isLoading ? "animate-spin" : ""}`} /> Actualizar
-        </button>
-      </div>
+    <PanelCard
+      title="Facturas revertidas en Provet y vigentes aquí"
+      badge={
+        candidates !== null && candidates.length > 0 ? (
+          <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>
+            {candidates.length}
+          </Badge>
+        ) : undefined
+      }
+      actions={
+        <Button size="sm" onClick={() => void load()} disabled={isLoading}>
+          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" /> Actualizar
+        </Button>
+      }
+    >
+      <PanelPurpose>
+        avisar cuando alguien registró en Provet una devolución de una consulta cuya factura sigue vigente aquí
+        {syncWindowDays !== null ? ` (últimos ${syncWindowDays} días)` : ""}. Solo avisa, no emite ni anula nada. El aviso desaparece cuando se anula la factura.
+      </PanelPurpose>
 
-      <p className="text-[11px] text-muted">
-        Consultas con una nota crédito registrada en Provet cuya factura local todavía no está marcada
-        Anulada{syncWindowDays !== null ? ` (ventana de ${syncWindowDays} días)` : ""}. Solo detecta — no emite
-        ni anula nada. Resuélvalo emitiendo la nota crédito en Siigo o corrigiendo el estado local; la fila
-        desaparece sola.
-      </p>
-      <p className="text-[11px] text-muted">
-        Si la nota crédito de Provet es <strong>parcial</strong>, emítala desde «Notas crédito pendientes» en la cola.
-        El botón Anular del historial es solo para la reversión <strong>total</strong>, y se niega si la factura ya
-        tiene una nota crédito parcial.
-      </p>
+      <Alert tone="info" icon={<Info className={alertIcon} aria-hidden="true" />} title="Devoluciones parciales">
+        Si la devolución de Provet es <b>parcial</b>, emítala desde la pestaña «Notas crédito». «Anular» del historial es solo para devoluciones <b>totales</b>, y
+        no funciona si la factura ya tiene una nota crédito parcial.
+      </Alert>
 
-      {loadError && (
-        <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg p-2 text-xs text-status-rejected-text" role="alert">
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-          <span>{loadError}</span>
-        </div>
+      {failure && (
+        <PanelFailureAlert
+          failure={failure}
+          sessionText="Vuelva a entrar para ver esta lista; no se perdió nada."
+          forbiddenText="Si necesita revisar estas facturas, pídaselo a administración."
+        />
       )}
 
-      {isLoading && candidates === null && !loadError && (
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <Loader2 className="h-3 w-3 animate-spin" /> Consultando…
+      {isLoading && candidates === null && !failure && (
+        <div className="flex items-center gap-2 text-[13px] text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Consultando Provet…
         </div>
       )}
 
       {candidates !== null && candidates.length === 0 && (
-        <p className="rounded-md border border-status-accepted-border bg-status-accepted-bg px-2 py-1.5 text-xs text-status-accepted-text">
-          No hay anulaciones sin reconciliar.
-        </p>
+        <Alert tone="ok" icon={<CheckCircle2 className={alertIcon} aria-hidden="true" />} title="No hay facturas por anular">
+          Ninguna devolución de Provet tiene una factura vigente aquí.
+        </Alert>
       )}
 
       {candidates !== null && candidates.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <PanelList label="Facturas por anular">
           {candidates.map((c) => (
-            <li
-              key={`${c.consultationId}-${c.provetCreditNoteId}`}
-              className="flex flex-col gap-1 rounded-md border border-status-draft-border bg-status-draft-bg p-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-semibold text-slate-text" title={c.consultationId}>
-                  consulta #{c.consultationId}
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-status-draft-border bg-pure-white px-2 py-0.5 text-2xs font-semibold text-status-draft-text">
-                  <ShieldAlert className="h-3 w-3" /> Sin reconciliar
-                </span>
-              </div>
-              <p className="text-2xs text-muted">
-                factura #{c.localInvoiceId} · NC #{c.provetCreditNoteId} en Provet
-              </p>
-              <p className="text-2xs text-muted">Detectada {formatDetectedAge(c.detectedAt)}</p>
-            </li>
+            <PanelItem key={`${c.consultationId}-${c.provetCreditNoteId}`} tone="warn">
+              <PanelItemHead
+                who={`Consulta #${c.consultationId}`}
+                detail="· la factura sigue vigente aquí"
+                end={
+                  <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}>
+                    Falta anular
+                  </Badge>
+                }
+              />
+              <PanelMeta>
+                Provet registró la devolución #{c.provetCreditNoteId} · detectada {formatDetectedAge(c.detectedAt)}
+              </PanelMeta>
+              <WhatToDo>
+                anúlela desde el historial (botón «Anular»). Si ya la anuló en Siigo Nube, el aviso se va solo en la próxima revisión.
+              </WhatToDo>
+            </PanelItem>
           ))}
-        </ul>
+        </PanelList>
       )}
-    </section>
+    </PanelCard>
   );
 }

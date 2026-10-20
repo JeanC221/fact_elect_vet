@@ -9,6 +9,13 @@ import {
   describeAuditRole,
   auditOutcomeTone,
   auditErrorMessage,
+  AUDIT_EVENT_FILTERS,
+  AUDIT_EVENT_LABELS,
+  describeAuditEvent,
+  auditOutcomeLabel,
+  auditActorLabel,
+  describeAuditSubject,
+  describeAuditTechnical,
   type AuditEventWire,
 } from "./auditAdmin";
 
@@ -70,5 +77,34 @@ describe("auditAdmin (task 3.11)", () => {
     expect(auditErrorMessage(403)).toContain("administrador");
     expect(auditErrorMessage(400)).toContain("filtros");
     expect(auditErrorMessage(503)).toContain("incompleta");
+  });
+
+  it("T14 14.18b: nombra cada evento en español y deja el id desconocido tal cual", () => {
+    expect(describeAuditEvent("invoice.emit")).toBe("Factura emitida");
+    expect(describeAuditEvent("claim.admin_release")).toBe("Consulta desbloqueada");
+    expect(describeAuditEvent("config.emission_mode")).toBe("Cambio de modo de emisión");
+    expect(describeAuditEvent("auth.login")).toBe("Inicio de sesión");
+    expect(describeAuditEvent("algo.nuevo")).toBe("algo.nuevo");
+    // ningún nombre se parece a su id interno
+    for (const [id, label] of Object.entries(AUDIT_EVENT_LABELS)) expect(label).not.toBe(id);
+  });
+
+  it("T14 14.18b: resultado y rol para la tabla; contexto legible aparte del detalle técnico", () => {
+    expect(auditOutcomeLabel("ok")).toBe("Correcto");
+    expect(auditOutcomeLabel("uncertain")).toBe("Sin confirmar");
+    expect(auditOutcomeLabel("novel")).toBe("novel");
+    expect(auditActorLabel("admin")).toBe("administración");
+    expect(auditActorLabel("employee")).toBe("recepción");
+    expect(describeAuditSubject(ev())).toBe("consulta #77 · $ 119");
+    expect(describeAuditSubject(ev({ consultationId: null, amountCents: null }))).toBe("");
+    expect(describeAuditTechnical(ev())).toBe("HTTP 200");
+    expect(describeAuditTechnical(ev({ httpStatus: null, code: "refused_in_flight", detail: { persisted: true } }))).toBe("refused_in_flight · persisted: true");
+    expect(describeAuditTechnical(ev({ httpStatus: null }))).toBe("");
+  });
+
+  it("T14 14.18b: el filtro dice «Desbloqueos» (el mismo verbo que el botón)", () => {
+    const labels = AUDIT_EVENT_FILTERS.map((f) => f.label);
+    expect(labels).toContain("Desbloqueos de factura");
+    expect(labels.join("|")).not.toContain("Liberaciones");
   });
 });

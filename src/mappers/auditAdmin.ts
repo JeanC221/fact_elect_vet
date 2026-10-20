@@ -38,8 +38,8 @@ export const AUDIT_EVENT_FILTERS: ReadonlyArray<{ value: string; label: string }
   { value: "invoice", label: "Facturas" },
   { value: "annulment", label: "Anulaciones" },
   { value: "partial_credit_note", label: "Notas crédito parciales" },
-  { value: "claim", label: "Liberaciones de factura" },
-  { value: "credit_note_claim", label: "Liberaciones de nota crédito" },
+  { value: "claim", label: "Desbloqueos de factura" },
+  { value: "credit_note_claim", label: "Desbloqueos de nota crédito" },
   { value: "history", label: "Reparaciones de historial" },
   { value: "config", label: "Configuración" },
   { value: "auth", label: "Inicios de sesión" },
@@ -118,6 +118,69 @@ export function describeAuditContext(e: AuditEventWire): string {
     e.documentId ? `documento ${e.documentId}` : null,
     e.relatedId ? `relacionado ${e.relatedId}` : null,
     e.amountCents !== null ? `$${(e.amountCents / 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })}` : null,
+    e.httpStatus !== null ? `HTTP ${e.httpStatus}` : null,
+    e.code,
+    e.detail ? Object.entries(e.detail).map(([k, v]) => `${k}: ${String(v)}`).join(", ") : null,
+  ].filter(Boolean).join(" · ");
+}
+
+/**
+ * T14 14.18b (AD-10) — nombre en español de cada evento. Solo se muestra: los ids de `auditEvent.ts` no se tocan
+ * (son lo que se guarda y se filtra). Un evento nuevo sin entrada se muestra con su id.
+ */
+export const AUDIT_EVENT_LABELS: Readonly<Record<string, string>> = {
+  "invoice.emit": "Factura emitida",
+  "annulment.emit": "Factura anulada",
+  "partial_credit_note.emit": "Nota crédito parcial emitida",
+  "claim.admin_release": "Consulta desbloqueada",
+  "credit_note_claim.admin_release": "Devolución desbloqueada",
+  "claim.reconcile": "Revisión de un bloqueo en Siigo",
+  "claim.fence_miss": "Respuesta de Siigo sin consulta que actualizar",
+  "credit_note_claim.fence_miss": "Respuesta de Siigo sin devolución que actualizar",
+  "ops.reconcile_start": "Inicio de la revisión automática",
+  "ops.reconcile_run": "Revisión automática de bloqueos",
+  "dian.refresh": "Consulta del estado ante la DIAN",
+  "history.repair": "Documento agregado al historial",
+  "config.catalog_mapping": "Cambio del catálogo",
+  "config.emission_mode": "Cambio de modo de emisión",
+  "queue.edit_takeover": "Edición tomada por otro equipo",
+  "auth.login": "Inicio de sesión",
+  "auth.login_failed": "Inicio de sesión fallido",
+  "staff.password_changed": "Cambio de contraseña",
+  "staff.user_created": "Usuario creado",
+};
+
+export function describeAuditEvent(event: string): string {
+  return AUDIT_EVENT_LABELS[event] ?? event;
+}
+
+const OUTCOME_LABELS: Record<string, string> = { ok: "Correcto", failed: "Fallido", uncertain: "Sin confirmar", blocked: "Bloqueado" };
+
+/** Resultado para la insignia (con mayúscula inicial); uno desconocido se muestra tal cual. */
+export function auditOutcomeLabel(outcome: string): string {
+  return OUTCOME_LABELS[outcome] ?? outcome;
+}
+
+const ACTOR_LABELS: Record<string, string> = { admin: "administración", employee: "recepción", system: "sistema", anonymous: "sin sesión" };
+
+/** Rol de quien actuó, como lo dice el personal («administración», no «admin»). */
+export function auditActorLabel(role: string): string {
+  return ACTOR_LABELS[role] ?? role;
+}
+
+/** «consulta #48230 · documento … · $ 310.000»: lo que el personal reconoce, sin HTTP ni claves internas. */
+export function describeAuditSubject(e: AuditEventWire): string {
+  return [
+    e.consultationId ? `consulta #${e.consultationId}` : null,
+    e.documentId ? `documento ${e.documentId}` : null,
+    e.relatedId ? `relacionado ${e.relatedId}` : null,
+    e.amountCents !== null ? `$ ${(e.amountCents / 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })}` : null,
+  ].filter(Boolean).join(" · ");
+}
+
+/** «HTTP 200 · refused_in_flight · persisted: true»: para soporte; va plegado. */
+export function describeAuditTechnical(e: AuditEventWire): string {
+  return [
     e.httpStatus !== null ? `HTTP ${e.httpStatus}` : null,
     e.code,
     e.detail ? Object.entries(e.detail).map(([k, v]) => `${k}: ${String(v)}`).join(", ") : null,

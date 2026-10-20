@@ -319,11 +319,11 @@ const STALE = {
 };
 const AUDIT = {
   events: [
-    { id: "9041", occurredAt: minsAgo(3), event: "invoice.emit", outcome: "success", actorRole: "employee", httpStatus: 200, code: null, consultationId: "48210", documentId: guid(2061), relatedId: null, amountCents: 8500000, detail: { actorName: "Camila Ficticia" } },
-    { id: "9040", occurredAt: minsAgo(17), event: "invoice.emit", outcome: "failure", actorRole: "employee", httpStatus: 409, code: "consultation_already_claimed", consultationId: "48177", documentId: null, relatedId: null, amountCents: null, detail: null },
-    { id: "9039", occurredAt: minsAgo(44), event: "credit_note.emit", outcome: "success", actorRole: "admin", httpStatus: 200, code: null, consultationId: "48190", documentId: guid(91), relatedId: guid(2050), amountCents: 8500000, detail: null },
-    { id: "9038", occurredAt: minsAgo(70), event: "auth.login", outcome: "success", actorRole: "admin", httpStatus: null, code: null, consultationId: null, documentId: null, relatedId: null, amountCents: null, detail: null },
-    { id: "9037", occurredAt: minsAgo(95), event: "claim.release", outcome: "success", actorRole: "admin", httpStatus: 200, code: null, consultationId: "48150", documentId: null, relatedId: null, amountCents: null, detail: { restoredToEmitted: false } },
+    { id: "9041", occurredAt: minsAgo(3), event: "invoice.emit", outcome: "ok", actorRole: "employee", httpStatus: 200, code: null, consultationId: "48210", documentId: guid(2061), relatedId: null, amountCents: 8500000, detail: { actorName: "Camila Ficticia" } },
+    { id: "9040", occurredAt: minsAgo(17), event: "invoice.emit", outcome: "failed", actorRole: "employee", httpStatus: 409, code: "consultation_already_claimed", consultationId: "48177", documentId: null, relatedId: null, amountCents: null, detail: null },
+    { id: "9039", occurredAt: minsAgo(44), event: "annulment.emit", outcome: "ok", actorRole: "admin", httpStatus: 200, code: null, consultationId: "48190", documentId: guid(91), relatedId: guid(2050), amountCents: 8500000, detail: null },
+    { id: "9038", occurredAt: minsAgo(70), event: "auth.login", outcome: "ok", actorRole: "admin", httpStatus: null, code: null, consultationId: null, documentId: null, relatedId: null, amountCents: null, detail: null },
+    { id: "9037", occurredAt: minsAgo(95), event: "claim.admin_release", outcome: "ok", actorRole: "admin", httpStatus: 200, code: null, consultationId: "48150", documentId: null, relatedId: null, amountCents: null, detail: { previousStatus: "pending" } },
   ],
   count: 5,
   nextCursor: null,

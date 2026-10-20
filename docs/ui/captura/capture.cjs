@@ -566,7 +566,7 @@ const PANELS = [
   ["Estado DIAN", "panel-estado-dian"],
   ["Emisiones bloqueadas", "panel-emisiones-bloqueadas"],
   ["Reparar historial", "panel-reparar-historial"],
-  ["Anulaciones sin reconciliar", "panel-anulaciones"],
+  ["Facturas revertidas en Provet y vigentes aquí", "panel-anulaciones"],
   ["Pendientes antiguos", "panel-pendientes-antiguos"],
   ["Auditoría", "panel-auditoria"],
 ];
@@ -621,7 +621,7 @@ async function groupAjustes() {
     }
     // History repair action
     await scrollToHeading(page, "Reparar historial");
-    const rep = page.getByRole("button", { name: "Reparar historial" });
+    const rep = page.getByRole("button", { name: "Agregar al historial" });
     if ((await rep.count()) > 0) {
       await rep.first().click();
       await sleep(1200);

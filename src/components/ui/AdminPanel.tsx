@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { Lock, OctagonX } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { buttonClasses } from "@/components/ui/Button";
 
@@ -12,6 +12,8 @@ import { buttonClasses } from "@/components/ui/Button";
 
 /** Ancho de los paneles de administración (hoy 448 px lo trunca todo a 10 px). */
 export const ADMIN_COLUMN = "w-full max-w-[760px]";
+/** Auditoría es la única tabla: usa 1040 px (AD-10). */
+export const ADMIN_COLUMN_WIDE = "w-full max-w-[1040px]";
 
 interface PanelCardProps {
   title: string;
@@ -21,12 +23,14 @@ interface PanelCardProps {
   meta?: ReactNode;
   /** Botones del encabezado («Actualizar», «Buscar»…). */
   actions?: ReactNode;
+  /** 1040 px en vez de 760 (solo la tabla de Auditoría). */
+  wide?: boolean;
   children: ReactNode;
 }
 
-export function PanelCard({ title, badge, meta, actions, children }: PanelCardProps) {
+export function PanelCard({ title, badge, meta, actions, wide = false, children }: PanelCardProps) {
   return (
-    <section className={`${ADMIN_COLUMN} rounded-md border border-grid-line bg-pure-white`}>
+    <section className={`${wide ? ADMIN_COLUMN_WIDE : ADMIN_COLUMN} rounded-md border border-grid-line bg-pure-white`}>
       <div className="flex flex-wrap items-center gap-2.5 border-b border-grid-line px-3.5 py-2.5">
         <h2 className="text-[15px] font-semibold text-slate-text">{title}</h2>
         {badge}
@@ -127,6 +131,32 @@ export function SessionExpiredAlert({ children }: { children?: ReactNode }) {
       }
     >
       {children ?? "Por seguridad, la sesión dura 8 horas. Vuelva a entrar para ver este panel; no se perdió nada."}
+    </Alert>
+  );
+}
+
+/** Una lista que no se pudo leer: 401 → volver a entrar; 403 → solo administración; el resto → mensaje propio del panel. */
+export type PanelFailure = { kind: "session" } | { kind: "forbidden" } | { kind: "error"; title: string; text: string };
+
+/** Clasifica un estado HTTP; `error` solo se usa cuando no es 401 ni 403. */
+export function panelFailure(status: number | null, error: { title: string; text: string }): PanelFailure {
+  if (status === 401) return { kind: "session" };
+  if (status === 403) return { kind: "forbidden" };
+  return { kind: "error", ...error };
+}
+
+export function PanelFailureAlert({ failure, sessionText, forbiddenText }: { failure: PanelFailure; sessionText: string; forbiddenText: string }) {
+  if (failure.kind === "session") return <SessionExpiredAlert>{sessionText}</SessionExpiredAlert>;
+  if (failure.kind === "forbidden") {
+    return (
+      <Alert tone="info" icon={<Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Esta sección es solo para administración">
+        {forbiddenText}
+      </Alert>
+    );
+  }
+  return (
+    <Alert tone="err" icon={<OctagonX className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={failure.title}>
+      {failure.text}
     </Alert>
   );
 }
