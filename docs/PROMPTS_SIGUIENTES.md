@@ -252,3 +252,27 @@ vitest run · env -u NODE_ENV npx next build. CSP en bloqueo (nada externo). Mar
 claude/great-ride-8ekqyr (ya reiniciada desde main). Merge a main solo con «mergea» de Jean. Respuestas ultra-directas, en
 español, sin relleno; «no lo sé» si no se sabe; nunca pegar secretos.
 ```
+
+## T16 — Responsive: portátil, tablet y móvil de consulta (Sonnet ejecución, Opus mockups)
+
+```
+Modelo: Opus SOLO para 16.2 (mockups); 16.1, 16.3 y 16.4 con Sonnet, una por sesión (/clear entre ellas).
+
+Fase T16 de fact_elect_vet (§15.7 de docs/AUDIT_REPORT.md; viene de T15). Lee §15.7 y docs/ui/mockups/ antes de empezar.
+
+Alcance (Jean): portátil 1024–1279 y tablet 768–1023 COMPLETOS; móvil <640 SOLO CONSULTA (cola, estado de factura,
+historial; sin emitir, anular ni notas crédito); Ajustes/Admin solo PC con aviso en pantalla pequeña. Sin app nativa.
+
+Ejecuta SOLO la microtarea que te indique Jean (16.1, 16.2, 16.3 o 16.4):
+- 16.1 (Sonnet): capturas a 1024×768, 768×1024 y 390×844 (docs/ui/captura/README.md) y listado de desbordes con
+  archivo:línea en docs/ui/. No tocar src/.
+- 16.2 (Opus): mockups «antes → propuesta» (cola en tarjetas, cola tablet, drawers a pantalla completa, aviso en
+  Ajustes/Admin). Publicar como Artifact y PARAR hasta el visto bueno de Jean.
+- 16.3/16.4 (Sonnet): implementar lo aprobado; capturas «después» en docs/ui/despues/16.N.
+
+Reglas: AGENTS.md (Next.js 16: leer node_modules/next/dist/docs/ antes de escribir código). Cero cambios funcionales; no
+tocar src/services, src/schemas, rutas API ni validaciones; no duplicar lógica de la cola (reusar celdas). Tests verdes sin
+debilitarlos. Gates: npx tsc --noEmit · npx vitest run · env -u NODE_ENV npx next build. CSP en bloqueo. Marcar [x] en
+§15.7 con commit y gates. Rama claude/great-ride-8ekqyr. Merge a main solo con «mergea» de Jean. Respuestas
+ultra-directas, en español, sin relleno; «no lo sé» si no se sabe; nunca pegar secretos.
+```

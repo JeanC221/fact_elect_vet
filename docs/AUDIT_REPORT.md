@@ -8769,6 +8769,27 @@ dueña lo conoce).
   tarjeta sin adornos; no cambia `auth.ts`, la acción ni los mensajes de error
   **Hecho (2026-10-20):** `login/page.tsx`: logo (`src/assets/logo-38plus.png`, `next/image`, 64 px), cabecera centrada con título 20 px, tarjeta `max-w-[400px]` `p-7` borde `#CBD5E1` + sombra suave, pie «¿No puede entrar? Hable con administración.». `LoginForm.tsx`: `autoFocus` en el correo; aviso «Bloq Mayús está activado» (ámbar, `role="status"` `aria-live="polite"`, ligado con `aria-describedby`) desde `getModifierState("CapsLock")` en `onKeyDown`/`onKeyUp`, se apaga en `onBlur`. `autocomplete` ya estaba. Sin cambios en `auth.ts`, la acción ni los mensajes. Sin capturas «después» (sin Postgres/`next start`). Gates: `tsc` ✓ · `vitest` 4354 ✓ (102 skipped) · `next build` ✓.
 
+### 15.7 T16 — Responsive: portátil, tablet y móvil de consulta (2026-10-20, pedido de Jean)
+
+Hoy la app está diseñada y verificada solo para PC (1366×768 y 1920×1080): **un único breakpoint real** en `src/`
+(`EmissionSettings.tsx`), buscador fijo de 280 px, drawers fijos de 480/560 px, tabla de la cola de ancho fijo. Referencia
+(búsqueda 2026-10-20, datos parciales): Provet Cloud mantiene la web de escritorio y da a la tablet una app aparte con solo
+lo necesario en consulta; no hay datos confiables de Cornerstone, Siigo ni Factus.
+
+**Alcance decidido por Jean («si»):** portátil (1024–1279 px) y tablet (768–1023 px) **completos**; móvil (<640 px) **solo
+consulta** (ver cola, estado de una factura e historial; sin emitir, anular ni notas crédito); **Ajustes/Admin solo en PC**
+con aviso en pantalla pequeña. App nativa descartada. El login ya se adapta (`w-full max-w-[400px]`).
+
+- [ ] **16.1 — Medir** — Sonnet · capturas de todas las pantallas a 1024×768, 768×1024 y 390×844 con el script de
+  `docs/ui/captura/`; listado de qué desborda y dónde (archivo:línea). **No tocar `src/`.**
+- [ ] **16.2 — Mockups** — Opus · tarjetas nuevas en `docs/ui/mockups/`: cola en tarjetas (móvil), cola con columnas
+  reducidas (tablet), drawers a pantalla completa, aviso «Use un computador» en Ajustes/Admin. Publicar y **parar** hasta
+  el visto bueno de Jean.
+- [ ] **16.3 — Base** — Sonnet · `Drawer` fluido (`w-full sm:w-[480px]`), buscador fluido, menú superior con colapso,
+  Perfil/Contraseña apilados, aviso en Ajustes/Admin; portátil 1024–1279 sin desborde.
+- [ ] **16.4 — Cola e Historial** — Sonnet · tablet: columnas secundarias ocultas; móvil: tarjetas de solo lectura. Mismas
+  celdas y lógica (sin duplicarla); sin cambios en `src/services`, `src/schemas` ni rutas API.
+
 ---
 
 ## 16. Fase M — Varios PCs a la vez (desglose)
