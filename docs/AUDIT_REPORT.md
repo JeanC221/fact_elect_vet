@@ -8629,7 +8629,7 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `inputClasses` en `<select>` no se tocaron (fuera de esta microtarea). **Tests:** `catalogMappingView.test.ts` (8); ninguno existente cambió. Capturas: `docs/ui/despues/14.17/`
   (17, 0 fallos) vs `docs/ui/antes/08-mapeo-*`; `capture.cjs` actualiza selectores («Ítems y servicios», «Métodos de pago», «Sincronizar catálogos») y suma `items-solo-sin-producto`,
   `cargando`, `guardando`, `guardar-sin-conexion`. Gates: `tsc` ✓ · `vitest` 4332 ✓ (102 skipped) · `next build` ✓.
-- [x] **14.18a — Paneles de administración (1/2)** (AD-01…AD-06) — Sonnet · `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`
+- [x] **14.18a — Paneles de administración (1/2)** (AD-01…AD-06) — Sonnet · commit `5842498` · `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`
   **Hecho (2026-10-20):** nuevo `ui/AdminPanel.tsx` (`PanelCard` 760 px con «Para qué sirve», `PanelSub`, `PanelItem`, `RawMessage`, `WhatToDo` y
   `SessionExpiredAlert`, que 14.18b reutiliza). Ajustes (admin) ensancha la columna a 760 px (`settings/page.tsx`, `HealthCheckStatus wide`); los 4
   paneles de 14.18b siguen en 448 px hasta esa microtarea. **Estado DIAN (AD-01/02):** grupos con ícono y conteo («Rechazados por la DIAN», «Sin respuesta
