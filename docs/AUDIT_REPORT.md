@@ -8520,7 +8520,41 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   «N resultados» → «N documentos», vacíos y error (`InvoiceHistory.test.ts`, +6 tests). Script de captura: filtros como `radio`,
   nuevo placeholder, «Ver lo que se envió», «Preguntar a la DIAN». Capturas: `docs/ui/despues/14.11/` (grupo `historial`, 21, 0
   fallos) vs `docs/ui/antes/04-historial-*`. Gates: `tsc` ✓ · `vitest` 4285 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
+- [x] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`
+  **Hecho (2026-10-20):** ambos sobre `ConfirmDialog` (Esc, foco atrapado, sin atajo para confirmar). `ConfirmDialog` gana `subtitle`,
+  `showClose` (X), `wide` (560 px), `notice` (aviso sin envoltorio) y `acknowledgeLabel` (un solo botón «Entendido, cerrar»; recibe el
+  foco), y el foco ya no se pierde al deshabilitarse el verbo mientras envía. H-07/M-22: «Anular la factura FV-1-2061» (número, no el
+  GUID), resumen Cliente · documento / Paciente / Emitida dd/mm/aaaa · por X / Total `$85.000` (antes el número crudo), **motivo vacío
+  obligatorio** («Elija un motivo…», botón rojo «Anular factura» deshabilitado hasta elegir), consecuencia «Esto no se puede deshacer…»;
+  **se quitó Ctrl+Enter** (⚠ H-07 A). H-08: «Anulando la factura …» + resumen con motivo + «Enviando la nota crédito a Siigo… intento n
+  de 5» (`retryWithBackoff` ya aceptaba `onRetry`) + «No cierre esta ventana ni recargue la página». H-09: con resultado incierto o
+  conflicto **desaparece el verbo** y queda «Entendido, cerrar» (⚠ H-09); «Qué hacer ahora» con los pasos del mockup tras respuesta
+  perdida. Qué cuenta como incierto lo decide la misma tabla que la auditoría: `creditNoteOutcome` (`auditEvent.ts`, **solo se
+  exportó**) con `ANNULMENT_EMIT_RULES` / `PARTIAL_CREDIT_NOTE_EMIT_RULES` (p. ej. 500 `default`, `ambiguous_reconciliation`,
+  `annulment_time_budget_exhausted`, 502 `credit_note_unknown`), además del código M.4 del navegador; conflicto = 409
+  `annulment_not_allowed`/`annulment_blocked_by_credit_note` o `credit_note_already_claimed`. Con resultado incierto también se recargan
+  historial/cola/notas crédito (antes solo con respuesta perdida o 409). M-23: la traducción genérica («No se pudo emitir la factura…»)
+  nunca es título en una nota crédito: si la ruta lo rechazó antes de Siigo, su mensaje; si Siigo lo rechazó, «No se pudo crear la nota
+  crédito.» + «Mensaje de Siigo (textual)» plegado; los textos del traductor no cambian (`creditNoteErrorView.ts`, puro). H-13/M-29:
+  «Nota crédito parcial para FE-…» + «Devolución #7731 registrada en Provet», resumen Cliente/Paciente · consulta/Factura (número ·
+  total · fecha), tabla «Lo que se devuelve», «Motivo» con el texto DIAN tal cual y «código N» aparte, la opción 2 «Anulación total: use
+  Anular en el historial», «Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.», botón rojo «Emitir nota
+  crédito de $28.000»; las opciones salen de `reasonOptionsForPartial`. M-26: `invalid_payload`/`invalid_idempotency_key` y errores
+  técnicos del navegador → «No se pudo emitir la nota crédito.» + «No se envió nada a Siigo. Actualice la lista y vuelva a intentarlo.» +
+  «Detalle técnico» plegado. **Desvíos:** (1) la factura afectada (número, cliente, total, fecha) solo se muestra si está en la página
+  de historial cargada (o cliente/paciente en la cola); si no, el título dice «…para la consulta #48190» y el resumen solo la consulta:
+  no se añadió una lectura nueva al abrir (cero cambios funcionales). Es lo que muestran las capturas (el fixture no tiene esa factura
+  en el historial). (2) Sin «(queda en $ X)»: no se conocen las NC parciales anteriores. (3) «seguirá «Aceptada»» en vez de «Aceptada
+  por la DIAN» (es la insignia real desde 14.11). (4) El texto M.4 y el de `annulmentToastMessage` no cambian (14.20b). (5) El selector
+  nativo corta el texto DIAN largo del motivo 1 a 1366 px (se ve completo al abrirlo). Tests: `CreditNoteModal.test.ts` cambia **a
+  propósito**: se quitan los 4 casos de `shouldConfirmOnShortcut` (Ctrl+Enter ya no existe; la guarda M.9 contra el doble POST la cubre
+  ahora el botón deshabilitado mientras envía) y se añaden 16 (modal, drawer, `annulmentErrorView`, `partialCreditNoteErrorView`,
+  `partialReasonOptions`); `isClaimConflict` intacto. `/code-review high`: 9 hallazgos; corregidos 1–7 y 9 (inciertos de la parcial y
+  de la anulación por la tabla de auditoría, `default` crudo plegado, 409 no-claim con el texto de la ruta, error técnico por tipo, foco
+  tras enviar, opciones desde el mapper, documento vacío); el 8 (quitar la prop `error` de `ConfirmDialog`, ya sin uso) no: la cubre
+  `ui.test.ts` de 14.3a. Script de captura: motivo por `#annul-reason` (obligatorio), botones dentro del `alertdialog`, «Emitir nota
+  crédito de …». Capturas: `docs/ui/despues/14.12/` (grupos `historial` y `notas`, 33, 0 fallos) vs `docs/ui/antes/04-historial-anular-*`
+  y `05-notas-credito-drawer-parcial-*`. Gates: `tsc` ✓ · `vitest` 4297 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.13 — Pestaña Notas crédito** (H-11, H-12) — Sonnet · `CreditNoteQueuePanel.tsx`, `page.tsx`
 - [ ] **14.14 — Login y contraseña** (L-01…L-10 aprobados) — Sonnet · `LoginForm.tsx`, `PasswordChangeForm.tsx`, `login/page.tsx`, `password/page.tsx`, `actions.ts` (L-06: en T14 solo «Cerró sesión»; «venció» NO entra en T14 porque toca `proxy.ts`, límite de autorización)
 - [ ] **14.15 — Ajustes, conexiones y perfil** (A-01…A-04, A-13, M-09, M-34) — Sonnet · `settings/page.tsx`, `HealthCheckStatus.tsx`, `profile/page.tsx`

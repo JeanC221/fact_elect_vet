@@ -452,8 +452,8 @@ async function groupHistorial() {
     await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Anular factura" }).click();
     await sleep(600);
     await shot(page, "04-historial", "anular-modal", { pantalla: "Anular factura (CreditNoteModal)", estado: "Abierto", como: "Clic en el ícono de anular de FV-1-2061" });
-    await page.locator("select").last().selectOption("duplicate_invoice");
-    await page.getByRole("button", { name: "Anular Factura", exact: true }).click();
+    await page.locator("#annul-reason").selectOption("duplicate_invoice");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Anular factura", exact: true }).click();
     await sleep(1200);
     await shot(page, "04-historial", "anular-enviando", { pantalla: "Anular factura", estado: "Confirmado, anulando…", como: "POST /api/credit-notes retrasado 60 s" });
     await ctx.close();
@@ -470,7 +470,8 @@ async function groupHistorial() {
       await waitText(page, "FV-1-2061");
       await page.locator("tr", { hasText: "FV-1-2061" }).getByRole("button", { name: "Anular factura" }).click();
       await sleep(500);
-      await page.getByRole("button", { name: "Anular Factura", exact: true }).click();
+      await page.locator("#annul-reason").selectOption("billing_error");
+      await page.getByRole("alertdialog").getByRole("button", { name: "Anular factura", exact: true }).click();
       await sleep(2500);
       await shot(page, "04-historial", slug, { pantalla: "Anular factura", estado, como: "POST /api/credit-notes interceptado" });
       await ctx.close();
@@ -513,7 +514,7 @@ async function groupNotas() {
       await page.getByRole("button", { name: "Emitir nota crédito" }).first().click();
       await sleep(500);
       await page.locator("#nc-obs").fill("Devolución parcial acordada con el cliente (prueba).");
-      await page.getByRole("button", { name: "Emitir nota crédito" }).last().click();
+      await page.getByRole("alertdialog").getByRole("button", { name: /^Emitir nota crédito de/ }).click();
       await sleep(2500);
       await shot(page, "05-notas-credito", slug, { pantalla: "Nota crédito parcial", estado, como: "Interceptación de /api/invoice-history/{id} o /api/partial-credit-notes" });
       await ctx.close();

@@ -1,98 +1,127 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ANNULMENT_REASONS, type AnnulmentReason } from "@/mappers/creditNote";
 import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
+import { formatCOP } from "@/mappers/consultationQueue";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Alert } from "@/components/ui/Alert";
+import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
+import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 
 interface CreditNoteModalProps {
   row: InvoiceHistoryRow | null;
   isSubmitting: boolean;
-  errorMessage: string | null;
+  error: CreditNoteErrorView | null;
+  /** Reintento automático en curso (0 = primer intento). */
+  retryAttempt?: number;
+  maxRetries?: number;
   onClose: () => void;
   onConfirm: (reason: AnnulmentReason) => void;
 }
 
-/** Ctrl/Cmd+Enter confirms only an idle modal: a second POST would carry a new key and its 409 would overwrite the first one's message (M.9). */
-export function shouldConfirmOnShortcut(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">, state: { hasRow: boolean; isSubmitting: boolean }): boolean {
-  return (e.ctrlKey || e.metaKey) && e.key === "Enter" && state.hasRow && !state.isSubmitting;
+/** «17/10/2026» en hora de Colombia. */
+export function formatAnnulmentDate(value: Date): string {
+  return new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Bogota" }).format(new Date(value));
 }
 
-const SELECT =
-  "mt-1 w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
+/** Número legible de la factura; el código interno de Siigo solo si Siigo no devolvió número. */
+export function annulmentInvoiceLabel(row: Pick<InvoiceHistoryRow, "invoiceNumber" | "invoiceId">): string {
+  return row.invoiceNumber ?? row.invoiceId;
+}
 
-export function CreditNoteModal({
-  row,
-  isSubmitting,
-  errorMessage,
-  onClose,
-  onConfirm,
-}: CreditNoteModalProps) {
-  const [reason, setReason] = useState<AnnulmentReason>("billing_error");
+const LABEL = "mb-1 block text-[13px] font-semibold text-slate-text";
+const SELECT =
+  "h-9 w-full rounded-md border border-input-border bg-pure-white px-2 text-sm text-slate-text focus:border-clinical-blue disabled:opacity-50";
+
+const KV = "grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[13px]";
+
+/**
+ * T14 14.12 (H-07…H-09, M-22, M-23) — anular una factura aceptada. Irreversible: el motivo empieza vacío y hay que
+ * elegirlo, botón rojo con el verbo exacto, sin atajo de teclado para confirmar (ConfirmDialog). Tras una respuesta
+ * perdida o un conflicto solo queda «Entendido, cerrar» (la protección real sigue en el servidor).
+ */
+export function CreditNoteModal({ row, isSubmitting, error, retryAttempt = 0, maxRetries = 5, onClose, onConfirm }: CreditNoteModalProps) {
+  const [reason, setReason] = useState<AnnulmentReason | "">("");
 
   useEffect(() => {
-    if (row) setReason("billing_error");
+    if (row) setReason("");
   }, [row?.invoiceId]);
 
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-      if (shouldConfirmOnShortcut(e, { hasRow: row !== null, isSubmitting })) onConfirm(reason);
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [isSubmitting, onClose, onConfirm, reason, row]);
-
   if (row === null) return null;
+  const label = annulmentInvoiceLabel(row);
+  const total = formatCOP(row.total);
+  const blocked = creditNoteErrorBlocksRetry(error);
+  const reasonLabel = ANNULMENT_REASONS.find((r) => r.value === reason)?.label;
+
+  if (blocked && error) {
+    return (
+      <ConfirmDialog open title={`Anular la factura ${label}`} confirmLabel="Anular factura" acknowledgeLabel="Entendido, cerrar" notice={<CreditNoteErrorNotice view={error} />} onConfirm={() => {}} onCancel={onClose} />
+    );
+  }
+
+  if (isSubmitting) {
+    return (
+      <ConfirmDialog
+        open
+        busy
+        title={`Anulando la factura ${label}`}
+        summary={
+          <dl className={KV}>
+            <dt className="text-muted">Cliente</dt><dd className="font-semibold">{row.clientName}</dd>
+            <dt className="text-muted">Total</dt><dd className="font-semibold tabular-nums">{total}</dd>
+            {reasonLabel && (<><dt className="text-muted">Motivo</dt><dd>{reasonLabel}</dd></>)}
+          </dl>
+        }
+        notice={
+          <Alert tone="info" icon={<Loader2 className="mt-0.5 h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />} title={retryAttempt > 0 ? `Enviando la nota crédito a Siigo… intento ${retryAttempt} de ${maxRetries}` : "Enviando la nota crédito a Siigo…"}>
+            {retryAttempt > 0 ? "Siigo está lento. Puede tardar hasta 2 minutos. " : ""}No cierre esta ventana ni recargue la página.
+          </Alert>
+        }
+        confirmLabel="Anular factura"
+        busyLabel="Anulando…"
+        onConfirm={() => {}}
+        onCancel={onClose}
+      />
+    );
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) onClose();
-      }}
+    <ConfirmDialog
+      open
+      showClose
+      title={`Anular la factura ${label}`}
+      summary={
+        <dl className={KV}>
+          <dt className="text-muted">Cliente</dt>
+          <dd><b>{row.clientName}</b>{/\d/.test(row.clientDoc) ? ` · ${row.clientDoc}` : ""}</dd>
+          <dt className="text-muted">Paciente</dt><dd>{row.patientName}</dd>
+          <dt className="text-muted">Emitida</dt><dd>{formatAnnulmentDate(row.emittedAt)}{row.emittedByName ? ` · por ${row.emittedByName}` : ""}</dd>
+          <dt className="text-muted">Total</dt><dd className="font-semibold tabular-nums">{total}</dd>
+        </dl>
+      }
+      consequence={
+        <>
+          <b>Esto no se puede deshacer.</b> Se crea una nota crédito por {total} que va a la DIAN y anula esta factura. La
+          consulta vuelve a la cola para facturarla otra vez si hace falta.
+        </>
+      }
+      notice={error ? <CreditNoteErrorNotice view={error} /> : undefined}
+      confirmLabel="Anular factura"
+      confirmDisabled={reason === ""}
+      onConfirm={() => { if (reason !== "") onConfirm(reason); }}
+      onCancel={onClose}
     >
-      <div className="flex w-[420px] max-w-full flex-col rounded-md border border-grid-line bg-pure-white">
-        <header className="flex items-center justify-between border-b border-grid-line px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-text">Anular Factura · {row.invoiceId}</h2>
-          <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey disabled:opacity-40">
-            <X className="h-4 w-4" />
-          </button>
-        </header>
-        <div className="space-y-3 p-4">
-          <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
-            <div className="text-muted">Cliente</div>
-            <div className="font-medium text-slate-text">{row.clientName}</div>
-            <div className="mt-1 text-muted">Total original</div>
-            <div className="font-medium text-slate-text">{row.total}</div>
-          </div>
-          <div>
-            <label className="text-xs font-medium text-muted">Motivo de anulación</label>
-            <select value={reason} onChange={(e) => setReason(e.target.value as AnnulmentReason)} className={SELECT} disabled={isSubmitting}>
-              {ANNULMENT_REASONS.map((r) => (
-                <option key={r.value} value={r.value}>{r.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>Esta acción genera una nota crédito en Siigo y anula la factura ante la DIAN. No es reversible.</span>
-          </div>
-          {errorMessage && (
-            <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text">
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-        </div>
-        <footer className="flex gap-2 border-t border-grid-line p-3">
-          <button type="button" onClick={onClose} disabled={isSubmitting} className="flex-1 rounded-md border border-grid-line px-3 py-2 text-sm font-semibold text-muted hover:bg-cool-grey disabled:opacity-50">Cancelar</button>
-          <button type="button" onClick={() => onConfirm(reason)} disabled={isSubmitting} className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-50">
-            {isSubmitting ? (<><Loader2 className="h-4 w-4 animate-spin" /> Anulando...</>) : "Anular Factura"}
-          </button>
-        </footer>
-        <p className="px-3 pb-2 text-center text-2xs text-muted">Esc para cerrar · Ctrl+Enter para anular</p>
+      <div>
+        <label htmlFor="annul-reason" className={LABEL}>Motivo de la anulación</label>
+        <select id="annul-reason" value={reason} onChange={(e) => setReason(e.target.value as AnnulmentReason)} className={SELECT} required aria-required="true">
+          <option value="" disabled>Elija un motivo…</option>
+          {ANNULMENT_REASONS.map((r) => (
+            <option key={r.value} value={r.value}>{r.label}</option>
+          ))}
+        </select>
       </div>
-    </div>
+    </ConfirmDialog>
   );
 }

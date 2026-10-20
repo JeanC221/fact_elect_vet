@@ -53,6 +53,7 @@ import { apiRequest, notifySessionExpired, onSessionExpired } from "@/services/a
 import { annulmentToastTone, dianCheckToastTone } from "@/components/toastTones";
 import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { SessionExpiredDialog } from "@/components/SessionExpiredDialog";
+import { annulmentErrorView, partialCreditNoteErrorView, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
 import { applyDianCheckToHistory, dianCheckToastMessage, parseDianCheckResponse } from "@/mappers/dianCheck";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { useEmissionOptions, readCreditNoteDocumentTypeId } from "@/hooks/useEmissionOptions";
@@ -97,7 +98,8 @@ export default function HomePage() {
   const [annulTarget, setAnnulTarget] = useState<InvoiceHistoryRow | null>(null);
   const [snapshotTarget, setSnapshotTarget] = useState<InvoiceHistoryRow | null>(null);
   const [isAnnulling, setIsAnnulling] = useState(false);
-  const [annulError, setAnnulError] = useState<string | null>(null);
+  const [annulError, setAnnulError] = useState<CreditNoteErrorView | null>(null);
+  const [annulRetryAttempt, setAnnulRetryAttempt] = useState(0);
   const [busyDownload, setBusyDownload] = useState<{ invoiceId: string; format: "pdf" | "xml" } | null>(null);
   const [busyDianCheck, setBusyDianCheck] = useState<string | null>(null);
   const [isRetryingMode, setIsRetryingMode] = useState(false);
@@ -114,7 +116,7 @@ export default function HomePage() {
   const [cnLoadError, setCnLoadError] = useState<string | null>(null);
   const [cnTarget, setCnTarget] = useState<CreditNoteQueueItem | null>(null);
   const [cnSubmitting, setCnSubmitting] = useState(false);
-  const [cnError, setCnError] = useState<string | null>(null);
+  const [cnError, setCnError] = useState<CreditNoteErrorView | null>(null);
 
   // Loaded on mount, after every emission and on demand — NOT polled: each
   // load reads Provet's whole /invoice/ table, and H-15 (rate limiting) is
@@ -157,6 +159,13 @@ export default function HomePage() {
   }, []);
 
   const selectedRow = useMemo(() => (selectedId ? rows.find((r) => r.id === selectedId) ?? null : null), [selectedId, rows]);
+  // H-13 — the invoice the partial credit note affects, by its number, when it is in the loaded history page (no extra request).
+  const cnOriginal = useMemo(() => {
+    const id = cnTarget?.siigoInvoiceId;
+    const entry = id ? history.find((e) => e.invoiceId === id) : undefined;
+    return entry ? buildInvoiceHistory([entry], rows)[0] ?? null : null;
+  }, [cnTarget, history, rows]);
+  const cnQueueClient = useMemo(() => (cnTarget ? rows.find((r) => r.id === cnTarget.consultationId) ?? null : null), [cnTarget, rows]);
   const selectedDetail = useMemo(
     () => (selectedRow ? buildQuickEditDetailFromQueueRow(selectedRow, options.mapping) : null),
     [selectedRow, options.mapping],
@@ -281,7 +290,7 @@ export default function HomePage() {
     // unconditionally (DIAN Resolución 000042) and the Siigo base URL comes from
     // the server, so the client mode affects invoices only. Blocking here stopped
     // a legally required annulment for a reason that does not apply to it.
-    setIsAnnulling(true); setAnnulError(null);
+    setIsAnnulling(true); setAnnulError(null); setAnnulRetryAttempt(0);
     try {
       // Task 12.5 (D2) — the client sends only the intent. The credit note is
       // built server-side from the invoice Siigo stamped (12.4).
@@ -298,7 +307,7 @@ export default function HomePage() {
         // as if the annulment succeeded. M.4: and the document may exist, so it reads as "unknown".
         if (data === null) throw lostResponseError("credit_note", status);
         return data;
-      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES });
+      }, { maxRetries: 5, nonRetryableCodes: SERVER_RETRIED_CODES, onRetry: (n) => setAnnulRetryAttempt(n) });
       // The server's rows win; without them (older server) the row is built
       // here, as before 4.4.
       const server = parseHistoryResult(response);
@@ -316,9 +325,10 @@ export default function HomePage() {
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);
-      setAnnulError(te.message);
+      const view = annulmentErrorView(te, error instanceof SiigoApiError ? error.status : undefined);
+      setAnnulError(view);
       // M.4 — the annulment may exist: show what the server now says instead of inviting a second try.
-      if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE || isClaimConflict(error)) { void reloadHistory(); void loadCreditNoteQueue(); void handleRefresh(); }
+      if (view.kind !== "error" || isClaimConflict(error)) { void reloadHistory(); void loadCreditNoteQueue(); void handleRefresh(); }
     } finally { setIsAnnulling(false); }
   }, [annulTarget, showToast, reloadHistory, warnHistoryNotPersisted, history, loadCreditNoteQueue, handleRefresh]);
 
@@ -347,11 +357,13 @@ export default function HomePage() {
       if (!ok || !data?.id) {
         // M.4 — a 5xx without the server's JSON, or a 2xx without an id, says nothing about the document.
         const lost = (!ok && failureError("credit_note", status, data, "").code === CREDIT_NOTE_RESPONSE_LOST_CODE) || (ok && !data?.id);
-        setCnError(lost ? translateSiigoError(lostResponseError("credit_note", status)).message : data?.error?.message ?? "No se pudo emitir la nota crédito.");
+        const view = lost
+          ? partialCreditNoteErrorView({ lost: true, message: translateSiigoError(lostResponseError("credit_note", status)).message })
+          : partialCreditNoteErrorView({ code: data?.error?.code, status, message: data?.error?.message ?? "No se pudo emitir la nota crédito." });
+        setCnError(view);
         // M.9 — every failure reloads the NC queue; a 409 means another PC already took or closed this one.
         void loadCreditNoteQueue();
-        if (status === 409) void reloadHistory();
-        if (lost) void reloadHistory();
+        if (status === 409 || view.kind === "unknown") void reloadHistory();
         return;
       }
       const server = parseHistoryResult(data);
@@ -362,7 +374,15 @@ export default function HomePage() {
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);
-      setCnError(te.code === CREDIT_NOTE_RESPONSE_LOST_CODE ? te.message : error instanceof Error ? error.message : "No se pudo emitir la nota crédito.");
+      setCnError(
+        te.code === CREDIT_NOTE_RESPONSE_LOST_CODE
+          ? partialCreditNoteErrorView({ lost: true, message: te.message })
+          : partialCreditNoteErrorView({
+              message: error instanceof Error ? error.message : "No se pudo emitir la nota crédito.",
+              // M-26 — nothing was sent: a runtime error, or the «no está lista para emitir (estado)» guard, is technical text.
+              technical: error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || cnTarget.state !== "ready",
+            }),
+      );
       if (te.code === CREDIT_NOTE_RESPONSE_LOST_CODE) { void loadCreditNoteQueue(); void reloadHistory(); }
     } finally {
       setCnSubmitting(false);
@@ -505,8 +525,8 @@ export default function HomePage() {
           <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={handleCheckDian} busyDianCheck={busyDianCheck} />
         )}
         <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />
-        <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} errorMessage={annulError} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
-        <PartialCreditNoteDrawer item={cnTarget} isSubmitting={cnSubmitting} errorMessage={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
+        <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />
+        <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />
         <InvoiceSnapshotDrawer row={snapshotTarget} onClose={() => setSnapshotTarget(null)} />
         <ToastRegion>
           {toast && (

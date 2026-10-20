@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Loader2, X } from "lucide-react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
+import type { InvoiceHistoryRow } from "@/mappers/invoiceHistory";
+import { DIAN_CREDIT_NOTE_REASONS, PARTIAL_DEFAULT_DIAN_REASON } from "@/mappers/partialCreditNote";
 import { reasonOptionsForPartial } from "@/mappers/creditNoteQueueView";
-import { PARTIAL_DEFAULT_DIAN_REASON } from "@/mappers/partialCreditNote";
 import { formatCOP } from "@/mappers/consultationQueue";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { CreditNoteErrorNotice } from "@/components/CreditNoteErrorNotice";
+import { creditNoteErrorBlocksRetry, type CreditNoteErrorView } from "@/components/creditNoteErrorView";
+import { annulmentInvoiceLabel, formatAnnulmentDate } from "@/components/CreditNoteModal";
 
 /**
  * C-19 — confirm a PARTIAL credit note mirrored from Provet. One required
@@ -13,18 +17,47 @@ import { formatCOP } from "@/mappers/consultationQueue";
  * not derivable, so it is suggested from the document's shape and a human
  * confirms it — the same pattern as the payment method in the Quick-Edit
  * drawer. Every decision lives in `@/mappers/creditNoteQueueView`.
+ *
+ * T14 14.12 (H-13, M-26, M-29): ConfirmDialog con resumen (cliente, paciente, factura por su número), el motivo con
+ * el texto DIAN primero y el código pequeño, botón rojo con el valor. Las etiquetas DIAN se muestran tal cual.
  */
 interface Props {
   item: CreditNoteQueueItem | null;
+  /** La factura afectada, si está en el historial cargado (sin pedirla aparte). */
+  original?: Pick<InvoiceHistoryRow, "invoiceId" | "invoiceNumber" | "clientName" | "clientDoc" | "patientName" | "total" | "emittedAt"> | null;
+  /** Cliente y paciente de la cola, si la factura no está en el historial cargado. */
+  fallbackClient?: { clientName: string; patientName: string } | null;
   isSubmitting: boolean;
-  errorMessage: string | null;
+  error: CreditNoteErrorView | null;
   onClose: () => void;
   onConfirm: (reason: number, observations: string) => void;
 }
 
-const FIELD = "mt-1 w-full rounded-md border border-grid-line bg-pure-white px-2 py-1 text-sm text-slate-text focus:border-clinical-blue focus:outline-none disabled:opacity-50";
+const LABEL = "mb-1 block text-[13px] font-semibold text-slate-text";
+const FIELD =
+  "w-full rounded-md border border-input-border bg-pure-white px-2 text-sm text-slate-text focus:border-clinical-blue disabled:opacity-50";
+const KV = "grid grid-cols-[110px_1fr] gap-x-3 gap-y-1 text-[13px]";
+const TH = "px-2 py-1.5 text-left text-xs font-semibold text-muted";
+const TD = "px-2 py-1.5 text-[13px] text-slate-text";
 
-export function PartialCreditNoteDrawer({ item, isSubmitting, errorMessage, onClose, onConfirm }: Props) {
+/**
+ * Opciones del selector (códigos y cuáles se permiten: `reasonOptionsForPartial`). El texto es el de la DIAN tal cual,
+ * sin el código delante (se muestra aparte); el deshabilitado dice qué hacer.
+ */
+export function partialReasonOptions(): { code: number; text: string; disabled: boolean }[] {
+  return reasonOptionsForPartial().map((o) => ({
+    code: o.code,
+    text: o.disabled ? "Anulación total: use Anular en el historial" : DIAN_CREDIT_NOTE_REASONS.find((r) => r.code === o.code)?.label ?? o.label,
+    disabled: o.disabled,
+  }));
+}
+
+/** «CC 1012345600» solo si trae número (un formulario sin documento da «CC »). */
+export function hasClientDoc(doc: string | undefined): doc is string {
+  return !!doc && /\d/.test(doc);
+}
+
+export function PartialCreditNoteDrawer({ item, original, fallbackClient, isSubmitting, error, onClose, onConfirm }: Props) {
   const [reason, setReason] = useState<number>(PARTIAL_DEFAULT_DIAN_REASON);
   const [observations, setObservations] = useState("");
 
@@ -35,91 +68,89 @@ export function PartialCreditNoteDrawer({ item, isSubmitting, errorMessage, onCl
     }
   }, [item]);
 
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSubmitting) onClose();
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [isSubmitting, onClose]);
-
   if (item === null) return null;
-  const total = (item.totalCents ?? 0) / 100;
+  const total = formatCOP((item.totalCents ?? 0) / 100);
+  const invoiceLabel = original ? annulmentInvoiceLabel(original) : null;
+  const title = invoiceLabel ? `Nota crédito parcial para ${invoiceLabel}` : `Nota crédito parcial para la consulta #${item.consultationId}`;
+  const subtitle = `Devolución #${item.provetCreditNoteId} registrada en Provet`;
+  const client = original ?? fallbackClient ?? null;
+
+  if (creditNoteErrorBlocksRetry(error) && error) {
+    return (
+      <ConfirmDialog open wide title={title} subtitle={subtitle} confirmLabel="Emitir nota crédito" acknowledgeLabel="Entendido, cerrar" notice={<CreditNoteErrorNotice view={error} />} onConfirm={() => {}} onCancel={onClose} />
+    );
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !isSubmitting) onClose();
-      }}
-    >
-      <div className="flex w-[480px] max-w-full flex-col rounded-md border border-grid-line bg-pure-white">
-        <header className="flex items-center justify-between border-b border-grid-line px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-text">Nota crédito parcial · Provet #{item.provetCreditNoteId}</h2>
-          <button type="button" onClick={onClose} disabled={isSubmitting} aria-label="Cerrar" className="rounded-md p-1 text-muted hover:bg-cool-grey disabled:opacity-40">
-            <X className="h-4 w-4" />
-          </button>
-        </header>
-        <div className="space-y-3 p-4">
-          <div className="rounded-md border border-grid-line bg-cool-grey p-2 text-xs">
-            <div className="text-muted">Consulta · Factura en Siigo</div>
-            <div className="font-medium text-slate-text">#{item.consultationId} · {item.siigoInvoiceId}</div>
-          </div>
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-grid-line text-muted">
-                <th className="px-2 py-1 text-left font-medium">Línea acreditada</th>
-                <th className="px-2 py-1 text-right font-medium">Cant.</th>
-                <th className="px-2 py-1 text-right font-medium">Valor</th>
-              </tr>
-            </thead>
-            <tbody>
-              {item.lines.map((l) => (
-                <tr key={l.provetRowId} className="border-b border-grid-line last:border-0">
-                  <td className="px-2 py-1 text-slate-text">{l.name}</td>
-                  <td className="px-2 py-1 text-right text-muted">x{l.quantity}</td>
-                  <td className="px-2 py-1 text-right font-medium text-slate-text">{formatCOP(l.lineTotal)}</td>
-                </tr>
-              ))}
-              <tr>
-                <td className="px-2 py-1 font-semibold text-slate-text" colSpan={2}>Total nota crédito</td>
-                <td className="px-2 py-1 text-right font-semibold text-slate-text">{formatCOP(total)}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div>
-            <label htmlFor="nc-reason" className="text-xs font-medium text-muted">Motivo DIAN (obligatorio)</label>
-            <select id="nc-reason" value={reason} onChange={(e) => setReason(Number(e.target.value))} className={FIELD} disabled={isSubmitting}>
-              {reasonOptionsForPartial().map((o) => (
-                <option key={o.code} value={o.code} disabled={o.disabled}>
-                  {o.label}{o.disabled ? " (use Anular)" : ""}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-2xs text-muted">Sugerido por la forma del documento; confírmelo. Provet no registra el motivo.</p>
-          </div>
-          <div>
-            <label htmlFor="nc-obs" className="text-xs font-medium text-muted">Observaciones (opcional)</label>
-            <textarea id="nc-obs" value={observations} onChange={(e) => setObservations(e.target.value.slice(0, 400))} rows={2} className={FIELD} disabled={isSubmitting} />
-          </div>
-          <div className="flex items-start gap-2 rounded-md border border-status-draft-border bg-status-draft-bg px-2 py-2 text-xs text-status-draft-text">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>Genera una nota crédito en Siigo ante la DIAN por el valor de arriba. No es reversible.</span>
-          </div>
-          {errorMessage && (
-            <div className="flex items-start gap-2 rounded-md border border-status-rejected-border bg-status-rejected-bg px-2 py-2 text-xs text-status-rejected-text" role="alert">
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
+    <ConfirmDialog
+      open
+      wide
+      showClose
+      busy={isSubmitting}
+      title={title}
+      subtitle={subtitle}
+      summary={
+        <dl className={KV}>
+          {client && (
+            <>
+              <dt className="text-muted">Cliente</dt>
+              <dd><b>{client.clientName}</b>{original && hasClientDoc(original.clientDoc) ? ` · ${original.clientDoc}` : ""}</dd>
+              <dt className="text-muted">Paciente</dt><dd>{client.patientName} · consulta #{item.consultationId}</dd>
+            </>
           )}
+          {!client && (<><dt className="text-muted">Consulta</dt><dd>#{item.consultationId}</dd></>)}
+          {original && (<><dt className="text-muted">Factura</dt><dd>{invoiceLabel} · {formatCOP(original.total)} · {formatAnnulmentDate(original.emittedAt)}</dd></>)}
+        </dl>
+      }
+      consequence={
+        <>
+          <b>Esto no se puede deshacer.</b> La nota crédito va a la DIAN y descuenta {total} de la factura{invoiceLabel ? ` ${invoiceLabel}` : ""}.
+        </>
+      }
+      notice={error ? <CreditNoteErrorNotice view={error} /> : undefined}
+      confirmLabel={`Emitir nota crédito de ${total}`}
+      busyLabel="Emitiendo…"
+      onConfirm={() => onConfirm(reason, observations.trim())}
+      onCancel={onClose}
+    >
+      <table className="w-full border border-grid-line">
+        <thead className="bg-cool-grey">
+          <tr className="border-b border-grid-line">
+            <th className={TH}>Lo que se devuelve</th>
+            <th className={`${TH} text-right`}>Cant.</th>
+            <th className={`${TH} text-right`}>Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          {item.lines.map((l) => (
+            <tr key={l.provetRowId} className="border-b border-grid-line">
+              <td className={TD}>{l.name}</td>
+              <td className={`${TD} text-right tabular-nums`}>{l.quantity}</td>
+              <td className={`${TD} text-right tabular-nums`}>{formatCOP(l.lineTotal)}</td>
+            </tr>
+          ))}
+          <tr>
+            <td className={`${TD} font-semibold`} colSpan={2}>Total de la nota crédito</td>
+            <td className={`${TD} text-right font-semibold tabular-nums`}>{total}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div>
+        <label htmlFor="nc-reason" className={LABEL}>Motivo</label>
+        <div className="flex items-center gap-2">
+          <select id="nc-reason" value={reason} onChange={(e) => setReason(Number(e.target.value))} className={`${FIELD} h-9`} disabled={isSubmitting} aria-describedby="nc-reason-help">
+            {partialReasonOptions().map((o) => (
+              <option key={o.code} value={o.code} disabled={o.disabled}>{o.text}</option>
+            ))}
+          </select>
+          <span className="shrink-0 text-xs text-muted">código {reason}</span>
         </div>
-        <footer className="flex gap-2 border-t border-grid-line p-3">
-          <button type="button" onClick={onClose} disabled={isSubmitting} className="flex-1 rounded-md border border-grid-line px-3 py-2 text-sm font-semibold text-muted hover:bg-cool-grey disabled:opacity-50">Cancelar</button>
-          <button type="button" onClick={() => onConfirm(reason, observations.trim())} disabled={isSubmitting} className="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-clinical-blue px-3 py-2 text-sm font-semibold text-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active disabled:cursor-not-allowed disabled:opacity-50">
-            {isSubmitting ? (<><Loader2 className="h-4 w-4 animate-spin" /> Emitiendo...</>) : "Emitir nota crédito"}
-          </button>
-        </footer>
+        <p id="nc-reason-help" className="mt-1 text-xs text-muted">Sugerido según las líneas devueltas. Confírmelo: Provet no guarda el motivo.</p>
       </div>
-    </div>
+      <div>
+        <label htmlFor="nc-obs" className={LABEL}>Observaciones (opcional)</label>
+        <textarea id="nc-obs" value={observations} onChange={(e) => setObservations(e.target.value.slice(0, 400))} rows={2} className={`${FIELD} py-1.5`} disabled={isSubmitting} />
+      </div>
+    </ConfirmDialog>
   );
 }
