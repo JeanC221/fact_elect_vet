@@ -1,9 +1,10 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, Loader2, OctagonAlert, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Info, Loader2, OctagonAlert, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { suggestionSummary, unmappedSummary } from "./catalogMappingView";
+import { buildUnmappedExportRows, unmappedBreakdown, unmappedBreakdownText, unmappedCsv, unmappedCsvFilename } from "./unmappedExport";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -85,6 +86,17 @@ const TAX_LABELS: Record<string, string> = {
 
 const NOTE = "mt-0.5 block text-xs text-muted";
 
+/** Baja en el navegador lo que la pantalla ya tiene: ninguna llamada a Provet ni a Siigo. */
+function downloadUnmappedCsv(rows: ItemMappingRow[], products: SiigoProduct[]): void {
+  const blob = new Blob([unmappedCsv(buildUnmappedExportRows(rows, products))], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = unmappedCsvFilename(new Date());
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function CatalogMapping({
   rows,
   siigoProducts,
@@ -149,6 +161,7 @@ export function CatalogMapping({
 
   const mappedCount = rows.length - unmappedCount;
   const summary = loading ? null : unmappedSummary(unmappedCount);
+  const breakdown = useMemo(() => (summary ? unmappedBreakdownText(unmappedBreakdown(rows)) : null), [summary, rows]);
 
   return (
     <section className="flex flex-col rounded-md border border-grid-line bg-pure-white">
@@ -205,12 +218,18 @@ export function CatalogMapping({
             icon={<OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
             title={summary.title}
             actions={
-              <Button size="sm" onClick={() => toggleFilter("unmapped")} aria-pressed={filtering === "unmapped"}>
-                {filtering === "unmapped" ? "Ver todos" : `Ver solo ${unmappedCount === 1 ? "ese" : `esos ${unmappedCount}`}`}
-              </Button>
+              <>
+                <Button size="sm" onClick={() => toggleFilter("unmapped")} aria-pressed={filtering === "unmapped"}>
+                  {filtering === "unmapped" ? "Ver todos" : `Ver solo ${unmappedCount === 1 ? "ese" : `esos ${unmappedCount}`}`}
+                </Button>
+                <Button size="sm" onClick={() => downloadUnmappedCsv(rows, siigoProducts)}>
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" /> Descargar sin mapear (CSV)
+                </Button>
+              </>
             }
           >
             {summary.text}
+            {breakdown && <span className="mt-1 block">{breakdown}</span>}
           </Alert>
         </div>
       )}

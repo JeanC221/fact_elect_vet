@@ -46,6 +46,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       name: r.name,
       archived: r.archived,
       hidden: r.hide_on_consultation,
+      // Same response, no extra call: the unmapped-items export groups by it.
+      typeCode: r.type_code,
     }));
     return NextResponse.json({ items, count: items.length });
   } catch (err) {
