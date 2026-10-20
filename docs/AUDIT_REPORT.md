@@ -8784,7 +8784,8 @@ con aviso en pantalla pequeña. App nativa descartada. El login ya se adapta (`w
   `docs/ui/captura/`; listado de qué desborda y dónde (archivo:línea). **No tocar `src/`.** **Hecho:** 504 capturas + `docs/ui/antes/16.1/README.md`.
 - [ ] **16.2 — Mockups** — Opus · tarjetas nuevas en `docs/ui/mockups/`: cola en tarjetas (móvil), cola con columnas
   reducidas (tablet), drawers a pantalla completa, aviso «Use un computador» en Ajustes/Admin. Publicar y **parar** hasta
-  el visto bueno de Jean.
+  el visto bueno de Jean. **Estado:** tarjetas R-01…R-08 + preguntas Q1–Q4 en
+  `docs/ui/mockups/09-t16.html` (fuente `_src/09-t16.body.html`), publicado como Artifact; **esperando visto bueno**.
 - [ ] **16.3 — Base** — Sonnet · `Drawer` fluido (`w-full sm:w-[480px]`), buscador fluido, menú superior con colapso,
   Perfil/Contraseña apilados, aviso en Ajustes/Admin; portátil 1024–1279 sin desborde.
 - [ ] **16.4 — Cola e Historial** — Sonnet · tablet: columnas secundarias ocultas; móvil: tarjetas de solo lectura. Mismas

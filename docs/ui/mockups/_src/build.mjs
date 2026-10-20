@@ -22,7 +22,12 @@ export const PAGES = [
   ["06-admin", "Administración"],
   ["07-mensajes", "Mensajes"],
   ["08-t15", "T15 · Tabla, pestaña y login"],
+  ["09-t16", "T16 · Responsive"],
 ];
+// Páginas publicadas como Artifact principal (sin esqueleto ni menú de páginas).
+const MAIN = new Set(["index", "08-t15", "09-t16"]);
+// Páginas cuyos estados eligen su ancho (data-sizes): sin botones globales 1366/1920.
+const OWN_SIZES = new Set(["09-t16"]);
 
 const css = readFileSync(join(SRC, "app.css"), "utf8") + "\n" + readFileSync(join(SRC, "page.css"), "utf8");
 const js = readFileSync(join(SRC, "page.js"), "utf8");
@@ -34,11 +39,11 @@ function nav(current) {
 }
 
 function page(id, title, body, beforeBase, fragment = false) {
-  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : `T14 ${title}`;
+  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : `T14 ${title}`;
   const content = `${icons}
 <div class="pg" data-before-base="${beforeBase}">
-<div class="pg-top">${fragment && id === "08-t15" ? "<span></span>" : nav(id)}
-<div class="pg-size" role="group" aria-label="Tamaño de pantalla"><button type="button" data-size="s">1366 × 768</button><button type="button" data-size="l">1920 × 1080</button></div>
+<div class="pg-top">${fragment && id !== "index" ? "<span></span>" : nav(id)}
+${OWN_SIZES.has(id) ? "" : `<div class="pg-size" role="group" aria-label="Tamaño de pantalla"><button type="button" data-size="s">1366 × 768</button><button type="button" data-size="l">1920 × 1080</button></div>`}
 </div>
 ${body}
 </div>
@@ -205,8 +210,75 @@ function t15rows(n = 6, hover = -1, focus = -1) {
   }).join("");
 }
 
+
+// T16: mismas filas de la cola que T15, más tarjetas de móvil. Clases r16-*: ver 09-t16.body.html.
+// .r16-d = columna que se oculta bajo 1024; .r16-t = dato que aparece bajo otra celda bajo 1024.
+// Barra superior T16: enlaces en línea desde 1024; «Menú» debajo (ver .r16-* en 09-t16.body.html).
+function r16nav(active = "home", open = false) {
+  const items = [["home", "home", "Inicio", ""], ["settings", "gear", "Ajustes", ""], ["creds", "key", "Credenciales", " r16-pc-only"], ["catalog", "list", "Catálogo", " r16-pc-only"], ["profile", "user", "Mi perfil", ""]];
+  const link = ([id, ic, l, cls]) => `<a href="#" class="${cls.trim()}"${id === active ? ' aria-current="page"' : ""}>${I(ic)}${l}</a>`;
+  const menu = open ? `<div class="r16-menu" role="menu">${items.map(link).join("")}<p class="r16-menu-note">${I("info")}Credenciales y Catálogo: solo en computador o tablet.</p><hr><span class="r16-menu-user">${I("user")}Laura Prueba · Administración</span><button class="x-btn secondary block r16-touch">${I("logout")}Cerrar sesión</button></div>` : "";
+  return `<header class="x-nav r16-nav"><span class="brand"><span class="r16-not-m">Facturación · </span>38 Plus</span><nav class="r16-links" aria-label="Principal">${items.map(link).join("")}</nav><span class="sp"></span>${MODE.prod.replace("Producción · facturas reales", 'Producción<span class="r16-wide"> · facturas reales</span>')}<button class="x-btn secondary sm r16-links">${I("logout")}Cerrar sesión</button><button class="x-btn secondary r16-menu-b r16-touch${open ? " on" : ""}" aria-expanded="${open}">${I(open ? "x" : "menu")}Menú</button></header>${menu}`;
+}
+function r16tabs(active = "queue") {
+  const t = [["queue", "Cola", " de consultas", "", ""], ["history", "Historial", " de facturas", "", ""], ["cn", "Notas crédito", "", `<span class="x-count alert">5</span>`, " r16-not-m"]];
+  return `<div class="x-tabs r16-tabs" role="tablist">${t.map(([id, a, b, c, cls]) => `<button class="x-tab${cls}" role="tab" aria-selected="${id === active}">${a}${b ? `<span class="r16-not-m">&nbsp;${b.trim()}</span>` : ""}${c}</button>`).join("")}</div>`;
+}
+function r16badge(badge, note, tech) {
+  const [tone, ic, label] = badge.split(":");
+  return `<span class="x-badge ${tone}">${I(ic)}${label}</span>${note ? `<span class="t15-note">${note}</span>` : ""}${tech ? `<span class="t15-tech">▸ Detalle técnico</span>` : ""}`;
+}
+function r16flag(flag) {
+  if (!flag) return "";
+  const k = flag.indexOf(":");
+  return `<span class="t15-flag ${flag.slice(0, k)}">${I("alert")}${flag.slice(k + 1)}</span>`;
+}
+function r16qrows(n = 8) {
+  return T15.slice(0, n).map(([id, c, d, p, amt, pay, day, time, badge, note, tech, ok, flag]) =>
+    `<tr><td class="b">#${id}<span class="x-cell-note r16-t">${day} ${time}</span></td><td><span class="clip">${c}</span><span class="x-cell-note">${d}</span><span class="x-cell-note r16-t">Paciente: ${p}</span></td><td class="r16-d">${p}</td><td class="num">${cop(amt).replace("$ ", "$")}${r16flag(flag)}<span class="x-cell-note r16-l" style="text-align:right">${pay}</span></td><td class="r16-ld">${pay}</td><td class="r16-d">${day} <span class="mut">${time}</span></td><td>${r16badge(badge, note, tech)}</td><td class="actions"><button class="x-btn primary sm r16-touch"${ok ? "" : " disabled"}>Facturar</button></td></tr>`).join("");
+}
+function r16qcards(n = 6) {
+  return T15.slice(0, n).map(([id, c, d, p, amt, pay, day, time, badge, note, tech, , flag]) =>
+    `<li><a class="r16-card" href="#"><span class="r16-card-h"><b>#${id}</b><span class="mut">${day} · ${time}</span><span class="sp"></span><b class="num">${cop(amt).replace("$ ", "$")}</b></span><span class="r16-card-c">${c}</span><span class="r16-card-m">${d} · ${p} · ${pay}</span>${flag ? r16flag(flag).replace("t15-flag", "t15-flag r16-left") : ""}<span class="r16-card-s">${r16badge(badge, note, tech)}</span><svg class="ic r16-chev" aria-hidden="true"><use href="#i-chev-r"/></svg></a></li>`).join("");
+}
+// Historial: filas como las capturas de 16.1 (fixtures de docs/ui/captura).
+const H16 = [
+  ["FV-1-2061", "Factura", "María Pérez Prueba", "CC 1012345600", "Max", 85000, "Efectivo", "20/10/26", "Laura Prueba", "", "ok"],
+  ["FV-1-2060", "Factura", "Juan Gómez Ficticio", "CC 1012345607", "Luna", 113000, "Transferencia", "19/10/26", "Camila Ficticia", "", "wait"],
+  ["FV-1-2059", "Factura", "Andrea Rojas Demo", "CC 1012345614", "Rocky", 100000, "Tarjeta Crédito", "20/10/26", "Laura Prueba", "", "rej"],
+  ["NC-1-63", "Nota crédito · anula FV-1-2052", "Carlos Martínez Prueba", "CC 1012345621", "Kira", -50000, "Tarjeta Débito", "18/10/26", "Laura Prueba", "", "ok"],
+  ["FV-1-2052", "Factura", "Carlos Martínez Prueba", "CC 1012345621", "Kira", 50000, "Tarjeta Débito", "17/10/26", "Camila Ficticia", "Laura Prueba", "ann"],
+  ["FV-1-2050", "Factura", "Agropecuaria La Prueba SAS", "NIT 900123456", "Coco", 113000, "Efectivo", "17/10/26", "Laura Prueba", "", "ok"],
+];
+const H16B = {
+  ok: `<span class="x-badge ok">${I("check")}Aceptada</span>`,
+  wait: `<span class="x-badge warn">${I("clock")}Esperando respuesta</span><span class="t15-note">consultada hace 43 min</span>`,
+  rej: `<span class="x-badge err">${I("alert")}Rechazada</span><span class="t15-note"><a href="#">Ver motivo</a></span>`,
+  ann: `<span class="x-badge neutral">${I("ban")}Anulada</span><span class="t15-note">con NC-1-63</span>`,
+};
+function r16hrows(n = 6) {
+  return H16.slice(0, n).map(([num, type, c, d, p, amt, pay, date, by, ann, k]) => {
+    const total = (amt < 0 ? "− " : "") + cop(Math.abs(amt)).replace("$ ", "$");
+    const xml = k === "ok" || k === "ann";
+    const anular = k === "ok" && amt > 0;
+    return `<tr><td class="b">${num}<span class="x-cell-note">${type}</span><span class="x-cell-note r16-l">${date}</span><span class="x-cell-note r16-t">por ${by}${ann ? ` · anuló ${ann}` : ""}</span></td><td><span class="clip">${c}</span><span class="x-cell-note">${d}</span><span class="x-cell-note r16-l">Paciente: ${p}</span></td><td class="r16-ld">${p}</td><td class="num">${total}<span class="x-cell-note r16-l" style="text-align:right">${pay}</span></td><td class="r16-ld">${pay}</td><td class="r16-ld">${date}</td><td class="r16-d">${by}${ann ? `<span class="x-cell-note r16-l">Anuló: ${ann}</span>` : ""}</td><td class="r16-ld">${ann || '<span class="mut">—</span>'}</td><td>${H16B[k]}</td><td class="actions r16-stick"><span class="r16-acts"><button class="x-btn icon sm r16-touch" aria-label="Ver lo que se envió">${I("eye")}</button><button class="x-btn icon sm r16-touch" aria-label="Descargar PDF">${I("file")}</button><span class="r16-lgacts"><button class="x-btn icon sm" aria-label="Descargar XML"${xml ? "" : " disabled"}>${I("code")}</button>${k === "wait" ? `<button class="x-btn icon sm" aria-label="Preguntar a la DIAN">${I("refresh")}</button>` : ""}${anular ? `<button class="x-btn ghost sm" style="color:var(--danger);padding:0 6px">Anular</button>` : ""}</span><button class="x-btn icon sm r16-more r16-touch" aria-label="Más acciones de ${num}" aria-haspopup="menu">${I("dots")}</button></span></td></tr>`;
+  }).join("");
+}
+function r16hcards(n = 5) {
+  return H16.slice(0, n).map(([num, type, c, d, p, amt, , date, , , k]) => {
+    const total = (amt < 0 ? "− " : "") + cop(Math.abs(amt)).replace("$ ", "$");
+    return `<li><div class="r16-card"><span class="r16-card-h"><b>${num}</b><span class="mut">${date}</span><span class="sp"></span><b class="num">${total}</b></span><span class="r16-card-c">${c}</span><span class="r16-card-m">${type} · ${d} · ${p}</span><span class="r16-card-s">${H16B[k]}</span><span class="r16-card-a"><button class="x-btn secondary r16-touch">${I("eye")}Ver</button><button class="x-btn secondary r16-touch">${I("file")}PDF</button></span></div></li>`;
+  }).join("");
+}
+
 function expand(s, shots = "../") {
   return s
+    .replace(/\{\{R16NAV(?::([a-z]*))?(?::(open))?\}\}/g, (_, a, o) => r16nav(a || "home", !!o))
+    .replace(/\{\{R16TABS(?::([a-z]*))?\}\}/g, (_, a) => r16tabs(a || "queue"))
+    .replace(/\{\{R16Q:(\d+)\}\}/g, (_, n) => r16qrows(Number(n)))
+    .replace(/\{\{R16QC:(\d+)\}\}/g, (_, n) => r16qcards(Number(n)))
+    .replace(/\{\{R16H:(\d+)\}\}/g, (_, n) => r16hrows(Number(n)))
+    .replace(/\{\{R16HC:(\d+)\}\}/g, (_, n) => r16hcards(Number(n)))
     .replace(/\{\{SHOTS\}\}/g, shots)
     .replace(/\{\{LOGO\}\}/g, LOGO)
     .replace(/\{\{T15ROWS:(\d+):(-?\d+):(-?\d+)\}\}/g, (_, n, h, f) => t15rows(Number(n), Number(h), Number(f)))
@@ -233,7 +305,7 @@ for (const [id, title] of PAGES) {
   writeFileSync(join(OUT, `${id}.html`), page(id, title, expand(src), "../antes/"));
   if (PUB) {
     mkdirSync(PUB, { recursive: true });
-    writeFileSync(join(PUB, `${id}.html`), page(id, title, expand(src, ""), "antes/", id === "index" || id === "08-t15"));
+    writeFileSync(join(PUB, `${id}.html`), page(id, title, expand(src, ""), "antes/", MAIN.has(id)));
   }
 }
 console.log("ok", [...bodies].join(", "));

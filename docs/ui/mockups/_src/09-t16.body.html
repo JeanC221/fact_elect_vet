@@ -1,0 +1,538 @@
+<style>
+/* T16 — responsive. Solo lo nuevo respecto a app.css (T14) y a las filas de T15.
+   Los marcos simulan el ancho con container queries sobre .app (en src/ serán los breakpoints de Tailwind:
+   <640 = móvil, 640–1023 = tablet (sm/md), 1024–1279 = portátil (lg), ≥1280 = PC (xl)). */
+.r16 .app { container-type: inline-size; container-name: app; --row-line: #B8C2D0; --row-hover: #EEF3FB; }
+/* Filas de la cola como quedaron en T15 */
+.x-table.t15q th { border-bottom: 1px solid var(--row-line); }
+.x-table.t15q td { vertical-align: top; height: auto; padding: 10px 10px; line-height: 22px; border-bottom: 1px solid var(--row-line); }
+.x-table.t15q td .x-cell-note { line-height: 16px; margin-top: 0; }
+.x-table.t15q td .x-badge { vertical-align: top; }
+.t15-note { display: block; max-width: 300px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: normal; }
+.t15-tech { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--muted); width: max-content; }
+.t15-flag { display: flex; justify-content: flex-end; align-items: center; gap: 3px; font-size: 12px; line-height: 16px; font-weight: 600; margin-top: 2px; }
+.t15-flag .ic { width: 12px; height: 12px; }
+.t15-flag.err { color: var(--err-text); } .t15-flag.warn { color: var(--warn-text); }
+.t15-flag.r16-left { justify-content: flex-start; }
+
+/* Visibilidad por ancho */
+.r16-t, .r16-l, .r16-menu-b, .r16-only-m, .r16-cards, .r16-menu-note { display: none !important; }
+@container app (max-width: 1279px) {
+  .r16-ld, .r16-wide { display: none !important; }
+  .r16-l { display: block !important; }
+}
+@container app (max-width: 1023px) {
+  .r16-d, .r16-links, .r16-lgacts { display: none !important; }
+  .r16-t { display: block !important; }
+  .r16-menu-b { display: inline-flex !important; }
+  .r16-touch { height: 40px; min-width: 40px; }
+  .x-btn.sm.r16-touch { height: 36px; min-width: 36px; }
+  .x-btn.r16-more.r16-touch { display: inline-flex; }
+}
+@container app (max-width: 639px) {
+  .r16-not-m, .r16-pc-only { display: none !important; }
+  .r16-only-m { display: flex !important; }
+  .r16-cards { display: flex !important; }
+  .r16-menu-note { display: flex !important; }
+}
+.r16-more { display: none; }
+@container app (max-width: 1023px) { .r16-more { display: inline-flex; } }
+
+/* Barra superior */
+.r16-nav { gap: 4px; }
+.r16-nav a, .r16-nav .x-btn, .r16-nav .x-mode, .r16-nav .brand { white-space: nowrap; flex: none; }
+.r16-nav .r16-links { display: flex; gap: 4px; }
+.r16-nav .x-mode { margin-right: 8px; }
+.r16-menu-b.on { background: var(--blue-soft); border-color: var(--blue-soft-border); color: var(--blue); }
+.r16-menu { position: absolute; top: 52px; right: 12px; width: 280px; max-width: calc(100% - 24px); z-index: 50; background: var(--white);
+  border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(15,23,42,.18); padding: 6px; display: flex; flex-direction: column; }
+.r16-menu a { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 6px; font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; }
+.r16-menu a[aria-current="page"] { background: var(--blue-soft); color: var(--blue); }
+.r16-menu a .ic { width: 18px; height: 18px; }
+.r16-menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; width: 100%; }
+.r16-menu-user { display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; font-size: 13px; color: var(--muted); }
+.r16-menu-note { gap: 6px; align-items: flex-start; padding: 6px 12px; font-size: 12px; color: var(--muted); margin: 0; }
+.r16-menu-note .ic { margin-top: 2px; }
+.r16-scrim { position: absolute; inset: 48px 0 0 0; background: rgba(15,23,42,.25); z-index: 45; }
+
+/* Pestañas: una sola línea siempre */
+.r16-tabs .x-tab { white-space: nowrap; gap: 0; }
+.r16-tabs .x-count { margin-left: 8px; }
+.x-table.t15q td.b .x-cell-note { font-weight: 400; }
+@container app (max-width: 639px) { .r16-tabs { padding: 8px 8px 0; } .r16-tabs .x-tab { flex: 1; justify-content: center; height: 40px; } }
+
+/* Cabecera de panel y barra de filtros fluidas */
+.r16-ph { flex-wrap: wrap; row-gap: 8px; }
+.r16-search { width: auto; flex: 0 1 340px; min-width: 200px; }
+.r16-seg { flex-wrap: wrap; }
+.r16-seg button { white-space: nowrap; }
+@container app (max-width: 1023px) { .r16-seg button { height: 36px; } }
+@container app (max-width: 639px) {
+  .x-main { padding: 0 8px 8px; }
+  .r16-ph { padding: 10px 12px; }
+  .r16-ph .sp { display: none; }
+  .r16-search { flex: 1 1 100%; height: 40px; }
+  .r16-tb { padding: 8px 12px; }
+  .r16-tb .x-btn { flex: 1 1 100%; }
+  .r16-seg { flex: 1 1 100%; }
+  .r16-seg button { flex: 1; padding: 0 6px; }
+  .r16-tb .r16-link { flex: 1 1 100%; text-align: center; }
+  .x-pag { padding: 8px 12px; }
+  .r16-alert-m .d { display: none; }
+}
+.r16-link { font-size: 13px; color: var(--blue); text-decoration: none; }
+
+/* Tarjetas (móvil) */
+.r16-cards { list-style: none; margin: 0; padding: 8px; flex-direction: column; gap: 8px; overflow: auto; flex: 1; min-height: 0; background: var(--cool-grey); }
+.r16-card { display: flex; flex-direction: column; gap: 3px; padding: 12px 36px 12px 12px; background: var(--white); border: 1px solid var(--row-line);
+  border-radius: 8px; position: relative; color: inherit; text-decoration: none; }
+div.r16-card { padding-right: 12px; }
+.r16-card-h { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.r16-card-h .sp { flex: 1; }
+.r16-card-h .num { font-size: 15px; }
+.r16-card-c { font-weight: 600; font-size: 15px; line-height: 20px; }
+.r16-card-m { font-size: 12px; color: var(--muted); line-height: 16px; }
+.r16-card-s { margin-top: 6px; display: block; }
+.r16-card-s .t15-note { max-width: none; }
+.r16-card-a { display: flex; gap: 8px; margin-top: 10px; }
+.r16-card-a .x-btn { flex: 1; }
+.r16-chev { position: absolute; right: 12px; top: 50%; margin-top: -7px; color: var(--muted); }
+
+/* Historial: «Acciones» fija a la derecha mientras haya scroll lateral */
+.r16-stick { position: sticky; right: 0; background: var(--white); box-shadow: -1px 0 0 var(--row-line); }
+th.r16-stick { background: #F8FAFC; z-index: 2; }
+.r16-acts { display: inline-flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.r16-down { transform: rotate(90deg); }
+.r16-dd { position: absolute; z-index: 30; right: 18px; width: 230px; background: var(--white); border: 1px solid var(--line-strong); border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(15,23,42,.18); padding: 6px; display: flex; flex-direction: column; }
+.r16-dd button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border: 0; background: none; border-radius: 6px; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.r16-dd button.danger { color: var(--danger); }
+.r16-dd hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+
+/* Pantalla completa (móvil) */
+.r16-full { position: absolute; inset: 0; z-index: 30; background: var(--white); display: flex; flex-direction: column; }
+.r16-full-h { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px 10px 6px; border-bottom: 1px solid var(--line); flex: none; }
+.r16-full-h h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 22px; }
+.r16-full-h .x-btn.icon { color: var(--text); }
+.r16-full-h .grow { padding-top: 8px; }
+.r16-kv { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 0; }
+.r16-kv div { display: flex; flex-direction: column; gap: 1px; }
+.r16-kv dt { font-size: 12px; color: var(--muted); }
+.r16-kv dd { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.r16-kv dd.mono { font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; word-break: break-all; }
+.r16-lines { width: 100%; border-collapse: collapse; font-size: 14px; }
+.r16-lines td { padding: 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.r16-lines td.num { padding-left: 12px; }
+
+/* Aviso «Use un computador» */
+.r16-pc { width: 100%; max-width: 400px; align-items: stretch; text-align: left; gap: 12px; }
+.r16-pc-ic { width: 44px; height: 44px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); display: flex; align-items: center; justify-content: center; }
+.r16-pc-ic .ic { width: 22px; height: 22px; }
+.r16-pc h1 { font-size: 18px; line-height: 24px; }
+.r16-pc p { margin: 0; font-size: 14px; line-height: 20px; }
+.r16-pc .x-btn { width: 100%; }
+
+/* NC tablet */
+/* Notas y estados envuelven en vez de ensanchar la tabla */
+.r16-t, .r16-l { font-weight: 400; }
+@container app (max-width: 1279px) {
+  .x-table.t15q td .x-badge { white-space: normal; height: auto; min-height: 22px; padding: 2px 8px; line-height: 16px; align-items: flex-start; }
+  .x-table.t15q td .x-badge .ic { margin-top: 2px; }
+  .x-table.t15q td .t15-note { max-width: 220px; }
+  .x-table.t15q .x-cell-note, .x-table.t15q .clip { white-space: normal; overflow-wrap: anywhere; }
+}
+@container app (max-width: 1023px) {
+  .x-table.t15q th, .x-table.t15q td { padding-left: 8px; padding-right: 8px; }
+  .x-table.t15q td .t15-note { max-width: 170px; }
+  .x-table.t15q td .x-badge { max-width: 170px; }
+  .x-table.t15q .clip, .x-table.t15q .x-cell-note { max-width: 170px; }
+  .r16-nc .r16-t { white-space: normal; }
+}
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+</svg>
+
+<div class="pg-intro">
+  <h1>T16 · Portátil, tablet y celular de consulta</h1>
+  <p>Propuesta para 16.3–16.4 a partir de la medición de 16.1 (<code>docs/ui/antes/16.1/</code>, 504 capturas). Cada tarjeta tiene sus anchos: <b>1024</b> (portátil, 1024×768), <b>768</b> (tablet vertical, 768×1024) y <b>390</b> (celular, 390×844). «Antes» = captura real de hoy en ese ancho. Datos ficticios.</p>
+  <p>Alcance (decisión de Jean, §15.7): portátil y tablet <b>completos</b>; celular <b>solo consulta</b> (cola, estado de una consulta, historial; sin emitir, anular ni notas crédito); Ajustes y administración <b>solo en computador</b>, con aviso. Mismos textos, mismas reglas y mismos servicios: solo cambia cómo se acomoda.</p>
+  <p class="muted">Responda por ID («R-03 sí», «R-05 con PDF dentro de ⋯», «Q2: ocultar»). Hasta su visto bueno no se toca <code>src/</code>.</p>
+</div>
+
+<section class="pg-state r16" data-frame data-sizes="1024,768,390" data-before-base="{{SHOTS}}antes/16.1/" data-before="02-cola-lista-por-facturar-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">R-01</span><h2>Barra superior: cabe en 1024 y se recoge en «Menú» por debajo</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>≥ 1280</b>: igual que hoy.</li>
+      <li><b>1024–1279</b>: mismos enlaces en una sola línea (sin «Mi perfil» ni «Cerrar sesión» partidos en dos). La etiqueta de modo se acorta a <b>«Producción»</b> / <b>«Pruebas»</b> / <b>«Modo sin verificar»</b>; el texto largo queda en el <code>title</code>.</li>
+      <li><b>&lt; 1024</b>: marca + etiqueta de modo + botón <b>«Menú»</b> (40 px de alto). El menú abre debajo (ver R-01b) con los mismos enlaces y «Cerrar sesión».</li>
+      <li><b>&lt; 640</b>: la marca se acorta a «38 Plus». La etiqueta de modo <b>nunca se oculta</b>: es la única señal de si se emite en real.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1: la barra mide 949 px y no envuelve (<code>NavBar.tsx:47-72</code>). En 768 se pierden la etiqueta y «Cerrar sesión»; en 390 solo se ven «Inicio» y «Ajustes».</li>
+      <li>En 1024 cabe pero «Mi perfil» y «Cerrar sesión» se parten en 2 líneas (<code>NavBar.tsx:49,58,68</code>).</li>
+      <li>Cálculo en 1024 con etiqueta corta: ≈ 935 px de 992 útiles. Con la etiqueta larga no cabe (≈ 1030).</li>
+    </ul></div>
+    <div><b>Implementación (16.3)</b><ul>
+      <li><code>NavBar.tsx</code>: <code>&lt;nav&gt;</code> y «Cerrar sesión» con <code>hidden lg:flex</code>; botón «Menú» <code>lg:hidden</code> con <code>aria-expanded</code>/<code>aria-controls</code>; panel que cierra con Esc, clic fuera y al navegar; foco vuelve al botón.</li>
+      <li><code>whitespace-nowrap</code> en enlaces; <code>EmissionModeBadge</code> con texto largo solo en <code>xl:inline</code>.</li>
+      <li>Sin cambios en <code>useEmissionModeTag</code> ni en <code>logoutAction</code>.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:queue}}
+    <main class="x-main" style="padding-top:0">
+      <section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub r16-not-m">28 consultas · últimos 30 días</span></div>
+        <div class="x-empty"><span class="t">(La cola de R-02 y R-03 va aquí)</span>Esta tarjeta solo cambia la barra superior y las pestañas.</div>
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="768,390" data-before-base="{{SHOTS}}antes/16.1/" data-before="02-cola-lista-por-facturar-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">R-01b</span><h2>Menú abierto (tablet y celular)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Panel bajo el botón, 280 px, filas de 44 px (táctil). Abajo: quién está conectado y «Cerrar sesión».</li>
+      <li>En tablet: Inicio, Ajustes, Credenciales, Catálogo y Mi perfil (tablet = completo).</li>
+      <li>En celular: Inicio, Ajustes y Mi perfil; Credenciales y Catálogo no aparecen y una línea dice dónde están.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy en 768/390 no hay forma de cerrar sesión (queda fuera de pantalla, 16.1).</li>
+      <li>Ocultar en el celular lo que no se puede usar evita llevar a recepción a una pantalla de aviso.</li>
+    </ul></div>
+    <div><b>Implementación (16.3)</b><ul>
+      <li>El mismo arreglo <code>NAV_ITEMS</code> pinta la barra y el menú (sin duplicar la lista); <code>adminOnly</code> sigue igual.</li>
+      <li>Credenciales y Catálogo: <code>hidden sm:flex</code> dentro del menú.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home:open}}
+    {{R16TABS:queue}}
+    <div class="r16-scrim"></div>
+    <main class="x-main" style="padding-top:0">
+      <section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-empty"><span class="t">(cola)</span></div></section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="768,1024" data-before-base="{{SHOTS}}antes/16.1/" data-before="02-cola-filtro-todas-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">R-02</span><h2>Cola en tablet: cinco columnas y «Facturar» siempre a la vista</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>&lt; 1024</b>: se ocultan las columnas Paciente, Pago y Fecha; su dato baja como segunda línea gris de otra celda: fecha bajo «Consulta», paciente bajo «Cliente», forma de pago bajo «Total».</li>
+      <li>Quedan <b>Consulta · Cliente · Total · Estado · Facturar</b> (≈ 720 px en 736 útiles): sin scroll lateral.</li>
+      <li>«Facturar» y los botones de la barra suben a 36–40 px de alto (dedo).</li>
+      <li>Buscador fluido (hasta 300 px) y filtro que puede bajar de línea.</li>
+      <li><b>1024</b>: igual que hoy (ya cabía); la tarjeta lo muestra para comparar.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1, 768: la tabla mide 1010 px en 750; <b>Fecha, Estado y «Facturar» quedan fuera</b> y facturar exige desplazar de lado (<code>ConsultationQueue.tsx:262-273</code>).</li>
+      <li>Estado y «Facturar» son lo que recepción mira; Pago y Fecha son de apoyo.</li>
+    </ul></div>
+    <div><b>Implementación (16.4)</b><ul>
+      <li>Mismo <code>&lt;table&gt;</code> y mismas celdas: <code>hidden lg:table-cell</code> en 3 columnas y <code>lg:hidden</code> en las 3 notas. Orden por columna intacto (las cabeceras ocultas no se pueden ordenar en tablet).</li>
+      <li><code>Button size="sm"</code> → <code>h-9 lg:h-7</code> en la cola.</li>
+      <li><code>QueueStateBadge</code> sin cambios.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:queue}}
+    <main class="x-main" style="padding-top:0">
+      <section class="x-panel fill">
+        <div class="x-panel-h r16-ph"><h2>Cola de consultas</h2><span class="sub">28 consultas · últimos 30 días</span><span class="sp"></span><span class="x-search r16-search">{{I:search}}Cliente, paciente o n.º de consulta</span></div>
+        <div class="x-toolbar r16-tb"><button class="x-btn secondary r16-touch">{{I:refresh}}Actualizar desde Provet</button><div class="x-seg r16-seg"><button>Por facturar (22)</button><button>Sin finalizar<span class="r16-not-m"> en Provet</span> (6)</button><button aria-pressed="true">Todas (28)</button></div><span class="sp"></span><a class="r16-link" href="#">3 ya facturadas · ver en el Historial</a></div>
+        <div class="x-tablewrap"><table class="x-table t15q"><thead><tr><th>Consulta</th><th>Cliente</th><th class="r16-d">Paciente</th><th class="num">Total</th><th class="r16-ld">Pago</th><th class="r16-d">Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody>{{R16Q:8}}</tbody></table></div>
+        <div class="x-pag"><span>Mostrando <b>1–15</b> de <b>28</b></span><span class="sp"></span><label class="row">Filas por página <span class="x-select row">15 {{I:chev-r}}</span></label><button class="x-btn icon sm" aria-label="Página anterior" disabled>{{I:chev-l}}</button><span>Página 1 de 2</span><button class="x-btn icon sm" aria-label="Página siguiente">{{I:chev-r}}</button></div>
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="390" data-before-base="{{SHOTS}}antes/16.1/" data-before="02-cola-filtro-todas-390.png,03-drawer-abierto-390.png">
+  <div class="pg-state-h"><span class="pg-id">R-03</span><h2>Cola en el celular: tarjetas de solo lectura</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Una tarjeta por consulta: <b>n.º y fecha · total</b>, cliente en grande, documento · paciente · forma de pago, y el <b>estado</b> con su explicación completa (sin recorte a 300 px).</li>
+      <li><b>Sin botón «Facturar»</b>. Aviso fijo de una línea arriba: «Solo consulta. Para facturar, use un computador o una tablet.» Tocar la tarjeta abre el estado (R-04).</li>
+      <li>Pestañas cortas («Cola», «Historial») en una línea; <b>sin pestaña Notas crédito</b> (ver Q2).</li>
+      <li>Filtro en una línea con «Sin finalizar (6)» y 36 px de alto; buscador a todo el ancho; «Actualizar desde Provet» se queda (solo lee).</li>
+      <li>El aviso rojo de rechazadas se mantiene, sin el texto largo (está en el Historial).</li>
+      <li>Paginación sin «Filas por página».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1, 390: de la tabla solo se ven Consulta, Cliente y parte de Paciente; el filtro corta su texto (<code>SegmentedControl.tsx:30,57</code>, <code>h-[30px]</code> + <code>overflow-hidden</code>).</li>
+      <li>Hoy en el celular «Facturar» abre el panel completo de emisión (captura 2): Jean decidió que el celular no emite.</li>
+      <li>Una tabla de 8 columnas no tiene arreglo legible en 358 px; la tarjeta usa las mismas piezas.</li>
+    </ul></div>
+    <div><b>Implementación (16.4)</b><ul>
+      <li>Hook nuevo <code>useIsReadOnlyViewport()</code> (<code>matchMedia("(max-width: 639px)")</code>, ver Q3). Si es verdadero, la cola pinta <code>QueueCardList</code> y <b>no monta</b> <code>QuickEditDrawer</code>.</li>
+      <li>La tarjeta reutiliza <code>QueueStateBadge</code>, los mismos formateadores y los mismos datos del hook de la cola: sin lógica nueva.</li>
+      <li>Defensa en servidor no cambia: las rutas de emisión ya exigen sesión; el bloqueo es de interfaz (no es control de seguridad).</li>
+      <li><code>SegmentedControl</code>: <code>h-[30px]</code> → <code>min-h-[30px]</code>, <code>flex-wrap</code>, sin <code>overflow-hidden</code>.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:queue}}
+    <main class="x-main" style="padding-top:0">
+      <div class="x-alert err r16-alert-m" role="alert">{{I:alert}}<div class="grow"><div class="t">1 factura rechazada por la DIAN</div><div class="d">No tiene validez legal. No la emita otra vez desde aquí: se duplicaría.</div><div class="acts"><button class="x-btn secondary sm r16-touch">Ver rechazadas</button></div></div></div>
+      <div class="x-alert info r16-only-m" style="padding:8px 12px">{{I:monitor}}<div class="grow"><b>Solo consulta.</b> Para facturar, use un computador o una tablet.</div></div>
+      <section class="x-panel fill">
+        <div class="x-panel-h r16-ph"><h2>Cola de consultas</h2><span class="sub">28 · últimos 30 días</span><span class="sp"></span><span class="x-search r16-search">{{I:search}}Cliente, paciente o n.º de consulta</span></div>
+        <div class="x-toolbar r16-tb"><div class="x-seg r16-seg"><button>Por facturar (22)</button><button>Sin finalizar<span class="r16-not-m"> en Provet</span> (6)</button><button aria-pressed="true">Todas (28)</button></div><button class="x-btn secondary r16-touch">{{I:refresh}}Actualizar desde Provet</button></div>
+        <ul class="r16-cards">{{R16QC:6}}</ul>
+        <div class="x-pag"><span><b>1–15</b> de <b>28</b></span><span class="sp"></span><button class="x-btn icon r16-touch" aria-label="Página anterior" disabled>{{I:chev-l}}</button><span>1 de 2</span><button class="x-btn icon r16-touch" aria-label="Página siguiente">{{I:chev-r}}</button></div>
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="390" data-before-base="{{SHOTS}}antes/16.1/" data-before="03-drawer-abierto-390.png">
+  <div class="pg-state-h"><span class="pg-id">R-04</span><h2>Celular: estado de una consulta a pantalla completa</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Al tocar una tarjeta: pantalla completa con «←» (44 px) arriba a la izquierda.</li>
+      <li>Arriba el <b>estado</b> con su texto completo y «Detalle técnico»; luego cliente, pago y lo que se factura, en <b>una columna</b> (etiqueta encima del valor; el correo y el documento envuelven, no se cortan).</li>
+      <li>Abajo, fijo: «Para facturar, abra esta consulta en un computador o una tablet». Sin campos editables ni botón de emitir.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy no existe una vista de solo lectura de la consulta: lo único es el panel de emisión (captura «Antes»), con correo, forma de pago y pie cortados (<code>QuickEditDrawer.tsx:342,508,547,566</code>).</li>
+      <li>«Ver el estado de una factura» es parte del alcance de consulta.</li>
+    </ul></div>
+    <div><b>Implementación (16.4)</b><ul>
+      <li><code>Drawer</code> con variante pantalla completa (<code>inset-0 sm:inset-y-0 sm:left-auto sm:w-[480px]</code>, R-06).</li>
+      <li>Contenido = <code>ConsultationReadOnlySummary</code> nuevo, solo presentación, con el <code>detail</code> que ya carga la cola (sin peticiones nuevas a Provet ni Siigo).</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    <div class="r16-full" role="dialog" aria-label="Consulta #48213">
+      <div class="r16-full-h"><button class="x-btn icon r16-touch" aria-label="Volver a la cola">{{I:back}}</button><div class="grow"><h3>Consulta #48213</h3><div class="t13 mut">20/10 · 08:15 · Max (canino)</div></div></div>
+      <div class="x-drawer-b" style="gap:16px">
+        <div class="x-sec"><div class="x-sec-t">Estado</div><div><span class="x-badge neutral">{{I:clock}}Por facturar</span></div><div class="t13 mut">Lista en Provet. Todavía no tiene factura electrónica.</div></div>
+        <div class="x-sec"><div class="x-sec-t">Cliente</div><dl class="r16-kv"><div><dt>Nombre</dt><dd>María Pérez Prueba</dd></div><div><dt>Documento</dt><dd>CC 1012345600</dd></div><div><dt>Correo</dt><dd>maria.prueba0@ejemplo.co</dd></div></dl></div>
+        <div class="x-sec"><div class="x-sec-t">Pago</div><dl class="r16-kv"><div><dt>Forma de pago</dt><dd>Efectivo</dd></div><div><dt>Valor pagado</dt><dd class="b">$85.000</dd></div></dl></div>
+        <div class="x-sec"><div class="x-sec-t">Lo que se factura</div><table class="r16-lines"><tbody><tr><td>Consulta general</td><td class="num mut">1</td><td class="num">$60.000</td></tr><tr><td>Desparasitante oral</td><td class="num mut">1</td><td class="num">$25.000</td></tr><tr><td class="b">Total</td><td></td><td class="num b">$85.000</td></tr></tbody></table></div>
+      </div>
+      <div class="x-drawer-f"><div class="x-alert info" style="margin:0">{{I:monitor}}<div class="grow"><div class="t">Para facturar, abra esta consulta en un computador o una tablet.</div></div></div></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="1024,768,390" data-before-base="{{SHOTS}}antes/16.1/" data-before="04-historial-lista-{w}.png">
+  <div class="pg-state-h"><span class="pg-id">R-05</span><h2>Historial: «Acciones» nunca sale de la pantalla</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>1024–1279</b>: Pago, Emitida y Anulada por dejan de ser columnas: la fecha baja bajo el documento, el pago bajo el total y «Anuló: …» bajo «Emitida por». La columna <b>Acciones queda fija a la derecha</b> (sticky) por si aun así hay scroll.</li>
+      <li><b>&lt; 1024</b>: también se ocultan Paciente y Emitida por (bajan como notas). Acciones = «Ver», «PDF» y <b>«⋯» (Más acciones)</b>: XML, Preguntar a la DIAN y Anular, en filas de 44 px.</li>
+      <li><b>&lt; 640</b>: tarjetas con «Ver» y «PDF». <b>Sin Anular</b>, sin XML ni «Preguntar a la DIAN». «Ver motivo» de una rechazada se abre debajo, como hoy. Filtros en dos líneas, todos visibles.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1, 1024: la tabla mide 1203 px en 1006; <b>Anular, ver y PDF quedan fuera</b> (<code>InvoiceHistory.tsx:202-215,230-246</code>). En 768 se pierden 4 columnas; en 390 el filtro esconde «Rechazados» y «Anulados» (<code>HistoryFilterBar.tsx:57</code>).</li>
+      <li>«⋯» en tablet: 5 botones de 36 px no caben junto a Estado sin volver a 1000 px.</li>
+    </ul></div>
+    <div><b>Implementación (16.4)</b><ul>
+      <li>Mismo patrón que R-02 con <code>xl:</code> (1280) y <code>lg:</code> (1024). <code>sticky right-0 bg-pure-white</code> en la celda de acciones.</li>
+      <li>«⋯» = menú con los mismos manejadores que hoy (sin duplicar la lógica de anulación ni de descarga).</li>
+      <li>Móvil: <code>HistoryCardList</code> con los mismos datos; «Anular» no se monta.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:history}}
+    <main class="x-main" style="padding-top:0">
+      <section class="x-panel fill">
+        <div class="x-panel-h r16-ph"><h2>Historial de facturas</h2><span class="sub">14 documentos</span><span class="sp"></span><span class="x-search r16-search">{{I:search}}Cliente, documento de identidad o número</span></div>
+        <div class="x-toolbar r16-tb"><div class="x-seg r16-seg"><button aria-pressed="true">Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button></div></div>
+        <div class="x-tablewrap r16-not-m" style="position:relative"><table class="x-table t15q"><thead><tr><th>Documento</th><th>Cliente</th><th class="r16-ld">Paciente</th><th class="num">Total</th><th class="r16-ld">Pago</th><th class="r16-ld">Emitida</th><th class="r16-d">Emitida por</th><th class="r16-ld">Anulada por</th><th>Estado en la DIAN</th><th class="actions r16-stick">Acciones</th></tr></thead><tbody>{{R16H:6}}</tbody></table></div>
+        <ul class="r16-cards">{{R16HC:5}}</ul>
+        <div class="x-pag"><span>Mostrando <b>1–14</b> de <b>14</b></span><span class="sp"></span><span>Página 1 de 1</span></div>
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="768" data-before-base="{{SHOTS}}antes/16.1/" data-before="04-historial-lista-768.png">
+  <div class="pg-state-h"><span class="pg-id">R-05b</span><h2>Historial en tablet: «⋯ Más acciones» abierto</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Menú bajo el botón con: Descargar XML, Preguntar a la DIAN (solo si espera respuesta), línea, <b>Anular factura</b> en rojo. Anular abre el mismo diálogo de hoy (ya es fluido, <code>ConfirmDialog.tsx:97</code>).</li>
+      <li>Lo que no aplica no aparece (hoy se muestra deshabilitado en la fila).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Anular es irreversible: queda a dos toques y separado, no al lado de «PDF».</li></ul></div>
+    <div><b>Implementación (16.4)</b><ul><li>Menú accesible: <code>aria-haspopup="menu"</code>, flechas, Esc; foco vuelve a «⋯».</li></ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:history}}
+    <main class="x-main" style="padding-top:0;position:relative">
+      <section class="x-panel fill">
+        <div class="x-panel-h r16-ph"><h2>Historial de facturas</h2><span class="sub">14 documentos</span><span class="sp"></span><span class="x-search r16-search">{{I:search}}Cliente, documento de identidad o número</span></div>
+        <div class="x-toolbar r16-tb"><div class="x-seg r16-seg"><button aria-pressed="true">Todos</button><button>Aceptados</button><button>Esperando respuesta</button><button>Rechazados</button><button>Anulados</button></div></div>
+        <div class="x-tablewrap"><table class="x-table t15q"><thead><tr><th>Documento</th><th>Cliente</th><th class="r16-ld">Paciente</th><th class="num">Total</th><th class="r16-ld">Pago</th><th class="r16-ld">Emitida</th><th class="r16-d">Emitida por</th><th class="r16-ld">Anulada por</th><th>Estado en la DIAN</th><th class="actions r16-stick">Acciones</th></tr></thead><tbody>{{R16H:6}}</tbody></table></div>
+      </section>
+      <div class="r16-dd" role="menu" style="top:178px"><button>{{I:code}}Descargar XML</button><hr><button class="danger">{{I:ban}}Anular factura</button></div>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="390" data-before-base="{{SHOTS}}antes/16.1/" data-before="04-historial-snapshot-drawer-390.png">
+  <div class="pg-state-h"><span class="pg-id">R-06</span><h2>Paneles a pantalla completa en el celular («Ver lo que se envió»)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>&lt; 640</b>: todo panel lateral ocupa la pantalla completa, con «←» para volver (en vez de la X arriba a la derecha) y sin borde ni sombra lateral.</li>
+      <li>Datos en una columna: etiqueta encima, valor debajo. El CUFE envuelve en monoespaciada sin desbordar.</li>
+      <li>Abajo, fijo: «Descargar PDF» (consulta; no cambia nada en la DIAN).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy el panel ya mide 390 px (<code>max-w-full</code>), pero conserva la rejilla 130 px + valor: el correo queda en el borde y el CUFE en un bloque estrecho (captura «Antes»).</li>
+    </ul></div>
+    <div><b>Implementación (16.3)</b><ul>
+      <li><code>ui/Drawer.tsx:7,12</code>: <code>w-full sm:w-[480px]</code> (y <code>sm:w-[560px]</code> en el ancho), <code>sm:border-l</code>.</li>
+      <li>Rejillas de datos: <code>grid-cols-1 sm:grid-cols-[130px_1fr]</code>.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    <div class="r16-full" role="dialog" aria-label="Factura FV-1-2061">
+      <div class="r16-full-h"><button class="x-btn icon r16-touch" aria-label="Volver al historial">{{I:back}}</button><div class="grow"><h3>Factura FV-1-2061 · lo que se envió</h3><div class="t13 mut">Emitida el 20/10/26 a las 09:15 por Laura Prueba</div></div></div>
+      <div class="x-drawer-b" style="gap:16px">
+        <div class="x-alert info">{{I:info}}<div class="grow"><div class="t">Solo lectura</div><div class="d">Estos datos ya están en la DIAN y no se pueden cambiar. Si hay un error, genere una nota crédito y vuelva a facturar.</div></div></div>
+        <div class="x-sec"><div class="x-sec-t">Cliente</div><dl class="r16-kv"><div><dt>Nombre</dt><dd>María Pérez Prueba</dd></div><div><dt>Documento</dt><dd>CC 1012345600</dd></div><div><dt>Correo</dt><dd>maria.prueba0@ejemplo.co</dd></div><div><dt>Teléfono</dt><dd>3105551234</dd></div></dl></div>
+        <div class="x-sec"><div class="x-sec-t">Pago</div><dl class="r16-kv"><div><dt>Forma de pago</dt><dd>Efectivo</dd></div><div><dt>Valor pagado</dt><dd class="b">$85.000</dd></div></dl></div>
+        <div class="x-sec"><div class="x-sec-t">DIAN</div><dl class="r16-kv"><div><dt>CUFE (código único de la DIAN)</dt><dd class="mono">c0fe2061206120612061206120612061206120612061206120612061206120612061206120612061206120612061</dd></div></dl></div>
+      </div>
+      <div class="x-drawer-f"><button class="x-btn secondary lg block">{{I:file}}Descargar PDF</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="768" data-before-base="{{SHOTS}}antes/16.1/" data-before="03-drawer-abierto-768.png">
+  <div class="pg-state-h"><span class="pg-id">R-06b</span><h2>Tablet: el panel de emisión sigue lateral</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Desde 640 px el panel conserva 480 px (560 el de nota crédito parcial) a la derecha: <b>sin cambios de contenido</b>. Detrás, la cola ya reducida (R-02) en vez de la tabla desplazada.</li>
+      <li>«Emitir factura» ya mide 40 px; los campos, 34 px (ver Q4).</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1: en 768 el panel abre bien (<code>ui/Drawer.tsx:7,12</code>, <code>max-w-full</code>). A pantalla completa se perdería ver de qué fila viene.</li>
+      <li>Recomendación: no cambiarlo. Si prefiere pantalla completa también en tablet, es solo <code>md:</code> en vez de <code>sm:</code>.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>Ninguna adicional a R-06.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:queue}}
+    <main class="x-main" style="padding-top:0"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table t15q"><thead><tr><th>Consulta</th><th>Cliente</th><th class="r16-d">Paciente</th><th class="num">Total</th><th class="r16-ld">Pago</th><th class="r16-d">Fecha</th><th>Estado</th><th class="actions"></th></tr></thead><tbody>{{R16Q:8}}</tbody></table></div></section></main>
+    <div class="x-backdrop"></div>
+    <aside class="x-drawer">{{DHEAD}}<div class="x-drawer-b">{{DFORM}}</div>{{DFOOT}}</aside>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="768" data-before-base="{{SHOTS}}antes/16.1/" data-before="05-notas-credito-lista-con-vencidas-768.png">
+  <div class="pg-state-h"><span class="pg-id">R-07</span><h2>Notas crédito en tablet: «Emitir» a la vista</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>&lt; 1024</b>: «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan bajo «Devolución». Quedan Devolución · Valor · Plazo · Estado · acción.</li>
+      <li>La explicación del estado envuelve en 200 px en vez de partir cada palabra.</li>
+      <li>Botón «Emitir nota crédito» de 36 px.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1, 768: 941 px en 750; <b>Estado y «Emitir nota crédito» fuera de vista</b> (<code>CreditNoteQueuePanel.tsx:126-136,168</code>). No estaba en la lista de tarjetas pedida, pero sin esto la tablet no es «completa».</li>
+    </ul></div>
+    <div><b>Implementación (16.4)</b><ul><li>Mismo patrón que R-02 en <code>CreditNoteQueuePanel.tsx</code>. En el celular esta pestaña no se muestra (Q2).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:home}}
+    {{R16TABS:cn}}
+    <main class="x-main" style="padding-top:0">
+      <section class="x-panel fill">
+        <div class="x-panel-h r16-ph"><h2>Notas crédito pendientes</h2><span class="sub">5 por emitir · <b style="color:var(--err-text)">2 vencidas</b></span><span class="sp"></span><button class="x-btn secondary r16-touch">{{I:refresh}}Actualizar</button></div>
+        <div class="x-tablewrap"><table class="x-table t15q r16-nc"><thead><tr><th>Devolución en Provet</th><th class="r16-d">Consulta</th><th class="r16-d">Cliente · paciente</th><th class="num">Valor</th><th>Plazo</th><th>Estado</th><th class="actions"></th></tr></thead><tbody>
+          <tr><td class="b">Devolución #7731<span class="x-cell-note r16-t">Consulta #48190 · María Pérez Prueba · Max</span></td><td class="r16-d">#48190</td><td class="r16-d">María Pérez Prueba · Max</td><td class="num">− $28.000</td><td><span class="x-badge err">{{I:clock}}Vencida hace 2 días hábiles</span></td><td><span class="x-badge ok">{{I:check}}Lista para emitir</span></td><td class="actions"><button class="x-btn primary sm r16-touch">Emitir nota crédito</button></td></tr>
+          <tr><td class="b">Devolución #7735<span class="x-cell-note r16-t">Consulta #48196 · Juan Gómez Ficticio · Luna</span></td><td class="r16-d">#48196</td><td class="r16-d">Juan Gómez Ficticio · Luna</td><td class="num">− $54.000</td><td><span class="x-badge neutral">{{I:clock}}Quedan 2 días hábiles</span></td><td><span class="x-badge ok">{{I:check}}Lista para emitir</span></td><td class="actions"><button class="x-btn primary sm r16-touch">Emitir nota crédito</button></td></tr>
+          <tr><td class="b">Devolución #7738<span class="x-cell-note r16-t">Consulta #48201 · Andrea Rojas Demo · Rocky</span></td><td class="r16-d">#48201</td><td class="r16-d">Andrea Rojas Demo · Rocky</td><td class="num">− $45.000</td><td><span class="x-badge err">{{I:clock}}Vencida hace 1 día hábil</span></td><td><span class="x-badge warn">{{I:alert}}Falta la factura</span><span class="t15-note" style="max-width:200px">La consulta todavía no tiene factura electrónica. Emita primero la factura desde la Cola de Consultas.</span></td><td class="actions"></td></tr>
+          <tr><td class="b">Devolución #7740<span class="x-cell-note r16-t">Consulta #48203 · Carlos Martínez Prueba · Kira</span></td><td class="r16-d">#48203</td><td class="r16-d">Carlos Martínez Prueba · Kira</td><td class="num">− $38.000</td><td><span class="x-badge neutral">{{I:clock}}Queda 1 día hábil</span></td><td><span class="x-badge err">{{I:alert}}Resultado incierto</span><span class="t15-note" style="max-width:200px">No se pudo confirmar si la nota crédito se creó en Siigo. Verifique en Siigo Nube.</span></td><td class="actions"></td></tr>
+          <tr><td class="b">Devolución #7742<span class="x-cell-note r16-t">Consulta #48205 · Luisa Fernández Ejemplo · Simón</span></td><td class="r16-d">#48205</td><td class="r16-d">Luisa Fernández Ejemplo · Simón</td><td class="num">− $85.000</td><td><span class="x-badge neutral">{{I:clock}}Quedan 3 días hábiles</span></td><td><span class="x-badge info">{{I:info}}Es devolución total</span><span class="t15-note" style="max-width:200px">La nota crédito revierte la factura completa: use «Anular factura» en el Historial.</span></td><td class="actions"></td></tr>
+        </tbody></table></div>
+      </section>
+    </main>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="390" data-before-base="{{SHOTS}}antes/16.1/" data-before="07-credenciales-sandbox-390.png,08-mapeo-items-390.png">
+  <div class="pg-state-h"><span class="pg-id">R-08</span><h2>Credenciales y Catálogo en el celular: aviso «Use un computador»</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>&lt; 640</b>: en lugar del formulario, una tarjeta: qué es la pantalla, por qué no se usa aquí y <b>dónde sí</b> (computador o tablet). Botones «Volver a la cola» y «Mi perfil».</li>
+      <li>Mismo componente en Catálogo, con su texto («El catálogo se edita desde un computador…»).</li>
+      <li>No redirige: si alguien abre el enlace, entiende qué pasa.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>16.1, 390: Credenciales con «Cerrar sesión» fuera y campos de ~160 px; Catálogo de 641 px con nombres truncados a 49 px y selects recortados.</li>
+      <li>Credenciales decide si se emite en real: un toque equivocado en un celular tiene costo fiscal.</li>
+    </ul></div>
+    <div><b>Implementación (16.3)</b><ul>
+      <li><code>ui/DesktopOnlyNotice.tsx</code>: <code>sm:hidden</code>; el formulario va en <code>hidden sm:block</code>. Sin JS, sin cambios en rutas API.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:creds}}
+    <div class="x-center">
+      <div class="x-authcard r16-pc">
+        <span class="r16-pc-ic">{{I:monitor}}</span>
+        <h1>Credenciales se cambia desde un computador</h1>
+        <p>Aquí se configuran las claves de Siigo y si la app factura en <b>Pruebas</b> o en <b>Producción</b>. En una pantalla tan pequeña es fácil equivocarse, y el error afecta facturas reales.</p>
+        <p class="mut">Ábrala en un computador o en una tablet.</p>
+        <button class="x-btn primary lg">{{I:home}}Volver a la cola</button>
+        <button class="x-btn secondary lg">{{I:user}}Mi perfil</button>
+      </div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state r16" data-frame data-sizes="390" data-before-base="{{SHOTS}}antes/16.1/" data-before="06-ajustes-admin-inicio-390.png">
+  <div class="pg-state-h"><span class="pg-id">R-08b</span><h2>Ajustes de administración en el celular: lo de consulta sí, la administración no</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Se ve igual que la de empleado (que hoy ya cabe en 390): <b>Conexiones</b> (solo lectura), <b>Mi perfil</b> y <b>Cambiar contraseña</b>.</li>
+      <li>Los paneles de administración (Estado DIAN, emisiones bloqueadas, desbloqueos, auditoría, reparar historial…) se reemplazan por una tarjeta: «Herramientas de administración: use un computador o una tablet».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Ocultar toda la página también escondería «¿funciona Siigo?» y el cambio de contraseña, que no tienen riesgo fiscal. Los desbloqueos sí lo tienen (§16 Fase M, E8).</li>
+      <li>Si prefiere el aviso en toda la página, es la misma tarjeta de R-08 (ver Q1).</li>
+    </ul></div>
+    <div><b>Implementación (16.3)</b><ul><li><code>settings/page.tsx</code>: bloque admin en <code>hidden sm:flex</code> + <code>DesktopOnlyNotice</code> compacto.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{R16NAV:settings}}
+    <div class="x-scroll" style="align-items:stretch;padding:12px">
+      <button class="x-btn secondary r16-touch" style="align-self:flex-start">{{I:back}}Inicio</button>
+      <div><h1 style="margin:0;font-size:20px">Ajustes</h1><div class="t13 mut">Conexiones con Provet y Siigo, y su cuenta.</div></div>
+      <div class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="sp grow"></span><span class="t12 mut">a las 00:29</span><button class="x-btn secondary sm r16-touch">{{I:refresh}}Actualizar</button></div>
+        <div class="x-card-b"><div class="x-alert ok">{{I:check}}<div class="t">Todo funciona: puede facturar</div></div>
+          <div class="x-svc"><span class="x-dot" style="background:var(--ok-text)"></span><span class="n grow">Provet Cloud</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+          <div class="x-svc"><span class="x-dot" style="background:var(--ok-text)"></span><span class="n grow">Siigo Nube</span><span class="x-badge ok">{{I:check}}Funciona</span></div>
+          <div class="x-svc"><span class="x-dot" style="background:var(--ok-text)"></span><span class="grow"><span class="n">DIAN</span> <span class="t12 mut">· se revisa a través de Siigo</span></span><span class="x-badge ok">{{I:check}}Funciona</span></div></div></div>
+      <a class="x-linkrow" href="#" style="height:48px;text-decoration:none">{{I:user}}Mi perfil<span class="sp"></span>{{I:chev-r}}</a>
+      <a class="x-linkrow" href="#" style="height:48px;text-decoration:none">{{I:key}}Cambiar contraseña<span class="sp"></span>{{I:chev-r}}</a>
+      <div class="x-alert info">{{I:monitor}}<div class="grow"><div class="t">Herramientas de administración</div><div class="d">Estado DIAN, emisiones bloqueadas, desbloqueos y auditoría se usan desde un computador o una tablet.</div></div></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><span class="pg-id">Q</span><h2>Preguntas para Jean</h2></div>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>ID</th><th>Pregunta</th><th>Recomendación</th><th>Por qué</th></tr></thead><tbody>
+    <tr><td><b>Q1</b></td><td>¿El aviso de Ajustes/Admin aplica solo al celular (&lt; 640) o también a la tablet?</td><td><b>Solo celular.</b> En Ajustes de administración, aviso solo en los paneles de administración (R-08b).</td><td>«Tablet completa» incluye Credenciales y Catálogo; 16.1 solo encontró en 768 el nombre del ítem truncado en Catálogo (<code>CatalogMapping.tsx:107</code>), que 16.3 arregla.</td></tr>
+    <tr><td><b>Q2</b></td><td>¿Notas crédito en el celular: ocultar la pestaña o mostrar la lista sin «Emitir»?</td><td><b>Ocultar.</b></td><td>Usted excluyó notas crédito del celular; una lista sin acción solo genera llamadas de «¿por qué no puedo?».</td></tr>
+    <tr><td><b>Q3</b></td><td>Celular <b>horizontal</b> (≈ 844×390) mide más de 640 px de ancho: con la regla por ancho sería «tablet» y <b>podría emitir</b>. ¿Lo bloqueamos?</td><td><b>Sí:</b> modo consulta si ancho &lt; 640 <b>o</b> alto &lt; 500.</td><td>Tailwind 3.4 lo admite con <code>screens.raw</code>. Ninguna tablet ni portátil real tiene menos de 500 px de alto útil… <b>salvo</b> un portátil con la ventana muy achatada; en ese caso verían el modo consulta hasta agrandarla. No lo he medido en dispositivos reales.</td></tr>
+    <tr><td><b>Q4</b></td><td>¿Subir campos y botones a 40–44 px en tablet?</td><td><b>Solo botones</b> (hecho en las tarjetas: 36–40 px); campos siguen en 34 px.</td><td>WCAG 2.5.8 pide ≥ 24 px; 34 px cumple. Subir todos los campos alarga el panel de emisión y obliga a desplazar en 768×1024 horizontal.</td></tr>
+  </tbody></table></div>
+  <p class="muted">Sin tarjeta (van directo en 16.3, sin decisión de diseño): Perfil y Contraseña apilados en una columna; columna «Nombre en Provet» del Catálogo sin <code>table-fixed</code> en 768; <code>max-w-[190px]</code> del cliente → 240 px en 1024. No probado en dispositivos reales ni en Safari: solo Chromium (Playwright), como en 16.1.</p>
+</section>

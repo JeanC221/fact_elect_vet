@@ -3,7 +3,8 @@
 (function () {
   var pgEl = document.querySelector(".pg");
   var BEFORE_BASE = (pgEl && pgEl.getAttribute("data-before-base")) || "../antes/";
-  var SIZES = { s: [1366, 768], l: [1920, 1080] };
+  // T16: «1024», «768» y «390» = portátil, tablet y móvil (cada estado elige con data-sizes).
+  var SIZES = { s: [1366, 768], l: [1920, 1080], "1024": [1024, 768], "768": [768, 1024], "390": [390, 844] };
   var size = "s";
   try { size = localStorage.getItem("t14.size") || "s"; } catch (e) {}
   if (!SIZES[size]) size = "s";
@@ -28,9 +29,37 @@
     head.appendChild(bar);
     st.appendChild(stage);
     var current = "prop";
+    // Tamaños propios del estado (data-sizes="1024,768,390"): botones en su cabecera, no globales.
+    var own = (st.getAttribute("data-sizes") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var stSize = own[0];
+    function sz() { return own.length ? stSize : size; }
+    if (own.length > 1) {
+      var sb = document.createElement("div");
+      sb.className = "pg-tabs";
+      sb.setAttribute("role", "group");
+      sb.setAttribute("aria-label", "Ancho de pantalla");
+      own.forEach(function (k) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = SIZES[k][0] + " px";
+        b.setAttribute("aria-pressed", String(k === stSize));
+        b.addEventListener("click", function () {
+          stSize = k;
+          Array.prototype.forEach.call(sb.children, function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+          render();
+        });
+        sb.appendChild(b);
+      });
+      st.querySelector(".pg-state-h").appendChild(sb);
+    } else if (own.length === 1) {
+      var lb = document.createElement("span");
+      lb.className = "pg-id";
+      lb.textContent = SIZES[stSize][0] + " × " + SIZES[stSize][1];
+      st.querySelector(".pg-state-h").appendChild(lb);
+    }
     function render() {
       inner.innerHTML = "";
-      var w = SIZES[size][0], h = SIZES[size][1];
+      var w = SIZES[sz()][0], h = SIZES[sz()][1];
       if (current === "prop") {
         var app = document.createElement("div");
         app.className = "app";
@@ -43,7 +72,7 @@
           var img = document.createElement("img");
           img.alt = "Captura actual: " + f;
           img.loading = "lazy";
-          img.src = base + f.replace("{w}", size === "l" ? "1920" : "1366");
+          img.src = base + f.replace("{w}", own.length ? stSize : size === "l" ? "1920" : "1366");
           img.width = w;
           img.onerror = function () {
             if (img.src.indexOf("-1920") > -1) { img.src = img.src.replace("-1920", "-1366"); return; }
@@ -61,7 +90,7 @@
       fit();
     }
     function fit() {
-      var w = SIZES[size][0], h = SIZES[size][1];
+      var w = SIZES[sz()][0], h = SIZES[sz()][1];
       var avail = stage.clientWidth - 2;
       var k = Math.min(1, avail / w);
       inner.style.transform = "scale(" + k + ")";
