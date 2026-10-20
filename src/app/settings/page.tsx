@@ -43,18 +43,20 @@ export default async function SettingsPage() {
   // T8 (8.8): the proxy already sends an `mcp` session there; this is the second line.
   if (payload.mcp) redirect(PASSWORD_CHANGE_PATH);
   const isAdmin = payload.admin === true;
+  // T14 14.18: los paneles de administración miden 760 px; la columna entera sigue su ancho para que nada quede desalineado.
+  const column = isAdmin ? "max-w-[760px]" : "max-w-md";
 
   return (
     <main className="flex h-screen w-screen flex-col bg-cool-grey">
       <NavBar />
       <div className="flex flex-1 flex-col items-center gap-3 overflow-y-auto p-4">
-        <div className="w-full max-w-md">
+        <div className={`w-full ${column}`}>
           <Link href="/" className={buttonClasses({ variant: "secondary", size: "sm" })}>
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Inicio
           </Link>
         </div>
 
-        <header className="w-full max-w-md">
+        <header className={`w-full ${column}`}>
           <h1 className="text-lg font-semibold text-slate-text">Ajustes</h1>
           <p className="text-[13px] text-muted">
             {isAdmin
@@ -63,7 +65,7 @@ export default async function SettingsPage() {
           </p>
         </header>
 
-        <HealthCheckStatus />
+        <HealthCheckStatus wide={isAdmin} />
 
         {/*
           Admin-only rescue panel. Rendered here (and not on its own route)
@@ -79,7 +81,7 @@ export default async function SettingsPage() {
         {isAdmin && <StalePendingPanel />}
         {isAdmin && <AuditPanel />}
 
-        <nav aria-label="Su cuenta y administración" className="w-full max-w-md space-y-2">
+        <nav aria-label="Su cuenta y administración" className={`w-full ${column} space-y-2`}>
           <LinkRow href="/settings/profile" icon={User}>Mi perfil</LinkRow>
           <LinkRow href={PASSWORD_CHANGE_PATH} icon={KeyRound}>Cambiar contraseña</LinkRow>
           {isAdmin ? (

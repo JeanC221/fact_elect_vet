@@ -83,7 +83,7 @@ async function fetchHealth(): Promise<HealthReport> {
  * Consulta /api/health (nunca las APIs externas) cada 60 s y a mano. El resumen sale del peor estado; al
  * refrescar no desaparece (solo gira el ícono); si la revisión misma falla, se avisa aparte y se conserva la última.
  */
-export function HealthCheckStatus() {
+export function HealthCheckStatus({ wide = false }: { wide?: boolean } = {}) {
   const [report, setReport] = useState<HealthReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -113,7 +113,7 @@ export function HealthCheckStatus() {
   const lastCheck = report ? formatClock(report.checkedAt) : null;
 
   return (
-    <section className="w-full max-w-md rounded-md border border-grid-line bg-pure-white">
+    <section className={`w-full ${wide ? "max-w-[760px]" : "max-w-md"} rounded-md border border-grid-line bg-pure-white`}>
       <header className="flex items-center gap-2.5 border-b border-grid-line px-3.5 py-2.5">
         <h2 className="text-[15px] font-semibold text-slate-text">Conexiones</h2>
         <span className="flex-1" />

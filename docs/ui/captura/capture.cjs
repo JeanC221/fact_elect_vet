@@ -599,14 +599,18 @@ async function groupAjustes() {
     await page.getByRole("button", { name: "Desbloquear" }).first().click();
     await sleep(400);
     await shot(page, "06-ajustes", "panel-emisiones-confirmar-desbloqueo", { pantalla: "Configuración › Emisiones bloqueadas", estado: "Confirmación de desbloqueo", como: "Clic en «Desbloquear» de la consulta 48177" });
-    await page.getByRole("button", { name: /Sí, ya verifiqué en Siigo/ }).first().click();
+    // T14 14.18a: el botón rojo no se habilita hasta marcar la casilla «Ya verifiqué en Siigo Nube…»
+    await page.getByRole("checkbox", { name: /Ya verifiqué en Siigo Nube/ }).first().check();
+    await sleep(200);
+    await shot(page, "06-ajustes", "panel-emisiones-confirmar-desbloqueo-marcada", { pantalla: "Configuración › Emisiones bloqueadas", estado: "Confirmación con la casilla marcada (botón rojo habilitado)", como: "Marcar «Ya verifiqué en Siigo Nube…»" });
+    await page.getByRole("button", { name: /^Desbloquear consulta #/ }).first().click();
     await sleep(1200);
     await scrollToHeading(page, "Emisiones bloqueadas");
     await shot(page, "06-ajustes", "panel-emisiones-desbloqueado", { pantalla: "Configuración › Emisiones bloqueadas", estado: "Desbloqueo hecho (banner)", como: "DELETE /api/invoice-claims 200" });
-    await page.getByRole("button", { name: /Reconciliar ahora/ }).click();
+    await page.getByRole("button", { name: /Revisar ahora en Siigo/ }).click();
     await sleep(1500);
     await scrollToHeading(page, "Emisiones bloqueadas");
-    await shot(page, "06-ajustes", "panel-emisiones-reconciliado", { pantalla: "Configuración › Emisiones bloqueadas", estado: "Resultado de «Reconciliar ahora»", como: "POST /api/claims/reconcile 200" });
+    await shot(page, "06-ajustes", "panel-emisiones-reconciliado", { pantalla: "Configuración › Emisiones bloqueadas", estado: "Resultado de «Revisar ahora en Siigo»", como: "POST /api/claims/reconcile 200" });
     // Credit-note claim confirmation (section inside the claims panel)
     const nc = page.getByRole("button", { name: "Desbloquear" });
     if ((await nc.count()) > 0) {
@@ -658,6 +662,21 @@ async function groupAjustes() {
       await shot(page, "06-ajustes", `${slug}-error`, { pantalla: `Configuración › ${h}`, estado: "Error", como: "Endpoint del panel 500 con mensaje técnico" });
     }
     await ctx.close();
+  });
+  await run("ajustes admin sesión vencida", async () => {
+    // T14 14.18a (AD-02/AD-05): 401 → «Su sesión venció»; 403 → «solo para administración»
+    const k = (st) => () => ({ status: st, json: { error: { code: st === 401 ? "unauthorized" : "forbidden", message: st === 401 ? "Sesión requerida." : "Se requiere rol de administrador." } } });
+    for (const [st, slug] of [[401, "sesion-vencida"], [403, "sin-permiso"]]) {
+      const api = Object.fromEntries(["GET /api/invoice-claims", "GET /api/credit-note-claims", "GET /api/invoice-history", "GET /api/audit-events"].map((key) => [key, k(st)]));
+      const { page, ctx } = await open("admin", { api });
+      await page.goto(BASE + "/settings");
+      await sleep(3000);
+      for (const [h, name] of [["Estado DIAN", "panel-estado-dian"], ["Emisiones bloqueadas", "panel-emisiones-bloqueadas"]]) {
+        await scrollToHeading(page, h);
+        await shot(page, "06-ajustes", `${name}-${slug}`, { pantalla: `Configuración › ${h}`, estado: st === 401 ? "Sesión vencida (401)" : "Sin permiso (403)", como: `Endpoints del panel responden ${st}` });
+      }
+      await ctx.close();
+    }
   });
   await run("ajustes salud cargando", async () => {
     const { page, ctx } = await open("admin", { api: { "GET /api/health": () => ({ json: F.HEALTH, delay: 30000 }) } });

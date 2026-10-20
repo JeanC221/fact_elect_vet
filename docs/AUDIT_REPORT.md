@@ -8629,7 +8629,30 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   `inputClasses` en `<select>` no se tocaron (fuera de esta microtarea). **Tests:** `catalogMappingView.test.ts` (8); ninguno existente cambió. Capturas: `docs/ui/despues/14.17/`
   (17, 0 fallos) vs `docs/ui/antes/08-mapeo-*`; `capture.cjs` actualiza selectores («Ítems y servicios», «Métodos de pago», «Sincronizar catálogos») y suma `items-solo-sin-producto`,
   `cargando`, `guardando`, `guardar-sin-conexion`. Gates: `tsc` ✓ · `vitest` 4332 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.18a/b — Paneles de administración** (AD-01…AD-11) — Sonnet · (a) `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`; (b) `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel`
+- [x] **14.18a — Paneles de administración (1/2)** (AD-01…AD-06) — Sonnet · `DianStatusPanel`, `DianDocList`, `InvoiceClaimsPanel`
+  **Hecho (2026-10-20):** nuevo `ui/AdminPanel.tsx` (`PanelCard` 760 px con «Para qué sirve», `PanelSub`, `PanelItem`, `RawMessage`, `WhatToDo` y
+  `SessionExpiredAlert`, que 14.18b reutiliza). Ajustes (admin) ensancha la columna a 760 px (`settings/page.tsx`, `HealthCheckStatus wide`); los 4
+  paneles de 14.18b siguen en 448 px hasta esa microtarea. **Estado DIAN (AD-01/02):** grupos con ícono y conteo («Rechazados por la DIAN», «Sin respuesta
+  de la DIAN en 72 h · la app ya no pregunta sola», «Enviados, esperando a la DIAN hace más de 1 h»), rechazo de la DIAN **textual y a la vista** («Mensaje de
+  la DIAN (textual)», ya no en `<details>` a 10 px) + «Qué hacer», «Nota crédito» en vez de «NC» (anomalías), «Consultando el historial…», vacío verde «Todo
+  al día con la DIAN», «Consultado a las HH:MM». **401 distinto de «no se pudo leer»** sin tocar servicios: el panel escucha `onSessionExpired` (14.7)
+  durante su carga; `dianPanelLoad` sigue devolviendo `null`. **Emisiones bloqueadas (AD-03…AD-06):** registros con borde por severidad, «Consulta #id»,
+  insignia con ícono, «Mensaje de Siigo (textual)» en recuadro, «Revisar ahora en Siigo» (ya no «Reconciliar ahora»; el `aria-label` que contradecía el
+  texto visible se quitó), «Revisando en Siigo…»; **desbloqueo en línea con casilla** «Ya verifiqué en Siigo Nube que NO existe…» + botón rojo
+  «Desbloquear consulta #id» (deshabilitado hasta marcar; foco en la casilla; Esc cancela; el servidor vuelve a comprobar todo, como antes); aviso reforzado
+  rojo aparte cuando la revisión automática nunca buscó la factura (mismo `REINFORCED_RELEASE_WARNING`). Errores: 401 «Su sesión venció» + «Iniciar sesión»,
+  403 «Esta sección es solo para administración», lectura fallida «No se pudo leer la lista de bloqueos» sin «lista parcial». Notas crédito parciales:
+  «Devolución #id de Provet · consulta #…», el vacío verde estándar, la misma casilla/botón rojo «Desbloquear devolución #id», el fallo ya no sale en
+  gris, y **«Actualizar» recarga también esta sección** (llama al `load` que ya existía). **Desvíos (a propósito):** (1) los textos de
+  `invoiceClaimsAdmin.ts` (etiquetas «En curso»/«Resultado desconocido», pistas, aviso horario con «cron/workflow», líneas «Último chequeo / Ausente / Ausencia
+  probada», «12 revisadas, 1 resueltas…», `releaseConfirmationMessage`) siguen intactos: son 14.20d; (2) sin cliente/paciente ni «FE-1-2160» en los
+  bloqueos: `InvoiceClaimWire`/`CreditNoteClaimWire` solo traen consulta y GUID de Siigo (no se tocó la API); (3) sin «Revisión automática hace 18 min» en el
+  encabezado de Estado DIAN: `loadDianPanel` no expone el latido; (4) 403: «pídaselo a administración» (el mockup nombra a Andrea; no se escribe un nombre en
+  el código); (5) el aviso de la revisión automática va como un solo texto (título), sin la línea «Para soporte». **Tests:** `AdminPanels.test.ts` (6, render
+  puro); ninguno existente cambió. Script de captura: casilla + botón «Desbloquear consulta #», «Revisar ahora en Siigo», y grupo nuevo 401/403 de Estado
+  DIAN y Emisiones. Capturas: `docs/ui/despues/14.18a/` (grupo `ajustes`, 38, 0 fallos) vs `docs/ui/antes/06-ajustes-panel-{estado-dian,emisiones,nc}-*`.
+  Gates: `tsc` ✓ · `vitest` 4338 ✓ (102 skipped) · `next build` ✓.
+- [ ] **14.18b — Paneles de administración (2/2)** (AD-07…AD-11) — Sonnet · `HistoryRepairPanel`, `AnnulmentDetectorPanel`, `StalePendingPanel`, `AuditPanel` (usar `ui/AdminPanel.tsx`; 760 px)
 - [ ] **14.19 — Páginas de error** (Q-11) — Haiku · `error.tsx`, `global-error.tsx`, `not-found.tsx`
 - [ ] **14.20a…d — Textos en mappers/servicios, con sus tests actualizados a propósito** — Sonnet · (a) `emissionModeState.ts`,
   `consultationQueue.ts` (zod), `consultationQueueCache.ts`; (b) `invoiceHistory.ts`, `dianCheck.ts`, `creditNoteQueueView.ts`,

@@ -1,31 +1,34 @@
+import type { ReactNode } from "react";
 import type { DianDocLine } from "@/mappers/dianStatusPanel";
+import { PanelItem, PanelItemHead, PanelList, PanelMeta, PanelSub, RawMessage, WhatToDo } from "@/components/ui/AdminPanel";
 
-/** Task 11.13 — one section of documents of the «Estado DIAN» panel (rejected or waiting), with the rejection detail. */
+/** Task 11.13 — one section of documents of the «Estado DIAN» panel (rejected or waiting), with the rejection detail. T14 14.18 (AD-01): mensaje de la DIAN textual y a la vista, «Qué hacer», ícono y conteo. */
 
-export const box = "flex flex-col gap-0.5 rounded-md border p-2";
-// Full literals: Tailwind only ships classes it can read in the source.
-export const TONE = {
-  rejected: { title: "text-status-rejected-text", row: "border-status-rejected-border bg-status-rejected-bg" },
-  draft: { title: "text-status-draft-text", row: "border-status-draft-border bg-status-draft-bg" },
-} as const;
+interface DianDocListProps {
+  title: string;
+  icon: ReactNode;
+  rows: DianDocLine[];
+  tone: "err" | "warn" | "neutral";
+  /** «Qué hacer» de cada documento del grupo; sin él no se muestra. */
+  action?: string;
+}
 
-export function DianDocList({ title, rows, tone }: { title: string; rows: DianDocLine[]; tone: "rejected" | "draft" }) {
+export function DianDocList({ title, icon, rows, tone, action }: DianDocListProps) {
   if (rows.length === 0) return null;
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className={`text-xs font-semibold ${TONE[tone].title}`}>{title} ({rows.length})</h3>
-      {rows.map((r) => (
-        <div key={r.id} className={`${box} ${TONE[tone].row}`}>
-          <span className="text-xs font-semibold text-slate-text">{r.label}</span>
-          <span className="text-2xs text-muted">{[r.age, r.checked].filter(Boolean).join(" · ")}</span>
-          {r.errors && (
-            <details className="text-2xs text-slate-text">
-              <summary className="cursor-pointer">Detalle del rechazo</summary>
-              <p className="whitespace-pre-wrap break-words">{r.errors}</p>
-            </details>
-          )}
-        </div>
-      ))}
-    </div>
+    <>
+      <PanelSub tone={tone} icon={icon}>
+        {title} ({rows.length})
+      </PanelSub>
+      <PanelList label={title}>
+        {rows.map((r) => (
+          <PanelItem key={r.id} tone={tone}>
+            <PanelItemHead who={r.label} end={<PanelMeta>{[r.age, r.checked].filter(Boolean).join(" · ")}</PanelMeta>} />
+            {r.errors && <RawMessage label="Mensaje de la DIAN (textual)">{r.errors}</RawMessage>}
+            {action && <WhatToDo>{action}</WhatToDo>}
+          </PanelItem>
+        ))}
+      </PanelList>
+    </>
   );
 }
