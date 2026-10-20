@@ -8742,7 +8742,8 @@ dueña lo conoce).
 
 - [x] **15.1 — Mockups T15** — Opus · `docs/ui/mockups/` (tarjetas nuevas T-01 tabla, T-02 pestaña/ícono, T-03 login) con
   captura «antes» y propuesta; **parar y esperar el visto bueno de Jean antes de tocar `src/`**
-  - **Hecho (2026-10-20, ver commit de esta línea; esperando el visto bueno de Jean).** `docs/ui/mockups/08-t15.html` (fuente
+  - **Hecho y APROBADO (2026-10-20, Jean: «visto bueno aceptado»): T-01, T-02, T-03 y T-03b tal como están en
+    `08-t15.html`; 15.2–15.4 los implementan.** `docs/ui/mockups/08-t15.html` (fuente
     `_src/08-t15.body.html`; `build.mjs` añade `{{SHOTS}}`, `{{LOGO}}` en data URI y `{{T15ROWS}}`; `page.js` acepta
     `data-before-base` por tarjeta). Tarjetas T-01, T-02, T-03 y T-03b a 1366×768 y 1920×1080. **«Antes» = `docs/ui/despues/14.21/`**
     (mismo script, posterior al último cambio de `src/`: `git diff 12b795d HEAD -- src` vacío); no se recapturó porque el
