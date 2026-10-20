@@ -264,6 +264,13 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
     expect(html([], { refreshSeconds: 20 })).toContain("avise a administración");
   });
 
+  it("14.6: con aviso de conexión y sin filas, el vacío no dice «todo facturado»", () => {
+    const m = html([], { connectionIssue: true, refreshSeconds: 20 });
+    expect(m).toContain("No se pudo traer la lista de consultas");
+    expect(m).toContain("No sabemos si hay consultas por facturar");
+    expect(m).not.toContain("ya está facturado");
+  });
+
   it("Q-02: while loading with no rows, a skeleton replaces the rows and no «Facturar» button exists yet", () => {
     const m = html([], { isInitialLoading: true });
     expect(m).toContain("Trayendo consultas de Provet…");

@@ -39,6 +39,8 @@ interface ConsultationQueueProps {
   refreshSeconds?: number;
   /** Q-06: hora (ms) de la lista que se muestra cuando falló la última consulta; `null` si la lista está al día. */
   listAsOf?: number | null;
+  /** Hay un aviso de conexión: una lista vacía no significa «todo facturado». */
+  connectionIssue?: boolean;
 }
 
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
@@ -97,7 +99,7 @@ function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>,
 }
 
 /** Q-05: vacío tranquilo, con la causa y qué hacer (nunca «Sin consultas pendientes» para «Todas»). */
-function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, onClearSearch }: { filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
+function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, connectionIssue, onClearSearch }: { connectionIssue?: boolean; filter: QueueFilter; search: string; counts: Record<QueueFilter, number>; refreshSeconds?: number; syncWindowDays?: number | null; onClearSearch: () => void }) {
   if (search.trim()) {
     return (
       <EmptyState
@@ -110,6 +112,16 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, on
     );
   }
   const auto = refreshSeconds ? `La lista se actualiza sola cada ${refreshSeconds} segundos.` : "La lista se actualiza sola.";
+  if (connectionIssue) {
+    return (
+      <EmptyState icon={<Info />} title="No se pudo traer la lista de consultas">
+        <span className="flex flex-col gap-1">
+          <span>No sabemos si hay consultas por facturar. Revise el aviso de arriba.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
   if (filter === "closed") {
     const waiting = counts.pending;
     return (
@@ -145,7 +157,7 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, on
   );
 }
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -403,7 +415,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           </tbody>
           )}
         </table>
-        {showEmpty && <QueueEmpty filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
+        {showEmpty && <QueueEmpty connectionIssue={connectionIssue} filter={queueFilter} search={search} counts={counts} refreshSeconds={refreshSeconds} syncWindowDays={syncWindowDays} onClearSearch={clearSearch} />}
       </div>
 
       <Pagination
