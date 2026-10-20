@@ -59,6 +59,15 @@ describe("buildCreditNoteQueue — states", () => {
     const u = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "unknown", lastError: "timeout Siigo" }] }));
     expect(u.state).toBe("unknown");
     expect(u.message).toMatch(/timeout Siigo/);
+    // M-28: recepción no ve el panel; se le manda a administración.
+    expect(u.message).toMatch(/avise a administración \(Ajustes → Emisiones bloqueadas\)/);
+    expect(u.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
+  });
+
+  it("M-28 — in_progress also points to administración, not to a panel recepción cannot open", () => {
+    const m = only(input({ creditNoteClaims: [{ provetCreditNoteId: "60", status: "pending", lastError: null }] })).message;
+    expect(m).toMatch(/avise a administración \(Ajustes → Emisiones bloqueadas\)/);
+    expect(m).not.toMatch(/revise el panel/);
   });
 
   it("task 4.10 — a REJECTED claim stays in the queue as `rejected` with the DIAN reason, never `ready`", () => {
@@ -78,10 +87,10 @@ describe("buildCreditNoteQueue — states", () => {
     expect(item.message).not.toMatch(/resuélvalo en Emisiones Bloqueadas/);
   });
 
-    it("precondition: no invoice emitted by the app yet → needs_invoice ('emita primero la factura'), not an error", () => {
+    it("precondition: no invoice emitted by the app yet → needs_invoice ('facture primero la consulta'), not an error", () => {
     const item = only(input({ invoiceClaims: [] }));
     expect(item.state).toBe("needs_invoice");
-    expect(item.message).toMatch(/Emita primero la factura/);
+    expect(item.message).toBe("Facture primero la consulta #7.");
     expect(item.siigoInvoiceId).toBeNull();
   });
 
@@ -92,7 +101,7 @@ describe("buildCreditNoteQueue — states", () => {
   it("FULL reversal AFTER the invoice was emitted → full_reversal, routed to Anular (C-10) — never emitted from here", () => {
     const item = only(input({ invoices: [ORIGINAL, nc(-300)], rows: FULL_ROWS }));
     expect(item.state).toBe("full_reversal");
-    expect(item.message).toMatch(/Anular/);
+    expect(item.message).toBe("Anule la factura desde el historial.");
     expect(item.lines).toEqual([]);
   });
 

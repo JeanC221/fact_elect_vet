@@ -40,7 +40,7 @@ export function dianCheckToastMessage(label: string, response: DianCheckResponse
     case "Rejected":
       return `El documento ${label} sigue rechazado por la DIAN. Corríjalo y reenvíelo desde Siigo Nube.`;
     case "Draft":
-      return `El documento ${label} sigue sin respuesta de la DIAN.`;
+      return `El documento ${label} sigue sin respuesta de la DIAN. Es normal hasta 1 hora; la app vuelve a preguntar sola.`;
     default:
       return `Consulta hecha: sin cambios en el estado DIAN del documento ${label}.`;
   }

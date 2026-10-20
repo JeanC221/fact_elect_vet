@@ -339,7 +339,10 @@ export default function HomePage() {
       void reloadHistory();
       if (server?.persisted === false) warnHistoryNotPersisted(`Nota crédito ${response.id}`);
       setAnnulTarget(null);
-      showToast(annulmentToastMessage(response.id, annulTarget.invoiceId, creditNoteStatus), annulmentToastTone(creditNoteStatus));
+      // M-24: el número visible (NC-1-322 / FV-1-2061), no el GUID de Siigo; sin número conocido, el id.
+      const creditNoteLabel = (server?.entry ?? local.creditNoteEntry).invoiceNumber ?? response.id;
+      const invoiceLabel = history.find((e) => e.invoiceId === annulTarget.invoiceId)?.invoiceNumber ?? annulTarget.invoiceId;
+      showToast(annulmentToastMessage(creditNoteLabel, invoiceLabel, creditNoteStatus), annulmentToastTone(creditNoteStatus));
       void loadCreditNoteQueue();
     } catch (error) {
       const te = translateSiigoError(error);

@@ -57,10 +57,13 @@ describe("presentation", () => {
   });
 
   it("alert label: pending counts days; overdue says so; unknown date says so", () => {
-    expect(alertLabel(item({ alert: "pending", businessDaysPending: 0 }), 3)).toBe("Pendiente desde hoy");
-    expect(alertLabel(item({ alert: "pending", businessDaysPending: 2 }), 3)).toBe("Pendiente · 2 de 3 días hábiles");
-    expect(alertLabel(item({ alert: "overdue", businessDaysPending: 4 }), 3)).toBe("VENCIDA · 4 días hábiles (límite 3)");
-    expect(alertLabel(item({ alert: "overdue", businessDaysPending: null }), 3)).toBe("VENCIDA · fecha desconocida");
+    expect(alertLabel(item({ alert: "pending", businessDaysPending: 0 }), 3)).toBe("Quedan 3 días hábiles");
+    expect(alertLabel(item({ alert: "pending", businessDaysPending: 2 }), 3)).toBe("Queda 1 día hábil");
+    expect(alertLabel(item({ alert: "overdue", businessDaysPending: 3 }), 3)).toBe("Vencida desde hoy");
+    expect(alertLabel(item({ alert: "overdue", businessDaysPending: 4 }), 3)).toBe("Vencida hace 1 día hábil");
+    expect(alertLabel(item({ alert: "overdue", businessDaysPending: 7 }), 5)).toBe("Vencida hace 2 días hábiles");
+    expect(alertLabel(item({ alert: "overdue", businessDaysPending: null }), 3)).toBe("Vencida · fecha desconocida");
+    expect(creditNoteStatePresentation("full_reversal").label).toBe("Es devolución total");
   });
 
   it("reason options: the six DIAN concepts verbatim, 2 disabled for a partial, suggested one first-selected", () => {
