@@ -37,6 +37,11 @@ export const siigoProductSchema = z.object({
     .optional(),
   unit: z.object({ code: z.string().optional(), name: z.string().optional() }).optional(),
   /**
+   * Siigo's product status. `false` = deactivated in Siigo Nube: `fetchProducts` drops it so it can't be mapped.
+   * Optional: a product without the field is kept (absence is not evidence of inactivity).
+   */
+  active: z.boolean().optional(),
+  /**
    * H-18 — source of `tax_base` for gift lines (`price: 0`).
    *
    * OBSERVED against the real Siigo sandbox (`GET /v1/products`, 130

@@ -127,11 +127,17 @@ export async function fetchPaymentTypes(
   return z.array(siigoPaymentTypeSchema).parse(await getFromSiigo(path, z.array(siigoPaymentTypeSchema), accessToken, partnerId));
 }
 
-/** Fetch active Siigo products (GET /v1/products — paginated: all pages). */
+/**
+ * Fetch active Siigo products (GET /v1/products — paginated: all pages). The endpoint also lists products
+ * deactivated in Siigo Nube; those (`active: false`) are dropped here, after paging, so they never reach the
+ * mapping dropdown (production account, 2026-10-20: duplicated products such as «15109 Ketamina» / «SMH-55
+ * KETAMINA»). A product already mapped to a deactivated one shows as unmapped and blocks emission until remapped.
+ */
 export async function fetchProducts(
   accessToken: string, partnerId: string,
 ): Promise<SiigoProduct[]> {
-  return getAllPages("/v1/products", siigoProductSchema, accessToken, partnerId);
+  const all = await getAllPages("/v1/products", siigoProductSchema, accessToken, partnerId);
+  return all.filter((p) => p.active !== false);
 }
 
 export async function fetchDocumentTypes(

@@ -68,6 +68,19 @@ describe("fetchProducts", () => {
     expect(url).toBe("https://api.siigo.com/v1/products?page=1&page_size=100");
   });
 
+  it("drops products deactivated in Siigo (active: false) and keeps those without the field", async () => {
+    fetchMock.mockResolvedValue(fakeRes({
+      pagination: { page: 1, page_size: 100, total_results: 3 },
+      results: [
+        { id: "A", code: "15109", name: "Ketamina Inyectable", active: true },
+        { id: "B", code: "SMH-55", name: "KETAMINA INYECTABLE", active: false },
+        { id: "C", code: "X1", name: "Sin campo active" },
+      ],
+    }));
+    const result = await fetchProducts("tok", "pid");
+    expect(result.map((p) => p.id)).toEqual(["A", "C"]);
+  });
+
   it("throws SiigoApiError on malformed product (Zod validation)", async () => {
     fetchMock.mockResolvedValue(fakeRes({
       pagination: { page: 1, page_size: 25, total_results: 1 },
