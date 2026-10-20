@@ -8799,8 +8799,13 @@ con aviso en pantalla pequeña. App nativa descartada. El login ya se adapta (`w
   1024/768/390 en `/`, Ajustes, Perfil, Credenciales y Catálogo. Capturas «después» en `docs/ui/despues/16.3/` (README: 1024 y 768 completas;
   390 sin los 49 estados de paneles/formularios que ahora están ocultos a propósito). **Gates:** `tsc --noEmit` ✅ · `vitest run` 4354 ✅
   (169 archivos, 102 saltados) · `env -u NODE_ENV next build` ✅. Pendiente para 16.4: cola e historial (el Historial a 1024 sigue sin ver «Acciones»).
-- [ ] **16.4 — Cola e Historial** — Sonnet · tablet: columnas secundarias ocultas; móvil: tarjetas de solo lectura. Mismas
-  celdas y lógica (sin duplicarla); sin cambios en `src/services`, `src/schemas` ni rutas API.
+- [x] **16.4 — Cola e Historial** — Sonnet · tablet: columnas secundarias ocultas; móvil: tarjetas de solo lectura. Mismas
+  celdas y lógica (sin duplicarla); sin cambios en `src/services`, `src/schemas` ni rutas API. **Hecho** (commits `a807ba2`…`6ee62fb`):
+  - **Tablet:** cola, bajo 1024 se ocultan Paciente, Pago y Fecha (bajan como nota); Historial, bajo 1280 se ocultan Pago, Emitida, Emitida por y Anulada por, bajo 1024 también Paciente; «Acciones» fija a la derecha; bajo 1024 «⋯ Más acciones» (XML, Preguntar a la DIAN, Anular) con los mismos manejadores y en un portal; Notas crédito, bajo 1024 se ocultan Consulta y Cliente·paciente y «Plazo» envuelve. Botones a 36 px bajo 1024.
+  - **Celular (<640 de ancho o <500 de alto, Q3):** `useIsReadOnlyViewport`; cola e Historial en tarjetas (solo «Ver» y «PDF»), resumen de la consulta en solo lectura (`ConsultationReadOnlySummary`, sin bloqueo de edición ni peticiones), pestaña Notas crédito oculta (Q2), y no se montan `QuickEditDrawer`, `CreditNoteModal` ni `PartialCreditNoteDrawer`; si la ventana pasa a modo consulta se cierran (salvo uno enviando).
+  - **Sin duplicar:** `QueueCells.tsx` (total con avisos C-11/C-16/C-18 y estado de fila) y, en el Historial, estado DIAN, motivo de rechazo y «Ver»/«PDF» son una sola pieza para tabla y tarjetas. Sin cambios en `src/services`, `src/schemas`, rutas API ni validaciones; ningún test modificado.
+  - **Desviaciones:** el filtro de la cola conserva «Sin finalizar en Provet» completo (acortarlo obligaba a tocar 3 tests): en celular pasa a una segunda línea; la regla Q3 va con `matchMedia` en vez de `screens.raw` (misma regla). `SegmentedControl`: `min-h`, y bajo 640 sus opciones envuelven.
+  - **Medido:** sin desborde de página ni scroll lateral en Historial y Notas crédito a 1024/768; cola a 1024 mide 1010 en 1006 (4 px, igual que 16.1). Capturas en `docs/ui/despues/16.4/` (README). Script de captura: grupo `movil` y `rowAction` (acciones de fila vía «⋯»). **Gates:** `tsc --noEmit` ✅ · `vitest run` 4354 ✅ (169 archivos, 102 saltados) · `env -u NODE_ENV next build` ✅. CSP sin cambios. Solo Chromium; no probado en dispositivos reales ni Safari.
 
 ---
 
