@@ -21,6 +21,7 @@ vi.mock("@/services/queueStateStore", async () => ({
   ...(await vi.importActual<typeof import("@/services/queueStateStore")>("@/services/queueStateStore")),
   readQueueState: vi.fn(async (ids: readonly string[]) => ({
     serverNow: ids.length ? new Date() : null,
+    billingStartAt: null,
     rows: new Map(ids.map((id) => [id, { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null }])),
   })),
 }));

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
 
@@ -6,7 +8,8 @@ import { Pool } from "pg";
  * (`TEST_PG_URL=postgres://… npx vitest run queueStateStore.pg`); skipped
  * otherwise. Creates and drops its own tables in a throwaway schema, with the
  * production columns the cross reads (SQL_T5_cola.sql, SQL_T6_reconciliacion.sql,
- * SQL_T8_identidad.sql, SQL_T11_estado_dian.sql).
+ * SQL_T8_identidad.sql, SQL_T11_estado_dian.sql) and, since F.2b, the REAL
+ * `docs/SQL_F_fecha_corte.sql` (the cutoff is read in the same statement).
  *
  * Pins `attempt_name` (who started the claim's attempt, its own join, never the
  * lock holder's) and what another workstation's light poll sees while the REAL
@@ -29,6 +32,10 @@ const JEAN = "00000000-0000-4000-8000-00000000000b";
 const RECEPCION = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"];
 const NAMES: Record<string, string> = { [ANDREA]: "Andrea", [JEAN]: "Jean", [RECEPCION[0]]: "Recepción 1", [RECEPCION[1]]: "Recepción 2", [RECEPCION[2]]: "Recepción 3" };
 const DEVICE_A = "a".repeat(32);
+const billingScript = (() => {
+  const sql = readFileSync(path.resolve(process.cwd(), "docs/SQL_F_fecha_corte.sql"), "utf8");
+  return sql.slice(sql.search(/^BEGIN;$/m), sql.search(/^COMMIT;$/m) + "COMMIT;".length).replaceAll("public.", `${SCHEMA}.`);
+})();
 const DEVICE_B = "b".repeat(32);
 
 async function stateOf(id: string, device: string | null = DEVICE_B) {
@@ -66,6 +73,12 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
         editing_until timestamptz NOT NULL,
         editing_user_id uuid REFERENCES ${SCHEMA}.staff_users (id) ON DELETE SET NULL,
         CHECK (editing_until > editing_since));`);
+    // F.2b — Supabase's API roles, so the script's REVOKE runs as in production.
+    await pool!.query(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+    END $$`);
+    await pool!.query(billingScript);
     for (const [id, name] of Object.entries(NAMES)) {
       await pool!.query(`INSERT INTO ${SCHEMA}.staff_users (id, display_name) VALUES ($1, $2)`, [id, name]);
     }
@@ -178,5 +191,36 @@ describe.skipIf(!url)("queue state cross on Postgres (M.6a)", { timeout: 60_000 
     expect(body.meta.queueState).toBe("ok");
     expect(body.rows[0].queueState).toMatchObject({ state: "EN_PROCESO", reason: "emitting", attemptName: "Andrea" });
     expect(body.rows[1]).toEqual({ id: "g-2", queueState: { state: "PENDIENTE", reason: null, message: null } });
+  });
+
+  it("F.2b: the cutoff comes in the same read — null as seeded, then the saved instant", async () => {
+    expect((await readQueueState(["c-1"], null, createDeadline(10_000))).billingStartAt).toBeNull();
+    await pool!.query(`UPDATE ${SCHEMA}.app_settings SET billing_start_at = '2026-10-20 08:00:00-05' WHERE id = 1`);
+    const snap = await readQueueState(["c-1", "c-2"], null, createDeadline(10_000));
+    expect(snap.billingStartAt?.toISOString()).toBe("2026-10-20T13:00:00.000Z");
+    expect(snap.rows.size).toBe(2);
+  });
+
+  it("F.2b: GET /api/queue-state with a cutoff and no Provet facts on this instance ⇒ billable rows null, claims shown", async () => {
+    await pool!.query(`UPDATE ${SCHEMA}.app_settings SET billing_start_at = '2026-10-20 08:00:00-05' WHERE id = 1`);
+    await acquireInvoiceClaim("f-1", "kf1", ANDREA);
+    const { GET } = await import("@/app/api/queue-state/route");
+    const { TEST_JWT_SECRET, EMPLOYEE_SESSION, sessionRequest } = await import("@/test/sessionRequest");
+    process.env.JWT_SECRET = TEST_JWT_SECRET;
+    const res = await GET(await sessionRequest("/api/queue-state?ids=f-1,f-2", EMPLOYEE_SESSION));
+    const body = await res.json();
+    expect(body.meta.queueState).toBe("ok");
+    expect(body.rows[0].queueState).toMatchObject({ state: "EN_PROCESO", attemptName: "Andrea" });
+    expect(body.rows[1]).toEqual({ id: "f-2", queueState: null });
+  });
+
+  it("F.2b: no app_settings row ⇒ settings_missing (the route answers unavailable), never «no cutoff»", async () => {
+    await pool!.query(`DELETE FROM ${SCHEMA}.app_settings`);
+    try {
+      await expect(readQueueState(["c-1"], null, createDeadline(10_000))).rejects.toMatchObject({ code: "settings_missing" });
+    } finally {
+      await pool!.query(billingScript); // re-seeds id = 1 with no cutoff
+    }
+    expect((await readQueueState(["c-1"], null, createDeadline(10_000))).billingStartAt).toBeNull();
   });
 });

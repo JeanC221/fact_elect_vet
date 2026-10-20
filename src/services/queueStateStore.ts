@@ -25,6 +25,9 @@ export const QUEUE_STATE_TIMEOUT_MS = 5_000;
  * An expired lock is filtered here and 5.3 checks `until` again against `serverNow`.
  * M.6a — `attempt_name`: `display_name` of whoever started the claim's current attempt
  * (`attempt_by`, T8); NULL for a shared login, the system or a pre-T8 claim. A name only.
+ * F.2b — `has_settings` / `billing_start_at`: the billing cutoff (`app_settings`, F.1), in the
+ * same statement so it shares the snapshot, the connection and the server-side bound. A
+ * missing row (`docs/SQL_F_fecha_corte.sql` not run) is `has_settings = false`, never «no cutoff».
  */
 export const QUEUE_STATE_SQL = `SELECT q.id,
        now() AS server_now,
@@ -33,7 +36,8 @@ export const QUEUE_STATE_SQL = `SELECT q.id,
        h.has_rows, h.claim_row_status, h.claim_row_stamp_requested,
        l.editing_role, l.editing_since, l.editing_until,
        COALESCE(l.editing_by = $2, false) AS mine,
-       CASE WHEN COALESCE(l.editing_by = $2, false) THEN NULL ELSE u.display_name END AS editing_name
+       CASE WHEN COALESCE(l.editing_by = $2, false) THEN NULL ELSE u.display_name END AS editing_name,
+       COALESCE(s.has_settings, false) AS has_settings, s.billing_start_at
 FROM unnest($1::text[]) AS q(id)
 LEFT JOIN invoice_claims c ON c.consultation_id = q.id
 LEFT JOIN staff_users a ON a.id = c.attempt_by
@@ -44,9 +48,11 @@ LEFT JOIN LATERAL (
   FROM invoices i WHERE i.consultation_id = q.id
 ) h ON true
 LEFT JOIN consultation_edit_locks l ON l.consultation_id = q.id AND l.editing_until > now()
-LEFT JOIN staff_users u ON u.id = l.editing_user_id`;
+LEFT JOIN staff_users u ON u.id = l.editing_user_id
+LEFT JOIN LATERAL (SELECT true AS has_settings, billing_start_at FROM app_settings WHERE id = 1) s ON true`;
 
-export type QueueStateReadErrorCode = "budget_exhausted" | "timeout" | "query_failed" | "invalid_row";
+/** `settings_missing` (F.2b): no `app_settings` row — the billing cutoff cannot be known. */
+export type QueueStateReadErrorCode = "budget_exhausted" | "timeout" | "query_failed" | "invalid_row" | "settings_missing";
 
 /** Every failure of the cross. The route (5.5) answers 200 with `queueState: "unavailable"`; log `code` only. */
 export class QueueStateReadError extends Error {
@@ -70,6 +76,11 @@ export interface QueueStateSnapshot {
   serverNow: Date | null;
   /** One entry per distinct requested id. */
   rows: Map<string, QueueStateRow>;
+  /**
+   * F.2b — `app_settings.billing_start_at`; `null` = no cutoff saved. Also `null`
+   * when there was nothing to read: with no rows there is nothing to classify.
+   */
+  billingStartAt: Date | null;
 }
 
 interface RawRow {
@@ -89,6 +100,8 @@ interface RawRow {
   editing_until: Date | string | null;
   mine: boolean;
   editing_name?: string | null;
+  has_settings: boolean;
+  billing_start_at: Date | string | null;
 }
 
 function invalid(message: string): QueueStateReadError {
@@ -222,7 +235,7 @@ export async function readQueueState(
     if (typeof id !== "string" || id === "") throw new RangeError("Identificador de consulta inválido.");
   }
   const unique = [...new Set(ids)];
-  if (unique.length === 0) return { serverNow: null, rows: new Map() };
+  if (unique.length === 0) return { serverNow: null, rows: new Map(), billingStartAt: null };
 
   const timeoutMs = Math.min(QUEUE_STATE_TIMEOUT_MS, deadline.remainingMs());
   if (timeoutMs <= 0) {
@@ -238,9 +251,15 @@ export async function readQueueState(
     serverNow ??= toDate(raw.server_now, "Hora del servidor");
     rows.set(raw.id, toRow(raw));
   }
+  // Every row carries the same subquery; the first one speaks for all.
+  const first = rawRows[0];
+  if (first && first.has_settings !== true) {
+    throw new QueueStateReadError("settings_missing", "Falta la fila de app_settings: corra docs/SQL_F_fecha_corte.sql en Supabase.");
+  }
+  const billingStartAt = first && first.billing_start_at !== null ? toDate(first.billing_start_at, "Fecha de corte") : null;
   // `unnest` yields exactly one row per id; a gap means the joins are no longer 1:1.
   if (rows.size !== unique.length || unique.some((id) => !rows.has(id))) {
     throw invalid("Faltan consultas en el estado de la cola.");
   }
-  return { serverNow, rows };
+  return { serverNow, rows, billingStartAt };
 }

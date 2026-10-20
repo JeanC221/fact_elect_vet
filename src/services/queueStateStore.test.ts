@@ -62,6 +62,8 @@ function raw(id: string, extra: Record<string, unknown> = {}) {
     editing_since: null,
     editing_until: null,
     mine: false,
+    has_settings: true,
+    billing_start_at: null,
     ...extra,
   };
 }
@@ -138,7 +140,7 @@ describe("readQueueState — one statement", () => {
   it("no ids → no DB, `serverNow` null", async () => {
     const snap = await readQueueState([], DEVICE, createDeadline(60_000));
     expect(queryMock).not.toHaveBeenCalled();
-    expect(snap).toEqual({ serverNow: null, rows: new Map() });
+    expect(snap).toEqual({ serverNow: null, rows: new Map(), billingStartAt: null });
   });
 
   it("without X-Device-Id, $2 is NULL (the SQL makes `mine` false, never NULL)", async () => {
@@ -341,5 +343,47 @@ describe("readQueueState — raw rows into 5.3's inputs", () => {
     await expect(readQueueState(["1", "2"], DEVICE, createDeadline(60_000))).rejects.toMatchObject({ code: "invalid_row" });
     queryMock.mockResolvedValueOnce({ rows: [raw("1"), raw("1", { has_claim: true, status: "emitted", attempt_started_at: STARTED })] });
     await expect(readQueueState(["1"], DEVICE, createDeadline(60_000))).rejects.toMatchObject({ code: "invalid_row" });
+  });
+});
+
+describe("readQueueState — the billing cutoff in the same statement (F.2b)", () => {
+  it("reads app_settings id = 1 in the cross itself: one statement, one snapshot, the same server bound", () => {
+    expect(QUEUE_STATE_SQL).toContain("FROM app_settings WHERE id = 1");
+    expect(QUEUE_STATE_SQL).toContain("COALESCE(s.has_settings, false) AS has_settings, s.billing_start_at");
+  });
+
+  it("no cutoff saved ⇒ billingStartAt null", async () => {
+    answer();
+    const snap = await readQueueState(["1", "2"], DEVICE, createDeadline(60_000));
+    expect(snap.billingStartAt).toBeNull();
+    expect(queryMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a Date", new Date("2026-10-20T13:00:00.000Z")],
+    ["an ISO string", "2026-10-20T13:00:00.000Z"],
+  ])("a saved cutoff as %s ⇒ that instant", async (_label, value) => {
+    answer({ "1": { billing_start_at: value }, "2": { billing_start_at: value } });
+    const snap = await readQueueState(["1", "2"], DEVICE, createDeadline(60_000));
+    expect(snap.billingStartAt?.toISOString()).toBe("2026-10-20T13:00:00.000Z");
+  });
+
+  it("no app_settings row ⇒ settings_missing, never «no cutoff»", async () => {
+    answer({ "1": { has_settings: false } });
+    await expect(readQueueState(["1"], DEVICE, createDeadline(60_000))).rejects.toMatchObject({
+      name: "QueueStateReadError",
+      code: "settings_missing",
+    });
+  });
+
+  it("an unreadable cutoff ⇒ invalid_row", async () => {
+    answer({ "1": { billing_start_at: "nope" } });
+    await expect(readQueueState(["1"], DEVICE, createDeadline(60_000))).rejects.toMatchObject({ code: "invalid_row" });
+  });
+
+  it("no ids ⇒ no query and nothing to classify", async () => {
+    const snap = await readQueueState([], DEVICE, createDeadline(60_000));
+    expect(snap.billingStartAt).toBeNull();
+    expect(connectMock).not.toHaveBeenCalled();
   });
 });

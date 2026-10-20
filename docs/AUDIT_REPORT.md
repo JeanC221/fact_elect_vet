@@ -10125,6 +10125,36 @@ regla: defensa en profundidad intencional).
 
 Siguiente: **F.2b** (cableado en las rutas de la cola).
 
+### 19.9 Resultado de F.2b (2026-10-20)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.2b del PLAN» de Jean.
+
+| Pieza | Qué quedó |
+|---|---|
+| Lectura del corte | **Dentro del mismo SELECT del cruce** (`QUEUE_STATE_SQL`: `LEFT JOIN LATERAL … app_settings WHERE id = 1`). Misma conexión, mismo snapshot, mismo `statement_timeout` de 5 s; ninguna consulta extra por sondeo; cola vacía → sin consulta. Fila ausente → `QueueStateReadError("settings_missing")` → `unavailable` (nunca «sin corte»). `readQueueState` devuelve `billingStartAt` |
+| Cruce compartido | `src/services/queueStateCross.ts`: `crossQueueState(ids, device, deadline, cutoffOf, logTag)` lo usan **las dos rutas**; solo cambia de dónde salen los datos de Provet de la fila. El corte solo se aplica a salidas facturables (`canBill`); claim/historial nunca lo consultan |
+| `GET /api/consultations` | Clase de cada fila con `rowCutoffClass` sobre las filas de Provet de la petición (caché incluida). El corte es **por petición**: uno guardado hace un segundo aplica en el siguiente sondeo aunque Provet salga de la caché. Recuerda los datos de corte de las filas para el sondeo ligero de la instancia |
+| `GET /api/queue-state` | Sin Provet. Datos de corte de la **última cola servida en esta instancia**, **≤ 60 s** (`QUEUE_CUTOFF_FACTS_TTL_MS`); solo pares id → `{provetStatus, finalizedAt}`, nunca el payload. Solo un dato Finalized fresco clasifica; sin dato, viejo o «no Finalized» → `queueState: null` en filas facturables (el cliente conserva lo que tenía). **Nunca convierte FUERA_DE_CORTE en PENDIENTE** |
+| Sin corte guardado | Igual que hoy (Pruebas) en ambas rutas |
+| Tests | +33: store (columna en la misma sentencia, `settings_missing`, Date/ISO, ilegible → `invalid_row`), cruce compartido (12), rutas (corte por petición fuera de la caché, borde exacto, `unknown`, no Finalized, claims intactos, sin datos → `null`, `settings_missing` → `unavailable`), `.pg` +3 con el **SQL real** de F.1 en Postgres 16 (corte en la misma lectura; ruta ligera de punta a punta; fila borrada → `settings_missing`) |
+
+**Costo aceptado:** con corte guardado, en una instancia que no sirvió la cola en el último minuto, un bloqueo blando
+o la liberación de un claim sobre una fila facturable se ve en el sondeo de Provet (20 s), no en 5–10 s. Las filas con
+claim (EN_PROCESO, FACTURADO, ERROR) siguen al ritmo de 5–10 s.
+
+**Antes de desplegar F.2b:** `docs/SQL_F_fecha_corte.sql` aplicado (ya era requisito de F.1). Sin la fila, la cola
+entera queda «Sin verificar» (`unavailable`) también en Pruebas.
+
+`/code-review high`: 9 hallazgos. Aplicados 8: #1 (datos del sondeo ligero sin caducidad → 60 s), #3 (la lectura del
+corte no tenía `statement_timeout` y podía retener una de las 5 conexiones → movida al SELECT del cruce), #4 (cola
+vacía consultaba la BD → ya no), #5 (el log ocultaba `row_missing` → ahora `settings_missing` como código), #6 (se
+retenía el payload congelado completo → solo id → dato), #7 (segunda ida a la BD por sondeo → una), #8 (cuarta copia
+del `Promise.race` → eliminada), #9 (cruce duplicado entre rutas → `queueStateCross.ts`). Descartado #2 (el sondeo
+ligero devuelve `null` en filas facturables sin dato): es la falla cerrada que pide la aceptación; costo documentado
+arriba.
+
+Siguiente: **F.3** (corte en servidor en `POST /api/invoices`, antes del claim).
+
 ---
 
 ## R. Registro de ejecución
@@ -10246,6 +10276,7 @@ Siguiente: **F.2b** (cableado en las rutas de la cola).
 | P2.0 (1.ª) | (este commit) | — | 2026-10-20 | Solo docs + script. Medición de Jean (12 peticiones, 0×429): forma de pago `40987` «ANTICIPO DE CLIENTES» (`due_date=true`); `advance_payment=false` en las 3 FV; `RC-1` = tipo `12706`, visible por `/v1/vouchers`; **RC sin `balance`**; filtro por cliente y `date_start` ignorados. Nueva rama A′; V-A3 rediseñado (§18.9). Script ampliado (Q3 vencimiento, Q6 filtros, Q7 FV recientes; tope 26). `tsc` 0 |
 | F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
 | F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
+| F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
 
 ## H. Hallazgos durante la ejecución
 

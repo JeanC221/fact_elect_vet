@@ -2,9 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireSession } from "@/services/routeGuard";
 import { createDeadline } from "@/services/httpTimeout";
-import { readQueueState, QueueStateReadError } from "@/services/queueStateStore";
-import { queueRowState, type QueueRowState } from "@/mappers/queueState";
-import { minAgeMinutesSetting } from "@/mappers/claimReconciliation";
+import { crossQueueState, cutoffFromFacts } from "@/services/queueStateCross";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
 
@@ -30,6 +28,18 @@ export const QUEUE_STATE_ROUTE_BUDGET_MS = 10_000;
  *
  * Any session (employee or admin). `X-Device-Id` only decides `editing.mine`,
  * as in `GET /api/consultations`.
+ *
+ * F.2b — the billing cutoff is read per request as there; a failed read is
+ * `unavailable`. With a cutoff saved, a row whose state is billable needs its
+ * Provet facts, which this route never reads: they come from the last queue
+ * `GET /api/consultations` served on THIS instance in the last minute
+ * (`queueCutoffFacts`). Only a fact that says `after` lets a billable state
+ * out; anything else (no fact, a stale one, Provet not Finalized there)
+ * answers `queueState: null` for that row, which the client ignores — so this
+ * poll never turns FUERA_DE_CORTE back into PENDIENTE. Accepted cost: on an
+ * instance without facts a billable row's lock or release shows at the next
+ * 20 s Provet poll, not in 5–10 s. Claim and history states never depend on
+ * the cutoff.
  */
 
 /** §16.3-C: one page of the queue. More is a caller bug or abuse, not a poll. */
@@ -71,23 +81,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!parsed.ok) return parsed.response;
   const { ids } = parsed;
 
-  let states: Map<string, QueueRowState> | null = null;
-  let serverNow: string | null = null;
-  try {
-    const snapshot = await readQueueState(ids, deviceIdOf(req), deadline);
-    const now = snapshot.serverNow;
-    if (now) {
-      const minAgeMinutes = minAgeMinutesSetting();
-      states = new Map();
-      for (const [id, row] of snapshot.rows) states.set(id, queueRowState({ ...row, now, minAgeMinutes }));
-      serverNow = now.toISOString();
-    }
-  } catch (err) {
-    // A `QueueStateReadError` logs its code only; anything else is a bug here and logs the error.
-    if (err instanceof QueueStateReadError) console.error(`[queue-state] estado de facturación no disponible: ${err.code}`);
-    else console.error("[queue-state] estado de facturación no disponible:", err);
-    states = null;
-  }
+  const { states, serverNow } = await crossQueueState(ids, deviceIdOf(req), deadline, cutoffFromFacts, "queue-state");
 
   return NextResponse.json(
     {
@@ -98,3 +92,4 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     { headers: NO_STORE },
   );
 }
+

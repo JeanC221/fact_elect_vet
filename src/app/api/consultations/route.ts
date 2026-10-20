@@ -20,9 +20,8 @@ import { createDeadline, QUEUE_BUDGET_MS, type Deadline } from "@/services/httpT
 import { translateSiigoError } from "@/services/errorTranslator";
 import { SiigoApiError } from "@/services/siigoApi";
 import { scheduleQueueReconciliation } from "@/services/queueReconcileTrigger";
-import { readQueueState, QueueStateReadError } from "@/services/queueStateStore";
-import { queueRowState, type QueueRowState } from "@/mappers/queueState";
-import { minAgeMinutesSetting } from "@/mappers/claimReconciliation";
+import { crossQueueState, queueCutoffFacts } from "@/services/queueStateCross";
+import { rowCutoffClass } from "@/mappers/billingCutoff";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
 
 export const dynamic = "force-dynamic";
@@ -103,9 +102,23 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           ),
       },
     );
+    // F.2b — the light poll (`/api/queue-state`) of this instance classifies against these rows.
+    queueCutoffFacts.remember(rows);
     // Task 5.5 (§9.2-D) — per request, cache hit or not, AFTER the cached
     // read; never throws. New row objects: the cached payload is frozen and shared.
-    const cross = await crossQueueState(rows.map((row) => row.id), deviceIdOf(req), deadline);
+    // F.2b — the billing cutoff comes in the same read, per request, never
+    // cached: a cutoff saved a second ago applies to this poll.
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const cross = await crossQueueState(
+      rows.map((row) => row.id),
+      deviceIdOf(req),
+      deadline,
+      (id, cutoff) => {
+        const row = byId.get(id);
+        return row ? rowCutoffClass(row, cutoff) : undefined;
+      },
+      "queue",
+    );
     // `meta` exists so an empty queue is never ambiguous. Provet returning
     // zero consultations looks identical, on screen, to "nothing left to
     // invoice" — and a misconfigured PROVET_SYNC_WINDOW_DAYS produces exactly
@@ -149,37 +162,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 function deviceIdOf(req: NextRequest): string | null {
   const raw = req.headers.get("x-device-id");
   return raw !== null && DEVICE_ID_PATTERN.test(raw) ? raw : null;
-}
-
-interface QueueStateCross {
-  /** `null` = the cross failed: every row goes out with `queueState: null`. */
-  states: Map<string, QueueRowState> | null;
-  /** Postgres `now()` of the cross (ISO); `null` when it failed or there were no rows to read. */
-  serverNow: string | null;
-}
-
-/**
- * Task 5.5 — `readQueueState` (5.4) + `queueRowState` (5.3) for every row.
- * Any failure (database down, timeout, an impossible row, a bug) answers
- * `unavailable` instead of failing the poll: the Provet list is still useful,
- * the UI falls back to its history filter, and emission is still guarded by the
- * claim (§9.2-D). A `QueueStateReadError` logs its code only; anything else
- * is a bug in this code and logs the error itself.
- */
-async function crossQueueState(ids: string[], deviceId: string | null, deadline: Deadline): Promise<QueueStateCross> {
-  try {
-    const { serverNow, rows } = await readQueueState(ids, deviceId, deadline);
-    // No ids → no query → no clock, and nothing to age.
-    if (!serverNow) return { states: new Map(), serverNow: null };
-    const minAgeMinutes = minAgeMinutesSetting();
-    const states = new Map<string, QueueRowState>();
-    for (const [id, row] of rows) states.set(id, queueRowState({ ...row, now: serverNow, minAgeMinutes }));
-    return { states, serverNow: serverNow.toISOString() };
-  } catch (err) {
-    if (err instanceof QueueStateReadError) console.error(`[queue] estado de facturación no disponible: ${err.code}`);
-    else console.error("[queue] estado de facturación no disponible:", err);
-    return { states: null, serverNow: null };
-  }
 }
 
 /**
