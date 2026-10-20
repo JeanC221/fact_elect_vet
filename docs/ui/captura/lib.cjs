@@ -13,7 +13,8 @@ const USERS = {
   employee: "recepcion.prueba@ejemplo.co",
   nueva: "nueva.prueba@ejemplo.co",
 };
-const VIEW = { width: 1366, height: 768 };
+const VIEW = { width: +(process.env.VIEW_W || 1366), height: +(process.env.VIEW_H || 768) };
+const HD = !process.env.VIEW_W; // con VIEW_W/VIEW_H no se hacen las variantes 1920
 const VIEW_HD = { width: 1920, height: 1080 };
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -159,11 +160,11 @@ async function open(role, { api = {}, storage = { catalogs: true }, viewport = V
 
 /** Screenshot at the current viewport (never full page). */
 async function shot(page, group, slug, meta, { hd = false } = {}) {
-  const file = `${group}-${slug}-1366.png`;
+  const file = `${group}-${slug}-${VIEW.width}.png`;
   await page.screenshot({ path: path.join(OUT, file), fullPage: false });
   manifest.push({ file, ...meta });
   console.log("  ✓", file);
-  if (hd) {
+  if (hd && HD) {
     const prev = page.viewportSize();
     await page.setViewportSize(VIEW_HD);
     await sleep(700);

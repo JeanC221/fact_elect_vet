@@ -8780,8 +8780,8 @@ lo necesario en consulta; no hay datos confiables de Cornerstone, Siigo ni Factu
 consulta** (ver cola, estado de una factura e historial; sin emitir, anular ni notas crédito); **Ajustes/Admin solo en PC**
 con aviso en pantalla pequeña. App nativa descartada. El login ya se adapta (`w-full max-w-[400px]`).
 
-- [ ] **16.1 — Medir** — Sonnet · capturas de todas las pantallas a 1024×768, 768×1024 y 390×844 con el script de
-  `docs/ui/captura/`; listado de qué desborda y dónde (archivo:línea). **No tocar `src/`.**
+- [x] **16.1 — Medir** — Sonnet · capturas de todas las pantallas a 1024×768, 768×1024 y 390×844 con el script de
+  `docs/ui/captura/`; listado de qué desborda y dónde (archivo:línea). **No tocar `src/`.** **Hecho:** 504 capturas + `docs/ui/antes/16.1/README.md`.
 - [ ] **16.2 — Mockups** — Opus · tarjetas nuevas en `docs/ui/mockups/`: cola en tarjetas (móvil), cola con columnas
   reducidas (tablet), drawers a pantalla completa, aviso «Use un computador» en Ajustes/Admin. Publicar y **parar** hasta
   el visto bueno de Jean.
