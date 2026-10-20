@@ -8403,7 +8403,25 @@ mismo script de captura). Merge a `main` solo con «mergea» de Jean.
   detalle no trae especie) y fecha `YYYY-MM-DD` (formato de fechas es de otra microtarea). Banners/errores (E-04…E-12)
   intactos: son 14.9. Capturas: `docs/ui/despues/14.8/` (38, grupo `drawer`) vs `docs/ui/antes/03-drawer-*`. Gates: `tsc` ✓ ·
   `vitest` 4244 ✓ (102 skipped) · `next build` ✓.
-- [ ] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
+- [x] **14.9 — Panel de emisión: errores y bloqueos** (E-04…E-12, M-10…M-16) — Sonnet · `QuickEditDrawer.tsx`, `EditLockNotice.tsx`, `EmissionModeBanner.tsx`, `page.tsx` (`:358,468`)
+  **Hecho (2026-10-20):** avisos del panel sobre `Alert`/`Button`, arriba del cuerpo (antes quedaban al final, bajo el scroll;
+  ahora el error se trae a la vista). E-09/M-10: título = mensaje traducido, texto de Siigo plegado en «Mensaje de Siigo
+  (textual)», botón «Corregir documento / Ajustar el pago / Corregir el correo» que enfoca el campo, pie «Reintentar emisión de $ X».
+  M-11: «payload» sale (`page.tsx`, error local con su texto). E-08/M-14: título «La DIAN rechazó la factura N», recuadro «Mensaje de la DIAN
+  (textual)», «Qué hacer», botón bloqueado «Rechazada: se corrige en Siigo Nube» (**nuevo en `canSubmit`: `!rejected`**; antes el botón seguía
+  activo hasta que el sondeo marcaba la fila). ⚠ E-08 verificado: la respuesta de emisión **sí** pasa `stamp` (`...response`), pero Siigo
+  no documenta en qué campo viene el motivo: se muestra `stamp.errors` y, si no, `stamp.observations`; sin ninguno el recuadro se omite.
+  E-10/M-13: «No sabemos si la factura se creó» + «Qué hacer» (30 min), botón → «Cerrar el panel», formulario atenuado; se quitó «No enviada —
+  reintentar» (`ErrorBanner`). E-07/M-12: sin `backdrop-blur`; progreso en el pie con «Reintentando: intento n de 5»; el `ErrorBanner` de la
+  página ya no repite error/reintento con el panel abierto. E-05/M-16: `EditLockNotice` con un solo texto, «Cerrar» / «La facturo yo». E-06:
+  fila ya facturada/en curso con título y botón «Cerrar»; el pie dice el motivo («No se puede emitir: ya está facturada»); `drawerRowStatus.ts` intacto.
+  E-11: `EmissionModeBanner` con `Alert` y «Reintentar» de 12 px; textos de `EMISSION_GATE_MESSAGES` intactos (14.20a). E-12: totales en grande y
+  casilla «Revisé las líneas: el valor a facturar es $ X» (mismo `netConfirmed`). E-04/M-15: recepción ve «Avise a administración» (sin enlace
+  a Ajustes), la línea se marca «Sin producto en Siigo»; administración conserva el texto con enlace (`isAdmin` de la cookie `vet_role`,
+  solo UI). Tests: `editLockController.test.ts` cambia a propósito (textos E-05), `QuickEditDrawer.test.ts` (E-04 admin/recepción) y 8
+  casos nuevos (E-04…E-12). Desvío: «Otro caso:» del mockup es rótulo de la maqueta, no texto. Capturas: `docs/ui/despues/14.9/` (38, grupo
+  `drawer`, 0 fallos; se tomaron como admin, por eso E-04 muestra el enlace) vs `docs/ui/antes/03-drawer-*`.
+  Gates: `tsc` ✓ · `vitest` 4253 ✓ (102 skipped) · `next build` ✓.
 - [ ] **14.10 — Toasts con tono** (H-10, E-13, M-19, M-25, M-33) — Sonnet · `page.tsx` (cada `setToast` declara tono)
 - [ ] **14.11 — Historial** (H-01…H-06) — Sonnet · `InvoiceHistory.tsx`, `HistoryFilterBar.tsx`, `InvoiceSnapshotDrawer.tsx`, `StatusBadge.tsx`
 - [ ] **14.12 — Anular y NC parcial** (H-07…H-09, H-13, M-22, M-23, M-26, M-29) — **Opus** (flujo irreversible; `/code-review high`) · `CreditNoteModal.tsx`, `PartialCreditNoteDrawer.tsx`, `page.tsx`

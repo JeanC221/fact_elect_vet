@@ -48,14 +48,8 @@ export function ErrorBanner({
 
   if (!error) return null;
 
-  // "save_draft" (service_unavailable) means Siigo never accepted the
-  // request after retries — nothing was created, no draft exists anywhere.
-  // This is a failure to surface clearly, not a success state: it must never
-  // render with the success (green/check) styling used elsewhere in the app
-  // for a real Siigo-confirmed draft.
   const Icon = error.severity === "warning" ? RefreshCw : AlertTriangle;
   const label = ACTION_LABELS[error.quickAction];
-  const saveDraft = error.quickAction === "save_draft";
 
   return (
     <Alert
@@ -63,15 +57,10 @@ export function ErrorBanner({
       icon={<Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
       title={error.message}
       actions={
-        label || saveDraft ? (
-          <>
-            {label && (
-              <Button variant="secondary" size="sm" onClick={() => onQuickAction(error.quickAction)}>
-                {label}
-              </Button>
-            )}
-            {saveDraft && <span className="font-semibold">No enviada — reintentar</span>}
-          </>
+        label ? (
+          <Button variant="secondary" size="sm" onClick={() => onQuickAction(error.quickAction)}>
+            {label}
+          </Button>
         ) : undefined
       }
       onDismiss={onDismiss}
