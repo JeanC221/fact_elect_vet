@@ -75,7 +75,7 @@ Ventana sugerida: fuera de horario de atención. **Desde C-09 hasta terminar C-1
 | `SIIGO_SANDBOX_MODE` | verificar ausente | Borrada por Jean el 2026-10-14; la app no la lee |
 | `PROVET_BASE_URL` | **cambiar** | URL del tenant 5904 que dé Provet, formato `https://<host>/5904/api/0.1` |
 | `PROVET_TOKEN_URL`, `PROVET_CLIENT_ID`, `PROVET_CLIENT_SECRET` | **cambiar** | OAuth2 de producción |
-| `PROVET_API_KEY` | **cambiar** | Solo la usa el semáforo de salud |
+| `PROVET_API_KEY` | **borrar** (si existe) | Ya no se lee (2026-10-20): el semáforo de Provet usa el mismo OAuth2 que la cola |
 | `JWT_SECRET`, `DATABASE_URL`, `SUPABASE_DB_CA_CERT`, `CRON_SECRET` | **no tocar** | Cambiar `JWT_SECRET` cierra todas las sesiones; `CRON_SECRET` debe seguir igual al secreto de GitHub |
 | `RECONCILE_AUTO_RELEASE` | dejar sin definir (apagada) | Se activa tras ≥ 1 semana de cron en verde (decisión de Jean, T6) |
 | `LEGACY_SHARED_LOGIN`, `ADMIN_PASSWORD_HASH`, `ADMIN_EMAIL`, `EMPLOYEE_*` | verificar ausentes | Borradas el 2026-10-13; el código ya no las lee |

@@ -9282,6 +9282,15 @@ M.10 → M.11. Merge a `main` solo con «mergea» de Jean; el bloque de segurida
   ignoran) y 6 ajustados. Gates: `tsc` 0 · `vitest` **4.355** + 102 saltados · build exit 0. Sin cambios en autenticación,
   rutas ni variables de Vercel. No verificado: que «Guardar modo de emisión» no dependa de esos campos más allá del esquema
   (el esquema era lo único que los leía).
+- [x] **C-UX3 — Semáforo de Provet con falso «No responde»** — Sonnet · **Hecho (2026-10-20).** Jean vio en Ajustes → Conexiones
+  «Provet Cloud · No responde» con la cola cargando bien. Causa (código, no observada en producción): `checkHealth` hacía un GET
+  **sin OAuth** a `PROVET_BASE_URL` (la raíz de la API) con `x-api-key` de `PROVET_API_KEY` y exigía 2xx; el tenant 5904 no
+  responde 2xx a la raíz sin Bearer, mientras la cola usa OAuth2. Arreglo: `checkProvetHealth` = token OAuth2 de la cola
+  (`getProvetAccessToken`, en caché) + una lectura autenticada de 1 registro (`/consultation/?page=1&page_size=1`); si el token
+  falla o la lectura no es 2xx, «No responde». `PROVET_API_KEY` deja de leerse (quitada de README y `.env.example`; en Vercel puede
+  borrarse). Costo: 1 llamada a `/consultation/` por comprobación (cupo 100/min) con Ajustes abierta. Tests: +3 y 3 ajustados.
+  Gates: `tsc` 0 · `vitest` 4.357 + 102 saltados · build exit 0. **No verificado:** el detalle real de Jean (el desplegable «Detalle técnico»
+  no se vio) ni la respuesta del tenant a la raíz (esta sesión no alcanza Provet): confirmar en producción tras el despliegue.
 - [ ] **M.12 — Simulacro con PCs reales** — 👤 **Jean** (guía Opus)
   - El primer día de producción, con una consulta real lista para facturar: 2 PCs pulsan «Emitir Factura» a la vez; se
     comprueba 1 factura en Siigo, el texto en el otro PC y el claim. Sin emisiones de prueba en producción.

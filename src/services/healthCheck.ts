@@ -1,4 +1,5 @@
 import { getSiigoAccessToken, SiigoAuthError, type SiigoCredentials } from "./siigoAuth";
+import { getProvetAccessToken } from "./provetAuth";
 import type { ServiceState, ServiceName, ServiceHealth, HealthReport } from "@/schemas/health";
 
 /** Re-export client-safe schema + types (server callers keep one import). */
@@ -78,6 +79,45 @@ function provetBaseUrl(): string | null {
   return process.env.PROVET_BASE_URL ?? null;
 }
 
+/**
+ * Provet health the way the queue talks to Provet: OAuth2 token (cached, single-flight) + one authenticated one-record
+ * read. The previous check was an unauthenticated GET of the API root, which a real tenant answers with 401/404 — so the
+ * semaphore said «No responde» while the queue loaded fine (2026-10-20, tenant 5904). Never throws.
+ */
+export async function checkProvetHealth(
+  baseUrl: string,
+  getToken: () => Promise<string> = getProvetAccessToken,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ServiceHealth> {
+  const checkedAt = new Date().toISOString();
+  const offline = (): ServiceHealth => ({
+    name: "provet", label: LABELS.provet, state: "offline", latencyMs: null, detail: DETAIL.offline, checkedAt,
+  });
+  let token: string;
+  try {
+    token = await getToken();
+  } catch {
+    return offline();
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const start = Date.now();
+  try {
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/consultation/?page=1&page_size=1`, {
+      method: "GET",
+      signal: controller.signal,
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    });
+    const latencyMs = Date.now() - start;
+    const state = stateFromResponse(res.ok, latencyMs);
+    return { name: "provet", label: LABELS.provet, state, latencyMs, detail: DETAIL[state], checkedAt };
+  } catch {
+    return offline();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Siigo health via real OAuth token request. Never throws: online or offline with error message. */
 export async function checkSiigoHealth(credentials?: SiigoCredentials): Promise<ServiceHealth> {
   const name: ServiceName = "siigo";
@@ -103,12 +143,10 @@ export async function checkSiigoHealth(credentials?: SiigoCredentials): Promise<
 }
 
 export async function checkHealth(credentials?: SiigoCredentials): Promise<HealthReport> {
-  const provetApiKey = process.env.PROVET_API_KEY;
-  const provetHeaders = provetApiKey ? { "x-api-key": provetApiKey } : undefined;
   const provetUrl = provetBaseUrl();
   const [provet, siigo] = await Promise.all([
     provetUrl
-      ? checkService("provet", provetUrl, fetch, provetHeaders)
+      ? checkProvetHealth(provetUrl)
       : Promise.resolve<ServiceHealth>({
           name: "provet",
           label: LABELS.provet,
