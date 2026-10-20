@@ -1,5 +1,8 @@
 # Fase P — Pagos reales: pago dividido, anticipos, crédito (diseño)
 
+> **Revisado el 2026-10-20 por `docs/AUDIT_REPORT.md` §18:** la clínica cobra todas las ventas con recibo de caja de
+> anticipo; las secciones sobre anticipos (casos 2–3, P-04/P-06, P.7/P.8) quedan reemplazadas por §18.
+
 Planificación del 2026-10-20 (Opus, sesión de solo planificación, rama `claude/great-ride-8ekqyr`, base `f01e46f`).
 **No se tocó `src/`.** Microtareas en `docs/AUDIT_REPORT.md` §17. Mockup: `docs/ui/mockups/10-pagos.html`
 (fuente `_src/10-pagos.body.html`), **pendiente de aprobación de Jean antes de implementar cualquier UI**.
