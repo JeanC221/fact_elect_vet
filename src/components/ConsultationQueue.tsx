@@ -4,7 +4,7 @@ import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
-import { AlertTriangle, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { Button } from "@/components/ui/Button";
@@ -306,30 +306,19 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             queueSubtitle(queueFilter, counts, search.trim() !== "", filtered.length, syncWindowDays, listAsOf)
           )}
         </span>
+        {hiddenInvoiced > 0 && queueFilter !== "pending" && (
+          <span className="text-[13px] text-muted">
+            {onShowHistory ? (
+              <button type="button" onClick={onShowHistory} className="text-clinical-blue underline-offset-2 hover:underline">
+                {hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"} · ver en el Historial
+              </button>
+            ) : (
+              <>{hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"}</>
+            )}
+          </span>
+        )}
         <span className="flex-1" />
         <AyudaBoton pantalla="cola" />
-        <label className="flex items-center gap-1.5 text-[13px] text-muted max-sm:w-full max-sm:basis-full">
-          <span className="whitespace-nowrap">Ordenar por</span>
-          <select
-            value={findSortChoice(QUEUE_SORT_CHOICES, sort)?.id ?? "custom"}
-            onChange={(e) => { const c = QUEUE_SORT_CHOICES.find((x) => x.id === e.target.value); if (c) { setSort(c.sort); setPage(1); } }}
-            className="h-8 rounded-md border border-input-border bg-pure-white px-2 text-[13px] text-slate-text max-sm:flex-1"
-          >
-            {findSortChoice(QUEUE_SORT_CHOICES, sort) === null && <option value="custom" disabled>Según la columna elegida</option>}
-            {QUEUE_SORT_CHOICES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
-          </select>
-        </label>
-        <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
-          <span className="sr-only">Buscar en la cola</span>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Cliente, paciente o n.º de consulta"
-            className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
-          />
-        </label>
         {onRefresh && (
           <Button variant="secondary" className="max-lg:h-9" onClick={onRefresh} disabled={isRefreshing || loadingEmpty}>
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar desde Provet
@@ -358,7 +347,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         </div>
       )}
 
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-grid-line bg-toolbar px-4 py-2">
         <SegmentedControl
           label="Filtrar la cola"
           value={queueFilter}
@@ -383,18 +372,29 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             Se facturan en Siigo Nube. Desde la fecha de inicio de la app (Ajustes), se factura aquí.
           </span>
         )}
-        <span className="flex-1" />
-        {hiddenInvoiced > 0 && queueFilter !== "pending" && (
-          <span className="text-[13px] text-muted">
-            {onShowHistory ? (
-              <button type="button" onClick={onShowHistory} className="text-clinical-blue underline-offset-2 hover:underline">
-                {hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"} · ver en el Historial
-              </button>
-            ) : (
-              <>{hiddenInvoiced} {hiddenInvoiced === 1 ? "ya facturada" : "ya facturadas"}</>
-            )}
-          </span>
-        )}
+        <label className="relative ml-auto max-sm:w-full max-sm:basis-full">
+          <span className="sr-only">Ordenar por</span>
+          <ArrowUpDown className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+          <select
+            value={findSortChoice(QUEUE_SORT_CHOICES, sort)?.id ?? "custom"}
+            onChange={(e) => { const c = QUEUE_SORT_CHOICES.find((x) => x.id === e.target.value); if (c) { setSort(c.sort); setPage(1); } }}
+            className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2 text-[13px] text-slate-text"
+          >
+            {findSortChoice(QUEUE_SORT_CHOICES, sort) === null && <option value="custom" disabled>Según la columna elegida</option>}
+            {QUEUE_SORT_CHOICES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
+          </select>
+        </label>
+        <label className="relative min-w-[200px] flex-[1_1_300px] max-w-[460px] max-sm:w-full max-sm:max-w-none max-sm:basis-full">
+          <span className="sr-only">Buscar en la cola</span>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder="Cliente, paciente o n.º de consulta"
+            className="h-8 w-full rounded-md border border-input-border bg-pure-white pl-8 pr-2.5 text-[13px] text-slate-text placeholder:text-muted"
+          />
+        </label>
       </div>
 
       <div className="scrollbar-thin flex-1 overflow-auto">
