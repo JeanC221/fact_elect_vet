@@ -1,0 +1,278 @@
+<style>
+/* Ayuda — solo lo nuevo respecto a app.css. */
+.app .h-help { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--blue-soft-border);
+  background: var(--blue-soft); color: #0B3D91; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.app .h-help .ic { width: 16px; height: 16px; }
+.app .h-help.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.app .h-q { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--input-border);
+  background: var(--white); color: #0B3D91; font-size: 12px; font-weight: 700; cursor: pointer; padding: 0; vertical-align: middle; margin-left: 4px; line-height: 1; }
+.app .h-q.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.app .h-anchor { position: relative; display: inline-flex; align-items: center; }
+.app .h-pop { position: absolute; z-index: 40; top: calc(100% + 8px); left: -12px; width: 300px; background: var(--white); border: 1px solid var(--blue); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15,23,42,.18); padding: 10px 12px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--text); white-space: normal; text-align: left; }
+.app .h-pop::before { content: ""; position: absolute; top: -6px; left: 18px; width: 10px; height: 10px; background: var(--white); border-left: 1px solid var(--blue); border-top: 1px solid var(--blue); transform: rotate(45deg); }
+.app .h-pop .more { display: block; margin-top: 6px; font-size: 12px; color: var(--blue); }
+.app .h-pop.up { top: auto; bottom: calc(100% + 8px); }
+.app .h-pop.up::before { top: auto; bottom: -6px; transform: rotate(225deg); }
+.app .h-sec { display: flex; flex-direction: column; gap: 6px; }
+.app .h-sec h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+.app .h-sec p { margin: 0; font-size: 14px; }
+.app .h-sec ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.app .h-st { width: 100%; border-collapse: collapse; font-size: 13px; }
+.app .h-st td { padding: 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.app .h-st td:first-child { width: 150px; padding-right: 10px; }
+.app .h-rev { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 4px; border: 1px dashed #D97706; color: var(--warn-text); background: var(--warn-bg); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.app .h-pend { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px dashed var(--input-border); color: var(--muted); font-size: 12px; font-weight: 600; }
+.app .h-fail { border: 1px solid var(--err-border); background: #FFF5F5; border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+.app .h-page { display: grid; grid-template-columns: 220px 1fr; gap: 20px; padding: 16px 24px; flex: 1; min-height: 0; overflow: hidden; }
+.app .h-idx { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.app .h-idx a { padding: 6px 10px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.app .h-idx a[aria-current="true"] { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.app .h-idx .grp { margin: 10px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
+.app .h-doc { background: var(--white); border: 1px solid var(--line); border-radius: 6px; padding: 16px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+.app .h-doc h1 { margin: 0; font-size: 20px; }
+.app .h-card { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.app .h-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.app .h-note { font-size: 12px; color: var(--muted); }
+.app .h-full { position: absolute; inset: 0; background: var(--white); z-index: 30; display: flex; flex-direction: column; }
+@container app (max-width: 639px) { .app .h-hide-m { display: none !important; } }
+</style>
+
+<section class="pg-intro">
+  <h1>Ayuda en la app (propuesta)</h1>
+  <p><b>Estado: mockups para aprobar, sin código.</b> Paso 3 del encargo de ayuda. Aquí se ve <b>cómo se vería</b> el botón «¿Cómo funciona?», el panel de ayuda, el «?» con su globo y la página <code>/ayuda</code>. Los textos de verdad están en <code>docs/ayuda/TEXTOS.md</code> (inventario en <code>docs/ayuda/INVENTARIO.md</code>). Jean: apruebe o corrija <b>por tarjeta</b> (A-01…A-07) y responda las preguntas de abajo; no se toca <code>src/</code> hasta entonces.</p>
+  <p><span class="h-rev" style="display:inline-flex;font-size:11px;font-weight:700;padding:0 6px;border:1px dashed #D97706;border-radius:4px;background:#FFF3CD;color:#664D03">⚑ por revisar</span> marca los textos fiscales o contables: los aprueban Jean y la dueña/contadora antes de publicarse. <b>Pagos y formas de pago: «Ayuda pendiente»</b> (decisión C1/C2, §18.9b).</p>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-01</span><h2>Botón «¿Cómo funciona?» en cada pantalla (aquí, la Cola)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué es</b><ul>
+      <li>Un botón <b>azul claro con texto</b> (no solo un ícono: una persona nueva no adivina qué hace un «?» suelto) en la cabecera de cada panel: Cola, Historial, Notas crédito, Ajustes, Credenciales, Catálogo, Mi perfil. Mismo lugar siempre: a la derecha del título, antes del buscador.</li>
+      <li>En celular (&lt;640) el texto se acorta a <b>«Ayuda»</b>.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Hoy no hay ninguna ayuda contextual (inventario §4.6). Jean pidió que sirva aunque cambie el personal: debe verse sin buscar.</li>
+    </ul></div>
+    <div><b>Cómo se implementa</b><ul>
+      <li>Componente <code>AyudaBoton</code> (<code>&lt;button aria-haspopup="dialog"&gt;</code>) que abre el panel de A-02. El texto sale de <code>src/content/ayuda.ts</code> por id de pantalla.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:employee:prod:Camila Ficticia}}
+    {{TABS:queue:3}}
+    <main class="x-main" style="padding-top:0"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">22 por facturar · últimos 30 días</span><span class="grow"></span>
+        <button class="h-help mark">{{I:question}}¿Cómo funciona?</button>
+        <div class="x-input" style="width:300px;height:32px">{{I:search}}&nbsp;Cliente, paciente o n.º de consulta</div>
+        <button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="row" style="padding:8px 16px;border-bottom:1px solid var(--line)"><div class="x-seg"><button aria-pressed="true">Por facturar (22)</button><button aria-pressed="false">Sin finalizar en Provet (6)</button><button aria-pressed="false">Todas (31)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:6}}</tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-02</span><h2>Panel de ayuda de la Cola</h2></div>
+  <div class="pg-why">
+    <div><b>Estructura (igual en todas las pantallas)</b><ul>
+      <li><b>Para qué sirve</b> (1 frase) · <b>Pasos</b> (máx. 5) · <b>Qué significa cada estado</b> (insignia real + qué hacer) · <b>Si algo falla</b> (con «avise a administración» donde corresponde) · pie «Ver la guía completa».</li>
+      <li>Es el <code>Drawer</code> existente (480 px, Esc cierra, foco atrapado y devuelto al botón). <b>No tapa la cola</b>: la lista sigue visible detrás y se puede consultar mientras se lee.</li>
+    </ul></div>
+    <div><b>Por qué así</b><ul>
+      <li>Reutiliza <code>Drawer</code> y <code>useDialogBehavior</code> (T14): teclado, Esc y foco ya resueltos.</li>
+      <li>Las insignias del panel son las mismas de la tabla: así la persona reconoce lo que ve. El texto no se copia a mano: <code>ayuda.ts</code> referencia el estado y el test falla si falta uno.</li>
+    </ul></div>
+    <div><b>Texto</b><ul><li>Borrador completo en <code>TEXTOS.md</code> → «Cola de consultas». Aquí se muestran los estados más usados; el panel real lista todos (11).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:employee:prod:Camila Ficticia}}
+    {{TABS:queue:3}}
+    <main class="x-main" style="padding-top:0"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">22 por facturar</span><span class="grow"></span><button class="h-help on">{{I:question}}¿Cómo funciona?</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:8}}</tbody></table></div>
+    </section></main>
+    <div class="x-backdrop"></div>
+    <aside class="x-drawer" role="dialog" aria-label="Ayuda: Cola de consultas">
+      <div class="x-drawer-h"><div class="grow"><h3>Cómo funciona la Cola de consultas</h3></div><button class="x-btn icon" aria-label="Cerrar">{{I:x}}</button></div>
+      <div class="x-drawer-b">
+        <div class="h-sec"><h4>Para qué sirve</h4><p>Muestra las consultas de Provet de los últimos días para que usted elija cuáles facturar.</p></div>
+        <div class="h-sec"><h4>Pasos</h4><ol><li>Busque por cliente, paciente o número.</li><li>Revise que el estado diga <b>«Por facturar»</b>.</li><li>Pulse <b>«Facturar»</b>.</li><li>Complete el panel y emita.</li><li>La fila sale sola de la lista cuando queda facturada.</li></ol></div>
+        <div class="h-sec"><h4>Qué significa cada estado</h4>
+          <table class="h-st"><tbody>
+            <tr><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td>Provet la finalizó y nadie la ha facturado. <b>Puede facturarla.</b></td></tr>
+            <tr><td><span class="x-badge warn">{{I:clock}}Sin finalizar en Provet</span></td><td>La venta sigue abierta en Provet. Cuando la finalicen allá, pasa sola a «Por facturar».</td></tr>
+            <tr><td><span class="x-badge neutral">{{I:receipt}}Ya facturada en Siigo</span></td><td>Alguien la facturó a mano en Siigo Nube. <b>No la emita aquí</b>: saldría duplicada.</td></tr>
+            <tr><td><span class="x-badge neutral">{{I:inbox}}Anterior al inicio de la app</span> <span class="h-rev">⚑ por revisar</span></td><td>Provet la finalizó antes de la fecha de inicio. Se factura en Siigo Nube.</td></tr>
+            <tr><td><span class="x-badge warn">{{I:pencil}}La está revisando Camila</span></td><td>Otra persona la tiene abierta. Puede abrirla, pero pregúntele antes: si las dos emiten, solo vale la primera.</td></tr>
+            <tr><td><span class="x-badge info">{{I:loader}}Emitiendo</span></td><td>Se está facturando ahora. Espere.</td></tr>
+            <tr><td><span class="x-badge err">{{I:octagon}}Resultado sin confirmar</span></td><td><b>No la facture de nuevo.</b> La app lo comprueba sola. Si a los 30 minutos sigue igual, avise a administración.</td></tr>
+            <tr><td><span class="x-badge err">{{I:octagon}}Rechazada por la DIAN</span> <span class="h-rev">⚑ por revisar</span></td><td>No tiene validez. Se corrige y reenvía <b>desde Siigo Nube</b>, no aquí.</td></tr>
+          </tbody></table>
+          <span class="h-note">(Faltan en este mockup: Facturada, Anulación sin confirmar, Sin verificar, Sin fecha de finalización. El panel real las incluye.)</span></div>
+        <div class="h-sec"><h4>Si algo falla</h4><div class="h-fail"><b>«Este equipo no tiene conexión»</b> → revise el internet. <b>«Provet no responde»</b> → espere; la lista reintenta sola. <b>«Sin verificar»</b> → espere o recargue. <b>Cualquier cosa que dure más de 30 minutos → avise a administración.</b></div></div>
+      </div>
+      <div class="x-drawer-f"><div class="row" style="justify-content:space-between"><a href="#" style="color:var(--blue);font-size:13px">Ver la guía completa →</a><button class="x-btn secondary">Cerrar</button></div></div>
+    </aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-03</span><h2>Ayuda dentro del panel «Facturar consulta» ⚠ decisión</h2></div>
+  <div class="pg-why">
+    <div><b>Problema</b><ul><li>El panel de emisión ya es un <code>Drawer</code>. Abrir otro encima apila dos paneles y confunde el foco; cerrar el de ayuda con Esc no debe cerrar el formulario.</li></ul></div>
+    <div><b>Propuesta (recomendada)</b><ul>
+      <li>Botón «¿Cómo funciona?» en la cabecera del panel. Al pulsarlo, <b>el cuerpo cambia a la ayuda</b> (el formulario sigue montado y conserva lo escrito) y aparece «← Volver al formulario». El pie con «Emitir» se oculta mientras se lee.</li>
+      <li>Mientras se emite, el botón se deshabilita (no se puede cambiar de vista).</li>
+    </ul></div>
+    <div><b>Alternativa descartada</b><ul><li>Segundo drawer encima: dos trampas de foco y Esc ambiguo. <b>Pregunta Q2.</b></li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:employee:prod:Camila Ficticia}}
+    {{TABS:queue:3}}
+    <main class="x-main" style="padding-top:0"><section class="x-panel fill"><div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:8:sel}}</tbody></table></div></section></main>
+    <div class="x-backdrop"></div>
+    <aside class="x-drawer" role="dialog" aria-label="Ayuda: Facturar consulta">
+      <div class="x-drawer-h"><div class="grow"><h3>Facturar consulta #48210</h3><div class="t13 mut">Ayuda del panel</div></div><button class="h-help on">{{I:question}}¿Cómo funciona?</button><button class="x-btn icon" aria-label="Cerrar">{{I:x}}</button></div>
+      <div class="x-drawer-b">
+        <a href="#" class="row gap4 t13" style="color:var(--blue)">{{I:back}}Volver al formulario</a>
+        <div class="h-sec"><h4>Para qué sirve</h4><p>Revisar los datos del cliente y del pago y enviar la factura electrónica a Siigo y a la DIAN. <span class="h-rev">⚑ por revisar</span></p></div>
+        <div class="h-sec"><h4>Pasos</h4><ol><li>Revise cliente, documento y correo.</li><li>Elija la forma de pago.</li><li>Compruebe que dice <b>«Cuadra»</b>.</li><li>Pulse <b>«Emitir factura de $ X»</b> (o Ctrl+Enter).</li><li>Espere hasta 2 minutos; no cierre ni recargue.</li></ol></div>
+        <div class="h-sec"><h4>¿Por qué el botón está apagado?</h4><p>El panel lo dice en <b>«Para emitir falta:»</b>, con un enlace a cada campo. Otras causas: producto sin Siigo, totales que no cuadran (marque «Revisé las líneas»), Provet cambió la consulta, modo sin confirmar, ya facturada o rechazada.</p></div>
+        <div class="h-sec"><h4>Si algo falla</h4>
+          <div class="h-fail"><b>«No sabemos si la factura se creó»</b> → <b>no la emita otra vez</b>. Cierre el panel; la fila dirá «Facturada» o volverá a «Por facturar». A los 30 minutos sin cambio, <b>avise a administración</b>. <span class="h-rev">⚑ por revisar</span></div>
+          <div class="h-fail"><b>«La DIAN rechazó la factura»</b> → no la emita aquí: se corrige y reenvía desde Siigo Nube. <span class="h-rev">⚑ por revisar</span></div>
+          <div class="h-fail"><b>Producto sin Siigo / falta configuración</b> → <b>avise a administración</b>; recepción no puede arreglarlo.</div></div>
+      </div>
+      <div class="x-drawer-f"><button class="x-btn secondary block">Volver al formulario</button></div>
+    </aside>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-04</span><h2>«?» con globo junto a los términos que confunden</h2></div>
+  <div class="pg-why">
+    <div><b>Reglas</b><ul>
+      <li>El «?» es un <b>botón</b> de 20 px (24 px de zona táctil), con <code>aria-label="Qué es: Estado en la DIAN"</code>. Se abre con clic, Enter o Espacio (no solo al pasar el mouse: en tablet no hay mouse).</li>
+      <li>Globo: máx. <b>2 frases</b>, 300 px, Esc lo cierra y devuelve el foco al «?»; clic fuera cierra. <code>aria-describedby</code> mientras está abierto. Un solo globo abierto a la vez.</li>
+      <li>Contraste: texto #1A202C sobre blanco (16:1); borde y ícono azul #0B3D91 (8,6:1); el «?» tiene borde #8090A6 (3,25:1, igual que los campos).</li>
+      <li>«Ver más» del globo abre el panel de la pantalla en la sección del término (no una página nueva).</li>
+    </ul></div>
+    <div><b>Dónde va (lista cerrada, 17 términos)</b><ul><li>Ver la tabla «Términos que llevan ?» de <code>TEXTOS.md</code>. Se pone en: filtros de la cola, columna «Estado», «Estado en la DIAN», «Plazo», «Valor pagado», «Dirección, ciudad y responsabilidad», etiqueta de modo, «Inicio de la app», «Código de respaldo», «Emisiones bloqueadas». No en todo: un «?» por cada palabra sería ruido.</li></ul></div>
+    <div><b>Mantenimiento</b><ul><li>Cada «?» lleva un <code>term="…"</code>; el test falla si el término no está definido en <code>ayuda.ts</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:employee:test:Camila Ficticia}}
+    {{TABS:history:3}}
+    <main class="x-main" style="padding-top:0"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Historial de facturas</h2><span class="sub">37 documentos</span><span class="grow"></span><button class="h-help">{{I:question}}¿Cómo funciona?</button></div>
+      <div class="x-tablewrap" style="overflow:visible"><table class="x-table"><thead><tr><th>Documento</th><th>Cliente</th><th class="num">Total</th>
+        <th><span class="h-anchor">Estado en la DIAN<button class="h-q on" aria-label="Qué es: Estado en la DIAN" aria-expanded="true">?</button>
+          <span class="h-pop" role="dialog">Dice si la DIAN ya aceptó el documento. Solo una factura <b>«Aceptada»</b> tiene validez legal. <span class="h-rev">⚑ por revisar</span><a class="more" href="#">Ver más en la ayuda →</a></span></span></th>
+        <th class="actions">Acciones</th></tr></thead>
+        <tbody>
+          <tr><td><b>FV-1-2061</b></td><td>María Pérez Prueba</td><td class="num">$ 85.000</td><td><span class="x-badge ok">{{I:check}}Aceptada</span></td><td class="actions"></td></tr>
+          <tr><td><b>FV-1-2060</b></td><td>Juan Gómez Ficticio</td><td class="num">$ 113.000</td><td><span class="x-badge warn">{{I:clock}}Esperando respuesta</span><button class="h-q" aria-label="Qué es: Esperando respuesta">?</button></td><td class="actions"></td></tr>
+          <tr><td><b>FV-1-2059</b></td><td>Andrea Rojas Demo</td><td class="num">$ 100.000</td><td><span class="x-badge err">{{I:octagon}}Rechazada</span></td><td class="actions"></td></tr>
+        </tbody></table></div>
+      <div style="padding:16px"><div class="h-card"><b>Otros «?» (cerrados) de esta misma pantalla</b>
+        <span class="row gap12">Etiqueta de modo <span class="h-anchor"><span class="x-mode test">{{I:alert}}Pruebas · no van a la DIAN</span><button class="h-q" aria-label="Qué es: modo Pruebas y Producción">?</button></span>
+        &nbsp;·&nbsp; Valor pagado <button class="h-q" aria-label="Qué es: Valor pagado">?</button> &nbsp;·&nbsp; Plazo <button class="h-q" aria-label="Qué es: Plazo">?</button> &nbsp;·&nbsp; Inicio de la app <button class="h-q" aria-label="Qué es: Inicio de la app">?</button></span>
+        <span class="h-note">Los globos de modo, valor pagado, plazo e inicio de la app están redactados en <code>TEXTOS.md</code> (fila de cada término).</span></div></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-05</span><h2>Página <code>/ayuda</code> — guía rápida para recepción</h2></div>
+  <div class="pg-why">
+    <div><b>Qué es</b><ul>
+      <li>Entrada nueva «Ayuda» en el menú (última, antes de «Cerrar sesión»). Dos pestañas: <b>Recepción</b> y <b>Administración</b>. Lo ve cualquiera con sesión; administración no es un secreto, solo está separado para no abrumar a recepción.</li>
+      <li>Índice a la izquierda; cada tema = la misma ayuda del panel (misma fuente, <code>ayuda.ts</code>), así no se desactualizan dos copias.</li>
+      <li>Arriba: «Su día en 5 pasos» y «Cuando algo sale mal: no repita, avise».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Jean: debe servir aunque cambie el personal → una persona nueva necesita un lugar para leer todo de corrido, no solo el panel de cada pantalla.</li></ul></div>
+    <div><b>Fuera de alcance</b><ul><li>Buscador, vídeos, chat. Sin librerías ni CDNs (CSP). Se puede imprimir (CSS de impresión) para pegar en recepción.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#">{{I:home}}Inicio</a><a href="#">{{I:gear}}Ajustes</a><a href="#">{{I:user}}Mi perfil</a><a href="#" aria-current="page">{{I:question}}Ayuda</a><span class="sp"></span>{{MODE:prod}}<a href="#">{{I:logout}}Cerrar sesión</a></header>
+    <div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="true">Recepción</button><button class="x-tab" role="tab" aria-selected="false">Administración</button></div>
+    <div class="h-page">
+      <nav class="h-idx" aria-label="Temas"><span class="grp">Empiece aquí</span><a href="#" aria-current="true">Su día en 5 pasos</a><a href="#">Si algo sale mal</a><span class="grp">Pantallas</span><a href="#">Cola de consultas</a><a href="#">Facturar una consulta</a><a href="#">Historial</a><a href="#">Anular una factura</a><a href="#">Notas crédito</a><a href="#">Entrar y contraseña</a><span class="grp">Referencia</span><a href="#">Glosario (A–Z)</a><a href="#">Pagos <span class="h-pend">pendiente</span></a></nav>
+      <article class="h-doc">
+        <h1>Su día en 5 pasos</h1>
+        <ol class="h-sec" style="padding-left:20px;font-size:14px;gap:6px;display:flex;flex-direction:column;margin:0"><li><b>Entre</b> con su correo. La sesión dura 8 horas.</li><li>Mire <b>«Por facturar»</b> en la Cola de consultas.</li><li><b>Facture</b> con «Facturar»: revise datos, pago, y emita.</li><li>Si una fila dice <b>«sin confirmar»</b> o <b>«rechazada»</b>, <b>no repita la factura</b>: avise a administración.</li><li>Una vez al día, revise la pestaña <b>«Notas crédito»</b>: las que dicen «Vencida» van primero. <span class="h-rev">⚑ por revisar</span></li></ol>
+        <div class="h-grid"><div class="h-card"><b>¿Dudas con un estado?</b><span>Cada estado de la Cola y del Historial tiene su explicación en <a href="#">Cola de consultas</a> e <a href="#">Historial</a>.</span></div><div class="h-card"><b>¿Persona nueva?</b><span>Administración le da una contraseña temporal; al entrar la cambia (mínimo 10 caracteres). <a href="#">Entrar y contraseña</a></span></div></div>
+        <div class="x-alert" style="background:var(--warn-bg);border-color:#E9C46A;color:var(--warn-text)">{{I:alert}}<div><div class="t">Regla de oro</div><div class="d">Si no sabe si una factura se creó, <b>no la emita otra vez</b>. Duplicar una factura ante la DIAN no se puede deshacer. <span class="h-rev">⚑ por revisar</span></div></div></div>
+        <span class="h-note">Última revisión de estos textos: pendiente de aprobación · fuente única: <code>src/content/ayuda.ts</code></span>
+      </article>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame>
+  <div class="pg-state-h"><span class="pg-id">A-06</span><h2><code>/ayuda</code> — administración, con «cuidado» y «Ayuda pendiente»</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia respecto a recepción</b><ul>
+      <li>Rutina de administración (modo, Estado DIAN, bloqueos, catálogo, auditoría).</li>
+      <li>Cada tema fiscal lleva el recuadro <b>«Cuidado»</b> en ámbar (p. ej. «Sin fecha de inicio, en Producción nadie puede facturar»).</li>
+      <li><b>Pagos y formas de pago</b>: tarjeta gris «Ayuda pendiente» con el motivo, sin texto inventado.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>El desbloqueo de emisiones y el cambio de modo son lo único irreversible o con efecto en la DIAN; deben tener su advertencia donde se lee de corrido, no solo en el botón.</li></ul></div>
+  </div>
+  <template class="frame">
+    <header class="x-nav"><span class="brand">Facturación · 38 Plus</span><a href="#">{{I:home}}Inicio</a><a href="#">{{I:gear}}Ajustes</a><a href="#">{{I:key}}Credenciales</a><a href="#">{{I:list}}Catálogo</a><a href="#">{{I:user}}Mi perfil</a><a href="#" aria-current="page">{{I:question}}Ayuda</a><span class="sp"></span>{{MODE:prod}}<a href="#">{{I:logout}}Cerrar sesión</a></header>
+    <div class="x-tabs" role="tablist"><button class="x-tab" role="tab" aria-selected="false">Recepción</button><button class="x-tab" role="tab" aria-selected="true">Administración</button></div>
+    <div class="h-page">
+      <nav class="h-idx" aria-label="Temas"><span class="grp">Empiece aquí</span><a href="#">Rutina de administración</a><span class="grp">Pantallas</span><a href="#" aria-current="true">Inicio de la app</a><a href="#">Credenciales y modo</a><a href="#">Catálogo</a><a href="#">Emisiones bloqueadas</a><a href="#">Estado DIAN</a><a href="#">Reparar historial</a><a href="#">Auditoría</a><span class="grp">Referencia</span><a href="#">Glosario (A–Z)</a><a href="#">Pagos <span class="h-pend">pendiente</span></a></nav>
+      <article class="h-doc">
+        <h1>Inicio de la app <span class="h-rev">⚑ por revisar</span></h1>
+        <div class="h-sec"><h4>Para qué sirve</h4><p>Marca desde qué fecha y hora se factura en la app; lo que Provet finalizó antes se sigue facturando en Siigo Nube.</p></div>
+        <div class="h-sec"><h4>Pasos</h4><ol><li>Revise en Siigo Nube qué se facturó a mano.</li><li>Pulse «Fijar fecha de inicio».</li><li>Elija fecha y hora (de hace 1 día a 7 días adelante).</li><li>Lea «Qué pasa con esta fecha».</li><li>Confirme. Aplica a todos los puestos.</li></ol></div>
+        <div class="x-alert" style="background:var(--warn-bg);border-color:#E9C46A;color:var(--warn-text)">{{I:alert}}<div><div class="t">Cuidado</div><div class="d">Sin fecha, <b>en Producción nadie puede facturar</b>. Mover la fecha hacia adelante deja fuera de la cola ventas que no se emitieron. Más de 1 día hacia atrás solo se corrige por base de datos.</div></div></div>
+        <div class="h-card" style="border-style:dashed"><b>Pagos y formas de pago <span class="h-pend">Ayuda pendiente</span></b><span>Está en decisión (caminos C1/C2). No se escribe ayuda hasta que se decida.</span></div>
+      </article>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-sizes="390">
+  <div class="pg-state-h"><span class="pg-id">A-07</span><h2>Celular (solo consulta): botón «Ayuda» y panel a pantalla completa</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Botón acortado a «Ayuda». El panel ocupa toda la pantalla (<code>Drawer</code> ya es <code>w-full</code> bajo 640, T16) con «← Volver» arriba de 44 px.</li>
+      <li>En celular la ayuda explica lo que sí se puede hacer (consultar) y dice «Para facturar use un computador o una tablet». Los pasos de emitir/anular no se muestran allí.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>La persona que consulta desde el celular es justo quien más necesita entender los estados sin poder actuar.</li></ul></div>
+  </div>
+  <template class="frame">
+    <div class="h-full" style="inset:0">
+      <div class="x-drawer-h" style="padding:12px 12px"><button class="x-btn icon" aria-label="Volver" style="height:44px;width:44px">{{I:back}}</button><div class="grow"><h3>Cómo funciona la Cola</h3></div></div>
+      <div class="x-drawer-b" style="padding:12px">
+        <div class="x-alert" style="background:var(--blue-soft);border-color:var(--blue-soft-border);color:#0B3D91">{{I:info}}<div><b>Solo consulta.</b> Para facturar, use un computador o una tablet.</div></div>
+        <div class="h-sec"><h4>Para qué sirve</h4><p>Muestra las consultas de Provet para saber cuáles están por facturar.</p></div>
+        <div class="h-sec"><h4>Qué significa cada estado</h4>
+          <table class="h-st"><tbody>
+            <tr><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td>Falta facturarla.</td></tr>
+            <tr><td><span class="x-badge warn">{{I:clock}}Sin finalizar en Provet</span></td><td>La venta sigue abierta en Provet.</td></tr>
+            <tr><td><span class="x-badge err">{{I:octagon}}Resultado sin confirmar</span></td><td>No la facturen de nuevo; avise a administración.</td></tr>
+          </tbody></table></div>
+        <a href="#" class="row gap4" style="color:var(--blue);font-size:14px;min-height:44px">Ver la guía completa →</a>
+      </div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><span class="pg-id">Q</span><h2>Preguntas para Jean</h2></div>
+  <div class="tblwrap"><table class="tbl"><thead><tr><th>ID</th><th>Pregunta</th><th>Recomendación</th><th>Por qué</th></tr></thead><tbody>
+    <tr><td><b>Q1</b></td><td>¿Botón <b>con texto</b> «¿Cómo funciona?» (y «Ayuda» en celular) o solo un ícono «?» en la cabecera?</td><td><b>Con texto.</b></td><td>Un ícono suelto no se descubre; el texto cuesta 110 px de cabecera, que hay.</td></tr>
+    <tr><td><b>Q2</b></td><td>En el panel «Facturar consulta»: ¿la ayuda <b>reemplaza el cuerpo</b> (A-03) o abre un segundo panel encima?</td><td><b>Reemplaza el cuerpo.</b></td><td>Un solo panel, un solo Esc, el formulario conserva lo escrito.</td></tr>
+    <tr><td><b>Q3</b></td><td>¿Los textos marcados «⚑ por revisar» se <b>ocultan</b> hasta que usted y la contadora los aprueben, o se muestran con la marca?</td><td><b>Ocultos hasta aprobar</b> (el panel dice «Texto en revisión»; la regla de oro y los avisos de «no repita» se aprueban primero).</td><td>Un texto fiscal equivocado en pantalla es peor que ninguno. Cada entrada de <code>ayuda.ts</code> tendrá <code>estado: "aprobado" | "porRevisar"</code> y el test lista las pendientes.</td></tr>
+    <tr><td><b>Q4</b></td><td>¿Entrada «Ayuda» en el menú superior (A-05/A-06)? Añade un enlace más a una barra que ya se recoge bajo 1024 px.</td><td><b>Sí</b>, al final, con el mismo ícono «?».</td><td>Sin un enlace fijo, <code>/ayuda</code> no se encuentra. En el «Menú» del celular también.</td></tr>
+    <tr><td><b>Q5</b></td><td>¿Quién ve «Administración» en <code>/ayuda</code>? Hoy sería cualquiera con sesión.</td><td><b>Cualquiera con sesión.</b></td><td>No hay secreto: recepción solo ve avisos «avise a administración». Evita una regla nueva en <code>proxy.ts</code> (fuera de alcance).</td></tr>
+    <tr><td><b>Q6</b></td><td>La alerta «N facturas rechazadas» cuenta también <b>notas crédito</b> (hallazgo 3). ¿La ayuda dice «documentos» y no se toca el código?</td><td><b>Sí</b> (cero cambios de lógica).</td><td>Corregir el texto de la alerta es un cambio aparte; se deja anotado.</td></tr>
+    <tr><td><b>Q7</b></td><td>Plazo de 3 días hábiles de las notas crédito: el código no cita norma. ¿La ayuda lo llama «alerta interna de la clínica»?</td><td><b>Sí</b>, y la contadora confirma si coincide con algún plazo legal.</td><td>No inventar una obligación legal que el código no respalda.</td></tr>
+  </tbody></table></div>
+  <p class="muted">Decide en 5 minutos: A-01…A-07 «tal cual» o con cambios, y Q1–Q7 con lo recomendado. Implementación (paso 4) solo de lo aprobado; no se escribe la ayuda de pagos.</p>
+</section>
