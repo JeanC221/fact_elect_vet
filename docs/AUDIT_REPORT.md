@@ -10195,6 +10195,21 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.4a del PLAN» de 
 
 Siguiente: **👤 «sí» de Jean por pantalla** (F-01 … F-10); luego **F.4** (UI de la fecha de corte y la sección de la cola).
 
+### 19.12 Resultado de F.4 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.4 del PLAN» de Jean. Se implementaron las recomendaciones del mockup F.4a (F-03 con confirmación, F-06 opción A, filtro compartido con «Sin fecha de finalización en Provet»); si Jean elige otra, el cambio es local.
+
+| Pieza | Qué quedó |
+|---|---|
+| Mapper | `src/mappers/billingStartView.ts`: hora de Colombia (UTC-5 fijo) ↔ `datetime-local` ↔ ISO con `-05:00`; rechaza fechas imposibles; situación (`set` / Producción sin fecha / Pruebas sin fecha; modo ilegible = el aviso fuerte); fallos del `PUT` (400 campo, 409 conflicto con valor actual, 503 «no se guardó», 500/red/cuerpo ilegible = **incierto**, nunca «no se guardó») |
+| Tarjeta | `src/components/BillingStartCard.tsx` en Ajustes, entre «Conexiones» y los paneles. Admin: fijar/cambiar, «Usar la hora actual», aviso de consecuencia, confirmación (`ConfirmDialog`) con antes → después, `expectedBillingStartAt` = lo que cargó el formulario. Recepción: solo lectura («Solo el administrador la cambia»); Pruebas sin fecha: aviso informativo |
+| Cola | Filtro nuevo **«Anterior al inicio de la app (N)»** (solo se ofrece con N > 0 o si está elegido). «Por facturar» y su conteo ya no incluyen `FUERA_DE_CORTE`; «Todas» no oculta nada. Esas filas no dibujan el botón «Facturar». Vacío y subtítulo propios |
+| Tests | +27: mapper (hora, bordes, ida y vuelta, fallos), tarjeta (no afirma nada antes de leer), cola (conteos, filtro, segmento condicional) |
+
+Pendiente de verificación manual (👤): ver la tarjeta y el filtro en un navegador con la tabla `app_settings` creada (`docs/SQL_F_fecha_corte.sql`); el render estático no cubre los estados tras la lectura.
+
+Siguiente: **F.5** (regla pura de coincidencia con Siigo).
+
 ---
 
 ## R. Registro de ejecución

@@ -42,26 +42,40 @@ interface ConsultationQueueProps {
 }
 
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
-export type QueueFilter = "closed" | "pending" | "all";
+export type QueueFilter = "closed" | "pending" | "outside" | "all";
 export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
   { id: "closed", label: "Por facturar" },
   { id: "pending", label: "Sin finalizar en Provet" },
+  { id: "outside", label: "Anterior al inicio de la app" },
   { id: "all", label: "Todas" },
 ];
 
+/** F.4 (§19.2-A): finalizada en Provet antes de la fecha de inicio de la app (o sin fecha de finalización): no se factura aquí. */
+export function isOutsideCutoff(row: ConsultationQueueRow): boolean {
+  return row.queueState?.state === "FUERA_DE_CORTE";
+}
+
+/** «Por facturar» no cuenta las filas fuera del corte; «Todas» no oculta nada. */
 export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueFilter): ConsultationQueueRow[] {
-  return filter === "all" ? rows : rows.filter((r) => r.provetStatus === filter);
+  switch (filter) {
+    case "all": return rows;
+    case "outside": return rows.filter(isOutsideCutoff);
+    case "closed": return rows.filter((r) => r.provetStatus === "closed" && !isOutsideCutoff(r));
+    case "pending": return rows.filter((r) => r.provetStatus === "pending");
+  }
 }
 
 /** Counts over ALL rows (not the search), so every segment shows how many rows it holds and none disappears silently. */
 export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFilter, number> {
   let closed = 0;
   let pending = 0;
+  let outside = 0;
   for (const r of rows) {
-    if (r.provetStatus === "closed") closed++;
+    if (isOutsideCutoff(r)) outside++;
+    else if (r.provetStatus === "closed") closed++;
     else if (r.provetStatus === "pending") pending++;
   }
-  return { closed, pending, all: rows.length };
+  return { closed, pending, outside, all: rows.length };
 }
 
 /** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
@@ -94,7 +108,7 @@ const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
   const n = counts[filter];
-  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
+  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
   const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
   return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
 }
@@ -143,6 +157,16 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
       <EmptyState icon={<CheckCircle2 />} title="No hay consultas sin finalizar en Provet">
         <span className="flex flex-col gap-1">
           <span>Las ventas abiertas en Provet aparecen aquí hasta que las finalicen.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
+  if (filter === "outside") {
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas anteriores al inicio de la app">
+        <span className="flex flex-col gap-1">
+          <span>Aquí aparecen las ventas que Provet finalizó antes de la fecha de inicio de la app: se facturan en Siigo Nube.</span>
           <span className="text-xs">{auto}</span>
         </span>
       </EmptyState>
@@ -249,12 +273,18 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           label="Filtrar la cola"
           value={queueFilter}
           onChange={(id) => { setQueueFilter(id); setPage(1); }}
-          options={QUEUE_FILTER_OPTIONS.map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
+          options={QUEUE_FILTER_OPTIONS.filter((opt) => opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside").map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
         />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Por facturar».
+          </span>
+        )}
+        {queueFilter === "outside" && (
+          <span className="flex items-center gap-1.5 text-[13px] text-muted">
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Se facturan en Siigo Nube. Desde la fecha de inicio de la app (Ajustes), se factura aquí.
           </span>
         )}
         <span className="flex-1" />
@@ -350,6 +380,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     <QueueStatusContent row={row} isAdmin={isAdmin} />
                   </td>
                   <td className={`${TD} text-right`}>
+                    {!isOutsideCutoff(row) && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -388,6 +419,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     >
                       Facturar
                     </Button>
+                    )}
                   </td>
                 </tr>
               );

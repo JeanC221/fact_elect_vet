@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate, isOutsideCutoff } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -223,8 +223,8 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
 
   it("counts each segment over all rows", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, all: 5 });
-    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, all: 0 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, outside: 0, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, outside: 0, all: 0 });
   });
 
   it("filters by Provet status; «all» hides nothing", () => {
@@ -286,5 +286,38 @@ describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
   });
   it("las 21:00 de Colombia siguen siendo el mismo día (no el siguiente en UTC)", () => {
     expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18/10", time: "21:00" });
+  });
+});
+
+describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", () => {
+  const out = (id: string, reason: "before_billing_start" | "finalized_at_unknown" = "before_billing_start"): ConsultationQueueRow =>
+    row(id, S("FUERA_DE_CORTE", reason, null));
+  const mixed = [row("C1", S("PENDIENTE", null, null)), row("C2", S("PENDIENTE", null, null)), out("O1"), out("O2", "finalized_at_unknown"), { ...row("P1"), provetStatus: "pending" as const }];
+
+  it("las filas fuera del corte no cuentan en «Por facturar» y tienen su propio filtro", () => {
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, outside: 2, all: 5 });
+    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2"]);
+    expect(filterByQueueFilter(mixed, "outside").map((r) => r.id)).toEqual(["O1", "O2"]);
+    expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
+  });
+
+  it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
+    const m = html(mixed);
+    expect(m).toContain("Por facturar (2)");
+    expect(m).toContain("Anterior al inicio de la app (2)");
+    expect(m).toContain("Todas (5)");
+    expect(m).not.toContain('title="O1"');
+  });
+
+  it("sin filas fuera del corte el segmento no se ofrece", () => {
+    expect(html([row("C1", S("PENDIENTE", null, null))])).not.toContain("Anterior al inicio de la app");
+  });
+
+  it("«Facturar» solo se dibuja en filas que se pueden facturar aquí", () => {
+    expect(isOutsideCutoff(mixed[2])).toBe(true);
+    expect(isOutsideCutoff(mixed[3])).toBe(true);
+    expect(isOutsideCutoff(mixed[0])).toBe(false);
+    expect(isOutsideCutoff(row("X", null))).toBe(false); // sin verificar: no es «fuera del corte»
+    expect(html([mixed[0]])).toContain(">Facturar<");
   });
 });
