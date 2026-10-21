@@ -58,7 +58,7 @@ export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQue
 }
 
 /** Estado de la fila: «Sin finalizar en Provet» o el estado de facturación del servidor. Una sola fuente para la tabla y las tarjetas. */
-export function QueueStatusContent({ row, isAdmin }: { row: ConsultationQueueRow; isAdmin: boolean }) {
+export function QueueStatusContent({ row, isAdmin, unmappedCount }: { row: ConsultationQueueRow; isAdmin: boolean; unmappedCount?: number }) {
   // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
   const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
   // F.7: the Siigo verdict replaces «Por facturar» (never a state that says more).
@@ -78,6 +78,9 @@ export function QueueStatusContent({ row, isAdmin }: { row: ConsultationQueueRow
         ) : (
           <div className="flex flex-col items-start gap-1">
             <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
+            {unmappedCount !== undefined && (
+              <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise a administración para mapearlo antes de facturar.`}>Falta mapear</Badge>
+            )}
             {row.provetStatus === "pending" && (
               <span className="inline-flex items-center gap-0.5 text-xs text-muted">
                 <Clock className="h-3 w-3" aria-hidden="true" />
