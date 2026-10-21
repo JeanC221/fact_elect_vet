@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate, isOutsideCutoff } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, DEFAULT_QUEUE_SORT, filterByQueueFilter, formatQueueDate, isOutsideCutoff, nextQueueSort, QUEUE_SORT_CHOICES } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -301,6 +301,37 @@ describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
   });
   it("las 21:00 de Colombia siguen siendo el mismo día (no el siguiente en UTC)", () => {
     expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18 oct 2026", time: "21:00" });
+  });
+});
+
+describe("Ordenar la cola — selector y encabezados", () => {
+  it("por defecto: más recientes primero, y el selector lo dice", () => {
+    expect(DEFAULT_QUEUE_SORT).toEqual({ column: "createdAt", direction: "desc" });
+    const out = html([{ ...row("A"), createdAt: new Date("2026-10-01T12:00:00Z") }, { ...row("B"), createdAt: new Date("2026-10-03T12:00:00Z") }]);
+    expect(out).toContain("Ordenar por");
+    expect(out).toContain('<option value="recent" selected="">Más recientes primero</option>');
+    expect(out.indexOf("#B")).toBeLessThan(out.indexOf("#A"));
+  });
+
+  it("el selector ofrece los seis criterios en palabras", () => {
+    expect(QUEUE_SORT_CHOICES.map((c) => c.label)).toEqual([
+      "Más recientes primero", "Más antiguas primero", "Cliente A → Z", "Cliente Z → A", "Total: mayor a menor", "Total: menor a mayor",
+    ]);
+  });
+
+  it("clic en un encabezado: otra columna asc; la misma invierte; la fecha solo alterna y las demás vuelven al defecto", () => {
+    expect(nextQueueSort(DEFAULT_QUEUE_SORT, "clientName")).toEqual({ column: "clientName", direction: "asc" });
+    expect(nextQueueSort({ column: "clientName", direction: "asc" }, "clientName")).toEqual({ column: "clientName", direction: "desc" });
+    expect(nextQueueSort({ column: "clientName", direction: "desc" }, "clientName")).toEqual(DEFAULT_QUEUE_SORT);
+    expect(nextQueueSort(DEFAULT_QUEUE_SORT, "createdAt")).toEqual({ column: "createdAt", direction: "asc" });
+    expect(nextQueueSort({ column: "createdAt", direction: "asc" }, "createdAt")).toEqual(DEFAULT_QUEUE_SORT);
+  });
+
+  it("encabezados: ⇅ tenue en las no ordenadas, con tooltip; la ordenada lo explica", () => {
+    const out = html([row("A")]);
+    expect(out).toContain('title="Ordenar por Cliente"');
+    expect(out).toContain("opacity-40");
+    expect(out).toContain("Ordenado de mayor a menor");
   });
 });
 

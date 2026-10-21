@@ -17,7 +17,7 @@ import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination
 import { canBillState } from "@/mappers/queueStateWire";
 import { isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
-import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
+import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 interface ConsultationQueueProps {
@@ -118,6 +118,25 @@ export function formatQueueDate(value: Date): { day: string; time: string } {
 }
 
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
+/** Orden por defecto: lo más reciente arriba. Antes dependía del orden en que Provet entrega las filas. */
+export const DEFAULT_QUEUE_SORT: SortState<SortColumn> = { column: "createdAt", direction: "desc" };
+/** Menú «Ordenar por»: nombres en palabras, no columnas. */
+export const QUEUE_SORT_CHOICES: ReadonlyArray<SortChoice<SortColumn>> = [
+  { id: "recent", label: "Más recientes primero", sort: DEFAULT_QUEUE_SORT },
+  { id: "oldest", label: "Más antiguas primero", sort: { column: "createdAt", direction: "asc" } },
+  { id: "client-az", label: "Cliente A → Z", sort: { column: "clientName", direction: "asc" } },
+  { id: "client-za", label: "Cliente Z → A", sort: { column: "clientName", direction: "desc" } },
+  { id: "total-desc", label: "Total: mayor a menor", sort: { column: "total", direction: "desc" } },
+  { id: "total-asc", label: "Total: menor a mayor", sort: { column: "total", direction: "asc" } },
+];
+
+/** Clic en un encabezado: otra columna → ascendente; la misma → invierte. La fecha solo alterna; las demás, al tercer clic, vuelven al orden por defecto. */
+export function nextQueueSort(current: SortState<SortColumn>, clicked: SortColumn): SortState<SortColumn> {
+  if (current.column !== clicked) return { column: clicked, direction: "asc" };
+  if (current.direction === "asc") return { column: clicked, direction: "desc" };
+  return clicked === DEFAULT_QUEUE_SORT.column ? { column: clicked, direction: "asc" } : DEFAULT_QUEUE_SORT;
+}
+
 const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | number | Date> = {
   id: (r) => r.id,
   clientName: (r) => r.clientName,
@@ -236,7 +255,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
-  const [sort, setSort] = useState<SortState<SortColumn> | null>(null);
+  const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT);
 
   const counts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
   // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
@@ -263,7 +282,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
     return sorted.slice(startIdx, startIdx + pageSize);
   }, [sorted, page, pageSize]);
 
-  const handleSort = (column: SortColumn) => { setSort((s) => nextSortState(s, column)); setPage(1); };
+  const handleSort = (column: SortColumn) => { setSort((s) => nextQueueSort(s, column)); setPage(1); };
   const loadingEmpty = pagedRows.length === 0 && isInitialLoading;
   const showEmpty = pagedRows.length === 0 && !isInitialLoading;
   const clearSearch = () => { setSearch(""); setPage(1); };
@@ -288,6 +307,17 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         </span>
         <span className="flex-1" />
         <AyudaBoton pantalla="cola" />
+        <label className="flex items-center gap-1.5 text-[13px] text-muted max-sm:w-full max-sm:basis-full">
+          <span className="whitespace-nowrap">Ordenar por</span>
+          <select
+            value={findSortChoice(QUEUE_SORT_CHOICES, sort)?.id ?? "custom"}
+            onChange={(e) => { const c = QUEUE_SORT_CHOICES.find((x) => x.id === e.target.value); if (c) { setSort(c.sort); setPage(1); } }}
+            className="h-8 rounded-md border border-input-border bg-pure-white px-2 text-[13px] text-slate-text max-sm:flex-1"
+          >
+            {findSortChoice(QUEUE_SORT_CHOICES, sort) === null && <option value="custom" disabled>Según la columna elegida</option>}
+            {QUEUE_SORT_CHOICES.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
+          </select>
+        </label>
         <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
           <span className="sr-only">Buscar en la cola</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
