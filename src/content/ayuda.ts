@@ -52,7 +52,7 @@ export const REGLA_DE_ORO =
 
 export const DIA_RECEPCION: string[] = [
   "Entre con su correo y contraseña.",
-  "En **Cola**, deje el filtro en **Por facturar**.",
+  "En **Por facturar**, deje el filtro en **Listas para facturar**.",
   "Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.",
   "Una vez al día, mire la pestaña **Notas crédito**.",
 ];

@@ -14,7 +14,7 @@ Botones y estados: texto exacto de pantalla, verificado en `src/` (ver `INVENTAR
 
 ## Su día en 4 pasos
 1. Entre con su correo y contraseña.
-2. En **Cola**, deje el filtro en **Por facturar**.
+2. En **Por facturar**, deje el filtro en **Listas para facturar**.
 3. Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.
 4. Una vez al día, mire la pestaña **Notas crédito**.
 

@@ -250,10 +250,10 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
 
   it("renders «Por facturar» active by default, with the three counts visible and the in-progress rows out of the table", () => {
     const m = html(mixed);
-    expect(m).toContain("Por facturar (3)");
+    expect(m).toContain("Listas para facturar (3)");
     expect(m).toContain("Sin finalizar en Provet (2)");
     expect(m).toContain("Todas (5)");
-    expect(m).toMatch(/aria-checked="true"[^>]*>Por facturar/);
+    expect(m).toMatch(/aria-checked="true"[^>]*>Listas para facturar/);
     expect(m).toContain("3 por facturar");
     expect(m).toContain('title="C1"');
     expect(m).not.toContain('title="P1"');
@@ -261,7 +261,7 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
 
   it("keeps the in-progress count visible even when nothing is ready to bill", () => {
     const m = html([pend("P1")]);
-    expect(m).toContain("Por facturar (0)");
+    expect(m).toContain("Listas para facturar (0)");
     expect(m).toContain("Sin finalizar en Provet (1)");
     expect(m).toContain("No hay consultas por facturar");
     expect(m).toContain("Hay 1 consulta sin finalizar en Provet.");
@@ -318,7 +318,7 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
 
   it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
     const m = html(mixed);
-    expect(m).toContain("Por facturar (2)");
+    expect(m).toContain("Listas para facturar (2)");
     expect(m).toContain("Anterior al inicio de la app (2)");
     expect(m).toContain("Todas (5)");
     expect(m).not.toContain('title="O1"');
