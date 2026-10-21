@@ -330,8 +330,9 @@ describe("F.7 — marca de Siigo en la fila", () => {
 
   it("«Ya facturada en Siigo · FV» sin botón; «Posible…» conserva «Facturar»", () => {
     const markup = html([one, many, plain]);
-    expect(tr(markup, "A1")).toContain("Ya facturada en Siigo · FV-3-20417");
-    expect(tr(markup, "A1")).not.toContain("Facturar");
+    // «Ya facturada» no se lista en «Por facturar»: vive en su filtro.
+    expect(markup).not.toContain('title="A1"');
+    expect(markup).toContain("Ya facturadas en Siigo (1)");
     expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
     expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
     expect(tr(markup, "A2")).toContain("Facturar");
@@ -357,7 +358,7 @@ describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
   it("las «Ya facturada en Siigo» salen de «Por facturar» y tienen su filtro; «Posible…» se queda", () => {
     expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, siigo: 2, outside: 0, all: 4 });
     expect(filterByQueueFilter(mixed, "siigo").map((r) => r.id)).toEqual(["S1", "S2"]);
-    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "S1", "S2", "M1"]); // F.7: the marked row stays visible there
+    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "M1"]);
   });
 
   it("el segmento solo aparece con N > 0", () => {

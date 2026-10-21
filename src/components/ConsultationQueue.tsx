@@ -71,7 +71,7 @@ export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueF
     case "all": return rows;
     case "siigo": return rows.filter(isInSiigoFilter);
     case "outside": return rows.filter(isOutsideCutoff);
-    case "closed": return rows.filter((r) => r.provetStatus === "closed" && !isOutsideCutoff(r));
+    case "closed": return rows.filter((r) => r.provetStatus === "closed" && !isOutsideCutoff(r) && !isExternallyInvoiced(r));
     case "pending": return rows.filter((r) => r.provetStatus === "pending");
   }
 }
