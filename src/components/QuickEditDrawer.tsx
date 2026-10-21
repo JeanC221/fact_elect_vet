@@ -338,6 +338,11 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         <div role="status" data-testid="unbalanced-note" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.red}`}>
           <div className="font-semibold">El valor pagado no cuadra: {diff > 0 ? `faltan ${moneyExact(diff)}` : `sobran ${moneyExact(-diff)}`}</div>
           <div className="text-xs">{Math.abs(diff) < 1 ? "Es una diferencia de centavos entre las líneas y el valor pagado. " : ""}Corrija el valor pagado o revise las líneas en Provet.</div>
+          {Math.abs(diff) < 1 && (
+            <button type="button" data-testid="use-lines-total" onClick={() => update({ paidAmount: itemsTotal })} disabled={isSubmitting} className="mt-1.5 rounded border border-current px-2 py-1 text-xs font-semibold underline-offset-2 hover:underline disabled:opacity-40">
+              Usar {moneyExact(itemsTotal)} como valor pagado
+            </button>
+          )}
         </div>
       )}
       {!blockedLabel && reasons.length > 0 && (
@@ -621,7 +626,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
             )}
           </Field>
         </div>
-        {(isEditingAmount || !balanced) && <ReconciliationBar consultationTotal={detail.total} paidAmount={values.paidAmount} />}
+        {(isEditingAmount || !balanced) && <ReconciliationBar consultationTotal={itemsTotal} paidAmount={values.paidAmount} />}
       </section>
       <section className={SECTION} aria-labelledby="qe-sec-items">
         <h3 id="qe-sec-items" className={SECTION_TITLE}>Lo que se factura</h3>
