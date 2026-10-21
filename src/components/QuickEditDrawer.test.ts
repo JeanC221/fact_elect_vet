@@ -235,11 +235,12 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
     expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85000, paidAmount: 85000 }))).toContain("Cuadra");
   });
 
-  it("a gap of cents shows its cents in the bar and offers to use the lines' total", () => {
-    expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 2711500.04, paidAmount: 2711500 }))).toContain("Faltan $ 0,04");
+  it("under one peso is rounding, not a gap: nothing is shown and Emitir is not blocked by it", () => {
+    expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 2711500.04, paidAmount: 2711500 }))).toContain("Cuadra");
     const out = render(detail({ total: 85000, items: [{ code: "P1", name: "Consulta", quantity: 1, lineTotal: 85000.04 }], customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } }));
-    expect(out).toContain('data-testid="use-lines-total"');
-    expect(out).toContain("Faltan $ 0,04");
+    expect(out).not.toContain("unbalanced-note");
+    expect(out).toContain("Cuadra");
+    expect(renderToStaticMarkup(createElement(ReconciliationBar, { consultationTotal: 85001, paidAmount: 85000 }))).toContain("Faltan $ 1");
   });
 });
 

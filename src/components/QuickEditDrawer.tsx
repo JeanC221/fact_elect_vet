@@ -77,6 +77,8 @@ interface QuickEditDrawerProps {
   queueStateStatus?: QueueStateStatus | null;
 }
 
+/** Under one peso is Provet's own rounding of line prices/IVA, not a payment gap: the payment sent to Siigo is always the lines' total (provetToSiigo `sumLineTotals`). */
+const ROUNDING_TOLERANCE_CENTS = 100;
 const INPUT = "h-[34px] w-full rounded-md border border-input-border bg-pure-white px-2.5 text-sm text-slate-text disabled:opacity-50";
 const INPUT_ERR = "border-danger shadow-[inset_0_0_0_1px_#B42318]";
 const LABEL = "text-[13px] font-semibold text-slate-text";
@@ -201,7 +203,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // (sumQuickEditItems mirrors provetToSiigo.ts's sumLineTotals), never
   // against the raw Provet header (detail.total) — the two only agree to
   // the cent when there is no credit note in play (C-11/C-15).
-  const balanced = toCents(sumQuickEditItems(detail?.items ?? [])) - toCents(values.paidAmount) === 0;
+  const balanced = Math.abs(toCents(sumQuickEditItems(detail?.items ?? [])) - toCents(values.paidAmount)) < ROUNDING_TOLERANCE_CENTS;
   const missingFallback = detail !== null && detail.items.length === 0 && !fallbackItemCode;
   const missingSiigoSettings = !documentTypeId || !sellerId;
   // C-11. Provet's header total and its own invoice rows disagree for this
@@ -264,7 +266,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   // Dirección, ciudad y responsabilidad: se abren solas si alguno tiene error (E-01) y entonces lo muestran.
   const fiscalInvalid = Boolean(errors.address || errors.cityKey || errors.fiscalResponsibility);
   const itemsTotal = sumQuickEditItems(detail.items);
-  const diff = (toCents(itemsTotal) - toCents(values.paidAmount)) / 100;
+  const diff = balanced ? 0 : (toCents(itemsTotal) - toCents(values.paidAmount)) / 100;
   const isCompany = values.personType === "Company";
   const payError = (attempted || touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
   // E-02: what keeps the button off, from the same conditions as `canSubmit` that belong to the form itself.
@@ -337,12 +339,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       {!blockedLabel && !canSubmit && diff !== 0 && (
         <div role="status" data-testid="unbalanced-note" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.red}`}>
           <div className="font-semibold">El valor pagado no cuadra: {diff > 0 ? `faltan ${moneyExact(diff)}` : `sobran ${moneyExact(-diff)}`}</div>
-          <div className="text-xs">{Math.abs(diff) < 1 ? "Es una diferencia de centavos entre las líneas y el valor pagado. " : ""}Corrija el valor pagado o revise las líneas en Provet.</div>
-          {Math.abs(diff) < 1 && (
-            <button type="button" data-testid="use-lines-total" onClick={() => update({ paidAmount: itemsTotal })} disabled={isSubmitting} className="mt-1.5 rounded border border-current px-2 py-1 text-xs font-semibold underline-offset-2 hover:underline disabled:opacity-40">
-              Usar {moneyExact(itemsTotal)} como valor pagado
-            </button>
-          )}
+          <div className="text-xs">Corrija el valor pagado o revise las líneas en Provet.</div>
         </div>
       )}
       {!blockedLabel && reasons.length > 0 && (
