@@ -322,3 +322,70 @@ Jean. Cambios de código solo si el corte los exige, con tests y gates (npx tsc 
 env -u NODE_ENV npx next build); cualquier cambio fiscal con /code-review high. Tono: ultra-directo, tablas y viñetas,
 crítico (si algo del plan es riesgoso, dilo), sin relleno, nunca inventar.
 ```
+
+
+## P — Pagos: recibo + factura en la app (informe de viabilidad) (Opus, 2026-10-21)
+
+> Contexto en `docs/AUDIT_REPORT.md` §17, §18, §18.9b. La dueña quiere que la app haga TODO (recibo de caja + factura) si es viable.
+
+```
+Modelo: Opus. SOLO PLANIFICACIÓN Y MEDICIÓN: no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
+Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; EVIDENCIA_APIS.md §1.18 y §1.19.
+
+Decisión de la dueña (2026-10-21): quiere que la app lea lo facturado en Provet y lo pase a Siigo, y que, si es viable,
+la app haga también el RECIBO DE CAJA (el que hoy se ve en Siigo Nube) y la factura electrónica, todo en la misma app.
+Pide que se le AVISE SI ES VIABLE. Dos caminos válidos: C1 (factura con pago directo, sin recibo) y C2 (la app crea el
+recibo y emite la factura cruzándolo).
+
+Datos medidos (Provet producción, 15 consultas, solo lectura): GET /invoicepayment/ concedido, filtro invoice__in sirve,
+13/13 facturas con pagos suman el total al centavo; los 21 pagos son tipo 8 (prepago) y la forma real está en el
+prepago de origen (unallocated_payment): tipos 17 (13), 16 (4) y 2 transferencia (4); 16 y 17 fuera del enum
+publicado; /paymentmethod/ da 403. En Siigo: los RC son type AdvancePayment (comprobante RC-1), con payment.id y value;
+la forma de pago 40987 «ANTICIPO DE CLIENTES» existe; las FV hechas a mano salen por la API con payments vacío y
+balance 0; /v1/vouchers no filtra por cliente; created_start sí filtra; el RC no trae saldo.
+
+ENTREGABLE (sección nueva «P3 — Informe de viabilidad C1/C2» en docs/AUDIT_REPORT.md):
+1. Viabilidad C2, con fuentes (documentación oficial de Siigo API) y mediciones, sin suponer: ¿existe POST /v1/vouchers
+   para crear un recibo de caja de anticipo (campos, forma de pago, cliente, fecha, idempotencia)? ¿La FV puede cruzarlo
+   por la API y cómo (forma de pago 40987, due_date, u otro)? ¿Qué cuenta mueve cada forma de pago?
+2. Sonda de SANDBOX (script nuevo en scripts/, patrón scripts/probar-t10-redondeo.ts: host sandbox, usuario
+   @siigoapi.com, stamp.send false, mail.send false, cupo en código). CADA corrida en Siigo SOLO con un «sí» explícito de
+   Jean. Casos: crear RC; FV con varios pagos directos; FV cruzando un RC; RC + FV con respuesta perdida entre los dos.
+3. Mapeo tipos de prepago de Provet → forma de pago de Siigo: cómo se confirma qué son 16 y 17 (hipótesis NO
+   confirmada: 17 datáfono, 16 caja, 2 Bancolombia; se comprueba con RC de consultas ya facturadas).
+4. Diseño de C1 y C2: modelo de datos, claims e idempotencia (dos documentos = más estados y reconciliación),
+   multi-PC, respuesta perdida, anulaciones/notas crédito, qué cambia en la UI. Riesgos y qué se construye primero.
+5. Microtareas con modelo (Opus para lógica fiscal/claims/pagos; Sonnet para UI/lectura), archivos, aceptación,
+   tests (incluida concurrencia en Postgres real) y /code-review high en las fiscales.
+6. Un texto corto y claro PARA LA DUEÑA (sin jerga): «es viable / no es viable / es viable con estas condiciones», qué
+   haría la app, qué dejaría de hacer recepción y qué necesita la contadora aceptar.
+
+Reglas: Siigo de producción SOLO GET. Nunca pegar secretos. Merge solo con «mergea». Tono ultra-directo, tablas,
+«no lo sé» si no se puede verificar.
+```
+
+## M-UX — Búsqueda y filtros en el mapeo (Sonnet, una sesión)
+
+```
+Modelo: Sonnet. fact_elect_vet (Next.js 16: lee node_modules/next/dist/docs/ antes de escribir código). Rama de
+trabajo claude/great-ride-8ekqyr; merge solo con «mergea».
+
+Problema (Jean, 2026-10-21): en Ajustes → Catálogo (src/components/CatalogMapping.tsx, PaymentMapping.tsx,
+src/app/settings/mapping/page.tsx) cada fila pinta un <select> con todos los productos de Siigo (≈ 1.950 activos):
+es lento (ordena y pinta 1.950 opciones por fila en cada render) y no se puede escribir para buscar.
+
+Pedido:
+1. Buscador de la lista de ítems de Provet: texto libre sobre código y nombre (sin tildes ni mayúsculas, varias
+   palabras = todas deben estar), con filtros «Todos / Sin mapear / Mapeados / Dudosos (nombres muy distintos)» y por
+   tipo de ítem de Provet si el dato ya está en pantalla. Cuenta de resultados y «Limpiar».
+2. Reemplazar el <select> de producto por un combobox con búsqueda: se escribe y salen como máximo ~20 coincidencias
+   (código o nombre), la mejor sugerida primero (rankSiigoProductsFor de src/mappers/catalogMapping.ts), teclado
+   completo (flechas, Enter, Esc), accesible (role=combobox/listbox, aria-activedescendant), y muestra código · nombre ·
+   unidad. «Sin producto» para vaciar. Sin librerías nuevas ni fuentes/CDNs (CSP en bloqueo).
+3. Lo mismo para las formas de pago (pocas filas, pero con buscador por nombre) si no encarece el cambio.
+4. Rendimiento: no recalcular el ranking de las 1.950 opciones por fila en cada render (memoizar por ítem; el
+   combobox solo calcula cuando se abre o se escribe). Medir antes/después con 50 filas por página.
+Restricciones: cero cambios en emisión, rutas fiscales, src/services ni esquema; el mapeo guardado y la lógica de
+«mapeado» no cambian. Tests de las funciones puras de búsqueda y de componente. Gates: npx tsc --noEmit · npx vitest
+run · env -u NODE_ENV npx next build. Capturas antes/después con docs/ui/captura/README.md. Commit, push y PR.
+```

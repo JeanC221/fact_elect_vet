@@ -9935,6 +9935,21 @@ Pendientes para la sesión de la fase P: (1) probar en sandbox una factura con *
 (2) decidir con la contadora recibo directo vs recibo creado/cruzado por la app; (3) mapeo tipo de prepago → forma de
 pago de Siigo (bloquear la emisión si aparece un tipo sin mapear); (4) coste: 2 lecturas extra de Provet por factura.
 
+**Corrección de la dueña (2026-10-21, mismo día).** Cambió de idea: si es posible hacer **el recibo de caja y la factura
+electrónica, todo, en la misma app, es mejor**; pide que se le **avise si es viable**. Quedan dos caminos, ambos válidos
+para ella:
+
+| Camino | Qué hace la app | Recibo de caja |
+|---|---|---|
+| **C1 — sin recibo** | Lee los pagos de Provet y emite la factura con pagos directos | No se hace (la contadora debe aceptar el asiento contable) |
+| **C2 — con recibo, todo en la app** | Lee los pagos de Provet, **crea el recibo de caja en Siigo** (el que hoy se ve en Siigo Nube, con su forma de pago) y emite la factura **cruzándolo** | Lo crea la app |
+
+Reemplaza «de momento hacen el recibo» de arriba: la decisión de la dueña es **«lo que se pueda automatizar todo»** y
+espera un **informe de viabilidad**. Lo que hay que verificar para C2 (no se afirma nada sin evidencia): si la API de
+Siigo permite **crear** un recibo de caja de anticipo (`POST /v1/vouchers`) con la forma de pago correcta; si la factura
+puede **cruzarlo** (P2.1 S-A2, forma de pago `40987`); idempotencia y respuesta perdida de dos documentos seguidos;
+varios pagos por factura (S-A7). Escribir en el sandbox de Siigo solo con el «sí» explícito de Jean.
+
 ### 18.10 Hallazgo 2026-10-20: facturas hechas a mano no salen de la cola (→ §19)
 
 Consulta #16471 «Por facturar» con **FV-3-19861** ya hecha en Siigo Nube, aceptada y pagada [JEAN]. La app no lee
