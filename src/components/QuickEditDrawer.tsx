@@ -104,6 +104,9 @@ export function splitFirstSentence(text: string): { title: string; rest: string 
 
 /** `$ 85.000`: el mismo formato de `formatCOP`, con espacio tras el signo (E-01). */
 const money = (value: number): string => formatCOP(value).replace("$", "$ ");
+/** `money` rounds to whole pesos: a gap under one peso would read «faltan $ 0». Show the cents only then. */
+const moneyExact = (value: number): string =>
+  Number.isInteger(value) || Math.abs(value) >= 1 ? money(value) : `$ ${new Intl.NumberFormat("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`;
 
 const fieldId = (key: string): string => `qe-${key}`;
 
@@ -266,6 +269,11 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const payError = (attempted || touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
   // E-02: what keeps the button off, from the same conditions as `canSubmit` that belong to the form itself.
   const reasons: { label: string; target: string; fiscal?: boolean }[] = [];
+  // What blocks emission and is NOT a form field comes first and is named: a footer that only talks about the
+  // payment while a line has no Siigo product sends the person to the wrong place.
+  if (unmappedItems.length > 0) reasons.push({ label: unmappedItems.length === 1 ? `producto en Siigo de «${unmappedItems[0].name}»` : `producto en Siigo de ${unmappedItems.length} ítems`, target: "qe-unmapped" });
+  if (missingFallback) reasons.push({ label: "producto de respaldo en Siigo", target: "qe-fallback" });
+  if (missingSiigoSettings) reasons.push({ label: "comprobante y vendedor (administración)", target: "qe-settings" });
   if (isCompany ? errors.name : errors.firstName || errors.lastName) reasons.push({ label: isCompany ? "razón social" : "nombres y apellidos", target: fieldId(isCompany ? "name" : errors.firstName ? "firstName" : "lastName") });
   if (errors.identificationNumber) reasons.push({ label: "número de documento", target: fieldId("identificationNumber") });
   if (errors.email) reasons.push({ label: "correo válido", target: fieldId("email") });
@@ -323,13 +331,13 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}<AyudaGlobo term="cuadra" /></span>
           {diff === 0
             ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-accepted-text"><CheckCircle2 className="h-3 w-3" aria-hidden="true" />Cuadra</span>
-            : <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-rejected-text"><AlertTriangle className="h-3 w-3" aria-hidden="true" />{diff > 0 ? `Faltan ${money(diff)}` : `Sobran ${money(-diff)}`}</span>}
+            : <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-rejected-text"><AlertTriangle className="h-3 w-3" aria-hidden="true" />{diff > 0 ? `Faltan ${moneyExact(diff)}` : `Sobran ${moneyExact(-diff)}`}</span>}
         </div>
       )}
       {!blockedLabel && !canSubmit && diff !== 0 && (
         <div role="status" data-testid="unbalanced-note" className={`rounded-md border px-2.5 py-2 text-[13px] ${ROW_TONE.red}`}>
-          <div className="font-semibold">El valor pagado no cuadra: {diff > 0 ? `faltan ${money(diff)}` : `sobran ${money(-diff)}`}</div>
-          <div className="text-xs">Corrija el valor pagado o revise las líneas en Provet.</div>
+          <div className="font-semibold">El valor pagado no cuadra: {diff > 0 ? `faltan ${moneyExact(diff)}` : `sobran ${moneyExact(-diff)}`}</div>
+          <div className="text-xs">{Math.abs(diff) < 1 ? "Es una diferencia de centavos entre las líneas y el valor pagado. " : ""}Corrija el valor pagado o revise las líneas en Provet.</div>
         </div>
       )}
       {!blockedLabel && reasons.length > 0 && (
@@ -435,13 +443,15 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       )}
       <EmissionModeBanner gate={gate} isRetrying={isRetryingMode} onRetry={onRetryMode} />
       {missingFallback && (
-        <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Esta consulta no tiene ítems registrados en Provet." />
+        <div id="qe-fallback" tabIndex={-1}>
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Esta consulta no tiene ítems registrados en Provet." />
+        </div>
       )}
       {/* 10.10. Same check as the mapper's UnmappedItemError, shown before submit. Emitting would bill
           these lines without IVA or under an unknown code. E-04: reception cannot open the catalog, so
           it is told to ask; administration keeps the full text with the link. */}
       {unmappedItems.length > 0 && (
-        <div data-testid="unmapped-items">
+        <div data-testid="unmapped-items" id="qe-unmapped" tabIndex={-1}>
           <Alert
             tone="err"
             icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
@@ -456,11 +466,13 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </div>
       )}
       {missingSiigoSettings && (
+        <div id="qe-settings" tabIndex={-1}>
         <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={isAdmin ? "Falta configurar Siigo" : "Falta una configuración de Siigo"}>
           {isAdmin
             ? <>Falta configurar {!documentTypeId && !sellerId ? "el tipo de documento y el vendedor" : !documentTypeId ? "el tipo de documento" : "el vendedor"} de Siigo en {catalogLink} antes de poder emitir.</>
             : "Avise a administración; usted no puede arreglarlo desde aquí."}
         </Alert>
+        </div>
       )}
       {totalMismatch && (
         <Alert tone="err" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Los totales de Provet no cuadran">
