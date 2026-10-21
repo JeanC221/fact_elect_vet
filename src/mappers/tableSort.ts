@@ -32,3 +32,15 @@ export function sortRows<T, K extends string>(
     return String(va).localeCompare(String(vb), "es", { sensitivity: "base" }) * dir;
   });
 }
+/** One entry of a «Ordenar por» menu: a plain-words name for a column + direction. */
+export interface SortChoice<K extends string> {
+  id: string;
+  label: string;
+  sort: SortState<K>;
+}
+
+/** The menu entry that equals `sort`, or `null` when the sort comes from a header the menu does not list. */
+export function findSortChoice<K extends string>(choices: readonly SortChoice<K>[], sort: SortState<K> | null): SortChoice<K> | null {
+  if (!sort) return null;
+  return choices.find((c) => c.sort.column === sort.column && c.sort.direction === sort.direction) ?? null;
+}
