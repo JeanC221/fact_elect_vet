@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Clock, LogOut } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { logoutAction } from "@/app/actions";
@@ -38,7 +39,10 @@ export default async function ProfilePage() {
       <div className="flex flex-1 items-start justify-center overflow-y-auto p-4">
         <section className="w-full max-w-sm rounded-md border border-grid-line bg-pure-white p-4">
           <div className="space-y-3">
-            <h1 className="text-lg font-semibold text-slate-text">Mi perfil</h1>
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-lg font-semibold text-slate-text">Mi perfil</h1>
+              <AyudaBoton pantalla="entrar" />
+            </div>
 
             <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[90px_1fr] sm:gap-y-1 text-[13px]">
               {displayName && (

@@ -7,6 +7,8 @@ import { AlertTriangle, CheckCircle2, ChevronRight, Info, Loader2, Monitor, Refr
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
 import { Button } from "@/components/ui/Button";
+import { AyudaBoton } from "@/components/AyudaBoton";
+import { AyudaGlobo } from "@/components/AyudaGlobo";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
@@ -260,6 +262,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           )}
         </span>
         <span className="flex-1" />
+        <AyudaBoton pantalla="cola" />
         <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
           <span className="sr-only">Buscar en la cola</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
@@ -372,7 +375,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
               <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
-              <th className={TH}>Estado</th>
+              <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>
               <th className={TH}><span className="sr-only">Acción</span></th>
             </tr>
           </thead>

@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Loader2, Pencil, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, CircleHelp, Loader2, Pencil, Send } from "lucide-react";
 import {
   formatCOP,
   formatDate,
@@ -28,6 +28,10 @@ import type { QueueStateStatus, QueueStateWire } from "@/mappers/queueStateWire"
 import { Drawer } from "./ui/Drawer";
 import { Button } from "./ui/Button";
 import { Alert } from "./ui/Alert";
+import { AyudaGlobo } from "./AyudaGlobo";
+import { AyudaContenido } from "./AyudaContenido";
+import { AYUDA_BOTON_SM_CLASSES } from "./AyudaBoton";
+import { pantallaPorId } from "@/content/ayuda";
 import { Badge } from "./ui/Badge";
 import { EMISSION_OUTCOME_UNKNOWN_MESSAGE, showsOutcomeUnknownText, type QuickAction } from "@/services/errorTranslator";
 
@@ -149,6 +153,8 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [values, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   const [isEditingAmount, setIsEditingAmount] = useState(false);
+  // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
+  const [showHelp, setShowHelp] = useState(false);
   // E-02: a field's error shows once the person leaves it or tries to emit (Ctrl+Enter / a reason link), not on open.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [attempted, setAttempted] = useState(false);
@@ -229,14 +235,14 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   useEffect(() => {
     // Esc is handled by <Drawer>; only the emit shortcut lives here.
     const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isSubmitting) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isSubmitting && !showHelp) {
         if (canSubmit) onSubmit(values);
         else setAttempted(true);
       }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [canSubmit, isSubmitting, onSubmit, values]);
+  }, [canSubmit, isSubmitting, onSubmit, showHelp, values]);
 
 
   if (detail === null) return null;
@@ -314,7 +320,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     <>
       {!blockedLabel && (
         <div className="flex items-center justify-between text-[13px]">
-          <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}</span>
+          <span className="text-muted">Total {money(itemsTotal)} · Pagado {money(values.paidAmount)}<AyudaGlobo term="cuadra" /></span>
           {diff === 0
             ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-accepted-text"><CheckCircle2 className="h-3 w-3" aria-hidden="true" />Cuadra</span>
             : <span className="inline-flex items-center gap-1 text-xs font-semibold text-status-rejected-text"><AlertTriangle className="h-3 w-3" aria-hidden="true" />{diff > 0 ? `Faltan ${money(diff)}` : `Sobran ${money(-diff)}`}</span>}
@@ -346,14 +352,33 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     </>
   );
 
+  const helpPanel = pantallaPorId("facturar");
+  const helpFooter = <Button variant="secondary" size="lg" block onClick={() => setShowHelp(false)}>Volver al formulario</Button>;
+
   return (
     <Drawer
       open
       busy={isSubmitting}
       onClose={onClose}
       title={<>Facturar consulta #{detail.id}<span className="mt-0.5 block text-[13px] font-normal text-muted">{detail.clientName} · {detail.patientName} · {formatDate(detail.createdAt)}</span></>}
-      footer={footer}
+      footer={showHelp ? helpFooter : footer}
+      headerActions={
+        <button type="button" aria-pressed={showHelp} disabled={isSubmitting} onClick={() => setShowHelp((v) => !v)} className={AYUDA_BOTON_SM_CLASSES}>
+          <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="max-sm:hidden">¿Cómo funciona?</span>
+          <span className="sm:hidden">Ayuda</span>
+        </button>
+      }
     >
+      {showHelp && helpPanel && (
+        <div className="flex flex-col gap-3">
+          <button type="button" onClick={() => setShowHelp(false)} className="inline-flex h-8 items-center gap-1 self-start rounded-md text-[13px] font-semibold text-clinical-blue hover:underline">
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Volver al formulario
+          </button>
+          <AyudaContenido pantalla={helpPanel} />
+        </div>
+      )}
+      <div className={showHelp ? "hidden" : "contents"}>
       <div ref={errorRef} className="flex flex-col gap-3 empty:hidden">
         {errorMessage && rejected && (
           <Alert tone="err" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title={splitFirstSentence(errorMessage).title}>
@@ -595,6 +620,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           </tbody></table>
         </div>
       </section>
+      </div>
       </div>
     </Drawer>
   );

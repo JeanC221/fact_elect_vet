@@ -25,10 +25,12 @@ interface DrawerProps {
   closeLabel?: string;
   /** Capa sobre el cuerpo (p. ej. «Emitiendo…»). */
   overlay?: ReactNode;
+  /** Botones junto a la X (p. ej. «¿Cómo funciona?»). */
+  headerActions?: ReactNode;
 }
 
 /** Panel lateral: encabezado fijo · cuerpo con scroll · pie fijo. Esc cierra; el foco queda dentro y se devuelve al cerrar. */
-export function Drawer({ open, title, onClose, children, footer, width = "md", busy = false, closeLabel = "Cerrar", overlay }: DrawerProps) {
+export function Drawer({ open, title, onClose, children, footer, width = "md", busy = false, closeLabel = "Cerrar", overlay, headerActions }: DrawerProps) {
   const titleId = useId();
   const ref = useDialogBehavior<HTMLElement>({ open, busy, onClose });
   if (!open) return null;
@@ -43,6 +45,7 @@ export function Drawer({ open, title, onClose, children, footer, width = "md", b
         {overlay}
         <header className="flex flex-none items-start gap-2 border-b border-grid-line px-4 py-3">
           <h2 id={titleId} className="min-w-0 flex-1 text-base font-semibold text-slate-text">{title}</h2>
+          {headerActions}
           <button
             type="button"
             onClick={onClose}

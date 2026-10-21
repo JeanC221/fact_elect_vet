@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // UI capture of every screen/state. Re-runnable: `node capture.js [grupo ...]`
-// Grupos: login cola drawer historial notas ajustes credenciales mapeo perfil otros
+// Grupos: login cola drawer historial notas ajustes credenciales mapeo perfil ayuda otros
 // Output: docs/ui/antes (override with OUT_DIR=...). Needs `next start -p 3100` running.
 const L = require("./lib.cjs");
 const { F, open, shot, waitText, run, err, sleep, BASE } = L;
@@ -993,6 +993,129 @@ async function groupPerfil() {
     await ctx.close();
   });
 }
+// ============================================================================ AYUDA
+async function groupAyuda() {
+  const assert = (cond, msg) => { if (!cond) throw new Error("FALLA: " + msg); console.log("   ok:", msg); };
+  await run("ayuda cola: botón, panel, Esc y foco", async () => {
+    const { page, ctx } = await open("employee");
+    await gotoQueue(page);
+    await shot(page, "13-ayuda", "boton-cola", { pantalla: "Cola", estado: "Botón «¿Cómo funciona?» en la cabecera", como: "Sesión de recepción" }, { hd: true });
+    const btn = page.getByRole("button", { name: "¿Cómo funciona?" });
+    await btn.click();
+    const dlg = page.getByRole("dialog", { name: /Cómo funciona: Cola/ });
+    await dlg.waitFor();
+    await sleep(300);
+    await shot(page, "13-ayuda", "panel-cola", { pantalla: "Cola", estado: "Panel de ayuda abierto", como: "Clic en «¿Cómo funciona?»" }, { hd: true });
+    assert(await dlg.evaluate((el) => el.contains(document.activeElement)), "foco dentro del panel al abrir");
+    for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+    assert(await dlg.evaluate((el) => el.contains(document.activeElement)), "foco atrapado tras 12 Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert(await dlg.evaluate((el) => el.contains(document.activeElement)), "foco atrapado con Shift+Tab");
+    await page.keyboard.press("Escape");
+    await dlg.waitFor({ state: "detached" });
+    assert(await btn.evaluate((el) => el === document.activeElement), "Esc cierra y el foco vuelve al botón");
+    await ctx.close();
+  });
+  await run("ayuda globo (?)", async () => {
+    const { page, ctx } = await open("admin");
+    await gotoQueue(page);
+    const q = page.getByRole("button", { name: "Qué es: Por facturar" });
+    await q.focus();
+    await page.keyboard.press("Enter");
+    const pop = page.getByRole("dialog", { name: "Por facturar" });
+    await pop.waitFor();
+    assert(await q.getAttribute("aria-expanded") === "true", "Enter abre el globo");
+    await shot(page, "13-ayuda", "globo-estado", { pantalla: "Cola", estado: "«?» con globo en la columna Estado", como: "Enter sobre el «?»" });
+    await page.keyboard.press("Escape");
+    await pop.waitFor({ state: "detached" });
+    assert(await q.evaluate((el) => el === document.activeElement), "Esc cierra el globo y devuelve el foco al «?»");
+    await q.click();
+    await pop.waitFor();
+    await page.mouse.click(5, 300);
+    await pop.waitFor({ state: "detached" });
+    assert(true, "clic fuera cierra el globo");
+    await ctx.close();
+  });
+  await run("ayuda en Facturar consulta (reemplaza el cuerpo)", async () => {
+    const { page, ctx } = await open("employee");
+    await gotoQueue(page);
+    await openDrawer(page);
+    await choosePayment(page);
+    const nombre = page.locator("aside input[type=email]").first();
+    const antes = await nombre.inputValue();
+    await nombre.fill("prueba.ayuda@ejemplo.co");
+    await page.locator("aside").getByRole("button", { name: "¿Cómo funciona?" }).click();
+    await page.getByRole("button", { name: "Volver al formulario" }).first().waitFor();
+    await sleep(300);
+    await shot(page, "13-ayuda", "panel-facturar", { pantalla: "Facturar consulta", estado: "La ayuda reemplaza el cuerpo del panel", como: "Clic en «¿Cómo funciona?» dentro del panel" }, { hd: true });
+    assert(!(await page.getByRole("button", { name: /Emitir factura de/ }).isVisible().catch(() => false)), "el botón Emitir se oculta mientras se lee la ayuda");
+    await page.keyboard.press("Control+Enter");
+    await sleep(300);
+    assert(await page.getByRole("dialog", { name: /Facturar consulta/ }).count() === 1, "Ctrl+Enter no emite desde la ayuda");
+    await page.getByRole("button", { name: "Volver al formulario" }).first().click();
+    assert(await nombre.inputValue() === "prueba.ayuda@ejemplo.co", "el formulario conserva lo escrito (antes: «" + antes + "»)");
+    await page.keyboard.press("Escape");
+    await ctx.close();
+  });
+  await run("ayuda páginas: Historial, Notas, Ajustes, Credenciales, Catálogo, Perfil", async () => {
+    const { page, ctx } = await open("admin");
+    await gotoQueue(page);
+    await page.getByRole("tab", { name: /Historial/ }).click();
+    await sleep(900);
+    await page.getByRole("button", { name: "¿Cómo funciona?" }).click();
+    await page.getByRole("dialog", { name: /Historial/ }).waitFor();
+    await sleep(300);
+    await shot(page, "13-ayuda", "panel-historial", { pantalla: "Historial", estado: "Panel de ayuda", como: "Pestaña Historial + «¿Cómo funciona?»" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: /Notas crédito/ }).click();
+    await sleep(900);
+    await page.getByRole("button", { name: "¿Cómo funciona?" }).click();
+    await page.getByRole("dialog", { name: /Notas crédito/ }).waitFor();
+    await sleep(300);
+    await shot(page, "13-ayuda", "panel-notas", { pantalla: "Notas crédito", estado: "Panel de ayuda", como: "Pestaña Notas crédito + «¿Cómo funciona?»" });
+    await page.keyboard.press("Escape");
+    for (const [ruta, id, slug] of [["/settings", /Conexiones/, "ajustes"], ["/settings/credentials", /Credenciales y modo/, "credenciales"], ["/settings/mapping", /Catálogo/, "catalogo"], ["/settings/profile", /Entrar a la app/, "perfil"]]) {
+      await page.goto(BASE + ruta);
+      await sleep(1500);
+      await page.getByRole("button", { name: "¿Cómo funciona?" }).first().click();
+      await page.getByRole("dialog", { name: id }).waitFor();
+      await sleep(300);
+      await shot(page, "13-ayuda", "panel-" + slug, { pantalla: slug, estado: "Panel de ayuda", como: "«¿Cómo funciona?» en " + ruta });
+      await page.keyboard.press("Escape");
+    }
+    await ctx.close();
+  });
+  await run("ayuda /ayuda (recepción y administración)", async () => {
+    const { page, ctx } = await open("employee");
+    await page.goto(BASE + "/");
+    await sleep(1500);
+    const link = page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Ayuda" });
+    assert(await link.isVisible(), "enlace «Ayuda» en el menú superior");
+    await link.click();
+    await page.waitForURL(/\/ayuda/);
+    await sleep(800);
+    await shot(page, "13-ayuda", "pagina-recepcion", { pantalla: "/ayuda", estado: "Guía de recepción", como: "Enlace «Ayuda» del menú" }, { hd: true });
+    await page.getByRole("link", { name: "Administración" }).click();
+    await page.waitForURL(/guia=admin/);
+    await sleep(600);
+    assert(await page.getByText("Ayuda pendiente").first().isVisible(), "pagos muestra «Ayuda pendiente»");
+    await shot(page, "13-ayuda", "pagina-administracion", { pantalla: "/ayuda", estado: "Guía de administración", como: "Pestaña Administración" }, { hd: true });
+    await ctx.close();
+  });
+  await run("ayuda celular", async () => {
+    const { page, ctx } = await open("employee", { viewport: { width: 390, height: 844 } });
+    await page.goto(BASE + "/");
+    await sleep(2000);
+    await page.getByRole("button", { name: "Menú" }).click();
+    assert(await page.getByRole("navigation", { name: "Principal (menú)" }).getByRole("link", { name: "Ayuda" }).isVisible(), "«Ayuda» en el menú del celular");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Ayuda" }).first().click();
+    await page.getByRole("dialog").waitFor();
+    await sleep(300);
+    await shot(page, "13-ayuda", "movil-panel", { pantalla: "Cola (celular)", estado: "Botón «Ayuda» y panel a pantalla completa", como: "Viewport 390×844" });
+    await ctx.close();
+  });
+}
 async function groupOtros() {
   await run("no encontrada", async () => {
     const { page, ctx } = await open("admin");
@@ -1031,11 +1154,11 @@ async function groupMovil() {
   });
 }
 
-const GROUPS = { login: groupLogin, cola: groupCola, drawer: groupDrawer, historial: groupHistorial, notas: groupNotas, ajustes: groupAjustes, credenciales: groupCredenciales, mapeo: groupMapeo, perfil: groupPerfil, otros: groupOtros, movil: groupMovil };
+const GROUPS = { login: groupLogin, cola: groupCola, drawer: groupDrawer, historial: groupHistorial, notas: groupNotas, ajustes: groupAjustes, credenciales: groupCredenciales, mapeo: groupMapeo, perfil: groupPerfil, ayuda: groupAyuda, otros: groupOtros, movil: groupMovil };
 
 (async () => {
   const wanted = process.argv.slice(2);
-  const order = ["cola", "drawer", "historial", "notas", "ajustes", "credenciales", "mapeo", "perfil", "otros", "login", "movil"];
+  const order = ["cola", "drawer", "historial", "notas", "ajustes", "credenciales", "mapeo", "perfil", "ayuda", "otros", "login", "movil"];
   // Sessions first: the login group creates failed attempts.
   await L.sessionFor("admin");
   await L.sessionFor("employee");
