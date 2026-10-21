@@ -10179,6 +10179,22 @@ de F.9 y el propio 409; tocar `credentials` está fuera de F.3).
 
 Siguiente: **F.4a** (mockup de Ajustes y de la cola).
 
+### 19.11 Resultado de F.4a (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.4a del PLAN» de Jean. Solo mockup: **no se tocó `src/`**.
+
+| Pieza | Qué quedó |
+|---|---|
+| Archivos | `docs/ui/mockups/_src/12-corte-y-siigo.body.html` (fuente), `docs/ui/mockups/12-corte-y-siigo.html` (generado con `node docs/ui/mockups/_src/build.mjs`), `build.mjs` (página nueva en el menú; las demás se regeneran solo por el enlace nuevo) |
+| F-01…F-05 (= F.4) | Ajustes admin: Producción sin fecha; fijar/cambiar fecha (hora de Colombia, «Usar la hora actual»); confirmación; errores de guardado (400 / 409 / resultado incierto); recepción en lectura y Pruebas sin fecha |
+| F-06 / F-06B (= F.4) | Cola: ventas anteriores al inicio en **filtro aparte (A, recomendada)** o sección plegada (B); sin botón «Facturar»; «Sin fecha de finalización en Provet» comparte el filtro |
+| F-07…F-10 (= F.7–F.8) | «Ya facturada en Siigo · FV-…» / «Posible factura en Siigo»; aviso «No se pudo leer Siigo (último dato: hace N min)»; diálogo con casilla «Revisé Siigo Nube» al emitir con coincidencia; rechazos del cajón (409 ×2, 503) |
+| Textos | Los del servidor se copian de `invoices/route.ts` (`BILLING_START_MISSING_MESSAGE`, `BeforeBillingStartError`) y `billing-start/route.ts`; datos ficticios |
+| Verificación | Las 11 tarjetas renderizan sin errores de JS (Chromium) y se revisaron en captura |
+| Decisiones para Jean | Tabla al final de la página: F-03 (confirmar), F-06 A/B, F-06 (filtro compartido), F-07, F-09, F-10 |
+
+Siguiente: **👤 «sí» de Jean por pantalla** (F-01 … F-10); luego **F.4** (UI de la fecha de corte y la sección de la cola).
+
 ---
 
 ## R. Registro de ejecución
