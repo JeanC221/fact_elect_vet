@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue, countByQueueFilter, DEFAULT_QUEUE_SORT, filterByQueueFilter, formatQueueDate, isOutsideCutoff, nextQueueSort, QUEUE_SORT_CHOICES } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, DateCell, DEFAULT_QUEUE_SORT, effectiveDate, filterByQueueFilter, finalizedDate, formatQueueDate, isOutsideCutoff, nextQueueSort, QUEUE_SORT_CHOICES } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -306,16 +306,16 @@ describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
 
 describe("Ordenar la cola — selector y encabezados", () => {
   it("por defecto: más recientes primero, y el selector lo dice", () => {
-    expect(DEFAULT_QUEUE_SORT).toEqual({ column: "createdAt", direction: "desc" });
+    expect(DEFAULT_QUEUE_SORT).toEqual({ column: "finalizedAt", direction: "desc" });
     const out = html([{ ...row("A"), createdAt: new Date("2026-10-01T12:00:00Z") }, { ...row("B"), createdAt: new Date("2026-10-03T12:00:00Z") }]);
     expect(out).toContain("Ordenar por");
     expect(out).toContain('<option value="recent" selected="">Más recientes primero</option>');
     expect(out.indexOf("#B")).toBeLessThan(out.indexOf("#A"));
   });
 
-  it("el selector ofrece los seis criterios en palabras", () => {
+  it("el selector ofrece los ocho criterios en palabras", () => {
     expect(QUEUE_SORT_CHOICES.map((c) => c.label)).toEqual([
-      "Más recientes primero", "Más antiguas primero", "Cliente A → Z", "Cliente Z → A", "Total: mayor a menor", "Total: menor a mayor",
+      "Más recientes primero", "Más antiguas primero", "Creadas: más recientes primero", "Creadas: más antiguas primero", "Cliente A → Z", "Cliente Z → A", "Total: mayor a menor", "Total: menor a mayor",
     ]);
   });
 
@@ -323,8 +323,8 @@ describe("Ordenar la cola — selector y encabezados", () => {
     expect(nextQueueSort(DEFAULT_QUEUE_SORT, "clientName")).toEqual({ column: "clientName", direction: "asc" });
     expect(nextQueueSort({ column: "clientName", direction: "asc" }, "clientName")).toEqual({ column: "clientName", direction: "desc" });
     expect(nextQueueSort({ column: "clientName", direction: "desc" }, "clientName")).toEqual(DEFAULT_QUEUE_SORT);
-    expect(nextQueueSort(DEFAULT_QUEUE_SORT, "createdAt")).toEqual({ column: "createdAt", direction: "asc" });
-    expect(nextQueueSort({ column: "createdAt", direction: "asc" }, "createdAt")).toEqual(DEFAULT_QUEUE_SORT);
+    expect(nextQueueSort(DEFAULT_QUEUE_SORT, "finalizedAt")).toEqual({ column: "finalizedAt", direction: "asc" });
+    expect(nextQueueSort({ column: "finalizedAt", direction: "asc" }, "finalizedAt")).toEqual(DEFAULT_QUEUE_SORT);
   });
 
   it("encabezados: ⇅ tenue en las no ordenadas, con tooltip; la ordenada lo explica", () => {
@@ -356,6 +356,34 @@ describe("Filas de la cola — nombres, estado y columna Pago", () => {
     const pend = (id: string) => ({ ...row(id), paymentMethod: "Pendiente" });
     expect(html([pend("A"), pend("B")])).not.toContain(">Pago<");
     expect(html([pend("A"), { ...row("B"), paymentMethod: "Efectivo" }])).toContain(">Pago<");
+  });
+});
+
+describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
+  const closed = { ...row("F1"), createdAt: new Date("2026-10-20T14:00:00Z"), finalizedAt: "2026-10-21T21:35:00Z" };
+  const open = { ...row("O1"), provetStatus: "pending" as const, createdAt: new Date("2026-10-20T14:00:00Z"), finalizedAt: null };
+
+  it("la finalización es la fecha efectiva de una fila cerrada; abierta o ilegible cae a la creación", () => {
+    expect(finalizedDate(closed)?.toISOString()).toBe("2026-10-21T21:35:00.000Z");
+    expect(effectiveDate(closed).toISOString()).toBe("2026-10-21T21:35:00.000Z");
+    expect(finalizedDate(open)).toBeNull();
+    expect(effectiveDate(open).toISOString()).toBe("2026-10-20T14:00:00.000Z");
+    expect(finalizedDate({ ...closed, finalizedAt: "no es fecha" })).toBeNull();
+  });
+
+  it("orden y títulos: Documento, Creada y Finalizada, cada una con su visibilidad por ancho", () => {
+    const out = html([closed]);
+    for (const t of ["Consulta", "Cliente", "Documento", "Paciente", "Total", "Creada", "Finalizada", "Estado"]) expect(out).toContain(t);
+    expect(out.indexOf("Documento")).toBeLessThan(out.indexOf("Paciente"));
+    expect(out.indexOf("Creada")).toBeLessThan(out.indexOf("Finalizada"));
+    expect(out).toContain("min-[1500px]:table-cell");
+  });
+
+  it("fecha y hora en una sola línea; «—» en finalizada si la consulta sigue abierta", () => {
+    const out = html([closed]);
+    expect(out).toContain("21 oct 2026<span class=\"text-muted\"> · 16:35</span>");
+    expect(out).toContain("20 oct 2026<span class=\"text-muted\"> · 09:00</span>");
+    expect(renderToStaticMarkup(createElement(DateCell, { date: finalizedDate(open) }))).toContain('title="Aún sin finalizar en Provet">—');
   });
 });
 
