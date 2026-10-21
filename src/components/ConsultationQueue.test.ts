@@ -296,11 +296,21 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
 });
 
 describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
-  it("«dd/MM» y «HH:mm», sin año", () => {
-    expect(formatQueueDate(new Date("2026-10-18T15:12:00Z"))).toEqual({ day: "18/10", time: "10:12" });
+  it("día, mes en letras y año completo; la hora en 24 h aparte", () => {
+    expect(formatQueueDate(new Date("2026-10-18T15:12:00Z"))).toEqual({ day: "18 oct 2026", time: "10:12" });
   });
   it("las 21:00 de Colombia siguen siendo el mismo día (no el siguiente en UTC)", () => {
-    expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18/10", time: "21:00" });
+    expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18 oct 2026", time: "21:00" });
+  });
+});
+
+describe("formatQueueDate — casos de borde", () => {
+  it("medianoche de Colombia es 00:00 (no «24:00») y el día de una cifra va sin cero", () => {
+    expect(formatQueueDate(new Date("2026-10-05T05:00:00Z"))).toEqual({ day: "5 oct 2026", time: "00:00" });
+  });
+  it("otro año y fin de año: el año siempre sale y cambia con el día de Colombia", () => {
+    expect(formatQueueDate(new Date("2026-01-01T03:30:00Z"))).toEqual({ day: "31 dic 2025", time: "22:30" });
+    expect(formatQueueDate(new Date("2025-09-29T19:30:00Z"))).toEqual({ day: "29 sep 2025", time: "14:30" });
   });
 });
 

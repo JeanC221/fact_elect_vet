@@ -108,11 +108,13 @@ export function countByQueueFilter(rows: ConsultationQueueRow[], unmapped: Reado
 /** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
 export const UNVERIFIED_ROW_TITLE = "No se pudo comprobar el estado de esta consulta. No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
 
-/** «18/10» y «10:12» en hora de Colombia (UTC-5): la fecha en la cola va sin año y con la hora, para distinguir las del mismo día. */
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"] as const;
+
+/** «18 oct 2026» y «10:12» (24 h) en hora de Colombia (UTC-5): día con el mes en letras y el año siempre, para que ninguna fecha se preste a dudas; la hora va aparte. */
 export function formatQueueDate(value: Date): { day: string; time: string } {
-  const parts = new Intl.DateTimeFormat("es-CO", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Bogota" }).formatToParts(new Date(value));
+  const parts = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Bogota" }).formatToParts(new Date(value));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return { day: `${get("day")}/${get("month")}`, time: `${get("hour")}:${get("minute")}` };
+  return { day: `${Number(get("day"))} ${MONTHS[Number(get("month")) - 1] ?? ""} ${get("year")}`, time: `${get("hour")}:${get("minute")}` };
 }
 
 type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
@@ -437,7 +439,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     {row.paymentMethod}
                   </td>
                   <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
-                    {date.day} <span className="text-muted">{date.time}</span>
+                    {date.day}<div className="text-xs text-muted">{date.time}</div>
                   </td>
                   <td className={TD}>
                     <QueueStatusContent row={row} isAdmin={isAdmin} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
