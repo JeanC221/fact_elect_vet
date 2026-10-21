@@ -225,6 +225,7 @@ interface PaymentView {
   cents: number | null;
   date: string | null;
   cancelled: boolean;
+  unalloc: string | null;
 }
 
 function viewPayment(row: Rec, f: PaymentFields): PaymentView {
@@ -238,6 +239,7 @@ function viewPayment(row: Rec, f: PaymentFields): PaymentView {
     cents: c,
     date,
     cancelled: (c !== null && c < 0) || flagged,
+    unalloc: relId(row.unallocated_payment),
   };
 }
 
@@ -385,6 +387,46 @@ interface Tally {
   ajenos: number;
 }
 
+const PREPAY_MAX = 40;
+
+/** Sigue `invoicepayment.unallocated_payment` → `GET /unallocatedpayment/{id}/` (índice de la referencia): ¿el prepago de origen trae la forma de pago real? */
+async function prepaySection(base: string, token: string, refs: Map<string, { payments: number; invoices: Set<string> }>): Promise<void> {
+  if (refs.size === 0) return;
+  L("## Prepagos de origen (`unallocated_payment` de cada pago de tipo prepago)");
+  const ids = [...refs.keys()].slice(0, PREPAY_MAX);
+  if (refs.size > ids.length) L(`(${refs.size} prepagos distintos; se leen ${ids.length})`);
+  const rows: string[] = [];
+  const types = new Map<string, number>();
+  let shapePrinted = false;
+  for (const id of ids) {
+    const res = await get(`${base}/unallocatedpayment/${id}/`, token);
+    const ref = refs.get(id) as { payments: number; invoices: Set<string> };
+    if (res.status !== 200 || !isRec(res.body)) {
+      rows.push(`| #${id} | HTTP ${res.status} | | | | | | ${ref.payments} pago(s) en ${ref.invoices.size} factura(s) |`);
+      continue;
+    }
+    const b = res.body;
+    if (!shapePrinted) {
+      shapePrinted = true;
+      L(`Claves de un prepago (nombre:tipo): ${shapeLines(b).join(" · ")}`);
+      L();
+    }
+    const t = numOf(b.payment_type);
+    const label = typeLabel(t);
+    types.set(label, (types.get(label) ?? 0) + 1);
+    const date = ["date_added", "created"].map((k) => b[k]).find((v) => typeof v === "string") as string | undefined;
+    rows.push(
+      `| #${id} | ${label} | método#${relId(b.payment_method) ?? "n/d"} | ${money(cents(b.paid))} | ${money(cents(b.unused_amount))} | ${date ? date.slice(0, 10) : "s/f"} | ${b.status === null || b.status === undefined ? "—" : safeEnum(b.status)} | ${ref.payments} pago(s) en ${ref.invoices.size} factura(s) |`,
+    );
+  }
+  L("| prepago | payment_type | método | paid | unused_amount | fecha | status | usado por |");
+  L("|---|---|---|---|---|---|---|---|");
+  for (const r of rows) L(r);
+  L();
+  L(`payment_type de los prepagos: ${[...types.entries()].sort().map(([k, n]) => `${k}: ${n}`).join(" · ") || "(ninguno leído)"}`);
+  L();
+}
+
 async function main(): Promise<void> {
   const ids = parseArgs(process.argv.slice(2));
   const recent = parseRecent(process.argv.slice(2));
@@ -424,6 +466,7 @@ async function main(): Promise<void> {
   const perInvoice: string[] = [];
   const allInvoices: InvoiceRow[] = [];
   const stopNote: string[] = [];
+  const prepayRefs = new Map<string, { payments: number; invoices: Set<string> }>();
 
   try {
     for (const [i, cid] of ids.entries()) {
@@ -470,6 +513,12 @@ async function main(): Promise<void> {
         }
         const kinds = new Set<string>();
         for (const r of p.rows) {
+          if (r.unalloc) {
+            const ref = prepayRefs.get(r.unalloc) ?? { payments: 0, invoices: new Set<string>() };
+            ref.payments++;
+            ref.invoices.add(f.id);
+            prepayRefs.set(r.unalloc, ref);
+          }
           const label = typeLabel(r.type);
           t.tipos.set(label, (t.tipos.get(label) ?? 0) + 1);
           if (r.type === null) t.sinTipo++;
@@ -490,6 +539,7 @@ async function main(): Promise<void> {
       }
     }
     if (probed && !verdict.param) await alternatives(base, token, allInvoices);
+    await prepaySection(base, token, prepayRefs);
   } catch (e) {
     if (e instanceof Stop) stopNote.push(e.message);
     else {
