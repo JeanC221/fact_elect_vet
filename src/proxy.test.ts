@@ -210,6 +210,19 @@ describe("proxy — 6.8: machine exception for POST /api/claims/reconcile", () =
   });
 });
 
+describe("proxy — C-12: syncing the Siigo catalog is admin-only, reading it is not", () => {
+  it("refuses an employee POST to /api/catalogs/sync", async () => {
+    const res = await request("/api/catalogs/sync", "POST", EMPLOYEE);
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ error: { code: "forbidden" } });
+  });
+
+  it("lets an admin POST it, and an employee GET /api/catalogs", async () => {
+    expect((await request("/api/catalogs/sync", "POST", ADMIN)).status).toBe(200);
+    expect((await request("/api/catalogs", "GET", EMPLOYEE)).status).toBe(200);
+  });
+});
+
 describe("proxy — A-1: catalog-mapping PUT and credentials/health are admin-only", () => {
   it("lets an employee GET the catalog mapping, but refuses PUT — an employee must not change the DIAN document type or seller by API", async () => {
     expect((await request("/api/catalog-mapping", "GET", EMPLOYEE)).status).toBe(200);

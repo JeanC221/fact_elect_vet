@@ -78,10 +78,19 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
  * if the script loses its `BEGIN;`/`COMMIT;` lines instead of running nothing.
  */
 export function billingStartScript(schema: string): string {
-  const sql = readFileSync(path.resolve(process.cwd(), "docs/SQL_F_fecha_corte.sql"), "utf8");
+  return transactionOf("docs/SQL_F_fecha_corte.sql", schema);
+}
+
+/** C-12 — the transaction of `docs/SQL_C12_catalogo_siigo.sql` (`siigo_catalog`), moved to `schema`. Needs `staff_users` there. */
+export function siigoCatalogScript(schema: string): string {
+  return transactionOf("docs/SQL_C12_catalogo_siigo.sql", schema);
+}
+
+function transactionOf(file: string, schema: string): string {
+  const sql = readFileSync(path.resolve(process.cwd(), file), "utf8");
   const begin = sql.search(/^BEGIN;\r?$/m);
   const commit = sql.search(/^COMMIT;\r?$/m);
-  if (begin < 0 || commit < begin) throw new Error("docs/SQL_F_fecha_corte.sql sin BEGIN;/COMMIT; propios");
+  if (begin < 0 || commit < begin) throw new Error(`${file} sin BEGIN;/COMMIT; propios`);
   return sql.slice(begin, commit + "COMMIT;".length).replaceAll("public.", `${schema}.`);
 }
 

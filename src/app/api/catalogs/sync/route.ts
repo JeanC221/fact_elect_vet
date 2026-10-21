@@ -11,7 +11,10 @@ import {
   siigoDocumentTypeCatalogEntrySchema,
   siigoSellerSchema,
 } from "@/schemas/siigo";
-import { requireSession } from "@/services/routeGuard";
+import { requireAdmin } from "@/services/routeGuard";
+import { sessionUserId } from "@/services/auth";
+import { slimCatalog } from "@/mappers/siigoCatalogSnapshot";
+import { writeCatalog } from "@/services/siigoCatalogStore";
 
 export const dynamic = "force-dynamic";
 /** Up to CATALOG_MAX_PAGES serial product pages (production account > 1,000 products, C-10). */
@@ -34,7 +37,8 @@ const syncResponseSchema = z.object({
 });
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireSession(req);
+  // C-12: the sync now REPLACES the catalog every PC works with, so it is admin-only (proxy.ts has the same rule).
+  const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
   try {
     const rawBody = await req.json().catch(() => ({}));
@@ -67,7 +71,37 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { status: 502 },
       );
     }
-    return NextResponse.json(validated.data);
+    // A catalog with no products is not a catalog: saving it would wipe the one every PC works with (Siigo answered
+    // 200 with nothing, the account has every product inactive, ...). Nothing is replaced and the admin is told.
+    if (validated.data.products.length === 0) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "empty_catalog",
+            message: "Siigo no devolvió ningún producto activo. No se cambió el catálogo guardado; revise la cuenta de Siigo y vuelva a intentar.",
+          },
+        },
+        { status: 502 },
+      );
+    }
+    // Saved before answering: an admin must never see «sincronizado» for a catalog the other PCs cannot read.
+    // Siigo has already answered, so this failure says so and the retry is safe.
+    let saved;
+    try {
+      saved = await writeCatalog(slimCatalog(validated.data), sessionUserId(guard.payload));
+    } catch (err) {
+      console.error("[catalogs/sync] no se pudo guardar el catálogo", err);
+      return NextResponse.json(
+        {
+          error: {
+            code: "catalog_not_saved",
+            message: "Se leyó el catálogo de Siigo, pero no se pudo guardar en el servidor, así que los demás equipos no lo verían. Intente de nuevo.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json(saved);
   } catch (err) {
     if (err instanceof SiigoAuthError) {
       return NextResponse.json({ error: { code: err.code, message: "Error de autenticacion con Siigo." } }, { status: 502 });

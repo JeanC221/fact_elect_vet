@@ -38,6 +38,16 @@
  * would force the receptionist to tell apart two things that are the same
  * document to the clinic and to DIAN, and Daviplata was never accepted at all.
  *
+ * ## Update 2026-10-21
+ *
+ * Jean (owner's side) approved separating the channels by where the money lands,
+ * because Siigo keeps one cash/bank account per channel and the clinic wants that
+ * control: Efectivo, Transferencia Bancolombia, Transferencia Davivienda and
+ * Datáfono (credit and debit together: both map to the same Siigo payment type,
+ * so splitting them bought no accounting detail). The old `Transferencia`,
+ * `Tarjeta Crédito` and `Tarjeta Débito` entries are gone; their saved mappings
+ * are dropped on the next reconcile and the admin maps the new ones.
+ *
  * ## Changing this list
  *
  * The payment means travels into the electronic document filed with DIAN, so a
@@ -52,7 +62,7 @@
  */
 export const PROVET_PAYMENT_METHODS: readonly string[] = [
   "Efectivo",
-  "Transferencia",
-  "Tarjeta Crédito",
-  "Tarjeta Débito",
+  "Transferencia Bancolombia",
+  "Transferencia Davivienda",
+  "Datáfono",
 ] as const;

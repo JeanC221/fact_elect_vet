@@ -20,7 +20,7 @@ export function EmissionModeBanner({ gate, isRetrying = false, onRetry }: Emissi
   const message = EMISSION_GATE_MESSAGES[gate.reason];
   if (!message) return null;
 
-  const loading = gate.reason === "loading";
+  const loading = gate.reason === "loading" || gate.reason === "catalog_loading";
   const blocking = !gate.canEmit && !loading;
   const tone = loading ? "info" : blocking ? "err" : "warn";
 

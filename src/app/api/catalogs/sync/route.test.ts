@@ -13,15 +13,20 @@ vi.mock("@/services/siigoCatalogs", () => ({
   fetchSellers: vi.fn(),
 }));
 
+vi.mock("@/services/siigoCatalogStore", () => ({ writeCatalog: vi.fn() }));
+
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
+import { writeCatalog } from "@/services/siigoCatalogStore";
 import { fetchPaymentTypes, fetchProducts, fetchAllDocumentTypes, fetchSellers } from "@/services/siigoCatalogs";
 import { SiigoApiError } from "@/services/siigoApi";
 
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
+  EMPLOYEE_SESSION,
   issueSessionCookie,
   requestWithCookie,
+  FIXTURE_STAFF_IDS,
 } from "@/test/sessionRequest";
 
 /**
@@ -46,33 +51,88 @@ const validCreds = {
   partnerId: "VETPARTNER01", username: "api-user@vet.com", accessKey: "secret-access-key",
 };
 
+const ONE_PRODUCT = { id: "P1", code: "SRV-1", name: "Consulta" };
+
 describe("POST /api/catalogs/sync", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: "tok", partnerId: "VETPARTNER01" });
     vi.mocked(fetchAllDocumentTypes).mockResolvedValue([]);
     vi.mocked(fetchSellers).mockResolvedValue([]);
+    // The store echoes what it was asked to keep, plus the version/date it would assign.
+    vi.mocked(writeCatalog).mockImplementation(async (catalog) => ({ ...catalog, version: 7, syncedAt: "2026-10-21T15:00:00.000Z" }));
   });
 
-  it("returns payment types + products + documentTypes + sellers on success", async () => {
-    const pts = [{ id: 10948, name: "Efectivo", type: "cash" as const, active: true }];
-    const prods = [{ id: "PROD-001", code: "SERV-CG-01", name: "Consulta", price: 50000, tax_classification: "IVA_19" as const, unit_of_measure: "UND" }];
-    const docTypes = [{ id: 2372, code: "1", name: "Factura de venta", type: "FV", active: true }];
-    const sellers = [{ id: 916, first_name: "Pruebas Api", last_name: "Api", active: true }];
-    vi.mocked(fetchPaymentTypes).mockResolvedValue(pts);
-    vi.mocked(fetchProducts).mockResolvedValue(prods);
-    vi.mocked(fetchAllDocumentTypes).mockResolvedValue(docTypes);
-    vi.mocked(fetchSellers).mockResolvedValue(sellers);
+  it("saves the catalog slimmed to the fields the app reads and returns what was saved, with its version", async () => {
+    const pts = [{ id: 10948, name: "Efectivo", type: "cash", active: true, due_date: false }];
+    const prods = [{
+      id: "PROD-001", code: "SERV-CG-01", name: "Consulta", tax_classification: "Taxed", active: true,
+      taxes: [{ id: 18, name: "IVA 19%", type: "IVA", percentage: 19 }],
+      account_group: { id: 1, name: "Servicios" }, stock_control: false, warehouses: [{ id: 1, name: "Bodega", quantity: 3 }],
+      prices: [{ currency_code: "COP", price_list: [{ position: 1, name: "Precio 1", value: 50000 }] }],
+    }];
+    const docTypes = [{ id: 2372, code: "1", name: "Factura de venta", type: "FV", active: true, description: "texto largo" }];
+    const sellers = [{ id: 916, first_name: "Pruebas Api", last_name: "Api", active: true, email: "a@b.co", identification: "123", username: "u" }];
+    vi.mocked(fetchPaymentTypes).mockResolvedValue(pts as never);
+    vi.mocked(fetchProducts).mockResolvedValue(prods as never);
+    vi.mocked(fetchAllDocumentTypes).mockResolvedValue(docTypes as never);
+    vi.mocked(fetchSellers).mockResolvedValue(sellers as never);
     const req = authed("http://localhost/api/catalogs/sync", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validCreds),
     });
     const res = await POST(req);
     const json = await res.json();
     expect(res.status).toBe(200);
+    expect(json.version).toBe(7);
     expect(json.paymentTypes).toEqual(pts);
-    expect(json.products).toEqual(prods);
-    expect(json.documentTypes).toEqual(docTypes);
-    expect(json.sellers).toEqual(sellers);
+    expect(json.products).toEqual([{
+      id: "PROD-001", code: "SERV-CG-01", name: "Consulta", tax_classification: "Taxed", active: true,
+      taxes: [{ id: 18, percentage: 19 }],
+      prices: [{ price_list: [{ value: 50000 }] }],
+    }]);
+    expect(json.documentTypes).toEqual([{ id: 2372, code: "1", name: "Factura de venta", type: "FV", active: true }]);
+    expect(json.sellers).toEqual([{ id: 916, first_name: "Pruebas Api", last_name: "Api", active: true }]);
+    // What is persisted is exactly what is returned (minus the version/date the store assigns), and it is saved by the admin's id.
+    const [saved, by] = vi.mocked(writeCatalog).mock.calls[0];
+    expect({ ...saved, version: 7, syncedAt: "2026-10-21T15:00:00.000Z" }).toEqual(json);
+    expect(by).toBe(FIXTURE_STAFF_IDS.admin);
+  });
+
+  it("answers 503 catalog_not_saved — not a success — when the catalog cannot be saved on the server", async () => {
+    vi.mocked(fetchPaymentTypes).mockResolvedValue([]);
+    vi.mocked(fetchProducts).mockResolvedValue([ONE_PRODUCT]);
+    vi.mocked(writeCatalog).mockRejectedValue(new Error("db down"));
+    const req = authed("http://localhost/api/catalogs/sync", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("catalog_not_saved");
+  });
+
+  it("is admin-only: an employee session gets 403 and Siigo is never read nor the catalog replaced", async () => {
+    const employee = await issueSessionCookie(EMPLOYEE_SESSION);
+    const res = await POST(requestWithCookie("http://localhost/api/catalogs/sync", employee, { method: "POST", body: "{}" }));
+    expect(res.status).toBe(403);
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(writeCatalog).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sync with no products: 502 empty_catalog and the saved catalog is left alone", async () => {
+    vi.mocked(fetchPaymentTypes).mockResolvedValue([]);
+    vi.mocked(fetchProducts).mockResolvedValue([]);
+    const res = await POST(authed("http://localhost/api/catalogs/sync", { method: "POST", body: "{}" }));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error.code).toBe("empty_catalog");
+    expect(writeCatalog).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when Siigo fails", async () => {
+    vi.mocked(fetchPaymentTypes).mockRejectedValue(new SiigoApiError("service_unavailable", "Network failure", 503));
+    vi.mocked(fetchProducts).mockResolvedValue([]);
+    const req = authed("http://localhost/api/catalogs/sync", { method: "POST", body: "{}" });
+    expect((await POST(req)).status).toBe(503);
+    expect(writeCatalog).not.toHaveBeenCalled();
   });
 
   it("returns 502 on SiigoAuthError", async () => {
@@ -96,7 +156,7 @@ describe("POST /api/catalogs/sync", () => {
 
   it("falls back to server env vars when the body is empty (no browser-stored credentials)", async () => {
     vi.mocked(fetchPaymentTypes).mockResolvedValue([]);
-    vi.mocked(fetchProducts).mockResolvedValue([]);
+    vi.mocked(fetchProducts).mockResolvedValue([ONE_PRODUCT]);
     const req = authed("http://localhost/api/catalogs/sync", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
     });
@@ -107,7 +167,7 @@ describe("POST /api/catalogs/sync", () => {
 
   it("falls back to server env vars when the request has no body at all", async () => {
     vi.mocked(fetchPaymentTypes).mockResolvedValue([]);
-    vi.mocked(fetchProducts).mockResolvedValue([]);
+    vi.mocked(fetchProducts).mockResolvedValue([ONE_PRODUCT]);
     const req = authed("http://localhost/api/catalogs/sync", { method: "POST" });
     const res = await POST(req);
     expect(res.status).toBe(200);

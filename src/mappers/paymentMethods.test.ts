@@ -14,19 +14,16 @@ import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
  * `01_PROJECT_REQUIREMENTS.md`. Ese es todo su propósito.
  */
 describe("PROVET_PAYMENT_METHODS (H-17)", () => {
-  it("son exactamente las cuatro que la dueña confirmó el 2026-09-22", () => {
+  it("son exactamente las cuatro por canal de cobro aprobadas el 2026-10-21", () => {
     expect(PROVET_PAYMENT_METHODS).toEqual([
       "Efectivo",
-      "Transferencia",
-      "Tarjeta Crédito",
-      "Tarjeta Débito",
+      "Transferencia Bancolombia",
+      "Transferencia Davivienda",
+      "Datáfono",
     ]);
   });
 
-  it("no incluye `Nequi/Daviplata`: Nequi y Bancolombia son transferencias", () => {
-    // La dueña: "efectivo o transferencia (Nequi, Bancolombia) pero es lo mismo".
-    // Separarlas obligaría a la recepcionista a distinguir dos cosas que para la
-    // clínica y para la factura son la misma.
+  it("no incluye `Nequi/Daviplata`: la clínica no los acepta con ese nombre", () => {
     expect(PROVET_PAYMENT_METHODS).not.toContain("Nequi/Daviplata");
     expect(PROVET_PAYMENT_METHODS).not.toContain("Nequi");
   });

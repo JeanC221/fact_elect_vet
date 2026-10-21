@@ -82,6 +82,9 @@ const ADMIN_ONLY_RULES: readonly AdminOnlyRule[] = [
   { prefix: "/api/invoice-claims" },
   { prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] },
   { prefix: "/api/credentials/health" },
+  // C-12 — syncing replaces the Siigo catalog every PC works with. Only `/sync`:
+  // `GET /api/catalogs` stays session-only (reception reads it to build the lines).
+  { prefix: "/api/catalogs/sync" },
   { prefix: "/api/annulment-detector" },
   // Task 2.18 — on-demand ~30-day Provet read; same rationale as above.
   { prefix: "/api/stale-pending" },

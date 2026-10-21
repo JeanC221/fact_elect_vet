@@ -169,3 +169,38 @@ describe("EMISSION_GATE_MESSAGES (M-18) — palabras de recepción", () => {
     expect(EMISSION_GATE_MESSAGES.loading).toBe("Verificando si la app está en Producción o en Pruebas…");
   });
 });
+
+describe("resolveEmissionGate — Siigo catalog (C-12)", () => {
+  const confirmed = { settled: true, serverMode: "production" as const, cached: { source: "absent" as const } };
+
+  it("without a catalog input the gate is mode-only, as before", () => {
+    expect(resolveEmissionGate(confirmed)).toMatchObject({ canEmit: true, reason: "confirmed" });
+  });
+
+  it("the server catalog changes nothing", () => {
+    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "server" } })).toMatchObject({ canEmit: true, reason: "confirmed" });
+  });
+
+  it("blocks while the catalog is loading, even with the mode confirmed", () => {
+    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: false, source: "none" } })).toMatchObject({ canEmit: false, modeConfirmed: true, reason: "catalog_loading" });
+  });
+
+  it("blocks when there is no catalog at all — never emit with an empty one", () => {
+    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "none" } })).toMatchObject({ canEmit: false, reason: "catalog_missing" });
+  });
+
+  it("emits with the local copy, under a warning", () => {
+    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: true, reason: "catalog_local" });
+  });
+
+  it("a blocked mode keeps its own reason; a mode warning outranks the catalog warning", () => {
+    const unconfirmed = { settled: true, serverMode: null, cached: { source: "absent" as const } };
+    expect(resolveEmissionGate({ ...unconfirmed, catalog: { settled: true, source: "none" } })).toMatchObject({ canEmit: false, reason: "unconfirmed" });
+    const cachedProd = { settled: true, serverMode: null, cached: { source: "cache" as const, mode: "production" as const } };
+    expect(resolveEmissionGate({ ...cachedProd, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: true, reason: "cached_production" });
+  });
+
+  it("every reason has a message slot (null only for confirmed)", () => {
+    for (const reason of ["catalog_loading", "catalog_missing", "catalog_local"] as const) expect(EMISSION_GATE_MESSAGES[reason]).toEqual(expect.any(String));
+  });
+});

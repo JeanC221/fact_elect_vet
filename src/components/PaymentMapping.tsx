@@ -17,7 +17,7 @@ interface PaymentMappingProps {
 }
 
 const COLUMNS = [
-  "Método en Provet",
+  "Método de pago de la app",
   "Tipo de pago en Siigo",
   "Categoría",
   "Estado",
@@ -25,7 +25,7 @@ const COLUMNS = [
 
 const CATEGORY_LABELS: Record<string, string> = {
   Cartera: "Cartera (venta)",
-  CarteraProveedor: "Cartera/Proveedor",
+  CarteraProveedor: "Cartera/Proveedor (venta y compra)",
 };
 
 export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = false }: PaymentMappingProps) {
@@ -116,17 +116,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                     </select>
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 text-muted">
-                    {row.siigoPaymentCategory === "CarteraProveedor" ? (
-                      <>
-                        <span className="inline-flex items-center gap-1 text-status-draft-text">
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          {CATEGORY_LABELS.CarteraProveedor}
-                        </span>
-                        <span className="mt-0.5 block text-xs">Puede fallar en facturas de venta. Prefiera una opción marcada solo «Cartera».</span>
-                      </>
-                    ) : (
-                      row.siigoPaymentCategory ? CATEGORY_LABELS[row.siigoPaymentCategory] ?? row.siigoPaymentCategory : "—"
-                    )}
+                    {row.siigoPaymentCategory ? CATEGORY_LABELS[row.siigoPaymentCategory] ?? row.siigoPaymentCategory : "—"}
                   </td>
                   <td className="border-l border-grid-line px-3 py-2">
                     {row.mapped && row.siigoPaymentActive === false ? (
