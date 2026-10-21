@@ -7,6 +7,7 @@ const config: Config = {
       colors: {
         "cool-grey": "#F4F6F8",
         "table-head": "#E9EEF5",
+        toolbar: "#F8FAFC",
         "table-head-active": "#DCE4EF",
         "pure-white": "#FFFFFF",
         "slate-text": "#1A202C",
