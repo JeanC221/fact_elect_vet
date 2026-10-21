@@ -10210,6 +10210,32 @@ Pendiente de verificación manual (👤): ver la tarjeta y el filtro en un naveg
 
 Siguiente: **F.5** (regla pura de coincidencia con Siigo).
 
+### 19.13 Resultado de F.5 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.5 del PLAN» de Jean. **Q3** (total exacto) y **Q5**
+(consumidor final siempre «Posible…») tomadas según la recomendación de §19.5; F.0 midió #16471 con total igual.
+Sin consumidores todavía: F.6 la cablea.
+
+| Pieza | Qué quedó |
+|---|---|
+| Regla | `src/mappers/siigoExternalMatch.ts`: `matchExternalInvoices(rows, invoices) → { byRow, unreadable }`. Casa con documento (solo dígitos) **∧** total al centavo (`toCents`) **∧** \|`date` Siigo − día de `finalizedAt` en hora de Colombia\| ≤ 1. Por fila: `none` · `one {name}` · `many {names}` (orden por número de FV) |
+| `one` solo si | una sola FV, esa FV no casa con **otra fila con fecha**, ningún lado es consumidor final (`222222222222`) y la fila tiene fecha. Todo lo demás con candidatos → `many`. Nunca «consume» una FV |
+| Documento | Con/sin DV **solo si la fila es NIT** (`isNit`). En cédulas, un dígito de más que coincide con el DV es **otra persona** (≈ 10 % de las cédulas de 8 dígitos lo cumplen: hallazgo #2 del review) |
+| Consumidor final (Q5) | Una FV a `222222222222` casa con **cualquier** fila por total + día, siempre `many` (hallazgo #1: la clínica puede facturar a consumidor final una venta de un cliente registrado) |
+| Fila sin fecha (`finalizedAt` null) | Casa por documento + total sin mirar el día, siempre `many`, y **no** vuelve ambigua la FV de una fila con fecha (hallazgo #4) |
+| FV ilegibles | Sin nombre/documento, `date` que no es `yyyy-MM-dd` real o total no finito → se cuentan en `unreadable`. **F.6 debe tratar `unreadable > 0` como «no verificado»**, nunca como «sin coincidencias» (hallazgo #5) |
+| Marca `FEV:` | Movida a `src/mappers/emissionMarker.ts` (pura); `invoiceReconciliation.ts` la importa y re-exporta. Una sola definición para buscarla (reconciliación) y excluirla (F.5) (hallazgo #6) |
+| Tests | 43: los de la aceptación (1 coincidencia; ±1 centavo → none; ±1 día sí / ±2 no; cierre 22:00 COT; dos consultas iguales → ambas `many`; totales distintos → cada una su FV; NIT con/sin DV, con puntos/guion, DV errado; cédula +DV → none; `FEV:` excluida; documento vacío → none; consumidor final), FV duplicadas entre páginas, ilegibles. Mutación: sin colisión, DV en cédulas, tolerancia 2 y genérico como `one` → fallan 1, 1, 4 y 2 |
+
+**Condición para F.6 (hallazgo #3, no se cambia la regla):** la colisión solo ve las filas que recibe. F.6 debe pasar
+**todas** las filas de la ventana de la cola (no solo las facturables), o la venta de ayer facturada a mano y ya fuera
+de la lista dejaría la de hoy (mismo cliente, mismo precio) como «Ya facturada».
+
+`/code-review high`: 8 hallazgos. Aplicados 7: #1, #2, #4, #5, #6 (arriba), #7 (fecha y documento de la fila se
+calculan una vez), #8 (orden numérico de FV). #3 → condición para F.6 (arriba).
+
+Siguiente: **F.6** (índice de Siigo con caché por instancia).
+
 ---
 
 ## R. Registro de ejecución
