@@ -119,13 +119,24 @@ export function formatQueueDate(value: Date): { day: string; time: string } {
   return { day: `${Number(get("day"))} ${MONTHS[Number(get("month")) - 1] ?? ""} ${get("year")}`, time: `${get("hour")}:${get("minute")}` };
 }
 
-type SortColumn = "id" | "clientName" | "patientName" | "total" | "paymentMethod" | "createdAt";
-/** Orden por defecto: lo más reciente arriba. Antes dependía del orden en que Provet entrega las filas. */
-export const DEFAULT_QUEUE_SORT: SortState<SortColumn> = { column: "createdAt", direction: "desc" };
+type SortColumn = "id" | "clientName" | "clientDoc" | "patientName" | "total" | "paymentMethod" | "createdAt" | "finalizedAt";
+
+/** Cuándo Provet finalizó la factura (la fecha que usa la regla del corte), o `null` si la consulta sigue abierta o Provet no dio un instante legible. */
+export function finalizedDate(row: ConsultationQueueRow): Date | null {
+  const ms = row.provetStatus === "closed" && row.finalizedAt ? Date.parse(row.finalizedAt) : NaN;
+  return Number.isFinite(ms) ? new Date(ms) : null;
+}
+/** Fecha con la que se ordena y se resume una fila: la finalización y, si no la tiene, la creación. */
+export const effectiveDate = (row: ConsultationQueueRow): Date => finalizedDate(row) ?? new Date(row.createdAt);
+
+/** Orden por defecto: lo finalizado más recientemente arriba. Antes dependía del orden en que Provet entrega las filas. */
+export const DEFAULT_QUEUE_SORT: SortState<SortColumn> = { column: "finalizedAt", direction: "desc" };
 /** Menú «Ordenar por»: nombres en palabras, no columnas. */
 export const QUEUE_SORT_CHOICES: ReadonlyArray<SortChoice<SortColumn>> = [
   { id: "recent", label: "Más recientes primero", sort: DEFAULT_QUEUE_SORT },
-  { id: "oldest", label: "Más antiguas primero", sort: { column: "createdAt", direction: "asc" } },
+  { id: "oldest", label: "Más antiguas primero", sort: { column: "finalizedAt", direction: "asc" } },
+  { id: "created-recent", label: "Creadas: más recientes primero", sort: { column: "createdAt", direction: "desc" } },
+  { id: "created-oldest", label: "Creadas: más antiguas primero", sort: { column: "createdAt", direction: "asc" } },
   { id: "client-az", label: "Cliente A → Z", sort: { column: "clientName", direction: "asc" } },
   { id: "client-za", label: "Cliente Z → A", sort: { column: "clientName", direction: "desc" } },
   { id: "total-desc", label: "Total: mayor a menor", sort: { column: "total", direction: "desc" } },
@@ -142,18 +153,30 @@ export function nextQueueSort(current: SortState<SortColumn>, clicked: SortColum
 const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | number | Date> = {
   id: (r) => r.id,
   clientName: (r) => r.clientName,
+  clientDoc: (r) => r.clientDoc,
   patientName: (r) => r.patientName,
   total: (r) => r.total,
   paymentMethod: (r) => r.paymentMethod,
-  createdAt: (r) => r.createdAt,
+  createdAt: (r) => new Date(r.createdAt),
+  finalizedAt: effectiveDate,
 };
 
-const COLUMNS = 8;
+const COLUMNS = 9;
 const TH = TH_CLASS;
 const TD = "px-2.5 py-2.5 align-top";
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
 const LG_ONLY = "hidden lg:table-cell";
 const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
+/** Documento en su propia columna desde 1280 px; antes va bajo el nombre. Creada solo desde 1500 px (la finalización es la que importa para facturar). */
+const XL_ONLY = "hidden xl:table-cell";
+const WIDE_ONLY = "hidden min-[1500px]:table-cell";
+
+/** «21 oct 2026 · 16:20» en una sola línea, o «—» cuando no hay fecha. */
+export function DateCell({ date, missingTitle = "Aún sin finalizar en Provet" }: { date: Date | null; missingTitle?: string }) {
+  if (!date) return <span className="text-muted" title={missingTitle}>—</span>;
+  const d = formatQueueDate(date);
+  return <>{d.day}<span className="text-muted"> · {d.time}</span></>;
+}
 
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
@@ -404,7 +427,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         {readOnly ? (
           <ul className="flex flex-col">
             {pagedRows.map((row) => {
-              const date = formatQueueDate(row.createdAt);
+              const date = formatQueueDate(effectiveDate(row));
               return (
                 <li key={row.id} className="border-b border-row-line">
                   <button type="button" onClick={() => setViewId(row.id)} className="flex w-full items-start gap-2 px-4 py-3 text-left hover:bg-row-hover">
@@ -430,10 +453,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             <tr className={THEAD_ROW_CLASS}>
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={`${TH}`} />
+              <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={handleSort} className={`${TH} ${XL_ONLY}`} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
               {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />}
-              <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
+              <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${WIDE_ONLY}`} />
+              <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>
               <th className={TH}><span className="sr-only">Acción</span></th>
             </tr>
@@ -443,7 +468,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           ) : (
           <tbody>
             {pagedRows.map((row) => {
-              const date = formatQueueDate(row.createdAt);
+              const date = formatQueueDate(effectiveDate(row));
               return (
                 <tr
                   key={row.id}
@@ -457,11 +482,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     <div className="line-clamp-2 break-words text-slate-text" title={row.clientName}>
                       {displayName(row.clientName)}
                     </div>
-                    <div className="max-w-[220px] truncate text-xs text-muted" title={row.clientDoc}>
+                    <div className="max-w-[220px] truncate text-xs text-muted xl:hidden" title={row.clientDoc}>
                       {row.clientDoc}
                     </div>
                     <div className={`${BELOW_LG_NOTE} line-clamp-2 break-words`} title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
+                  <td className={`${TD} ${XL_ONLY} whitespace-nowrap tabular-nums text-slate-text`}>{row.clientDoc}</td>
                   <td className={`${TD} ${LG_ONLY} text-slate-text`}>
                     <div className="line-clamp-2 break-words" title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
@@ -470,13 +496,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     {showPayment && <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>}
                   </td>
                   {showPayment && (
-                    <td className={`${TD} ${LG_ONLY} text-slate-text`}>
+                    <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
                       {row.paymentMethod}
                     </td>
                   )}
-                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
-                    {date.day}<div className="text-xs text-muted">{date.time}</div>
-                  </td>
+                  <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
+                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>
                   <td className={TD}>
                     <QueueStatusContent row={row} isAdmin={isAdmin} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
