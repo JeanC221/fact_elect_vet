@@ -10236,6 +10236,32 @@ calculan una vez), #8 (orden numérico de FV). #3 → condición para F.6 (arrib
 
 Siguiente: **F.6** (índice de Siigo con caché por instancia).
 
+### 19.14 Resultado de F.6 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.6 del PLAN» de Jean. Solo servidor y contrato de la
+respuesta: la marca en la fila es F.7.
+
+| Pieza | Qué quedó |
+|---|---|
+| Índice | `src/services/siigoInvoiceIndex.ts`: `GET /v1/invoices?created_start=<inicio de la ventana de Provet − 1 d>&created_end=<mañana>` (días de Colombia; final exclusivo, SG3), páginas de 100 en orden, **≤ 5**. `ttlFlight` por ventana, **TTL 5 min**, single-flight. Lectura propia ≤ **10 s** (una encuesta por instancia cada 5 min la paga; 2 GET ≈ 1–2 s) |
+| Siigo caído | Nunca lanza. Un fallo no se reintenta antes de **60 s** (1 intento/min/instancia). Se sirve el último índice bueno como `stale` hasta **30 min**; después o sin índice, `unavailable`. Un sondeo que se queda sin tiempo esperando al líder no cuenta como fallo de Siigo. Sin espera de 429 |
+| Ruta | `GET /api/consultations` lanza el índice **en paralelo** con Provet y fuera de `queueReadCache`; la coincidencia (F.5) corre por petición sobre **todas** las filas de la ventana (condición de §19.13). Cada fila trae `externalMatch` (`none` / `one` / `many` / **`null` = no verificado**) y `meta.siigoIndex = { state: fresh\|stale\|unavailable, complete, unreadable, readAt }`. Un fallo de Siigo nunca cambia el 200 ni las filas; uno de Provet sigue siendo 502 |
+| Cuándo una fila es «no verificado» | Sin índice; listado truncado (5.ª página llena); una FV ilegible que podría ser suya (mismo documento, NIT ± DV, o sin documento/genérico → todas); día de finalización − 1 anterior a `coversFrom` (finalizada hace mucho, modificada hace poco); finalizada **después** de `readAt`; sin `finalizedAt`. En esos casos `none` → `null` y `one` → `many` |
+| F.5 tocada | `uncertain` (filas a las que una FV ilegible les quita el veredicto) en lugar de degradar toda la cola por una sola FV rara; la marca `FEV:` se excluye **antes** de mirar si la FV es legible; `dayNumber`/`finalizedDay` exportadas (una sola regla de día) |
+| Cliente | `sessionStorage` no rehidrata `externalMatch` (igual que `queueState`) |
+| R-F8 | Documentos solo en memoria de la instancia; logs `siigo_index_read` / `siigo_index_failed` con recuentos y código |
+| Tests | +32 índice (10 sondeos de 30 s → 1 lectura; TTL; single-flight; Siigo caído → `unavailable` y 1 intento/min; `stale`; tope de 30 min; recuperación; joiner sin tiempo; URL y paginación; truncado → `complete: false`; HTTP 500 / sin `results` → falla; FV mal formadas; las reglas de «no verificado»), ruta +4 (marca + meta; Siigo caído → cola completa, filas `null`; truncado; Provet caído → 502), caché del cliente +1. Mutación: sin `uncertain`, sin `readAt`, sin `complete`, sin tope de `stale`, sin espera tras fallo → fallan 3, 1, 1, 1 y 1 |
+
+`/code-review high`: 8 hallazgos. Aplicados 5: #1 (fila finalizada después de `readAt` → no verificado), #2 (`stale`
+sin tope → 30 min), #3 (`sessionStorage` rehidrataba `externalMatch`), #6 (una FV ilegible apagaba la marca de toda
+la cola por días → solo las filas de ese documento), #7 (regla de día duplicada). Descartados: #4 (servir `stale`
+mientras se refresca en segundo plano: el trabajo tras la respuesta no está garantizado en serverless; se bajó el tope
+de 15 s a 10 s), #5 (presupuesto agotado del líder contado como fallo: el líder arranca con ≈ 60 s de la petición, así
+que agotar 10 s **es** Siigo lento), #8 (memoizar el índice por documento: ≤ 500 FV por sondeo, costo despreciable).
+
+Siguiente: **F.7** (marca en la fila y aviso «No se pudo leer Siigo»). Contrato para F.7: `externalMatch: null` y
+`meta.siigoIndex.state !== "fresh"` o `complete === false` se muestran como aviso, **nunca** como «sin coincidencias».
+
 ---
 
 ## R. Registro de ejecución

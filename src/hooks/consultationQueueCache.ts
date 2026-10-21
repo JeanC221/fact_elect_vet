@@ -51,7 +51,8 @@ export function readQueueCache(storage?: Storage | null): ConsultationQueueRow[]
     // Task 5.9: a snapshot never speaks for the server. `queueState` is dropped
     // on read (it would be stale after a network error) and `since`/`editing.until`
     // would come back as text; the first live poll brings the real state.
-    return (parsed as ConsultationQueueRow[]).map(({ queueState: _stale, ...rest }) => rest);
+    // F.6 — nor does an old Siigo verdict (`externalMatch`).
+    return (parsed as ConsultationQueueRow[]).map(({ queueState: _stale, externalMatch: _old, ...rest }) => rest);
   } catch {
     return null;
   }

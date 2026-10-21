@@ -57,6 +57,15 @@ vi.mock("@/services/claimReconciler", () => ({
   readSiigoRequestCap: vi.fn(async () => 12),
 }));
 
+/** F.6 — the Siigo index: unavailable unless a test says otherwise; `externalMatchesFor` stays real. */
+vi.mock("@/services/siigoInvoiceIndex", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoInvoiceIndex")>("@/services/siigoInvoiceIndex");
+  return {
+    ...actual,
+    siigoInvoiceIndex: { read: vi.fn(async () => ({ state: "unavailable", snapshot: null })), clear: vi.fn() },
+  };
+});
+
 import { NextRequest } from "next/server";
 import { GET } from "./route";
 import { runClaimReconciliation, readSiigoRequestCap } from "@/services/claimReconciler";
@@ -78,6 +87,7 @@ import { readQueueState, QueueStateReadError, type QueueStateRow } from "@/servi
 import { invoiceRowCache } from "@/services/invoiceRowCache";
 import { queueCutoffFacts } from "@/services/queueStateCross";
 import { queueReadCache, QUEUE_CACHE_TTL_MS } from "@/services/queueReadCache";
+import { siigoInvoiceIndex } from "@/services/siigoInvoiceIndex";
 import {
   TEST_JWT_SECRET,
   ADMIN_SESSION,
@@ -103,6 +113,7 @@ beforeEach(() => {
   // the defaults) under shuffle. `mockReset` goes back to the factory implementation.
   vi.mocked(buildQueueFromProvet).mockReset(); // `() => []`
   vi.mocked(readQueueState).mockReset(); // no claim, no history, no lock
+  vi.mocked(siigoInvoiceIndex.read).mockReset(); // unavailable
   queueCutoffFacts.clear();
 });
 
@@ -322,10 +333,10 @@ describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)"
     );
     const a = await (await GET(authed("http://localhost/api/consultations"))).json();
     // `buildQueueFromProvet` is mocked to no rows: nothing to cross, so no serverNow.
-    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30, queueState: "ok", serverNow: null });
+    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } });
     process.env.PROVET_SYNC_WINDOW_DAYS = "5";
     const b = await (await GET(authed("http://localhost/api/consultations"))).json();
-    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5, queueState: "ok", serverNow: null });
+    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } });
     expect(fetchConsultations).toHaveBeenCalledTimes(2);
   });
 
@@ -381,9 +392,15 @@ describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the
     expect(afterQueue.tasks).toHaveLength(0);
     expect(withPass).toEqual(withoutPass);
     expect(JSON.parse(withPass.body)).toEqual({
-      rows: [{ id: "7", queueState: { state: "PENDIENTE", reason: null, message: null } }],
+      rows: [{ id: "7", queueState: { state: "PENDIENTE", reason: null, message: null }, externalMatch: null }],
       count: 1,
-      meta: { provetConsultations: 0, syncWindowDays: syncWindowDays(), queueState: "ok", serverNow: SERVER_NOW.toISOString() },
+      meta: {
+        provetConsultations: 0,
+        syncWindowDays: syncWindowDays(),
+        queueState: "ok",
+        serverNow: SERVER_NOW.toISOString(),
+        siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null },
+      },
     });
   });
 
@@ -476,8 +493,8 @@ describe("GET /api/consultations — 5.5 (per-row billing state from claims, his
     const { status, json } = await getQueue();
     expect(status).toBe(200);
     expect(json.rows).toEqual([
-      { id: "7", queueState: { state: "PENDIENTE", reason: null, message: null } },
-      { id: "9", queueState: { state: "FACTURADO", reason: null, message: null, invoiceId: "inv-1" } },
+      { id: "7", queueState: { state: "PENDIENTE", reason: null, message: null }, externalMatch: null },
+      { id: "9", queueState: { state: "FACTURADO", reason: null, message: null, invoiceId: "inv-1" }, externalMatch: null },
     ]);
     expect(json.count).toBe(2);
     expect(json.meta).toMatchObject({ queueState: "ok", serverNow: "2026-10-05T15:00:00.000Z" });
@@ -538,7 +555,7 @@ describe("GET /api/consultations — 5.5 (per-row billing state from claims, his
     vi.mocked(readQueueState).mockRejectedValueOnce(error);
     const { status, json } = await getQueue();
     expect(status).toBe(200);
-    expect(json.rows).toEqual([{ id: "7", queueState: null }, { id: "9", queueState: null }]);
+    expect(json.rows).toEqual([{ id: "7", queueState: null, externalMatch: null }, { id: "9", queueState: null, externalMatch: null }]);
     expect(json.meta).toMatchObject({ queueState: "unavailable", serverNow: null });
     expect(errorSpy).toHaveBeenCalledTimes(1);
     errorSpy.mockRestore();
@@ -691,5 +708,71 @@ describe("GET /api/consultations — F.2b (billing cutoff per row)", () => {
     expect(queueCutoffFacts.get("1")).toEqual({ provetStatus: "closed", finalizedAt: "2026-10-05T11:59:59.000Z" });
     expect(queueCutoffFacts.get("4")).toEqual({ provetStatus: "pending", finalizedAt: null });
     expect(queueCutoffFacts.get("99")).toBeUndefined();
+  });
+});
+
+describe("GET /api/consultations — F.6 (Siigo index per row)", () => {
+  const queueRows = [
+    { id: "16471", provetStatus: "closed", identificationType: "CC", identificationNumber: "1012345678", total: 90000, finalizedAt: "2026-10-20T20:43:38.000Z" },
+    { id: "16472", provetStatus: "closed", identificationType: "CC", identificationNumber: "55555", total: 1000, finalizedAt: "2026-10-20T20:00:00.000Z" },
+  ];
+  const fv = { name: "FV-3-19861", customerIdentification: "1012345678", total: 90000, date: "2026-10-20", observations: "" };
+  const READ_AT = Date.parse("2026-10-21T15:00:00.000Z");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getProvetAccessToken).mockResolvedValue("tok-123");
+    vi.mocked(fetchConsultations).mockResolvedValue([]);
+    vi.mocked(fetchClientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchPatientsByIds).mockResolvedValue([]);
+    vi.mocked(fetchQueueInvoices).mockResolvedValue([]);
+    vi.mocked(fetchPhoneNumbersByClients).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([]);
+    vi.mocked(buildQueueFromProvet).mockReturnValue(queueRows as unknown as ReturnType<typeof buildQueueFromProvet>);
+  });
+
+  const getQueue = async () => {
+    const res = await GET(authed("http://localhost/api/consultations"));
+    return { status: res.status, json: await res.json() };
+  };
+  const matchOf = (json: { rows: { id: string; externalMatch: unknown }[] }, id: string) => json.rows.find((r) => r.id === id)?.externalMatch;
+
+  it("a fresh index marks the row and the meta says fresh", async () => {
+    vi.mocked(siigoInvoiceIndex.read).mockResolvedValue({
+      state: "fresh",
+      snapshot: { invoices: [fv], readAt: READ_AT, complete: true, coversFrom: "2026-10-15" },
+    });
+    const { status, json } = await getQueue();
+    expect(status).toBe(200);
+    expect(matchOf(json, "16471")).toEqual({ kind: "one", name: "FV-3-19861" });
+    expect(matchOf(json, "16472")).toEqual({ kind: "none" });
+    expect(json.meta.siigoIndex).toEqual({ state: "fresh", complete: true, unreadable: 0, readAt: new Date(READ_AT).toISOString() });
+    expect(siigoInvoiceIndex.read).toHaveBeenCalledWith(syncWindowDays(), expect.anything());
+  });
+
+  it("Siigo down, no index ⇒ the whole queue, every row unchecked (null), meta unavailable", async () => {
+    const { status, json } = await getQueue();
+    expect(status).toBe(200);
+    expect(json.count).toBe(2);
+    expect(json.rows.map((r: { externalMatch: unknown }) => r.externalMatch)).toEqual([null, null]);
+    expect(json.meta.siigoIndex).toEqual({ state: "unavailable", complete: null, unreadable: null, readAt: null });
+    expect(json.meta.queueState).toBe("ok");
+  });
+
+  it("truncated index ⇒ warning, and a row with nothing found is null, not «none»", async () => {
+    vi.mocked(siigoInvoiceIndex.read).mockResolvedValue({
+      state: "fresh",
+      snapshot: { invoices: [fv], readAt: READ_AT, complete: false, coversFrom: "2026-10-15" },
+    });
+    const { json } = await getQueue();
+    expect(json.meta.siigoIndex.complete).toBe(false);
+    expect(matchOf(json, "16472")).toBeNull();
+    expect(matchOf(json, "16471")).toEqual({ kind: "many", names: ["FV-3-19861"] });
+  });
+
+  it("a Provet failure is still a 502, whatever the index", async () => {
+    vi.mocked(fetchConsultations).mockRejectedValue(new ProvetApiError("default", "caído"));
+    const res = await GET(authed("http://localhost/api/consultations"));
+    expect(res.status).toBe(502);
   });
 });

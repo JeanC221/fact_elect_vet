@@ -13,6 +13,7 @@ import {
 } from "@/schemas/provet";
 import type { SiigoInvoicePayload } from "@/schemas/siigo";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
+import type { ExternalMatch } from "@/mappers/siigoExternalMatch";
 import { provetToSiigoInvoice, TotalMismatchError, ReversedConsultationError, ConsultationHasCreditNoteError, CorruptInvoiceRowError, type ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
 import type { CatalogMapping } from "@/mappers/catalogMapping";
 import { FISCAL_RESPONSIBILITY_CODES, findCityByKey } from "@/mappers/customerFiscalCatalog";
@@ -124,6 +125,12 @@ export interface ConsultationQueueRow {
    * Absent on mock/cached rows; `null` when the server could not classify it.
    */
   queueState?: QueueStateWire | null;
+  /**
+   * F.6 — an FV made by hand in Siigo Nube that looks like this sale
+   * (`siigoInvoiceIndex.ts`). Absent on mock/cached rows; `null` = not checked
+   * (no index, truncated listing, row outside its window), never «none».
+   */
+  externalMatch?: ExternalMatch | null;
 }
 
 /**

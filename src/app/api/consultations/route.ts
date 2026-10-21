@@ -23,6 +23,7 @@ import { scheduleQueueReconciliation } from "@/services/queueReconcileTrigger";
 import { crossQueueState, queueCutoffFacts } from "@/services/queueStateCross";
 import { rowCutoffClass } from "@/mappers/billingCutoff";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
+import { externalMatchesFor, siigoInvoiceIndex } from "@/services/siigoInvoiceIndex";
 
 export const dynamic = "force-dynamic";
 // QUEUE_BUDGET_MS (60 s) + 20 s margin for serialization (same pattern as 1.4).
@@ -89,6 +90,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(QUEUE_BUDGET_MS);
   const guard = await requireSession(req);
   if (!guard.ok) return guard.response;
+  // F.6 — the Siigo index, in parallel with Provet and outside its cache; it
+  // never throws and waits at most SIIGO_INDEX_BUDGET_MS.
+  const siigoIndexP = siigoInvoiceIndex.read(syncWindowDays(), deadline);
   try {
     const { rows, provetConsultations } = await queueReadCache.run(
       syncWindowDays(),
@@ -119,6 +123,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       },
       "queue",
     );
+    // F.6 — per request over EVERY row of the window (F.5's collision rule
+    // only sees the rows it gets); `null` = «no verificado».
+    const external = externalMatchesFor(rows, await siigoIndexP);
     // `meta` exists so an empty queue is never ambiguous. Provet returning
     // zero consultations looks identical, on screen, to "nothing left to
     // invoice" — and a misconfigured PROVET_SYNC_WINDOW_DAYS produces exactly
@@ -127,13 +134,18 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // window, lets the UI say which of the two it is instead of showing a
     // silent blank list.
     const response = NextResponse.json({
-      rows: rows.map((row) => ({ ...row, queueState: cross.states?.get(row.id) ?? null })),
+      rows: rows.map((row) => ({
+        ...row,
+        queueState: cross.states?.get(row.id) ?? null,
+        externalMatch: external.byRow.get(row.id) ?? null,
+      })),
       count: rows.length,
       meta: {
         provetConsultations,
         syncWindowDays: syncWindowDays(),
         queueState: cross.states ? "ok" : "unavailable",
         serverNow: cross.serverNow,
+        siigoIndex: external.meta,
       },
     });
     // Task 6.10 (§8.2-G) — after the response, outside the cache, at most once

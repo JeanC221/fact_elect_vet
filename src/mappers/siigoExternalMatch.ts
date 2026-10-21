@@ -42,6 +42,12 @@ export interface ExternalMatchResult {
   byRow: Map<string, ExternalMatch>;
   /** FVs dropped for an unreadable name, document, total or date: >0 means «not checked», never «none». */
   unreadable: number;
+  /**
+   * Rows an unreadable FV could belong to (same document, a NIT ± DV, or an FV
+   * without a readable or with the generic document): their verdict is «not
+   * checked». The other rows are unaffected (F.6 review #6).
+   */
+  uncertain: Set<string>;
 }
 
 /** Days either side of the finalization day still counted as the same sale. */
@@ -58,15 +64,15 @@ const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 const digits = (raw: string | null | undefined): string => (raw ?? "").replace(/\D/g, "");
 
 /** Day number of a `yyyy-MM-dd`, or `null` when it is not a real calendar day. */
-function dayNumber(day: string | null | undefined): number | null {
+export function dayNumber(day: string | null | undefined): number | null {
   const m = DAY.exec((day ?? "").trim());
   if (!m) return null;
   const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return new Date(ms).toISOString().slice(0, 10) === m[0] ? ms / MS_PER_DAY : null;
 }
 
-/** Colombia calendar day of a UTC instant (a 10 pm COT close is still that day). */
-function finalizedDay(finalizedAt: string | null): number | null {
+/** Colombia calendar day number of a UTC instant (a 10 pm COT close is still that day). */
+export function finalizedDay(finalizedAt: string | null): number | null {
   const ms = finalizedAt === null ? NaN : Date.parse(finalizedAt);
   return Number.isFinite(ms) ? dayNumber(formatColombiaDate(new Date(ms))) : null;
 }
@@ -82,26 +88,44 @@ function nitKeys(doc: string): string[] {
 
 interface IndexedEntry { name: string; cents: number; day: number; generic: boolean }
 
+interface IndexedInvoices {
+  byDoc: Map<string, IndexedEntry[]>;
+  unreadable: number;
+  /** Documents of unreadable FVs; `null` = one had no readable document (or the generic one): it could be anyone's. */
+  unreadableDocs: Set<string> | null;
+}
+
 /** Siigo listing → document → FVs, without app-made FVs. Generic FVs also go under `GENERIC_DOCUMENT`. */
-function indexInvoices(invoices: readonly SiigoIndexedInvoice[]): { byDoc: Map<string, IndexedEntry[]>; unreadable: number } {
+function indexInvoices(invoices: readonly SiigoIndexedInvoice[]): IndexedInvoices {
   const byDoc = new Map<string, IndexedEntry[]>();
   const seen = new Set<string>();
   let unreadable = 0;
+  let unreadableDocs: Set<string> | null = new Set();
   for (const fv of invoices) {
+    // App-made FVs are excluded whatever else they carry (invoice_claims covers them).
+    if (hasEmissionMarker(fv.observations)) continue;
     const doc = digits(fv.customerIdentification);
     const day = dayNumber(fv.date);
     const name = fv.name?.trim();
-    if (!name || !doc || day === null || !Number.isFinite(fv.total)) { unreadable++; continue; }
-    if (hasEmissionMarker(fv.observations) || seen.has(name)) continue; // pages may overlap
+    if (!name || !doc || day === null || !Number.isFinite(fv.total)) {
+      unreadable++;
+      if (!doc || doc === GENERIC_DOCUMENT) unreadableDocs = null;
+      else unreadableDocs?.add(doc);
+      continue;
+    }
+    if (seen.has(name)) continue; // pages may overlap
     seen.add(name);
     const list = byDoc.get(doc) ?? [];
     list.push({ name, cents: toCents(fv.total), day, generic: doc === GENERIC_DOCUMENT });
     byDoc.set(doc, list);
   }
-  return { byDoc, unreadable };
+  return { byDoc, unreadable, unreadableDocs };
 }
 
 interface Candidates { names: string[]; dated: boolean; generic: boolean }
+
+/** Documents a row's FV may carry: itself, and for a NIT with or without its DV. */
+const rowKeys = (row: ExternalMatchRow, doc: string): string[] => (row.isNit ? nitKeys(doc) : [doc]);
 
 /** FVs one row matches before collisions. A generic FV is a candidate for any document. */
 function candidatesFor(row: ExternalMatchRow, byDoc: Map<string, IndexedEntry[]>): Candidates {
@@ -110,7 +134,7 @@ function candidatesFor(row: ExternalMatchRow, byDoc: Map<string, IndexedEntry[]>
   const found = new Map<string, boolean>();
   if (doc && Number.isFinite(row.total)) {
     const cents = toCents(row.total);
-    const keys = new Set([...(row.isNit ? nitKeys(doc) : [doc]), GENERIC_DOCUMENT]);
+    const keys = new Set([...rowKeys(row, doc), GENERIC_DOCUMENT]);
     for (const key of keys) {
       for (const fv of byDoc.get(key) ?? []) {
         // No usable finalization day: total + document only, and never «one» (below).
@@ -132,7 +156,7 @@ export function matchExternalInvoices(
   rows: readonly ExternalMatchRow[],
   invoices: readonly SiigoIndexedInvoice[],
 ): ExternalMatchResult {
-  const { byDoc, unreadable } = indexInvoices(invoices);
+  const { byDoc, unreadable, unreadableDocs } = indexInvoices(invoices);
   const perRow = rows.map((row) => ({ id: row.id, ...candidatesFor(row, byDoc) }));
 
   const datedRowsPerInvoice = new Map<string, number>();
@@ -146,5 +170,12 @@ export function matchExternalInvoices(
     const certain = c.names.length === 1 && c.dated && !c.generic && datedRowsPerInvoice.get(c.names[0]) === 1;
     byRow.set(c.id, certain ? { kind: "one", name: c.names[0] } : { kind: "many", names: c.names });
   }
-  return { byRow, unreadable };
+  const uncertain = new Set<string>();
+  if (unreadable > 0) {
+    for (const row of rows) {
+      const doc = digits(row.customerIdentification);
+      if (unreadableDocs === null || !doc || rowKeys(row, doc).some((k) => unreadableDocs.has(k))) uncertain.add(row.id);
+    }
+  }
+  return { byRow, unreadable, uncertain };
 }

@@ -16,6 +16,11 @@ vi.mock("@/services/provetAuth", async () => {
 });
 // Task 6.10 — the post-response reconciliation is covered in route.test.ts; here only Provet is on the wire.
 vi.mock("@/services/queueReconcileTrigger", () => ({ scheduleQueueReconciliation: vi.fn() }));
+// F.6 — this suite stubs `fetch` for Provet; the Siigo index must not consume it.
+vi.mock("@/services/siigoInvoiceIndex", async () => ({
+  ...(await vi.importActual<typeof import("@/services/siigoInvoiceIndex")>("@/services/siigoInvoiceIndex")),
+  siigoInvoiceIndex: { read: vi.fn(async () => ({ state: "unavailable", snapshot: null })), clear: vi.fn() },
+}));
 // Task 5.5 — likewise the claims cross (route.test.ts): no claim, no history, no lock → every row PENDIENTE.
 vi.mock("@/services/queueStateStore", async () => ({
   ...(await vi.importActual<typeof import("@/services/queueStateStore")>("@/services/queueStateStore")),
@@ -228,7 +233,7 @@ describe("GET /api/consultations — task 2.10 (invoices and rows scoped to the 
       CONSULTATIONS, clients, patients, invoices,
       phones.map((p) => provetPhoneNumberRawSchema.parse(p)), rows,
     );
-    expect(res.json.rows).toEqual(asJson(before.map((r) => ({ ...r, queueState: { state: "PENDIENTE", reason: null, message: null } }))));
+    expect(res.json.rows).toEqual(asJson(before.map((r) => ({ ...r, queueState: { state: "PENDIENTE", reason: null, message: null }, externalMatch: null }))));
     const [c7, c9, c11] = res.json.rows;
     expect(c7).toMatchObject({ id: "7", total: 300, hasCreditNote: true, fullyReversed: false });
     expect(c7.items.map((i: { lineTotal: number }) => i.lineTotal)).toEqual([100, 200]);
