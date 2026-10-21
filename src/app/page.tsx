@@ -79,7 +79,7 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
 }
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, siigoIndex, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
   // T16 (Q2/Q3): en un celular la app solo consulta — sin emitir, anular ni notas crédito, y sin la pestaña Notas crédito.
   const readOnly = useIsReadOnlyViewport();
@@ -550,7 +550,7 @@ export default function HomePage() {
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
+          <ConsultationQueue rows={queueView.rows} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
         )}
         {tab === "creditNotes" && (
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />

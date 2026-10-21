@@ -6,6 +6,7 @@ import type { TranslatedError } from "@/services/errorTranslator";
 import { apiRequest } from "@/services/apiClient";
 import { getTabId } from "./deviceIdStorage";
 import { classifyQueueFailure, type QueueConnectionNotice } from "./queueConnectionNotice";
+import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { nextVerifiedInvoicedIds, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
 import { keepNewerStates, mergeQueueStates } from "@/mappers/queueStatePoll";
 import {
@@ -76,6 +77,8 @@ export interface UseConsultationQueueResult {
   syncWindowDays: number | null;
   /** Server verdict on the rows' billing state; `null` until a live fetch succeeds (cached rows are not verified). */
   queueStateStatus: QueueStateStatus | null;
+  /** F.7: state of the Siigo read behind the rows' `externalMatch`; `null` until a live fetch succeeds (cached rows carry no verdict). */
+  siigoIndex: SiigoIndexMeta | null;
   /** 13.12: consultations the server called FACTURADO in the last verified poll (any tab of this device). */
   verifiedInvoicedIds: ReadonlySet<string>;
   /** Counts completed Provet polls whose queueState was verified (`ok`); the light poll (M.6b) never bumps it. */
@@ -95,6 +98,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const lastOkRef = useRef<number | null>(null);
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
+  const [siigoIndex, setSiigoIndex] = useState<SiigoIndexMeta | null>(null);
   const [verifiedInvoicedIds, setVerifiedInvoicedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [verifiedPollSeq, setVerifiedPollSeq] = useState(0);
   // M.6b: light states merged since a Provet poll began; that poll's older answer must not overwrite them.
@@ -164,6 +168,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         lastOkRef.current = Date.now();
         setLastOkAt(lastOkRef.current);
         if (meta) setSyncWindowDays(meta.syncWindowDays);
+        setSiigoIndex(meta?.siigoIndex ?? null);
         const status: QueueStateStatus = meta?.queueState === "ok" ? "ok" : "unavailable";
         setQueueStateStatus(status);
         if (status === "ok") setVerifiedPollSeq((n) => n + 1);
@@ -186,6 +191,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
       } else {
         // Cached rows: their queueState is not the server's current word.
         setQueueStateStatus("unavailable");
+        setSiigoIndex(null);
         syncVerifiedInvoicedIds();
         setFetchError(classifyQueueFailure({
           thrown,
@@ -292,6 +298,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     lastOkAt,
     syncWindowDays,
     queueStateStatus,
+    siigoIndex,
     verifiedInvoicedIds,
     verifiedPollSeq,
     mergeQueueState,

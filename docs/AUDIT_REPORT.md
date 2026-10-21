@@ -10262,6 +10262,23 @@ que agotar 10 s **es** Siigo lento), #8 (memoizar el índice por documento: ≤ 
 Siguiente: **F.7** (marca en la fila y aviso «No se pudo leer Siigo»). Contrato para F.7: `externalMatch: null` y
 `meta.siigoIndex.state !== "fresh"` o `complete === false` se muestran como aviso, **nunca** como «sin coincidencias».
 
+### 19.15 Resultado de F.7 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.7 del PLAN» de Jean. Solo cliente; sin cambios de servidor.
+
+| Pieza | Qué quedó |
+|---|---|
+| Mapper | `src/mappers/externalMatchView.ts` (nuevo, puro; no se amplió `queueStateWire.ts`, que con el código habría pasado de 150 líneas): `externalMarkView(row)`, `isExternallyInvoiced(row)`, `siigoIndexNotice(meta, now)` |
+| Fila | `one` → insignia gris «Ya facturada en Siigo · FV-…» + «hecha en Siigo Nube · no la emita aquí», **sin «Facturar»**. `many` → insignia ámbar «Posible factura en Siigo» + «FV-a, FV-b · revise antes de emitir», «Facturar» sigue activo. `none` / `null` → sin marca. La marca solo va en un `PENDIENTE` simple (`reason` null): `rebill`, EN_PROCESO, ERROR, etc. dicen más y se quedan |
+| Conteo | «Por facturar (N)» no cuenta las filas «Ya facturada en Siigo»; siguen listadas, como en el mockup F-07 |
+| Aviso | Banda ámbar sobre el filtro (`role="status"`): sin índice «No se pudo leer Siigo» + «no se marcan ahora»; `stale` «(último dato: hace N min)»; `complete === false` «Se leyó solo parte de Siigo»; `unreadable > 0` «Algunas facturas… no se pudieron leer». Todas: «Antes de emitir, la app vuelve a comprobarlo» (F.8). **Nunca** se escribe «sin coincidencias» |
+| Cableado | `QueueMeta.siigoIndex` → `useConsultationQueue().siigoIndex` (`null` si el sondeo falló o son filas en caché) → `page.tsx` → `ConsultationQueue` |
+| Tests | +13 (`externalMatchView.test.ts` mapper; `ConsultationQueue.test.ts`: marca, botón, conteo, aviso). Gates: `tsc` 0, `vitest` 4.696, build 0 |
+
+Pendiente (no es F.7): el bloqueo al emitir sigue siendo F.8; la tarjeta móvil de solo lectura muestra la marca por `QueueStatusContent`.
+
+Siguiente: **F.8a** (contrato 409 + confirmación) y **F.8**.
+
 ---
 
 ## R. Registro de ejecución

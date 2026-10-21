@@ -1,4 +1,5 @@
 import type { QueueStateStatus } from "@/mappers/queueStateWire";
+import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 /**
@@ -221,6 +222,8 @@ export interface QueueMeta {
   /** Task 5.7: whether the rows' `queueState` could be read (absent on older servers = not verified). */
   queueState?: QueueStateStatus;
   serverNow?: string | null;
+  /** F.6/F.7: state of the Siigo read behind the rows' `externalMatch`; absent on older servers. */
+  siigoIndex?: SiigoIndexMeta;
 }
 
 /** A non-error notice rendered in the same banner as fetch failures. */

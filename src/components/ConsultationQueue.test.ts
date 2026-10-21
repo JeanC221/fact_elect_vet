@@ -321,3 +321,29 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
     expect(html([mixed[0]])).toContain(">Facturar<");
   });
 });
+
+describe("F.7 — marca de Siigo en la fila", () => {
+  const pending: QueueStateWire = { state: "PENDIENTE", reason: null, message: null };
+  const one: ConsultationQueueRow = { ...row("A1", pending), externalMatch: { kind: "one", name: "FV-3-20417" } as const };
+  const many: ConsultationQueueRow = { ...row("A2", pending), externalMatch: { kind: "many", names: ["FV-3-20422", "FV-3-20425"] } };
+  const plain: ConsultationQueueRow = { ...row("A3", pending), externalMatch: { kind: "none" } as const };
+
+  it("«Ya facturada en Siigo · FV» sin botón; «Posible…» conserva «Facturar»", () => {
+    const markup = html([one, many, plain]);
+    expect(tr(markup, "A1")).toContain("Ya facturada en Siigo · FV-3-20417");
+    expect(tr(markup, "A1")).not.toContain("Facturar");
+    expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
+    expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
+    expect(tr(markup, "A2")).toContain("Facturar");
+    expect(tr(markup, "A3")).not.toContain("Siigo");
+  });
+  it("«Ya facturada» no cuenta como «Por facturar»", () => {
+    expect(countByQueueFilter([one, many, plain]).closed).toBe(2);
+  });
+  it("aviso solo cuando la lectura de Siigo no está completa y fresca", () => {
+    const fresh = { state: "fresh", complete: true, unreadable: 0, readAt: new Date().toISOString() } as const;
+    expect(html([plain], { siigoIndex: fresh })).not.toContain("No se pudo leer Siigo");
+    expect(html([plain], { siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } })).toContain("No se pudo leer Siigo");
+    expect(html([plain], { siigoIndex: { ...fresh, complete: false } })).toContain("Se leyó solo parte de Siigo");
+  });
+});

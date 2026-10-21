@@ -1,4 +1,5 @@
-import { AlertTriangle, Clock } from "lucide-react";
+import { AlertTriangle, Clock, Receipt } from "lucide-react";
+import { externalMarkView } from "@/mappers/externalMatchView";
 import { QueueStateBadge } from "./QueueStateBadge";
 import { Badge } from "@/components/ui/Badge";
 import { formatCOP, type ConsultationQueueRow } from "@/mappers/consultationQueue";
@@ -60,9 +61,16 @@ export function QueueTotalContent({ row, align = "end" }: { row: ConsultationQue
 export function QueueStatusContent({ row, isAdmin }: { row: ConsultationQueueRow; isAdmin: boolean }) {
   // Q-04: una venta abierta en Provet no se factura; la fila lo dice (antes solo el title del botón).
   const openInProvet = row.provetStatus === "pending" && (!row.queueState || row.queueState.state === "PENDIENTE");
+  // F.7: the Siigo verdict replaces «Por facturar» (never a state that says more).
+  const mark = openInProvet ? null : externalMarkView(row);
   return (
     <>
-        {openInProvet ? (
+        {mark ? (
+          <div className="flex flex-col items-start gap-1">
+            <Badge tone={mark.tone} icon={mark.kind === "one" ? <Receipt className="h-3 w-3" aria-hidden="true" /> : <AlertTriangle className="h-3 w-3" aria-hidden="true" />}>{mark.label}</Badge>
+            <span className="text-xs text-muted">{mark.note}</span>
+          </div>
+        ) : openInProvet ? (
           <div className="flex flex-col items-start gap-1">
             <Badge tone="warn" icon={<Clock className="h-3 w-3" aria-hidden="true" />}>Sin finalizar en Provet</Badge>
             <span className="text-xs text-muted">Finalícela en Provet para facturar</span>

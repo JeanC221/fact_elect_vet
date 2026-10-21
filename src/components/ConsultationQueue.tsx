@@ -13,6 +13,8 @@ import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
 import { canBillState } from "@/mappers/queueStateWire";
+import { isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
+import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { nextSortState, sortRows, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -29,6 +31,8 @@ interface ConsultationQueueProps {
   hiddenInvoiced?: number;
   /** Task 5.7: billing state could not be verified — persistent warning, rows filtered by history. */
   stateUnverified?: boolean;
+  /** F.7: state of the Siigo read; anything but a fresh, complete one shows the «No se pudo leer Siigo» warning. */
+  siigoIndex?: SiigoIndexMeta | null;
   /** T14 Q-01: «N ya facturadas · ver en el Historial» lleva a esa pestaña. */
   onShowHistory?: () => void;
   /** T14 Q-03: administración ve el texto técnico del servidor, plegado, bajo el estado. */
@@ -72,7 +76,7 @@ export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFi
   let outside = 0;
   for (const r of rows) {
     if (isOutsideCutoff(r)) outside++;
-    else if (r.provetStatus === "closed") closed++;
+    else if (r.provetStatus === "closed") { if (!isExternallyInvoiced(r)) closed++; }
     else if (r.provetStatus === "pending") pending++;
   }
   return { closed, pending, outside, all: rows.length };
@@ -182,7 +186,7 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
   );
 }
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -190,6 +194,8 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
   const [sort, setSort] = useState<SortState<SortColumn> | null>(null);
 
   const counts = useMemo(() => countByQueueFilter(rows), [rows]);
+  // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
+  const siigoNotice = siigoIndexNotice(siigoIndex, Date.now());
 
   const filtered = useMemo(() => {
     const scoped = filterByQueueFilter(rows, queueFilter);
@@ -265,6 +271,13 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
         <div role="alert" className="flex items-center gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs font-medium text-status-draft-text">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           No se pudo verificar el estado de facturación. Se muestra la lista según el historial; revise antes de facturar.
+        </div>
+      )}
+
+      {siigoNotice && (
+        <div role="status" className="flex items-start gap-1.5 border-b border-status-draft-border bg-status-draft-bg px-4 py-1.5 text-xs text-status-draft-text">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span><b className="font-semibold">{siigoNotice.title}</b> · {siigoNotice.detail}</span>
         </div>
       )}
 
@@ -380,7 +393,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     <QueueStatusContent row={row} isAdmin={isAdmin} />
                   </td>
                   <td className={`${TD} text-right`}>
-                    {!isOutsideCutoff(row) && (
+                    {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
                     <Button
                       variant="primary"
                       size="sm"
