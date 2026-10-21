@@ -42,8 +42,10 @@ export type EmissionGateReason =
   | "catalog_loading"
   /** C-12: no Siigo catalog at all (server empty/unreachable and no local copy): nothing can be emitted. */
   | "catalog_missing"
-  /** C-12: emitting with this PC's own copy of the catalog, with a warning. */
-  | "catalog_local";
+  /** C-12: emitting with this PC's own copy of the catalog, with a warning (Pruebas only). */
+  | "catalog_local"
+  /** C-12: Producción and the server catalog could not be read: this PC's copy is never used for real invoices. */
+  | "catalog_unconfirmed";
 
 export interface EmissionGate {
   /** Mode the emission mapper should use. Falls back to the historical `sandbox` default. */
@@ -106,7 +108,12 @@ export function resolveEmissionGate({ settled, serverMode, cached, catalog }: Em
   if (!catalog || !byMode.canEmit) return byMode;
   if (!catalog.settled) return { ...byMode, canEmit: false, reason: "catalog_loading" };
   if (catalog.source === "none") return { ...byMode, canEmit: false, reason: "catalog_missing" };
-  if (catalog.source === "local_fallback" && byMode.reason === "confirmed") return { ...byMode, reason: "catalog_local" };
+  if (catalog.source === "local_fallback") {
+    // A copy kept in this browser has no environment mark: it may hold Sandbox ids and taxes. In Producción
+    // (confirmed or last known) a real, DIAN-bound invoice is never built from it.
+    if (byMode.mode === "production") return { ...byMode, canEmit: false, reason: "catalog_unconfirmed" };
+    if (byMode.reason === "confirmed") return { ...byMode, reason: "catalog_local" };
+  }
   return byMode;
 }
 
@@ -146,6 +153,8 @@ export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> =
     "No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.",
   catalog_loading: "Cargando el catálogo de Siigo…",
   catalog_missing: CATALOG_MISSING_MESSAGE,
+  catalog_unconfirmed:
+    "No se pudo leer el catálogo de Siigo del servidor. En Producción no se emite con la copia guardada en este equipo (puede ser de Pruebas). Reintente; si sigue igual, avise a administración.",
   catalog_local:
     "Se usa la copia del catálogo de Siigo guardada en este equipo porque el servidor no tiene o no entregó uno. Puede estar desactualizada: avise a administración.",
 };
