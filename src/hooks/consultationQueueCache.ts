@@ -1,4 +1,5 @@
 import type { QueueStateStatus } from "@/mappers/queueStateWire";
+import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 /**
@@ -51,7 +52,8 @@ export function readQueueCache(storage?: Storage | null): ConsultationQueueRow[]
     // Task 5.9: a snapshot never speaks for the server. `queueState` is dropped
     // on read (it would be stale after a network error) and `since`/`editing.until`
     // would come back as text; the first live poll brings the real state.
-    return (parsed as ConsultationQueueRow[]).map(({ queueState: _stale, ...rest }) => rest);
+    // F.6 — nor does an old Siigo verdict (`externalMatch`).
+    return (parsed as ConsultationQueueRow[]).map(({ queueState: _stale, externalMatch: _old, ...rest }) => rest);
   } catch {
     return null;
   }
@@ -220,6 +222,8 @@ export interface QueueMeta {
   /** Task 5.7: whether the rows' `queueState` could be read (absent on older servers = not verified). */
   queueState?: QueueStateStatus;
   serverNow?: string | null;
+  /** F.6/F.7: state of the Siigo read behind the rows' `externalMatch`; absent on older servers. */
+  siigoIndex?: SiigoIndexMeta;
 }
 
 /** A non-error notice rendered in the same banner as fetch failures. */

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate } from "@/components/ConsultationQueue";
+import { ConsultationQueue, countByQueueFilter, filterByQueueFilter, formatQueueDate, isOutsideCutoff } from "@/components/ConsultationQueue";
 import { nextVerifiedInvoicedIds, partitionQueueRows, type QueueStateWire } from "@/mappers/queueStateWire";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -223,8 +223,8 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
 
   it("counts each segment over all rows", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, all: 5 });
-    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, all: 0 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, outside: 0, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, outside: 0, all: 0 });
   });
 
   it("filters by Provet status; «all» hides nothing", () => {
@@ -286,5 +286,64 @@ describe("formatQueueDate — fecha de la cola en hora de Colombia", () => {
   });
   it("las 21:00 de Colombia siguen siendo el mismo día (no el siguiente en UTC)", () => {
     expect(formatQueueDate(new Date("2026-10-19T02:00:00Z"))).toEqual({ day: "18/10", time: "21:00" });
+  });
+});
+
+describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", () => {
+  const out = (id: string, reason: "before_billing_start" | "finalized_at_unknown" = "before_billing_start"): ConsultationQueueRow =>
+    row(id, S("FUERA_DE_CORTE", reason, null));
+  const mixed = [row("C1", S("PENDIENTE", null, null)), row("C2", S("PENDIENTE", null, null)), out("O1"), out("O2", "finalized_at_unknown"), { ...row("P1"), provetStatus: "pending" as const }];
+
+  it("las filas fuera del corte no cuentan en «Por facturar» y tienen su propio filtro", () => {
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, outside: 2, all: 5 });
+    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2"]);
+    expect(filterByQueueFilter(mixed, "outside").map((r) => r.id)).toEqual(["O1", "O2"]);
+    expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
+  });
+
+  it("el segmento aparece con su conteo y la tabla por defecto no lista esas filas", () => {
+    const m = html(mixed);
+    expect(m).toContain("Por facturar (2)");
+    expect(m).toContain("Anterior al inicio de la app (2)");
+    expect(m).toContain("Todas (5)");
+    expect(m).not.toContain('title="O1"');
+  });
+
+  it("sin filas fuera del corte el segmento no se ofrece", () => {
+    expect(html([row("C1", S("PENDIENTE", null, null))])).not.toContain("Anterior al inicio de la app");
+  });
+
+  it("«Facturar» solo se dibuja en filas que se pueden facturar aquí", () => {
+    expect(isOutsideCutoff(mixed[2])).toBe(true);
+    expect(isOutsideCutoff(mixed[3])).toBe(true);
+    expect(isOutsideCutoff(mixed[0])).toBe(false);
+    expect(isOutsideCutoff(row("X", null))).toBe(false); // sin verificar: no es «fuera del corte»
+    expect(html([mixed[0]])).toContain(">Facturar<");
+  });
+});
+
+describe("F.7 — marca de Siigo en la fila", () => {
+  const pending: QueueStateWire = { state: "PENDIENTE", reason: null, message: null };
+  const one: ConsultationQueueRow = { ...row("A1", pending), externalMatch: { kind: "one", name: "FV-3-20417" } as const };
+  const many: ConsultationQueueRow = { ...row("A2", pending), externalMatch: { kind: "many", names: ["FV-3-20422", "FV-3-20425"] } };
+  const plain: ConsultationQueueRow = { ...row("A3", pending), externalMatch: { kind: "none" } as const };
+
+  it("«Ya facturada en Siigo · FV» sin botón; «Posible…» conserva «Facturar»", () => {
+    const markup = html([one, many, plain]);
+    expect(tr(markup, "A1")).toContain("Ya facturada en Siigo · FV-3-20417");
+    expect(tr(markup, "A1")).not.toContain("Facturar");
+    expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
+    expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
+    expect(tr(markup, "A2")).toContain("Facturar");
+    expect(tr(markup, "A3")).not.toContain("Siigo");
+  });
+  it("«Ya facturada» no cuenta como «Por facturar»", () => {
+    expect(countByQueueFilter([one, many, plain]).closed).toBe(2);
+  });
+  it("aviso solo cuando la lectura de Siigo no está completa y fresca", () => {
+    const fresh = { state: "fresh", complete: true, unreadable: 0, readAt: new Date().toISOString() } as const;
+    expect(html([plain], { siigoIndex: fresh })).not.toContain("No se pudo leer Siigo");
+    expect(html([plain], { siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } })).toContain("No se pudo leer Siigo");
+    expect(html([plain], { siigoIndex: { ...fresh, complete: false } })).toContain("Se leyó solo parte de Siigo");
   });
 });

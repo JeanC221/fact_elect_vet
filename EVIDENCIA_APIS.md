@@ -564,6 +564,62 @@ Lectura:
   `taxed_price` normal, cubierto por A1/B1/C1), y que el descuento de Provet esté **con IVA incluido** (supuesto del mapper).
 - **Si algún día se enviara `discount` a Siigo**, es valor sobre base neta, no sobre el precio con IVA.
 
+### 1.17 DOCUMENTADO (clase A) — Pagos: varios medios, crédito, `advance_payment` y recibos de caja (leído 2026-10-20)
+
+Insumo de la fase P (`docs/AUDIT_REPORT.md` §17, `docs/DISENO_PAGOS.md` §1). **Nada OBSERVADO**: el contenedor no
+tenía credenciales. `developers.siigo.com` no resuelve desde el proxy de la sesión; se leyó con un lector externo.
+
+| Hecho | Fuente | Estado |
+|---|---|---|
+| `payments[]` admite varios medios; Σ `value` = Σ totales de ítem (`invalid_total_payments`) | `/invoice/1-create-invoice/`, `/manejo-de-errores/` | [DOC] (reconfirma §1.15) |
+| Crear: «solo se permite un medio con vencimiento». Editar: «no puedes colocar más de una forma de pago cuando al menos una tenga vencimiento» | `/invoice/1-create-invoice/` vs `/invoice/2-update-invoice` | [DOC] **contradictorio** → P.0b S4 |
+| `advance_payment` («Valor de anticipo o copago») exige la marca `advance_payment` del tipo FV (`/document-types`) y **no nombra ningún RC**; `invalid_amount` dice «mayor al subtotal», la tabla dice «no superar el total» | `/invoice/*`, `/catalog/6-ge-types-of-receipt/`, `/manejo-de-errores/` | [DOC] contradictorio; si cruza anticipos: **no lo sé** |
+| Recibos de caja: `DebtPayment` (con `items[].due`) y `AdvancePayment` (sin `items`), `payment` singular; `Detailed` eliminado | `/voucher/1-create-voucher`, `/novedades/` | [DOC] |
+| `GET /v1/vouchers`: filtros `name`, `created_*`, `updated_*`, `date_*`, `page`, `page_size`; **sin filtro por cliente ni tipo** | `/voucher/5-get-vouchers` | [DOC] |
+| `GET /v1/vouchers/{id}`: `type` y `balance` («saldo del recibo») en la tabla; el ejemplo JSON no trae `balance` | `/voucher/4-get-voucher` | [DOC] parcial |
+| Formas de pago: `type` = «Cartera, proveedor o cartera/proveedor» | `/catalog/7-get-payment-methods` | [DOC] — «Cartera/Proveedor» sirve en ambos lados; nada dice que falle en FV |
+| Siigo Nube cruza anticipos en la factura («Formas de pago → Cruzar anticipo») y, según soporte, «solo al generar la factura» | `siigonube.portaldeclientes.siigo.com/cruzar-anticipos-en-factura-de-venta/` | [DOC, manual y soporte] |
+
+Pendiente para OBSERVADO: P.0a (lectura en producción) y P.0b (sandbox, con permiso de Jean por corrida).
+Vigencia: clase A; reverificar si Siigo cambia la doc.
+
+### 1.18 OBSERVADO (clase A) — Anticipos en Siigo de producción (P2.0, 1.ª corrida, 2026-10-20T20:46Z)
+
+`scripts/medir-anticipos-siigo.ts` contra `api.siigo.com`, corrido por Jean: 12 peticiones (1 `/auth` + 11 `GET`),
+0 respuestas 429. 1 RC de anticipo conocido; la FV no se midió (ver Q4). Insumo de `docs/AUDIT_REPORT.md` §18.9.
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| Q1 | `/v1/payment-types?document_type=FV`: 10 formas. Entre ellas **`40987` «ANTICIPO DE CLIENTES», `type=Cartera`, `due_date=true`**; `40876` CAJA RECEPCION y `20691` CAJA GENERAL `CarteraProveedor` sin vencimiento; `40989` DATAFONO TRANSITORIO y `2928` Bancolombia `Cartera` sin vencimiento; `2927` Crédito, `9434`/`9435` Clientes Nacionales/Extranjero con vencimiento | Existe una forma de pago de anticipo usable en `payments[]` (rama A′ de §18.9). Por tener `due_date=true` exige `payments[].due_date` y solo puede ir **una** línea así por FV [DOC §1.17] |
+| Q2 | FV: `28190` (código 2) y **`60345` (código 3, la FV-3 de la clínica)** electrónicas y activas; `12707` no electrónica inactiva. **`advance_payment=false` en las 3** | El campo `advance_payment` queda fuera sin cambiar la configuración de la FV |
+| Q2 | RC: **`12706` código 1 «Recibo» (= `RC-1`)**, `61248` código 2 «OTROS RC», `61597` código 999 | `RC-1` es un recibo normal, no un documento POS aparte |
+| Q2 | CC: 28 tipos; entre ellos **`49862` código 777 «Ajustes contables de cartera»**, `49495` código 16 «RC CLIENTES», `12728` código 1 «Ajustes contables» | Candidatos para el comprobante de cruce (K-A2/K-A8) |
+| Q3 | El RC se encuentra con `GET /v1/vouchers?name=` (nombre tal cual). Detalle: `type=AdvancePayment`, `document.id=12706`, `payment` {id `40989` DATAFONO TRANSITORIO, value}, **`items[1].due {prefix, consecutive, quote, date}` + `items[].value`**, `metadata.created`. **`balance` AUSENTE** | H2 de §18.1 Q4 (RC invisible por ser POS) **descartada**. El RC lleva su propio vencimiento (lo que un CC necesita referenciar). **La API no da el saldo pendiente del RC**, contra la tabla de la doc |
+| Q4 | `GET /v1/invoices?name=FV-3-<n>` → **400 `invalid_type: name`**: llegó el marcador, no un número real | No medido. El script ahora rechaza nombres mal formados |
+| Q5 | `GET /v1/vouchers?customer_identification=…&page_size=25` → `total_results=8142`, 0/25 del cliente | **Parámetro ignorado** (igual que §2.14 de Provet). No hay listado por cliente |
+| Q6 | `date_start=<7 días>` (formato `yyyy-MM-dd`) → **`total_results=8142`, igual que sin filtro**; 300 leídos, **300/300 `AdvancePayment`**, 0/300 con `balance`, 300/300 con `customer.identification`, 176 clientes distintos | Con ese formato `date_start` **parece ignorado** (2.ª corrida prueba 4 variantes). La clínica solo usa anticipos (ningún `DebtPayment` en 300). 8142 RC en total ⇒ el espejo inicial son ~82 páginas |
+
+Pendiente (2.ª corrida, script ya ampliado): vencimiento del RC (`items[].due` = el propio RC), filtro de fecha que
+sí aplica y orden del listado, y **cómo devuelve la API las FV hechas en Siigo Nube con anticipo** (Q7: ¿`payments`
+con `40987`?, `due_date`, `balance`).
+
+### 1.19 OBSERVADO (clase A) — `GET /v1/invoices`: filtros, forma del listado y cruce con Provet (F.0, 2026-10-20T21:26Z)
+
+`scripts/medir-corte-app.ts` contra `api.siigo.com`, corrido por Jean: 1 `/auth` + 11 `GET`, 0 × 429. Insumo de
+`docs/AUDIT_REPORT.md` §19 (fase F). Caso: FV-3-19861, hecha a mano en Siigo Nube para la consulta Provet #16471.
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| SG1 | `?name=FV-3-19861` → 1 resultado. Claves raíz del **listado**: `balance, customer, date, document, id, items, mail, metadata, name, number, observations, payments, prefix, public_url, seller, stamp, total`. `customer` = `{branch_office, id, identification}`. `date` = solo día (`2026-10-20`); `metadata.created` = `2026-10-20T15:55:38.22` **sin zona**; `observations` vacía | El listado trae lo necesario para casar (documento, total, fecha). **`stamp` aparece como clave del listado**, contra §1.4 (no se imprimió su contenido: §1.4 sigue vigente para el CUFE hasta medirlo) |
+| SG1 | `metadata.created` 15:55:38 es **12 min después** de que la consulta terminó en Provet (15:43:38 −05:00). Si fuera UTC sería 10:55 COT, antes de que existiera la venta | **`metadata.created` está en hora de Colombia** (cierra la pregunta abierta de §1.4), sin offset en el texto |
+| SG1 | Documento Siigo = documento Provet (`id_number`, 10 dígitos): **igual**. Total = `total_with_vat`: **igual**. `date` − `invoice_date` Provet = **0 días** | La regla de coincidencia de §19.2-B **habría detectado** este caso |
+| SG2 | Sin filtro: `total_results = 19848`. `customer_identification=<doc>` → **4 resultados, 4/4 del cliente** | **En `/v1/invoices` el filtro por cliente SÍ funciona** (en `/v1/vouchers` se ignora, §1.18 Q5). La búsqueda en vivo por consulta cuesta 1 GET |
+| SG2 | Página 1 sin filtro: primera `date` 2026-10-18, última 2026-10-20 | Orden **no** es por `date` descendente estricto. No se usa: los filtros sirven |
+| SG3 | `date_start=D&date_end=D` (`yyyy-MM-dd`, mismo día) → **0**. `date_start=D` solo → 69, 69/69 dentro. `date_end=D` solo → 19779 = 19848 − 69: **excluye D**. `date_start=DT00:00:00Z&date_end=(D+1)T00:00:00Z` → 25/25. `created_start=D&created_end=D+1` (`yyyy-MM-dd` y RFC3339) → 25/25 | Los dos filtros funcionan. **El extremo final es exclusivo** (medianoche): siempre `*_end = día siguiente` (confirma la trampa de `API_SIIGO_REFERENCIA_COMPLETA.md` §3.3) |
+| SG4 | `created_start = hoy − 5 d`, `created_end = mañana` → **195 facturas**, 2 páginas de 100. Por día: 33, 40, 34, 19, 25, 44 | Índice de la cola = **2 GET por refresco**. ≈ 33 FV/día (Jean estimó ≈ 40) |
+
+No medido: si `customer_identification` + `date_start` combinados filtran a la vez; contenido de `stamp` en el listado.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal
@@ -1224,6 +1280,22 @@ concluyente». No se puede cerrar con este tenant.
   total): los datos son de 2021. Ningún total de aquí predice el volumen real.
 - **No valida el rendimiento a escala.** Que el nº de peticiones no dependa de la historia se
   prueba con tenant falso en los tests (N = 50 frente a N = 5.000), no con este tenant.
+
+### 2.15 OBSERVADO (clase A) — Fechas de `/invoice/`: `invoice_date` = momento de finalización (F.0, 2026-10-20T21:26Z)
+
+`scripts/medir-corte-app.ts` contra el tenant de producción 5904: 1 token + 5 `GET`, 0 × 429. Insumo de
+`docs/AUDIT_REPORT.md` §19 (F.2).
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| PV1 | Las **45 claves** de `/invoice/`: `additional_reference, client, client_due_sum, consultation, countersale, created, credit_note, credit_note_original_invoice, date_paid, department, due_sum, health_plan_payments, id, internal_remarks, invoice_date, invoice_due_date, invoice_extras, invoice_number, invoice_prefix, invoice_row, modified, original_consultation, payer_*` (13), `remarks, send_date, send_method, status, supervising_veterinarian_id, tags_rel, total, total_vat, total_with_vat, url` | **No hay campo `finalized_*`**. Candidatos: `invoice_date`, `date_paid` |
+| PV1 | Consulta #16471: `consultation.created` 14:40:00, `finished` = `ended` = **15:43:38**. Factura: `created` 14:40:00 (borrador al abrir la consulta), **`invoice_date` = `date_paid` = `modified` = 15:43:38** (−05:00), `invoice_due_date` = `2026-11-03` (solo día) | `invoice_date` lleva **fecha y hora** y en este caso es el instante en que se cerró la consulta («Finalizar dispara la creación de la factura», `API_PROVET_CLOUD_GUIAS.md` §3.1). El borrador se crea antes, con otra hora |
+| PV2 | Muestra de 50 Finalized ordinarias (ventana 5 d, `count = 167`): `created < invoice_date` **50/50** (40 el mismo día); `invoice_date ≤ modified` **50/50** (= en 36); `date_paid` vs `invoice_date`: = 37, **> 11, < 2**; todas con hora salvo `invoice_due_date` | `invoice_date` nunca es la hora del borrador y nunca es posterior a `modified`: consistente con «se fija al finalizar». `date_paid` **no** sirve (2 casos pagados antes de `invoice_date`, 11 después: registra el pago, no el cierre) |
+| PV3 | `/invoice/?status__is=3&invoice_date__gte=2026-10-18` → `count = 86`, **50/50** cumplen | `invoice_date__gte` filtra de verdad |
+
+Lo que esto NO prueba: que nadie pueda **cambiar** `invoice_date` después de finalizar (`POST /invoice/{id}/invoice_date/`
+existe, `REFERENCIA` l.1229). Con 1 caso con línea de tiempo completa y 50 consistentes, `invoice_date` es el mejor
+campo disponible, no uno garantizado. Riesgo R-F1 de §19.4, rebajado a 🟠.
 
 ---
 

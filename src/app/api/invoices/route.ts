@@ -23,6 +23,7 @@ import {
 import {
   acquireInvoiceClaim,
   claimConflictMessage,
+  getInvoiceClaim,
   ConsultationAlreadyClaimedError,
   markClaimUnknown,
   releaseInvoiceClaim,
@@ -43,12 +44,16 @@ import { writeAuditEvent } from "@/services/auditLog";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
-import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
+import { invoiceRequestSchema, externalInvoiceMatchError, MAX_EXTERNAL_MATCHES, unconfirmedExternalMatches } from "@/schemas/invoiceRequest";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
 import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
+import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
+import { classifyFinalizedAt } from "@/mappers/billingCutoff";
+import { ExternalCheckUnavailableError, findExternalMatches, siigoGet } from "@/services/siigoLiveMatch";
+import { identificationTypeBySiigoCode } from "@/mappers/identificationTypes";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -98,6 +103,32 @@ class EmissionModeUnavailableError extends Error {
     this.name = "EmissionModeUnavailableError";
   }
 }
+
+/**
+ * F.3 — the server half of the queue's FUERA_DE_CORTE (the UI is not the
+ * control): the consultation's Provet invoice was finalized before the saved
+ * cutoff (`before`, made by hand in Siigo Nube), or its `invoice_date` is
+ * absent or unreadable (`unknown`, fail closed). One code for both, its own
+ * text for each.
+ */
+class BeforeBillingStartError extends Error {
+  constructor(consultationId: string, cutoff: "before" | "unknown") {
+    super(
+      cutoff === "before"
+        ? `La factura de Provet de la consulta #${consultationId} se finalizó antes de la fecha de inicio de la app: ` +
+            "se factura en Siigo Nube, no aquí. No se envió nada a Siigo y la consulta no quedó bloqueada."
+        : `La factura de Provet de la consulta #${consultationId} no trae fecha de finalización legible, así que no se ` +
+            "puede saber si es anterior a la fecha de inicio de la app. No se emite: revísela en Provet Cloud. " +
+            "No se envió nada a Siigo y la consulta no quedó bloqueada.",
+    );
+    this.name = "BeforeBillingStartError";
+  }
+}
+
+const BILLING_START_MISSING_MESSAGE =
+  "El modo de emisión es Producción y no hay fecha de inicio de la app guardada. Un administrador debe fijarla en " +
+  "Ajustes antes de facturar: sin ella, la app podría volver a emitir ante la DIAN ventas ya facturadas a mano en " +
+  "Siigo Nube. No se envió nada a Siigo y la consulta no quedó bloqueada.";
 
 function emissionModeMismatchMessage(mode: EnvironmentMode): string {
   const configured = mode === "production" ? "Producción (timbra ante la DIAN)" : "Sandbox (no timbra ante la DIAN)";
@@ -410,6 +441,20 @@ const emissionNotStartedTimeBudget = () =>
     { status: 503 },
   );
 
+/** F.8 — 503 of a live Siigo search that cannot be trusted (mockup F-10). */
+const EXTERNAL_CHECK_UNAVAILABLE_MESSAGE =
+  "No se pudo verificar en Siigo si esta venta ya se facturó en Siigo Nube. Reintente en un momento. " +
+  "No se envió nada a Siigo y la consulta no quedó bloqueada.";
+
+/** F.8 — 409 when the live search finds more FVs than one confirmation may carry (`MAX_EXTERNAL_MATCHES`). */
+function externalMatchTooManyMessage(consultationId: string, count: number): string {
+  return (
+    `Siigo tiene ${count} facturas del mismo cliente, por el mismo total y de esos días, para la consulta #${consultationId}: ` +
+    "son demasiadas para confirmarlas desde aquí. Revise en Siigo Nube y avise al administrador. " +
+    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+  );
+}
+
 async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
@@ -449,7 +494,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   let postRefused = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
@@ -467,6 +512,16 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: { code: "emission_mode_mismatch", message: emissionModeMismatchMessage(mode) } }, { status: 400 });
     }
 
+    // F.3 (§19.2-A) — the billing cutoff, read before Provet like the mode:
+    // Producción without a saved cutoff is refused outright (Q2, fail closed);
+    // Pruebas without one emits as before. A saved cutoff applies in both
+    // modes, below, once the Provet invoice is known. A failed read throws
+    // `BillingStartStoreError` (→ 503): never read as "no cutoff".
+    const { billingStartAt } = await readBillingStart();
+    if (mode === "production" && billingStartAt === null) {
+      return NextResponse.json({ error: { code: "billing_start_missing", message: BILLING_START_MISSING_MESSAGE } }, { status: 409 });
+    }
+
     // C-12 (session 4). Independently re-derive Provet's header total for
     // this consultation BEFORE the claim is acquired and before Siigo is
     // touched — same ordering rule as the check below, and for the same
@@ -482,6 +537,23 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // Corte C — only a Finalized Provet invoice is a closed sale. Checked before its rows are read: an open
     // running account can carry thousands of them (production 5904: up to 3,030).
     if (!isFinalizedProvetInvoice(ordinaryInvoice)) throw new InvoiceNotFinalizedError(consultationId, ordinaryInvoice.status);
+    // F.3 — the queue's cutoff rule (`rowCutoffClass`), repeated here on this
+    // fresh read: only `after` (finalized at or after the cutoff) is the app's.
+    // Before the credit-note and row reads, and before the claim.
+    if (billingStartAt !== null) {
+      const cutoff = classifyFinalizedAt(ordinaryInvoice.invoice_date, new Date(billingStartAt));
+      if (cutoff !== "after") {
+        // A claim already held answers first, as `acquireInvoiceClaim` would:
+        // a cutoff moved later must never tell staff to bill by hand a sale the
+        // app emitted (`emitted`) or may have (`unknown`, `pending`). Read
+        // only; an `annulled` claim was voided and does not count.
+        const held = await getInvoiceClaim(consultationId).catch((dbErr: unknown) => {
+          throw new BillingStartStoreError("query_failed", "No se pudo leer el claim de la consulta.", { cause: dbErr });
+        });
+        if (held && held.status !== "annulled") throw new ConsultationAlreadyClaimedError(held, consultationId);
+        throw new BeforeBillingStartError(consultationId, cutoff);
+      }
+    }
     const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
     const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
@@ -653,6 +725,31 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // consultation and must not leave a claim behind that blocks the retry.
     const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
 
+    // F.8 (§19.2-B) — live Siigo search, no cache, before the claim: an FV of
+    // this customer, total and day made by hand in Siigo Nube (R-F5: the
+    // queue's index can be minutes old). Heuristic, so not a hard block: the
+    // request goes on only when it confirms EXACTLY the set found now (F.8a).
+    // A search that cannot be trusted is a 503 (Q4), never «nothing found».
+    const payloadTotal = payload.payments.reduce((sum, p) => sum + p.value, 0);
+    const found = await findExternalMatches(
+      {
+        customerIdentification: payload.customer.identification,
+        isNit: identificationTypeBySiigoCode(payload.customer.id_type)?.key === "NIT",
+        totals: [provetTotal, payloadTotal],
+        finalizedAt: ordinaryInvoice.invoice_date ?? null,
+      },
+      siigoGet(accessToken, partnerId, deadline),
+    );
+    if (found.length > MAX_EXTERNAL_MATCHES) {
+      // F.8a: a set the dialog cannot echo whole could never be confirmed; never cut it.
+      return NextResponse.json({ error: { code: "external_invoice_match_too_many", message: externalMatchTooManyMessage(consultationId, found.length) } }, { status: 409 });
+    }
+    if (unconfirmedExternalMatches(found.map((m) => m.name), confirmedExternalMatches) !== null) {
+      return NextResponse.json(externalInvoiceMatchError(consultationId, found), { status: 409 });
+    }
+    // Recorded once this attempt holds the claim (below): a request refused after this point emitted nothing.
+    const confirmedMatches = found.map((m) => m.name);
+
     // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
     // reconciliation still fits after it. Checked BEFORE the claim: if not
     // even a short POST fits, nothing is sent and nothing is claimed.
@@ -663,6 +760,21 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // never reach Siigo — the losing request stops here, not after stamping.
     attempt = await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
     const claimed = attempt;
+    if (confirmedMatches.length > 0) {
+      // F.8 — the person checked Siigo Nube and chose to emit anyway; one event per attempt that holds the claim.
+      schedule(() =>
+        writeAuditEvent({
+          event: "invoice.external_match_confirmed",
+          outcome: "ok",
+          actor_role: guard.payload.admin ? "admin" : "employee",
+          actor_user_id: actorUserId,
+          code: "confirmed",
+          consultation_id: claimed.consultationId,
+          detail: { matches: confirmedMatches },
+          vercel_id: req.headers.get("x-vercel-id"),
+        }),
+      );
+    }
 
     const rateLimitWaits = { count: 0 };
     let response: SiigoInvoiceResponse;
@@ -733,6 +845,17 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
     }
+    if (err instanceof BeforeBillingStartError) {
+      return NextResponse.json({ error: { code: "before_billing_start", message: err.message } }, { status: 409 });
+    }
+    // F.8 — the live Siigo search could not be trusted (read failed, more FVs
+    // than it reads, or one it cannot read). Before the claim: nothing sent,
+    // nothing held. Out of request time it is the usual pre-claim 503.
+    if (err instanceof ExternalCheckUnavailableError) {
+      if (deadline.expired()) return emissionNotStartedTimeBudget();
+      console.error(`[invoices] búsqueda en vivo en Siigo no verificable (${err.reason}) para la consulta ${consultationId}:`, err.cause ?? "");
+      return NextResponse.json({ error: { code: "external_check_unavailable", message: EXTERNAL_CHECK_UNAVAILABLE_MESSAGE } }, { status: 503 });
+    }
     if (err instanceof EmissionFullyReversedError) {
       return NextResponse.json({ error: { code: "consultation_fully_reversed", message: err.message } }, { status: 409 });
     }
@@ -761,6 +884,29 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
             : {
                 code: "config_corrupt",
                 message: "La configuración de emisión almacenada no es válida. Revísela en Ajustes › Credenciales antes de facturar. No se envió la factura a Siigo.",
+              },
+        },
+        { status: 503 },
+      );
+    }
+    // F.3 — only `readBillingStart` and the claim read of the cutoff branch
+    // throw it, both before the claim.
+    if (err instanceof BillingStartStoreError) {
+      const missing = err.code === "row_missing";
+      if (missing) console.error("[invoices] falta la fila de app_settings (docs/SQL_F_fecha_corte.sql); se bloquea la emisión.");
+      else console.error("[invoices] no se pudo verificar la fecha de corte antes del claim:", err.cause ?? err);
+      return NextResponse.json(
+        {
+          error: missing
+            ? {
+                code: "settings_missing",
+                message:
+                  "Falta la configuración de la fecha de corte en la base de datos (docs/SQL_F_fecha_corte.sql). Avise al administrador. " +
+                  "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
+              }
+            : {
+                code: "database_unavailable",
+                message: "No se pudo verificar la fecha de inicio de la app. No se envió la factura a Siigo y la consulta no quedó bloqueada; puede reintentar.",
               },
         },
         { status: 503 },

@@ -7,6 +7,11 @@ corregidas). Cada paso dice
 **quién** lo hace (👤 Jean / 🤖 Claude), **qué** se hace y **cómo se comprueba**. Se ejecutan en orden. Un paso
 sin comprobación en verde bloquea el siguiente.
 
+> **Fase F (2026-10-21): C-10b, C-11 y C-15 dependen de F.1–F.8 en `main` y desplegadas.** Una factura hecha a mano en
+> Siigo Nube antes de que la app existiera (hallazgo de la consulta #16471, `AUDIT_REPORT.md` §19) se duplicaría ante la
+> DIAN con el primer «Emitir» en Producción. Sin la fecha de corte (C-10b) la app rechaza toda emisión en Producción
+> (409 `billing_start_missing`).
+
 **Reglas que no cambian durante el corte**
 - **Siigo de producción: toda escritura (factura, nota crédito, correo) solo con un «sí» explícito de Jean para esa
   emisión concreta.** Las lecturas (`/auth`, GET) no necesitan permiso por emisión.
@@ -75,7 +80,8 @@ Ventana sugerida: fuera de horario de atención. **Desde C-09 hasta terminar C-1
 | **C-08c** | 👤 Jean + 🤖 Claude | Limpieza de datos de prueba con `docs/SQL_C_corte.sql`: **PARTE 1** (solo lectura) → pegar resultado aquí → Jean confirma que todo es de prueba → **PARTE 2** (termina en `ROLLBACK`) → si los conteos cuadran, `COMMIT` Los conteos 6/4/0 de PARTE 2 son del 10-14: **copiarlos de 1b del día**. 1c sale **vacía** (ningún CUFE/Accepted; ver §0-bis si hay NC de prueba). Tras el `COMMIT`: `invoices`, `invoice_claims`, `credit_note_claims` = 0. `audit_events` no se toca |
 | **C-09** | 👤 Jean | **Variables de entorno de Production** en Vercel (tabla §3) y **Redeploy** del último despliegue de producción (Deployments → ⋯ → Redeploy). Las variables solo se aplican a despliegues nuevos | 1) Inicio de sesión normal. 2) Ajustes → **Conexiones**: **Siigo** y **Provet** en verde (`GET /api/health` hace un `/auth` real contra `SIIGO_API_BASE_URL`). 3) La cola carga consultas del tenant 5904 |
 | **C-10** | 👤 Jean (admin) | Ajustes → **Catálogo**: **Sincronizar catálogos** → elegir tipo **FV electrónico**, tipo **NC**, **vendedor**, **formas de pago** (Efectivo, Tarjeta, Transferencia… según Provet), **producto por cada ítem** de Provet y el **código de respaldo** → revisar ciudad por defecto (Barranquilla 08/08001) y responsabilidad fiscal (`R-99-PN`) → **Guardar** | «Guardado» en verde. SQL de solo lectura: `SELECT document_type_id, credit_note_document_type_id, seller_id, jsonb_array_length(items), payments, version, updated_at FROM catalog_mapping WHERE id=1;` → ids distintos de los de sandbox (FV sandbox `26562`, vendedor `10929`; pagos de prueba `10948`, `5636`, `8466`, `11100` deben coincidir **por id** con lo que muestra el desplegable, no solo por nombre) |
-| **C-11** | 👤 Jean (admin) | Ajustes → **Credenciales**: escribir las credenciales de Siigo (no se guardan) → **Probar conexión con Siigo** (debe salir OK) → tarjeta **Producción** → **Guardar modo de emisión** → **Pasar a Producción** | 1) Aviso verde **«Modo Producción guardado en el servidor»** (si sale rojo, no cambió nada). 2) Barra de navegación: **«Producción · facturas reales»**. 4) SQL: `SELECT mode, updated_at FROM credentials_config WHERE id=1;` → `production`, y un `config.emission_mode` nuevo en `audit_events` |
+| **C-10b** | 👤 Jean (admin) | **Fijar la fecha de corte** (Fase F). **Antes de C-11.** Requisitos: `docs/SQL_F_fecha_corte.sql` corrido en Supabase (V1–V4 en verde) y F.1–F.8 desplegadas. Ajustes → tarjeta **«Inicio de la app»** → **Fijar fecha de inicio** → elegir día **y hora** de Colombia (**«Usar la hora actual»** si el corte es ahora) → **Guardar** → en «¿Fijar el inicio de la app?» confirmar. Debe ser **el momento en que recepción deja de facturar a mano** lo que la app sí soporta (ver §7): todo lo que Provet finalizó antes de esa hora queda en «Anterior al inicio de la app», sin botón «Facturar». Después solo se puede mover hacia adelante, o 1 día hacia atrás | 1) La tarjeta muestra la fecha en hora de Colombia. 2) La cola muestra el filtro **«Anterior al inicio de la app (N)»** y esas filas no tienen «Facturar». 3) SQL: `SELECT billing_start_at, updated_at, updated_by FROM app_settings WHERE id=1;` → fecha no nula, y un `config.billing_start` nuevo en `audit_events` con antes/después. 4) Prueba negativa (sin facturar): en modo Producción con la fecha **vacía** la app respondería 409 `billing_start_missing`; con la fecha guardada ese error desaparece |
+| **C-11** | 👤 Jean (admin) | **Requiere C-10b hecho** (sin fecha de corte guardada, Producción rechaza toda emisión). Ajustes → **Credenciales**: escribir las credenciales de Siigo (no se guardan) → **Probar conexión con Siigo** (debe salir OK) → tarjeta **Producción** → **Guardar modo de emisión** → **Pasar a Producción** | 1) Aviso verde **«Modo Producción guardado en el servidor»** (si sale rojo, no cambió nada). 2) Barra de navegación: **«Producción · facturas reales»**. 4) SQL: `SELECT mode, updated_at FROM credentials_config WHERE id=1;` → `production`, y un `config.emission_mode` nuevo en `audit_events` |
 | **C-12** | 👤 Jean | **En cada PC que emite:** cerrar todas las pestañas de la app → borrar datos del sitio (Chrome → candado → Configuración del sitio → Borrar datos; borra también `verifiedInvoicedConsultations`, §0-bis) → entrar como **admin** → Catálogo → **Sincronizar catálogos** (no hace falta Guardar) → cerrar sesión → entrar con el usuario de recepción | En el cajón de emisión no aparece `product_not_in_catalog` y el banner de modo no muestra advertencia. Anotar qué PCs se hicieron |
 | **C-13** | 👤 Jean | Reactivar *Reconcile claims* (Enable workflow) y lanzarlo a mano (*Run workflow*) | Ejecución en verde = `CRON_SECRET` correcto en producción (401/503 en rojo indicarían secreto distinto o ausente) |
 
@@ -106,8 +112,8 @@ Preview: ver C-07. No se copian credenciales de producción a Preview.
 
 | # | Quién | Qué | Cómo se comprueba |
 |---|---|---|---|
-| **C-14** | 👤 Jean | Elegir **una** consulta real de **bajo valor**, de un **tercero nuevo en Siigo** (cierra la ciudad de T9) con correo que Jean pueda revisar, una sola forma de pago, sin descuentos | Consulta, valor, cliente y forma de pago anotados en el registro |
-| **C-15** | 👤 Jean | **«Sí, emitir»** explícito en el chat y emisión desde la cola | Respuesta de la app: número `FV-…`; la fila aparece en el historial |
+| **C-14** | 👤 Jean | Elegir **una** consulta real de **bajo valor**, **finalizada después de la fecha de corte (C-10b)**, de un **tercero nuevo en Siigo** (cierra la ciudad de T9) con correo que Jean pueda revisar, una sola forma de pago, sin descuentos | Consulta, valor, cliente y forma de pago anotados en el registro |
+| **C-15** | 👤 Jean | **«Sí, emitir»** explícito en el chat y emisión desde la cola. **Requiere C-10b y F.1–F.8 en `main`.** La consulta elegida en C-14 debe haberse finalizado **después** de la fecha de corte y **no** estar ya en Siigo Nube: si la cola la marca «Ya facturada en Siigo» o el cajón abre «Puede que ya esté facturada en Siigo Nube», **no se emite**; se elige otra | Respuesta de la app: número `FV-…`; la fila aparece en el historial |
 | **C-16** | 👤 Jean + 🤖 Claude | Revisión del documento | (a) **CUFE** no vacío en el historial; (b) estado DIAN **Aceptada** (el refresco corre solo; si no, «Consultar DIAN» como admin); (c) **total igual al de Provet** (±1 centavo por línea aceptado, decisión 10.17) → cierra redondeo de T10; (d) en Siigo Nube el tercero quedó con ciudad **Barranquilla 08001** y responsabilidad correcta → cierra T9; (e) **correo** recibido por el cliente; (f) descarga **PDF** y **XML** desde el historial |
 | **C-17** | 👤 Jean (con credenciales de producción en `.env.local`) | Medición de solo lectura: `npx tsx --env-file=.env.local scripts/medir-t11.ts --invoice=<id Siigo>` (forma cruda de `stamp`; ≤ 13 GET) y, opcional, `scripts/medir-t12.ts` (forma de `GET /v1/invoices/{id}` con marca `FEV:`) | Salida pegada aquí; Claude la registra en `EVIDENCIA_APIS.md` §1.3 / §1.14 / §1.16 → **cierra T11 P-1** (forma con CUFE). Si la forma difiere de la esperada, se abre ajuste de 11.4/11.5 **antes** de seguir facturando |
 | **C-18** | 👤 Jean | Día normal de facturación, vigilando el historial | Sin documentos en «Sin respuesta DIAN» ni `Rechazada` |
@@ -142,6 +148,42 @@ volver atrás se usa el camino explícito del punto anterior (variables + Redepl
 
 ---
 
+## 7. Regla de proceso para recepción (texto para aprobar — Jean + dueña)
+
+> Texto de `AUDIT_REPORT.md` §19.2-C ajustado al estado real del código. **Pendiente: Jean aprueba el texto** antes de
+> entregarlo a recepción. Hasta entonces no es regla vigente.
+
+**Desde la fecha de corte:**
+
+1. **Lo que la app factura solo se factura en la app.** Hoy eso es: **venta de contado, con una sola forma de pago, sin
+   anticipo (recibo de caja) y sin crédito.** Nadie la hace además a mano en Siigo Nube.
+2. **Lo que la app no soporta sigue a mano en Siigo Nube:** cuentas con anticipo o abono (hospitalización, RC),
+   pago dividido en varias formas de pago, y venta a crédito. La app **no detecta** anticipos: recepción **pregunta**
+   antes de facturar (`DISENO_PAGOS.md` §5.2).
+3. **Qué se ve en la cola:**
+   - **«Anterior al inicio de la app»**: se finalizó antes del corte. No tiene botón; se factura en Siigo Nube.
+   - **«Ya facturada en Siigo · FV-…»** (gris, sin «Facturar»): ya existe en Siigo Nube. **No se emite.** Aparece sola
+     en ≤ 5 minutos tras facturar a mano.
+   - **«Posible factura en Siigo»** (ámbar): hay una FV que podría ser de esta venta. Revisar en Siigo Nube **antes**
+     de emitir.
+   - **«No se pudo leer Siigo»**: la app no está marcando facturas hechas a mano. Antes de emitir, la app vuelve a
+     comprobarlo; si no puede, **no emite** (503) y se reintenta.
+4. **Si al emitir sale «Puede que ya esté facturada en Siigo Nube»:** abrir Siigo Nube, buscar al cliente y el día.
+   Solo si esta consulta **no** está en esas FV se marca la casilla y se pulsa «Emitir de todos modos». Si dudan:
+   **No emitir** y avisar al administrador.
+5. **Si se facturó a mano y la fila no pasa a «Ya facturada en Siigo»** (el total o el documento del cliente son
+   distintos en Siigo: descuento aplicado allá, NIT mal escrito, otro tercero): **no se emite desde la app.** Se avisa al
+   administrador.
+6. **Facturas a «consumidor final»** (documento genérico): la comprobación en vivo al emitir **no** las cubre; solo las
+   marca la cola, como «Posible…». Antes de emitir una, revisar Siigo Nube.
+
+**Límites conocidos (no se ocultan):** una FV hecha a mano con total o cliente distintos puede no casarse (R-F2, 🔴: no
+hay cierre técnico, solo esta regla); un cliente con más de 300 FV da 503 en cada emisión hasta medir el filtro
+combinado; la marca de la cola tiene hasta 5 min de retraso (la búsqueda al emitir es en vivo).
+Cuando exista P2.7, una fila con RC abierto mostrará «Tiene anticipos» y el punto 1 se amplía.
+
+---
+
 ## 6. Registro del corte
 
 Una fila por paso, con fecha y evidencia (captura, salida SQL, número de documento). Sin secretos.
@@ -166,6 +208,16 @@ Una fila por paso, con fecha y evidencia (captura, salida SQL, número de docume
 | C-08c | 2026-10-20 | 👤 Jean + 🤖 Claude | ✅ PARTE 1: modo `sandbox` (desde 2026-09-01); 1c vacía; 6 facturas Draft sin CUFE, `stamp_requested` NULL, `10000004850`–`10000004919`, 1–5 sep (consultas 34, 12, 33, 38, 18, 19; 38 y 19 sin claim); 4 claims `emitted`. Jean: «eran del sandbox de Provet». Ensayo ROLLBACK ⇒ 1b sigue 6/4/0/0 (el editor de Supabase respeta BEGIN/ROLLBACK). COMMIT ⇒ 1b = 0/0/0/0. Cierra R-M6 |
 | C-09 | 2026-10-20 | 👤 Jean | Variables Siigo + Provet de producción y Redeploy hechos **antes** de C-08 (orden alterado; sin emisiones: recepción aún no tiene la app, modo Pruebas). Verificación de Conexiones: pendiente |
 | C-10 | 2026-10-20 | 👤 Jean + 🤖 Claude | En curso: ~59 ítems mapeados a mano contra 2.361 productos de Siigo. Botón **«Sugerir coincidencias»** en la rama: sugiere solo lo inequívoco (código propio de Provet = código de Siigo con un único producto; si no, nombre normalizado igual a un único producto), como cambios sin guardar con etiqueta «Sugerido · por código/nombre»; duplicados (p. ej. ketamina) quedan para revisar. Sugerir dio 1.690 de ~2.154; quedan **464 sin producto**. Botón **«Descargar sin mapear (CSV)»** en la rama (UTF-8 BOM, «;»): id, código, nombre, tipo Provet (`type_code`), archivado, oculto, mejor coincidencia Siigo + parecido %; resumen por tipo y archivados/ocultos en pantalla; cero llamadas nuevas. Uso reciente (90 d) NO hecho: `item__in` en `/invoicerow/` sin verificar. Pendiente: «mergea», deploy, descargar, filtrar en Excel, llevar a la contadora |
+| Hallazgo F (duplicado por factura manual) | 2026-10-20 | 👤 Jean + 🤖 Claude | 🔴 Con la app en Pruebas, la consulta **#16471** ($90.000) sale «Por facturar», pero **FV-3-19861** ya existe en Siigo Nube (hecha a mano, aceptada por la DIAN, pagada). La app solo conoce sus propias emisiones (`invoice_claims`); en Producción «Emitir» crearía una **segunda FV real**. Plan: `docs/AUDIT_REPORT.md` §19 (fecha de corte + lectura de Siigo). **Bloquea C-11 y C-15** hasta F.1–F.8 en `main`. Siguiente paso: 👤 F.0 `npx tsx --env-file=.env.local scripts/medir-corte-app.ts --consulta=16471 --fv=FV-3-19861` (solo GET) y pegar la salida; luego C-19 |
+| F.0 (medición fase F) | 2026-10-20 | 👤 Jean + 🤖 Claude | ✅ 18 peticiones, 0 × 429 (`EVIDENCIA_APIS.md` §1.19, §2.15). Fecha de finalización = `invoice_date`; `/v1/invoices` filtra por cliente y por fecha; la regla habría casado #16471 (documento, total y día iguales). #16471 se facturó a mano **12 min** después de finalizarse: hoy se factura a mano casi todo el mismo día. C-11 sigue bloqueada hasta F.1–F.8 (`AUDIT_REPORT.md` §19.6) |
+| F.1 (fecha de corte: tabla + ruta) | 2026-10-20 | 🤖 Claude | ✅ Código en la rama `claude/great-ride-8ekqyr` (`AUDIT_REPORT.md` §19.7). 👤 **Antes de desplegarlo:** correr `docs/SQL_F_fecha_corte.sql` en Supabase y comprobar V1–V4 (4 columnas, 1 fila `id = 1` con `billing_start_at` NULL, RLS `t`). Sin la tabla, la ruta responde 503. La UI llega en F.4; C-11 sigue bloqueada hasta F.1–F.8 |
+| F.2 (regla de corte en la cola) | 2026-10-20 | 🤖 Claude | ✅ Código en la rama (`AUDIT_REPORT.md` §19.8). Regla pura + estado `FUERA_DE_CORTE`; **todavía sin efecto**: el cableado en las rutas es F.2b. C-11 sigue bloqueada hasta F.1–F.8 |
+| F.2b (corte cableado en la cola) | 2026-10-20 | 🤖 Claude | ✅ Código en la rama (`AUDIT_REPORT.md` §19.9). Con fecha de corte guardada, lo finalizado antes sale «Anterior al inicio de la app» en la cola y el sondeo ligero no lo reactiva. 👤 Requiere `docs/SQL_F_fecha_corte.sql` aplicado (sin él la cola queda «Sin verificar»). El servidor todavía no rechaza la emisión: eso es F.3. C-11 sigue bloqueada hasta F.1–F.8 |
+| F.3 (corte en el servidor) | 2026-10-20 | 🤖 Claude | ✅ Código en la rama (`AUDIT_REPORT.md` §19.10). `POST /api/invoices` rechaza antes del claim: **Producción sin fecha de corte** → 409 `billing_start_missing`; venta finalizada antes del corte (o sin fecha legible) → 409 `before_billing_start`. Una consulta que la app ya emitió responde «ya fue facturada» aunque el corte se mueva. 👤 Requiere `docs/SQL_F_fecha_corte.sql` aplicado: sin la fila, **toda** emisión responde 503 (también en Pruebas). C-11 sigue bloqueada hasta F.1–F.8 |
+| F.8 (búsqueda en vivo en Siigo al emitir) | 2026-10-21 | 🤖 Claude | ✅ Código en la rama (`AUDIT_REPORT.md` §19.17). Antes del claim, `POST /api/invoices` busca en Siigo las FV de ese cliente (mismo total, ±1 día); si hay alguna sin confirmar → 409 y el cajón abre «Puede que ya esté facturada en Siigo Nube». Siigo no responde → 503, no emite. Límite conocido: FV a consumidor final solo las marca la cola (≤ 5 min) |
+| F.4–F.7 (UI de corte, regla y marca de Siigo) | 2026-10-21 | 🤖 Claude | ✅ Código en la rama (`AUDIT_REPORT.md` §19.12–§19.15): tarjeta «Inicio de la app» en Ajustes, filtro «Anterior al inicio de la app», marcas «Ya facturada en Siigo» / «Posible factura en Siigo» y aviso «No se pudo leer Siigo». 👤 Pendiente de verificación manual en navegador con `app_settings` creada |
+| F.9 (docs y checklist) | 2026-10-21 | 🤖 Claude | ✅ C-10b añadido; C-11/C-14/C-15 dependen de F.1–F.8; §7 texto de recepción (**👤 Jean aprueba el texto**). `AUDIT_REPORT.md` §19.18 |
+| C-10b | | | |
 | C-11 | | | |
 | C-12 | | | |
 | C-13 | | | |

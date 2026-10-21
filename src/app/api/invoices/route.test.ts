@@ -80,6 +80,8 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     items: null as unknown,
     /** Task 10.14 — `credentials_config` row; `null` = no row (sandbox). The fixtures send `stamp.send: false`. */
     config: { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") } as null | Record<string, unknown>,
+    /** F.3 — the `app_settings` row (F.1); `null` = no row (script not run). Default: row, no cutoff. */
+    settings: { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null } as null | Record<string, unknown>,
     failOn: [] as string[],
     connectFails: false,
     snapshot: null as null | { claims: Map<string, unknown>; invoices: Map<string, unknown[]> },
@@ -117,6 +119,9 @@ const { queryMock, claims, db } = vi.hoisted(() => {
     }
     if (sql.includes("FROM credentials_config")) {
       return db.config ? { rowCount: 1, rows: [db.config] } : { rowCount: 0, rows: [] };
+    }
+    if (sql.includes("FROM app_settings")) {
+      return db.settings ? { rowCount: 1, rows: [db.settings] } : { rowCount: 0, rows: [] };
     }
     if (sql.includes("FROM catalog_mapping")) {
       return { rowCount: 1, rows: [{ payments: db.payments, items: db.items }] };
@@ -254,6 +259,12 @@ vi.mock("@/services/invoiceReconciliation", async () => {
   return { ...actual, reconcileInvoice: vi.fn() };
 });
 
+// F.8 — the live Siigo search reads a fake Siigo: an empty listing unless a test says otherwise.
+vi.mock("@/services/siigoLiveMatch", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoLiveMatch")>("@/services/siigoLiveMatch");
+  return { ...actual, siigoGet: vi.fn(() => async () => ({ results: [] })) };
+});
+
 vi.mock("@/services/siigoApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoApi")>("@/services/siigoApi");
   return { ...actual, submitInvoice: vi.fn() };
@@ -266,6 +277,7 @@ import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInv
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { siigoGet } from "@/services/siigoLiveMatch";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
   reconcileInvoice,
@@ -296,6 +308,7 @@ function resetDb() {
   db.payments = [{ provetMethod: "Efectivo", siigoPaymentTypeId: 5636 }];
   db.items = snapshotItems();
   db.config = { mode: "sandbox", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
+  db.settings = { billing_start_at: null, updated_at: new Date("2026-01-01T00:00:00.000Z"), updated_by_name: null };
   db.failOn = [];
   db.connectFails = false;
   db.snapshot = null;
@@ -2418,6 +2431,11 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
     it("production stored, stamp.send true → emitted as sent, and the history records the stamp request", async () => {
       storeMode("production");
+      // F.3 — Producción needs a saved cutoff, and this sale finalized after it.
+      db.settings = { ...db.settings, billing_start_at: new Date("2026-10-21T13:00:00.000Z") };
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: "2026-10-21T09:30:00-05:00" },
+      ]);
       const res = await POST(makeRequest(withStamp(true, true)));
       expect(res.status).toBe(200);
       expect(vi.mocked(submitInvoice).mock.calls[0][0].stamp).toEqual({ send: true });
@@ -2443,6 +2461,212 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       await expectRefused(withStamp(false), 503, "config_corrupt");
       db.config = { mode: "sandbox", configured: "x", updated_at: new Date("2026-01-01T00:00:00.000Z") };
       await expectRefused(withStamp(false), 503, "config_corrupt");
+    });
+  });
+
+  describe("POST /api/invoices — F.3: the billing cutoff, before the claim", () => {
+    const stamped = { id: "INV-F3", number: 801, cufe: "CUFE-F3", status: "Accepted" as const, observations: undefined };
+    const withStamp = (send: boolean) => ({ ...validBody, payload: { ...validPayload, stamp: { send } } });
+    /** 2026-10-21 08:00 COT. */
+    const CUTOFF = "2026-10-21T13:00:00.000Z";
+    const setCutoff = (iso: string | null) => {
+      db.settings = { billing_start_at: iso === null ? null : new Date(iso), updated_at: new Date("2026-10-20T00:00:00.000Z"), updated_by_name: "Jean" };
+    };
+    const finalizedAt = (invoiceDate: unknown) =>
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: invoiceDate as string },
+      ]);
+    const production = () => {
+      db.config = { mode: "production", configured: {}, updated_at: new Date("2026-01-01T00:00:00.000Z") };
+    };
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      claims.clear();
+      resetDb();
+      vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+      vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+      vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+      vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+      vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    });
+
+    /** Nothing claimed, nothing sent to Siigo (not even its auth), no history row. */
+    async function expectRefused(body: unknown, status: number, code: string) {
+      const res = await POST(makeRequest(body));
+      const json = await res.json();
+      expect(res.status).toBe(status);
+      expect(json.error.code).toBe(code);
+      expect(claims.size).toBe(0);
+      expect(db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(db.invoices.size).toBe(0);
+      return json.error.message as string;
+    }
+
+    it("Producción without a saved cutoff → 409 billing_start_missing, before Provet", async () => {
+      production();
+      const message = await expectRefused(withStamp(true), 409, "billing_start_missing");
+      expect(message).toContain("Ajustes");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+      expect(fetchInvoicesForConsultation).not.toHaveBeenCalled();
+    });
+
+    it("Pruebas without a saved cutoff → emits as before, whatever invoice_date says", async () => {
+      finalizedAt(undefined);
+      const res = await POST(makeRequest(withStamp(false)));
+      expect(res.status).toBe(200);
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    });
+
+    it.each([
+      ["Pruebas", false],
+      ["Producción", true],
+    ])("%s, finalized one second before the cutoff → 409 before_billing_start", async (_m, prod) => {
+      if (prod) production();
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-21T07:59:59-05:00");
+      const message = await expectRefused(withStamp(prod), 409, "before_billing_start");
+      expect(message).toContain("Siigo Nube");
+      expect(message).toContain(CONSULTATION_ID);
+    });
+
+    it.each([
+      ["absent", undefined],
+      ["null", null],
+      ["date only", "2026-10-21"],
+      ["no offset", "2026-10-21T09:00:00"],
+      ["impossible", "2026-02-30T09:00:00-05:00"],
+      ["not a date", "ayer"],
+    ])("invoice_date %s → unknown → 409 before_billing_start (fail closed)", async (_l, raw) => {
+      production();
+      setCutoff(CUTOFF);
+      finalizedAt(raw);
+      expect(await expectRefused(withStamp(true), 409, "before_billing_start")).toContain("fecha de finalización");
+    });
+
+    it("refused before the credit-note and row reads", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      await expectRefused(withStamp(false), 409, "before_billing_start");
+      expect(fetchCreditNotesForConsultation).not.toHaveBeenCalled();
+      expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["exactly at the cutoff (inclusive)", "2026-10-21T08:00:00-05:00"],
+      ["the same instant written in UTC", "2026-10-21T13:00:00Z"],
+      ["later the same day", "2026-10-21T15:43:38-05:00"],
+    ])("Producción, finalized %s → emits", async (_l, invoiceDate) => {
+      production();
+      setCutoff(CUTOFF);
+      finalizedAt(invoiceDate);
+      const res = await POST(makeRequest(withStamp(true)));
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    });
+
+    it("COT evening = next UTC day: 2026-10-20 20:00 COT is before a 2026-10-21 08:00 COT cutoff", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T20:00:00-05:00");
+      await expectRefused(withStamp(false), 409, "before_billing_start");
+    });
+
+    it.each([
+      ["emitted", "ya fue facturada (factura INV-OLD)"],
+      ["unknown", "no se pudo confirmar"],
+      ["pending", "Otro dispositivo"],
+    ])("a claim already held (%s) answers before the cutoff: 409 consultation_already_claimed, never «Siigo Nube»", async (status, text) => {
+      // E.g. the app emitted it, then an admin moved the cutoff later.
+      claims.set(CONSULTATION_ID, { status, invoice_id: status === "emitted" ? "INV-OLD" : null, claimed_at: new Date(), last_error: null });
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      const res = await POST(makeRequest(withStamp(false)));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("consultation_already_claimed");
+      expect(json.error.message).toContain(text);
+      expect(json.error.message).not.toContain("Siigo Nube, no aquí");
+      expect(claims.get(CONSULTATION_ID)?.status).toBe(status);
+      expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("an annulled claim does not count: 409 before_billing_start, the claim untouched", async () => {
+      claims.set(CONSULTATION_ID, { status: "annulled", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      const res = await POST(makeRequest(withStamp(false)));
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.code).toBe("before_billing_start");
+      expect(claims.get(CONSULTATION_ID)?.status).toBe("annulled");
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("the claim read of a refused row fails → 503 database_unavailable, nothing claimed", async () => {
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      db.failOn = ["SELECT consultation_id, status"];
+      await expectRefused(withStamp(false), 503, "database_unavailable");
+    });
+
+    it("a Draft invoice keeps its own 409 (not Finalized), never reaches the cutoff", async () => {
+      setCutoff(CUTOFF);
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+        { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), status: "1", invoice_date: "2020-01-01T00:00:00-05:00" },
+      ]);
+      await expectRefused(withStamp(false), 409, "provet_invoice_not_finalized");
+    });
+
+    it("the cutoff is read once, after the mode and before Provet", async () => {
+      await POST(makeRequest(withStamp(false)));
+      const order = (text: string) =>
+        queryMock.mock.invocationCallOrder.filter((_, i) => String(queryMock.mock.calls[i][0]).includes(text));
+      expect(order("FROM app_settings")).toHaveLength(1);
+      expect(order("FROM app_settings")[0]).toBeGreaterThan(order("FROM credentials_config")[0]);
+      expect(order("FROM app_settings")[0]).toBeLessThan(vi.mocked(getProvetAccessToken).mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ["Pruebas", false],
+      ["Producción", true],
+    ])("%s: app_settings without its row → 503 settings_missing, never read as «no cutoff»", async (_m, prod) => {
+      if (prod) production();
+      db.settings = null;
+      await expectRefused(withStamp(prod), 503, "settings_missing");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("app_settings unreadable → 503 database_unavailable, nothing claimed", async () => {
+      db.failOn = ["FROM app_settings"];
+      await expectRefused(withStamp(false), 503, "database_unavailable");
+      expect(getProvetAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("the mode mismatch is still answered first (no cutoff read)", async () => {
+      production();
+      await expectRefused(withStamp(false), 400, "emission_mode_mismatch");
+      expect(db.log.some((sql) => sql.includes("app_settings"))).toBe(false);
+    });
+
+    it("the refusals are audited as blocked", async () => {
+      production();
+      await POST(makeRequest(withStamp(true)));
+      setCutoff(CUTOFF);
+      finalizedAt("2026-10-20T15:43:38-05:00");
+      await POST(makeRequest(withStamp(true)));
+      db.settings = null;
+      await POST(makeRequest(withStamp(true)));
+      // Read as written: under «hangs» the writer never settles.
+      await vi.waitFor(() => expect(audit.events).toHaveLength(3));
+      expect(audit.events.map(({ event: e }) => [e.code, e.http_status, e.outcome])).toEqual([
+        ["billing_start_missing", 409, "blocked"],
+        ["before_billing_start", 409, "blocked"],
+        ["settings_missing", 503, "blocked"],
+      ]);
     });
   });
 });
@@ -2758,5 +2982,149 @@ describe("POST /api/invoices — task 8.10: the session's staff member on the cl
 
     expect(res.status).toBe(200);
     expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
+  });
+});
+
+describe("POST /api/invoices — F.8: live Siigo search before the claim", () => {
+  const stamped = { id: "INV-F8", number: 901, cufe: "CUFE-F8", status: "Accepted" as const, observations: undefined };
+  const doc = validPayload.customer.identification;
+  const fv = (name: string, over: Record<string, unknown> = {}) => ({
+    name, customer: { identification: doc }, total: EXPECTED_TOTAL, date: "2026-10-20", observations: "", ...over,
+  });
+  /** A fake Siigo answering every page with `pages[i]` (the last one repeats); records the paths. */
+  const fakeSiigo = (...pages: unknown[][]) => {
+    const paths: string[] = [];
+    vi.mocked(siigoGet).mockReturnValue(async (path: string) => {
+      paths.push(path);
+      return { results: pages[Math.min(paths.length - 1, pages.length - 1)] };
+    });
+    return paths;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+
+  /** Nothing claimed, nothing posted to Siigo, no history row. */
+  async function expectNotEmitted(body: unknown, status: number, code: string) {
+    const res = await POST(makeRequest(body));
+    const json = await res.json();
+    expect(res.status).toBe(status);
+    expect(json.error.code).toBe(code);
+    expect(claims.size).toBe(0);
+    expect(db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(db.invoices.size).toBe(0);
+    return json.error;
+  }
+
+  it("no FV of this customer → emits; one GET filtered by the customer's document, before the claim", async () => {
+    const paths = fakeSiigo([]);
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toContain(`customer_identification=${doc}`);
+    expect(paths[0]).toContain("page=1&page_size=100");
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+  });
+
+  it("a hand-made FV of the same customer and total, unconfirmed → 409 external_invoice_match with number, day and total", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    const error = await expectNotEmitted(validBody, 409, "external_invoice_match");
+    expect(error.matches).toEqual([{ name: "FV-3-19861", date: "2026-10-20", total: EXPECTED_TOTAL }]);
+    expect(error.message).toContain("FV-3-19861");
+    expect(error.message).toContain("no quedó bloqueada");
+    expect(JSON.stringify(error)).not.toContain(doc);
+  });
+
+  it("the same set confirmed → emits and records invoice.external_match_confirmed (FV numbers only)", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: [" FV-3-19861 "] }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    await Promise.allSettled(audit.inflight.splice(0));
+    const confirmed = audit.events.map((e) => e.event as Record<string, unknown>).find((e) => e.event === "invoice.external_match_confirmed");
+    expect(confirmed).toMatchObject({
+      outcome: "ok", code: "confirmed", consultation_id: CONSULTATION_ID, detail: { matches: ["FV-3-19861"] },
+    });
+    expect(JSON.stringify(confirmed)).not.toContain(doc);
+  });
+
+  it("an FV that appeared after the confirmation → 409 again, naming the whole set", async () => {
+    fakeSiigo([fv("FV-3-19861"), fv("FV-3-19870")]);
+    const error = await expectNotEmitted({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }, 409, "external_invoice_match");
+    expect(error.matches.map((m: { name: string }) => m.name)).toEqual(["FV-3-19861", "FV-3-19870"]);
+  });
+
+  it("a confirmation with nothing found is ignored; an FV of another total or app-made (FEV:) does not match", async () => {
+    fakeSiigo([fv("FV-3-1", { total: EXPECTED_TOTAL + 0.01 }), fv("FV-3-2", { observations: "FEV:abc Consulta Provet #1" })]);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: ["FV-3-99"] }));
+    expect(res.status).toBe(200);
+    await Promise.allSettled(audit.inflight.splice(0));
+    expect(audit.events.some((e) => (e.event as Record<string, unknown>).event === "invoice.external_match_confirmed")).toBe(false);
+  });
+
+  it("with a finalization day, an FV two days later does not match (±1 day rule; no date filter sent)", async () => {
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+      { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: "2026-10-20T10:00:00-05:00" },
+    ]);
+    const paths = fakeSiigo([fv("FV-3-5", { date: "2026-10-22" })]);
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(paths[0]).not.toMatch(/created_|date_/);
+  });
+
+  it("confirmed, but the claim is held by another request → no «confirmed» event (nothing was emitted)", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    claims.set(CONSULTATION_ID, { consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-OTHER" } as never);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }));
+    expect(res.status).toBe(409);
+    await Promise.allSettled(audit.inflight.splice(0));
+    expect(audit.events.some((e) => (e.event as Record<string, unknown>).event === "invoice.external_match_confirmed")).toBe(false);
+  });
+
+  it.each([
+    ["the read fails", () => vi.mocked(siigoGet).mockReturnValue(async () => { throw new SiigoApiError("default", "HTTP 500", 500); })],
+    ["more pages than it reads (truncated)", () => fakeSiigo(Array.from({ length: 100 }, (_, i) => fv(`FV-3-${1000 + i}`, { total: 1 })))],
+    ["an FV of this customer it cannot read", () => fakeSiigo([{ name: "FV-3-7", customer: { identification: doc }, total: "80000", date: "2026-10-20" }])],
+  ])("%s → 503 external_check_unavailable, nothing claimed or sent", async (_case, arrange) => {
+    arrange();
+    const error = await expectNotEmitted(validBody, 503, "external_check_unavailable");
+    expect(error.message).toContain("No se envió nada a Siigo");
+  });
+
+  it("more FVs than one confirmation may carry → 409 external_invoice_match_too_many, never a cut list", async () => {
+    fakeSiigo(Array.from({ length: 51 }, (_, i) => fv(`FV-3-${2000 + i}`)));
+    const error = await expectNotEmitted(validBody, 409, "external_invoice_match_too_many");
+    expect(error.message).toContain("51 facturas");
+    expect(error.matches).toBeUndefined();
+  });
+
+  it("a Siigo 429 on the search → one wait (RateLimitWait), then the answer", async () => {
+    const actual = await vi.importActual<typeof import("@/services/siigoLiveMatch")>("@/services/siigoLiveMatch");
+    vi.mocked(siigoGet).mockImplementation(actual.siigoGet);
+    const waits: number[] = [];
+    const timers = instantTimers((ms) => waits.push(ms));
+    vi.mocked(fetchWithTimeout)
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers({ "Retry-After": "1" }) } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({ results: [fv("FV-3-19861")] }) } as Response);
+    try {
+      const error = await expectNotEmitted(validBody, 409, "external_invoice_match");
+      expect(error.matches).toHaveLength(1);
+      expect(vi.mocked(fetchWithTimeout)).toHaveBeenCalledTimes(2);
+      expect(waits.filter((ms) => ms >= 1000)).toHaveLength(1);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });

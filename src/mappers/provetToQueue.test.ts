@@ -643,3 +643,38 @@ describe("buildQueueFromProvet — native full reversal before invoicing (§8.2)
     expect(row.hasCreditNote).toBe(true);
   });
 });
+
+describe("F.2 — finalizedAt comes from the Finalized invoice's invoice_date", () => {
+  const build = (invoice: ProvetInvoiceRaw) => buildQueueFromProvet([con()], [cli()], [pat()], [invoice])[0];
+
+  it("Finalized with a full instant → UTC ISO", () => {
+    expect(build(inv({ invoice_date: "2026-10-20T15:43:38-05:00" })).finalizedAt).toBe("2026-10-20T20:43:38.000Z");
+  });
+
+  it("Finalized without invoice_date, or with an unusable one → null", () => {
+    expect(build(inv()).finalizedAt).toBeNull();
+    expect(build(inv({ invoice_date: "2026-10-20" })).finalizedAt).toBeNull();
+    expect(build(inv({ invoice_date: "2026-10-20T15:43:38" })).finalizedAt).toBeNull();
+  });
+
+  it.each([["Draft", "0"], ["Open", "2"], ["Voided", "99"]])("%s invoice → null (not a closed sale)", (_l, status) => {
+    const r = build(inv({ status, invoice_date: "2026-10-20T15:43:38-05:00" }));
+    expect(r.provetStatus).toBe("pending");
+    expect(r.finalizedAt).toBeNull();
+  });
+
+  it("a credit note's invoice_date never becomes the consultation's finalizedAt", () => {
+    const ordinary = inv({ invoice_date: "2026-10-21T09:00:00-05:00" });
+    const note = inv({
+      id: "I-2", consultation: null, original_consultation: "C-1", credit_note: true,
+      total: -1000, total_vat: 0, total_with_vat: -1000, invoice_date: "2026-10-19T09:00:00-05:00",
+    });
+    const r = buildQueueFromProvet([con()], [cli()], [pat()], [ordinary, note])[0];
+    expect(r.finalizedAt).toBe("2026-10-21T14:00:00.000Z");
+    expect(r.hasCreditNote).toBe(true);
+  });
+
+  it("no invoice at all → null", () => {
+    expect(buildQueueFromProvet([con()], [cli()], [pat()], [])[0].finalizedAt).toBeNull();
+  });
+});

@@ -14,6 +14,7 @@ vi.mock("@/services/queueStateStore", async (importOriginal) => {
     ...actual,
     readQueueState: vi.fn(async (ids: readonly string[]) => ({
       serverNow: new Date("2026-10-19T15:00:00.000Z"),
+      billingStartAt: null,
       rows: new Map([...new Set(ids)].map((id) => [id, { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null }])),
     })),
   };
@@ -23,6 +24,7 @@ import { GET, MAX_QUEUE_STATE_IDS } from "./route";
 import { readQueueState, QueueStateReadError, type QueueStateRow } from "@/services/queueStateStore";
 import { TEST_JWT_SECRET, EMPLOYEE_SESSION, ADMIN_SESSION, issueSessionCookie, requestWithCookie, anonymousRequest } from "@/test/sessionRequest";
 import { SRC, reachableFrom } from "@/test/importGraph";
+import { queueCutoffFacts } from "@/services/queueStateCross";
 
 let employee: string;
 let admin: string;
@@ -33,6 +35,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.mocked(readQueueState).mockClear();
+  queueCutoffFacts.clear();
 });
 
 const NOW = new Date("2026-10-19T15:00:00.000Z");
@@ -120,7 +123,7 @@ describe("GET /api/queue-state — the state", () => {
   });
 
   it("a claim in flight names who started it (attempt_name) and its start", async () => {
-    vi.mocked(readQueueState).mockResolvedValueOnce({ serverNow: NOW, rows: new Map([["5", pending("Andrea")]]) });
+    vi.mocked(readQueueState).mockResolvedValueOnce({ serverNow: NOW, rows: new Map([["5", pending("Andrea")]]), billingStartAt: null });
     const res = await get("?ids=5");
     expect(res.body.rows[0].queueState).toEqual({
       state: "EN_PROCESO",
@@ -132,7 +135,7 @@ describe("GET /api/queue-state — the state", () => {
   });
 
   it("no name (shared login, pre-T8) ⇒ attemptName absent, so the desk says «otro puesto»", async () => {
-    vi.mocked(readQueueState).mockResolvedValueOnce({ serverNow: NOW, rows: new Map([["5", pending(null)]]) });
+    vi.mocked(readQueueState).mockResolvedValueOnce({ serverNow: NOW, rows: new Map([["5", pending(null)]]), billingStartAt: null });
     const res = await get("?ids=5");
     expect(res.body.rows[0].queueState.state).toBe("EN_PROCESO");
     expect(res.body.rows[0].queueState).not.toHaveProperty("attemptName");
@@ -162,6 +165,66 @@ describe("GET /api/queue-state — the state", () => {
     expect(res.cache).toBe("no-store");
     expect(res.body).toEqual({
       rows: [{ id: "1", queueState: null }, { id: "2", queueState: null }],
+      count: 2,
+      meta: { queueState: "unavailable", serverNow: null },
+    });
+  });
+});
+
+describe("GET /api/queue-state — F.2b (billing cutoff without Provet)", () => {
+  const CUTOFF = new Date("2026-10-19T12:00:00.000Z");
+  const NO_CLAIM: QueueStateRow = { claim: null, history: { hasRows: false, claimRowStatus: null }, lock: null };
+  const emitted: QueueStateRow = {
+    claim: { status: "emitted", invoiceId: "inv-9", lastError: null, attemptStartedAt: NOW },
+    history: { hasRows: true, claimRowStatus: "Accepted" },
+    lock: null,
+  };
+  const withCutoff = (rows: Record<string, QueueStateRow>, billingStartAt: Date | null = CUTOFF) =>
+    vi.mocked(readQueueState).mockResolvedValueOnce({ serverNow: NOW, rows: new Map(Object.entries(rows)), billingStartAt });
+
+  it("with a cutoff, a billable row follows this instance's facts: before/unknown ⇒ FUERA_DE_CORTE, after ⇒ PENDIENTE", async () => {
+    queueCutoffFacts.remember([
+      { id: "1", provetStatus: "closed", finalizedAt: "2026-10-19T11:00:00.000Z" },
+      { id: "2", provetStatus: "closed", finalizedAt: "2026-10-19T13:00:00.000Z" },
+      { id: "3", provetStatus: "closed", finalizedAt: null },
+    ]);
+    withCutoff({ "1": NO_CLAIM, "2": NO_CLAIM, "3": NO_CLAIM });
+    const res = await get("?ids=1,2,3");
+    expect(res.body.meta.queueState).toBe("ok");
+    expect(res.body.rows.map((r: { queueState: { state: string; reason: string | null } }) => [r.queueState.state, r.queueState.reason])).toEqual([
+      ["FUERA_DE_CORTE", "before_billing_start"],
+      ["PENDIENTE", null],
+      ["FUERA_DE_CORTE", "finalized_at_unknown"],
+    ]);
+  });
+
+  it("no fact here, or Provet not Finalized in the fact ⇒ queueState null: never a PENDIENTE it cannot vouch for", async () => {
+    queueCutoffFacts.remember([{ id: "4", provetStatus: "pending", finalizedAt: null }]);
+    withCutoff({ "4": NO_CLAIM, "8": NO_CLAIM });
+    const res = await get("?ids=4,8");
+    expect(res.body.meta.queueState).toBe("ok");
+    expect(res.body.rows).toEqual([{ id: "4", queueState: null }, { id: "8", queueState: null }]);
+  });
+
+  it("a claim state never depends on the cutoff, even without facts", async () => {
+    withCutoff({ "9": emitted });
+    const res = await get("?ids=9");
+    expect(res.body.rows[0].queueState).toMatchObject({ state: "FACTURADO", invoiceId: "inv-9" });
+  });
+
+  it("no cutoff saved ⇒ as before F.2b, facts or not", async () => {
+    withCutoff({ "1": NO_CLAIM }, null);
+    const res = await get("?ids=1");
+    expect(res.body.rows[0].queueState).toEqual({ state: "PENDIENTE", reason: null, message: null });
+  });
+
+  it("no app_settings row ⇒ 200 unavailable, every queueState null", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(readQueueState).mockRejectedValueOnce(new QueueStateReadError("settings_missing", "x"));
+    const res = await get("?ids=1,9");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      rows: [{ id: "1", queueState: null }, { id: "9", queueState: null }],
       count: 2,
       meta: { queueState: "unavailable", serverNow: null },
     });

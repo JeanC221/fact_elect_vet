@@ -555,7 +555,15 @@ export function translateSiigoError(error: unknown): TranslatedError {
       error.code === "source_not_accepted" ||
       // Task 10.14 — the stored emission mode: "reload the page" / "check Ajustes", never "verify the data".
       error.code === "emission_mode_mismatch" ||
-      error.code === "config_corrupt"
+      error.code === "config_corrupt" ||
+      // F.3 — the billing cutoff: "bill it in Siigo Nube" / "an admin sets it in Ajustes", never "retry".
+      error.code === "billing_start_missing" ||
+      error.code === "before_billing_start" ||
+      error.code === "settings_missing" ||
+      // F.8a — «check Siigo Nube first»; the drawer's dialog (F.8) answers it before this text shows.
+      error.code === "external_invoice_match" ||
+      // F.8 — more hand-made FVs than one confirmation carries: «revise en Siigo Nube y avise».
+      error.code === "external_invoice_match_too_many"
     ) {
       return {
         code: error.code,
@@ -564,6 +572,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
         quickAction: "none",
         retryable: false,
       };
+    }
+    // F.8 — the live Siigo search could not be trusted: the server's text («reintente»), and the button stays.
+    if (error.code === "external_check_unavailable") {
+      return { code: error.code, message: error.message, severity: "warning", quickAction: "none", retryable: true };
     }
     const entry = ERROR_TRANSLATIONS[error.code] ?? DEFAULT_TRANSLATION;
     return { code: error.code, detail: error.message, ...entry };

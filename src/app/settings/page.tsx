@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, type LucideIcon } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
+import { BillingStartCard } from "@/components/BillingStartCard";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
 import { HistoryRepairPanel } from "@/components/HistoryRepairPanel";
 import { AnnulmentDetectorPanel } from "@/components/AnnulmentDetectorPanel";
@@ -69,6 +70,11 @@ export default async function SettingsPage() {
         </header>
 
         <HealthCheckStatus wide={isAdmin} />
+
+        {/* F.4: todos ven desde cuándo se factura aquí; solo administración la cambia. */}
+        <div className={`w-full ${column}`}>
+          <BillingStartCard isAdmin={isAdmin} />
+        </div>
 
         {/*
           Admin-only rescue panel. Rendered here (and not on its own route)

@@ -23,6 +23,15 @@ describe("drawerRowStatus", () => {
     expect(drawerRowStatus(row("EN_EDICION", "editing_elsewhere"), "ok")).toBeNull();
   });
 
+  it("F.2 — FUERA_DE_CORTE blocks «Emitir» and offers close, with its own text per reason", () => {
+    const before = drawerRowStatus(row("FUERA_DE_CORTE", "before_billing_start"), "ok");
+    expect(before).toMatchObject({ tone: "amber", blocksEmit: true, offerClose: true });
+    expect(before?.text).toContain("Siigo Nube");
+    const unknown = drawerRowStatus(row("FUERA_DE_CORTE", "finalized_at_unknown"), "ok");
+    expect(unknown).toMatchObject({ tone: "amber", blocksEmit: true, offerClose: true });
+    expect(unknown?.text).toContain("avise a administración");
+  });
+
   it("EN_PROCESO emitting → amber, blocks, no close", () => {
     const s = drawerRowStatus(row("EN_PROCESO", "emitting"), "ok");
     expect(s).toMatchObject({ tone: "amber", blocksEmit: true, offerClose: false });

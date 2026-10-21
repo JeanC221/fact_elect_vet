@@ -5,6 +5,7 @@ import { fetchWithTimeout, HttpTimeoutError, type Deadline } from "@/services/ht
 import { RATE_LIMIT_READ_RESERVE_MS, rateLimitWaitMs } from "@/services/siigoRateLimit";
 import { siigoInvoiceResponseSchema, type SiigoInvoiceResponse } from "@/schemas/siigo";
 import { formatColombiaDate } from "@/schemas/provet";
+import { buildEmissionMarker, EMISSION_MARKER, MARKER_TOKENS } from "@/mappers/emissionMarker";
 
 /**
  * Reconciliation — how the app answers "did Siigo actually create that
@@ -27,25 +28,8 @@ import { formatColombiaDate } from "@/schemas/provet";
  * rate of consultations wedged into manual unblocking.
  */
 
-/**
- * Marker embedded in `observations`.
- *
- * Scoped to the emission attempt, not just the consultation: after an
- * annulment the same consultation is billed again, and a consultation-only
- * marker would match the OLD invoice and wrongly report success.
- */
-export function buildEmissionMarker(emissionKey: string): string {
-  return `FEV:${emissionKey}`;
-}
-
-/** Shape of `buildEmissionMarker` over an Idempotency-Key (alphanumeric, `siigoApi.ts`). */
-const EMISSION_MARKER = /^FEV:[A-Za-z0-9]+$/;
-const MARKER_TOKENS = /FEV:[A-Za-z0-9]+/g;
-
-/** Task 6.7 — `marker` has the shape `scanInvoiceMarkers` accepts (it throws on any other). */
-export function isEmissionMarker(marker: string): boolean {
-  return EMISSION_MARKER.test(marker);
-}
+// The marker itself lives in a pure module (F.5 excludes app-made FVs with it).
+export { buildEmissionMarker, isEmissionMarker } from "@/mappers/emissionMarker";
 
 /** Staff-facing note stored on the Siigo document. */
 export function buildObservations(consultationId: string, emissionKey: string): string {

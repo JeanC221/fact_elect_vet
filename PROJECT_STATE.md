@@ -1620,6 +1620,13 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### Fase F — facturas hechas fuera de la app: documentación (2026-10-21, microtarea F.9)
+- `docs/CORTE_PRODUCCION.md`: **C-10b «Fijar fecha de corte»** antes de C-11; C-11/C-14/C-15 dependen de F.1–F.8 en `main`
+  y desplegadas; §7 con la regla de proceso para recepción (**pendiente: Jean aprueba el texto**). Detalle en
+  `docs/AUDIT_REPORT.md §19.18`.
+- Abiertos de la fase: 👤 correr `docs/SQL_F_fecha_corte.sql` (sin la tabla toda emisión responde 503); 👤 verificar F.4/F.7 en
+  navegador; consumidor final sin búsqueda en vivo y clientes con > 300 FV → 503 (`§19.17`, hasta medir el filtro combinado).
+
 ### T8 — identidad por persona: documentación de entorno (2026-10-13, microtarea 8.15)
 - `.env.example` documenta `LEGACY_SHARED_LOGIN` (solo el literal `off` apaga el login compartido; ausente ⇒ encendido;
   rige tras redesplegar). `README.md` corrige las variables `*_PASSWORD_HASH` (scrypt, ya no SHA-256) y añade

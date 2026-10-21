@@ -11,6 +11,7 @@ import { detectFullReversal, detectTotalMismatch, isQueueCustomerCompany } from 
 import { identificationTypes } from "@/schemas/provet";
 import { findFullReversal } from "@/mappers/partialCreditNote";
 import { isFinalizedProvetInvoice } from "@/mappers/provetInvoiceStatus";
+import { parseFinalizedAt } from "@/mappers/billingCutoff";
 
 export function extractId(rel: string | null | undefined): string | null {
   if (!rel) return null;
@@ -258,6 +259,8 @@ export function buildQueueFromProvet(
       paymentMethod: "Pendiente",
       provetStatus,
       createdAt: new Date(con.created),
+      // F.2 — only a Finalized invoice has a finalization instant; a Draft's `invoice_date` is an editable business date.
+      finalizedAt: provetStatus === "closed" && invoice ? parseFinalizedAt(invoice.invoice_date) : null,
       totalMismatch: detectTotalMismatch(total, items),
       // C-16 sees a reversal INSIDE the ordinary invoice (Σ items == 0);
       // `findFullReversal` sees a NATIVE Provet credit note reversing all of

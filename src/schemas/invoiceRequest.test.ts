@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { mockSiigoInvoicePayloads } from "@/mocks/siigo";
+import {
+  EXTERNAL_INVOICE_MATCH_CODE,
+  MAX_EXTERNAL_MATCHES,
+  externalInvoiceMatchError,
+  externalInvoiceMatchErrorSchema,
+  invoiceRequestSchema,
+  unconfirmedExternalMatches,
+} from "@/schemas/invoiceRequest";
+
+const payload = {
+  ...mockSiigoInvoicePayloads[0],
+  items: [{ code: "SERV-CG-01", description: "Consulta", quantity: 1, taxed_price: 80000 }],
+};
+const body = { consultationId: "16471", expectedTotal: 80000, payload };
+
+describe("invoiceRequestSchema.confirmedExternalMatches (F.8a)", () => {
+  it("is absent when not sent: nothing is ever confirmed by default", () => {
+    expect(invoiceRequestSchema.parse(body).confirmedExternalMatches).toBeUndefined();
+  });
+
+  it("keeps the names, trimmed", () => {
+    const r = invoiceRequestSchema.parse({ ...body, confirmedExternalMatches: [" FV-3-19861 ", "FV-3-20422"] });
+    expect(r.confirmedExternalMatches).toEqual(["FV-3-19861", "FV-3-20422"]);
+  });
+
+  it("accepts an empty list (confirms nothing)", () => {
+    expect(invoiceRequestSchema.parse({ ...body, confirmedExternalMatches: [] }).confirmedExternalMatches).toEqual([]);
+  });
+
+  it.each([
+    ["not an array", "FV-3-19861"],
+    ["a blank name", ["  "]],
+    ["a non-string", [19861]],
+    ["a control character", ["FV-3-1\n9861"]],
+    ["an over-long name", ["F".repeat(61)]],
+    ["more names than a 409 can carry", Array.from({ length: MAX_EXTERNAL_MATCHES + 1 }, (_, i) => `FV-3-${i}`)],
+    ["null", null],
+  ])("refuses %s (route's Zod 400, before any claim)", (_label, value) => {
+    expect(invoiceRequestSchema.safeParse({ ...body, confirmedExternalMatches: value }).success).toBe(false);
+  });
+});
+
+describe("unconfirmedExternalMatches (F.8a)", () => {
+  it("nothing found → emits, with or without a confirmation", () => {
+    expect(unconfirmedExternalMatches([], undefined)).toBeNull();
+    expect(unconfirmedExternalMatches([], ["FV-3-19861"])).toBeNull();
+  });
+
+  it("a match and no confirmation → the found set", () => {
+    expect(unconfirmedExternalMatches(["FV-3-19861"], undefined)).toEqual(["FV-3-19861"]);
+    expect(unconfirmedExternalMatches(["FV-3-19861"], [])).toEqual(["FV-3-19861"]);
+  });
+
+  it("the same set → emits; order, repeats and spaces do not matter", () => {
+    expect(unconfirmedExternalMatches(["FV-3-20425", "FV-3-20422"], ["FV-3-20422", " FV-3-20425", "FV-3-20422"])).toBeNull();
+  });
+
+  it("a new FV since the dialog (R-F9) → asks again with the whole set, in FV order", () => {
+    expect(unconfirmedExternalMatches(["FV-3-20430", "FV-3-9", "FV-3-20422"], ["FV-3-20422", "FV-3-9"])).toEqual([
+      "FV-3-9",
+      "FV-3-20422",
+      "FV-3-20430",
+    ]);
+  });
+
+  it("a confirmed FV no longer found → asks again (equality, not «covers»)", () => {
+    expect(unconfirmedExternalMatches(["FV-3-20422"], ["FV-3-20422", "FV-3-20425"])).toEqual(["FV-3-20422"]);
+  });
+
+  it("a different FV with the same count → asks again", () => {
+    expect(unconfirmedExternalMatches(["FV-3-20422"], ["FV-3-20423"])).toEqual(["FV-3-20422"]);
+  });
+
+  it("names are compared exactly (no case folding)", () => {
+    expect(unconfirmedExternalMatches(["FV-3-20422"], ["fv-3-20422"])).toEqual(["FV-3-20422"]);
+  });
+});
+
+describe("externalInvoiceMatchError (F.8a — 409 body)", () => {
+  const a = { name: "FV-3-20425", date: "2026-10-21", total: 85000 };
+  const b = { name: "FV-3-20422", date: "2026-10-21", total: 85000 };
+
+  it("builds the code, the FVs in number order and a text that says nothing was sent or held", () => {
+    const r = externalInvoiceMatchError("48214", [a, b]);
+    expect(r.error.code).toBe(EXTERNAL_INVOICE_MATCH_CODE);
+    expect(r.error.matches.map((m) => m.name)).toEqual(["FV-3-20422", "FV-3-20425"]);
+    expect(r.error.message).toContain("#48214");
+    expect(r.error.message).toContain("las facturas FV-3-20422, FV-3-20425");
+    expect(r.error.message).toMatch(/No se envió nada a Siigo y la consulta no quedó bloqueada\.$/);
+    expect(externalInvoiceMatchErrorSchema.parse(r)).toEqual(r);
+  });
+
+  it("singular text for one FV", () => {
+    expect(externalInvoiceMatchError("16471", [{ name: "FV-3-19861", date: "2026-10-20", total: 90000 }]).error.message).toContain(
+      "la factura FV-3-19861 ",
+    );
+  });
+
+  it("echoing its names back confirms exactly that set", () => {
+    const r = externalInvoiceMatchError("48214", [a, b]);
+    const sent = invoiceRequestSchema.parse({ ...body, confirmedExternalMatches: r.error.matches.map((m) => m.name) });
+    expect(unconfirmedExternalMatches([a.name, b.name], sent.confirmedExternalMatches)).toBeNull();
+  });
+
+  it.each([
+    ["no match (route bug, never a reason to emit)", []],
+    ["a repeated FV", [a, a]],
+    ["more FVs than a request can confirm", Array.from({ length: MAX_EXTERNAL_MATCHES + 1 }, (_, i) => ({ ...a, name: `FV-3-${i}` }))],
+    ["a date that is not a day", [{ ...a, date: "21/10/2026" }]],
+    ["a non-finite total", [{ ...a, total: Number.NaN }]],
+  ])("throws on %s", (_label, matches) => {
+    expect(() => externalInvoiceMatchError("1", matches)).toThrow();
+  });
+
+  it("the schema refuses another code or a body without matches", () => {
+    expect(externalInvoiceMatchErrorSchema.safeParse({ error: { code: "before_billing_start", message: "x", matches: [a] } }).success).toBe(false);
+    expect(externalInvoiceMatchErrorSchema.safeParse({ error: { code: EXTERNAL_INVOICE_MATCH_CODE, message: "x" } }).success).toBe(false);
+  });
+});

@@ -27,6 +27,7 @@ export type AuditActorRole = (typeof AUDIT_ACTOR_ROLES)[number];
 const shortText = z.string().min(1).max(100);
 const bool = z.boolean();
 const count = z.number().int().min(0);
+const isoInstant = z.string().datetime({ offset: true });
 
 /** Task 6.7 — what started a reconciliation pass (§8.2-E/F/G). */
 export const RECONCILE_TRIGGERS = ["cron", "queue", "admin"] as const;
@@ -67,6 +68,8 @@ export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
 export const AUDIT_DETAIL_SCHEMAS = {
   "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool }).partial().strict(),
+  // F.8 — the hand-made Siigo FVs the user checked before emitting anyway (FV numbers only, never the customer).
+  "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50) }).partial().strict(),
   "annulment.emit": z.object({ persisted: bool, annulledOriginal: bool }).partial().strict(),
   "partial_credit_note.emit": z.object({ persisted: bool }).partial().strict(),
   "claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),
@@ -75,6 +78,8 @@ export const AUDIT_DETAIL_SCHEMAS = {
   "history.repair": z.object({ kind: shortText, trigger: z.enum(RECONCILE_TRIGGERS), persistent: bool }).partial().strict(),
   "config.catalog_mapping": z.object({ versionFrom: count, versionTo: count }).partial().strict(),
   "config.emission_mode": z.object({ mode: z.enum(["sandbox", "production"]) }).partial().strict(),
+  // F.1 — the billing cutoff before and after the save (`from` null = there was none).
+  "config.billing_start": z.object({ from: isoInstant.nullable(), to: isoInstant }).partial().strict(),
   "auth.login": z.object({ role: z.enum(["admin", "employee"]) }).partial().strict(),
   "auth.login_failed": z.object({ count: z.number().int().min(1) }).partial().strict(),
   // Task 8.4 — `scripts/usuarios.ts`: the new user's role. The other `staff.*` events carry no detail
@@ -207,6 +212,16 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   // Task 10.14 — `stamp.send` ≠ the stored emission mode; the stored mode unreadable/corrupt.
   emission_mode_mismatch: { status: 400, outcome: "blocked" },
   config_corrupt: { status: 503, outcome: "blocked" },
+  // F.3 — the billing cutoff: Producción without one, a sale finalized before it
+  // (or without a readable date), `app_settings` without its row.
+  billing_start_missing: { status: 409, outcome: "blocked" },
+  before_billing_start: { status: 409, outcome: "blocked" },
+  settings_missing: { status: 503, outcome: "blocked" },
+  // F.8a — the live Siigo search found an FV the request did not confirm.
+  external_invoice_match: { status: 409, outcome: "blocked" },
+  // F.8 — more FVs than one confirmation may carry; the live search could not be trusted.
+  external_invoice_match_too_many: { status: 409, outcome: "blocked" },
+  external_check_unavailable: { status: 503, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },
@@ -644,6 +659,34 @@ export const describeEmissionModeChange: AuditDescriber = ({ status, response })
   const body = asRecord(response);
   if (status === 200) return { ...base, outcome: "ok", code: "saved", detail: { mode: body.mode } };
   return describeConfigRefusal(EMISSION_MODE_REFUSALS, base, status, body);
+};
+
+/** F.1 — `PUT /api/settings/billing-start`. Its 500 (`storage_error`) may have committed: `uncertain`. */
+export const BILLING_START_REFUSALS: Readonly<Record<string, number>> = {
+  invalid_payload: 400,
+  billing_start_out_of_range: 400,
+  billing_start_conflict: 409,
+  // `row_missing`: the locked read found no row. `storage_unavailable`: failed before the COMMIT, rolled back.
+  settings_missing: 503,
+  storage_unavailable: 503,
+  ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
+};
+
+/**
+ * `config.billing_start` (F.1, §19.2-A): the cutoff before and after, as the
+ * 200 echoes them. A refusal keeps only the value that was asked for (in UTC).
+ */
+export const describeBillingStartChange: AuditDescriber = ({ request, status, response }) => {
+  const base = { event: "config.billing_start", http_status: status };
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  const body = asRecord(response);
+  if (status === 200) {
+    return { ...base, outcome: "ok", code: "saved", detail: { from: body.previousBillingStartAt, to: body.billingStartAt } };
+  }
+  // Normalised as the 200 stores it, so one instant is one string in `detail`.
+  const asked = isoInstant.safeParse(asRecord(request).billingStartAt);
+  const detail = asked.success ? { to: new Date(asked.data).toISOString() } : undefined;
+  return describeConfigRefusal(BILLING_START_REFUSALS, { ...base, detail }, status, body);
 };
 
 // --- History repair (task 3.8) --------------------------------------------------------------

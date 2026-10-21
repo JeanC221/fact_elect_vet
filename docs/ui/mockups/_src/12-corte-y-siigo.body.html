@@ -1,0 +1,329 @@
+<div class="pg-intro">
+  <h1>Fase F · Fecha de inicio de la app y facturas hechas en Siigo Nube</h1>
+  <p>Mockup de <b>F.4a</b> para <code>docs/AUDIT_REPORT.md</code> §19. Dos protecciones contra emitir ante la DIAN una venta que la clínica ya facturó a mano: la <b>fecha de inicio de la app</b> (regla dura: lo finalizado en Provet antes de esa hora no se factura aquí) y la <b>lectura de Siigo</b> (aviso con confirmación para lo facturado a mano después). El servidor ya aplica el corte (F.1–F.3); lo que falta es verlo y manejarlo en pantalla.</p>
+  <p class="muted">Responda por ID: «F-01 sí», «F-06 elijo B», «F-10 cambia X». Nada de esto se implementa sin su «sí» por pantalla. Todos los datos son ficticios (clientes, documentos, valores y números de factura).</p>
+  <p class="muted">Los estados F-01 a F-05 son <b>F.4</b> (Ajustes y cola, sin leer Siigo). F-07 a F-10 dependen de F.5–F.8 (lectura de Siigo) y solo se implementan después de su «sí».</p>
+</div>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe pantalla: el corte solo se puede leer y fijar por la API (GET/PUT /api/settings/billing-start).">
+  <div class="pg-state-h"><span class="pg-id">F-01</span><h2>Ajustes (administrador): Producción sin fecha de inicio</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Tarjeta nueva <b>«Inicio de la app»</b> entre «Conexiones» y los paneles de administración.</li>
+      <li>En Producción sin fecha: aviso rojo que dice la consecuencia («Nadie puede emitir») y el botón «Fijar fecha de inicio».</li>
+      <li>El rótulo de modo del menú no cambia.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>El servidor responde 409 <code>billing_start_missing</code> a todo «Emitir» en Producción sin fecha (F.3, falla cerrada, Q2). Hoy el administrador solo se entera al fallar la primera factura.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li>F.4: <code>src/app/settings/page.tsx</code> + componente nuevo de la tarjeta (≤ 150 líneas). Lee <code>GET /api/settings/billing-start</code>.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div><div class="t13 mut">Conexiones con Provet y Siigo, herramientas de administración y su cuenta.</div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Conexiones</h3><span class="grow"></span><span class="t12 mut">Revisado a las 10:42</span></div>
+        <div class="x-card-b"><div class="x-alert ok">{{I:check}}<div class="grow"><div class="t">Todo funciona: puede facturar</div></div></div></div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app</h3></div>
+        <div class="x-card-b">
+          <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">Sin fecha de inicio: en Producción nadie puede facturar</div><div class="d">Sin ella, la app podría emitir ante la DIAN ventas que la clínica ya facturó a mano en Siigo Nube. Fíjela antes de la primera factura real.</div><div class="acts"><button class="x-btn primary sm">Fijar fecha de inicio</button></div></div></div>
+          <div class="t13 mut">Lo que Provet finalizó antes de esa fecha y hora se sigue facturando en Siigo Nube. Desde esa hora, se factura aquí.</div>
+        </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Estado en la DIAN</h3></div><div class="x-card-b mut">…</div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">F-02</span><h2>Fijar o cambiar la fecha de inicio (administrador)</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Fecha y hora juntas, en hora de Colombia, con el botón «Usar la hora actual» (es lo que se hace al activar Producción, C-11).</li>
+      <li>Texto fijo que dice qué consecuencia tiene, y que «Guardar» abre una confirmación (F-03).</li>
+      <li>Valor guardado: «21/10/2026 6:00 a. m. · fijada por Laura P. el 21/10 5:48 a. m.».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>La hora importa: con solo el día, la mañana del corte quedaría en zona gris (Q1). La API pide ISO con zona y rechaza lo que sea de hace más de 1 día o a más de 7 días futuros.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li>F.4: <code>PUT /api/settings/billing-start</code> con <code>{ billingStartAt, expectedBillingStartAt }</code> (el valor que el formulario cargó; evita pisar a otro admin). Entrada <code>datetime-local</code> convertida a ISO con -05:00.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app</h3></div>
+        <div class="x-card-b">
+          <div class="x-field"><label class="x-label">Fecha y hora de inicio <span class="opt">(hora de Colombia)</span></label>
+            <div class="row gap8"><div class="x-input" style="width:240px;justify-content:space-between">21/10/2026 6:00 a. m. {{I:clock}}</div><button class="x-btn secondary">Usar la hora actual</button></div>
+            <span class="x-help">Entre hace 1 día y 7 días adelante. Para atrasarla más, se corrige en la base de datos tras revisar Siigo Nube.</span></div>
+          <div class="x-alert warn">{{I:alert}}<div class="grow"><div class="t">Qué pasa con esta fecha</div><div class="d">Toda consulta que Provet finalizó <b>antes</b> de las 6:00 a. m. del 21/10 sale de «Por facturar» y no se puede emitir aquí. Las finalizadas desde esa hora, sí.</div></div></div>
+          <div class="row gap8"><button class="x-btn primary">{{I:save}}Guardar</button><button class="x-btn secondary">Cancelar</button><span class="grow"></span><span class="t12 mut">Fijada por Laura P. · 21/10 5:48 a. m.</span></div>
+        </div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">F-03</span><h2>Confirmar la fecha de inicio</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Al guardar se abre una confirmación con «antes → después» y las consecuencias. Botón azul «Fijar fecha de inicio».</li>
+      <li>Si ya había una fecha, el resumen muestra las dos.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Es la única regla que protege contra el duplicado ante la DIAN y se toma una vez. Mismo criterio que A-06 (paso a Producción).</li>
+    </ul></div>
+    <div><b>Implementación</b><ul>
+      <li>⚠ <b>Decisión de Jean:</b> un paso más antes del <code>PUT</code>; no cambia lo que se guarda ni el servidor. Si dice no, Guardar escribe directo.</li>
+    </ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px"><section class="x-card" style="height:300px"></section></div></div>
+    <div class="x-backdrop"></div>
+    <div class="x-modal" role="alertdialog">
+      <div class="x-modal-h"><div class="grow"><h3>¿Fijar el inicio de la app?</h3></div><button class="x-btn icon" aria-label="Cancelar">{{I:x}}</button></div>
+      <div class="x-modal-b">
+        <div class="x-summary col gap4"><div class="t12 mut">Inicio de la app</div><div class="row"><span class="x-badge neutral">Sin fecha</span>{{I:chev-r}}<span class="x-badge ok">{{I:check}}21/10/2026 6:00 a. m.</span></div></div>
+        <ul style="margin:0;padding-left:18px" class="t14">
+          <li>Lo que Provet finalizó antes de esa hora se factura en Siigo Nube, no aquí.</li>
+          <li>Aplica a todos los puestos en el siguiente refresco de la cola.</li>
+          <li>Después solo se puede mover hacia adelante, o 1 día hacia atrás.</li>
+        </ul>
+      </div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">Cancelar</button><button class="x-btn primary lg">Fijar fecha de inicio</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: son las respuestas 400/409/503 de la API.">
+  <div class="pg-state-h"><span class="pg-id">F-04</span><h2>Errores al guardar la fecha</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>Fuera de rango</b> (400): error en el campo, en rojo, con el texto del servidor; el valor escrito se conserva.</li>
+      <li><b>Otro admin la cambió</b> (409): aviso ámbar con el valor actual y botón «Usar el valor actual»; no se guarda nada.</li>
+      <li><b>No se pudo guardar</b> (503): «No se guardó nada. Reintente.». <b>Resultado incierto</b> (500): «Puede que se haya guardado: actualice y compruebe».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Cada código de F.1 tiene su texto (<code>billing-start/route.ts</code>). Un 500 puede haber entrado al COMMIT: la pantalla no debe decir «no se guardó».</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>F.4: se muestra <code>error.message</code> del servidor; la acción depende de <code>code</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:admin:prod}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:640px">
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app · fuera de rango</h3></div><div class="x-card-b">
+        <div class="x-field"><label class="x-label">Fecha y hora de inicio</label><div class="x-input err">15/10/2026 6:00 a. m.</div><span class="x-ferr">{{I:alert}}La fecha de corte no puede ser de hace más de un día: lo facturado a mano desde entonces quedaría en la cola.</span></div>
+      </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app · otro administrador</h3></div><div class="x-card-b">
+        <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">Otro administrador cambió la fecha mientras usted la editaba</div><div class="d">Valor actual: <b>21/10/2026 7:30 a. m.</b> (Camila F., 7:12 a. m.). No se guardó nada.</div><div class="acts"><button class="x-btn secondary sm">Usar el valor actual</button></div></div></div>
+      </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app · resultado incierto</h3></div><div class="x-card-b">
+        <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">No se pudo confirmar el guardado</div><div class="d">Puede que la fecha sí haya quedado guardada. Pulse «Actualizar» y compruebe el valor antes de intentar de nuevo.</div><div class="acts"><button class="x-btn secondary sm">{{I:refresh}}Actualizar</button></div></div></div>
+      </div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: recepción no ve la fecha.">
+  <div class="pg-state-h"><span class="pg-id">F-05</span><h2>Ajustes (recepción) y modo Pruebas sin fecha</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Recepción ve la tarjeta en lectura: la fecha y «Solo el administrador la cambia». Sin botón.</li>
+      <li>En <b>Pruebas</b> sin fecha: aviso informativo azul («Todo se factura como hoy»), no rojo: nada está bloqueado.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Es lo primero que recepción pregunta cuando una consulta vieja ya no se deja facturar. Q2: Pruebas sin fecha se comporta como hoy.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>F.4: misma tarjeta, sin controles si el rol no es admin (el servidor ya devuelve 403).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings:employee:test:Camila Ficticia}}
+    <div class="x-scroll"><div class="x-col-md">
+      <a class="x-btn secondary sm" style="align-self:flex-start">{{I:back}}Inicio</a>
+      <div><div class="x-pagehead"><h1>Ajustes</h1></div></div>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app</h3></div><div class="x-card-b">
+        <div class="row gap8 t14"><span class="mut">Desde</span><b>21/10/2026 6:00 a. m.</b></div>
+        <div class="t13 mut">Lo finalizado en Provet antes de esa hora se factura en Siigo Nube. {{I:lock}}Solo el administrador la cambia.</div>
+      </div></section>
+      <section class="x-card"><div class="x-card-h"><h3>Inicio de la app · Pruebas sin fecha</h3></div><div class="x-card-b">
+        <div class="x-alert" style="background:var(--info-bg,#E8F0FC);color:var(--blue);border-color:#BFD3F2">{{I:info}}<div class="grow"><div class="t">Todavía no hay fecha de inicio</div><div class="d">En Pruebas todo se factura como hasta ahora. Antes de pasar a Producción, el administrador debe fijarla.</div></div></div>
+      </div></section>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy (tras F.2) las filas salen en la cola con la etiqueta «Anterior al inicio de la app» mezcladas entre las demás y sin botón.">
+  <div class="pg-state-h"><span class="pg-id">F-06</span><h2>Cola: dónde viven las ventas anteriores al inicio · opción A (filtro)</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Cuarta opción en el filtro: <b>«Anterior al inicio de la app (N)»</b>. Las filas salen de «Por facturar» y de «Todas» no se ocultan.</li>
+      <li>Las filas llevan insignia gris «Anterior al inicio de la app» y la nota «Se factura en Siigo Nube». <b>Sin botón «Facturar»</b>.</li>
+      <li>El contador de «Por facturar» ya no las cuenta: es lo que recepción tiene que hacer hoy.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Plan §19.2-A: «sección/filtro aparte, sin botón, no cuentan». Un filtro cabe en el patrón que ya existe (<code>x-seg</code>) y no agrega una zona nueva a la pantalla.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>F.4: <code>ConsultationQueue.tsx</code> (filtro) + <code>QueueStateBadge.tsx</code> (ya tiene el texto desde F.2).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><span class="x-search">{{I:search}}Cliente, paciente o n.º de consulta</span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" role="group" aria-label="Filtrar"><button>Por facturar (9)</button><button>Sin finalizar en Provet (4)</button><button aria-pressed="true">Anterior al inicio de la app (28)</button><button>Todas (41)</button></div><span class="grow"></span><span class="t13 mut">Se facturan en Siigo Nube · desde el 21/10 6:00 a. m. se factura aquí</span></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>
+        <tr><td><b>#48102</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 90.000</td><td>Efectivo</td><td>20/10 <span class="mut">4:15 p. m.</span></td><td><span class="x-badge neutral">{{I:inbox}}Anterior al inicio de la app</span><span class="x-cell-note wide">Se factura en Siigo Nube</span></td><td class="actions"></td></tr>
+        <tr><td><b>#48105</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td>Transferencia</td><td>20/10 <span class="mut">5:02 p. m.</span></td><td><span class="x-badge neutral">{{I:inbox}}Anterior al inicio de la app</span><span class="x-cell-note wide">Se factura en Siigo Nube</span></td><td class="actions"></td></tr>
+        <tr><td><b>#48111</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 60.000</td><td>Tarjeta débito</td><td>20/10 <span class="mut">5:40 p. m.</span></td><td><span class="x-badge warn">{{I:question}}Sin fecha de finalización en Provet</span><span class="x-cell-note wide">Avise a administración · revísela en Provet</span></td><td class="actions"></td></tr>
+        <tr><td><b>#48118</b></td><td><span class="clip">Jorge Herrera Ejemplo</span><span class="x-cell-note">CC 1.143.222.019</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 310.000</td><td>Efectivo</td><td>20/10 <span class="mut">6:20 p. m.</span></td><td><span class="x-badge neutral">{{I:inbox}}Anterior al inicio de la app</span><span class="x-cell-note wide">Se factura en Siigo Nube</span></td><td class="actions"></td></tr>
+      </tbody></table></div>
+      {{PAG:Mostrando <b>1–4</b> de <b>28</b>}}
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Alternativa a F-06.">
+  <div class="pg-state-h"><span class="pg-id">F-06B</span><h2>Cola: opción B (sección plegada debajo de la tabla)</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>«Por facturar» muestra solo lo facturable. Debajo, una sección plegada <b>«Anterior al inicio de la app (28)»</b> que se abre con un clic; dentro, las mismas filas sin botón.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>Ventaja: recepción nunca tiene que cambiar de filtro. Costo: una zona nueva que empuja la paginación; en 1366×768 queda fuera de pantalla.</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>Más código que A (segunda tabla y su paginación). Por eso A es la recomendada.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" role="group"><button aria-pressed="true">Por facturar (9)</button><button>Sin finalizar en Provet (4)</button><button>Todas (41)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:5}}</tbody></table></div>
+      <div class="x-toolbar" style="border-top:1px solid var(--line)"><button class="x-btn ghost">{{I:chev-r}}Anterior al inicio de la app (28) · se facturan en Siigo Nube</button></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: la app no lee Siigo para armar la cola.">
+  <div class="pg-state-h"><span class="pg-id">F-07</span><h2>Cola: «Ya facturada en Siigo» y «Posible factura en Siigo»</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li><b>Una coincidencia</b> (mismo documento ∧ mismo total ∧ fecha ±1 día): insignia gris <b>«Ya facturada en Siigo · FV-3-20417»</b>, sin «Facturar» ni cuenta como «Por facturar».</li>
+      <li><b>Varias, o consumidor final</b>: insignia ámbar <b>«Posible factura en Siigo: FV-3-20417, FV-3-20422 — revise»</b>. «Facturar» sigue activo (no es bloqueo duro, es heurística).</li>
+      <li>La marca se pone sola ≤ 5 min después de que se facture a mano.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul>
+      <li>§19.2-B. Una FV nunca se «consume» por una fila: si dos filas casan con la misma FV, las dos quedan en «Posible…».</li>
+    </ul></div>
+    <div><b>Implementación</b><ul><li>F.7 (Sonnet): <code>QueueCells.tsx</code>, <code>queueStateWire.ts</code>. Depende de F.5/F.6.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-toolbar"><div class="x-seg" role="group"><button aria-pressed="true">Por facturar (9)</button><button>Sin finalizar en Provet (4)</button><button>Anterior al inicio de la app (28)</button><button>Todas (41)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>
+        <tr><td><b>#48301</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 90.000</td><td>Efectivo</td><td>21/10 <span class="mut">9:00 a. m.</span></td><td><span class="x-badge neutral">{{I:receipt}}Ya facturada en Siigo · FV-3-20417</span><span class="x-cell-note wide">hecha en Siigo Nube · no la emita aquí</span></td><td class="actions"></td></tr>
+        <tr><td><b>#48302</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 85.000</td><td>Transferencia</td><td>21/10 <span class="mut">9:40 a. m.</span></td><td><span class="x-badge warn">{{I:alert}}Posible factura en Siigo</span><span class="x-cell-note wide">FV-3-20422, FV-3-20425 · revise antes de emitir</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr>
+        <tr><td><b>#48303</b></td><td><span class="clip">Consumidor final</span><span class="x-cell-note">222222222222</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 47.000</td><td>Efectivo</td><td>21/10 <span class="mut">10:05 a. m.</span></td><td><span class="x-badge warn">{{I:alert}}Posible factura en Siigo</span><span class="x-cell-note wide">FV-3-20431 · mismo total y día · revise</span></td><td class="actions"><button class="x-btn primary sm">Facturar</button></td></tr>
+        {{QROWS:3}}
+      </tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">F-08</span><h2>Cola: Siigo no se pudo leer</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Aviso ámbar sobre la tabla: <b>«No se pudo leer Siigo (último dato: hace 12 min)»</b>. La cola <b>no oculta nada</b>; se sirve la última lectura buena.</li>
+      <li>Sin ninguna lectura buena: las filas salen sin marca y el aviso dice «Las ventas facturadas a mano en Siigo Nube no se marcan ahora».</li>
+      <li>Lectura incompleta (página truncada): «Se leyó solo parte de Siigo»; nunca «sin coincidencias».</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>R-F3/F6: el aviso evita que «no hay marca» se lea como «no está facturada». La protección real al emitir es la búsqueda en vivo (F-09).</li></ul></div>
+    <div><b>Implementación</b><ul><li>F.6/F.7: el índice trae su estado (<code>fresh | stale | none | partial</code>) en la respuesta de la cola.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div style="padding:8px 12px"><div class="x-alert warn" role="status">{{I:alert}}<div class="grow"><div class="t">No se pudo leer Siigo (último dato: hace 12 min)</div><div class="d">Las facturas hechas a mano en Siigo Nube en los últimos minutos pueden no estar marcadas. Antes de emitir, la app vuelve a comprobarlo.</div></div></div></div>
+      <div class="x-toolbar"><div class="x-seg" role="group"><button aria-pressed="true">Por facturar (9)</button><button>Sin finalizar en Provet (4)</button><button>Anterior al inicio de la app (28)</button><button>Todas (41)</button></div></div>
+      <div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:7}}</tbody></table></div>
+    </section></main>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy no existe: «Emitir» no mira Siigo.">
+  <div class="pg-state-h"><span class="pg-id">F-09</span><h2>Emitir con una posible factura en Siigo: diálogo y casilla</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Al pulsar «Emitir» el servidor busca en Siigo <b>en vivo</b> (sin caché). Si hay coincidencia sin confirmar, no emite y la pantalla abre este diálogo con los números de Siigo (fecha, total, cliente).</li>
+      <li>El botón «Emitir de todos modos» está <b>apagado</b> hasta marcar «Revisé Siigo Nube: esta consulta no está en FV-3-20422».</li>
+      <li>Si aparece una FV nueva que no estaba confirmada, el diálogo vuelve a salir.</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>La coincidencia es heurística: no puede ser bloqueo duro (descuento en Siigo, dos ventas iguales). Pero tampoco se emite sin que alguien mire Siigo. R-F4/R-F5.</li></ul></div>
+    <div><b>Implementación</b><ul><li>F.8: <code>QuickEditDrawer.tsx</code> + diálogo (Sonnet); 409 <code>external_invoice_match</code> y <code>confirmedExternalMatches</code> (Opus, F.8a). Registra <code>invoice.external_match_confirmed</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer" role="dialog" aria-label="Facturar consulta #48214">{{DHEAD}}<div class="x-drawer-b">{{DFORM}}</div>{{DFOOT}}</aside>
+    <div class="x-backdrop" style="z-index:34"></div>
+    <div class="x-modal" style="z-index:36;width:520px" role="alertdialog">
+      <div class="x-modal-h">{{I:alert}}<div class="grow"><h3>Puede que ya esté facturada en Siigo Nube</h3></div></div>
+      <div class="x-modal-b">
+        <p style="margin:0">Siigo tiene una factura del mismo cliente por el mismo total, de esos días:</p>
+        <table class="x-table" style="border:1px solid var(--line)"><thead><tr><th>Factura</th><th>Fecha</th><th class="num">Total</th></tr></thead><tbody>
+          <tr><td><b>FV-3-20422</b></td><td>21/10/2026</td><td class="num">$ 85.000</td></tr>
+          <tr><td><b>FV-3-20425</b></td><td>21/10/2026</td><td class="num">$ 85.000</td></tr>
+        </tbody></table>
+        <label class="x-check"><span class="x-box"></span><span>Revisé Siigo Nube: esta consulta <b>no</b> está en FV-3-20422 ni en FV-3-20425.</span></label>
+        <div class="t13 mut">Si ya está facturada, no emita: cerrar esta ventana no envía nada a la DIAN.</div>
+      </div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">No emitir</button><button class="x-btn primary lg" disabled>Emitir de todos modos</button></div>
+    </div>
+  </template>
+</section>
+
+<section class="pg-state" data-frame data-before-note="Hoy (tras F.3) la API responde 409/503 y el cajón muestra el texto del servidor tal cual.">
+  <div class="pg-state-h"><span class="pg-id">F-10</span><h2>Emitir: avisos del cajón cuando el servidor lo rechaza</h2></div>
+  <div class="pg-why">
+    <div><b>Qué cambia</b><ul>
+      <li>Los tres rechazos del corte se ven con el aviso rojo del cajón, sin el botón «Emitir» reactivado y sin decir «verifique los datos».</li>
+      <li><b>Anterior al inicio</b> (409 <code>before_billing_start</code>): «Se factura en Siigo Nube, no aquí.»</li>
+      <li><b>Sin fecha en Producción</b> (409 <code>billing_start_missing</code>): «Un administrador debe fijar la fecha en Ajustes.»</li>
+      <li><b>No se pudo verificar en Siigo</b> (503, F.8): «Reintente»; con botón «Reintentar».</li>
+      <li>En los tres: «No se envió nada a Siigo y la consulta no quedó bloqueada.»</li>
+    </ul></div>
+    <div><b>Por qué</b><ul><li>Los textos ya los entrega el servidor (<code>invoices/route.ts:117,126</code>). Lo que se decide aquí es la acción: nadie debe quedarse sin saber a quién avisar.</li></ul></div>
+    <div><b>Implementación</b><ul><li>F.4/F.8: <code>errorTranslator.ts</code> ya muestra el texto del servidor para los dos primeros; el 503 se agrega en F.8.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <div class="x-scroll"><div class="x-col-md" style="max-width:520px">
+      <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">Esta consulta se factura en Siigo Nube</div><div class="d">La factura de Provet de la consulta #48102 se finalizó antes de la fecha de inicio de la app. No se envió nada a Siigo y la consulta no quedó bloqueada.</div></div></div>
+      <div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">Falta la fecha de inicio de la app</div><div class="d">Un administrador debe fijarla en Ajustes antes de facturar en Producción. No se envió nada a Siigo y la consulta no quedó bloqueada.</div></div></div>
+      <div class="x-alert warn" role="alert">{{I:alert}}<div class="grow"><div class="t">No se pudo verificar en Siigo</div><div class="d">No se emitió nada. Reintente en un momento; si sigue, avise a administración.</div><div class="acts"><button class="x-btn secondary sm">{{I:refresh}}Reintentar</button></div></div></div>
+    </div></div>
+  </template>
+</section>
+
+<section class="pg-state">
+  <div class="pg-state-h"><h2>Decisiones que tocan comportamiento (⚠): necesitan su sí explícito</h2></div>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>ID</th><th>Decisión</th><th>Mi recomendación</th></tr></thead>
+    <tbody>
+      <tr><td>F-03</td><td>¿Confirmación antes de guardar la fecha de inicio?</td><td><b>Sí</b>: se fija una vez y gobierna toda emisión en Producción.</td></tr>
+      <tr><td>F-06 / F-06B</td><td>Ventas anteriores al inicio: filtro aparte (A) o sección plegada (B)</td><td><b>A</b>: cabe en el patrón existente, menos código y sin salto de diseño.</td></tr>
+      <tr><td>F-06</td><td>«Sin fecha de finalización en Provet» comparte el filtro «Anterior al inicio» (insignia propia)</td><td><b>Sí</b>: ninguna se factura aquí; la insignia dice cuál es cuál.</td></tr>
+      <tr><td>F-07</td><td>«Posible factura en Siigo» deja el botón activo (no es bloqueo duro)</td><td><b>Sí</b>; la protección real es F-09.</td></tr>
+      <tr><td>F-09</td><td>Casilla obligatoria «Revisé Siigo Nube» antes de «Emitir de todos modos»</td><td><b>Sí</b> (mismo criterio que AD-04).</td></tr>
+      <tr><td>F-10</td><td>Si Siigo no responde al emitir, no se emite (503)</td><td><b>Sí</b> (Q4): con Siigo caído tampoco se crearía la factura.</td></tr>
+    </tbody></table></div>
+</section>

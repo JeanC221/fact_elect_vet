@@ -51,6 +51,21 @@ async function request(
   return proxy(req);
 }
 
+describe("proxy — /api/settings/billing-start (F.1): any session reads, only an admin writes", () => {
+  it("lets an employee GET and refuses their PUT", async () => {
+    expect((await request("/api/settings/billing-start", "GET", EMPLOYEE)).status).toBe(200);
+    for (const method of ["PUT", "POST", "DELETE", "PATCH"]) {
+      expect((await request("/api/settings/billing-start", method, EMPLOYEE)).status, method).toBe(403);
+    }
+  });
+
+  it("lets an admin through on GET and PUT; no cookie is 401", async () => {
+    expect((await request("/api/settings/billing-start", "GET", ADMIN)).status).toBe(200);
+    expect((await request("/api/settings/billing-start", "PUT", ADMIN)).status).toBe(200);
+    expect((await request("/api/settings/billing-start", "GET", null)).status).toBe(401);
+  });
+});
+
 describe("proxy — GET /api/emission-mode is readable by any authenticated employee", () => {
   it("lets an employee GET the emission mode, so the client can confirm it instead of defaulting to sandbox", async () => {
     const res = await request("/api/emission-mode", "GET", EMPLOYEE);

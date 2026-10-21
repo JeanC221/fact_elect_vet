@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleHelp, Clock, Loader2, OctagonAlert, Pencil, type LucideIcon } from "lucide-react";
+import { Archive, CheckCircle2, CircleHelp, Clock, Loader2, OctagonAlert, Pencil, type LucideIcon } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { formatQueueTime, type QueueStateWire } from "@/mappers/queueStateWire";
 
@@ -18,8 +18,8 @@ export function queueStateDetail(queueState: QueueStateWire): string | null {
   return time ? `${base} desde ${time}` : base;
 }
 
-type IconKey = "clock" | "pencil" | "loader" | "check" | "octagon" | "question";
-const ICONS: Record<IconKey, LucideIcon> = { clock: Clock, pencil: Pencil, loader: Loader2, check: CheckCircle2, octagon: OctagonAlert, question: CircleHelp };
+type IconKey = "clock" | "pencil" | "loader" | "check" | "octagon" | "question" | "archive";
+const ICONS: Record<IconKey, LucideIcon> = { archive: Archive, clock: Clock, pencil: Pencil, loader: Loader2, check: CheckCircle2, octagon: OctagonAlert, question: CircleHelp };
 
 /** What the «Estado» cell shows for one row (T14 Q-03): badge, one line saying what to do, and — admin only — the raw server text. */
 export interface QueueStatusView {
@@ -71,6 +71,11 @@ export function queueStatusView(queueState: QueueStateWire | null | undefined): 
       const who = queueState.attemptName?.trim();
       return { label: who ? `${verb} · ${who}` : verb, tone: "info", icon: "loader", spin: true, note: sinceNote(queueState), technical: null };
     }
+    case "FUERA_DE_CORTE":
+      // F.2 — not billable here; F.4 moves these rows to their own section.
+      return reason === "before_billing_start"
+        ? { label: "Anterior al inicio de la app", tone: "neutral", icon: "archive", note: "Se factura en Siigo Nube", technical: null }
+        : { label: "Sin fecha de finalización en Provet", tone: "warn", icon: "question", note: ASK_ADMIN, technical: null };
     case "FACTURADO":
       return { label: "Facturada", tone: "ok", icon: "check", note: reason === "dian_pending" ? message : null, technical: reason === "legacy_history" || reason === "history_missing" ? technical : null };
     case "ERROR":

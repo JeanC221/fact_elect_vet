@@ -63,6 +63,12 @@ describe("readQueueCache / writeQueueCache", () => {
     expect(out?.[0]).not.toHaveProperty("queueState");
   });
 
+  it("F.6 — does not rehydrate an old Siigo verdict (externalMatch) either", () => {
+    const s = fakeStorage();
+    writeQueueCache([row({ id: "CON-1", externalMatch: { kind: "none" } })], s);
+    expect(readQueueCache(s)?.[0]).not.toHaveProperty("externalMatch");
+  });
+
   it("returns null when the cache key is absent", () => {
     expect(readQueueCache(fakeStorage())).toBeNull();
   });
