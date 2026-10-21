@@ -22,6 +22,8 @@
  * RITMO: ≤ 60/min (pausa de 1,1 s entre peticiones) y tope duro en código (REQUEST_BUDGET). Ante un 429 se detiene
  * e imprime lo medido hasta ese punto.
  *
+ * Sin ids: `--dias=3 --max=12` busca solo las consultas Finalized de los últimos días (para casarlas con Siigo por fecha y total).
+ *
  * Uso (credenciales de PRODUCCIÓN solo en .env.local; borrarlas después de medir):
  *   npx tsx --env-file=.env.local scripts/medir-pagos-provet.ts --consultas=16471,16480,16502
  *
@@ -143,7 +145,36 @@ async function getToken(): Promise<string> {
   return token;
 }
 
+/** Modo sin ids: `--dias=N [--max=M]` busca solas las consultas Finalized (10) modificadas en los últimos N días. */
+function parseRecent(argv: string[]): { dias: number; max: number } | null {
+  const d = argv.find((a) => a.startsWith("--dias="))?.slice("--dias=".length);
+  if (d === undefined) return null;
+  const dias = Number(d);
+  const max = Number(argv.find((a) => a.startsWith("--max="))?.slice("--max=".length) ?? 12);
+  if (!Number.isInteger(dias) || dias < 1 || dias > 14) throw new Error("--dias debe ser un entero entre 1 y 14.");
+  if (!Number.isInteger(max) || max < 1 || max > MAX_CONSULTAS) throw new Error(`--max debe ser un entero entre 1 y ${MAX_CONSULTAS}.`);
+  return { dias, max };
+}
+
+/** Consultas Finalized recientes (máx. 2 páginas de 50). Estado 10 = Finalized (GUIAS §3.1); el filtro por estado se hace aquí. */
+async function findRecentFinalized(base: string, token: string, dias: number, max: number): Promise<string[]> {
+  const since = new Date(Date.now() - dias * 86_400_000).toISOString();
+  const found: string[] = [];
+  let url: string | null = `${base}/consultation/?page=1&page_size=50&modified__gte=${encodeURIComponent(since)}`;
+  for (let page = 1; url && page <= 2; page++) {
+    const res = await get(url, token);
+    if (res.status !== 200) throw new Stop(`/consultation/ respondió HTTP ${res.status}.`);
+    for (const c of resultsOf(res.body)) {
+      const id = relId(c.id);
+      if (id && numOf(c.status) === 10) found.push(id);
+    }
+    url = nextOf(res.body);
+  }
+  return found.slice(0, max);
+}
+
 function parseArgs(argv: string[]): string[] {
+  if (parseRecent(argv)) return [];
   const raw = argv.find((a) => a.startsWith("--consultas="))?.slice("--consultas=".length) ?? "";
   const ids = [...new Set(raw.split(",").map((s) => s.trim()).filter(Boolean))];
   if (ids.length === 0) throw new Error("Falta --consultas=<id,id,…> (ids numéricos de consultas Finalized ya facturadas en Siigo).");
@@ -261,6 +292,7 @@ interface InvoiceRow {
   status: string;
   creditNote: boolean;
   totalCents: number | null;
+  invoiceDate: string | null;
   datePaid: string | null;
   dueSum: number | null;
   clientDueSum: number | null;
@@ -273,6 +305,7 @@ function viewInvoice(r: Rec): InvoiceRow {
     status: safeEnum(r.status),
     creditNote: r.credit_note === true,
     totalCents: cents(r.total_with_vat),
+    invoiceDate: typeof r.invoice_date === "string" ? r.invoice_date.slice(0, 10) : null,
     datePaid: typeof r.date_paid === "string" ? r.date_paid.slice(0, 10) : null,
     dueSum: cents(r.due_sum),
     clientDueSum: cents(r.client_due_sum),
@@ -339,12 +372,18 @@ interface Tally {
 
 async function main(): Promise<void> {
   const ids = parseArgs(process.argv.slice(2));
+  const recent = parseRecent(process.argv.slice(2));
   const base = requireEnv("PROVET_BASE_URL").replace(/\/$/, "");
   log("Autenticando contra Provet...");
   const token = await getToken();
+  if (recent) {
+    log("Buscando consultas Finalized recientes...");
+    ids.push(...(await findRecentFinalized(base, token, recent.dias, recent.max)));
+    if (ids.length === 0) throw new Error("No hay consultas Finalized en esa ventana; amplíe --dias.");
+  }
 
   L("# Rama C — pagos desde Provet (solo lectura)");
-  L(`Fecha: ${new Date().toISOString()} · host: ${new URL(base).host} · consultas pedidas: ${ids.length}`);
+  L(`Fecha: ${new Date().toISOString()} · host: ${new URL(base).host} · consultas: ${ids.length}${recent ? ` (buscadas: últimos ${recent.dias} d, Finalized, máx ${recent.max}; use fecha y total para casarlas con Siigo)` : ""}`);
   L("Solo GET. Nada se escribe en Provet ni en Siigo.");
   L();
 
@@ -376,12 +415,12 @@ async function main(): Promise<void> {
       log(`Consulta ${i + 1}/${ids.length} (#${cid})...`);
       const inv = await readInvoices(base, token, cid);
       if (!Array.isArray(inv)) {
-        perInvoice.push(`| #${cid} | — | — | — | — | — | — | HTTP ${inv.status} en /invoice/ |`);
+        perInvoice.push(`| #${cid} | — | — | — | — | — | — | — | HTTP ${inv.status} en /invoice/ |`);
         continue;
       }
       if (inv.length === 0) {
         t.sinFactura++;
-        perInvoice.push(`| #${cid} | — | — | — | — | — | — | sin factura |`);
+        perInvoice.push(`| #${cid} | — | — | — | — | — | — | — | sin factura |`);
         continue;
       }
       allInvoices.push(...inv);
@@ -395,7 +434,7 @@ async function main(): Promise<void> {
 
       for (const f of inv) {
         t.facturas++;
-        const head = `| #${cid} | #${f.id} | ${f.status}${INVOICE_STATUS[f.status] ? ` ${INVOICE_STATUS[f.status]}` : ""}${f.creditNote ? " NC" : ""} | ${money(f.totalCents)} | ${f.datePaid ?? "—"} | ${money(f.clientDueSum)}/${money(f.dueSum)} |`;
+        const head = `| #${cid} | #${f.id} | ${f.status}${INVOICE_STATUS[f.status] ? ` ${INVOICE_STATUS[f.status]}` : ""}${f.creditNote ? " NC" : ""} | ${money(f.totalCents)} | ${f.invoiceDate ?? "—"} | ${f.datePaid ?? "—"} | ${money(f.clientDueSum)}/${money(f.dueSum)} |`;
         if (!verdict.param || !verdict.fields) {
           perInvoice.push(`${head} n/d | n/d | pagos no leídos |`);
           continue;
@@ -445,10 +484,10 @@ async function main(): Promise<void> {
   }
 
   L("## Por factura");
-  L("Columnas: consulta · factura · status · total_with_vat · date_paid · client_due_sum/due_sum · nº de pagos (+ = más páginas sin leer) · Σ pagos vs total · detalle.");
+  L("Columnas: consulta · factura · status · total_with_vat · invoice_date · date_paid · client_due_sum/due_sum · nº de pagos (+ = más páginas sin leer) · Σ pagos vs total · detalle.");
   L();
-  L("| consulta | factura | status | total | date_paid | pendiente cliente/total | nº pagos | Σ vs total | detalle |");
-  L("|---|---|---|---|---|---|---|---|---|");
+  L("| consulta | factura | status | total | fecha factura | date_paid | pendiente cliente/total | nº pagos | Σ vs total | detalle |");
+  L("|---|---|---|---|---|---|---|---|---|---|");
   for (const l of perInvoice) L(l);
   L();
 
