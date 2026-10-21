@@ -10325,7 +10325,19 @@ tempranos del envío → se cierra), #6 (variantes de NIT en paralelo), #7 (even
 - **Presupuesto de GET:** un NIT cuesta 2–3 GET por emisión (§19.2-B decía ≤ 3 en total); en paralelo, sin coste de tiempo.
 - **Cliente con > 300 FV** → 503 en cada emisión de ese cliente hasta medir el filtro combinado. No medido cuántos hay.
 
-Siguiente: **F.9** (docs y checklist; C-10b «Fijar fecha de corte» antes de C-11).
+### 19.18 Resultado de F.9 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de Jean. Solo documentación: **no se tocó `src/`**.
+
+| Pieza | Qué quedó |
+|---|---|
+| `docs/CORTE_PRODUCCION.md` | Nota de cabecera (C-10b, C-11 y C-15 dependen de F.1–F.8). **C-10b «Fijar fecha de corte»** antes de C-11, con los nombres reales de la UI (tarjeta «Inicio de la app», «Fijar fecha de inicio», «Usar la hora actual», «¿Fijar el inicio de la app?») y su comprobación (UI, cola, SQL sobre `app_settings`, `config.billing_start`). C-11 «Requiere C-10b»; C-14 elige consulta finalizada después del corte; C-15 no emite si la cola marca «Ya facturada en Siigo» o el diálogo avisa. Filas nuevas en el registro (F.4–F.7, F.9, C-10b) |
+| Regla para recepción | `CORTE_PRODUCCION.md` §7: §19.2-C reescrita con los textos que la cola y el diálogo muestran de verdad, la regla del consumidor final (solo marca de cola) y los límites conocidos (R-F2, > 300 FV, retraso de 5 min) |
+| `PROJECT_STATE.md` | Entrada en `## Last Update` |
+
+👤 **Pendiente: Jean aprueba el texto de §7** (criterio de aceptación de F.9) antes de dárselo a recepción. 👤 También sigue sin hacer: correr `docs/SQL_F_fecha_corte.sql` y ver la UI de F.4/F.7 en un navegador.
+
+**Fase F completa en código y docs. C-11 sigue bloqueada hasta que F.1–F.8 estén en `main` y desplegadas.**
 
 ---
 
