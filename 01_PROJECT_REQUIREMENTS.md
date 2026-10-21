@@ -32,9 +32,11 @@ offered `Nequi/Daviplata` — a method the clinic does not accept under that nam
 | Method | Note |
 |---|---|
 | `Efectivo` | |
-| `Transferencia` | **Covers Nequi and Bancolombia alike.** The owner: "es lo mismo". Splitting them would make the receptionist tell apart two things that are one document to the clinic and to DIAN |
-| `Tarjeta Crédito` | Kept "por si acaso"; not named as being in regular use |
-| `Tarjeta Débito` | Same |
+| `Transferencia Bancolombia` | Cuenta «Bancolombia cte» en Siigo |
+| `Transferencia Davivienda` | Cuenta «Davivienda ahorros» en Siigo. Hasta que la contadora cree su forma de pago en Siigo, queda sin mapear y no se ofrece en el cajón |
+| `Datáfono` | Crédito y débito juntos: ambos iban al mismo tipo de Siigo («Datáfonos transitorios») |
+
+**Update 2026-10-21 (Jean, approved):** the 2026-09-22 list (`Transferencia`, `Tarjeta Crédito`, `Tarjeta Débito`) was split by where the money lands, because Siigo keeps one account per channel and the clinic wants that control. Saved mappings for the removed entries are dropped on the next reconcile; the admin maps the new ones. Past invoices are unaffected. Nequi has no entry of its own: record it under the bank account it lands in (to be confirmed with the owner).
 
 The list is **this app's own vocabulary**, not Provet's. The receptionist picks
 one in the Quick-Edit drawer; nothing is read from Provet's payment records.
