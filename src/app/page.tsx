@@ -267,6 +267,19 @@ export default function HomePage() {
   }, [verifiedPollSeq]);
   // M.6b — light poll: 5 s for the open row, 10 s for the listed rows (the Provet poll stays at 20 s).
   const listedIds = useMemo(() => queueView.rows.map((r) => r.id), [queueView.rows]);
+  // Queue mark «Falta mapear»: the same check as the drawer, per row (pure, no calls). Silent until the Siigo catalog is
+  // loaded: with an empty catalog every line would read «sin mapear» and the mark would lie.
+  const unmappedByRow = useMemo(() => {
+    const out = new Map<string, number>();
+    if (siigoProducts.length === 0) return out;
+    for (const row of queueView.rows) {
+      if (row.items.length === 0 && row.total <= 0) continue;
+      const n = findUnmappedItems(row.items, { mapping, siigoProducts, fallbackItemCode }).length;
+      if (n > 0) out.set(row.id, n);
+    }
+    return out;
+  }, [queueView.rows, mapping, siigoProducts, fallbackItemCode]);
+
   useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState });
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
@@ -576,7 +589,7 @@ export default function HomePage() {
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
+          <ConsultationQueue rows={queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
         )}
         {tab === "creditNotes" && (
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />

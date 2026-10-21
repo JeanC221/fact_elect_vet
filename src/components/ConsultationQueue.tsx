@@ -22,6 +22,8 @@ import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
 interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
+  /** «Falta mapear»: rows with lines that have no Siigo product → how many (empty while the catalog is not loaded). */
+  unmappedByRow?: ReadonlyMap<string, number>;
   onInvoiceClick?: (id: string) => void;
   isRefreshing?: boolean;
   isInitialLoading?: boolean;
@@ -48,10 +50,11 @@ interface ConsultationQueueProps {
 }
 
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
-export type QueueFilter = "closed" | "pending" | "siigo" | "outside" | "all";
+export type QueueFilter = "closed" | "pending" | "unmapped" | "siigo" | "outside" | "all";
 export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
   { id: "closed", label: "Por facturar" },
   { id: "pending", label: "Sin finalizar en Provet" },
+  { id: "unmapped", label: "Falta mapear" },
   { id: "siigo", label: "Ya facturadas en Siigo" },
   { id: "outside", label: "Anterior al inicio de la app" },
   { id: "all", label: "Todas" },
@@ -68,8 +71,9 @@ function isInSiigoFilter(row: ConsultationQueueRow): boolean {
 }
 
 /** «Por facturar» no cuenta las filas fuera del corte; «Todas» no oculta nada. */
-export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueFilter): ConsultationQueueRow[] {
+export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueFilter, unmapped: ReadonlyMap<string, number> = NO_UNMAPPED): ConsultationQueueRow[] {
   switch (filter) {
+    case "unmapped": return rows.filter((r) => isUnmappedBillable(r, unmapped));
     case "all": return rows;
     case "siigo": return rows.filter(isInSiigoFilter);
     case "outside": return rows.filter(isOutsideCutoff);
@@ -78,18 +82,27 @@ export function filterByQueueFilter(rows: ConsultationQueueRow[], filter: QueueF
   }
 }
 
+const NO_UNMAPPED: ReadonlyMap<string, number> = new Map();
+
+/** Closed in Provet, inside the cutoff, not hand-made in Siigo, and with lines Siigo has no product for. Still counted in «Por facturar». */
+export function isUnmappedBillable(row: ConsultationQueueRow, unmapped: ReadonlyMap<string, number>): boolean {
+  return unmapped.has(row.id) && row.provetStatus === "closed" && !isOutsideCutoff(row) && !isExternallyInvoiced(row);
+}
+
 /** Counts over ALL rows (not the search), so every segment shows how many rows it holds and none disappears silently. */
-export function countByQueueFilter(rows: ConsultationQueueRow[]): Record<QueueFilter, number> {
+export function countByQueueFilter(rows: ConsultationQueueRow[], unmapped: ReadonlyMap<string, number> = NO_UNMAPPED): Record<QueueFilter, number> {
   let closed = 0;
+  let unmappedCount = 0;
   let pending = 0;
   let outside = 0;
   let siigo = 0;
   for (const r of rows) {
+    if (isUnmappedBillable(r, unmapped)) unmappedCount++;
     if (isOutsideCutoff(r)) outside++;
     else if (r.provetStatus === "closed") { if (isExternallyInvoiced(r)) siigo++; else closed++; }
     else if (r.provetStatus === "pending") pending++;
   }
-  return { closed, pending, siigo, outside, all: rows.length };
+  return { closed, pending, unmapped: unmappedCount, siigo, outside, all: rows.length };
 }
 
 /** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
@@ -122,7 +135,7 @@ const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
 function queueSubtitle(filter: QueueFilter, counts: Record<QueueFilter, number>, searching: boolean, shown: number, syncWindowDays?: number | null, listAsOf?: number | null): string {
   if (searching) return `${shown} ${shown === 1 ? "resultado" : "resultados"}`;
   const n = counts[filter];
-  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
+  const base = filter === "closed" ? `${n} por facturar` : filter === "pending" ? `${n} sin finalizar` : filter === "unmapped" ? `${n} ${n === 1 ? "necesita" : "necesitan"} un producto de Siigo` : filter === "siigo" ? `${n} ya ${n === 1 ? "facturada" : "facturadas"} en Siigo` : filter === "outside" ? `${n} ${n === 1 ? "anterior" : "anteriores"} al inicio de la app` : `${n} ${n === 1 ? "consulta" : "consultas"}`;
   const withWindow = syncWindowDays ? `${base} · últimos ${syncWindowDays} días` : base;
   return listAsOf ? `${withWindow} · lista de las ${formatListTime(listAsOf)}` : withWindow;
 }
@@ -186,6 +199,16 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
       </EmptyState>
     );
   }
+  if (filter === "unmapped") {
+    return (
+      <EmptyState icon={<CheckCircle2 />} title="No hay consultas con productos sin mapear">
+        <span className="flex flex-col gap-1">
+          <span>Aquí aparecen las consultas cuyos productos de Provet aún no tienen producto en Siigo. Administración los mapea en Ajustes.</span>
+          <span className="text-xs">{auto}</span>
+        </span>
+      </EmptyState>
+    );
+  }
   if (filter === "outside") {
     return (
       <EmptyState icon={<CheckCircle2 />} title="No hay consultas anteriores al inicio de la app">
@@ -206,19 +229,19 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
   );
 }
 
-export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
   const [sort, setSort] = useState<SortState<SortColumn> | null>(null);
 
-  const counts = useMemo(() => countByQueueFilter(rows), [rows]);
+  const counts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
   // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
   const siigoNotice = siigoIndexNotice(siigoIndex, Date.now());
 
   const filtered = useMemo(() => {
-    const scoped = filterByQueueFilter(rows, queueFilter);
+    const scoped = filterByQueueFilter(rows, queueFilter, unmappedByRow);
     const q = search.trim().toLowerCase();
     if (!q) return scoped;
     return scoped.filter((r) =>
@@ -307,7 +330,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
           label="Filtrar la cola"
           value={queueFilter}
           onChange={(id) => { setQueueFilter(id); setPage(1); }}
-          options={QUEUE_FILTER_OPTIONS.filter((opt) => (opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside") && (opt.id !== "siigo" || counts.siigo > 0 || queueFilter === "siigo")).map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
+          options={QUEUE_FILTER_OPTIONS.filter((opt) => (opt.id !== "outside" || counts.outside > 0 || queueFilter === "outside") && (opt.id !== "siigo" || counts.siigo > 0 || queueFilter === "siigo") && (opt.id !== "unmapped" || counts.unmapped > 0 || queueFilter === "unmapped")).map((opt) => ({ value: opt.id, label: `${opt.label}${loadingEmpty ? "" : ` (${counts[opt.id]})`}` }))}
         />
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -357,7 +380,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                       <span className="break-words text-sm font-semibold text-slate-text">{row.clientName}</span>
                       <span className="break-words text-xs text-muted">{[row.clientDoc, row.patientName, row.paymentMethod].filter(Boolean).join(" · ")}</span>
                       {/* El detalle técnico (solo administración) va plegado en el estado de la consulta, no dentro de un botón. */}
-                      <QueueStatusContent row={row} isAdmin={false} />
+                      <QueueStatusContent row={row} isAdmin={false} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                     </span>
                     <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                   </button>
@@ -417,7 +440,7 @@ export function ConsultationQueue({ rows, onInvoiceClick, isRefreshing, isInitia
                     {date.day} <span className="text-muted">{date.time}</span>
                   </td>
                   <td className={TD}>
-                    <QueueStatusContent row={row} isAdmin={isAdmin} />
+                    <QueueStatusContent row={row} isAdmin={isAdmin} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
                   <td className={`${TD} text-right`}>
                     {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
