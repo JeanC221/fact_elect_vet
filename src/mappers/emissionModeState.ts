@@ -1,4 +1,5 @@
 import { credentialsConfigSchema, type EnvironmentMode } from "@/mappers/credentials";
+import { CATALOG_MISSING_MESSAGE, type CatalogSource } from "@/mappers/siigoCatalogSnapshot";
 
 /**
  * Emission-mode gate state — pure, side-effect free.
@@ -36,7 +37,13 @@ export type EmissionGateReason =
   /** Server unreachable; the cache says `sandbox`, which cannot be trusted. */
   | "cached_sandbox"
   /** Server unreachable and there is no usable cache at all. */
-  | "unconfirmed";
+  | "unconfirmed"
+  /** C-12: the mode is fine but the Siigo catalog has not been read yet. */
+  | "catalog_loading"
+  /** C-12: no Siigo catalog at all (server empty/unreachable and no local copy): nothing can be emitted. */
+  | "catalog_missing"
+  /** C-12: emitting with this PC's own copy of the catalog, with a warning. */
+  | "catalog_local";
 
 export interface EmissionGate {
   /** Mode the emission mapper should use. Falls back to the historical `sandbox` default. */
@@ -70,6 +77,11 @@ interface EmissionGateInput {
   /** Mode returned by GET /api/emission-mode, or null when the request failed. */
   serverMode: EnvironmentMode | null;
   cached: CachedModeRead;
+  /**
+   * C-12: where the Siigo catalog came from. Omitted = not part of the decision (the gate is mode-only).
+   * It only ever blocks a gate the mode would have opened; a mode warning keeps priority.
+   */
+  catalog?: { settled: boolean; source: CatalogSource };
 }
 
 /**
@@ -89,7 +101,16 @@ interface EmissionGateInput {
  * under a visible warning. Blocking both would stop a clinic from invoicing in
  * order to prevent the cheaper of the two failures.
  */
-export function resolveEmissionGate({ settled, serverMode, cached }: EmissionGateInput): EmissionGate {
+export function resolveEmissionGate({ settled, serverMode, cached, catalog }: EmissionGateInput): EmissionGate {
+  const byMode = resolveModeGate({ settled, serverMode, cached });
+  if (!catalog || !byMode.canEmit) return byMode;
+  if (!catalog.settled) return { ...byMode, canEmit: false, reason: "catalog_loading" };
+  if (catalog.source === "none") return { ...byMode, canEmit: false, reason: "catalog_missing" };
+  if (catalog.source === "local_fallback" && byMode.reason === "confirmed") return { ...byMode, reason: "catalog_local" };
+  return byMode;
+}
+
+function resolveModeGate({ settled, serverMode, cached }: Omit<EmissionGateInput, "catalog">): EmissionGate {
   if (!settled) {
     return { mode: cachedOrDefault(cached), modeConfirmed: false, canEmit: false, reason: "loading" };
   }
@@ -123,6 +144,10 @@ export const EMISSION_GATE_MESSAGES: Record<EmissionGateReason, string | null> =
     "No se pudo confirmar si la app está en Producción o en Pruebas. El último modo conocido es Pruebas (no llega a la DIAN) y el real podría ser Producción. Para no emitir una factura sin validez, la emisión queda bloqueada.",
   unconfirmed:
     "No se pudo confirmar si la app está en Producción o en Pruebas. Para no emitir una factura sin validez, la emisión queda bloqueada.",
+  catalog_loading: "Cargando el catálogo de Siigo…",
+  catalog_missing: CATALOG_MISSING_MESSAGE,
+  catalog_local:
+    "Se usa la copia del catálogo de Siigo guardada en este equipo porque el servidor no tiene o no entregó uno. Puede estar desactualizada: avise a administración.",
 };
 
 /**

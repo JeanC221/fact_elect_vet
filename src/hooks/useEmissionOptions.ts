@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fallbackCodeOf, type CatalogMapping } from "@/mappers/catalogMapping";
 import type { EnvironmentMode } from "@/mappers/credentials";
 import { resolveEmissionGate, type CachedModeRead, type EmissionGate } from "@/mappers/emissionModeState";
 import type { ProvetToSiigoOptions } from "@/mappers/provetToSiigo";
-import type { SiigoProduct, SiigoPaymentType } from "@/schemas/siigo";
+import { EMPTY_CATALOG, type CatalogLoad } from "@/mappers/siigoCatalogSnapshot";
 import {
   CREDENTIALS_KEY,
   FALLBACK_ITEM_CODE_KEY,
   MAPPING_KEY,
-  SIIGO_PRODUCTS_KEY,
-  SIIGO_PAYMENT_TYPES_KEY,
   fetchServerMapping,
   fetchServerMode,
+  loadCatalog,
+  pollCatalog,
+  pollMapping,
   readCachedMode,
   readFallbackItemCode,
+  readLocalCatalog,
   readLocalMapping,
-  readProducts,
-  readPaymentTypes,
 } from "./emissionOptionsStorage";
 
 // Re-exported: settings/mapping/page.tsx imports these storage keys from here.
@@ -45,6 +45,20 @@ export interface EmissionOptionsResult extends ProvetToSiigoOptions {
   refreshMode: () => Promise<void>;
 }
 
+/**
+ * C-12 — how often a PC asks the server whether an admin changed the Siigo catalog or the saved mapping. The
+ * catalog read is conditional (ETag) and the mapping read is one small row, so a minute costs next to nothing and
+ * a catalog edit reaches the other desks without anyone pressing «Sincronizar».
+ */
+export const CATALOG_POLL_MS = 60_000;
+
+/** First paint, before the server answers: this PC's copy, flagged as such. The gate stays closed until the load settles. */
+function initialCatalog(): CatalogLoad {
+  const local = readLocalCatalog();
+  const has = local.products.length > 0;
+  return { ...(has ? local : EMPTY_CATALOG), source: has ? "local_fallback" : "none", version: null, syncedAt: null, warning: null };
+}
+
 /** `null` (saved as "none") wins over the legacy key; only a pre-10.11 mapping (`undefined`) reads it. */
 function legacyOrSaved(saved: string | null | undefined, legacy: string | undefined): string | undefined {
   return saved === undefined ? legacy : saved ?? undefined;
@@ -55,8 +69,8 @@ export function useEmissionOptions(): EmissionOptionsResult {
   const [cachedMode, setCachedMode] = useState<CachedModeRead>(readCachedMode);
   const [isModeReady, setIsModeReady] = useState(false);
   const [mapping, setMapping] = useState<CatalogMapping>(readLocalMapping);
-  const [siigoProducts, setSiigoProducts] = useState<SiigoProduct[]>(readProducts);
-  const [siigoPaymentTypes, setSiigoPaymentTypes] = useState<SiigoPaymentType[]>(readPaymentTypes);
+  const [catalog, setCatalog] = useState<CatalogLoad>(initialCatalog);
+  const [catalogSettled, setCatalogSettled] = useState(false);
   const [fallbackItemCode, setFallbackItemCode] = useState<string | undefined>(readFallbackItemCode);
 
   const loadMode = useCallback(async () => {
@@ -65,10 +79,18 @@ export function useEmissionOptions(): EmissionOptionsResult {
     setIsModeReady(true);
   }, []);
 
+  const loadCatalogNow = useCallback(async () => {
+    const next = await loadCatalog();
+    setCatalog(next);
+    setCatalogSettled(true);
+  }, []);
+
+  // «Reintentar» in the gate banner re-asks for both: the mode and the catalog can each be what blocks.
   const refreshMode = useCallback(async () => {
     setIsModeReady(false);
-    await loadMode();
-  }, [loadMode]);
+    setCatalogSettled(false);
+    await Promise.all([loadMode(), loadCatalogNow()]);
+  }, [loadMode, loadCatalogNow]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +109,17 @@ export function useEmissionOptions(): EmissionOptionsResult {
     return () => { cancelled = true; };
   }, []);
 
+  // Its own load, not inside the mode/mapping `Promise.all` above: a slow catalog must not hold the mode "loading".
+  useEffect(() => {
+    let cancelled = false;
+    void loadCatalog().then((loaded) => {
+      if (cancelled) return;
+      setCatalog(loaded);
+      setCatalogSettled(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === MAPPING_KEY) setMapping(readLocalMapping());
@@ -97,20 +130,57 @@ export function useEmissionOptions(): EmissionOptionsResult {
         setCachedMode(readCachedMode());
         setServerMode(null);
       }
-      if (e.key === SIIGO_PRODUCTS_KEY) setSiigoProducts(readProducts());
-      if (e.key === SIIGO_PAYMENT_TYPES_KEY) setSiigoPaymentTypes(readPaymentTypes());
       if (e.key === FALLBACK_ITEM_CODE_KEY) setFallbackItemCode(readFallbackItemCode());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const gate = resolveEmissionGate({ settled: isModeReady, serverMode, cached: cachedMode });
+  // Poll: an admin's sync or mapping save reaches this PC within CATALOG_POLL_MS, no manual sync. Ref-fed so the
+  // interval never restarts; nothing is polled before the first load settled (a late poll must not be overwritten
+  // by an older load) nor while the tab is hidden.
+  const latest = useRef({ catalog, mapping, settled: catalogSettled });
+  useEffect(() => {
+    latest.current = { catalog, mapping, settled: catalogSettled };
+  }, [catalog, mapping, catalogSettled]);
+  useEffect(() => {
+    let cancelled = false;
+    let busy = false;
+    const tick = async () => {
+      if (busy || !latest.current.settled || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const [nextCatalog, nextMapping] = await Promise.all([pollCatalog(latest.current.catalog), pollMapping(latest.current.mapping)]);
+        if (cancelled) return;
+        if (nextCatalog) setCatalog(nextCatalog);
+        if (nextMapping) {
+          setMapping(nextMapping);
+          try { localStorage.setItem(MAPPING_KEY, JSON.stringify(nextMapping)); } catch { /* storage full/unavailable */ }
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(() => void tick(), CATALOG_POLL_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  const gate = resolveEmissionGate({
+    settled: isModeReady,
+    serverMode,
+    cached: cachedMode,
+    catalog: { settled: catalogSettled, source: catalog.source },
+  });
 
   return {
     mapping,
-    siigoProducts,
-    siigoPaymentTypes,
+    siigoProducts: catalog.products,
+    siigoPaymentTypes: catalog.paymentTypes,
     mode: gate.mode,
     isModeReady,
     gate,

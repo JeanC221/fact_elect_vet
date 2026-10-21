@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, LogOut, OctagonAlert, Pencil, Save } from "lucide-react";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
@@ -11,7 +11,6 @@ import {
   buildPaymentMappingRows,
   fallbackCodeOf,
   parseCatalogMapping,
-  parsePaymentTypesCache,
   reconcileKeepingPayments,
   serializeCatalogMapping,
   catalogMappingSchema,
@@ -27,8 +26,9 @@ import {
   type MergedItemRef,
 } from "@/mappers/catalogMapping";
 import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
-import { readProducts } from "@/hooks/emissionOptionsStorage";
-import { SIIGO_PRODUCTS_KEY, SIIGO_PAYMENT_TYPES_KEY, SIIGO_DOCUMENT_TYPES_KEY, SIIGO_SELLERS_KEY, FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
+import { loadCatalog, writeLocalCatalog } from "@/hooks/emissionOptionsStorage";
+import { FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
+import { CATALOG_WARNING_MESSAGES, type CatalogLoad, type CatalogWarning, type ServerCatalog } from "@/mappers/siigoCatalogSnapshot";
 import { EmissionSettings } from "@/components/EmissionSettings";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
@@ -45,12 +45,6 @@ import { Toast, ToastRegion, type ToastTone } from "@/components/ui/Toast";
 import { emissionModeTag } from "@/mappers/emissionModeState";
 
 const STORAGE_KEY = "fact_vet.catalogMapping";
-
-/** 13.3: `[]` when the device has no (valid) catalog — never a fixture. */
-function readPaymentTypesCache(): SiigoPaymentType[] {
-  try { return parsePaymentTypesCache(window.localStorage.getItem(SIIGO_PAYMENT_TYPES_KEY)); }
-  catch { return []; }
-}
 
 // H-17: la lista vive en `@/mappers/paymentMethods`, con su procedencia y su
 // test. Estuvo aquí como array literal hasta el 2026-09-22, y por eso nadie
@@ -102,24 +96,22 @@ export default function MappingPage() {
   const [siigoSellers, setSiigoSellers] = useState<SiigoSeller[]>([]);
   const [fallbackItemCode, setFallbackItemCode] = useState<string>("");
   const [readWarning, setReadWarning] = useState(false);
+  // C-12: the catalog comes from the server; `null` = settled with no warning (or still loading).
+  const [catalogWarning, setCatalogWarning] = useState<CatalogWarning | null>(null);
+  // One read per page open, shared by the two mount effects below (they race otherwise).
+  const catalogLoadRef = useRef<Promise<CatalogLoad> | null>(null);
+  const getCatalogLoad = useCallback(() => (catalogLoadRef.current ??= loadCatalog()), []);
 
   useEffect(() => {
-    const liveProducts = readProducts();
-    let liveDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
-    let liveSellers: SiigoSeller[] = [];
-    const livePaymentTypes = readPaymentTypesCache();
-    try {
-      const rawDocTypes = window.localStorage.getItem(SIIGO_DOCUMENT_TYPES_KEY);
-      if (rawDocTypes) liveDocumentTypes = JSON.parse(rawDocTypes) as SiigoDocumentTypeCatalogEntry[];
-    } catch { /* corrupt -> empty, forces re-sync */ }
-    try {
-      const rawSellers = window.localStorage.getItem(SIIGO_SELLERS_KEY);
-      if (rawSellers) liveSellers = JSON.parse(rawSellers) as SiigoSeller[];
-    } catch { /* corrupt -> empty, forces re-sync */ }
-    setSiigoProducts(liveProducts);
-    setSiigoPaymentTypes(livePaymentTypes);
-    setSiigoDocumentTypes(liveDocumentTypes);
-    setSiigoSellers(liveSellers);
+    let cancelled = false;
+    void getCatalogLoad().then((c) => {
+      if (cancelled) return;
+      setSiigoProducts(c.products);
+      setSiigoPaymentTypes(c.paymentTypes);
+      setSiigoDocumentTypes(c.documentTypes);
+      setSiigoSellers(c.sellers);
+      setCatalogWarning(c.warning);
+    });
     // 10.11: the fallback code lives in the mapping's `__fallback__` entry.
     // A code only in the legacy per-device key is shown and marked pending, so
     // the next "Guardar" migrates it into the shared mapping.
@@ -162,6 +154,7 @@ export default function MappingPage() {
       adoptFallback(local);
       setLoaded(true);
     })();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -198,18 +191,8 @@ export default function MappingPage() {
           : queueItems.map((q) => ({ ...q, archived: null, hidden: null, inCatalog: true }));
         setProvetItems(items);
         setCatalogAvailable(catalog !== null);
-        const currentProducts = readProducts();
-        let currentDocumentTypes: SiigoDocumentTypeCatalogEntry[] = [];
-        let currentSellers: SiigoSeller[] = [];
-        const currentPaymentTypes = readPaymentTypesCache();
-        try {
-          const rawDocTypes = window.localStorage.getItem(SIIGO_DOCUMENT_TYPES_KEY);
-          if (rawDocTypes) currentDocumentTypes = JSON.parse(rawDocTypes) as SiigoDocumentTypeCatalogEntry[];
-        } catch { /* corrupt -> empty */ }
-        try {
-          const rawSellers = window.localStorage.getItem(SIIGO_SELLERS_KEY);
-          if (rawSellers) currentSellers = JSON.parse(rawSellers) as SiigoSeller[];
-        } catch { /* corrupt -> empty */ }
+        const { products: currentProducts, paymentTypes: currentPaymentTypes, documentTypes: currentDocumentTypes, sellers: currentSellers } = await getCatalogLoad();
+        if (cancelled) return;
         setSiigoProducts(currentProducts);
         setSiigoPaymentTypes(currentPaymentTypes);
         setSiigoDocumentTypes(currentDocumentTypes);
@@ -386,7 +369,7 @@ export default function MappingPage() {
   const handleSyncCatalogs = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const { ok, data } = await apiRequest<{ paymentTypes?: SiigoPaymentType[]; products?: SiigoProduct[]; documentTypes?: SiigoDocumentTypeCatalogEntry[]; sellers?: SiigoSeller[]; error?: { message?: string } }>("/api/catalogs/sync", {
+      const { ok, data } = await apiRequest<Partial<ServerCatalog> & { error?: { message?: string } }>("/api/catalogs/sync", {
         method: "POST",
         body: "{}",
       });
@@ -404,17 +387,16 @@ export default function MappingPage() {
       setSiigoPaymentTypes(data.paymentTypes);
       setSiigoDocumentTypes(data.documentTypes);
       setSiigoSellers(data.sellers);
+      setCatalogWarning(null);
+      // The server already holds this catalog (the route answers 503 otherwise); the local copy is only the stand-in.
+      const synced = { products: data.products, paymentTypes: data.paymentTypes, documentTypes: data.documentTypes, sellers: data.sellers };
+      writeLocalCatalog(synced, data.version ?? null);
+      // The mount effects share `catalogLoadRef`; one that resumes after this sync must see THIS catalog, not the one
+      // read when the page opened (it would revert the products and the reconciliation just done).
+      catalogLoadRef.current = Promise.resolve({ ...synced, source: "server", version: data.version ?? null, syncedAt: data.syncedAt ?? null, warning: null });
       window.localStorage.setItem(STORAGE_KEY, serializeCatalogMapping(next));
-      window.localStorage.setItem(SIIGO_PRODUCTS_KEY, JSON.stringify(data.products));
-      window.localStorage.setItem(SIIGO_PAYMENT_TYPES_KEY, JSON.stringify(data.paymentTypes));
-      window.localStorage.setItem(SIIGO_DOCUMENT_TYPES_KEY, JSON.stringify(data.documentTypes));
-      window.localStorage.setItem(SIIGO_SELLERS_KEY, JSON.stringify(data.sellers));
       window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_PRODUCTS_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_PAYMENT_TYPES_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_DOCUMENT_TYPES_KEY }));
-      window.dispatchEvent(new StorageEvent("storage", { key: SIIGO_SELLERS_KEY }));
-      setToast({ tone: "ok", title: "Catálogos sincronizados", text: "Revise las filas y pulse «Guardar» para conservar los cambios." });
+      setToast({ tone: "ok", title: "Catálogos sincronizados", text: "Ya los ven todos los puestos. Revise las filas y pulse «Guardar» para conservar los cambios del mapeo." });
     } catch {
       setToast({ tone: "err", title: "No se sincronizaron los catálogos.", text: "No hay conexión con el servidor. Intente de nuevo." });
     }
@@ -491,6 +473,11 @@ export default function MappingPage() {
         {readWarning && (
           <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="No se pudo confirmar el catálogo guardado en el servidor">
             Se muestra la última copia guardada en este equipo; puede no incluir cambios hechos desde otro equipo. Al guardar, el servidor rechazará el cambio si hay una versión más nueva.
+          </Alert>
+        )}
+        {catalogWarning && (
+          <Alert tone="warn" icon={<AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />} title="Catálogo de Siigo sin confirmar en el servidor">
+            {CATALOG_WARNING_MESSAGES[catalogWarning]}
           </Alert>
         )}
         {catalogAvailable === false && (
