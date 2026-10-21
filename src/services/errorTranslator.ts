@@ -559,7 +559,9 @@ export function translateSiigoError(error: unknown): TranslatedError {
       // F.3 — the billing cutoff: "bill it in Siigo Nube" / "an admin sets it in Ajustes", never "retry".
       error.code === "billing_start_missing" ||
       error.code === "before_billing_start" ||
-      error.code === "settings_missing"
+      error.code === "settings_missing" ||
+      // F.8a — «check Siigo Nube first»; the drawer's dialog (F.8) answers it before this text shows.
+      error.code === "external_invoice_match"
     ) {
       return {
         code: error.code,

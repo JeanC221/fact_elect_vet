@@ -59,7 +59,8 @@ const GENERIC_DOCUMENT = "222222222222";
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86_400_000;
 const MAX_NIT_DIGITS = 15;
-const byNumber = new Intl.Collator("en", { numeric: true }).compare;
+/** FV numbers in numeric order (`FV-3-9` before `FV-3-10`). */
+export const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 
 const digits = (raw: string | null | undefined): string => (raw ?? "").replace(/\D/g, "");
 

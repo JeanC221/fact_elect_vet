@@ -80,7 +80,7 @@ describe("translateSiigoError", () => {
     expect(r).toMatchObject({ code, message, retryable: false });
   });
 
-  it.each(["billing_start_missing", "before_billing_start", "settings_missing"])("F.3 — %s keeps the route's own advice", (code) => {
+  it.each(["billing_start_missing", "before_billing_start", "settings_missing", "external_invoice_match"])("F.3/F.8a — %s keeps the route's own advice", (code) => {
     const message = "La factura de Provet de la consulta #16471 se finalizó antes de la fecha de inicio de la app: se factura en Siigo Nube.";
     const r = translateSiigoError(new SiigoApiError(code, message));
     expect(r).toMatchObject({ code, message, retryable: false, quickAction: "none" });

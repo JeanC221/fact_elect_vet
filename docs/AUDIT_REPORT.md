@@ -10279,6 +10279,25 @@ Pendiente (no es F.7): el bloqueo al emitir sigue siendo F.8; la tarjeta móvil 
 
 Siguiente: **F.8a** (contrato 409 + confirmación) y **F.8**.
 
+### 19.16 Resultado de F.8a (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.8a del PLAN» de Jean. Solo contrato: **la ruta todavía no
+busca en Siigo ni lee el campo** (eso es F.8). `/code-review high` va junto con F.8, como dice §19.3.
+
+| Pieza | Qué quedó |
+|---|---|
+| Petición | `invoiceRequestSchema.confirmedExternalMatches?: string[]`: nombres de FV tal como los nombró el 409 (recortados, 1–60 caracteres, sin caracteres de control), **≤ 50** (`MAX_EXTERNAL_MATCHES`). Ausente = nada confirmado; nunca se infiere. Mal formado → 400 de Zod antes del claim (`blocked` en auditoría, como cualquier rechazo de esquema) |
+| Regla | `unconfirmedExternalMatches(found, confirmed)` (pura): `null` = puede emitir (nada encontrado, o el conjunto confirmado es **igual** al encontrado; orden, repetidos y espacios no cuentan). Si no, el conjunto encontrado en orden de FV para el 409. **Igualdad, no «cubre»:** una FV nueva (R-F9) o una que ya no está vuelven a preguntar. Confirmar con nada encontrado se ignora |
+| 409 | `externalInvoiceMatchError(consultationId, matches)` → `{ error: { code: "external_invoice_match", message, matches: [{ name, date, total }] } }`, validado por `externalInvoiceMatchErrorSchema` (≥ 1, ≤ 50, sin FV repetidas; `date` `yyyy-MM-dd`). Sin documento del cliente (R-F8). Lanza con 0 o > 50 coincidencias: **F.8 debe responder otro código** si encuentra más de 50, nunca recortar (un conjunto que el cliente no puede devolver entero nunca se podría confirmar) |
+| Texto | «Siigo ya tiene la(s) factura(s) FV-… del mismo cliente, por el mismo total y de esos días, para la consulta #…. Revise en Siigo Nube … No se envió nada a Siigo y la consulta no quedó bloqueada.» |
+| Auditoría | `external_invoice_match` 409 → `blocked` en `INVOICE_EMIT_CODE_OUTCOMES`. El evento `invoice.external_match_confirmed` es F.8 |
+| Cajón | `errorTranslator` muestra el texto del servidor tal cual (respaldo; el diálogo de F.8 lo intercepta antes) |
+| Orden de FV | `byNumber` de `siigoExternalMatch.ts` exportado y reutilizado (una sola regla de orden para la marca y el 409) |
+| Tests | +26 (`src/schemas/invoiceRequest.test.ts`): campo ausente/recortado/vacío, 7 rechazos, igualdad de conjuntos (nueva, desaparecida, distinta, mayúsculas), cuerpo del 409 (orden, singular/plural, ida y vuelta 409 → petición → `null`, 5 rechazos). Gates: `tsc` 0, `vitest` 4.724, build 0 |
+
+Siguiente: **F.8** (búsqueda en vivo en `POST /api/invoices` antes del claim + diálogo del cajón + auditoría
+`invoice.external_match_confirmed`), con `/code-review high` sobre F.8a + F.8.
+
 ---
 
 ## R. Registro de ejecución

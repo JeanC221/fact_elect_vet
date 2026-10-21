@@ -215,6 +215,8 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   billing_start_missing: { status: 409, outcome: "blocked" },
   before_billing_start: { status: 409, outcome: "blocked" },
   settings_missing: { status: 503, outcome: "blocked" },
+  // F.8a — the live Siigo search found an FV the request did not confirm.
+  external_invoice_match: { status: 409, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },
