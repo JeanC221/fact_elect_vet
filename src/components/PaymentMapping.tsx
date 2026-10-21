@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, OctagonAlert } from "lucide-react";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
+import { SearchCombobox, type ComboboxSource } from "./SearchCombobox";
+import { indexOptions } from "./mappingSearch";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import type { PaymentMappingRow } from "@/mappers/catalogMapping";
@@ -28,6 +30,42 @@ const CATEGORY_LABELS: Record<string, string> = {
   CarteraProveedor: "Cartera/Proveedor (venta y compra)",
 };
 
+interface PaymentPickerProps {
+  row: PaymentMappingRow;
+  source: ComboboxSource;
+  disabled: boolean;
+  onSelect: (provetMethod: string, siigoPaymentTypeId: number | null) => void;
+}
+
+/** Combobox de una fila de pago. Un tipo guardado que ya está inactivo se mantiene elegido, marcado «(inactivo)». */
+const PaymentPicker = memo(function PaymentPicker({ row, source, disabled, onSelect }: PaymentPickerProps) {
+  const id = row.siigoPaymentTypeId;
+  const stale = id != null && row.siigoPaymentActive === false;
+  const staleLabel = stale ? `${row.siigoPaymentTypeName} (inactivo)` : null;
+  const getSource = useCallback((): ComboboxSource => {
+    if (!stale) return source;
+    const options = [{ id: String(id), label: staleLabel as string }, ...source.options];
+    return { options, haystacks: indexOptions(options) };
+  }, [source, stale, id, staleLabel]);
+  const onChange = useCallback(
+    (picked: string | null) => onSelect(row.provetMethod, picked === null ? null : Number(picked)),
+    [onSelect, row.provetMethod],
+  );
+  const label = id == null ? null : staleLabel ?? source.options.find((o) => o.id === String(id))?.label ?? row.siigoPaymentTypeName ?? null;
+  return (
+    <SearchCombobox
+      value={id == null ? null : String(id)}
+      valueLabel={label}
+      getSource={getSource}
+      onChange={onChange}
+      disabled={disabled}
+      ariaLabel={`Tipo de pago Siigo para ${row.provetMethod}`}
+      placeholder="Elija un tipo de pago…"
+      clearLabel="Sin tipo de pago"
+    />
+  );
+});
+
 export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = false }: PaymentMappingProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
@@ -41,6 +79,11 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
     () => siigoPaymentTypes.filter((pt) => pt.active !== false),
     [siigoPaymentTypes],
   );
+
+  const source = useMemo<ComboboxSource>(() => {
+    const options = selectableTypes.map((pt) => ({ id: String(pt.id), label: pt.name }));
+    return { options, haystacks: indexOptions(options) };
+  }, [selectableTypes]);
 
   const handlePageSizeChange = (size: number) => {
     setPageSize(size as PageSizeOption);
@@ -92,28 +135,7 @@ export function PaymentMapping({ rows, siigoPaymentTypes, onSelect, disabled = f
                     {row.provetMethod}
                   </td>
                   <td className="border-l border-grid-line px-3 py-2">
-                    <select
-                      value={row.siigoPaymentTypeId ?? ""}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        onSelect(row.provetMethod, e.target.value ? Number(e.target.value) : null)
-                      }
-                      className="h-[30px] w-full rounded-md border border-input-border bg-pure-white px-1.5 text-[13px] text-slate-text disabled:opacity-50"
-                      aria-label={`Tipo de pago Siigo para ${row.provetMethod}`}
-                    >
-                      <option value="">Elija un tipo de pago…</option>
-                      {selectableTypes.map((pt) => (
-                        <option key={pt.id} value={pt.id}>
-                          {pt.name}
-                        </option>
-                      ))}
-                      {/* Keep a stale/inactive selection visible & selected rather than vanishing from the list. */}
-                      {row.siigoPaymentTypeId != null && row.siigoPaymentActive === false && (
-                        <option value={row.siigoPaymentTypeId}>
-                          {row.siigoPaymentTypeName} (inactivo)
-                        </option>
-                      )}
-                    </select>
+                    <PaymentPicker row={row} source={source} disabled={disabled} onSelect={onSelect} />
                   </td>
                   <td className="border-l border-grid-line px-3 py-2 text-muted">
                     {row.siigoPaymentCategory ? CATEGORY_LABELS[row.siigoPaymentCategory] ?? row.siigoPaymentCategory : "—"}

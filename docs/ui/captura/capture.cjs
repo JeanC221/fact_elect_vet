@@ -842,11 +842,41 @@ async function groupMapeo() {
     await scrollMain(page, "Métodos de pago");
     await shot(page, "08-mapeo", "pagos", { pantalla: "Mapeo de catálogo › Métodos de pago", estado: "Mapeo de pagos", como: "Scroll interno hasta «Métodos de pago»" });
     // Dirty + save
-    await page.getByRole("combobox", { name: /Producto Siigo para 1102/ }).selectOption({ index: 0 }).catch(() => {});
+    // «Sin producto» (primera entrada de la lista del combobox) vacía la fila.
+    await page.getByRole("combobox", { name: /Producto Siigo para 1102/ }).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
     await sleep(300);
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await sleep(800);
     await shot(page, "08-mapeo", "guardado-ok", { pantalla: "Mapeo de catálogo", estado: "Guardado (toast)", como: "PUT /api/catalog-mapping 200" });
+    await ctx.close();
+  });
+  await run("mapeo buscador", async () => {
+    const withTypes = F.PROVET_CATALOG.map((it, i) => ({ ...it, itemCode: `PV-${it.code}`, typeCode: i % 3 === 0 ? 2 : 1 }));
+    const { page, ctx } = await open("admin", {
+      storage: { catalogs: true, extra: { "fact_vet.catalogMapping": JSON.stringify(F.MAPPING_PARTIAL) } },
+      api: { "GET /api/catalog-mapping": () => ({ json: F.MAPPING_PARTIAL }), "GET /api/provet-catalog": () => ({ json: { items: withTypes } }) },
+    });
+    await page.goto(BASE + "/settings/mapping");
+    await waitText(page, "Ítems y servicios");
+    await sleep(1500);
+    await page.getByRole("heading", { name: "Ítems y servicios" }).first().evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await shot(page, "08-mapeo", "buscador-vacio", { pantalla: "Catálogo › Ítems", estado: "Buscador y filtros (Todos / Sin mapear / Mapeados / Dudosos, tipo) con la cuenta de ítems", como: "Mapeo parcial con typeCode en el catálogo de Provet" });
+    await page.getByRole("searchbox").fill("ECOGRAFIA");
+    await sleep(500);
+    await shot(page, "08-mapeo", "buscador-texto", { pantalla: "Catálogo › Ítems", estado: "Búsqueda «ECOGRAFIA» (sin tildes ni mayúsculas) con cuenta y «Limpiar»", como: "Texto libre en el buscador" });
+    await page.getByRole("button", { name: "Limpiar" }).click();
+    await page.getByRole("radio", { name: "Sin mapear" }).click();
+    await page.getByRole("searchbox").fill("zzz");
+    await sleep(500);
+    await shot(page, "08-mapeo", "buscador-sin-resultados", { pantalla: "Catálogo › Ítems", estado: "Sin resultados", como: "Filtro «Sin mapear» + texto sin coincidencias" });
+    await page.getByRole("button", { name: "Limpiar" }).click();
+    await page.getByRole("combobox", { name: /Producto Siigo para 1999/ }).click();
+    await page.keyboard.type("serv");
+    await page.keyboard.press("ArrowDown");
+    await sleep(400);
+    await shot(page, "08-mapeo", "combobox-abierto", { pantalla: "Catálogo › Ítems", estado: "Combobox de producto abierto: escribir «serv», flechas, «Sin producto» arriba", como: "Foco en el campo; la lista sale de un portal" });
     await ctx.close();
   });
   await run("mapeo sin mapear", async () => {
