@@ -223,8 +223,8 @@ describe("ConsultationQueue — filtro «Por facturar» por defecto (C-UX.3)", (
   const mixed = [row("C1"), row("C2"), row("C3"), pend("P1"), pend("P2")];
 
   it("counts each segment over all rows", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, outside: 0, all: 5 });
-    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, outside: 0, all: 0 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 3, pending: 2, siigo: 0, outside: 0, all: 5 });
+    expect(countByQueueFilter([])).toEqual({ closed: 0, pending: 0, siigo: 0, outside: 0, all: 0 });
   });
 
   it("filters by Provet status; «all» hides nothing", () => {
@@ -295,7 +295,7 @@ describe("ConsultationQueue — filtro «Anterior al inicio de la app» (F.4)", 
   const mixed = [row("C1", S("PENDIENTE", null, null)), row("C2", S("PENDIENTE", null, null)), out("O1"), out("O2", "finalized_at_unknown"), { ...row("P1"), provetStatus: "pending" as const }];
 
   it("las filas fuera del corte no cuentan en «Por facturar» y tienen su propio filtro", () => {
-    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, outside: 2, all: 5 });
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 1, siigo: 0, outside: 2, all: 5 });
     expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "C2"]);
     expect(filterByQueueFilter(mixed, "outside").map((r) => r.id)).toEqual(["O1", "O2"]);
     expect(filterByQueueFilter(mixed, "all")).toHaveLength(5);
@@ -330,8 +330,9 @@ describe("F.7 — marca de Siigo en la fila", () => {
 
   it("«Ya facturada en Siigo · FV» sin botón; «Posible…» conserva «Facturar»", () => {
     const markup = html([one, many, plain]);
-    expect(tr(markup, "A1")).toContain("Ya facturada en Siigo · FV-3-20417");
-    expect(tr(markup, "A1")).not.toContain("Facturar");
+    // «Ya facturada» no se lista en «Por facturar»: vive en su filtro.
+    expect(markup).not.toContain('title="A1"');
+    expect(markup).toContain("Ya facturadas en Siigo (1)");
     expect(tr(markup, "A2")).toContain("Posible factura en Siigo");
     expect(tr(markup, "A2")).toContain("FV-3-20422, FV-3-20425");
     expect(tr(markup, "A2")).toContain("Facturar");
@@ -345,5 +346,23 @@ describe("F.7 — marca de Siigo en la fila", () => {
     expect(html([plain], { siigoIndex: fresh })).not.toContain("No se pudo leer Siigo");
     expect(html([plain], { siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } })).toContain("No se pudo leer Siigo");
     expect(html([plain], { siigoIndex: { ...fresh, complete: false } })).toContain("Se leyó solo parte de Siigo");
+  });
+});
+
+describe("ConsultationQueue — filtro «Ya facturadas en Siigo»", () => {
+  const pending = S("PENDIENTE", null, null);
+  const one = (id: string): ConsultationQueueRow => ({ ...row(id, pending), externalMatch: { kind: "one", name: "FV-3-20417" } as const });
+  const many: ConsultationQueueRow = { ...row("M1", pending), externalMatch: { kind: "many", names: ["FV-3-1", "FV-3-2"] } };
+  const mixed = [row("C1", pending), one("S1"), one("S2"), many];
+
+  it("las «Ya facturada en Siigo» salen de «Por facturar» y tienen su filtro; «Posible…» se queda", () => {
+    expect(countByQueueFilter(mixed)).toEqual({ closed: 2, pending: 0, siigo: 2, outside: 0, all: 4 });
+    expect(filterByQueueFilter(mixed, "siigo").map((r) => r.id)).toEqual(["S1", "S2"]);
+    expect(filterByQueueFilter(mixed, "closed").map((r) => r.id)).toEqual(["C1", "M1"]);
+  });
+
+  it("el segmento solo aparece con N > 0", () => {
+    expect(html(mixed)).toContain("Ya facturadas en Siigo (2)");
+    expect(html([row("C1", pending)])).not.toContain("Ya facturadas en Siigo");
   });
 });
