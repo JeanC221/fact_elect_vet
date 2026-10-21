@@ -189,18 +189,23 @@ describe("resolveEmissionGate — Siigo catalog (C-12)", () => {
     expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "none" } })).toMatchObject({ canEmit: false, reason: "catalog_missing" });
   });
 
-  it("emits with the local copy, under a warning", () => {
-    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: true, reason: "catalog_local" });
+  it("emits with the local copy in Pruebas, under a warning", () => {
+    const sandbox = { ...confirmed, serverMode: "sandbox" as const };
+    expect(resolveEmissionGate({ ...sandbox, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: true, reason: "catalog_local" });
   });
 
-  it("a blocked mode keeps its own reason; a mode warning outranks the catalog warning", () => {
+  it("in Producción the local copy never emits — confirmed or last-known mode", () => {
+    expect(resolveEmissionGate({ ...confirmed, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: false, reason: "catalog_unconfirmed" });
+    const cachedProd = { settled: true, serverMode: null, cached: { source: "cache" as const, mode: "production" as const } };
+    expect(resolveEmissionGate({ ...cachedProd, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: false, reason: "catalog_unconfirmed" });
+  });
+
+  it("a blocked mode keeps its own reason", () => {
     const unconfirmed = { settled: true, serverMode: null, cached: { source: "absent" as const } };
     expect(resolveEmissionGate({ ...unconfirmed, catalog: { settled: true, source: "none" } })).toMatchObject({ canEmit: false, reason: "unconfirmed" });
-    const cachedProd = { settled: true, serverMode: null, cached: { source: "cache" as const, mode: "production" as const } };
-    expect(resolveEmissionGate({ ...cachedProd, catalog: { settled: true, source: "local_fallback" } })).toMatchObject({ canEmit: true, reason: "cached_production" });
   });
 
   it("every reason has a message slot (null only for confirmed)", () => {
-    for (const reason of ["catalog_loading", "catalog_missing", "catalog_local"] as const) expect(EMISSION_GATE_MESSAGES[reason]).toEqual(expect.any(String));
+    for (const reason of ["catalog_loading", "catalog_missing", "catalog_local", "catalog_unconfirmed"] as const) expect(EMISSION_GATE_MESSAGES[reason]).toEqual(expect.any(String));
   });
 });

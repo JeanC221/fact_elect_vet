@@ -285,7 +285,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     ? (rowStatus.tone === "green" ? "No se puede emitir: ya está facturada" : "No se puede emitir ahora")
     : rejected ? "Rechazada: se corrige en Siigo Nube"
     : providerChanged ? "Revise los datos antes de emitir"
-    : !gate.canEmit ? (gate.reason === "loading" ? "Verificando el modo…" : gate.reason === "catalog_loading" ? "Cargando el catálogo de Siigo…" : gate.reason === "catalog_missing" ? "Bloqueado: falta el catálogo de Siigo" : "Bloqueado hasta confirmar el modo")
+    : !gate.canEmit ? (gate.reason === "loading" ? "Verificando el modo…" : gate.reason === "catalog_loading" ? "Cargando el catálogo de Siigo…" : gate.reason === "catalog_missing" || gate.reason === "catalog_unconfirmed" ? "Bloqueado: catálogo de Siigo sin confirmar" : "Bloqueado hasta confirmar el modo")
     : null;
   const quickFix = QUICK_FIX[errorQuickAction];
   const fixField = () => {
