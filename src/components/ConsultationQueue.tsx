@@ -18,6 +18,7 @@ import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination
 import { canBillState } from "@/mappers/queueStateWire";
 import { isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
+import { displayName } from "@/mappers/displayName";
 import { findSortChoice, sortRows, type SortChoice, type SortState } from "@/mappers/tableSort";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
 
@@ -258,6 +259,8 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("closed");
   const [sort, setSort] = useState<SortState<SortColumn>>(DEFAULT_QUEUE_SORT);
 
+  // Provet sends «Pendiente» until the payment is registered (the real method is chosen when billing): a column of only that says nothing.
+  const showPayment = useMemo(() => rows.some((r) => r.paymentMethod !== "" && r.paymentMethod !== "Pendiente"), [rows]);
   const counts = useMemo(() => countByQueueFilter(rows, unmappedByRow), [rows, unmappedByRow]);
   // Re-read on every render: «hace N min» ages with the 20 s poll, not with new data.
   const siigoNotice = siigoIndexNotice(siigoIndex, Date.now());
@@ -410,8 +413,8 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                         <span className="font-semibold text-slate-text">#{row.id} <span className="font-normal text-muted">· {date.day} {date.time}</span></span>
                         <span className="text-right font-medium tabular-nums text-slate-text"><QueueTotalContent row={row} /></span>
                       </span>
-                      <span className="break-words text-sm font-semibold text-slate-text">{row.clientName}</span>
-                      <span className="break-words text-xs text-muted">{[row.clientDoc, row.patientName, row.paymentMethod].filter(Boolean).join(" · ")}</span>
+                      <span className="break-words text-sm font-semibold text-slate-text">{displayName(row.clientName)}</span>
+                      <span className="break-words text-xs text-muted">{[row.clientDoc, displayName(row.patientName), row.paymentMethod].filter(Boolean).join(" · ")}</span>
                       {/* El detalle técnico (solo administración) va plegado en el estado de la consulta, no dentro de un botón. */}
                       <QueueStatusContent row={row} isAdmin={false} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                     </span>
@@ -426,10 +429,10 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           <thead className={THEAD_CLASS}>
             <tr className={THEAD_ROW_CLASS}>
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={`${TH}`} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
-              <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
+              {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />}
               <SortableHeader label="Fecha" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
               <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>
               <th className={TH}><span className="sr-only">Acción</span></th>
@@ -451,24 +454,26 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
                   </td>
                   <td className={TD}>
-                    <div className="max-w-[190px] truncate text-slate-text" title={row.clientName}>
-                      {row.clientName}
+                    <div className="line-clamp-2 break-words text-slate-text" title={row.clientName}>
+                      {displayName(row.clientName)}
                     </div>
-                    <div className="max-w-[190px] truncate text-xs text-muted" title={row.clientDoc}>
+                    <div className="max-w-[220px] truncate text-xs text-muted" title={row.clientDoc}>
                       {row.clientDoc}
                     </div>
-                    <div className={`${BELOW_LG_NOTE} max-w-[190px] truncate`} title={row.patientName}>{row.patientName}</div>
+                    <div className={`${BELOW_LG_NOTE} line-clamp-2 break-words`} title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
                   <td className={`${TD} ${LG_ONLY} text-slate-text`}>
-                    {row.patientName}
+                    <div className="line-clamp-2 break-words" title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
                   <td className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
                     <QueueTotalContent row={row} />
-                    <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>
+                    {showPayment && <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>}
                   </td>
-                  <td className={`${TD} ${LG_ONLY} text-slate-text`}>
-                    {row.paymentMethod}
-                  </td>
+                  {showPayment && (
+                    <td className={`${TD} ${LG_ONLY} text-slate-text`}>
+                      {row.paymentMethod}
+                    </td>
+                  )}
                   <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
                     {date.day}<div className="text-xs text-muted">{date.time}</div>
                   </td>

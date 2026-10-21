@@ -76,7 +76,7 @@ export function QueueStatusContent({ row, isAdmin, unmappedCount }: { row: Consu
             <span className="text-xs text-muted">Finalícela en Provet para facturar</span>
           </div>
         ) : (
-          <div className="flex flex-col items-start gap-1">
+          <div className="flex flex-wrap items-start gap-x-1.5 gap-y-1">
             <QueueStateBadge queueState={row.queueState} isAdmin={isAdmin} />
             {unmappedCount !== undefined && (
               <Badge tone="warn" icon={<AlertTriangle className="h-3 w-3" aria-hidden="true" />} title={`${unmappedCount === 1 ? "1 ítem no tiene" : `${unmappedCount} ítems no tienen`} producto en Siigo. Avise a administración para mapearlo antes de facturar.`}>Falta mapear</Badge>

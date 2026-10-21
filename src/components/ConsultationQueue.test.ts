@@ -335,6 +335,30 @@ describe("Ordenar la cola — selector y encabezados", () => {
   });
 });
 
+describe("Filas de la cola — nombres, estado y columna Pago", () => {
+  const long = { ...row("N1"), clientName: "KARIME ISABEL CARROL VENDRELL DE LA HOZ", patientName: "FROY" };
+
+  it("el nombre largo ya no se corta a 190 px: va completo (hasta 2 líneas) y en minúsculas con inicial", () => {
+    const out = html([long]);
+    expect(out).toContain("Karime Isabel Carrol Vendrell de la Hoz");
+    expect(out).not.toContain("max-w-[190px]");
+    expect(out).toContain("line-clamp-2");
+    expect(out).toContain('title="KARIME ISABEL CARROL VENDRELL DE LA HOZ"');
+  });
+
+  it("«Falta mapear» va en la misma línea que el estado (las filas no crecen)", () => {
+    const out = html([row("C1")], { unmappedByRow: new Map([["C1", 1]]) });
+    expect(out).toContain("flex flex-wrap items-start gap-x-1.5 gap-y-1");
+    expect(out).toContain("Falta mapear");
+  });
+
+  it("la columna Pago se oculta mientras todas digan «Pendiente», y vuelve si hay un método real", () => {
+    const pend = (id: string) => ({ ...row(id), paymentMethod: "Pendiente" });
+    expect(html([pend("A"), pend("B")])).not.toContain(">Pago<");
+    expect(html([pend("A"), { ...row("B"), paymentMethod: "Efectivo" }])).toContain(">Pago<");
+  });
+});
+
 describe("formatQueueDate — casos de borde", () => {
   it("medianoche de Colombia es 00:00 (no «24:00») y el día de una cifra va sin cero", () => {
     expect(formatQueueDate(new Date("2026-10-05T05:00:00Z"))).toEqual({ day: "5 oct 2026", time: "00:00" });
