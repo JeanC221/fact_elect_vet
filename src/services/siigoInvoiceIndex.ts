@@ -1,10 +1,10 @@
-import { z } from "zod";
 import { getSiigoAccessToken } from "@/services/siigoAuth";
 import { getSiigoJson, windowQuery, type ReconcileWindow } from "@/services/invoiceReconciliation";
 import { createDeadline, type Deadline } from "@/services/httpTimeout";
 import { ttlFlight } from "@/services/ttlFlight";
 import { SiigoApiError } from "@/services/siigoApi";
 import { formatColombiaDate } from "@/schemas/provet";
+import { InvalidInvoiceListingError, readInvoicePages } from "@/services/siigoLiveMatch";
 import {
   dayNumber,
   finalizedDay,
@@ -46,7 +46,6 @@ export const SIIGO_INDEX_BUDGET_MS = 10_000;
 /** Past this age the last good index is not served: the read is `unavailable`. */
 export const SIIGO_INDEX_MAX_STALE_MS = 30 * 60_000;
 export const SIIGO_INDEX_MAX_PAGES = 5;
-const PAGE_SIZE = 100;
 const DAY_MS = 86_400_000;
 
 export interface SiigoIndexSnapshot {
@@ -88,53 +87,17 @@ export function siigoIndexWindow(syncWindowDays: number, now: number): Reconcile
   };
 }
 
-// Lenient per FV: a malformed one becomes empty fields that F.5 counts as
-// `unreadable`; only a page without `results` fails the read.
-const listedFvSchema = z
-  .object({
-    name: z.unknown(),
-    customer: z.object({ identification: z.unknown() }).partial().nullable().optional(),
-    total: z.unknown(),
-    date: z.unknown(),
-    observations: z.unknown(),
-  })
-  .partial();
-const listPageSchema = z.object({ results: z.array(z.unknown()) });
-
-const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
-
-export function toIndexedInvoice(raw: unknown): SiigoIndexedInvoice {
-  const fv = listedFvSchema.safeParse(raw);
-  if (!fv.success) return { name: "", customerIdentification: "", total: NaN, date: "" };
-  const d = fv.data;
-  return {
-    name: text(d.name),
-    customerIdentification: text(d.customer?.identification),
-    total: typeof d.total === "number" ? d.total : NaN,
-    date: text(d.date),
-    observations: typeof d.observations === "string" ? d.observations : null,
-  };
-}
-
 /** Pages of `GET /v1/invoices` in `window`, in order, until a short page or the cap. Any failure throws. */
 export const readSiigoInvoiceWindow: SiigoIndexReader = async (window, deadline) => {
   const query = windowQuery(window);
   const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
-  const invoices: SiigoIndexedInvoice[] = [];
-  for (let page = 1; page <= SIIGO_INDEX_MAX_PAGES; page++) {
-    const body = await getSiigoJson(
-      `/v1/invoices?${query}&page=${page}&page_size=${PAGE_SIZE}`,
-      accessToken,
-      partnerId,
-      deadline,
-      "el listado de facturas",
-    );
-    const parsed = listPageSchema.safeParse(body);
-    if (!parsed.success) throw new SiigoApiError("invalid_payload", "El listado de facturas de Siigo no tiene el formato esperado.");
-    for (const raw of parsed.data.results) invoices.push(toIndexedInvoice(raw));
-    if (parsed.data.results.length < PAGE_SIZE) return { invoices, complete: true };
+  const get = (path: string) => getSiigoJson(path, accessToken, partnerId, deadline, "el listado de facturas");
+  try {
+    return await readInvoicePages(`/v1/invoices?${query}&`, get, SIIGO_INDEX_MAX_PAGES);
+  } catch (err) {
+    if (err instanceof InvalidInvoiceListingError) throw new SiigoApiError("invalid_payload", err.message);
+    throw err;
   }
-  return { invoices, complete: false };
 };
 
 /** A poll that joined the leader's read and ran out of its own time first. */

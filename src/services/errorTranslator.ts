@@ -561,7 +561,9 @@ export function translateSiigoError(error: unknown): TranslatedError {
       error.code === "before_billing_start" ||
       error.code === "settings_missing" ||
       // F.8a — «check Siigo Nube first»; the drawer's dialog (F.8) answers it before this text shows.
-      error.code === "external_invoice_match"
+      error.code === "external_invoice_match" ||
+      // F.8 — more hand-made FVs than one confirmation carries: «revise en Siigo Nube y avise».
+      error.code === "external_invoice_match_too_many"
     ) {
       return {
         code: error.code,
@@ -570,6 +572,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
         quickAction: "none",
         retryable: false,
       };
+    }
+    // F.8 — the live Siigo search could not be trusted: the server's text («reintente»), and the button stays.
+    if (error.code === "external_check_unavailable") {
+      return { code: error.code, message: error.message, severity: "warning", quickAction: "none", retryable: true };
     }
     const entry = ERROR_TRANSLATIONS[error.code] ?? DEFAULT_TRANSLATION;
     return { code: error.code, detail: error.message, ...entry };

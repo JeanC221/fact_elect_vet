@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { hasEmissionMarker } from "@/mappers/emissionMarker";
 import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
 import { formatColombiaDate, toCents } from "@/schemas/provet";
@@ -7,7 +8,7 @@ import { formatColombiaDate, toCents } from "@/schemas/provet";
  * invoice made by hand in Siigo Nube? Pure: the Siigo index (F.6) and the rows
  * come in. Heuristic: a warning plus a confirmation at emission (F.8), never a
  * hard block. A row and an FV match when all three hold:
- * - same customer document (digits only; a NIT also with or without its DV);
+ * - same customer document (letters and digits; a NIT on its digits, with or without its DV);
  * - same total to the cent (Q3: exact; F.0 measured #16471 equal);
  * - |Siigo `date` − Provet finalization day| ≤ 1, both in Colombia time.
  * An FV is never «consumed»: one matching two rows leaves both ambiguous, so
@@ -63,6 +64,13 @@ const MAX_NIT_DIGITS = 15;
 export const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 
 const digits = (raw: string | null | undefined): string => (raw ?? "").replace(/\D/g, "");
+/**
+ * Comparable document: uppercase letters and digits only (dots, dashes, spaces
+ * dropped). Keeps the letters of a passport, PEP or foreign document — digits
+ * only would turn «AB123456» into another person's «123456» (F.8 review #1).
+ * A NIT is still compared on its digits (`documentKeys`).
+ */
+const docKey = (raw: string | null | undefined): string => (raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 /** Day number of a `yyyy-MM-dd`, or `null` when it is not a real calendar day. */
 export function dayNumber(day: string | null | undefined): number | null {
@@ -105,7 +113,7 @@ function indexInvoices(invoices: readonly SiigoIndexedInvoice[]): IndexedInvoice
   for (const fv of invoices) {
     // App-made FVs are excluded whatever else they carry (invoice_claims covers them).
     if (hasEmissionMarker(fv.observations)) continue;
-    const doc = digits(fv.customerIdentification);
+    const doc = docKey(fv.customerIdentification);
     const day = dayNumber(fv.date);
     const name = fv.name?.trim();
     if (!name || !doc || day === null || !Number.isFinite(fv.total)) {
@@ -125,17 +133,30 @@ function indexInvoices(invoices: readonly SiigoIndexedInvoice[]): IndexedInvoice
 
 interface Candidates { names: string[]; dated: boolean; generic: boolean }
 
-/** Documents a row's FV may carry: itself, and for a NIT with or without its DV. */
-const rowKeys = (row: ExternalMatchRow, doc: string): string[] => (row.isNit ? nitKeys(doc) : [doc]);
+/**
+ * Documents an FV of this customer may carry, as `docKey`: itself, and for a
+ * NIT (digits only) with or without its DV. Empty when nothing comparable is
+ * left. The one rule for the queue mark (F.5) and the live search (F.8).
+ */
+export function documentKeys(customerIdentification: string, isNit: boolean): string[] {
+  if (isNit) {
+    const doc = digits(customerIdentification);
+    return doc ? nitKeys(doc) : [];
+  }
+  const doc = docKey(customerIdentification);
+  return doc ? [doc] : [];
+}
+
+const rowKeys = (row: ExternalMatchRow): string[] => documentKeys(row.customerIdentification, row.isNit);
 
 /** FVs one row matches before collisions. A generic FV is a candidate for any document. */
 function candidatesFor(row: ExternalMatchRow, byDoc: Map<string, IndexedEntry[]>): Candidates {
-  const doc = digits(row.customerIdentification);
+  const own = rowKeys(row);
   const day = finalizedDay(row.finalizedAt);
   const found = new Map<string, boolean>();
-  if (doc && Number.isFinite(row.total)) {
+  if (own.length > 0 && Number.isFinite(row.total)) {
     const cents = toCents(row.total);
-    const keys = new Set([...rowKeys(row, doc), GENERIC_DOCUMENT]);
+    const keys = new Set([...own, GENERIC_DOCUMENT]);
     for (const key of keys) {
       for (const fv of byDoc.get(key) ?? []) {
         // No usable finalization day: total + document only, and never «one» (below).
@@ -144,7 +165,7 @@ function candidatesFor(row: ExternalMatchRow, byDoc: Map<string, IndexedEntry[]>
     }
   }
   const names = [...found.keys()].sort(byNumber);
-  return { names, dated: day !== null, generic: doc === GENERIC_DOCUMENT || [...found.values()].some(Boolean) };
+  return { names, dated: day !== null, generic: own.includes(GENERIC_DOCUMENT) || [...found.values()].some(Boolean) };
 }
 
 /**
@@ -174,9 +195,39 @@ export function matchExternalInvoices(
   const uncertain = new Set<string>();
   if (unreadable > 0) {
     for (const row of rows) {
-      const doc = digits(row.customerIdentification);
-      if (unreadableDocs === null || !doc || rowKeys(row, doc).some((k) => unreadableDocs.has(k))) uncertain.add(row.id);
+      const keys = rowKeys(row);
+      if (unreadableDocs === null || keys.length === 0 || keys.some((k) => unreadableDocs.has(k))) uncertain.add(row.id);
     }
   }
   return { byRow, unreadable, uncertain };
+}
+
+/**
+ * One FV of a `GET /v1/invoices` listing → `SiigoIndexedInvoice` (F.6 index, F.8 live search).
+ * Lenient per FV: a malformed one becomes empty fields that F.5 counts as
+ * `unreadable`; only a page without `results` fails the read.
+ */
+const listedFvSchema = z
+  .object({
+    name: z.unknown(),
+    customer: z.object({ identification: z.unknown() }).partial().nullable().optional(),
+    total: z.unknown(),
+    date: z.unknown(),
+    observations: z.unknown(),
+  })
+  .partial();
+
+const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+
+export function toIndexedInvoice(raw: unknown): SiigoIndexedInvoice {
+  const fv = listedFvSchema.safeParse(raw);
+  if (!fv.success) return { name: "", customerIdentification: "", total: NaN, date: "" };
+  const d = fv.data;
+  return {
+    name: text(d.name),
+    customerIdentification: text(d.customer?.identification),
+    total: typeof d.total === "number" ? d.total : NaN,
+    date: text(d.date),
+    observations: typeof d.observations === "string" ? d.observations : null,
+  };
 }

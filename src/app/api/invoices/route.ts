@@ -44,7 +44,7 @@ import { writeAuditEvent } from "@/services/auditLog";
 import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
-import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
+import { invoiceRequestSchema, externalInvoiceMatchError, MAX_EXTERNAL_MATCHES, unconfirmedExternalMatches } from "@/schemas/invoiceRequest";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
@@ -52,6 +52,8 @@ import { stampSendFor, type EnvironmentMode } from "@/mappers/credentials";
 import { readCredentialsConfig, storedEmissionMode } from "@/services/emissionModeStore";
 import { readBillingStart, BillingStartStoreError } from "@/services/billingStartStore";
 import { classifyFinalizedAt } from "@/mappers/billingCutoff";
+import { ExternalCheckUnavailableError, findExternalMatches, siigoGet } from "@/services/siigoLiveMatch";
+import { identificationTypeBySiigoCode } from "@/mappers/identificationTypes";
 import { toCents } from "@/schemas/provet";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -439,6 +441,20 @@ const emissionNotStartedTimeBudget = () =>
     { status: 503 },
   );
 
+/** F.8 — 503 of a live Siigo search that cannot be trusted (mockup F-10). */
+const EXTERNAL_CHECK_UNAVAILABLE_MESSAGE =
+  "No se pudo verificar en Siigo si esta venta ya se facturó en Siigo Nube. Reintente en un momento. " +
+  "No se envió nada a Siigo y la consulta no quedó bloqueada.";
+
+/** F.8 — 409 when the live search finds more FVs than one confirmation may carry (`MAX_EXTERNAL_MATCHES`). */
+function externalMatchTooManyMessage(consultationId: string, count: number): string {
+  return (
+    `Siigo tiene ${count} facturas del mismo cliente, por el mismo total y de esos días, para la consulta #${consultationId}: ` +
+    "son demasiadas para confirmarlas desde aquí. Revise en Siigo Nube y avise al administrador. " +
+    "No se envió nada a Siigo y la consulta no quedó bloqueada."
+  );
+}
+
 async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   const deadline = createDeadline(REQUEST_BUDGET_MS);
   const guard = await requireSession(req);
@@ -478,7 +494,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   let postRefused = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload, netConfirmed, history } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
     // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
@@ -709,6 +725,31 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // consultation and must not leave a claim behind that blocks the retry.
     const { accessToken, partnerId } = await getSiigoAccessToken(undefined, deadline);
 
+    // F.8 (§19.2-B) — live Siigo search, no cache, before the claim: an FV of
+    // this customer, total and day made by hand in Siigo Nube (R-F5: the
+    // queue's index can be minutes old). Heuristic, so not a hard block: the
+    // request goes on only when it confirms EXACTLY the set found now (F.8a).
+    // A search that cannot be trusted is a 503 (Q4), never «nothing found».
+    const payloadTotal = payload.payments.reduce((sum, p) => sum + p.value, 0);
+    const found = await findExternalMatches(
+      {
+        customerIdentification: payload.customer.identification,
+        isNit: identificationTypeBySiigoCode(payload.customer.id_type)?.key === "NIT",
+        totals: [provetTotal, payloadTotal],
+        finalizedAt: ordinaryInvoice.invoice_date ?? null,
+      },
+      siigoGet(accessToken, partnerId, deadline),
+    );
+    if (found.length > MAX_EXTERNAL_MATCHES) {
+      // F.8a: a set the dialog cannot echo whole could never be confirmed; never cut it.
+      return NextResponse.json({ error: { code: "external_invoice_match_too_many", message: externalMatchTooManyMessage(consultationId, found.length) } }, { status: 409 });
+    }
+    if (unconfirmedExternalMatches(found.map((m) => m.name), confirmedExternalMatches) !== null) {
+      return NextResponse.json(externalInvoiceMatchError(consultationId, found), { status: 409 });
+    }
+    // Recorded once this attempt holds the claim (below): a request refused after this point emitted nothing.
+    const confirmedMatches = found.map((m) => m.name);
+
     // Task 1.5 — the first POST gets its own 120 s ceiling clamped so that a
     // reconciliation still fits after it. Checked BEFORE the claim: if not
     // even a short POST fits, nothing is sent and nothing is claimed.
@@ -719,6 +760,21 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // never reach Siigo — the losing request stops here, not after stamping.
     attempt = await acquireInvoiceClaim(consultationId, emissionKey, actorUserId);
     const claimed = attempt;
+    if (confirmedMatches.length > 0) {
+      // F.8 — the person checked Siigo Nube and chose to emit anyway; one event per attempt that holds the claim.
+      schedule(() =>
+        writeAuditEvent({
+          event: "invoice.external_match_confirmed",
+          outcome: "ok",
+          actor_role: guard.payload.admin ? "admin" : "employee",
+          actor_user_id: actorUserId,
+          code: "confirmed",
+          consultation_id: claimed.consultationId,
+          detail: { matches: confirmedMatches },
+          vercel_id: req.headers.get("x-vercel-id"),
+        }),
+      );
+    }
 
     const rateLimitWaits = { count: 0 };
     let response: SiigoInvoiceResponse;
@@ -791,6 +847,14 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof BeforeBillingStartError) {
       return NextResponse.json({ error: { code: "before_billing_start", message: err.message } }, { status: 409 });
+    }
+    // F.8 — the live Siigo search could not be trusted (read failed, more FVs
+    // than it reads, or one it cannot read). Before the claim: nothing sent,
+    // nothing held. Out of request time it is the usual pre-claim 503.
+    if (err instanceof ExternalCheckUnavailableError) {
+      if (deadline.expired()) return emissionNotStartedTimeBudget();
+      console.error(`[invoices] búsqueda en vivo en Siigo no verificable (${err.reason}) para la consulta ${consultationId}:`, err.cause ?? "");
+      return NextResponse.json({ error: { code: "external_check_unavailable", message: EXTERNAL_CHECK_UNAVAILABLE_MESSAGE } }, { status: 503 });
     }
     if (err instanceof EmissionFullyReversedError) {
       return NextResponse.json({ error: { code: "consultation_fully_reversed", message: err.message } }, { status: 409 });

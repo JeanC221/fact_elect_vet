@@ -9,7 +9,6 @@ import {
   externalMatchesFor,
   readSiigoInvoiceWindow,
   siigoIndexWindow,
-  toIndexedInvoice,
   SIIGO_INDEX_MAX_PAGES,
   SIIGO_INDEX_MAX_STALE_MS,
   SIIGO_INDEX_RETRY_MS,
@@ -19,6 +18,7 @@ import {
   type SiigoIndexReader,
   type SiigoIndexSnapshot,
 } from "./siigoInvoiceIndex";
+import { toIndexedInvoice } from "@/mappers/siigoExternalMatch";
 import { createDeadline } from "./httpTimeout";
 import { SiigoApiError } from "./siigoApi";
 import { getSiigoAccessToken } from "./siigoAuth";

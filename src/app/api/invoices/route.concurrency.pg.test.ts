@@ -51,6 +51,12 @@ vi.mock("@/services/provetApi", async (importOriginal) => ({
   fetchCreditNotesForConsultation: vi.fn(async () => []),
   fetchInvoiceRowsForInvoices: vi.fn(),
 }));
+// F.8 — the live Siigo search reads a fake Siigo: an empty listing unless a test says otherwise.
+vi.mock("@/services/siigoLiveMatch", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoLiveMatch")>("@/services/siigoLiveMatch");
+  return { ...actual, siigoGet: vi.fn(() => async () => ({ results: [] })) };
+});
+
 vi.mock("@/services/siigoApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/siigoApi")>();
   return {

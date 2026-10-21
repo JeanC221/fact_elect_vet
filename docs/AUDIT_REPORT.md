@@ -10298,6 +10298,35 @@ busca en Siigo ni lee el campo** (eso es F.8). `/code-review high` va junto con 
 Siguiente: **F.8** (búsqueda en vivo en `POST /api/invoices` antes del claim + diálogo del cajón + auditoría
 `invoice.external_match_confirmed`), con `/code-review high` sobre F.8a + F.8.
 
+### 19.17 Resultado de F.8 (2026-10-21)
+
+Arrancada con la orden «Empieza a desarrollar la microtarea F.8 del PLAN» de Jean. Servidor y diálogo en la misma
+sesión (Opus); `/code-review high` sobre F.8a + F.8.
+
+| Pieza | Qué quedó |
+|---|---|
+| Búsqueda en vivo | `src/services/siigoLiveMatch.ts` (`findExternalMatches`). **Módulo aparte** de `siigoInvoiceIndex.ts`, no `liveMatches` dentro de él como decía el plan: la ruta de emisión no puede alcanzar `ttlFlight` ni las cachés de la cola (`queueReadCache.test.ts`). `GET /v1/invoices?customer_identification=<doc>` (SG2), **sin filtro de fecha** (combinado no medido, §1.19), ≤ 3 páginas por variante; NIT con y sin DV en **paralelo**. Regla F.5 sobre lo leído (documento, total al centavo de Provet **o** del payload, ±1 día de `invoice_date`) |
+| Cuándo no se confía | Lectura fallida (incluido un 2.º 429), página llena en la 3.ª (cliente con > 300 FV), FV del cliente ilegible o que el 409 no puede mostrar, documento sin nada comparable → `ExternalCheckUnavailableError` → **503 `external_check_unavailable`** (Q4), antes del claim. Sin tiempo → el 503 `emission_not_started_time_budget` de siempre |
+| Ruta | `POST /api/invoices`: después de la autenticación de Siigo y **antes** del presupuesto del primer POST y del claim. Coincidencia sin confirmar o confirmación ≠ conjunto actual → **409 `external_invoice_match`** (F.8a); > 50 FV → **409 `external_invoice_match_too_many`** (nunca una lista cortada). 429 → una espera (`RateLimitWait` de `getSiigoJson`) |
+| Auditoría | `invoice.external_match_confirmed` (`ok`, `confirmed`, solo números de FV en `detail.matches`) **una vez por intento que toma el claim**; nada si el claim lo tiene otro o se rechaza antes. Códigos nuevos `blocked`: `external_invoice_match_too_many` (409), `external_check_unavailable` (503) |
+| Diálogo | `src/components/ExternalInvoiceMatchDialog.tsx` sobre `ConfirmDialog` (mockup F-09): factura, fecha `dd/MM/yyyy`, total; casilla «Revisé Siigo Nube: esta consulta no está en FV-… ni en FV-…»; «Emitir de todos modos» apagado hasta marcarla; «No emitir». Un conjunto nuevo del servidor lo remonta sin marcar. `page.tsx` lo abre con el 409 (no es error: no pinta el cajón en rojo) y reenvía con `confirmedExternalMatches` |
+| Cajón | `external_check_unavailable` → texto del servidor, reintentable (F-10); `external_invoice_match_too_many` → texto del servidor, no reintentable |
+| F.5 tocada (review #1) | Documento comparable = **letras y dígitos** en mayúsculas (`docKey`), NIT en dígitos con/sin DV. Antes solo dígitos: un pasaporte «AB123456» casaba con la cédula «123456» de otra persona, y uno sin dígitos ni se buscaba. `documentKeys` es la única regla de variantes (marca de la cola y búsqueda en vivo) |
+| Paginación compartida (review #8) | `readInvoicePages` (en `siigoLiveMatch.ts`) la usan el índice (F.6) y la búsqueda en vivo; `toIndexedInvoice` vive en `siigoExternalMatch.ts` |
+| Tests | Ruta +12 (sin FV → emite y 1 GET filtrado; coincidencia → 409 con número/día/total y sin documento; confirmación igual → emite y audita; FV nueva → 409; confirmación sin hallazgo ignorada; total distinto y `FEV:` no casan; FV a 2 días no casa; lectura fallida / truncado / ilegible → 503 sin claim; > 50 → 409 sin lista; 429 → una espera; claim ajeno → sin evento). Servicio +12 (NIT ±DV en paralelo, totales de Provet y payload, pasaporte, sin documento, nombre > 60, día con espacios, `FEV:`). Diálogo y textos +9. `.pg` 116/116 en Postgres 16 |
+
+`/code-review high` (F.8a + F.8): 10 hallazgos. Aplicados 8: #1 (documentos alfanuméricos), #2 (filtro de fecha combinado
+no medido → quitado), #3 (FV que el 409 no puede mostrar → 503, no 400 `invalid_payload`), #5 (el diálogo tapaba errores
+tempranos del envío → se cierra), #6 (variantes de NIT en paralelo), #7 (evento de confirmación solo con claim), #8/#9/#10
+(paginación y regla de documento únicas; sin reexportes). **Pendientes, a conciencia:**
+- **#4 — FV a «consumidor final» (`222222222222`) no se buscan en vivo.** Sin filtro de fecha medido, ese listado (todas
+  las ventas a consumidor final) llena las 3 páginas y bloquearía **toda** emisión. Cubre la marca de la cola (≤ 5 min,
+  «Posible…»). Cerrarlo exige medir `customer_identification` + `created_start` combinados (añadir a un sondeo F.0).
+- **Presupuesto de GET:** un NIT cuesta 2–3 GET por emisión (§19.2-B decía ≤ 3 en total); en paralelo, sin coste de tiempo.
+- **Cliente con > 300 FV** → 503 en cada emisión de ese cliente hasta medir el filtro combinado. No medido cuántos hay.
+
+Siguiente: **F.9** (docs y checklist; C-10b «Fijar fecha de corte» antes de C-11).
+
 ---
 
 ## R. Registro de ejecución

@@ -68,6 +68,8 @@ export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
 export const AUDIT_DETAIL_SCHEMAS = {
   "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool }).partial().strict(),
+  // F.8 — the hand-made Siigo FVs the user checked before emitting anyway (FV numbers only, never the customer).
+  "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50) }).partial().strict(),
   "annulment.emit": z.object({ persisted: bool, annulledOriginal: bool }).partial().strict(),
   "partial_credit_note.emit": z.object({ persisted: bool }).partial().strict(),
   "claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),
@@ -217,6 +219,9 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   settings_missing: { status: 503, outcome: "blocked" },
   // F.8a — the live Siigo search found an FV the request did not confirm.
   external_invoice_match: { status: 409, outcome: "blocked" },
+  // F.8 — more FVs than one confirmation may carry; the live search could not be trusted.
+  external_invoice_match_too_many: { status: 409, outcome: "blocked" },
+  external_check_unavailable: { status: 503, outcome: "blocked" },
   consultation_already_claimed: { status: 409, outcome: "blocked" },
   no_provet_invoice: { status: 409, outcome: "blocked" },
   ambiguous_consultation_invoice: { status: 409, outcome: "blocked" },

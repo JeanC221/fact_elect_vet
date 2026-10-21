@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { externalMarkView, isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
+import { externalMarkView, externalMatchDialogText, isExternallyInvoiced, siigoDayLabel, siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 
@@ -50,5 +50,25 @@ describe("siigoIndexNotice (F.7)", () => {
   });
   it("unreadable FVs → warning", () => {
     expect(siigoIndexNotice(meta({ unreadable: 2 }), NOW)?.title).toContain("no se pudieron leer");
+  });
+});
+
+describe("externalMatchDialogText (F.8, mockup F-09)", () => {
+  it("one FV: singular lead and «no está en FV»", () => {
+    expect(externalMatchDialogText(["FV-3-20422"])).toEqual({
+      lead: "Siigo tiene una factura del mismo cliente por el mismo total, de esos días:",
+      check: "Revisé Siigo Nube: esta consulta no está en FV-3-20422.",
+    });
+  });
+  it("two or more: counted lead and «… ni en …»", () => {
+    expect(externalMatchDialogText(["FV-3-1", "FV-3-2"]).check).toBe("Revisé Siigo Nube: esta consulta no está en FV-3-1 ni en FV-3-2.");
+    expect(externalMatchDialogText(["FV-3-1", "FV-3-2", "FV-3-3"])).toEqual({
+      lead: "Siigo tiene 3 facturas del mismo cliente por el mismo total, de esos días:",
+      check: "Revisé Siigo Nube: esta consulta no está en FV-3-1, FV-3-2 ni en FV-3-3.",
+    });
+  });
+  it("siigoDayLabel: yyyy-MM-dd → dd/MM/yyyy, anything else unchanged", () => {
+    expect(siigoDayLabel("2026-10-21")).toBe("21/10/2026");
+    expect(siigoDayLabel("21/10/2026")).toBe("21/10/2026");
   });
 });

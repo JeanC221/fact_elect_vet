@@ -259,6 +259,12 @@ vi.mock("@/services/invoiceReconciliation", async () => {
   return { ...actual, reconcileInvoice: vi.fn() };
 });
 
+// F.8 — the live Siigo search reads a fake Siigo: an empty listing unless a test says otherwise.
+vi.mock("@/services/siigoLiveMatch", async () => {
+  const actual = await vi.importActual<typeof import("@/services/siigoLiveMatch")>("@/services/siigoLiveMatch");
+  return { ...actual, siigoGet: vi.fn(() => async () => ({ results: [] })) };
+});
+
 vi.mock("@/services/siigoApi", async () => {
   const actual = await vi.importActual<typeof import("@/services/siigoApi")>("@/services/siigoApi");
   return { ...actual, submitInvoice: vi.fn() };
@@ -271,6 +277,7 @@ import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInv
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { siigoGet } from "@/services/siigoLiveMatch";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
   reconcileInvoice,
@@ -2975,5 +2982,149 @@ describe("POST /api/invoices — task 8.10: the session's staff member on the cl
 
     expect(res.status).toBe(200);
     expect(db.invoices.get("INV-ACT")?.[13]).toBe(STAFF_ID);
+  });
+});
+
+describe("POST /api/invoices — F.8: live Siigo search before the claim", () => {
+  const stamped = { id: "INV-F8", number: 901, cufe: "CUFE-F8", status: "Accepted" as const, observations: undefined };
+  const doc = validPayload.customer.identification;
+  const fv = (name: string, over: Record<string, unknown> = {}) => ({
+    name, customer: { identification: doc }, total: EXPECTED_TOTAL, date: "2026-10-20", observations: "", ...over,
+  });
+  /** A fake Siigo answering every page with `pages[i]` (the last one repeats); records the paths. */
+  const fakeSiigo = (...pages: unknown[][]) => {
+    const paths: string[] = [];
+    vi.mocked(siigoGet).mockReturnValue(async (path: string) => {
+      paths.push(path);
+      return { results: pages[Math.min(paths.length - 1, pages.length - 1)] };
+    });
+    return paths;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+  });
+
+  /** Nothing claimed, nothing posted to Siigo, no history row. */
+  async function expectNotEmitted(body: unknown, status: number, code: string) {
+    const res = await POST(makeRequest(body));
+    const json = await res.json();
+    expect(res.status).toBe(status);
+    expect(json.error.code).toBe(code);
+    expect(claims.size).toBe(0);
+    expect(db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"))).toBe(false);
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(db.invoices.size).toBe(0);
+    return json.error;
+  }
+
+  it("no FV of this customer → emits; one GET filtered by the customer's document, before the claim", async () => {
+    const paths = fakeSiigo([]);
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toContain(`customer_identification=${doc}`);
+    expect(paths[0]).toContain("page=1&page_size=100");
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+  });
+
+  it("a hand-made FV of the same customer and total, unconfirmed → 409 external_invoice_match with number, day and total", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    const error = await expectNotEmitted(validBody, 409, "external_invoice_match");
+    expect(error.matches).toEqual([{ name: "FV-3-19861", date: "2026-10-20", total: EXPECTED_TOTAL }]);
+    expect(error.message).toContain("FV-3-19861");
+    expect(error.message).toContain("no quedó bloqueada");
+    expect(JSON.stringify(error)).not.toContain(doc);
+  });
+
+  it("the same set confirmed → emits and records invoice.external_match_confirmed (FV numbers only)", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: [" FV-3-19861 "] }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+    await Promise.allSettled(audit.inflight.splice(0));
+    const confirmed = audit.events.map((e) => e.event as Record<string, unknown>).find((e) => e.event === "invoice.external_match_confirmed");
+    expect(confirmed).toMatchObject({
+      outcome: "ok", code: "confirmed", consultation_id: CONSULTATION_ID, detail: { matches: ["FV-3-19861"] },
+    });
+    expect(JSON.stringify(confirmed)).not.toContain(doc);
+  });
+
+  it("an FV that appeared after the confirmation → 409 again, naming the whole set", async () => {
+    fakeSiigo([fv("FV-3-19861"), fv("FV-3-19870")]);
+    const error = await expectNotEmitted({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }, 409, "external_invoice_match");
+    expect(error.matches.map((m: { name: string }) => m.name)).toEqual(["FV-3-19861", "FV-3-19870"]);
+  });
+
+  it("a confirmation with nothing found is ignored; an FV of another total or app-made (FEV:) does not match", async () => {
+    fakeSiigo([fv("FV-3-1", { total: EXPECTED_TOTAL + 0.01 }), fv("FV-3-2", { observations: "FEV:abc Consulta Provet #1" })]);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: ["FV-3-99"] }));
+    expect(res.status).toBe(200);
+    await Promise.allSettled(audit.inflight.splice(0));
+    expect(audit.events.some((e) => (e.event as Record<string, unknown>).event === "invoice.external_match_confirmed")).toBe(false);
+  });
+
+  it("with a finalization day, an FV two days later does not match (±1 day rule; no date filter sent)", async () => {
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+      { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: "2026-10-20T10:00:00-05:00" },
+    ]);
+    const paths = fakeSiigo([fv("FV-3-5", { date: "2026-10-22" })]);
+    const res = await POST(makeRequest(validBody));
+    expect(res.status).toBe(200);
+    expect(paths[0]).not.toMatch(/created_|date_/);
+  });
+
+  it("confirmed, but the claim is held by another request → no «confirmed» event (nothing was emitted)", async () => {
+    fakeSiigo([fv("FV-3-19861")]);
+    claims.set(CONSULTATION_ID, { consultation_id: CONSULTATION_ID, status: "emitted", invoice_id: "INV-OTHER" } as never);
+    const res = await POST(makeRequest({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }));
+    expect(res.status).toBe(409);
+    await Promise.allSettled(audit.inflight.splice(0));
+    expect(audit.events.some((e) => (e.event as Record<string, unknown>).event === "invoice.external_match_confirmed")).toBe(false);
+  });
+
+  it.each([
+    ["the read fails", () => vi.mocked(siigoGet).mockReturnValue(async () => { throw new SiigoApiError("default", "HTTP 500", 500); })],
+    ["more pages than it reads (truncated)", () => fakeSiigo(Array.from({ length: 100 }, (_, i) => fv(`FV-3-${1000 + i}`, { total: 1 })))],
+    ["an FV of this customer it cannot read", () => fakeSiigo([{ name: "FV-3-7", customer: { identification: doc }, total: "80000", date: "2026-10-20" }])],
+  ])("%s → 503 external_check_unavailable, nothing claimed or sent", async (_case, arrange) => {
+    arrange();
+    const error = await expectNotEmitted(validBody, 503, "external_check_unavailable");
+    expect(error.message).toContain("No se envió nada a Siigo");
+  });
+
+  it("more FVs than one confirmation may carry → 409 external_invoice_match_too_many, never a cut list", async () => {
+    fakeSiigo(Array.from({ length: 51 }, (_, i) => fv(`FV-3-${2000 + i}`)));
+    const error = await expectNotEmitted(validBody, 409, "external_invoice_match_too_many");
+    expect(error.message).toContain("51 facturas");
+    expect(error.matches).toBeUndefined();
+  });
+
+  it("a Siigo 429 on the search → one wait (RateLimitWait), then the answer", async () => {
+    const actual = await vi.importActual<typeof import("@/services/siigoLiveMatch")>("@/services/siigoLiveMatch");
+    vi.mocked(siigoGet).mockImplementation(actual.siigoGet);
+    const waits: number[] = [];
+    const timers = instantTimers((ms) => waits.push(ms));
+    vi.mocked(fetchWithTimeout)
+      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers({ "Retry-After": "1" }) } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => ({ results: [fv("FV-3-19861")] }) } as Response);
+    try {
+      const error = await expectNotEmitted(validBody, 409, "external_invoice_match");
+      expect(error.matches).toHaveLength(1);
+      expect(vi.mocked(fetchWithTimeout)).toHaveBeenCalledTimes(2);
+      expect(waits.filter((ms) => ms >= 1000)).toHaveLength(1);
+    } finally {
+      timers.mockRestore();
+    }
   });
 });

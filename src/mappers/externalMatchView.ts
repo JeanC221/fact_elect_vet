@@ -68,3 +68,32 @@ export function siigoIndexNotice(meta: SiigoIndexMeta | null | undefined, now: n
   }
   return null;
 }
+
+/** F.8 — the dialog of mockup F-09 for a 409 `external_invoice_match`. */
+export interface ExternalMatchDialogText {
+  lead: string;
+  /** The checkbox the user must tick before «Emitir de todos modos». */
+  check: string;
+}
+
+/** «FV-a», «FV-a ni en FV-b», «FV-a, FV-b ni en FV-c». */
+function listNi(names: readonly string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} ni en ${names[names.length - 1]}`;
+}
+
+export function externalMatchDialogText(names: readonly string[]): ExternalMatchDialogText {
+  const one = names.length === 1;
+  return {
+    lead: one
+      ? "Siigo tiene una factura del mismo cliente por el mismo total, de esos días:"
+      : `Siigo tiene ${names.length} facturas del mismo cliente por el mismo total, de esos días:`,
+    check: `Revisé Siigo Nube: esta consulta no está en ${listNi(names)}.`,
+  };
+}
+
+/** Siigo's `yyyy-MM-dd` as the clinic reads it (`dd/MM/yyyy`); anything else unchanged. */
+export function siigoDayLabel(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : day;
+}
