@@ -1,0 +1,178 @@
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  AYUDA_PENDIENTE,
+  DIA_RECEPCION,
+  GLOSARIO,
+  NOTA_PERSONAL_ADMIN,
+  PANTALLAS,
+  REGLA_DE_ORO,
+  RUTINA_ADMIN,
+  TEXTO_EN_REVISION,
+  pantallasDe,
+  pendientesDeRevision,
+  terminoPorId,
+  terminosVisibles,
+  textoPlano,
+  trozosDeTexto,
+  type AyudaPantalla,
+} from "@/content/ayuda";
+
+const SRC = path.resolve(__dirname, "..");
+
+function archivos(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = path.join(dir, n);
+    return statSync(p).isDirectory() ? archivos(p) : /\.(ts|tsx)$/.test(n) && !/\.test\./.test(n) && !p.endsWith(path.join("content", "ayuda.ts")) ? [p] : [];
+  });
+}
+const FUENTES = archivos(SRC);
+const CODIGO = FUENTES.map((f) => readFileSync(f, "utf8")).join("\n");
+
+/** Pantallas cuya ayuda no cuelga de un botón propio: se leen en el panel de otra pantalla y en /ayuda. */
+const SOLO_EN_LA_GUIA = ["anular", "pagos"];
+
+const TODOS_LOS_TEXTOS = (): string[] => [
+  ...DIA_RECEPCION,
+  ...RUTINA_ADMIN,
+  NOTA_PERSONAL_ADMIN,
+  REGLA_DE_ORO,
+  ...PANTALLAS.flatMap((p) => [p.titulo, p.paraQue, ...p.pasos, ...p.fallas, ...(p.nota ? [p.nota] : [])]),
+  ...GLOSARIO.map((t) => t.globo),
+];
+
+describe("ayuda · cada pantalla tiene su ayuda", () => {
+  it("ids únicos y con las dos guías", () => {
+    const ids = PANTALLAS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(pantallasDe("recepcion").map((p) => p.id)).toEqual(["cola", "facturar", "historial", "anular", "notas", "entrar"]);
+    expect(pantallasDe("admin").map((p) => p.id)).toEqual(["conexiones", "inicio", "credenciales", "catalogo", "paneles", "pagos"]);
+  });
+
+  it("toda pantalla (salvo las de la guía) tiene su botón «¿Cómo funciona?» montado en el código", () => {
+    for (const p of PANTALLAS.filter((x) => !SOLO_EN_LA_GUIA.includes(x.id))) {
+      const montada = CODIGO.includes(`pantalla="${p.id}"`) || CODIGO.includes(`pantallaPorId("${p.id}")`);
+      expect(montada, `la pantalla «${p.id}» no tiene AyudaBoton ni panel de ayuda`).toBe(true);
+    }
+  });
+
+  it("estructura fija: 1 línea, 3-5 pasos, 1-3 viñetas (menos el panel de paneles y pagos pendiente)", () => {
+    for (const p of PANTALLAS.filter((x) => x.pendienteMotivo === undefined)) {
+      expect(p.paraQue.length, p.id).toBeGreaterThan(0);
+      expect(p.paraQue.split(/(?<=[.!?])\s/).length, `${p.id}: «Para qué sirve» es 1 frase`).toBeLessThanOrEqual(2);
+      if (!p.listaEnVezDePasos) {
+        expect(p.pasos.length, `${p.id} pasos`).toBeGreaterThanOrEqual(3);
+        expect(p.pasos.length, `${p.id} pasos`).toBeLessThanOrEqual(5);
+      }
+      expect(p.fallas.length, `${p.id} fallas`).toBeGreaterThanOrEqual(1);
+      expect(p.fallas.length, `${p.id} fallas`).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("pagos y formas de pago: sin texto, solo «Ayuda pendiente»", () => {
+    const pagos = PANTALLAS.find((p) => p.id === "pagos")!;
+    expect(pagos.pendienteMotivo).toBeTruthy();
+    expect(pagos.pasos).toEqual([]);
+    expect(pagos.estado).toBe("porRevisar");
+  });
+});
+
+describe("ayuda · glosario", () => {
+  it("ids únicos; globo de máximo 2 frases", () => {
+    const ids = GLOSARIO.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const t of GLOSARIO) {
+      expect(t.globo.split(/(?<=[.!?])\s/).length, `${t.id}: globo de más de 2 frases`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("los términos que cita una pantalla están definidos en el glosario", () => {
+    for (const p of PANTALLAS) for (const id of p.terminos ?? []) expect(terminoPorId(id), `${p.id} cita «${id}»`).toBeDefined();
+  });
+
+  it("cada «?» (term=\"…\") del código apunta a un término definido", () => {
+    const usados = [...CODIGO.matchAll(/term="([a-z-]+)"/g)].map((m) => m[1]);
+    expect(usados.length).toBeGreaterThan(0);
+    for (const id of usados) expect(terminoPorId(id), `<AyudaGlobo term="${id}"> no existe en el glosario`).toBeDefined();
+  });
+
+  it("cada término del glosario se llama como en pantalla (nombre exacto en el código)", () => {
+    // «Pruebas / Producción» es la unión de dos etiquetas; «Puesto» y «CUFE» son palabras sueltas del glosario.
+    const sueltas = new Set(["modo", "puesto", "cufe", "revisando", "sin-verificar", "emitiendo"]);
+    for (const t of GLOSARIO.filter((x) => !sueltas.has(x.id))) {
+      expect(CODIGO.toLowerCase(), `«${t.termino}» no sale en ninguna pantalla`).toContain(t.termino.toLowerCase());
+    }
+  });
+});
+
+describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
+  // Nombres en negrita que NO son un botón o estado literal (secciones, rutas, atajos).
+  const NO_LITERALES = new Set(["Cola", "Ajustes → Conexiones", "Emitir factura de $…", "Ajustes", "Conexiones", "Historial"]);
+  it("cada **negrita** existe literal en el código", () => {
+    const faltan: string[] = [];
+    for (const s of TODOS_LOS_TEXTOS()) {
+      for (const t of trozosDeTexto(s).filter((x) => x.negrita)) {
+        const nombre = t.texto.replace(/:$/, "");
+        if (NO_LITERALES.has(nombre)) continue;
+        if (!CODIGO.toLowerCase().includes(nombre.toLowerCase())) faltan.push(nombre);
+      }
+    }
+    expect([...new Set(faltan)]).toEqual([]);
+  });
+
+  it("«Emitir factura de $…» y «Ajustes → Conexiones» existen por partes", () => {
+    expect(CODIGO).toContain("Emitir factura de");
+    expect(CODIGO).toContain("Conexiones");
+  });
+
+  it("negritas balanceadas y sin jerga", () => {
+    const JERGA = /\b(claim|409|idempoten|payload|API|Draft|endpoint|token|JWT)\b/i;
+    for (const s of TODOS_LOS_TEXTOS()) {
+      expect(s.split("**").length % 2, `negrita sin cerrar: ${s}`).toBe(1);
+      expect(JERGA.test(textoPlano(s)), `jerga en: ${s}`).toBe(false);
+    }
+  });
+
+  it("frases cortas (máx. ~25 palabras por frase)", () => {
+    for (const s of TODOS_LOS_TEXTOS()) {
+      for (const frase of textoPlano(s).split(/(?<=[.!?:])\s/)) {
+        expect(frase.split(/\s+/).length, `frase larga: ${frase}`).toBeLessThanOrEqual(25);
+      }
+    }
+  });
+});
+
+describe("ayuda · textos por revisar", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: solo la ayuda de pagos)", () => {
+    // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
+    expect(pendientesDeRevision()).toEqual(["pantalla:pagos"]);
+  });
+
+  it("un término «porRevisar» no sale en las listas de la pantalla", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    const oculto = GLOSARIO.map((t) => (t.id === "por-facturar" ? { ...t, estado: "porRevisar" as const } : t));
+    expect(terminosVisibles(cola, oculto).map((t) => t.id)).not.toContain("por-facturar");
+    expect(terminosVisibles(cola).map((t) => t.id)).toContain("por-facturar");
+    expect(pendientesDeRevision(PANTALLAS, oculto)).toContain("termino:por-facturar");
+  });
+
+  it("textos de apoyo de la interfaz", () => {
+    expect(TEXTO_EN_REVISION).toBe("Texto en revisión");
+    expect(AYUDA_PENDIENTE).toBe("Ayuda pendiente");
+  });
+});
+
+describe("ayuda · negritas", () => {
+  it("trozosDeTexto parte y conserva; un ** suelto no pierde texto", () => {
+    expect(trozosDeTexto("Pulse **Facturar** ya.")).toEqual([
+      { texto: "Pulse ", negrita: false },
+      { texto: "Facturar", negrita: true },
+      { texto: " ya.", negrita: false },
+    ]);
+    expect(trozosDeTexto("a ** b")).toEqual([{ texto: "a ** b", negrita: false }]);
+    expect(textoPlano("Pulse **Facturar**")).toBe("Pulse Facturar");
+  });
+});
+
+export type { AyudaPantalla };

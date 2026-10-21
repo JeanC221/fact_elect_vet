@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { Search } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { AyudaBoton } from "@/components/AyudaBoton";
+import { AyudaGlobo } from "@/components/AyudaGlobo";
 import {
   HISTORY_STATUS_FILTERS,
   type HistoryStatusFilter,
@@ -40,6 +42,7 @@ export function HistoryFilterBar({
         <h2 className="text-base font-semibold text-slate-text">Historial de facturas</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">{subtitle}</span>
         <span className="flex-1" />
+        <AyudaBoton pantalla="historial" />
         <label className="relative min-w-[200px] max-sm:w-full max-sm:basis-full sm:flex-[0_1_340px]">
           <span className="sr-only">Buscar en el historial</span>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
@@ -59,6 +62,7 @@ export function HistoryFilterBar({
           onChange={onStatusChange}
           options={HISTORY_STATUS_FILTERS.map((f) => ({ value: f, label: STATUS_LABELS[f] }))}
         />
+        <span className="text-[13px] text-muted">Estado en la DIAN<AyudaGlobo term="estado-dian" /></span>
       </div>
     </>
   );

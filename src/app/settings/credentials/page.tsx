@@ -7,6 +7,7 @@ import { logoutAction } from "@/app/actions";
 import { CredentialsForm } from "@/components/CredentialsForm";
 import { EmissionModeBadge } from "@/components/EmissionModeTag";
 import { Alert } from "@/components/ui/Alert";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { NavBar } from "@/components/NavBar";
@@ -139,6 +140,7 @@ export default function CredentialsPage() {
         </Link>
         <h1 className="text-lg font-semibold text-slate-text">Credenciales y modo de emisión</h1>
         <span className="flex-1" />
+        <AyudaBoton pantalla="credenciales" />
         <EmissionModeBadge tag={tag} />
         <form action={logoutAction}>
           <Button type="submit" variant="secondary" size="sm">

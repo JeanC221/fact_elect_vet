@@ -18,6 +18,7 @@ import { apiRequest } from "@/services/apiClient";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Field, fieldAria, inputClasses } from "@/components/ui/Field";
 import { PanelCard, SessionExpiredAlert } from "@/components/ui/AdminPanel";
@@ -248,5 +249,5 @@ export function BillingStartCard({ isAdmin }: { isAdmin: boolean }) {
     );
   })();
 
-  return <PanelCard title="Inicio de la app">{body}</PanelCard>;
+  return <PanelCard title="Inicio de la app" actions={<AyudaBoton pantalla="inicio" />}>{body}</PanelCard>;
 }

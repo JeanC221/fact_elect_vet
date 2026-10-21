@@ -8,6 +8,7 @@ import { formatCOP } from "@/mappers/consultationQueue";
 import { Alert } from "@/components/ui/Alert";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 
@@ -87,6 +88,7 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
           </span>
         )}
         <span className="flex-1" />
+        <AyudaBoton pantalla="notas" />
         <Button variant="secondary" size="sm" className="max-lg:h-9" onClick={onRefresh} disabled={isLoading} aria-label="Actualizar notas crédito pendientes">
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" /> Actualizar
         </Button>

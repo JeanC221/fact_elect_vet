@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ChevronRight, KeyRound, List, Lock, ShieldCheck, User, type LucideIcon } from "lucide-react";
 import { NavBar } from "@/components/NavBar";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { HealthCheckStatus } from "@/components/HealthCheckStatus";
 import { BillingStartCard } from "@/components/BillingStartCard";
 import { InvoiceClaimsPanel } from "@/components/InvoiceClaimsPanel";
@@ -60,13 +61,16 @@ export default async function SettingsPage() {
           </Link>
         </div>
 
-        <header className={`w-full ${column}`}>
-          <h1 className="text-lg font-semibold text-slate-text">Ajustes</h1>
-          <p className="text-[13px] text-muted">
-            {isAdmin
-              ? "Conexiones con Provet y Siigo, herramientas de administración y su cuenta."
-              : "Conexiones con Provet y Siigo, y su cuenta."}
-          </p>
+        <header className={`flex w-full items-start justify-between gap-3 ${column}`}>
+          <div>
+            <h1 className="text-lg font-semibold text-slate-text">Ajustes</h1>
+            <p className="text-[13px] text-muted">
+              {isAdmin
+                ? "Conexiones con Provet y Siigo, herramientas de administración y su cuenta."
+                : "Conexiones con Provet y Siigo, y su cuenta."}
+            </p>
+          </div>
+          <AyudaBoton pantalla="conexiones" />
         </header>
 
         <HealthCheckStatus wide={isAdmin} />
@@ -90,6 +94,10 @@ export default async function SettingsPage() {
             </DesktopOnlyNotice>
             {/* T16 (R-08b): bajo 640 px los paneles de administración no se muestran (los desbloqueos tienen costo fiscal). */}
             <div className="hidden w-full flex-col items-center gap-3 sm:contents">
+              <div className={`flex w-full items-center justify-between gap-3 ${column}`}>
+                <h2 className="text-sm font-semibold text-slate-text">Herramientas de administración</h2>
+                <AyudaBoton pantalla="paneles" />
+              </div>
               <DianStatusPanel />
               <InvoiceClaimsPanel />
               <HistoryRepairPanel />

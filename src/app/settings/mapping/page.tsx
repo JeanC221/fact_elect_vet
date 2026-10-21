@@ -37,6 +37,7 @@ import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES }
 import { EmissionModeBadge, useEmissionModeTag } from "@/components/EmissionModeTag";
 import { conflictNotice, savedStatus } from "@/components/catalogMappingView";
 import { Alert } from "@/components/ui/Alert";
+import { AyudaBoton } from "@/components/AyudaBoton";
 import { Button, buttonClasses } from "@/components/ui/Button";
 import { DesktopOnlyNotice } from "@/components/ui/DesktopOnlyNotice";
 import { NavBar } from "@/components/NavBar";
@@ -449,6 +450,7 @@ export default function MappingPage() {
         </Link>
         <h1 className="text-lg font-semibold text-slate-text">Catálogo: Provet → Siigo</h1>
         <span className="flex-1" />
+        <AyudaBoton pantalla="catalogo" />
         <span role="status" className={`inline-flex items-center gap-1 text-[13px] font-semibold ${statusStyle}`}>
           <StatusIcon className={`h-3.5 w-3.5 ${status.kind === "loading" || status.kind === "saving" ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
           {status.label}

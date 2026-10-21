@@ -1,0 +1,387 @@
+/**
+ * Ayuda de la app: TODOS los textos en un solo archivo (fuente: docs/ayuda/TEXTOS.md, aprobado por Jean 2026-10-21).
+ *
+ * - `estado: "aprobado"` se muestra; `"porRevisar"` NO se renderiza (el panel dice «Texto en revisión»).
+ *   Aprueba solo Jean. Para ocultar un texto basta con cambiar su estado.
+ * - `**negrita**` marca el nombre EXACTO de un botón o estado tal como sale en pantalla.
+ * - Qué cambio de la app obliga a editar qué texto: docs/ayuda/MANTENIMIENTO.md.
+ */
+
+export type EstadoAyuda = "aprobado" | "porRevisar";
+export type Audiencia = "recepcion" | "admin";
+
+export interface AyudaPantalla {
+  id: string;
+  audiencia: Audiencia;
+  /** Título de la pantalla (también el del panel y el de la guía). */
+  titulo: string;
+  estado: EstadoAyuda;
+  /** Texto fiscal o contable (⚑ en TEXTOS.md): solo informativo para quien mantiene la ayuda. */
+  fiscal: boolean;
+  /** Una línea. */
+  paraQue: string;
+  /** 3 a 5 pasos. */
+  pasos: string[];
+  /** Si no son pasos en orden sino una lista (p. ej. los paneles de Ajustes): título y viñetas en vez de números. */
+  listaEnVezDePasos?: string;
+  /** 1 a 3 viñetas: qué hacer y a quién avisar. */
+  fallas: string[];
+  /** Nota corta al pie (opcional). */
+  nota?: string;
+  /** Términos del glosario que se explican en esta pantalla (se listan en el panel). */
+  terminos?: string[];
+  /** Si no hay texto porque la decisión sigue abierta. */
+  pendienteMotivo?: string;
+}
+
+export interface AyudaTermino {
+  id: string;
+  /** Nombre exacto, como sale en pantalla. */
+  termino: string;
+  /** Globo del «?»: máximo 2 frases. */
+  globo: string;
+  estado: EstadoAyuda;
+  fiscal: boolean;
+}
+
+export const TEXTO_EN_REVISION = "Texto en revisión";
+export const AYUDA_PENDIENTE = "Ayuda pendiente";
+
+export const REGLA_DE_ORO =
+  "Si ve **Resultado sin confirmar** o **Rechazada por la DIAN**, no repita la factura. Avise a administración.";
+
+export const DIA_RECEPCION: string[] = [
+  "Entre con su correo y contraseña.",
+  "En **Cola**, deje el filtro en **Por facturar**.",
+  "Busque al cliente, pulse **Facturar** y luego **Emitir factura de $…**.",
+  "Una vez al día, mire la pestaña **Notas crédito**.",
+];
+
+export const RUTINA_ADMIN: string[] = [
+  "En **Ajustes → Conexiones**, mire que diga «Todo funciona».",
+  "Confirme el modo: **Pruebas** o **Producción**.",
+  "Mire **Estado DIAN**.",
+  "**Emisiones bloqueadas** debe estar vacío.",
+  "Use **Auditoría** si hay dudas.",
+];
+
+export const NOTA_PERSONAL_ADMIN =
+  "Personal nuevo, contraseña olvidada o salida de alguien: lo hace el técnico con `scripts/usuarios.ts` (crear, resetear, desactivar).";
+
+export const PANTALLAS: AyudaPantalla[] = [
+  {
+    id: "cola",
+    audiencia: "recepcion",
+    titulo: "Cola",
+    estado: "aprobado",
+    fiscal: false,
+    paraQue: "Aquí aparecen las consultas que ya se cerraron en Provet y están listas para facturar.",
+    pasos: [
+      "Busque por cliente, paciente o número de consulta.",
+      "Mire la columna **Estado**. Debe decir **Por facturar**.",
+      "Pulse **Facturar**.",
+    ],
+    fallas: [
+      "Dice **Ya facturada en Siigo**: no la emita. Ya existe en Siigo Nube.",
+      "Dice **Sin finalizar en Provet**: pida que la finalicen en Provet. Pasa sola a **Por facturar**.",
+      "Dice **Resultado sin confirmar** y pasan 30 minutos: no la facture de nuevo. Avise a administración.",
+    ],
+    nota: "Celular: solo se puede mirar. Para facturar, use un computador.",
+    terminos: [
+      "por-facturar",
+      "sin-finalizar",
+      "ya-facturada-siigo",
+      "anterior-inicio",
+      "revisando",
+      "emitiendo",
+      "facturada",
+      "sin-confirmar",
+      "sin-verificar",
+      "rechazada-dian",
+    ],
+  },
+  {
+    id: "facturar",
+    audiencia: "recepcion",
+    titulo: "Facturar consulta",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Revisar los datos del cliente y enviar la factura.",
+    pasos: [
+      "Revise nombre, documento y correo del cliente.",
+      "Elija la forma de pago.",
+      "Mire que diga **Cuadra**.",
+      "Pulse **Emitir factura de $…** (o Ctrl+Enter).",
+      "Espere a que termine.",
+    ],
+    fallas: [
+      "El botón está apagado: lea **Para emitir falta:** y pulse lo que indica.",
+      "Dice «No sabemos si la factura se creó»: no la emita otra vez. Cierre el panel y avise a administración.",
+      "Ve **Sin producto en Siigo**: avise a administración. Recepción no puede arreglarlo.",
+    ],
+    terminos: ["cuadra", "direccion-ciudad"],
+  },
+  {
+    id: "historial",
+    audiencia: "recepcion",
+    titulo: "Historial",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Ver lo ya facturado, bajar el PDF y saber si la DIAN lo aceptó.",
+    pasos: [
+      "Busque por cliente, documento o número.",
+      "Mire **Estado en la DIAN**.",
+      "Pulse **Descargar PDF** o **Ver lo que se envió**.",
+      "Si sigue en **Esperando respuesta**, pulse **Preguntar a la DIAN**.",
+    ],
+    fallas: [
+      "Dice **Rechazada**: pulse **Ver motivo y qué hacer**. Después avise a administración.",
+      "Lleva más de 1 hora en **Esperando respuesta**: avise a administración.",
+      "Dice «No se pudo registrar en el historial»: no la emita de nuevo. Avise a administración.",
+    ],
+    terminos: ["estado-dian", "aceptada", "esperando-respuesta", "anulada", "cufe"],
+  },
+  {
+    id: "anular",
+    audiencia: "recepcion",
+    titulo: "Anular una factura",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Cancelar entera una factura aceptada. No se puede deshacer.",
+    pasos: [
+      "En el **Historial**, pulse **Anular** en la fila.",
+      "Revise cliente y valor.",
+      "Elija el motivo.",
+      "Pulse **Anular factura**.",
+    ],
+    fallas: [
+      "Dice «No sabemos si la nota crédito se creó»: cierre y espere 1 minuto. A los 5 minutos, avise a administración.",
+      "Mientras la DIAN no acepte la nota crédito, la factura **sigue vigente**.",
+      "Si la DIAN la rechaza, la factura **no** quedó anulada. Avise a administración.",
+    ],
+    nota: "Para devolver solo una parte, no use Anular: use la pestaña **Notas crédito**.",
+    terminos: ["nota-credito"],
+  },
+  {
+    id: "notas",
+    audiencia: "recepcion",
+    titulo: "Notas crédito",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Aquí aparecen las devoluciones de Provet que faltan por descontar de la factura.",
+    pasos: [
+      "Pulse **Actualizar**. La lista no se actualiza sola.",
+      "Empiece por las que dicen **Vencida**.",
+      "Si dice **Falta la factura**, pulse **Ir a la cola** y facture primero.",
+      "Pulse **Emitir nota crédito**.",
+      "Revise el motivo y confirme.",
+    ],
+    fallas: [
+      "Dice **Es devolución total**: anule la factura desde el **Historial**.",
+      "Dice **Resultado incierto** o **Emisión en curso** y no avanza: avise a administración.",
+      "Dice **Rechazada por la DIAN**: avise a administración.",
+    ],
+    terminos: ["nota-credito", "vencida"],
+  },
+  {
+    id: "entrar",
+    audiencia: "recepcion",
+    titulo: "Entrar a la app",
+    estado: "aprobado",
+    fiscal: false,
+    paraQue: "Entrar con su correo, cambiar su contraseña y salir.",
+    pasos: [
+      "Escriba su correo y contraseña.",
+      "La primera vez, cree una contraseña nueva de mínimo 10 caracteres.",
+      "Al terminar, pulse **Cerrar sesión**.",
+    ],
+    fallas: [
+      "No recuerda la contraseña: pida una temporal a administración. No existe «olvidé mi contraseña».",
+      "Dice **Entrada en pausa por seguridad**: espere el tiempo indicado. No siga probando.",
+      "La sesión dura 8 horas. Si termina, pulse **Iniciar sesión**. Las facturas ya emitidas no se pierden.",
+    ],
+  },
+  {
+    id: "conexiones",
+    audiencia: "admin",
+    titulo: "Conexiones",
+    estado: "aprobado",
+    fiscal: false,
+    paraQue: "Mostrar si Provet y Siigo responden.",
+    pasos: ["Abra **Ajustes**.", "Lea el cuadro **Conexiones**.", "«Todo funciona» quiere decir que ambos responden."],
+    fallas: [
+      "Provet o Siigo dicen «No responde»: avise al técnico.",
+      "«DIAN» es lo que Siigo informa, no una consulta directa a la DIAN.",
+    ],
+  },
+  {
+    id: "inicio",
+    audiencia: "admin",
+    titulo: "Inicio de la app",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Marca desde qué fecha se factura en la app. Lo anterior se factura en Siigo Nube.",
+    pasos: [
+      "Revise en Siigo Nube qué se facturó a mano.",
+      "Pulse **Fijar fecha de inicio**.",
+      "Elija fecha y hora (de hace 1 día a 7 días adelante).",
+      "Lea **Qué pasa con esta fecha**.",
+      "Confirme.",
+    ],
+    fallas: [
+      "Sin fecha, en **Producción** nadie puede facturar.",
+      "Mover la fecha hacia adelante deja ventas sin emitir fuera de la cola.",
+      "Para fijarla más de 1 día atrás, avise al técnico.",
+    ],
+    terminos: ["inicio-app", "anterior-inicio"],
+  },
+  {
+    id: "credenciales",
+    audiencia: "admin",
+    titulo: "Credenciales y modo",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Elegir si se factura en **Pruebas** (no vale) o **Producción** (va a la DIAN y vale).",
+    pasos: [
+      "Escriba las 3 llaves de Siigo. No se guardan; solo se validan.",
+      "Pulse **Probar conexión con Siigo**.",
+      "Elija el modo.",
+      "Pulse **Guardar modo de emisión** y confirme.",
+    ],
+    fallas: [
+      "«Siigo rechazó las llaves»: revise que estén bien copiadas.",
+      "«No se pudo confirmar el modo»: no lo cambie. Recargue y pruebe de nuevo.",
+    ],
+    terminos: ["modo"],
+  },
+  {
+    id: "catalogo",
+    audiencia: "admin",
+    titulo: "Catálogo",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Decidir con qué producto de Siigo se factura cada ítem de Provet. De ahí salen los impuestos.",
+    pasos: [
+      "Pulse **Sincronizar catálogos**.",
+      "Filtre **Sin mapear**.",
+      "Elija el producto de Siigo en cada fila, o pulse **Sugerir coincidencias** y revise.",
+      "Pulse **Guardar**. Sin eso, no queda nada.",
+    ],
+    fallas: [
+      "Un ítem sin producto bloquea esa consulta.",
+      "Dice «Otro equipo guardó antes»: vuelva a elegir sus cambios.",
+      "**Código de respaldo**: producto para consultas sin ítems. Debe existir en Siigo con ese código exacto.",
+    ],
+    nota: "Formas de pago: pendiente (no se escribe hasta decidir C1/C2).",
+    terminos: ["sincronizar", "codigo-respaldo"],
+  },
+  {
+    id: "paneles",
+    audiencia: "admin",
+    titulo: "Paneles de Ajustes",
+    estado: "aprobado",
+    fiscal: true,
+    paraQue: "Seis paneles de solo administración, con su cuidado cada uno.",
+    listaEnVezDePasos: "Los paneles",
+    pasos: [
+      "**Estado DIAN**: ver rechazados y documentos sin respuesta. Solo consulta.",
+      "**Emisiones bloqueadas**: rescatar una consulta trabada por una emisión que falló a medias.",
+      "**Reparar historial**: agregar al historial un documento ya emitido que no aparece. No emite ni anula nada.",
+      "**Facturas revertidas en Provet y vigentes aquí**: avisar devoluciones totales cuya factura sigue vigente. Anule desde el **Historial**.",
+      "**Pendientes antiguos** y **Auditoría**: solo consulta (emisiones sin confirmar; quién hizo qué y cuándo).",
+    ],
+    fallas: [
+      "Peligro. En **Emisiones bloqueadas**, busque primero la consulta en Siigo Nube. Si la factura existe y desbloquea, sale duplicada ante la DIAN. No se deshace.",
+    ],
+    terminos: ["emisiones-bloqueadas"],
+  },
+  {
+    id: "pagos",
+    audiencia: "admin",
+    titulo: "Pagos y formas de pago",
+    estado: "porRevisar",
+    fiscal: true,
+    paraQue: "",
+    pasos: [],
+    fallas: [],
+    pendienteMotivo: "Se escribe cuando se decida C1/C2 (docs/AUDIT_REPORT.md §18.9b).",
+  },
+];
+
+export const GLOSARIO: AyudaTermino[] = [
+  { id: "por-facturar", termino: "Por facturar", globo: "Consulta cerrada en Provet que nadie ha facturado. Pulse **Facturar**.", estado: "aprobado", fiscal: false },
+  { id: "sin-finalizar", termino: "Sin finalizar en Provet", globo: "La venta sigue abierta en Provet. Al finalizarla allá, pasa sola a **Por facturar**.", estado: "aprobado", fiscal: false },
+  { id: "ya-facturada-siigo", termino: "Ya facturada en Siigo", globo: "Alguien la facturó a mano en Siigo Nube. No la emita aquí: saldría repetida.", estado: "aprobado", fiscal: false },
+  { id: "anterior-inicio", termino: "Anterior al inicio de la app", globo: "Se cerró en Provet antes de la fecha de inicio. Esas se facturan en Siigo Nube.", estado: "aprobado", fiscal: true },
+  { id: "revisando", termino: "La está revisando", globo: "Otra persona tiene abierta esta consulta. Pregúntele antes de emitir.", estado: "aprobado", fiscal: false },
+  { id: "emitiendo", termino: "Emitiendo", globo: "La factura se está enviando ahora. Espere.", estado: "aprobado", fiscal: false },
+  { id: "facturada", termino: "Facturada", globo: "La consulta ya tiene factura. No hay nada más que hacer.", estado: "aprobado", fiscal: false },
+  { id: "sin-confirmar", termino: "Resultado sin confirmar", globo: "No sabemos si la factura quedó creada. No la repita; la app lo revisa sola.", estado: "aprobado", fiscal: false },
+  { id: "sin-verificar", termino: "Sin verificar", globo: "La app no pudo revisar esta fila. Espere o recargue la página.", estado: "aprobado", fiscal: false },
+  { id: "rechazada-dian", termino: "Rechazada por la DIAN", globo: "La DIAN no aceptó el documento. No lo emita de nuevo aquí; avise a administración.", estado: "aprobado", fiscal: true },
+  { id: "estado-dian", termino: "Estado en la DIAN", globo: "Dice si la DIAN ya aceptó el documento. Solo una factura **Aceptada** vale.", estado: "aprobado", fiscal: true },
+  { id: "aceptada", termino: "Aceptada", globo: "La DIAN la aceptó. Es válida.", estado: "aprobado", fiscal: true },
+  { id: "esperando-respuesta", termino: "Esperando respuesta", globo: "La DIAN aún no contesta. La app vuelve a preguntar sola.", estado: "aprobado", fiscal: true },
+  { id: "anulada", termino: "Anulada", globo: "Se canceló con una nota crédito.", estado: "aprobado", fiscal: true },
+  { id: "cufe", termino: "CUFE", globo: "El código que la DIAN da a cada factura.", estado: "aprobado", fiscal: true },
+  { id: "nota-credito", termino: "Nota crédito", globo: "Documento que descuenta o cancela una factura. Una factura no se borra: se anula con una nota crédito.", estado: "aprobado", fiscal: true },
+  { id: "vencida", termino: "Vencida", globo: "Ya pasó el plazo de 3 días hábiles para emitir la nota crédito. Es una alerta interna de la clínica.", estado: "aprobado", fiscal: true },
+  { id: "cuadra", termino: "Cuadra", globo: "Lo pagado es igual a la suma de las líneas. Si no cuadra, el botón no se activa.", estado: "aprobado", fiscal: false },
+  { id: "direccion-ciudad", termino: "Dirección, ciudad y responsabilidad fiscal", globo: "Solo cuentan si el cliente es nuevo en Siigo. Si ya existe, se usan los datos de Siigo Nube.", estado: "aprobado", fiscal: false },
+  { id: "modo", termino: "Pruebas / Producción", globo: "**Producción**: las facturas van a la DIAN y valen. **Pruebas**: no van a la DIAN y no valen.", estado: "aprobado", fiscal: true },
+  { id: "inicio-app", termino: "Inicio de la app", globo: "Fecha desde la cual se factura aquí. Lo anterior sigue en Siigo Nube.", estado: "aprobado", fiscal: true },
+  { id: "codigo-respaldo", termino: "Código de respaldo", globo: "Producto de Siigo para consultas sin ítems. Debe existir en Siigo con ese código.", estado: "aprobado", fiscal: true },
+  { id: "sincronizar", termino: "Sincronizar catálogos", globo: "Trae de Siigo los productos actuales. No guarda: falta pulsar **Guardar**.", estado: "aprobado", fiscal: false },
+  { id: "emisiones-bloqueadas", termino: "Emisiones bloqueadas", globo: "Consultas trabadas por una emisión que falló a medias. Desbloquear mal puede duplicar una factura.", estado: "aprobado", fiscal: true },
+  { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
+];
+
+// ── Consulta (todo lo que la interfaz muestra pasa por aquí: los «porRevisar» nunca salen) ──────────────────────
+
+export const esAprobado = (e: { estado: EstadoAyuda }): boolean => e.estado === "aprobado";
+
+export function pantallaPorId(id: string, lista: AyudaPantalla[] = PANTALLAS): AyudaPantalla | undefined {
+  return lista.find((p) => p.id === id);
+}
+
+export function terminoPorId(id: string, lista: AyudaTermino[] = GLOSARIO): AyudaTermino | undefined {
+  return lista.find((t) => t.id === id);
+}
+
+/** Pantallas de una guía (recepción o administración), en orden. */
+export function pantallasDe(audiencia: Audiencia, lista: AyudaPantalla[] = PANTALLAS): AyudaPantalla[] {
+  return lista.filter((p) => p.audiencia === audiencia);
+}
+
+/** Términos aprobados de una pantalla (los «porRevisar» se omiten). */
+export function terminosVisibles(p: AyudaPantalla, glosario: AyudaTermino[] = GLOSARIO): AyudaTermino[] {
+  return (p.terminos ?? []).flatMap((id) => {
+    const t = terminoPorId(id, glosario);
+    return t && esAprobado(t) ? [t] : [];
+  });
+}
+
+/** Lista de textos que esperan el visto bueno de Jean: pantallas y términos con estado «porRevisar». */
+export function pendientesDeRevision(pantallas: AyudaPantalla[] = PANTALLAS, glosario: AyudaTermino[] = GLOSARIO): string[] {
+  return [
+    ...pantallas.filter((p) => !esAprobado(p)).map((p) => `pantalla:${p.id}`),
+    ...glosario.filter((t) => !esAprobado(t)).map((t) => `termino:${t.id}`),
+  ];
+}
+
+// ── `**negrita**` ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface TrozoTexto {
+  texto: string;
+  negrita: boolean;
+}
+
+/** Parte un texto en trozos normales y en negrita. Un `**` sin pareja queda como texto (no se pierde nada). */
+export function trozosDeTexto(s: string): TrozoTexto[] {
+  const partes = s.split("**");
+  if (partes.length % 2 === 0) return [{ texto: s, negrita: false }];
+  return partes.flatMap((texto, i) => (texto === "" ? [] : [{ texto, negrita: i % 2 === 1 }]));
+}
+
+/** Texto plano (sin marcas), para `aria-label` y pruebas. */
+export const textoPlano = (s: string): string => s.replaceAll("**", "");

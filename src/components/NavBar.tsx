@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { type LucideIcon, Home, KeyRound, List, LogOut, Menu, Monitor, Settings, User, X } from "lucide-react";
+import { type LucideIcon, CircleHelp, Home, KeyRound, List, LogOut, Menu, Monitor, Settings, User, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
@@ -21,6 +21,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/settings/credentials", label: "Credenciales", icon: KeyRound, adminOnly: true },
   { href: "/settings/mapping", label: "Catálogo", icon: List, adminOnly: true },
   { href: "/settings/profile", label: "Mi perfil", icon: User },
+  { href: "/ayuda", label: "Ayuda", icon: CircleHelp },
 ];
 
 const linkClasses = (active: boolean) =>
