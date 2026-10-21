@@ -16,8 +16,9 @@ export function ReconciliationBar({
   consultationTotal,
   paidAmount,
 }: ReconciliationBarProps) {
-  const difference = consultationTotal - paidAmount;
-  const balanced = consultationTotal === paidAmount;
+  const difference = Math.round(consultationTotal * 100 - paidAmount * 100) / 100;
+  // Under one peso is Provet rounding, not a gap (same tolerance as QuickEditDrawer).
+  const balanced = Math.abs(difference) < 1;
 
   return (
     <div className="grid grid-cols-[1fr_1fr_1.25fr] overflow-hidden rounded-md border border-grid-line text-xs" data-testid="reconciliation-bar">
