@@ -389,3 +389,43 @@ Restricciones: cero cambios en emisión, rutas fiscales, src/services ni esquema
 «mapeado» no cambian. Tests de las funciones puras de búsqueda y de componente. Gates: npx tsc --noEmit · npx vitest
 run · env -u NODE_ENV npx next build. Capturas antes/después con docs/ui/captura/README.md. Commit, push y PR.
 ```
+
+## H — Ayudas y guía de uso en toda la app (Sonnet, mockups primero) — 2026-10-21
+
+```
+Modelo: Sonnet. fact_elect_vet (Next.js 16: lee node_modules/next/dist/docs/ antes de escribir código). Rama
+claude/great-ride-8ekqyr; merge solo con «mergea». Lee docs/AUDIT_REPORT.md §15 (T14/T15/T16) y docs/ui/captura/README.md.
+
+OBJETIVO (Jean): que cualquier persona nueva (recepción o administración), con solo LEER la ayuda, sepa para qué sirve
+cada pantalla y cada botón y cómo usar la app completa. Debe servir aunque cambie el personal.
+
+ESTILO DE LOS TEXTOS (obligatorio, es lo más importante):
+- Lo MENOS técnico posible: como se lo explicaría una compañera a otra en recepción. Cero jerga: nada de «claim»,
+  «409», «idempotencia», «payload», «API», «Draft», «CUFE» sin explicarlo («el código que la DIAN da a cada factura»).
+- Directo: frases de máximo ~15 palabras, verbos en imperativo («Pulse», «Revise»), sin rodeos ni introducciones.
+- Cada pantalla: 1 línea de «Para qué sirve», luego «Cómo se usa» en 3 a 5 pasos numerados, y «Si algo sale mal» en
+  1 a 3 viñetas con QUÉ HACER y A QUIÉN AVISAR. Nada más.
+- Los nombres son LOS QUE SALEN EN PANTALLA (mismas palabras que el botón o el estado), no sinónimos.
+- Se debe poder leer toda la guía de recepción en ~2 minutos. Guía aparte, más corta, para administración.
+- Ejemplo del tono (cola de consultas): «Aquí aparecen las consultas que ya se cerraron en Provet y están listas para
+  facturar. 1) Busque al cliente. 2) Pulse Facturar. 3) Revise los datos y pulse Emitir. Si dice “Ya facturada en
+  Siigo”, no la emita: ya existe esa factura.»
+
+PROCESO (en este orden):
+1. INVENTARIO leyendo el código y la UI: cada pantalla, botón y estado con lo que HACE de verdad (no de memoria; si no
+   se puede verificar, «no lo sé»). Separa lo de RECEPCIÓN de lo de ADMIN.
+2. BORRADOR de los textos en un archivo aparte para que Jean los lea y corrija ANTES de tocar la app
+   (docs/ayudas/BORRADOR.md). Marca «por revisar» lo contable o fiscal. PARAR y esperar su visto bueno.
+3. MOCKUPS (como T14) en docs/ui/mockups/: botón «¿Cómo funciona?», panel de ayuda, ícono «?» con su globo y la página
+   /ayuda. PARAR y esperar el visto bueno de Jean por pantalla.
+4. IMPLEMENTACIÓN solo de lo aprobado: todos los textos en UN archivo de datos (src/content/ayuda.ts), componente de
+   ayuda reutilizable y accesible (teclado, Esc, foco, contraste AA), «?» junto a los términos que confunden, página
+   /ayuda con la guía rápida de recepción y la de administración. Sin librerías nuevas ni CDNs (CSP en bloqueo).
+5. MANTENIMIENTO: test que falla si una pantalla no tiene su ayuda o un término usado no está definido; sección en
+   docs/ayudas/MANTENIMIENTO.md con «qué cambio de la app obliga a editar qué texto».
+6. NO escribas la ayuda del panel de pagos ni de formas de pago: están en decisión (C1/C2, docs/AUDIT_REPORT.md §18.9b);
+   déjala marcada «pendiente».
+
+Restricciones: cero cambios de lógica fiscal, rutas API o esquema. Gates: npx tsc --noEmit · npx vitest run · env -u
+NODE_ENV npx next build. Commits semánticos, push y PR. Tono con Jean: ultra-directo, tablas, crítico, sin relleno.
+```
