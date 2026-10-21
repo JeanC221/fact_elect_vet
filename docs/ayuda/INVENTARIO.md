@@ -22,14 +22,14 @@ La sesión dura **8 horas** (`sessionCookies.ts:31`). El rol «admin» de la int
 
 ## 2. Recepción
 
-### 2.1 Cola de consultas (`page.tsx`, `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `QueueCells.tsx`, `externalMatchView.ts`)
+### 2.1 Por facturar (antes «Cola de consultas») (`page.tsx`, `ConsultationQueue.tsx`, `QueueStateBadge.tsx`, `QueueCells.tsx`, `externalMatchView.ts`)
 
 Para qué sirve: lista las consultas que Provet trae de los últimos N días para decidir cuáles se facturan. Se actualiza sola (sondeo 20 s la lista, 5–10 s las filas) y con «Actualizar desde Provet».
 
 | Elemento | Qué hace de verdad |
 |---|---|
 | Buscador «Cliente, paciente o n.º de consulta» | Filtra en el navegador por nombre, documento, paciente o id (`ConsultationQueue.tsx:~226`) |
-| Filtros (con conteo) | **Por facturar** = finalizada en Provet, no fuera del corte, sin factura hecha a mano · **Sin finalizar en Provet** = venta aún abierta · **Ya facturadas en Siigo** (solo si hay) · **Anterior al inicio de la app** (solo si hay) · **Todas** (`ConsultationQueue.tsx:48-83`) |
+| Filtros (con conteo) | **Listas para facturar** = finalizada en Provet, no fuera del corte, sin factura hecha a mano · **Sin finalizar en Provet** = venta aún abierta · **Ya facturadas en Siigo** (solo si hay) · **Anterior al inicio de la app** (solo si hay) · **Todas** (`ConsultationQueue.tsx:48-83`) |
 | «N ya facturadas · ver en el Historial» | Cuenta las que la app ya facturó en la ventana de la cola; enlaza al Historial (`hiddenInvoiced`) |
 | «Facturar» | Abre el panel de emisión. Se apaga si: cargando/emitiendo, totalmente revertida, venta sin finalizar, sin estado del servidor o estado que no permite facturar (`ConsultationQueue.tsx:~438`, `canBill` en `queueState.ts:75`) |
 | Avisos sobre la tabla | «No se pudo verificar el estado de facturación…» · «No se pudo leer Siigo» / «Se leyó solo parte de Siigo» (`siigoIndexNotice`) · avisos de conexión (sin internet, Provet 429, Provet no responde, servidor no responde: `queueConnectionNotice.ts`) |

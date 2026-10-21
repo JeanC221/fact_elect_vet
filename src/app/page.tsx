@@ -70,7 +70,7 @@ import { partitionQueueRows } from "@/mappers/queueStateWire";
 
 type Tab = "queue" | "history" | "creditNotes";
 
-const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Cola de consultas" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
+const TABS: { id: Tab; label: string }[] = [{ id: "queue", label: "Por facturar" }, { id: "history", label: "Historial de facturas" }, { id: "creditNotes", label: "Notas crédito" }];
 
 function ToastIcon({ tone }: { tone: ToastTone }) {
   const cls = "mt-0.5 h-4 w-4 shrink-0";
@@ -96,7 +96,7 @@ export default function HomePage() {
   useEffect(() => { if (readOnly && tab === "creditNotes") setTab("queue"); }, [readOnly, tab]);
   // T15 (15.3): the three tabs share route `/`, so only the client can name the browser tab (the root `title.template` does not apply to its own segment).
   useEffect(() => {
-    const label = tab === "history" ? "Historial" : tab === "creditNotes" ? "Notas crédito" : "Cola de consultas";
+    const label = tab === "history" ? "Historial" : tab === "creditNotes" ? "Notas crédito" : "Por facturar";
     document.title = `${label} · Facturación 38 Plus`;
   }, [tab]);
   // E-04: UI-only hint from the client-readable `vet_role` cookie (proxy.ts enforces the real guard).

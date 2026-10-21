@@ -52,7 +52,7 @@ interface ConsultationQueueProps {
 /** C-UX.3: «Por facturar» (Provet Finalizada) is the default; «En curso» are the not-yet-finalized sales; «Todas» hides nothing. */
 export type QueueFilter = "closed" | "pending" | "unmapped" | "siigo" | "outside" | "all";
 export const QUEUE_FILTER_OPTIONS: ReadonlyArray<{ id: QueueFilter; label: string }> = [
-  { id: "closed", label: "Por facturar" },
+  { id: "closed", label: "Listas para facturar" },
   { id: "pending", label: "Sin finalizar en Provet" },
   { id: "unmapped", label: "Falta mapear" },
   { id: "siigo", label: "Ya facturadas en Siigo" },
@@ -273,7 +273,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
-        <h2 className="text-base font-semibold text-slate-text">Cola de consultas</h2>
+        <h2 className="text-base font-semibold text-slate-text">Consultas por facturar</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
           {loadingEmpty ? (
             <>
@@ -335,7 +335,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
         {queueFilter === "pending" && (
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Por facturar».
+            La venta sigue abierta en Provet. Cuando la finalicen allá, pasan solas a «Listas para facturar».
           </span>
         )}
         {queueFilter === "siigo" && (
