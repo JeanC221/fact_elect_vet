@@ -9898,6 +9898,43 @@ V-A3 (§18.2.2) suponía releer el saldo de cada RC en Siigo. **No existe.** Sus
 | K-A11 | Contadora | ¿A qué cuenta va la forma de pago «ANTICIPO DE CLIENTES» (`40987`) y la de «DATAFONO TRANSITORIO»? ¿Es la que usa «Cruzar anticipo» en Siigo Nube? |
 | D-3 | Dueña | Desde que la app cruce anticipos, ¿acepta que las facturas con recibo de caja se hagan **solo** en la app (Siigo Nube no cruza RC nuevos)? Sin esto, la app no puede saber si un RC sigue abierto |
 
+### 18.9b Respuesta de la dueña y medición de la rama C (2026-10-21)
+
+**Respuesta de la dueña (vía Jean, 2026-10-21), tal cual:** el flujo de la clínica hoy es que **facturan directamente
+desde Provet**; con esa información **hacen los recibos de caja y después la factura electrónica**. La idea de la app es
+que **lea directamente lo facturado en Provet y lo pase a Siigo**. Ella dijo que **«ellos hacen el recibo de momento»**
+(anotado como lo dijo; **no** se entiende como autorización para dejar de hacerlo).
+
+Qué queda decidido y qué no:
+
+| Punto | Estado |
+|---|---|
+| Objetivo: la app automatiza el paso de leer lo facturado en Provet y pasarlo a Siigo | **Confirmado por la dueña** |
+| ¿Se deja de hacer el recibo de caja en las ventas que emita la app? | **NO decidido.** «De momento» lo siguen haciendo. Hasta que la contadora diga otra cosa, una factura de la app con pago directo **duplicaría** el cobro en contabilidad (recibo + pago de la factura): **ninguna factura real desde la app** con recibo ya hecho o por hacer. Pregunta a la contadora abierta (K-A1/K-A10 y la de «pago directo sin recibo») |
+| Camino técnico | La **rama C** (leer los pagos de Provet) es la que más se parece a lo que hace hoy la persona: ver abajo. Si el recibo se mantiene, la app tendría que **crearlo o cruzarlo** (A′ / «C + recibo») |
+
+**Medición de la rama C (solo lectura, producción, 15 consultas; `scripts/medir-pagos-provet.ts`):**
+
+| Dato | Resultado |
+|---|---|
+| Permiso `GET /invoicepayment/` | Concedido (200). Filtro por factura: `invoice__in` funciona, sin filas ajenas |
+| Facturas con pagos | 13 de 15 (las 2 sin pagos son de $0) |
+| Σ pagos = `total_with_vat` | **13 de 13**, al centavo |
+| Pagos por factura | 1 a 3 (varias formas por factura: sí ocurre) |
+| `payment_type` de los pagos | **8 (prepago) en 21 de 21**: el cobro se registra como prepago y la factura lo consume |
+| Forma real de pago | Está en el prepago de origen (`unallocated_payment`): tipo **17** (13) y **16** (4), **ambos fuera del enum publicado**, y **2** transferencia (4). El catálogo `/paymentmethod/` sigue dando 403: solo se ven ids de método (#22, #23, #3) |
+| Pagos cancelados/negativos | Ninguno |
+
+**Hipótesis sin confirmar** (por lo que ve Jean en Siigo: «muchos datáfono, menos caja recepción, un Bancolombia»):
+17 = datáfono, 16 = caja, 2 = Bancolombia. Jean confirmó que un recibo de $300.000 (tipo 2) aparece bien en Siigo; las
+demás (17: $306.200, $277.200, $113.200, $51.800, $153.300; 16: $263.950, $180.600) se comprueban buscando esos
+valores en recibos de consultas **ya facturadas a mano** (las de la medición estaban casi todas «Por facturar», y su
+recibo todavía no existe). **No se tratan 16/17 como conocidos hasta entonces.**
+
+Pendientes para la sesión de la fase P: (1) probar en sandbox una factura con **varios pagos** (S-A7, no probado);
+(2) decidir con la contadora recibo directo vs recibo creado/cruzado por la app; (3) mapeo tipo de prepago → forma de
+pago de Siigo (bloquear la emisión si aparece un tipo sin mapear); (4) coste: 2 lecturas extra de Provet por factura.
+
 ### 18.10 Hallazgo 2026-10-20: facturas hechas a mano no salen de la cola (→ §19)
 
 Consulta #16471 «Por facturar» con **FV-3-19861** ya hecha en Siigo Nube, aceptada y pagada [JEAN]. La app no lee
