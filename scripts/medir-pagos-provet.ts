@@ -22,7 +22,7 @@
  * RITMO: ≤ 60/min (pausa de 1,1 s entre peticiones) y tope duro en código (REQUEST_BUDGET). Ante un 429 se detiene
  * e imprime lo medido hasta ese punto.
  *
- * Sin ids: `--dias=3 --max=12` busca solo las consultas Finalized de los últimos días (para casarlas con Siigo por fecha y total).
+ * Sin ids: `--dias=3 --max=12` busca solo las consultas con factura Finalized de los últimos días (para casarlas con Siigo por fecha y total).
  *
  * Uso (credenciales de PRODUCCIÓN solo en .env.local; borrarlas después de medir):
  *   npx tsx --env-file=.env.local scripts/medir-pagos-provet.ts --consultas=16471,16480,16502
@@ -156,21 +156,36 @@ function parseRecent(argv: string[]): { dias: number; max: number } | null {
   return { dias, max };
 }
 
-/** Consultas Finalized recientes (máx. 2 páginas de 50). Estado 10 = Finalized (GUIAS §3.1); el filtro por estado se hace aquí. */
+/**
+ * Consultas con factura Finalized (status 3, no NC) modificadas en los últimos N días. Igual que la cola, "Finalized"
+ * es el estado de la FACTURA (provetToQueue.ts), no de la consulta. Orden `-modified`, máx. 2 páginas de consultas
+ * (100) + 2 llamadas de facturas (lotes de 50 ids).
+ */
 async function findRecentFinalized(base: string, token: string, dias: number, max: number): Promise<string[]> {
   const since = new Date(Date.now() - dias * 86_400_000).toISOString();
-  const found: string[] = [];
-  let url: string | null = `${base}/consultation/?page=1&page_size=50&modified__gte=${encodeURIComponent(since)}`;
+  const consIds: string[] = [];
+  let url: string | null = `${base}/consultation/?page=1&page_size=50&ordering=-modified&modified__gte=${encodeURIComponent(since)}`;
   for (let page = 1; url && page <= 2; page++) {
     const res = await get(url, token);
     if (res.status !== 200) throw new Stop(`/consultation/ respondió HTTP ${res.status}.`);
     for (const c of resultsOf(res.body)) {
       const id = relId(c.id);
-      if (id && numOf(c.status) === 10) found.push(id);
+      if (id) consIds.push(id);
     }
     url = nextOf(res.body);
   }
-  return found.slice(0, max);
+  log(`  ${consIds.length} consultas modificadas en la ventana; buscando facturas Finalized...`);
+  const withFinal = new Set<string>();
+  for (let i = 0; i < consIds.length; i += 50) {
+    const res = await get(`${base}/invoice/?page=1&page_size=50&consultation__in=${consIds.slice(i, i + 50).join(",")}`, token);
+    if (res.status !== 200) throw new Stop(`/invoice/ respondió HTTP ${res.status}.`);
+    for (const inv of resultsOf(res.body)) {
+      const cid = relId(inv.consultation);
+      if (cid && numOf(inv.status) === 3 && inv.credit_note !== true) withFinal.add(cid);
+    }
+  }
+  log(`  ${withFinal.size} con factura Finalized.`);
+  return consIds.filter((id) => withFinal.has(id)).slice(0, max);
 }
 
 function parseArgs(argv: string[]): string[] {
@@ -379,11 +394,11 @@ async function main(): Promise<void> {
   if (recent) {
     log("Buscando consultas Finalized recientes...");
     ids.push(...(await findRecentFinalized(base, token, recent.dias, recent.max)));
-    if (ids.length === 0) throw new Error("No hay consultas Finalized en esa ventana; amplíe --dias.");
+    if (ids.length === 0) throw new Error("No hay consultas con factura Finalized en esa ventana; amplíe --dias.");
   }
 
   L("# Rama C — pagos desde Provet (solo lectura)");
-  L(`Fecha: ${new Date().toISOString()} · host: ${new URL(base).host} · consultas: ${ids.length}${recent ? ` (buscadas: últimos ${recent.dias} d, Finalized, máx ${recent.max}; use fecha y total para casarlas con Siigo)` : ""}`);
+  L(`Fecha: ${new Date().toISOString()} · host: ${new URL(base).host} · consultas: ${ids.length}${recent ? ` (buscadas: últimos ${recent.dias} d, con factura Finalized, máx ${recent.max}; use fecha y total para casarlas con Siigo)` : ""}`);
   L("Solo GET. Nada se escribe en Provet ni en Siigo.");
   L();
 
