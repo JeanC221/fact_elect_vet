@@ -1,6 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
+import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { Ban, Code, Eye, FileText, Loader2, MoreHorizontal, Monitor, OctagonAlert, RefreshCw, Search } from "lucide-react";
@@ -29,7 +30,7 @@ import {
 } from "@/mappers/consultationQueue";
 
 const COLUMNS = 10;
-const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
+const TH = TH_CLASS;
 const TD = "px-2.5 py-1.5 align-middle";
 const NOTE = "mt-0.5 max-w-[190px] truncate text-xs font-normal text-muted";
 /**
@@ -400,8 +401,8 @@ export function InvoiceHistory({
           </ul>
         ) : (
         <table className="w-full border-collapse text-[13px]" aria-busy={initialLoading || isRefreshing}>
-          <thead className="sticky top-0 z-10 bg-cool-grey">
-            <tr className="border-b border-grid-line">
+          <thead className={THEAD_CLASS}>
+            <tr className={THEAD_ROW_CLASS}>
               <SortableHeader label="Documento" column="invoiceId" sort={sort} onSort={onSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={onSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={onSort} className={`${TH} ${LG_ONLY}`} />
@@ -411,7 +412,7 @@ export function InvoiceHistory({
               <th className={`${TH} ${XL_ONLY}`}>Emitida por</th>
               <th className={`${TH} ${XL_ONLY}`}>Anulada por</th>
               <SortableHeader label="Estado en la DIAN" column="status" sort={sort} onSort={onSort} className={TH} />
-              <th className={`${TH} text-right ${STICKY_ACTIONS.replace("bg-pure-white group-hover:bg-cool-grey", "bg-cool-grey")}`}>Acciones</th>
+              <th className={`${TH} text-right ${STICKY_ACTIONS.replace("bg-pure-white group-hover:bg-cool-grey", "bg-table-head")}`}>Acciones</th>
             </tr>
           </thead>
           {initialLoading ? (

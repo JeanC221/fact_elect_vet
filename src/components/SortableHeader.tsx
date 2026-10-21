@@ -21,12 +21,12 @@ export function SortableHeader<K extends string>({ label, column, sort, onSort, 
     ? `Ordenado ${sort!.direction === "asc" ? "de menor a mayor (A → Z, antiguo → reciente)" : "de mayor a menor (Z → A, reciente → antiguo)"} · clic para cambiar`
     : `Ordenar por ${label}`;
   return (
-    <th className={className} aria-sort={ariaSort}>
+    <th className={`${className} ${active ? "bg-table-head-active" : ""}`} aria-sort={ariaSort}>
       <button
         type="button"
         onClick={() => onSort(column)}
         title={title}
-        className={`group flex items-center gap-1 font-semibold hover:text-clinical-blue focus-visible:text-clinical-blue ${align === "right" ? "ml-auto" : ""} ${active ? "text-clinical-blue" : "text-muted"}`}
+        className={`group flex items-center gap-1 font-semibold hover:text-clinical-blue focus-visible:text-clinical-blue ${align === "right" ? "ml-auto" : ""} ${active ? "text-clinical-blue" : "text-slate-text/80"}`}
       >
         {label}
         {/* Sortable but not sorted: a faint ⇅ (always there, so touch screens see it), darker on hover/focus. The sorted column is the only solid arrow. */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Clock, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
+import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import type { ReactNode } from "react";
 import type { CreditNoteQueueItem } from "@/mappers/creditNoteQueue";
 import { alertLabel, creditNoteStatePresentation, type CreditNoteQueueResponse } from "@/mappers/creditNoteQueueView";
@@ -44,7 +45,7 @@ interface Props {
 }
 
 const COLUMNS = 7;
-const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
+const TH = TH_CLASS;
 const TD = "px-2.5 py-1.5 align-middle";
 /** T16 (R-07): bajo 1024 px «Consulta» y «Cliente · paciente» dejan de ser columnas y bajan como nota bajo «Devolución». */
 const LG_ONLY = "hidden lg:table-cell";
@@ -129,8 +130,8 @@ export function CreditNoteQueuePanel({ data, isLoading, loadError, onRefresh, on
       {(initialLoading || items.length > 0) && (
         <div className="scrollbar-thin mt-2 min-h-0 flex-1 overflow-auto">
           <table className="w-full border-collapse text-[13px]" aria-busy={initialLoading}>
-            <thead className="sticky top-0 z-10 bg-cool-grey">
-              <tr className="border-b border-grid-line">
+            <thead className={THEAD_CLASS}>
+              <tr className={THEAD_ROW_CLASS}>
                 <th className={TH}>Devolución en Provet</th>
                 <th className={`${TH} ${LG_ONLY}`}>Consulta</th>
                 <th className={`${TH} ${LG_ONLY}`}>Cliente · paciente</th>

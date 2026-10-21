@@ -1,6 +1,7 @@
 "use client";
 
 import { formatListTime } from "@/hooks/queueConnectionNotice";
+import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
 import { useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { AlertTriangle, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
@@ -147,7 +148,7 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
 };
 
 const COLUMNS = 8;
-const TH = "px-2.5 py-2 text-left text-xs font-semibold text-muted";
+const TH = TH_CLASS;
 const TD = "px-2.5 py-2.5 align-top";
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
 const LG_ONLY = "hidden lg:table-cell";
@@ -422,8 +423,8 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           </ul>
         ) : (
         <table className="w-full border-collapse text-[13px]">
-          <thead className="sticky top-0 z-10 bg-cool-grey">
-            <tr className="border-b border-row-line">
+          <thead className={THEAD_CLASS}>
+            <tr className={THEAD_ROW_CLASS}>
               <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />

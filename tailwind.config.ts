@@ -6,6 +6,8 @@ const config: Config = {
     extend: {
       colors: {
         "cool-grey": "#F4F6F8",
+        "table-head": "#E9EEF5",
+        "table-head-active": "#DCE4EF",
         "pure-white": "#FFFFFF",
         "slate-text": "#1A202C",
         muted: "#5A6A85",
