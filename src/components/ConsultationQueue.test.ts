@@ -387,6 +387,17 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
   });
 });
 
+describe("Espaciado de la tabla — anchos definidos y márgenes", () => {
+  it("table-fixed con ancho por columna, hueco extra a la derecha de Total y 16 px a los bordes", () => {
+    const out = html([row("A")]);
+    expect(out).toContain("table-fixed");
+    expect(out).toContain("w-[116px] pr-5");
+    expect(out).toContain("w-[96px] pl-4");
+    expect(out).toContain("w-[116px] pr-4");
+    expect(out).toContain("w-[156px]");
+  });
+});
+
 describe("formatQueueDate — casos de borde", () => {
   it("medianoche de Colombia es 00:00 (no «24:00») y el día de una cifra va sin cero", () => {
     expect(formatQueueDate(new Date("2026-10-05T05:00:00Z"))).toEqual({ day: "5 oct 2026", time: "00:00" });

@@ -564,7 +564,7 @@ export default function HomePage() {
     <main className="flex h-full w-full flex-col bg-cool-grey">
       <NavBar />
       <SessionExpiredDialog open={sessionExpired} />
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+      <div className="flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-2 p-2">
         <div role="tablist" aria-label="Secciones" className="flex shrink-0 gap-1 px-1">
           {TABS.filter((t) => !(readOnly && t.id === "creditNotes")).map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`inline-flex h-9 items-center gap-2 rounded-t-md border border-b-0 border-grid-line px-3.5 text-sm font-semibold ${tab === t.id ? "bg-pure-white text-slate-text shadow-[inset_0_3px_0_#0052CC]" : "bg-transparent text-muted hover:bg-pure-white/60"}`}>{t.label}
