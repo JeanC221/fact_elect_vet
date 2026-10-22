@@ -387,6 +387,19 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
   });
 });
 
+describe("Espaciado de la tabla — mismo hueco, columnas cortas centradas, letra más grande", () => {
+  it("ancho completo (sin tope), 13/14 px, contenido en el medio de la fila, y Documento, Pago, fechas y botón centrados; nombres a la izquierda y Total a la derecha", () => {
+    const out = html([row("A")]);
+    expect(out).not.toContain("table-fixed");
+    expect(out).toContain("text-[13px] min-[1500px]:text-[14px]");
+    expect(out).toContain("align-middle");
+    expect(out).not.toContain("align-top");
+    expect(out).toContain("text-center");
+    expect(out).toContain("pr-5");
+    expect(out).toContain("pl-4");
+  });
+});
+
 describe("formatQueueDate — casos de borde", () => {
   it("medianoche de Colombia es 00:00 (no «24:00») y el día de una cifra va sin cero", () => {
     expect(formatQueueDate(new Date("2026-10-05T05:00:00Z"))).toEqual({ day: "5 oct 2026", time: "00:00" });

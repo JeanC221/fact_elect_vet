@@ -162,8 +162,12 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
 };
 
 const COLUMNS = 9;
-const TH = TH_CLASS;
-const TD = "px-2.5 py-2.5 align-top";
+/** Un mismo hueco (12 px a cada lado) entre columnas; la primera y la última columnas quedan a 16 px del borde, como el título de la tarjeta. */
+const TD = "px-3 py-2.5 align-middle";
+/** 13 px, y 14 px desde 1500 px de pantalla. */
+const TEXT_SIZE = "text-[13px] min-[1500px]:text-[14px]";
+const W = { id: "pl-4", total: "pr-5", action: "pr-4" } as const;
+const TH = TH_CLASS.replace("text-[13px]", TEXT_SIZE);
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */
 const LG_ONLY = "hidden lg:table-cell";
 const BELOW_LG_NOTE = "mt-0.5 text-xs text-muted lg:hidden";
@@ -448,19 +452,19 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
             })}
           </ul>
         ) : (
-        <table className="w-full border-collapse text-[13px]">
+        <table className={`w-full border-collapse ${TEXT_SIZE}`}>
           <thead className={THEAD_CLASS}>
             <tr className={THEAD_ROW_CLASS}>
-              <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={TH} />
-              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={`${TH}`} />
-              <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={handleSort} className={`${TH} ${XL_ONLY}`} />
+              <SortableHeader label="Consulta" column="id" sort={sort} onSort={handleSort} className={`${TH} ${W.id}`} />
+              <SortableHeader label="Cliente" column="clientName" sort={sort} onSort={handleSort} className={TH} />
+              <SortableHeader label="Documento" column="clientDoc" sort={sort} onSort={handleSort} align="center" className={`${TH} ${XL_ONLY} text-center`} />
               <SortableHeader label="Paciente" column="patientName" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
-              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right`} align="right" />
-              {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />}
-              <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={handleSort} className={`${TH} ${WIDE_ONLY}`} />
-              <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={handleSort} className={`${TH} ${LG_ONLY}`} />
+              <SortableHeader label="Total" column="total" sort={sort} onSort={handleSort} className={`${TH} text-right ${W.total}`} align="right" />
+              {showPayment && <SortableHeader label="Pago" column="paymentMethod" sort={sort} onSort={handleSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />}
+              <SortableHeader label="Creada" column="createdAt" sort={sort} onSort={handleSort} align="center" className={`${TH} ${WIDE_ONLY} text-center`} />
+              <SortableHeader label="Finalizada" column="finalizedAt" sort={sort} onSort={handleSort} align="center" className={`${TH} ${LG_ONLY} text-center`} />
               <th className={TH}>Estado<AyudaGlobo term="por-facturar" /></th>
-              <th className={TH}><span className="sr-only">Acción</span></th>
+              <th className={`${TH} ${W.action}`}><span className="sr-only">Acción</span></th>
             </tr>
           </thead>
           {loadingEmpty ? (
@@ -474,7 +478,7 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                   key={row.id}
                   className="group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover"
                 >
-                  <td className={`${TD} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
+                  <td className={`${TD} ${W.id} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
                     #{row.id}
                     <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
                   </td>
@@ -487,25 +491,25 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                     </div>
                     <div className={`${BELOW_LG_NOTE} line-clamp-2 break-words`} title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
-                  <td className={`${TD} ${XL_ONLY} whitespace-nowrap tabular-nums text-slate-text`}>{row.clientDoc}</td>
+                  <td className={`${TD} ${XL_ONLY} whitespace-nowrap text-center tabular-nums text-slate-text`}>{row.clientDoc}</td>
                   <td className={`${TD} ${LG_ONLY} text-slate-text`}>
                     <div className="line-clamp-2 break-words" title={row.patientName}>{displayName(row.patientName)}</div>
                   </td>
-                  <td className={`${TD} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
+                  <td className={`${TD} ${W.total} whitespace-nowrap text-right font-medium tabular-nums text-slate-text`}>
                     <QueueTotalContent row={row} />
                     {showPayment && <div className={BELOW_LG_NOTE}>{row.paymentMethod}</div>}
                   </td>
                   {showPayment && (
-                    <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}>
+                    <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}>
                       {row.paymentMethod}
                     </td>
                   )}
-                  <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
-                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>
+                  <td className={`${TD} ${WIDE_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={new Date(row.createdAt)} /></td>
+                  <td className={`${TD} ${LG_ONLY} whitespace-nowrap text-center text-slate-text`}><DateCell date={finalizedDate(row)} missingTitle={row.provetStatus === "closed" ? "Provet no entregó la hora de finalización" : "Aún sin finalizar en Provet"} /></td>
                   <td className={TD}>
                     <QueueStatusContent row={row} isAdmin={isAdmin} unmappedCount={isUnmappedBillable(row, unmappedByRow) ? unmappedByRow.get(row.id) : undefined} />
                   </td>
-                  <td className={`${TD} text-right`}>
+                  <td className={`${TD} ${W.action} text-center`}>
                     {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
                     <Button
                       variant="primary"
