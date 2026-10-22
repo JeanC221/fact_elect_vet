@@ -387,14 +387,14 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
   });
 });
 
-describe("Espaciado de la tabla — anchos definidos y márgenes", () => {
-  it("table-fixed con ancho por columna, hueco extra a la derecha de Total y 16 px a los bordes", () => {
+describe("Espaciado de la tabla — mismo hueco, columnas cortas centradas, letra más grande", () => {
+  it("ancho completo (sin tope), 14/15 px, y Documento, Pago, fechas y botón centrados; nombres a la izquierda y Total a la derecha", () => {
     const out = html([row("A")]);
-    expect(out).toContain("table-fixed");
-    expect(out).toContain("w-[116px] pr-5");
-    expect(out).toContain("w-[96px] pl-4");
-    expect(out).toContain("w-[116px] pr-4");
-    expect(out).toContain("w-[156px]");
+    expect(out).not.toContain("table-fixed");
+    expect(out).toContain("text-[14px] min-[1500px]:text-[15px]");
+    expect(out).toContain("text-center");
+    expect(out).toContain("pr-5");
+    expect(out).toContain("pl-4");
   });
 });
 

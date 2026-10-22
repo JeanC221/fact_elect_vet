@@ -10,7 +10,7 @@ interface SortableHeaderProps<K extends string> {
   onSort: (column: K) => void;
   className?: string;
   /** Columnas de cifras (Total) van a la derecha, como sus celdas. */
-  align?: "left" | "right";
+  align?: "left" | "right" | "center";
 }
 
 export function SortableHeader<K extends string>({ label, column, sort, onSort, className = "", align = "left" }: SortableHeaderProps<K>) {
@@ -26,7 +26,7 @@ export function SortableHeader<K extends string>({ label, column, sort, onSort, 
         type="button"
         onClick={() => onSort(column)}
         title={title}
-        className={`group flex items-center gap-1 font-semibold hover:text-clinical-blue focus-visible:text-clinical-blue ${align === "right" ? "ml-auto" : ""} ${active ? "text-clinical-blue" : "text-slate-text/80"}`}
+        className={`group flex items-center gap-1 font-semibold hover:text-clinical-blue focus-visible:text-clinical-blue ${align === "right" ? "ml-auto" : align === "center" ? "mx-auto" : ""} ${active ? "text-clinical-blue" : "text-slate-text/80"}`}
       >
         {label}
         {/* Sortable but not sorted: a faint ⇅ (always there, so touch screens see it), darker on hover/focus. The sorted column is the only solid arrow. */}
