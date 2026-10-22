@@ -163,9 +163,9 @@ const SORT_EXTRACT: Record<SortColumn, (r: ConsultationQueueRow) => string | num
 
 const COLUMNS = 9;
 /** Un mismo hueco (12 px a cada lado) entre columnas; la primera y la última columnas quedan a 16 px del borde, como el título de la tarjeta. */
-const TD = "px-3 py-2.5 align-top";
-/** Un poco más grande que antes (13 px): 14 px, y 15 px desde 1500 px de pantalla. */
-const TEXT_SIZE = "text-[14px] min-[1500px]:text-[15px]";
+const TD = "px-3 py-2.5 align-middle";
+/** 13 px, y 14 px desde 1500 px de pantalla. */
+const TEXT_SIZE = "text-[13px] min-[1500px]:text-[14px]";
 const W = { id: "pl-4", total: "pr-5", action: "pr-4" } as const;
 const TH = TH_CLASS.replace("text-[13px]", TEXT_SIZE);
 /** T16 (R-02): bajo 1024 px Paciente, Pago y Fecha dejan de ser columnas y bajan como segunda línea de otra celda. */

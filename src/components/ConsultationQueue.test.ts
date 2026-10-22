@@ -388,10 +388,12 @@ describe("Columnas de la cola — Documento, Creada y Finalizada", () => {
 });
 
 describe("Espaciado de la tabla — mismo hueco, columnas cortas centradas, letra más grande", () => {
-  it("ancho completo (sin tope), 14/15 px, y Documento, Pago, fechas y botón centrados; nombres a la izquierda y Total a la derecha", () => {
+  it("ancho completo (sin tope), 13/14 px, contenido en el medio de la fila, y Documento, Pago, fechas y botón centrados; nombres a la izquierda y Total a la derecha", () => {
     const out = html([row("A")]);
     expect(out).not.toContain("table-fixed");
-    expect(out).toContain("text-[14px] min-[1500px]:text-[15px]");
+    expect(out).toContain("text-[13px] min-[1500px]:text-[14px]");
+    expect(out).toContain("align-middle");
+    expect(out).not.toContain("align-top");
     expect(out).toContain("text-center");
     expect(out).toContain("pr-5");
     expect(out).toContain("pl-4");
