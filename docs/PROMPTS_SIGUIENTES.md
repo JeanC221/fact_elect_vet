@@ -433,6 +433,9 @@ NODE_ENV npx next build. Commits semánticos, push y PR. Tono con Jean: ultra-di
 ## P2 — Viabilidad A vs B con notas para la dueña: la app solo factura, o factura + recibo (Opus, 2026-10-26)
 
 > Reemplaza y amplía §P (caminos C1/C2). Contexto en `docs/AUDIT_REPORT.md` §17, §18, §18.9b y §19. Decide la dueña; el agente entrega información, notas y un texto sin jerga.
+>
+> **Hecho 2026-10-26:** resultado en `docs/AUDIT_REPORT.md` §20 (notas §20.3, texto para la dueña §20.9, microtareas
+> §20.10). Pendiente: respuestas de la contadora (K-P1…K-P5), P4.1 y las sondas S1–S5 con «sí» de Jean.
 
 ```
 Modelo: Opus. SOLO INVESTIGACIÓN Y MEDICIÓN: no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).

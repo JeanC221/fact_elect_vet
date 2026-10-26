@@ -10393,6 +10393,319 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 
 ---
 
+## 20. P4 — Viabilidad A vs B, con notas
+
+Investigación (2026-10-26, Opus, solo documentos; **no se tocó `src/`**). Pedido: §P2 de `docs/PROMPTS_SIGUIENTES.md`
+(reemplaza y amplía §P, caminos C1/C2). Decide la dueña; aquí van hechos, notas y la recomendación técnica (§20.8). El
+texto para la dueña está en §20.9 y **no** recomienda.
+
+Etiquetas: **[OBS]** medido con una llamada real (todas de corridas anteriores de Jean) · **[DOC]** documentación
+oficial leída en sesiones anteriores (`developers.siigo.com`) · **[APIB]** blueprint de Apiary de Siigo («Siigo API»,
+`HOST: https://api.siigo.com`), leído hoy en la copia del repositorio de terceros `github.com/jdlar1/siigo-mcp`
+(`siigoapi.apib`, commit `590a12b`, 2026-10-22) porque el proxy de esta sesión rechaza `*.siigo.com` y
+`*.apiary.io`; es la fuente que enlaza el propio portal de Siigo, pero **no** se leyó en el sitio oficial ·
+**[CÓDIGO]** leído en el repo · **[JEAN]** visto por Jean · **NO LO SÉ**.
+
+**Mediciones nuevas en esta sesión: 0.** El contenedor no tiene credenciales de Provet ni de Siigo (sin `.env.local`).
+Toda cifra [OBS] viene de §18.9, §18.9b, §19.6 y §16 (corridas de Jean). Lo nuevo de hoy es documental ([APIB]) y de
+análisis. Las sondas que faltan están en §20.7, listas para el «sí» de Jean.
+
+### 20.0 Corrección a la premisa: ninguna opción deja a recepción «igual que hoy»
+
+Hoy: Provet finaliza → recepción hace en Siigo Nube **1 RC de anticipo por forma de pago** (cuenta 28050501) → hace la
+FV en Siigo Nube con «Cruzar anticipo», que **nombra** el RC [JEAN, §18.0]. La API **no tiene un campo documentado para
+nombrar el RC en la FV** [DOC §18.1 Q1]. Hallazgo de hoy: el blueprint define una estructura `PaymentDocument`
+(`prefix` «Comprobante a cruzar, si el cliente tiene anticipos», `consecutive`, `quote`) **que ningún campo de la
+petición referencia** [APIB l.1348]. Es un indicio de que el cruce existe por debajo, **no** un campo usable: su nombre
+de propiedad no está documentado y no se inventa. → pregunta 7 a soporte (§20.7).
+
+Consecuencia: si la app hace la FV, **algo cambia** en el recibo: o deja de existir (C1), o la app lo crea (C2/C3), o
+recepción lo sigue haciendo pero de otra forma (A1/A2/B3). Emitir «contado» con un RC de anticipo ya hecho **está
+prohibido** (caja doble + 2805 falso, §18.0, rama F).
+
+### 20.1 Las opciones, concretas
+
+| Id | Familia | Qué hace la app | Qué hace recepción en Siigo Nube | Documentos por venta |
+|---|---|---|---|---|
+| **A1** | A — solo factura, RC antes | FV con la forma `40987` «ANTICIPO DE CLIENTES» por el total, **sin** nombrar el RC; recepción confirma con una casilla que ya hizo el/los RC | RC de anticipo como hoy (antes de pulsar «Facturar») | 1–3 RC (a mano) + 1 FV (app) |
+| **A2** | A — solo factura, RC después | FV con forma de pago **Crédito** (vencimiento = mismo día) | Después: RC **abono a deuda** eligiendo la FV de la app, una forma de pago por RC | 1 FV (app) + 1–3 RC (a mano) |
+| **C1** | B — sin recibo | Lee los pagos de Provet y emite la FV con **varios pagos directos** (datáfono, caja, Bancolombia) | Nada | 1 FV |
+| **C2** | B — RC anticipo + cruce | Crea 1–3 RC `AdvancePayment` y luego la FV con `40987` | Nada | 1–3 RC + 1 FV (app) |
+| **C3** | B — FV crédito + RC abono | FV **Crédito** y luego 1–3 RC `DebtPayment` con `items.due` = esa FV | Nada | 1 FV + 1–3 RC (app) |
+| **B3** | tercera — lee el RC a mano y lo cruza | Espejo de RC en Postgres, recepción elige los RC en la pantalla, FV con `40987` (= rama A′ de §18.9) | RC de anticipo como hoy | 1–3 RC (a mano) + 1 FV (app) |
+
+A1 y B3 son la misma FV; B3 además **verifica** los RC (espejo + reservas, §18.2–§18.9.3), A1 confía en la casilla.
+
+### 20.2 Respuestas a las 5 preguntas
+
+#### Q1 — Provet: qué da sobre pagos
+
+| Hecho | Fuente |
+|---|---|
+| `GET /invoicepayment/?invoice__in=<id>` legible (200), filtra sin filas ajenas; 13/13 facturas con pagos suman `total_with_vat` al centavo; 1–3 pagos por factura | [OBS §18.9b] |
+| Los 21 pagos medidos son `payment_type = 8` (prepago): la factura **consume** prepagos | [OBS §18.9b] |
+| La forma real está en el prepago de origen (`unallocated_payment` → `GET /unallocatedpayment/{id}/`): tipos **17** (13), **16** (4), **2** transferencia (4); trae además `payment_method` (solo id: #22, #23, #3) | [OBS §18.9b] |
+| 16 y 17 **no** están en el enum publicado (0–7, 9–12, 15); el sandbox ya mostró un 16 en 2026-09-22 | [DOC] `API_PROVET_CLOUD_GUIAS.md` §1.6 · [OBS] `EVIDENCIA_APIS.md` §2.11-quinquies |
+| `GET /paymentmethod/` → **403** (pide el permiso «Settings: Settings page») | [OBS] §2.11-quinquies |
+| Búsqueda web hoy de un enum actualizado de Provet con 16/17: **sin resultados**; `developers.provetcloud.com` no resuelve desde esta sesión | hoy |
+| Cupos: `/invoicepayment/` lista **100/min**; `/unallocatedpayment/{id}/` **800/min**; lista 200/min. **Ninguno comparte cupo con `/invoice/` (60/min)** | [DOC] `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1190`, `:1280-1282` |
+| Cancelación de pago = registro **negativo** nuevo; el original no se borra | [DOC] `GUIAS` §1.6 |
+
+**¿Alcanza para decidir la forma de pago de cada recibo?** **Sí en estructura** (valor exacto + una forma por
+prepago), **no todavía en significado**: 16 y 17 sin confirmar. Hasta confirmarlos, la regla es bloquear la emisión si
+aparece un tipo/método sin mapear.
+
+**Cómo se confirma qué son 16 y 17** (de más a menos fuerte):
+
+1. **Permiso de lectura «Settings: Settings page»** al cliente API (lo da el admin de Provet) → `GET /paymentmethod/22/`,
+   `/23/`, `/3/` devuelve el nombre configurado por la clínica. Es solo lectura. Además permite mapear por
+   **`payment_method`** (el método de la clínica), más preciso que `payment_type` (la categoría).
+2. **Cruce empírico** (solo GET, script nuevo P4.1): consultas **ya facturadas a mano** → prepagos de Provet (tipo,
+   método, valor, fecha) frente a los RC de Siigo del mismo día y cliente (`payment.id`/`payment.name`, valor). Cada
+   tipo se da por confirmado con ≥ 3 coincidencias exactas y 0 contradicciones.
+3. Mirar en la UI de Provet los métodos de pago configurados (Jean o la dueña).
+4. Preguntar a soporte de Provet por los valores 16 y 17.
+
+Hipótesis vigente, **no confirmada**: 17 datáfono, 16 caja, 2 Bancolombia [JEAN §18.9b].
+
+**Qué NO deja leer Provet (con los permisos actuales):** nombres de métodos de pago (403); cualquier dato de terminal,
+franquicia o número de aprobación del datáfono: **no lo sé** (ningún campo medido lo trae). No medido: si
+`invoice__in` acepta varios ids a la vez (permitiría 1 llamada por lote).
+
+#### Q2 — Siigo: recibo de caja por API
+
+| Pregunta | Respuesta | Fuente |
+|---|---|---|
+| ¿Existe `POST /v1/vouchers`? | **Sí.** Tipos `DebtPayment` (abono a deuda), `AdvancePayment` (anticipo), `MiscIncome` | [APIB l.4902-4936], [DOC] `API_SIIGO_REFERENCIA_COMPLETA.md` §5.3 |
+| Campos | `document.id` (obligatorio; tipo de comprobante RC, aquí `12706` = RC-1 [OBS §1.18]), `date` `yyyy-MM-dd` (obligatorio), `type`, `customer.identification` (obligatorio, debe existir y estar activo), `customer.branch_office`, `cost_center`, `currency`, `items[]` (**obligatorio si `DebtPayment`**: `due.prefix`, `due.consecutive`, `due.quote`, `due.date`, `value`, `taxes`, `discounts`), `payment {id, value}`, `observations` | [APIB l.1890-1898, l.4906-4927] |
+| Forma de pago | **Una sola** (`payment` es objeto). `payment.id` = «medio de pago con cuenta contable **que no maneja vencimiento**» ⇒ DATAFONO TRANSITORIO `40989`, CAJA RECEPCION `40876`, Bancolombia `2928` sirven; `40987` (vencimiento) **no** | [APIB l.1364-1366] + [OBS §1.18 Q1] |
+| Cliente | Por documento (`customer.identification`); si no existe en Siigo, falla (la app ya crea/busca clientes para la FV) | [APIB] |
+| Fecha | `date` libre `yyyy-MM-dd` | [APIB] |
+| Idempotencia | `Idempotency-Key` admitido en `/v1/vouchers` (≤ 30, alfanumérico). **Un 500 consume la clave** (medido en FV) | [APIB l.157-169] · [OBS] `API_SIIGO_REFERENCIA_COMPLETA.md` §1.3 |
+| Saldo del RC | Documentado `balance`; **no viene** en producción (0/300) | [APIB l.1911] vs [OBS §1.18 Q3/Q6] |
+| Cruce RC ↔ FV | (a) **RC después**: `DebtPayment` con `items.due` = FV (`FV-3`, consecutivo, cuota 1) — **documentado**. (b) **RC antes**: FV con `payments[].id = 40987` + `due_date` — la forma existe [OBS], que cruce el RC **no lo sé**; Siigo Nube «Cruzar anticipo» no tiene equivalente documentado | [APIB Due l.1827] · §18.9.2 |
+| Cuenta que mueve cada forma | **La API no la expone.** RC-1: crédito a 28050501 según la configuración del comprobante [JEAN §18.0]; débito = cuenta de la forma de pago (caja / datáfono transitorio / banco): **la confirma la contadora** (K-A11) | [OBS §1.18] |
+| Listar RC | Sin filtro por cliente (ignorado) y `date_start` pareció ignorado; `created_start` en `/v1/vouchers` **sin medir** | [OBS §1.18 Q5/Q6] |
+
+#### Q3 — Riesgo fiscal y contable
+
+| Caso | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Qué ve la DIAN (forma de pago) | Depende de cómo `40987` (con vencimiento) salga en el XML: **no lo sé** | **Crédito** | Contado + medios reales | Igual que A1 | **Crédito** | Igual que A1 |
+| RC y FV descuadrados | RC falta o es menor ⇒ 2805 del cliente queda **débito** y la app no lo ve; vencimientos RC/FV sueltos en 2805 hasta un ajuste | RC olvidado ⇒ FV en cartera 1305 (se ve en «Cuánto me deben») | No aplica (1 documento) | Lo controla la app; fallo entre documentos ⇒ estado pendiente | Igual que C2, y el cruce es nativo (vencimiento de la FV) | Saldo propio del RC miente si alguien lo cruza en Siigo Nube (§18.9.3) |
+| Respuesta perdida | Como hoy (1 POST) | Como hoy | Como hoy | 2–4 POST no atómicos; RC creado sin FV = dinero sin factura hasta reintento | FV sin RC = cartera abierta hasta reintento (inofensivo fiscalmente) | Como hoy + reservas |
+| Multi-PC | Claim actual | Claim actual | Claim actual | Claim + líneas de RC cercadas por intento | Igual que C2 | Claim + **reservas por RC** (§18.2.3) |
+| NC / anulación | Qué pasa con el anticipo: **no lo sé** (soporte: «el valor de la factura quedó como anticipo», §18.2.5) | FV ya abonada ⇒ saldo a favor en 1305; lo resuelve la contadora | NC copia los pagos (hoy ya lo hace con 1; con varios = P.5) | Bloquear en la app (P2.9) | Bloquear en la app; ajuste manual | Bloquear en la app |
+| Qué debe aceptar la contadora | Vencimientos sueltos en 2805 o un ajuste periódico | FV crédito + RC abono | **Sin RC** | Igual que A1 + RC creados por la app | FV crédito + RC creados por la app | Regla «RC posteriores al corte solo se cruzan en la app» (D-3) |
+
+Regla de duplicados en **todas**: el claim por consulta (una FV por consulta) y la fase F (FV hecha a mano en Siigo
+⇒ la fila sale como «Ya facturada», §19) siguen igual. En C2/C3 hace falta además una llave por **línea de pago**
+para no crear dos RC del mismo pago.
+
+#### Q4 — Costo real (sin IA en ejecución: no hay tokens)
+
+Volumen: **≈ 33 FV/día** (195 en 6 días) [OBS §1.19 SG4]; 1–3 pagos por factura [OBS §18.9b].
+
+| | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Provet extra por emisión | 0 | 0 | **+1** `/invoicepayment/` + **1–3** `/unallocatedpayment/{id}/` | igual que C1 | igual que C1 | 0 |
+| Provet extra por refresco de la cola | 0 | 0 | 0 si los pagos se leen solo al abrir/emitir. Si se muestran en la fila: +1 `/invoicepayment/` por refresco (cupo propio de 100/min ⇒ ~2 %/instancia) | igual | igual | 0 |
+| Efecto sobre el cupo que manda (`/invoice/` 60/min, 39–58 % hoy con 3–5 PCs, §16) | ninguno | ninguno | **ninguno** (otros endpoints) | ninguno | ninguno | ninguno |
+| Siigo extra por emisión (cupo 100/min por empresa) | 0 | 0 | 0 | **+1–3 POST** RC (+ CC si `40987` no cruza) | **+1–3 POST** RC (+ GET de verificación) | 0 en la emisión |
+| Siigo de fondo | 0 | (opcional) lista de FV con `balance` > 0 | 0 | reconciliador | reconciliador de RC pendientes | **espejo de RC** cada 5–15 min sin filtro por cliente (8.142 RC; arranque ~82 páginas) |
+| Tiempo de la función (Vercel) | igual | igual | +2–4 GET Provet (estimado < 1–2 s; **no medido**) | +1–3 POST Siigo **secuenciales**: no caben en el presupuesto actual de 1 POST (`maxDuration = 300`, timeouts de hasta 120 s por POST) ⇒ los RC van en un segundo paso / reconciliador | igual que C2 | igual |
+| Estados nuevos | casilla + auditoría | aviso | `invoices.payments` | líneas de RC (pendiente/creado/fallido), reconciliador | igual que C2 | espejo + reservas + reconciliador |
+
+Costo de plataforma en dinero: **no medido**. A ~33 emisiones/día, unos segundos extra por emisión son despreciables
+frente al sondeo de la cola (cada 20 s por PC, todo el día) — inferencia, no medición.
+
+**Esfuerzo (estimado, no medido):** unidad = microtarea de una sesión con gates; las fiscales llevan `/code-review high`.
+
+| Opción | Microtareas | Comparación |
+|---|---|---|
+| A2 | **2–3** | La más barata |
+| A1 | **3** + sonda S4 | — |
+| C1 | **9** (§20.10, sin contar P4.0) | Tamaño de la fase F (13 microtareas F.0–F.9, hechas en 2 días calendario con Jean) |
+| C3 | **C1 + 5 = 14** | — |
+| C2 | **C1 + 6 = 15** y depende de S4 | — |
+| B3 | **≈ 12** (P2.2–P2.9 de §18.3) y depende de S4 | — |
+
+#### Q5 — Cambios para recepción
+
+| | Deja de hacer | Pasos nuevos en la pantalla de la app |
+|---|---|---|
+| A1 | La FV en Siigo Nube | Casilla obligatoria «Ya hice el/los recibo(s) de caja por $ X» antes de «Facturar» |
+| A2 | La FV en Siigo Nube; el RC de anticipo | Tras «Facturar», aviso «Haga el recibo de caja **a la factura FV-3-n** en Siigo Nube» (cambia el tipo de recibo: abono, no anticipo) |
+| C1 | **RC y FV** en Siigo Nube | Ve las formas de pago leídas de Provet (solo lectura) y pulsa «Facturar» |
+| C2 / C3 | **RC y FV** en Siigo Nube | Igual que C1 + estado «Recibo pendiente» si Siigo falló entre documentos |
+| B3 | La FV en Siigo Nube | Elige los RC del cliente en la pantalla (preselección si cuadran exacto) |
+
+### 20.3 Notas (1 = peor, 5 = mejor)
+
+| Criterio | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Viabilidad técnica | **2** — `40987` aceptada y cruzando: sin probar (§18.9.2) | **4** — FV con forma de vencimiento + `due_date` [DOC §18.1 Q5]; abono a FV es el flujo estándar | **4** — `payments[]` múltiple [DOC]; pagos de Provet [OBS]; faltan S1 y 16/17 | **2** — RC creable [APIB]; cruce sin probar | **4** — RC `DebtPayment` con `items.due` [APIB] + FV crédito [DOC]; falta S2 | **2** — sin saldo del RC ni filtro por cliente [OBS §1.18] |
+| Riesgo fiscal/contable | **2** — descuadre en 2805 invisible para la app | **3** — XML crédito; RC olvidado se ve en cartera | **4** — un documento, asiento directo; **condicionado** al «sí» de la contadora a no tener RC | **2** — dos documentos + vencimientos 2805 sin certeza | **3** — XML crédito; cruce nativo; saga de 2 docs | **2** — saldo propio miente sin la regla D-3 |
+| Esfuerzo de desarrollo | **4** — 3 microtareas | **5** — 2–3 | **3** — 9 | **1** — 15 | **2** — 14 | **1** — ≈ 12 + espejo |
+| Costo operativo | **5** — 0 llamadas | **5** — 0 | **4** — +2–4 GET Provet fuera del cupo crítico | **3** — +1–3 POST + reconciliador | **3** — igual que C2 | **2** — espejo continuo, 82 páginas de arranque |
+| Simplicidad para recepción | **3** — sigue el RC + casilla | **3** — sigue el RC, ahora a la FV | **5** — un clic | **5** | **5** | **4** — elige RC |
+| Facilidad de revertir | **3** — apagar = volver a Siigo Nube; NC con anticipo incierta | **3** — NC de FV abonada = ajuste manual | **5** — documento único; NC copia pagos | **2** — dos documentos por venta | **2** — dos documentos por venta | **2** — espejo + reservas |
+| **Suma (máx. 30)** | **19** | **23** | **25** | **15** | **19** | **13** |
+
+La suma es orientativa: un «no» de la contadora anula una opción aunque sume más.
+
+### 20.4 Qué NO se pudo verificar y qué hace falta
+
+| Falta | Bloquea | Cómo se sabe |
+|---|---|---|
+| Qué son los tipos 16 y 17 de Provet | C1, C2, C3 | P4.1 (permiso «Settings: Settings page» o cruce con RC hechos a mano) |
+| FV con 2–3 pagos directos aceptada y devuelta igual | C1 | Sonda S1 (sandbox, «sí» de Jean) |
+| FV crédito + RC `DebtPayment` a esa FV: 201, `balance` de la FV baja a 0, RC visible | A2, C3 | Sonda S2 |
+| Reintento de RC con la misma `Idempotency-Key` no duplica | C2, C3 | Sonda S3 |
+| FV con `40987` aceptada; si cruza el RC o deja vencimientos sueltos; qué forma de pago sale en el XML | A1, C2, B3 | Sonda S4 + Jean mira «Cuánto me deben» del tercero |
+| Cómo salen por API las FV hechas en Siigo Nube con anticipo (Q7) | A1, B3 | 2.ª corrida de `medir-anticipos-siigo.ts` (pendiente desde §18.9) |
+| `created_start` en `/v1/vouchers` (para encontrar un RC tras respuesta perdida) | C2, C3, B3 | Misma 2.ª corrida (Q6) |
+| Nombre de la propiedad que usa `PaymentDocument` | A1, C2, B3 | Soporte de Siigo (pregunta 7) |
+| Cuenta contable de cada forma de pago; si acepta sin RC / FV crédito | todas | Contadora (K-P1…K-P5, §20.6) |
+| Latencia real de `POST /v1/vouchers` y `POST /v1/invoices` | C2, C3 | Las sondas imprimen tiempos |
+| Precio de Vercel por segundos extra | ninguna (bajo) | Panel de uso de Vercel tras un mes |
+
+### 20.5 Qué cambia en lo ya planificado
+
+- **§18 (anticipos) y B3:** siguen como camino posible, pero son el más caro. Solo tienen sentido si la contadora exige
+  RC de anticipo antes de la FV **y** S4 sale bien.
+- **§17 P.2–P.5 (pago dividido):** pasan a ser el **núcleo de C1** con una diferencia: los pagos vienen **de Provet**,
+  no de la recepcionista. Eso **revierte** la decisión 2026-10-12 (H-17: «la recepcionista es la fuente del medio de
+  pago»). Necesita el «sí» explícito de Jean en el mismo commit que cambie `01_PROJECT_REQUIREMENTS.md` §1.2.1.
+- **Fase F (§19):** sigue igual en todas las opciones.
+
+### 20.6 Preguntas para la contadora (para copiar)
+
+| # | Pregunta |
+|---|---|
+| K-P1 | Si la factura electrónica registra directamente las formas de pago (datáfono, caja, Bancolombia; hasta 3 por factura) y **no se hace recibo de caja**, ¿le sirve? ¿Afecta el arqueo de caja o la conciliación del datáfono? |
+| K-P2 | Si la factura sale con forma de pago **Crédito** con vencimiento el mismo día y enseguida se hace un recibo de caja de **abono a esa factura** (uno por forma de pago), ¿le sirve? ¿Algún efecto en el XML, reportes o medios magnéticos? |
+| K-P3 | ¿A qué cuenta va cada forma de pago (CAJA RECEPCION `40876`, DATAFONO TRANSITORIO `40989`, Bancolombia `2928`, ANTICIPO DE CLIENTES `40987`)? (= K-A11) |
+| K-P4 | Si se anula una factura ya pagada: ¿el dinero queda como saldo a favor o se devuelve? ¿Quién lo hace? (= K-A4) |
+| K-P5 | ¿Hay cobros que **deben** registrarse antes de facturar (hospitalización, abonos de varios días)? Si la clínica pasa a C1/C3, ese dinero entra a la contabilidad el día de la factura, no el del cobro |
+
+### 20.7 Sondas (cada corrida en Siigo con un «sí» explícito de Jean)
+
+| # | Dónde | Qué | Opciones |
+|---|---|---|---|
+| P4.1 | Provet + Siigo **producción**, solo GET | Confirmar 16/17 (y los métodos #22, #23, #3) cruzando prepagos con RC de consultas ya facturadas a mano; si el permiso «Settings» se concede, `GET /paymentmethod/{id}/` | C1, C2, C3 |
+| — | Siigo producción, solo GET | 2.ª corrida de `scripts/medir-anticipos-siigo.ts` (Q3, Q6, Q7) — ya escrita | A1, B3, C2 |
+| S1 | Sandbox | FV con 2 pagos sin vencimiento (Σ = total) → 201; `GET` devuelve los 2 | C1 |
+| S2 | Sandbox | FV con forma Crédito + `due_date` hoy → 2 RC `DebtPayment` (`items.due` = la FV, una forma cada uno) → `GET` FV: `balance` 0; tiempos de cada POST | A2, C3 |
+| S3 | Sandbox | Repetir el 2.º RC de S2 con la misma `Idempotency-Key` → mismo RC, sin duplicado | C2, C3 |
+| S4 | Sandbox | RC `AdvancePayment` → FV con la forma de anticipo del sandbox (equivalente a `40987`) + `due_date` → 201?; Jean mira en Siigo Nube si el RC quedó cruzado o abierto y qué forma muestra el PDF/XML | A1, C2, B3 |
+| S5 | Sandbox | NC total de la FV de S2 → qué pasa con los RC | A2, C3 |
+
+Guardas de `scripts/probar-t10-redondeo.ts`: host sandbox, usuario `@siigoapi.com`, `stamp.send: false`,
+`mail.send: false`, cupo en código (1 `/auth`, ≤ 10 POST, ≤ 12 GET). Requisito 👤 para S4: forma de pago de anticipo y
+comprobante RC en el sandbox con la misma configuración que producción. **Pregunta 7 para soporte** (añadir al texto de
+§18.6): «El modelo de la API define `PaymentDocument` (`prefix` "Comprobante a cruzar, si el cliente tiene anticipos",
+`consecutive`, `quote`), pero ninguna petición lo referencia. ¿Con qué propiedad de `POST /v1/invoices` se envía para
+cruzar un recibo de caja de anticipo?»
+
+### 20.8 Recomendación técnica (va aquí, no en el texto de la dueña)
+
+1. **Preguntar primero a la contadora (K-P1/K-P2)**: decide más que cualquier sonda y no cuesta llamadas.
+2. **Si acepta no hacer RC (K-P1 = sí): C1.** Mejor nota (25/30): un solo documento, se revierte con una NC normal,
+   no toca el cupo crítico de Provet y aprovecha que Provet ya trae los pagos cuadrados al centavo. Requisito: P4.1
+   (16/17) y S1.
+3. **Si exige recibo pero acepta FV crédito (K-P2 = sí): C3** si la dueña quiere que la app haga todo; **A2** si
+   prefiere que recepción siga haciendo el recibo (2–3 microtareas). Requisito: S2 y S3.
+4. **Si exige recibo de anticipo antes y factura de contado:** nada es viable con evidencia hoy. Correr S4 y la
+   pregunta 7 a soporte; solo con S4 en verde, A1 (barata, confía en recepción) o B3 (cara, verifica).
+5. **No construir C2** salvo que S4 pruebe que `40987` cruza el RC: suma los dos riesgos (dos documentos y cruce sin
+   certeza) y es la de mayor esfuerzo.
+
+### 20.9 Texto para la dueña
+
+> **¿Puede la app hacer también el recibo de caja?**
+>
+> Sí se puede, pero **ninguna opción deja todo exactamente como hoy**. Hoy recepción hace el recibo y después la
+> factura «cruzando» ese recibo. Siigo no deja que una aplicación externa haga ese cruce igual que se hace a mano
+> (no está en sus instrucciones). Por eso, cualquier opción cambia algo en el recibo.
+>
+> **Opción A — La app hace solo la factura. El recibo lo sigue haciendo recepción en Siigo.**
+> - Forma 1 (recibo antes, como hoy): recepción hace el recibo y luego, en la app, marca «ya hice el recibo» y factura.
+>   Todavía no sabemos si Siigo lo acepta bien: hay que probarlo.
+> - Forma 2 (recibo después): la app hace la factura y recepción, en Siigo, hace el recibo «a esa factura».
+> - Recepción deja de hacer la factura a mano; sigue haciendo el recibo.
+> - Riesgo: si a recepción se le olvida el recibo o lo hace por otro valor, las cuentas quedan descuadradas hasta que
+>   la contadora lo corrija.
+>
+> **Opción B — La app hace todo.**
+> - Forma 1 (sin recibo): la app lee en Provet cómo pagó el cliente (datáfono, caja, Bancolombia) y lo pone en la
+>   factura. No se hace recibo.
+> - Forma 2 (con recibo): la app hace la factura y el recibo, los dos en Siigo.
+> - Recepción deja de hacer el recibo y la factura en Siigo: solo revisa y pulsa «Facturar».
+> - Riesgo: es más trabajo de desarrollo; en la forma 2 son dos documentos y si Siigo falla entre uno y otro, la app
+>   tiene que terminar el segundo después.
+>
+> **Lo que la contadora tiene que aceptar:**
+> - En A forma 1: que algunos ajustes de anticipos queden para revisar.
+> - En A forma 2 y en B forma 2: que la factura salga «a crédito» con vencimiento el mismo día y el recibo se haga
+>   como abono a esa factura.
+> - En B forma 1: que no haya recibo de caja y la factura muestre directamente cómo se pagó.
+>
+> **Notas (1 = peor, 5 = mejor):**
+>
+> | | A forma 1 | A forma 2 | B forma 1 | B forma 2 |
+> |---|---|---|---|---|
+> | ¿Funciona con Siigo y Provet? | 2 | 4 | 4 | 4 |
+> | Riesgo con impuestos y contabilidad | 2 | 3 | 4 | 3 |
+> | Trabajo para construirla | 4 | 5 | 3 | 2 |
+> | Costo de funcionamiento | 5 | 5 | 4 | 3 |
+> | Facilidad para recepción | 3 | 3 | 5 | 5 |
+> | Facilidad para deshacer un error | 3 | 3 | 5 | 2 |
+>
+> Antes de construir cualquiera hay que confirmar en Provet qué significan dos de sus formas de pago y probar en el
+> Siigo de pruebas; nada de eso toca las facturas reales.
+>
+> **Decisión: elige A o B.**
+
+(«B forma 2» = C3. C2 y B3 no van al texto: dependen de una prueba que hoy no hay y suman peor.)
+
+### 20.10 Microtareas (solo si la dueña elige B; si elige A, ver el final)
+
+Orden: **P4.0** (contadora, ya) → **P4.1** → sondas S1–S3 (+ S4/S5 si aplica) → decisión de variante → resto.
+Gates de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`. Merge solo con «mergea».
+
+**Comunes a C1 y C3:**
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| P4.0 | Preguntas K-P1…K-P5 a la contadora | — (👤 Jean) | — | — | Respuestas pegadas en §20.6 |
+| P4.1 | Medición 16/17 (solo GET Provet + Siigo producción) | `scripts/medir-p4-formas-pago.ts` (nuevo; patrón `medir-pagos-provet.ts`, ≤ 60/min, tope en código, sin datos personales) | **Sonnet** | no | Tabla tipo/método Provet → forma Siigo con ≥ 3 coincidencias por tipo; `EVIDENCIA_APIS.md` §2.16 |
+| P4.2 | Sonda sandbox S1–S3 (+S4/S5) | `scripts/probar-p4-recibos-sandbox.ts` + `.test.ts` (solo guardas) | **Opus** | **sí** (escribe en Siigo) | Tabla en `EVIDENCIA_APIS.md` §1.20; **cada corrida con «sí» de Jean** |
+| P4.3 | Lector de pagos de Provet | `src/services/provetPayments.ts` (nuevo: `/invoicepayment/?invoice__in=` + `/unallocatedpayment/{id}/`, Σ = total al centavo o error; negativos y cancelados incluidos; tipo/método desconocido ⇒ `unmapped`, nunca descartado) | **Opus** | **sí** | Tests con los 21 pagos medidos (formas anonimizadas): Σ ≠ total ⇒ bloqueo; prepago repartido en 2 facturas usa el valor **aplicado**; 429 ⇒ `RateLimitWait` |
+| P4.4 | Mapeo forma Provet → forma Siigo | `docs/SQL_P4_payment_map.sql`, `src/services/paymentMapStore.ts`, ruta admin | **Opus** (store, ruta) | **sí** | Solo admin; formas Siigo con vencimiento rechazadas (excepto Crédito en C3); evento de auditoría; `.pg`: 2 admins guardando a la vez ⇒ 1 gana |
+| P4.4-UI | Pantalla de mapeo de formas de pago | `src/components/PaymentMapping.tsx` | **Sonnet** | no | Muestra «sin mapear» y bloquea; teclado |
+| P4.5 | Plan de pagos desde Provet + validación | `src/mappers/paymentPlan.ts` (V1–V5 de §17, centavos), `src/mappers/provetToSiigo.ts` | **Opus** | **sí** | Plan de 1 pago ⇒ payload **byte a byte** igual al de hoy; 3 formas; forma sin mapear ⇒ bloqueo; cambio de `01_PROJECT_REQUIREMENTS.md` §1.2.1 en el mismo commit con la palabra de Jean |
+| P4.6 | Emisión con varios pagos | `src/app/api/invoices/route.ts` (relee pagos de Provet en el servidor, nunca los del navegador; antes del claim), `invoices.payments jsonb`, `auditEvent.ts` | **Opus** | **sí** | Ruta real + Siigo falso (patrón M.10): Σ ≠ total ⇒ 400 sin claim; Provet ilegible ⇒ 503 sin claim; `.pg`: 2 PCs emiten la misma consulta ⇒ 1 FV |
+| P4.7 | Cajón: formas de pago leídas (solo lectura) | `src/components/QuickEditDrawer.tsx` | **Sonnet** | no | Mockup aprobado por ID antes; Ctrl+Enter igual |
+| P4.8 | NC con varios pagos | `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (= P.5 de §17) | **Opus** | **sí** | NC total copia los 3 pagos; NC parcial no supera lo pagado por un medio |
+
+**Solo C3 (además):**
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| P4.9 | FV con forma Crédito | `provetToSiigo.ts` (`due_date` = fecha FV en hora de Colombia) | **Opus** | **sí** | Payload con 1 línea Crédito; NC de esa FV bloqueada (P4.13) |
+| P4.10 | Líneas de recibo y su llave | `docs/SQL_P4_receipt_lines.sql` (`(consultation_id, attempt_key, line_no)` único; estado `pending\|created\|failed`, `voucher_id`), `src/services/receiptLines.ts` | **Opus** | **sí** | `.pg` en Postgres real: 25 intentos simultáneos de crear el RC de la misma línea ⇒ **1** POST; cercado por intento (M.2a); `Idempotency-Key` por línea; un 500 ⇒ clave nueva **solo** tras ausencia probada |
+| P4.11 | Saga FV → RC | `route.ts` (FV en la petición; RC en segundo paso), `src/services/siigoVouchers.ts` (POST + GET) | **Opus** | **sí** | Siigo falso: respuesta perdida en cada POST ⇒ 1 FV y 1 RC por línea; RC fallido ⇒ `receipt_pending` y la consulta sale de la cola |
+| P4.12 | Reconciliador de recibos pendientes | `src/services/receiptReconciler.ts`, enganche a `api/claims/reconcile` | **Opus** | **sí** | Busca el RC por marca en `observations` (requiere `created_start` medido) antes de repetir; `.pg`: reconciliador + petición en vivo a la vez ⇒ 1 RC |
+| P4.13 | Bloqueo de NC de FV con recibos + UI «Recibo pendiente» | `creditNoteQueueView.ts`, rutas de NC (servidor), `QueueCells.tsx` | **Opus** (bloqueo) + **Sonnet** (UI) | sí (bloqueo) | NC bloqueada en servidor con texto «Anúlela en Siigo Nube con la contadora» |
+
+**Si la dueña elige A:** A2 = 3 microtareas (forma Crédito en la FV — Opus, `/code-review high`; aviso «haga el
+recibo a la FV-3-n» — Sonnet; opcional: lista diaria de FV con `balance` > 0, que exige medir antes si `balance` baja
+al abonar — Opus). A1 = 3 microtareas, **solo con S4 en verde** (forma `40987` + casilla obligatoria auditada +
+bloqueo de NC). Con A no hace falta P4.3–P4.8.
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -10513,6 +10826,7 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 | F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
 | F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
 | F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
+| P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
 
 ## H. Hallazgos durante la ejecución
 
