@@ -10704,6 +10704,26 @@ recibo a la FV-3-n» — Sonnet; opcional: lista diaria de FV con `balance` > 0,
 al abonar — Opus). A1 = 3 microtareas, **solo con S4 en verde** (forma `40987` + casilla obligatoria auditada +
 bloqueo de NC). Con A no hace falta P4.3–P4.8.
 
+### 20.11 Resultado de la 2.ª corrida de P2.0 (registrada 2026-10-26) y qué cambia
+
+Evidencia: `EVIDENCIA_APIS.md` §1.18 (2.ª corrida). La salida existía desde el 2026-10-20 en el PC de Jean y no se
+había registrado.
+
+| Dato | Efecto en §20 |
+|---|---|
+| **Q7: 100/100 FV recientes (hechas en Siigo Nube cruzando RC) salen con `payments` vacío y `balance` 0; `40987` en 0/100** | «Cruzar anticipo» de Siigo Nube **no** es la forma `40987` en `payments`. La API exige `payments` con Σ = total (`invalid_total_payments`, [DOC §18.1 Q5]), así que **la app no puede crear una FV igual a las de hoy**. A1, C2 y B3 (todas dependen de que `40987` cruce el RC) pasan de «sin probar» a «**sin probar y con evidencia en contra**»: viabilidad **2 → 1** |
+| Q4: la FV pasada tiene `payments` vacío y los 2 RC no cuadran con su total | Sin conclusión sobre el emparejamiento; no cambia nada |
+| Q6: **`created_start` filtra en `/v1/vouchers`** (346 en 7 días ≈ 49/día), orden por `metadata.created` descendente | Cierra el hueco de «encontrar el RC tras respuesta perdida» de C2/C3 (P4.12): 1–2 GET por día de ventana. El espejo de B3 se abarata, pero B3 sigue bloqueada por Q7 |
+| Q3: el RC es su propio vencimiento | Confirmado |
+
+**Notas corregidas:** A1 **18** (viabilidad 1), C2 **14**, B3 **12**. A2, C1 y C3 no cambian (no dependen de `40987`).
+
+**Consecuencia para «el recibo lo sigue haciendo recepción como hoy y la app solo factura»:** con recibo de anticipo
+**antes**, hoy no hay forma documentada ni indicio de que la API la permita. S4 en sandbox es la última prueba barata;
+si falla, las únicas opciones con recibo hecho por recepción son **A2** (recibo **después**, como abono a la FV de la
+app, con FV a crédito) o seguir facturando en Siigo Nube. La recomendación de §20.8 no cambia; el punto 4 queda más
+débil.
+
 ---
 
 ## R. Registro de ejecución

@@ -599,9 +599,19 @@ Vigencia: clase A; reverificar si Siigo cambia la doc.
 | Q5 | `GET /v1/vouchers?customer_identification=…&page_size=25` → `total_results=8142`, 0/25 del cliente | **Parámetro ignorado** (igual que §2.14 de Provet). No hay listado por cliente |
 | Q6 | `date_start=<7 días>` (formato `yyyy-MM-dd`) → **`total_results=8142`, igual que sin filtro**; 300 leídos, **300/300 `AdvancePayment`**, 0/300 con `balance`, 300/300 con `customer.identification`, 176 clientes distintos | Con ese formato `date_start` **parece ignorado** (2.ª corrida prueba 4 variantes). La clínica solo usa anticipos (ningún `DebtPayment` en 300). 8142 RC en total ⇒ el espejo inicial son ~82 páginas |
 
-Pendiente (2.ª corrida, script ya ampliado): vencimiento del RC (`items[].due` = el propio RC), filtro de fecha que
-sí aplica y orden del listado, y **cómo devuelve la API las FV hechas en Siigo Nube con anticipo** (Q7: ¿`payments`
-con `40987`?, `due_date`, `balance`).
+**2.ª corrida (2026-10-20T21:01Z, producción, corrida por Jean, registrada el 2026-10-26):** 19 peticiones, 0 × 429.
+2 RC + 1 FV pasados por argumento.
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| Q3 | Los 2 RC: `AdvancePayment`, `document.id=12706`, forma `40989` DATAFONO TRANSITORIO, valores 1.090.900 y 1.155.700, fecha 2026-10-16. `items[].due` = **el propio RC** (`prefix=RC-1`, `consecutive` = número del RC, `quote=1`, `date` = fecha del RC, `value` = valor del RC). `balance` ausente. Ninguna clave de cruce | Confirmado: cada RC es su propio vencimiento en 28050501 |
+| Q4 | La FV: `stamp.status=Accepted`, `document.id=60345`, **total 94.350 · `balance` 0 · `payments` vacío (0 líneas)**, `advance_payment` ausente; ninguna clave nombra un RC | El cruce hecho en Siigo Nube **no aparece en la API**. Los RC suman 2.246.600 frente a 94.350: o no son los que cruzó esa FV, o se usaron en parte. **No se puede concluir el emparejamiento** |
+| Q5 | `customer_identification` en `/v1/vouchers`: `total_results=8144`, 0/25 del cliente | Ignorado (confirma la 1.ª corrida) |
+| Q6 | `date_start` (dos formatos) → 8144 = sin filtro (**ignorado**). **`created_start` (dos formatos) → 346** en 7 días (≈ 49 RC/día). Página 1 sin filtro: 100/100 `AdvancePayment`, `metadata.created` en orden **descendente**, `date` sin orden, 0/100 con `balance` | **`created_start` sí filtra en `/v1/vouchers`.** Encontrar un RC tras una respuesta perdida cuesta 1–2 GET por día de ventana |
+| Q7 | FV de los últimos 3 días: 121; leídas 100, todas tipo `60345`. **`payments` vacío en 100/100, `balance` 0 en 100/100; `40987` en 0/100** | **Hipótesis A′ de `AUDIT_REPORT.md` §18.9.2 refutada como descripción de lo que hace Siigo Nube:** «Cruzar anticipo» **no** guarda la forma `40987` en `payments`. La FV cruzada sale de la API sin ningún pago. Que una FV de la API con `40987` cruce el RC sigue **sin probar** (sandbox S4), y ahora con evidencia en contra |
+
+3.ª corrida (2026-10-26, `--fv=FV-3-20035`): `POST /auth` → **401**. Credenciales de producción ausentes o cambiadas
+en `.env.local`. Sin datos.
 
 ### 1.19 OBSERVADO (clase A) — `GET /v1/invoices`: filtros, forma del listado y cruce con Provet (F.0, 2026-10-20T21:26Z)
 
