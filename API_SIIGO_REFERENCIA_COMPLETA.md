@@ -887,6 +887,24 @@ Error relacionado: `invalid_array` sobre `Items` — *"En recibo de caja, si env
 
 Catálogos auxiliares: `GET /v1/expenses` (conceptos de gasto para ajustes) y `GET /v1/misc-income` (conceptos de ingreso vario).
 
+**Campos de creación [APIB, 2026-10-26]** — blueprint de Apiary de Siigo leído en la copia de `github.com/jdlar1/siigo-mcp`
+(`siigoapi.apib`, commit `590a12b`; el proxy de las sesiones rechaza `*.siigo.com` y `*.apiary.io`). Análisis en
+`docs/AUDIT_REPORT.md` §20.
+
+| Campo | Regla |
+|---|---|
+| `document.id` | Obligatorio; tipo de comprobante RC (`/document-types?type=RC`) |
+| `date` | Obligatorio, `yyyy-MM-dd` |
+| `type` | `DebtPayment` · `AdvancePayment` · `MiscIncome` (este último con `income.id`) |
+| `customer.identification` / `branch_office` | Obligatorio; debe existir y estar activo / sucursal, 0 por defecto |
+| `items[]` | **Obligatorio si `DebtPayment`**: `due {prefix, consecutive, quote, date}` = la factura y cuota a abonar, `value`, `taxes[]`, `discounts[]` |
+| `payment {id, value}` | **Un objeto, una sola forma de pago.** `id` = «medio de pago con cuenta contable que no maneja vencimiento»; `value` ≤ 2 decimales |
+| `cost_center`, `currency`, `observations` | Opcionales |
+
+Respuesta documentada con `balance` («Saldo del recibo de caja»); en producción **no viene** [OBS `EVIDENCIA_APIS.md` §1.18].
+El blueprint define además `PaymentDocument` (`prefix` «Comprobante a cruzar, si el cliente tiene anticipos»,
+`consecutive`, `quote`) **sin que ninguna petición lo referencie**: no usar hasta que soporte diga con qué propiedad.
+
 ### 5.4 Recibos de pago / egreso — `/v1/payment-receipts` (RP) **[TER]**
 
 Registra la salida de dinero: pagos a proveedores y comprobantes de egreso. CRUD completo. Tipos: `DebtPayment`, `AdvancePayment`, `Advanced`.
