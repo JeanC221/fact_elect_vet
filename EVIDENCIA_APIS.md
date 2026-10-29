@@ -1399,6 +1399,38 @@ lista entre los ejemplos recibir pago por crear, actualizar u hospedar el sitio.
 una multa: Hobby no factura excedentes, **pausa la funcionalidad** hasta que la ventana
 de 30 días se reinicia. Para una clínica, eso son días sin poder facturar legalmente.
 
+### 3.8 OBSERVADO (clase A′, local con APIs simuladas) — Memoria de `next start` (2026-10-28)
+
+Medido con `scripts/medir-memoria/`: build de producción, Postgres 16 local con el esquema real, Provet y Siigo
+simulados con volumen de producción (250 consultas, 2.000 filas, 200 FV). Detalle y método en
+`docs/AUDIT_REPORT.md` §21.3.
+
+| Carga | Sin límite de heap | `--max-old-space-size=320` |
+|---|---|---|
+| Arranque | 83–94 MB | 84–94 MB |
+| 5 PCs (uso real) | máx. 296 MB | máx. 289 MB |
+| 25 clientes × 4 (≈ 20× real) | máx. 2.285 MB, no la devuelve | máx. 451 MB, 0 errores |
+| `npm exec` delante de `next start` | +78 MB | — |
+
+**Regla:** en un contenedor de 512 MB (Render Starter) hay que fijar `--max-old-space-size=320` y arrancar sin `npm`;
+sin el límite, V8 crece hasta provocar un reinicio por falta de memoria. No medido: CPU limitada, emisiones, ejecución
+de horas o días, datos reales.
+
+### 3.9 DOCUMENTADO (clase B) — Precios y límites de hosting, vigencia a revisar el 2026-12-01
+
+Leídos el 2026-10-28 en las páginas oficiales (lector externo; el proxy de la sesión no resuelve esos dominios):
+
+| Proveedor | Dato | Fuente |
+|---|---|---|
+| Vercel Pro | $20/mes con $20 de crédito; CPU activo $0,128/h; memoria $0,0106/GB-h; $0,60/M invocaciones; logs 1 día; Hobby «personal, non-commercial» | https://vercel.com/pricing |
+| Vercel | `maxDuration` Pro: 300 s por defecto, 800 s máx. (1800 s beta); memoria máx. 4 GB | https://vercel.com/docs/functions/limitations |
+| Railway | Hobby $5 (incluye $5) «personal projects», logs 7 días; Pro $20 (incluye $20) «shipping to production», logs 30 días; $0,00000772/vCPU-s, $0,00000386/GB-s, egress $0,05/GB | https://railway.com/pricing, https://docs.railway.com/reference/pricing/plans |
+| Railway | HTTP hasta 15 min si fluyen datos, cierre a los 5 min sin datos; cabecera `X-Real-IP`; regiones California, Virginia, Ámsterdam, Singapur | https://docs.railway.com/networking/public-networking/specs-and-limits, https://docs.railway.com/deployments/regions |
+| Render | Instancia 512 MB $7/mes, 2 GB $25/mes; logs Hobby 7 · Pro 14 · Scale 30 días; Free «do not use for production»; regiones Oregón, Ohio, Virginia, Fráncfort, Singapur | https://render.com/pricing, https://render.com/docs/logging, https://render.com/docs/free, https://render.com/docs/regions |
+
+No encontrado en la documentación oficial: límite de tiempo por petición de Render, cabecera de IP del cliente en
+Render, y si el espacio de trabajo Hobby de Render (de pago) admite uso comercial.
+
 ---
 
 ## 4. Cómo actualizar este documento

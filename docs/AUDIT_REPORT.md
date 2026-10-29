@@ -10726,6 +10726,88 @@ débil.
 
 ---
 
+## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
+
+Investigación pedida por Jean (tope ≈ USD 20/mes). **No se tocó `src/`.** Páginas oficiales leídas el 2026-10-28 con un
+lector externo (el proxy de la sesión no resuelve `vercel.com`, `railway.com` ni `render.com`); los precios son
+**[DOC] clase B**, vigencia a revisar el **2026-12-01** (`EVIDENCIA_APIS.md` §3.9). La memoria es **[OBS] local con
+Provet y Siigo simulados** (`EVIDENCIA_APIS.md` §3.8).
+
+### 21.1 Qué ata la app a Vercel [CÓDIGO]
+
+| Pieza | Atadura | Para salir |
+|---|---|---|
+| `@vercel/functions` | Solo `attachDatabasePool` (`src/services/db.ts:2`) | Quitarlo o hacerlo condicional |
+| `@vercel/blob` | Solo `scripts/migrate-blob-to-postgres.ts` | Nada |
+| `after()` | De Next.js, no de Vercel | Funciona con `next start` (medido: la auditoría siguió escribiendo) |
+| Cabeceras de seguridad | `vercel.json` | Pasarlas a `next.config.js` `headers()` |
+| IP del cliente | `x-real-ip` (`src/services/clientIp.ts:18`) | Railway envía `X-Real-IP` [DOC]; Render: **no verificado** |
+| Tareas programadas | GitHub Actions | Cambiar la URL |
+
+Migrar a un contenedor Node: **2–4 microtareas** + repetir emisión, NC y concurrencia en modo Pruebas.
+
+### 21.2 Comparación [DOC, 2026-10-28]
+
+| | Vercel Pro | Railway Hobby | Railway Pro | Render Hobby + Starter |
+|---|---|---|---|---|
+| Uso declarado | «Profesionales y empresas»; Hobby «personal, no comercial» | «Proyectos personales» | «Equipos que despliegan a producción» | Free: «no usar en producción»; Hobby de pago: sin restricción escrita encontrada |
+| Fijo | $20/mes, $20 de consumo incluido | $5, $5 incluido | $20, $20 incluido | $0 + **$7** (512 MB, < 1 CPU); siguiente $25 (2 GB) |
+| Cómputo | CPU activo $0,128/h · memoria $0,0106/GB-h · $0,60/M invocaciones | $0,00000772/vCPU-s (≈ $20/vCPU-mes) · $0,00000386/GB-s (≈ $10/GB-mes) | igual | Fijo |
+| Tiempo por petición | 300 s por defecto, 800 s máx. | 15 min si fluyen datos; **se cierra a los 5 min sin datos** | igual | No encontrado en la doc oficial |
+| Logs | 1 día (30 con Observability Plus) | 7 días | 30 días | Hobby 7 · Pro 14 · Scale 30 |
+| Región cerca de Supabase (hoy `cle1`) | Sí | Virginia | Virginia | **Ohio**, Virginia |
+| Estimado para la app (**no medido**) | $20 (consumo ≈ $9 dentro del crédito) | $5–7 | $20 | **$7** |
+
+Railway Hobby queda **descartado** por su propio texto («proyectos personales»); Railway Pro cuesta lo mismo que Vercel
+Pro y exige migrar. La única opción más barata y válida es **Render Starter**, condicionada a la memoria.
+
+### 21.3 Medición de memoria (2026-10-28) [OBS local, datos simulados]
+
+**Montaje** (`scripts/medir-memoria/`, reproducible): build de producción (`env -u NODE_ENV npx next build`) servido con
+`next start` (Node 22, sin `npm` delante); Postgres 16 local con TLS y el **esquema real** (`docs/SQL_T3*`, `T5`, `T6`,
+`T8`, `T9`, `T11`, `C12`, `C19` + tablas del harness `.pg`); Provet y Siigo **simulados** (`fake.cjs`) con volumen de
+producción: 250 consultas, 250 facturas (25 NC), 2.000 filas, 250 clientes/pacientes, 200 FV en Siigo; cada registro con
+~40 claves como los reales (el esquema es `passthrough`). Sesiones reales firmadas con `signStaffSessionToken`.
+
+**Carga** (`load.cjs`): «normal» = 5 PCs como la UI real (cola 20 s, `queue-state` 5 s y 10 s con 30 ids, `health`,
+`catalogs`, `catalog-mapping` 60 s, `emission-mode` 30 s, historial 20 s en 1 PC, cola de NC 60 s en 1 PC) durante
+240 s; «pico» = 25 clientes a 4× ese ritmo durante 120 s (≈ 20× la carga real). RSS del proceso `next-server` cada 1 s.
+
+| Fase | Sin límite | Con `--max-old-space-size=320` |
+|---|---|---|
+| Arranque (30 s en reposo) | 83–94 MB | 84–94 MB |
+| **Normal (5 PCs, 541 peticiones)** | máx. **296 MB** | máx. **289 MB** |
+| Pico (25 clientes, 5.708 peticiones) | máx. **2.285 MB** | máx. **451 MB** |
+| Reposo tras el pico (30 s) | 2.098 MB (no la devuelve) | 395 MB |
+| Errores de red / 5xx inesperados / «heap out of memory» | 0 / 0 / — | 0 / 0 / **0** |
+| Media `/api/consultations` · `/api/queue-state` | normal 98 · 30 ms; pico 111 · 70 ms | normal 101 · 33 ms; pico 68 · 30 ms |
+
+`/api/catalog-mapping` respondió 503 en las dos corridas: la fila de `catalog_mapping` sembrada no tenía la forma que la
+ruta espera. Artefacto del montaje, no de la app. Una 1.ª corrida con `npx next start` midió además **78 MB** del proceso
+`npm exec` que lo envuelve.
+
+**Conclusión:**
+1. **Carga real (3–5 PCs): ≈ 290 MB.** Cabe en 512 MB con ~220 MB de margen.
+2. **Sin límite de heap, V8 crece hasta GB y no devuelve memoria:** en un contenedor de 512 MB el pico terminaría en
+   un reinicio por falta de memoria (OOM). Con el límite de 320 MB el mismo pico se sostiene en 451 MB, sin errores.
+3. **Render Starter es viable solo con:** `NODE_OPTIONS=--max-old-space-size=320` y arranque
+   `node node_modules/next/dist/bin/next start` (sin `npm start`).
+
+**No medido:**
+- CPU: Starter da < 1 CPU y la medición corrió con 4 núcleos.
+- Emisiones (`POST /api/invoices`) y notas crédito con Siigo.
+- Horas o días seguidos: una fuga lenta no se descarta. Se vería en la gráfica de memoria de Render la 1.ª semana.
+- Datos reales de la clínica.
+
+### 21.4 Recomendación
+
+**Vercel Pro ahora** (cero migración justo antes de la primera factura real); **Render Starter ($7)** como ahorro de
+~$13/mes cuando la facturación esté estable, con la configuración de §21.3-3 y una semana vigilando memoria y latencia.
+Si el proyecto sigue en Hobby de Vercel, pasar a Pro **antes** de C-11: Hobby es «no comercial» y pausa la app al
+superar sus límites (`EVIDENCIA_APIS.md` §3.7).
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -10847,6 +10929,7 @@ débil.
 | F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
 | F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
 | P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
+| Hosting (§21) | (este commit) | — | 2026-10-29 | Solo docs + `scripts/medir-memoria/`. Vercel Pro vs Railway vs Render con precios oficiales (clase B, revisar 2026-12-01). Memoria medida local con Provet/Siigo simulados: 5 PCs ≈ 290 MB; pico 20× sin límite 2,3 GB, con `--max-old-space-size=320` 451 MB y 0 errores. Render Starter viable con ese límite y sin `npm start`. `tsc` 0 |
 
 ## H. Hallazgos durante la ejecución
 
