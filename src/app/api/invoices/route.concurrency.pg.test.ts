@@ -100,11 +100,15 @@ const payload = siigoInvoicePayloadSchema.parse({
 });
 const ORDINARY_INVOICE_ID = "PROVET-INV-1";
 
-/** One "PC": its own session (receptionist or admin) and its own Idempotency-Key, like the drawer. */
-const emit = (consultationId: string, key: string, admin = false) =>
+/**
+ * One "PC": its own session (receptionist or admin) and its own Idempotency-Key, like the drawer.
+ * E.4 — `extra` adds what the queue's «Facturar» sends on top (`origin`, `netConfirmed`); without
+ * it the body is the pre-E.2 one (no `origin` = drawer).
+ */
+const emit = (consultationId: string, key: string, admin = false, extra: { origin?: "drawer" | "direct"; netConfirmed?: boolean } = {}) =>
   sessionRequest("/api/invoices", admin ? ADMIN_SESSION : EMPLOYEE_SESSION, {
     method: "POST",
-    body: { consultationId, expectedTotal: 80000, payload },
+    body: { consultationId, expectedTotal: 80000, payload, ...extra },
   }).then((req) => {
     req.headers.set("X-Idempotency-Key", key);
     return POST(req);
@@ -123,6 +127,41 @@ async function claimRow(consultationId: string) {
 async function historyRows(consultationId: string) {
   return (await pool!.query<{ invoice_id: string }>("SELECT invoice_id FROM invoices WHERE consultation_id = $1", [consultationId])).rows;
 }
+
+/** Rows of `invoice_claims` for one consultation: the PK makes it 0 or 1; counted, not assumed. */
+async function claimCount(consultationId: string) {
+  return (await pool!.query("SELECT 1 FROM invoice_claims WHERE consultation_id = $1", [consultationId])).rowCount;
+}
+
+/**
+ * E.4 — every `invoice.emit` row of one consultation once `n` have been written
+ * (they are written detached, in any order), with the `origin` each recorded.
+ * Times out to whatever is there after 2 s, so a missing row fails the count.
+ */
+async function emitAudits(consultationId: string, n: number) {
+  const read = async () =>
+    (await pool!.query<{ outcome: string; code: string | null; origin: string | null }>(
+      `SELECT outcome, code, detail->>'origin' AS origin FROM audit_events
+       WHERE event = 'invoice.emit' AND consultation_id = $1 ORDER BY id`,
+      [consultationId],
+    )).rows;
+  for (let i = 0; i < 50; i++) {
+    const rows = await read();
+    if (rows.length >= n) return rows;
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  return read();
+}
+
+/** Siigo latency per POST; the random one is seeded (per N / per scenario) so a failing interleaving replays. */
+const LATENCIES = [
+  ["0 ms", () => () => 0],
+  ["2 s", () => () => 2_000],
+  ["random 0–2 s", (seed: number) => {
+    const random = seededRandom(seed);
+    return () => Math.floor(random() * 2_000);
+  }],
+] as const;
 
 let seq = 0;
 /** A fresh consultation id (digits only: it goes into the Siigo marker) and its Idempotency-Keys. */
@@ -195,15 +234,7 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
   ];
 
   describe.each([2, 5, 10])("%i PCs press «Emitir Factura» on the same consultation at once", (n) => {
-    it.each([
-      ["0 ms", () => () => 0],
-      ["2 s", () => () => 2_000],
-      // Seeded per N: a failing interleaving replays.
-      ["random 0–2 s", (seed: number) => {
-        const random = seededRandom(seed);
-        return () => Math.floor(random() * 2_000);
-      }],
-    ])("Siigo latency %s: exactly 1 POST reaches Siigo, 1 × 200 and N−1 × 409 with their text (3 rounds)", async (_l, latency) => {
+    it.each(LATENCIES)("Siigo latency %s: exactly 1 POST reaches Siigo, 1 × 200 and N−1 × 409 with their text (3 rounds)", async (_l, latency) => {
       siigo.latencyMs = latency(1_010 + n);
       for (let round = 0; round < 3; round++) {
         const cid = nextConsultation();
@@ -359,5 +390,179 @@ describe.skipIf(!url)("POST /api/invoices under real concurrency (Postgres, fake
       await pool!.query("UPDATE credentials_config SET mode = 'sandbox' WHERE id = 1");
       await pool!.query("UPDATE app_settings SET billing_start_at = NULL WHERE id = 1");
     }
+  });
+
+  /**
+   * E.4 (§22.5, §22.9) — the queue's «Facturar» (`origin: "direct"`) goes
+   * through the same claim as the drawer: whatever mix of buttons and PCs
+   * presses at once, 1 POST reaches Siigo and `invoice_claims` holds 1 row.
+   * D12: `direct` + `netConfirmed` is refused before the claim (0 rows).
+   */
+  describe("E.4 — «Facturar» directo y el cajón compiten por el mismo claim", () => {
+    type Origin = "drawer" | "direct" | undefined;
+    let switchBefore: string | undefined;
+    beforeEach(() => {
+      switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+      process.env.DIRECT_EMISSION_ENABLED = "true";
+    });
+    afterEach(() => {
+      if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+      else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+    });
+
+    /**
+     * One race: `origins[i]` is PC i's button (undefined = a pre-E.2 client, audited as `drawer`); odd PCs are admin.
+     * Asserts 1 POST, 1 × 200 + N−1 × 409 `consultation_already_claimed`, 1 claim row `emitted` under the winner's
+     * key, 1 history row, and one `invoice.emit` per request carrying that request's origin (the winner's on `ok`).
+     */
+    async function race(origins: readonly Origin[]) {
+      const cid = nextConsultation();
+      const postsBefore = siigo.posts.length;
+      const results = await Promise.all(
+        origins.map((origin, i) => emit(cid, keyFor(cid, i), i % 2 === 1, origin ? { origin } : {}).then(bodyOf)),
+      );
+
+      expect(siigo.posts.length - postsBefore).toBe(1);
+      const winners = results.flatMap((r, i) => (r.status === 200 ? [i] : []));
+      expect(winners).toHaveLength(1);
+      const w = winners[0];
+      const winnerDoc = results[w].json.id!;
+      results.forEach((r, i) => {
+        if (i === w) return;
+        expect(r.status).toBe(409);
+        expect(r.json.error?.code).toBe("consultation_already_claimed");
+        expect(loserTexts(winnerDoc)).toContain(r.json.error?.message);
+      });
+      expect(await claimCount(cid)).toBe(1);
+      expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, w), invoice_id: winnerDoc });
+      expect(siigo.posts.at(-1)).toBe(keyFor(cid, w));
+      expect(await historyRows(cid)).toEqual([{ invoice_id: winnerDoc }]);
+
+      const audits = await emitAudits(cid, origins.length);
+      const declared = origins.map((o) => o ?? "drawer");
+      expect(audits.map((a) => a.origin).sort()).toEqual([...declared].sort());
+      expect(audits.filter((a) => a.outcome === "ok").map((a) => a.origin)).toEqual([declared[w]]);
+      return declared[w];
+    }
+
+    // `origin` does not change the claim path's timing and M.10 already runs the fixed 2 s: here 0 ms and random only.
+    describe.each(LATENCIES.filter(([name]) => name !== "2 s"))("Siigo latency %s", (_l, latency) => {
+      it("(a) two PCs press «Facturar» directo at once: 1 POST, 1 claim row (3 rounds)", async () => {
+        siigo.latencyMs = latency(4_002);
+        for (let round = 0; round < 3; round++) await race(["direct", "direct"]);
+      });
+
+      it("(b) «Facturar» directo on one PC and «Emitir» in the drawer on another, at once: 1 POST (4 rounds, both send orders)", async () => {
+        siigo.latencyMs = latency(4_102);
+        for (let round = 0; round < 4; round++) await race(round % 2 === 0 ? ["direct", "drawer"] : ["drawer", "direct"]);
+      });
+
+      it("(c) 10 PCs mixing direct, drawer and pre-E.2 clients: 1 POST (3 rounds)", async () => {
+        siigo.latencyMs = latency(4_210);
+        const mix: Origin[] = ["direct", "drawer", undefined, "direct", "direct", "drawer", undefined, "direct", "drawer", "direct"];
+        for (let round = 0; round < 3; round++) {
+          // Rotated per round: the first request to start is not always the same button.
+          await race([...mix.slice(round * 3), ...mix.slice(0, round * 3)]);
+        }
+      });
+    });
+
+    it.each([
+      ["direct", "drawer"],
+      ["drawer", "direct"],
+    ] as const)("(b) %s is in Siigo when %s is pressed on another PC: 409 «otro dispositivo», the first ends 200 — 1 POST", async (first, second) => {
+      const cid = nextConsultation();
+      let release!: () => void;
+      siigo.hold = new Promise<void>((r) => { release = r; });
+      const a = emit(cid, keyFor(cid, 0), false, { origin: first });
+      try {
+        await untilInFlight(() => siigo.posts.length, a);
+        const b = await bodyOf(await emit(cid, keyFor(cid, 1), true, { origin: second }));
+        expect(b.status).toBe(409);
+        expect(b.json.error).toEqual({ code: "consultation_already_claimed", message: loserTexts("")[0] });
+        expect(await claimRow(cid)).toMatchObject({ status: "pending", idempotency_key: keyFor(cid, 0) });
+      } finally {
+        release();
+      }
+      const done = await bodyOf(await a);
+      expect(done.status).toBe(200);
+      expect(siigo.posts).toEqual([keyFor(cid, 0)]);
+      expect(await claimCount(cid)).toBe(1);
+      expect(await claimRow(cid)).toMatchObject({ status: "emitted", invoice_id: done.json.id });
+      const audits = await emitAudits(cid, 2);
+      expect(audits.map((x) => [x.outcome, x.origin]).sort()).toEqual([["blocked", second], ["ok", first]].sort());
+    });
+
+    it("(d) `direct` + `netConfirmed`: 10 at once → 10 × 400 `direct_not_eligible`, 0 claim rows, 0 POSTs, audited `blocked`", async () => {
+      const cid = nextConsultation();
+      const results = await Promise.all(
+        Array.from({ length: 10 }, (_, i) => emit(cid, keyFor(cid, i), i % 2 === 1, { origin: "direct", netConfirmed: true }).then(bodyOf)),
+      );
+      for (const r of results) {
+        expect(r.status).toBe(400);
+        expect(r.json.error?.code).toBe("direct_not_eligible");
+      }
+      expect(await claimCount(cid)).toBe(0);
+      expect(siigo.posts).toHaveLength(0);
+      expect(await historyRows(cid)).toEqual([]);
+      const audits = await emitAudits(cid, 10);
+      expect(audits).toHaveLength(10);
+      for (const x of audits) expect(x).toEqual({ outcome: "blocked", code: "direct_not_eligible", origin: "direct" });
+    });
+
+    it("(d) `direct` + `netConfirmed` racing 1 drawer and 1 direct: the two 400s hold nothing, one of the others emits — 1 claim row, 1 POST", async () => {
+      const cid = nextConsultation();
+      siigo.latencyMs = () => 300;
+      const requests: { origin: "drawer" | "direct"; netConfirmed?: boolean }[] = [
+        { origin: "direct", netConfirmed: true },
+        { origin: "drawer" },
+        { origin: "direct", netConfirmed: true },
+        { origin: "direct" },
+      ];
+      const results = await Promise.all(requests.map((extra, i) => emit(cid, keyFor(cid, i), i % 2 === 1, extra).then(bodyOf)));
+      expect([results[0], results[2]].map((r) => [r.status, r.json.error?.code])).toEqual([
+        [400, "direct_not_eligible"],
+        [400, "direct_not_eligible"],
+      ]);
+      expect([results[1], results[3]].map((r) => r.status).sort()).toEqual([200, 409]);
+      const w = results[1].status === 200 ? 1 : 3;
+      expect(siigo.posts).toEqual([keyFor(cid, w)]);
+      expect(await claimCount(cid)).toBe(1);
+      expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, w), invoice_id: results[w].json.id });
+      expect(await historyRows(cid)).toEqual([{ invoice_id: results[w].json.id }]);
+      const audits = await emitAudits(cid, 4);
+      expect(audits.filter((a) => a.code === "direct_not_eligible")).toEqual([
+        { outcome: "blocked", code: "direct_not_eligible", origin: "direct" },
+        { outcome: "blocked", code: "direct_not_eligible", origin: "direct" },
+      ]);
+      expect(audits.filter((a) => a.outcome === "ok").map((a) => a.origin)).toEqual([requests[w].origin]);
+      expect(audits).toHaveLength(4);
+    });
+
+    it("switch off: 5 direct + 5 drawer at once → 5 × 409 `direct_emission_disabled` that hold nothing, the drawer emits once", async () => {
+      process.env.DIRECT_EMISSION_ENABLED = "false";
+      const cid = nextConsultation();
+      siigo.latencyMs = () => 300;
+      const origins = Array.from({ length: 10 }, (_, i) => (i % 2 === 0 ? "direct" : "drawer") as "direct" | "drawer");
+      const results = await Promise.all(origins.map((origin, i) => emit(cid, keyFor(cid, i), i % 3 === 0, { origin }).then(bodyOf)));
+      results.forEach((r, i) => {
+        if (origins[i] === "direct") expect([r.status, r.json.error?.code]).toEqual([409, "direct_emission_disabled"]);
+      });
+      const drawer = results.filter((_, i) => origins[i] === "drawer");
+      expect(drawer.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(drawer.filter((r) => r.status === 409 && r.json.error?.code === "consultation_already_claimed")).toHaveLength(4);
+      const w = results.findIndex((r) => r.status === 200);
+      expect(origins[w]).toBe("drawer");
+      expect(siigo.posts).toEqual([keyFor(cid, w)]);
+      expect(await claimCount(cid)).toBe(1);
+      expect(await claimRow(cid)).toMatchObject({ status: "emitted", idempotency_key: keyFor(cid, w), invoice_id: results[w].json.id });
+      expect(await historyRows(cid)).toEqual([{ invoice_id: results[w].json.id }]);
+      const audits = await emitAudits(cid, 10);
+      expect(audits).toHaveLength(10);
+      expect(audits.filter((a) => a.code === "direct_emission_disabled")).toEqual(
+        Array.from({ length: 5 }, () => ({ outcome: "blocked", code: "direct_emission_disabled", origin: "direct" })),
+      );
+      expect(audits.filter((a) => a.outcome === "ok").map((a) => a.origin)).toEqual(["drawer"]);
+    });
   });
 });
