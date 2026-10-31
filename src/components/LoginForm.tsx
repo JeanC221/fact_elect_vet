@@ -62,7 +62,7 @@ function noticeFor(res: LoginActionResult & { error: string }): Notice {
 /**
  * Presentational employee login form.
  * Pure UI: no direct HTTP, no crypto. Delegates to the injected server action.
- * Clinical palette, 1-column, rounded-md (6px). Ctrl/Cmd+Enter to submit.
+ * Clinical palette, 1-column, rounded-md (6px).
  */
 export function LoginForm({ action }: LoginFormProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -107,12 +107,6 @@ export function LoginForm({ action }: LoginFormProps) {
       onSubmit={handleSubmit(onSubmit)}
       className="w-full space-y-3.5"
       noValidate
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-          e.preventDefault();
-          handleSubmit(onSubmit)();
-        }
-      }}
     >
       <Field id="email" label="Correo" error={emailError}>
         <input
@@ -186,7 +180,6 @@ export function LoginForm({ action }: LoginFormProps) {
           </>
         )}
       </Button>
-      <p className="text-center text-xs text-muted">Atajo: Ctrl + Enter</p>
     </form>
   );
 }

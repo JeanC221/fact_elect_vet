@@ -10393,6 +10393,685 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 
 ---
 
+## 20. P4 — Viabilidad A vs B, con notas
+
+Investigación (2026-10-26, Opus, solo documentos; **no se tocó `src/`**). Pedido: §P2 de `docs/PROMPTS_SIGUIENTES.md`
+(reemplaza y amplía §P, caminos C1/C2). Decide la dueña; aquí van hechos, notas y la recomendación técnica (§20.8). El
+texto para la dueña está en §20.9 y **no** recomienda.
+
+Etiquetas: **[OBS]** medido con una llamada real (todas de corridas anteriores de Jean) · **[DOC]** documentación
+oficial leída en sesiones anteriores (`developers.siigo.com`) · **[APIB]** blueprint de Apiary de Siigo («Siigo API»,
+`HOST: https://api.siigo.com`), leído hoy en la copia del repositorio de terceros `github.com/jdlar1/siigo-mcp`
+(`siigoapi.apib`, commit `590a12b`, 2026-10-22) porque el proxy de esta sesión rechaza `*.siigo.com` y
+`*.apiary.io`; es la fuente que enlaza el propio portal de Siigo, pero **no** se leyó en el sitio oficial ·
+**[CÓDIGO]** leído en el repo · **[JEAN]** visto por Jean · **NO LO SÉ**.
+
+**Mediciones nuevas en esta sesión: 0.** El contenedor no tiene credenciales de Provet ni de Siigo (sin `.env.local`).
+Toda cifra [OBS] viene de §18.9, §18.9b, §19.6 y §16 (corridas de Jean). Lo nuevo de hoy es documental ([APIB]) y de
+análisis. Las sondas que faltan están en §20.7, listas para el «sí» de Jean.
+
+### 20.0 Corrección a la premisa: ninguna opción deja a recepción «igual que hoy»
+
+Hoy: Provet finaliza → recepción hace en Siigo Nube **1 RC de anticipo por forma de pago** (cuenta 28050501) → hace la
+FV en Siigo Nube con «Cruzar anticipo», que **nombra** el RC [JEAN, §18.0]. La API **no tiene un campo documentado para
+nombrar el RC en la FV** [DOC §18.1 Q1]. Hallazgo de hoy: el blueprint define una estructura `PaymentDocument`
+(`prefix` «Comprobante a cruzar, si el cliente tiene anticipos», `consecutive`, `quote`) **que ningún campo de la
+petición referencia** [APIB l.1348]. Es un indicio de que el cruce existe por debajo, **no** un campo usable: su nombre
+de propiedad no está documentado y no se inventa. → pregunta 7 a soporte (§20.7).
+
+Consecuencia: si la app hace la FV, **algo cambia** en el recibo: o deja de existir (C1), o la app lo crea (C2/C3), o
+recepción lo sigue haciendo pero de otra forma (A1/A2/B3). Emitir «contado» con un RC de anticipo ya hecho **está
+prohibido** (caja doble + 2805 falso, §18.0, rama F).
+
+### 20.1 Las opciones, concretas
+
+| Id | Familia | Qué hace la app | Qué hace recepción en Siigo Nube | Documentos por venta |
+|---|---|---|---|---|
+| **A1** | A — solo factura, RC antes | FV con la forma `40987` «ANTICIPO DE CLIENTES» por el total, **sin** nombrar el RC; recepción confirma con una casilla que ya hizo el/los RC | RC de anticipo como hoy (antes de pulsar «Facturar») | 1–3 RC (a mano) + 1 FV (app) |
+| **A2** | A — solo factura, RC después | FV con forma de pago **Crédito** (vencimiento = mismo día) | Después: RC **abono a deuda** eligiendo la FV de la app, una forma de pago por RC | 1 FV (app) + 1–3 RC (a mano) |
+| **C1** | B — sin recibo | Lee los pagos de Provet y emite la FV con **varios pagos directos** (datáfono, caja, Bancolombia) | Nada | 1 FV |
+| **C2** | B — RC anticipo + cruce | Crea 1–3 RC `AdvancePayment` y luego la FV con `40987` | Nada | 1–3 RC + 1 FV (app) |
+| **C3** | B — FV crédito + RC abono | FV **Crédito** y luego 1–3 RC `DebtPayment` con `items.due` = esa FV | Nada | 1 FV + 1–3 RC (app) |
+| **B3** | tercera — lee el RC a mano y lo cruza | Espejo de RC en Postgres, recepción elige los RC en la pantalla, FV con `40987` (= rama A′ de §18.9) | RC de anticipo como hoy | 1–3 RC (a mano) + 1 FV (app) |
+
+A1 y B3 son la misma FV; B3 además **verifica** los RC (espejo + reservas, §18.2–§18.9.3), A1 confía en la casilla.
+
+### 20.2 Respuestas a las 5 preguntas
+
+#### Q1 — Provet: qué da sobre pagos
+
+| Hecho | Fuente |
+|---|---|
+| `GET /invoicepayment/?invoice__in=<id>` legible (200), filtra sin filas ajenas; 13/13 facturas con pagos suman `total_with_vat` al centavo; 1–3 pagos por factura | [OBS §18.9b] |
+| Los 21 pagos medidos son `payment_type = 8` (prepago): la factura **consume** prepagos | [OBS §18.9b] |
+| La forma real está en el prepago de origen (`unallocated_payment` → `GET /unallocatedpayment/{id}/`): tipos **17** (13), **16** (4), **2** transferencia (4); trae además `payment_method` (solo id: #22, #23, #3) | [OBS §18.9b] |
+| 16 y 17 **no** están en el enum publicado (0–7, 9–12, 15); el sandbox ya mostró un 16 en 2026-09-22 | [DOC] `API_PROVET_CLOUD_GUIAS.md` §1.6 · [OBS] `EVIDENCIA_APIS.md` §2.11-quinquies |
+| `GET /paymentmethod/` → **403** (pide el permiso «Settings: Settings page») | [OBS] §2.11-quinquies |
+| Búsqueda web hoy de un enum actualizado de Provet con 16/17: **sin resultados**; `developers.provetcloud.com` no resuelve desde esta sesión | hoy |
+| Cupos: `/invoicepayment/` lista **100/min**; `/unallocatedpayment/{id}/` **800/min**; lista 200/min. **Ninguno comparte cupo con `/invoice/` (60/min)** | [DOC] `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1190`, `:1280-1282` |
+| Cancelación de pago = registro **negativo** nuevo; el original no se borra | [DOC] `GUIAS` §1.6 |
+
+**¿Alcanza para decidir la forma de pago de cada recibo?** **Sí en estructura** (valor exacto + una forma por
+prepago), **no todavía en significado**: 16 y 17 sin confirmar. Hasta confirmarlos, la regla es bloquear la emisión si
+aparece un tipo/método sin mapear.
+
+**Cómo se confirma qué son 16 y 17** (de más a menos fuerte):
+
+1. **Permiso de lectura «Settings: Settings page»** al cliente API (lo da el admin de Provet) → `GET /paymentmethod/22/`,
+   `/23/`, `/3/` devuelve el nombre configurado por la clínica. Es solo lectura. Además permite mapear por
+   **`payment_method`** (el método de la clínica), más preciso que `payment_type` (la categoría).
+2. **Cruce empírico** (solo GET, script nuevo P4.1): consultas **ya facturadas a mano** → prepagos de Provet (tipo,
+   método, valor, fecha) frente a los RC de Siigo del mismo día y cliente (`payment.id`/`payment.name`, valor). Cada
+   tipo se da por confirmado con ≥ 3 coincidencias exactas y 0 contradicciones.
+3. Mirar en la UI de Provet los métodos de pago configurados (Jean o la dueña).
+4. Preguntar a soporte de Provet por los valores 16 y 17.
+
+Hipótesis vigente, **no confirmada**: 17 datáfono, 16 caja, 2 Bancolombia [JEAN §18.9b].
+
+**Qué NO deja leer Provet (con los permisos actuales):** nombres de métodos de pago (403); cualquier dato de terminal,
+franquicia o número de aprobación del datáfono: **no lo sé** (ningún campo medido lo trae). No medido: si
+`invoice__in` acepta varios ids a la vez (permitiría 1 llamada por lote).
+
+#### Q2 — Siigo: recibo de caja por API
+
+| Pregunta | Respuesta | Fuente |
+|---|---|---|
+| ¿Existe `POST /v1/vouchers`? | **Sí.** Tipos `DebtPayment` (abono a deuda), `AdvancePayment` (anticipo), `MiscIncome` | [APIB l.4902-4936], [DOC] `API_SIIGO_REFERENCIA_COMPLETA.md` §5.3 |
+| Campos | `document.id` (obligatorio; tipo de comprobante RC, aquí `12706` = RC-1 [OBS §1.18]), `date` `yyyy-MM-dd` (obligatorio), `type`, `customer.identification` (obligatorio, debe existir y estar activo), `customer.branch_office`, `cost_center`, `currency`, `items[]` (**obligatorio si `DebtPayment`**: `due.prefix`, `due.consecutive`, `due.quote`, `due.date`, `value`, `taxes`, `discounts`), `payment {id, value}`, `observations` | [APIB l.1890-1898, l.4906-4927] |
+| Forma de pago | **Una sola** (`payment` es objeto). `payment.id` = «medio de pago con cuenta contable **que no maneja vencimiento**» ⇒ DATAFONO TRANSITORIO `40989`, CAJA RECEPCION `40876`, Bancolombia `2928` sirven; `40987` (vencimiento) **no** | [APIB l.1364-1366] + [OBS §1.18 Q1] |
+| Cliente | Por documento (`customer.identification`); si no existe en Siigo, falla (la app ya crea/busca clientes para la FV) | [APIB] |
+| Fecha | `date` libre `yyyy-MM-dd` | [APIB] |
+| Idempotencia | `Idempotency-Key` admitido en `/v1/vouchers` (≤ 30, alfanumérico). **Un 500 consume la clave** (medido en FV) | [APIB l.157-169] · [OBS] `API_SIIGO_REFERENCIA_COMPLETA.md` §1.3 |
+| Saldo del RC | Documentado `balance`; **no viene** en producción (0/300) | [APIB l.1911] vs [OBS §1.18 Q3/Q6] |
+| Cruce RC ↔ FV | (a) **RC después**: `DebtPayment` con `items.due` = FV (`FV-3`, consecutivo, cuota 1) — **documentado**. (b) **RC antes**: FV con `payments[].id = 40987` + `due_date` — la forma existe [OBS], que cruce el RC **no lo sé**; Siigo Nube «Cruzar anticipo» no tiene equivalente documentado | [APIB Due l.1827] · §18.9.2 |
+| Cuenta que mueve cada forma | **La API no la expone.** RC-1: crédito a 28050501 según la configuración del comprobante [JEAN §18.0]; débito = cuenta de la forma de pago (caja / datáfono transitorio / banco): **la confirma la contadora** (K-A11) | [OBS §1.18] |
+| Listar RC | Sin filtro por cliente (ignorado) y `date_start` pareció ignorado; `created_start` en `/v1/vouchers` **sin medir** | [OBS §1.18 Q5/Q6] |
+
+#### Q3 — Riesgo fiscal y contable
+
+| Caso | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Qué ve la DIAN (forma de pago) | Depende de cómo `40987` (con vencimiento) salga en el XML: **no lo sé** | **Crédito** | Contado + medios reales | Igual que A1 | **Crédito** | Igual que A1 |
+| RC y FV descuadrados | RC falta o es menor ⇒ 2805 del cliente queda **débito** y la app no lo ve; vencimientos RC/FV sueltos en 2805 hasta un ajuste | RC olvidado ⇒ FV en cartera 1305 (se ve en «Cuánto me deben») | No aplica (1 documento) | Lo controla la app; fallo entre documentos ⇒ estado pendiente | Igual que C2, y el cruce es nativo (vencimiento de la FV) | Saldo propio del RC miente si alguien lo cruza en Siigo Nube (§18.9.3) |
+| Respuesta perdida | Como hoy (1 POST) | Como hoy | Como hoy | 2–4 POST no atómicos; RC creado sin FV = dinero sin factura hasta reintento | FV sin RC = cartera abierta hasta reintento (inofensivo fiscalmente) | Como hoy + reservas |
+| Multi-PC | Claim actual | Claim actual | Claim actual | Claim + líneas de RC cercadas por intento | Igual que C2 | Claim + **reservas por RC** (§18.2.3) |
+| NC / anulación | Qué pasa con el anticipo: **no lo sé** (soporte: «el valor de la factura quedó como anticipo», §18.2.5) | FV ya abonada ⇒ saldo a favor en 1305; lo resuelve la contadora | NC copia los pagos (hoy ya lo hace con 1; con varios = P.5) | Bloquear en la app (P2.9) | Bloquear en la app; ajuste manual | Bloquear en la app |
+| Qué debe aceptar la contadora | Vencimientos sueltos en 2805 o un ajuste periódico | FV crédito + RC abono | **Sin RC** | Igual que A1 + RC creados por la app | FV crédito + RC creados por la app | Regla «RC posteriores al corte solo se cruzan en la app» (D-3) |
+
+Regla de duplicados en **todas**: el claim por consulta (una FV por consulta) y la fase F (FV hecha a mano en Siigo
+⇒ la fila sale como «Ya facturada», §19) siguen igual. En C2/C3 hace falta además una llave por **línea de pago**
+para no crear dos RC del mismo pago.
+
+#### Q4 — Costo real (sin IA en ejecución: no hay tokens)
+
+Volumen: **≈ 33 FV/día** (195 en 6 días) [OBS §1.19 SG4]; 1–3 pagos por factura [OBS §18.9b].
+
+| | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Provet extra por emisión | 0 | 0 | **+1** `/invoicepayment/` + **1–3** `/unallocatedpayment/{id}/` | igual que C1 | igual que C1 | 0 |
+| Provet extra por refresco de la cola | 0 | 0 | 0 si los pagos se leen solo al abrir/emitir. Si se muestran en la fila: +1 `/invoicepayment/` por refresco (cupo propio de 100/min ⇒ ~2 %/instancia) | igual | igual | 0 |
+| Efecto sobre el cupo que manda (`/invoice/` 60/min, 39–58 % hoy con 3–5 PCs, §16) | ninguno | ninguno | **ninguno** (otros endpoints) | ninguno | ninguno | ninguno |
+| Siigo extra por emisión (cupo 100/min por empresa) | 0 | 0 | 0 | **+1–3 POST** RC (+ CC si `40987` no cruza) | **+1–3 POST** RC (+ GET de verificación) | 0 en la emisión |
+| Siigo de fondo | 0 | (opcional) lista de FV con `balance` > 0 | 0 | reconciliador | reconciliador de RC pendientes | **espejo de RC** cada 5–15 min sin filtro por cliente (8.142 RC; arranque ~82 páginas) |
+| Tiempo de la función (Vercel) | igual | igual | +2–4 GET Provet (estimado < 1–2 s; **no medido**) | +1–3 POST Siigo **secuenciales**: no caben en el presupuesto actual de 1 POST (`maxDuration = 300`, timeouts de hasta 120 s por POST) ⇒ los RC van en un segundo paso / reconciliador | igual que C2 | igual |
+| Estados nuevos | casilla + auditoría | aviso | `invoices.payments` | líneas de RC (pendiente/creado/fallido), reconciliador | igual que C2 | espejo + reservas + reconciliador |
+
+Costo de plataforma en dinero: **no medido**. A ~33 emisiones/día, unos segundos extra por emisión son despreciables
+frente al sondeo de la cola (cada 20 s por PC, todo el día) — inferencia, no medición.
+
+**Esfuerzo (estimado, no medido):** unidad = microtarea de una sesión con gates; las fiscales llevan `/code-review high`.
+
+| Opción | Microtareas | Comparación |
+|---|---|---|
+| A2 | **2–3** | La más barata |
+| A1 | **3** + sonda S4 | — |
+| C1 | **9** (§20.10, sin contar P4.0) | Tamaño de la fase F (13 microtareas F.0–F.9, hechas en 2 días calendario con Jean) |
+| C3 | **C1 + 5 = 14** | — |
+| C2 | **C1 + 6 = 15** y depende de S4 | — |
+| B3 | **≈ 12** (P2.2–P2.9 de §18.3) y depende de S4 | — |
+
+#### Q5 — Cambios para recepción
+
+| | Deja de hacer | Pasos nuevos en la pantalla de la app |
+|---|---|---|
+| A1 | La FV en Siigo Nube | Casilla obligatoria «Ya hice el/los recibo(s) de caja por $ X» antes de «Facturar» |
+| A2 | La FV en Siigo Nube; el RC de anticipo | Tras «Facturar», aviso «Haga el recibo de caja **a la factura FV-3-n** en Siigo Nube» (cambia el tipo de recibo: abono, no anticipo) |
+| C1 | **RC y FV** en Siigo Nube | Ve las formas de pago leídas de Provet (solo lectura) y pulsa «Facturar» |
+| C2 / C3 | **RC y FV** en Siigo Nube | Igual que C1 + estado «Recibo pendiente» si Siigo falló entre documentos |
+| B3 | La FV en Siigo Nube | Elige los RC del cliente en la pantalla (preselección si cuadran exacto) |
+
+### 20.3 Notas (1 = peor, 5 = mejor)
+
+| Criterio | A1 | A2 | C1 | C2 | C3 | B3 |
+|---|---|---|---|---|---|---|
+| Viabilidad técnica | **2** — `40987` aceptada y cruzando: sin probar (§18.9.2) | **4** — FV con forma de vencimiento + `due_date` [DOC §18.1 Q5]; abono a FV es el flujo estándar | **4** — `payments[]` múltiple [DOC]; pagos de Provet [OBS]; faltan S1 y 16/17 | **2** — RC creable [APIB]; cruce sin probar | **4** — RC `DebtPayment` con `items.due` [APIB] + FV crédito [DOC]; falta S2 | **2** — sin saldo del RC ni filtro por cliente [OBS §1.18] |
+| Riesgo fiscal/contable | **2** — descuadre en 2805 invisible para la app | **3** — XML crédito; RC olvidado se ve en cartera | **4** — un documento, asiento directo; **condicionado** al «sí» de la contadora a no tener RC | **2** — dos documentos + vencimientos 2805 sin certeza | **3** — XML crédito; cruce nativo; saga de 2 docs | **2** — saldo propio miente sin la regla D-3 |
+| Esfuerzo de desarrollo | **4** — 3 microtareas | **5** — 2–3 | **3** — 9 | **1** — 15 | **2** — 14 | **1** — ≈ 12 + espejo |
+| Costo operativo | **5** — 0 llamadas | **5** — 0 | **4** — +2–4 GET Provet fuera del cupo crítico | **3** — +1–3 POST + reconciliador | **3** — igual que C2 | **2** — espejo continuo, 82 páginas de arranque |
+| Simplicidad para recepción | **3** — sigue el RC + casilla | **3** — sigue el RC, ahora a la FV | **5** — un clic | **5** | **5** | **4** — elige RC |
+| Facilidad de revertir | **3** — apagar = volver a Siigo Nube; NC con anticipo incierta | **3** — NC de FV abonada = ajuste manual | **5** — documento único; NC copia pagos | **2** — dos documentos por venta | **2** — dos documentos por venta | **2** — espejo + reservas |
+| **Suma (máx. 30)** | **19** | **23** | **25** | **15** | **19** | **13** |
+
+La suma es orientativa: un «no» de la contadora anula una opción aunque sume más.
+
+### 20.4 Qué NO se pudo verificar y qué hace falta
+
+| Falta | Bloquea | Cómo se sabe |
+|---|---|---|
+| Qué son los tipos 16 y 17 de Provet | C1, C2, C3 | P4.1 (permiso «Settings: Settings page» o cruce con RC hechos a mano) |
+| FV con 2–3 pagos directos aceptada y devuelta igual | C1 | Sonda S1 (sandbox, «sí» de Jean) |
+| FV crédito + RC `DebtPayment` a esa FV: 201, `balance` de la FV baja a 0, RC visible | A2, C3 | Sonda S2 |
+| Reintento de RC con la misma `Idempotency-Key` no duplica | C2, C3 | Sonda S3 |
+| FV con `40987` aceptada; si cruza el RC o deja vencimientos sueltos; qué forma de pago sale en el XML | A1, C2, B3 | Sonda S4 + Jean mira «Cuánto me deben» del tercero |
+| Cómo salen por API las FV hechas en Siigo Nube con anticipo (Q7) | A1, B3 | 2.ª corrida de `medir-anticipos-siigo.ts` (pendiente desde §18.9) |
+| `created_start` en `/v1/vouchers` (para encontrar un RC tras respuesta perdida) | C2, C3, B3 | Misma 2.ª corrida (Q6) |
+| Nombre de la propiedad que usa `PaymentDocument` | A1, C2, B3 | Soporte de Siigo (pregunta 7) |
+| Cuenta contable de cada forma de pago; si acepta sin RC / FV crédito | todas | Contadora (K-P1…K-P5, §20.6) |
+| Latencia real de `POST /v1/vouchers` y `POST /v1/invoices` | C2, C3 | Las sondas imprimen tiempos |
+| Precio de Vercel por segundos extra | ninguna (bajo) | Panel de uso de Vercel tras un mes |
+
+### 20.5 Qué cambia en lo ya planificado
+
+- **§18 (anticipos) y B3:** siguen como camino posible, pero son el más caro. Solo tienen sentido si la contadora exige
+  RC de anticipo antes de la FV **y** S4 sale bien.
+- **§17 P.2–P.5 (pago dividido):** pasan a ser el **núcleo de C1** con una diferencia: los pagos vienen **de Provet**,
+  no de la recepcionista. Eso **revierte** la decisión 2026-10-12 (H-17: «la recepcionista es la fuente del medio de
+  pago»). Necesita el «sí» explícito de Jean en el mismo commit que cambie `01_PROJECT_REQUIREMENTS.md` §1.2.1.
+- **Fase F (§19):** sigue igual en todas las opciones.
+
+### 20.6 Preguntas para la contadora (para copiar)
+
+| # | Pregunta |
+|---|---|
+| K-P1 | Si la factura electrónica registra directamente las formas de pago (datáfono, caja, Bancolombia; hasta 3 por factura) y **no se hace recibo de caja**, ¿le sirve? ¿Afecta el arqueo de caja o la conciliación del datáfono? |
+| K-P2 | Si la factura sale con forma de pago **Crédito** con vencimiento el mismo día y enseguida se hace un recibo de caja de **abono a esa factura** (uno por forma de pago), ¿le sirve? ¿Algún efecto en el XML, reportes o medios magnéticos? |
+| K-P3 | ¿A qué cuenta va cada forma de pago (CAJA RECEPCION `40876`, DATAFONO TRANSITORIO `40989`, Bancolombia `2928`, ANTICIPO DE CLIENTES `40987`)? (= K-A11) |
+| K-P4 | Si se anula una factura ya pagada: ¿el dinero queda como saldo a favor o se devuelve? ¿Quién lo hace? (= K-A4) |
+| K-P5 | ¿Hay cobros que **deben** registrarse antes de facturar (hospitalización, abonos de varios días)? Si la clínica pasa a C1/C3, ese dinero entra a la contabilidad el día de la factura, no el del cobro |
+
+### 20.7 Sondas (cada corrida en Siigo con un «sí» explícito de Jean)
+
+| # | Dónde | Qué | Opciones |
+|---|---|---|---|
+| P4.1 | Provet + Siigo **producción**, solo GET | Confirmar 16/17 (y los métodos #22, #23, #3) cruzando prepagos con RC de consultas ya facturadas a mano; si el permiso «Settings» se concede, `GET /paymentmethod/{id}/` | C1, C2, C3 |
+| — | Siigo producción, solo GET | 2.ª corrida de `scripts/medir-anticipos-siigo.ts` (Q3, Q6, Q7) — ya escrita | A1, B3, C2 |
+| S1 | Sandbox | FV con 2 pagos sin vencimiento (Σ = total) → 201; `GET` devuelve los 2 | C1 |
+| S2 | Sandbox | FV con forma Crédito + `due_date` hoy → 2 RC `DebtPayment` (`items.due` = la FV, una forma cada uno) → `GET` FV: `balance` 0; tiempos de cada POST | A2, C3 |
+| S3 | Sandbox | Repetir el 2.º RC de S2 con la misma `Idempotency-Key` → mismo RC, sin duplicado | C2, C3 |
+| S4 | Sandbox | RC `AdvancePayment` → FV con la forma de anticipo del sandbox (equivalente a `40987`) + `due_date` → 201?; Jean mira en Siigo Nube si el RC quedó cruzado o abierto y qué forma muestra el PDF/XML | A1, C2, B3 |
+| S5 | Sandbox | NC total de la FV de S2 → qué pasa con los RC | A2, C3 |
+
+Guardas de `scripts/probar-t10-redondeo.ts`: host sandbox, usuario `@siigoapi.com`, `stamp.send: false`,
+`mail.send: false`, cupo en código (1 `/auth`, ≤ 10 POST, ≤ 12 GET). Requisito 👤 para S4: forma de pago de anticipo y
+comprobante RC en el sandbox con la misma configuración que producción. **Pregunta 7 para soporte** (añadir al texto de
+§18.6): «El modelo de la API define `PaymentDocument` (`prefix` "Comprobante a cruzar, si el cliente tiene anticipos",
+`consecutive`, `quote`), pero ninguna petición lo referencia. ¿Con qué propiedad de `POST /v1/invoices` se envía para
+cruzar un recibo de caja de anticipo?»
+
+### 20.8 Recomendación técnica (va aquí, no en el texto de la dueña)
+
+1. **Preguntar primero a la contadora (K-P1/K-P2)**: decide más que cualquier sonda y no cuesta llamadas.
+2. **Si acepta no hacer RC (K-P1 = sí): C1.** Mejor nota (25/30): un solo documento, se revierte con una NC normal,
+   no toca el cupo crítico de Provet y aprovecha que Provet ya trae los pagos cuadrados al centavo. Requisito: P4.1
+   (16/17) y S1.
+3. **Si exige recibo pero acepta FV crédito (K-P2 = sí): C3** si la dueña quiere que la app haga todo; **A2** si
+   prefiere que recepción siga haciendo el recibo (2–3 microtareas). Requisito: S2 y S3.
+4. **Si exige recibo de anticipo antes y factura de contado:** nada es viable con evidencia hoy. Correr S4 y la
+   pregunta 7 a soporte; solo con S4 en verde, A1 (barata, confía en recepción) o B3 (cara, verifica).
+5. **No construir C2** salvo que S4 pruebe que `40987` cruza el RC: suma los dos riesgos (dos documentos y cruce sin
+   certeza) y es la de mayor esfuerzo.
+
+### 20.9 Texto para la dueña
+
+> **¿Puede la app hacer también el recibo de caja?**
+>
+> Sí se puede, pero **ninguna opción deja todo exactamente como hoy**. Hoy recepción hace el recibo y después la
+> factura «cruzando» ese recibo. Siigo no deja que una aplicación externa haga ese cruce igual que se hace a mano
+> (no está en sus instrucciones). Por eso, cualquier opción cambia algo en el recibo.
+>
+> **Opción A — La app hace solo la factura. El recibo lo sigue haciendo recepción en Siigo.**
+> - Forma 1 (recibo antes, como hoy): recepción hace el recibo y luego, en la app, marca «ya hice el recibo» y factura.
+>   Todavía no sabemos si Siigo lo acepta bien: hay que probarlo.
+> - Forma 2 (recibo después): la app hace la factura y recepción, en Siigo, hace el recibo «a esa factura».
+> - Recepción deja de hacer la factura a mano; sigue haciendo el recibo.
+> - Riesgo: si a recepción se le olvida el recibo o lo hace por otro valor, las cuentas quedan descuadradas hasta que
+>   la contadora lo corrija.
+>
+> **Opción B — La app hace todo.**
+> - Forma 1 (sin recibo): la app lee en Provet cómo pagó el cliente (datáfono, caja, Bancolombia) y lo pone en la
+>   factura. No se hace recibo.
+> - Forma 2 (con recibo): la app hace la factura y el recibo, los dos en Siigo.
+> - Recepción deja de hacer el recibo y la factura en Siigo: solo revisa y pulsa «Facturar».
+> - Riesgo: es más trabajo de desarrollo; en la forma 2 son dos documentos y si Siigo falla entre uno y otro, la app
+>   tiene que terminar el segundo después.
+>
+> **Lo que la contadora tiene que aceptar:**
+> - En A forma 1: que algunos ajustes de anticipos queden para revisar.
+> - En A forma 2 y en B forma 2: que la factura salga «a crédito» con vencimiento el mismo día y el recibo se haga
+>   como abono a esa factura.
+> - En B forma 1: que no haya recibo de caja y la factura muestre directamente cómo se pagó.
+>
+> **Notas (1 = peor, 5 = mejor):**
+>
+> | | A forma 1 | A forma 2 | B forma 1 | B forma 2 |
+> |---|---|---|---|---|
+> | ¿Funciona con Siigo y Provet? | 2 | 4 | 4 | 4 |
+> | Riesgo con impuestos y contabilidad | 2 | 3 | 4 | 3 |
+> | Trabajo para construirla | 4 | 5 | 3 | 2 |
+> | Costo de funcionamiento | 5 | 5 | 4 | 3 |
+> | Facilidad para recepción | 3 | 3 | 5 | 5 |
+> | Facilidad para deshacer un error | 3 | 3 | 5 | 2 |
+>
+> Antes de construir cualquiera hay que confirmar en Provet qué significan dos de sus formas de pago y probar en el
+> Siigo de pruebas; nada de eso toca las facturas reales.
+>
+> **Decisión: elige A o B.**
+
+(«B forma 2» = C3. C2 y B3 no van al texto: dependen de una prueba que hoy no hay y suman peor.)
+
+### 20.10 Microtareas (solo si la dueña elige B; si elige A, ver el final)
+
+Orden: **P4.0** (contadora, ya) → **P4.1** → sondas S1–S3 (+ S4/S5 si aplica) → decisión de variante → resto.
+Gates de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`. Merge solo con «mergea».
+
+**Comunes a C1 y C3:**
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| P4.0 | Preguntas K-P1…K-P5 a la contadora | — (👤 Jean) | — | — | Respuestas pegadas en §20.6 |
+| P4.1 | Medición 16/17 (solo GET Provet + Siigo producción) | `scripts/medir-p4-formas-pago.ts` (nuevo; patrón `medir-pagos-provet.ts`, ≤ 60/min, tope en código, sin datos personales) | **Sonnet** | no | Tabla tipo/método Provet → forma Siigo con ≥ 3 coincidencias por tipo; `EVIDENCIA_APIS.md` §2.16 |
+| P4.2 | Sonda sandbox S1–S3 (+S4/S5) | `scripts/probar-p4-recibos-sandbox.ts` + `.test.ts` (solo guardas) | **Opus** | **sí** (escribe en Siigo) | Tabla en `EVIDENCIA_APIS.md` §1.20; **cada corrida con «sí» de Jean** |
+| P4.3 | Lector de pagos de Provet | `src/services/provetPayments.ts` (nuevo: `/invoicepayment/?invoice__in=` + `/unallocatedpayment/{id}/`, Σ = total al centavo o error; negativos y cancelados incluidos; tipo/método desconocido ⇒ `unmapped`, nunca descartado) | **Opus** | **sí** | Tests con los 21 pagos medidos (formas anonimizadas): Σ ≠ total ⇒ bloqueo; prepago repartido en 2 facturas usa el valor **aplicado**; 429 ⇒ `RateLimitWait` |
+| P4.4 | Mapeo forma Provet → forma Siigo | `docs/SQL_P4_payment_map.sql`, `src/services/paymentMapStore.ts`, ruta admin | **Opus** (store, ruta) | **sí** | Solo admin; formas Siigo con vencimiento rechazadas (excepto Crédito en C3); evento de auditoría; `.pg`: 2 admins guardando a la vez ⇒ 1 gana |
+| P4.4-UI | Pantalla de mapeo de formas de pago | `src/components/PaymentMapping.tsx` | **Sonnet** | no | Muestra «sin mapear» y bloquea; teclado |
+| P4.5 | Plan de pagos desde Provet + validación | `src/mappers/paymentPlan.ts` (V1–V5 de §17, centavos), `src/mappers/provetToSiigo.ts` | **Opus** | **sí** | Plan de 1 pago ⇒ payload **byte a byte** igual al de hoy; 3 formas; forma sin mapear ⇒ bloqueo; cambio de `01_PROJECT_REQUIREMENTS.md` §1.2.1 en el mismo commit con la palabra de Jean |
+| P4.6 | Emisión con varios pagos | `src/app/api/invoices/route.ts` (relee pagos de Provet en el servidor, nunca los del navegador; antes del claim), `invoices.payments jsonb`, `auditEvent.ts` | **Opus** | **sí** | Ruta real + Siigo falso (patrón M.10): Σ ≠ total ⇒ 400 sin claim; Provet ilegible ⇒ 503 sin claim; `.pg`: 2 PCs emiten la misma consulta ⇒ 1 FV |
+| P4.7 | Cajón: formas de pago leídas (solo lectura) | `src/components/QuickEditDrawer.tsx` | **Sonnet** | no | Mockup aprobado por ID antes; Ctrl+Enter igual |
+| P4.8 | NC con varios pagos | `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (= P.5 de §17) | **Opus** | **sí** | NC total copia los 3 pagos; NC parcial no supera lo pagado por un medio |
+
+**Solo C3 (además):**
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| P4.9 | FV con forma Crédito | `provetToSiigo.ts` (`due_date` = fecha FV en hora de Colombia) | **Opus** | **sí** | Payload con 1 línea Crédito; NC de esa FV bloqueada (P4.13) |
+| P4.10 | Líneas de recibo y su llave | `docs/SQL_P4_receipt_lines.sql` (`(consultation_id, attempt_key, line_no)` único; estado `pending\|created\|failed`, `voucher_id`), `src/services/receiptLines.ts` | **Opus** | **sí** | `.pg` en Postgres real: 25 intentos simultáneos de crear el RC de la misma línea ⇒ **1** POST; cercado por intento (M.2a); `Idempotency-Key` por línea; un 500 ⇒ clave nueva **solo** tras ausencia probada |
+| P4.11 | Saga FV → RC | `route.ts` (FV en la petición; RC en segundo paso), `src/services/siigoVouchers.ts` (POST + GET) | **Opus** | **sí** | Siigo falso: respuesta perdida en cada POST ⇒ 1 FV y 1 RC por línea; RC fallido ⇒ `receipt_pending` y la consulta sale de la cola |
+| P4.12 | Reconciliador de recibos pendientes | `src/services/receiptReconciler.ts`, enganche a `api/claims/reconcile` | **Opus** | **sí** | Busca el RC por marca en `observations` (requiere `created_start` medido) antes de repetir; `.pg`: reconciliador + petición en vivo a la vez ⇒ 1 RC |
+| P4.13 | Bloqueo de NC de FV con recibos + UI «Recibo pendiente» | `creditNoteQueueView.ts`, rutas de NC (servidor), `QueueCells.tsx` | **Opus** (bloqueo) + **Sonnet** (UI) | sí (bloqueo) | NC bloqueada en servidor con texto «Anúlela en Siigo Nube con la contadora» |
+
+**Si la dueña elige A:** A2 = 3 microtareas (forma Crédito en la FV — Opus, `/code-review high`; aviso «haga el
+recibo a la FV-3-n» — Sonnet; opcional: lista diaria de FV con `balance` > 0, que exige medir antes si `balance` baja
+al abonar — Opus). A1 = 3 microtareas, **solo con S4 en verde** (forma `40987` + casilla obligatoria auditada +
+bloqueo de NC). Con A no hace falta P4.3–P4.8.
+
+### 20.11 Resultado de la 2.ª corrida de P2.0 (registrada 2026-10-26) y qué cambia
+
+Evidencia: `EVIDENCIA_APIS.md` §1.18 (2.ª corrida). La salida existía desde el 2026-10-20 en el PC de Jean y no se
+había registrado.
+
+| Dato | Efecto en §20 |
+|---|---|
+| **Q7: 100/100 FV recientes (hechas en Siigo Nube cruzando RC) salen con `payments` vacío y `balance` 0; `40987` en 0/100** | «Cruzar anticipo» de Siigo Nube **no** es la forma `40987` en `payments`. La API exige `payments` con Σ = total (`invalid_total_payments`, [DOC §18.1 Q5]), así que **la app no puede crear una FV igual a las de hoy**. A1, C2 y B3 (todas dependen de que `40987` cruce el RC) pasan de «sin probar» a «**sin probar y con evidencia en contra**»: viabilidad **2 → 1** |
+| Q4: la FV pasada tiene `payments` vacío y los 2 RC no cuadran con su total | Sin conclusión sobre el emparejamiento; no cambia nada |
+| Q6: **`created_start` filtra en `/v1/vouchers`** (346 en 7 días ≈ 49/día), orden por `metadata.created` descendente | Cierra el hueco de «encontrar el RC tras respuesta perdida» de C2/C3 (P4.12): 1–2 GET por día de ventana. El espejo de B3 se abarata, pero B3 sigue bloqueada por Q7 |
+| Q3: el RC es su propio vencimiento | Confirmado |
+
+**Notas corregidas:** A1 **18** (viabilidad 1), C2 **14**, B3 **12**. A2, C1 y C3 no cambian (no dependen de `40987`).
+
+**Consecuencia para «el recibo lo sigue haciendo recepción como hoy y la app solo factura»:** con recibo de anticipo
+**antes**, hoy no hay forma documentada ni indicio de que la API la permita. S4 en sandbox es la última prueba barata;
+si falla, las únicas opciones con recibo hecho por recepción son **A2** (recibo **después**, como abono a la FV de la
+app, con FV a crédito) o seguir facturando en Siigo Nube. La recomendación de §20.8 no cambia; el punto 4 queda más
+débil.
+
+---
+
+## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
+
+Investigación pedida por Jean (tope ≈ USD 20/mes). **No se tocó `src/`.** Páginas oficiales leídas el 2026-10-28 con un
+lector externo (el proxy de la sesión no resuelve `vercel.com`, `railway.com` ni `render.com`); los precios son
+**[DOC] clase B**, vigencia a revisar el **2026-12-01** (`EVIDENCIA_APIS.md` §3.9). La memoria es **[OBS] local con
+Provet y Siigo simulados** (`EVIDENCIA_APIS.md` §3.8).
+
+### 21.1 Qué ata la app a Vercel [CÓDIGO]
+
+| Pieza | Atadura | Para salir |
+|---|---|---|
+| `@vercel/functions` | Solo `attachDatabasePool` (`src/services/db.ts:2`) | Quitarlo o hacerlo condicional |
+| `@vercel/blob` | Solo `scripts/migrate-blob-to-postgres.ts` | Nada |
+| `after()` | De Next.js, no de Vercel | Funciona con `next start` (medido: la auditoría siguió escribiendo) |
+| Cabeceras de seguridad | `vercel.json` | Pasarlas a `next.config.js` `headers()` |
+| IP del cliente | `x-real-ip` (`src/services/clientIp.ts:18`) | Railway envía `X-Real-IP` [DOC]; Render: **no verificado** |
+| Tareas programadas | GitHub Actions | Cambiar la URL |
+
+Migrar a un contenedor Node: **2–4 microtareas** + repetir emisión, NC y concurrencia en modo Pruebas.
+
+### 21.2 Comparación [DOC, 2026-10-28]
+
+| | Vercel Pro | Railway Hobby | Railway Pro | Render Hobby + Starter |
+|---|---|---|---|---|
+| Uso declarado | «Profesionales y empresas»; Hobby «personal, no comercial» | «Proyectos personales» | «Equipos que despliegan a producción» | Free: «no usar en producción»; Hobby de pago: sin restricción escrita encontrada |
+| Fijo | $20/mes, $20 de consumo incluido | $5, $5 incluido | $20, $20 incluido | $0 + **$7** (512 MB, < 1 CPU); siguiente $25 (2 GB) |
+| Cómputo | CPU activo $0,128/h · memoria $0,0106/GB-h · $0,60/M invocaciones | $0,00000772/vCPU-s (≈ $20/vCPU-mes) · $0,00000386/GB-s (≈ $10/GB-mes) | igual | Fijo |
+| Tiempo por petición | 300 s por defecto, 800 s máx. | 15 min si fluyen datos; **se cierra a los 5 min sin datos** | igual | No encontrado en la doc oficial |
+| Logs | 1 día (30 con Observability Plus) | 7 días | 30 días | Hobby 7 · Pro 14 · Scale 30 |
+| Región cerca de Supabase (hoy `cle1`) | Sí | Virginia | Virginia | **Ohio**, Virginia |
+| Estimado para la app (**no medido**) | $20 (consumo ≈ $9 dentro del crédito) | $5–7 | $20 | **$7** |
+
+Railway Hobby queda **descartado** por su propio texto («proyectos personales»); Railway Pro cuesta lo mismo que Vercel
+Pro y exige migrar. La única opción más barata y válida es **Render Starter**, condicionada a la memoria.
+
+### 21.3 Medición de memoria (2026-10-28) [OBS local, datos simulados]
+
+**Montaje** (`scripts/medir-memoria/`, reproducible): build de producción (`env -u NODE_ENV npx next build`) servido con
+`next start` (Node 22, sin `npm` delante); Postgres 16 local con TLS y el **esquema real** (`docs/SQL_T3*`, `T5`, `T6`,
+`T8`, `T9`, `T11`, `C12`, `C19` + tablas del harness `.pg`); Provet y Siigo **simulados** (`fake.cjs`) con volumen de
+producción: 250 consultas, 250 facturas (25 NC), 2.000 filas, 250 clientes/pacientes, 200 FV en Siigo; cada registro con
+~40 claves como los reales (el esquema es `passthrough`). Sesiones reales firmadas con `signStaffSessionToken`.
+
+**Carga** (`load.cjs`): «normal» = 5 PCs como la UI real (cola 20 s, `queue-state` 5 s y 10 s con 30 ids, `health`,
+`catalogs`, `catalog-mapping` 60 s, `emission-mode` 30 s, historial 20 s en 1 PC, cola de NC 60 s en 1 PC) durante
+240 s; «pico» = 25 clientes a 4× ese ritmo durante 120 s (≈ 20× la carga real). RSS del proceso `next-server` cada 1 s.
+
+| Fase | Sin límite | Con `--max-old-space-size=320` |
+|---|---|---|
+| Arranque (30 s en reposo) | 83–94 MB | 84–94 MB |
+| **Normal (5 PCs, 541 peticiones)** | máx. **296 MB** | máx. **289 MB** |
+| Pico (25 clientes, 5.708 peticiones) | máx. **2.285 MB** | máx. **451 MB** |
+| Reposo tras el pico (30 s) | 2.098 MB (no la devuelve) | 395 MB |
+| Errores de red / 5xx inesperados / «heap out of memory» | 0 / 0 / — | 0 / 0 / **0** |
+| Media `/api/consultations` · `/api/queue-state` | normal 98 · 30 ms; pico 111 · 70 ms | normal 101 · 33 ms; pico 68 · 30 ms |
+
+`/api/catalog-mapping` respondió 503 en las dos corridas: la fila de `catalog_mapping` sembrada no tenía la forma que la
+ruta espera. Artefacto del montaje, no de la app. Una 1.ª corrida con `npx next start` midió además **78 MB** del proceso
+`npm exec` que lo envuelve.
+
+**Conclusión:**
+1. **Carga real (3–5 PCs): ≈ 290 MB.** Cabe en 512 MB con ~220 MB de margen.
+2. **Sin límite de heap, V8 crece hasta GB y no devuelve memoria:** en un contenedor de 512 MB el pico terminaría en
+   un reinicio por falta de memoria (OOM). Con el límite de 320 MB el mismo pico se sostiene en 451 MB, sin errores.
+3. **Render Starter es viable solo con:** `NODE_OPTIONS=--max-old-space-size=320` y arranque
+   `node node_modules/next/dist/bin/next start` (sin `npm start`).
+
+**No medido:**
+- CPU: Starter da < 1 CPU y la medición corrió con 4 núcleos.
+- Emisiones (`POST /api/invoices`) y notas crédito con Siigo.
+- Horas o días seguidos: una fuga lenta no se descarta. Se vería en la gráfica de memoria de Render la 1.ª semana.
+- Datos reales de la clínica.
+
+### 21.4 Recomendación
+
+**Vercel Pro ahora** (cero migración justo antes de la primera factura real); **Render Starter ($7)** como ahorro de
+~$13/mes cuando la facturación esté estable, con la configuración de §21.3-3 y una semana vigilando memoria y latencia.
+Si el proyecto sigue en Hobby de Vercel, pasar a Pro **antes** de C-11: Hobby es «no comercial» y pausa la app al
+superar sus límites (`EVIDENCIA_APIS.md` §3.7).
+
+---
+
+## 22. Fase E — Emisión directa desde la cola (desglose)
+
+Planificación (2026-10-31, Opus, solo documentos + mockup; **no se tocó `src/`**). Pedido de la dueña: un botón que
+emita enseguida, sin abrir el cajón. Propuesta de Jean: dos botones por fila, «Revisar» (cajón de siempre) y «Facturar»
+(emite directo). Prompt: `docs/PROMPTS_SIGUIENTES.md` §E. Mockup: `docs/ui/mockups/14-emision-directa.html` (E-01…E-08).
+
+Etiquetas: **[CÓDIGO]** leído hoy en el repo (archivo:línea) · **[DOC]** este informe · **NO LO SÉ**.
+
+### 22.0 Lo que hay que saber antes de decidir
+
+| # | Hecho | Fuente |
+|---|---|---|
+| 1 | **Hoy ninguna fila puede emitirse sin tocar el formulario.** El cajón arranca con `paymentMethod: ""` (`buildQuickEditDetailFromQueueRow`, `consultationQueue.ts:428` → `QuickEditDrawer.tsx:146`) y `canSubmit` exige `values.paymentMethod !== ""` (`QuickEditDrawer.tsx:238`). La fila trae `paymentMethod: "Pendiente"` fijo (`provetToQueue.ts:259`). Sin la fase P (§20) **no existe** un valor que no sea inventado | [CÓDIGO] |
+| 2 | Lo que hoy pide recepción en el cajón es casi solo la forma de pago: el resto viene de Provet (`initialValues`, `QuickEditDrawer.tsx:146`). Cuánto tiempo ahorra el directo frente al cajón: **NO LO SÉ** (no medido; E.9 lo mide) | [CÓDIGO] |
+| 3 | **Cambio de memoria muscular.** Hoy «Facturar» **abre el cajón**; con la propuesta, «Facturar» **emite**. Las primeras semanas, un clic «para revisar» emite ante la DIAN. Es exactamente el clic por error del punto 4 → R-E1 | [CÓDIGO] `ConsultationQueue.tsx:512-547` |
+| 4 | En T14 (E-01B, `03-emitir.html`) se **rechazó** una confirmación aparte en el cajón: el cajón ya es la revisión y una confirmación diaria se acepta sin leer. Sin cajón ese argumento se invierte: la confirmación pasa a ser **la única** revisión. Protege del clic por error, **no** de la desatención | [DOC] §15 |
+| 5 | La emisión es **una por pestaña**: `isSubmitting` apaga todos los botones de la cola (`page.tsx:238`, `disableActions`). El directo hereda eso: no hay «emitir 5 seguidas en paralelo» | [CÓDIGO] |
+| 6 | El cuerpo del POST se arma **en el navegador** con los valores del formulario (`buildInvoicePayloadFromQuickEdit`, `page.tsx:458`). El servidor revalida contra Provet total, líneas, nota crédito, corte, modo y Siigo (F.8); **no** revalida correo, nombres ni dirección (`siigo.ts:96`: `email` opcional) | [CÓDIGO] |
+| 7 | La búsqueda en vivo de F.8 **no cubre consumidor final** (`222222222222`, §19.17 pendiente #4): solo la marca de la cola (≤ 5 min). El directo acorta el tiempo entre finalizar y emitir → D28 | [DOC] §19.17 |
+
+### 22.1 Reglas de elegibilidad
+
+**Diseño: una sola función, no dos copias.** E.1 saca de `QuickEditDrawer.tsx` a `src/mappers/emissionEligibility.ts`:
+
+- `initialValues(detail, defaults)` (hoy `QuickEditDrawer.tsx:146`, sin cambios de comportamiento);
+- `emissionBlockers(input): Blocker[]` con **todas** las condiciones de `canSubmit` (l.238) en el orden de los motivos
+  E-02 (l.276-287). El cajón pasa a `canSubmit = emissionBlockers(…).length === 0` y sus motivos salen de la misma lista;
+- `directEmissionBlockers(row, ctx)` = `emissionBlockers` con `values = initialValues(detail, defaults)` y
+  `netConfirmed = false`, **más** las condiciones propias del directo (D1–D9, D26–D28).
+
+Así «directo ⊆ cajón sin tocar nada» se cumple **por construcción**; la tabla de casos compartida (E.1) lo comprueba.
+El servidor no repite la regla de UI (no ve el formulario ni el viewport): repite **lo que puede comprobar** (columna
+«Servidor») y no confía en `origin` (§22.6).
+
+`Blocker = { code, rowText, target? }`. En la fila se ve **el primero**, más «y N más» si hay varios.
+
+| # | Condición (hoy) | Directo bloquea si | Texto en la fila (nota bajo el botón + `title`) | Servidor |
+|---|---|---|---|---|
+| D1 | Vista de solo consulta (T16) | ancho de celular | — no se dibuja ningún botón | n/a (UI) |
+| D2 | `isOutsideCutoff` (`ConsultationQueue.tsx:513`) | fuera de corte | — no se dibuja (igual que hoy) | 409 `before_billing_start` (F.3) |
+| D3 | `isExternallyInvoiced` (F.7) | «Ya facturada en Siigo» | — no se dibuja (igual que hoy) | 409 `external_invoice_match` (F.8) |
+| D4 | `provetStatus === "pending"` | sin finalizar | «Sin finalizar en Provet» | 409 Draft (existente) |
+| D5 | `!row.queueState` | estado sin verificar | «No se pudo comprobar el estado · espere o recargue» | claim |
+| D6 | `!canBillState` (EN_PROCESO / FACTURADO / ERROR) | estado no facturable | el `message` del servidor (como hoy) | claim → 409 |
+| D7 | EN_EDICION (T5): hoy **no** bloquea el cajón | otro puesto la tiene abierta | «La está revisando {nombre} · use Revisar» | **ninguno, a propósito** (T5 es aviso; el claim garantiza 1 FV) |
+| D8 | `emissionBlocked` (M.4) | resultado sin confirmar en esta pestaña | «Resultado sin confirmar · no la facture de nuevo» | claim `unknown` → 409 |
+| D9 | `rejected` (E-08, solo dentro del cajón) | la DIAN rechazó la directa y el sondeo aún no lo trae | «Rechazada por la DIAN · corríjala en Siigo Nube» (retención local, como M.4) | claim `emitted` → 409 |
+| D10 | `fullyReversed` | revertida | «Revertida por nota crédito · nada que facturar» | C-16 |
+| D11 | `totalMismatch` sin `netConfirmed` | totales de Provet no cuadran | «Los totales de Provet no cuadran · use Revisar» | C-11 400 |
+| D12 | `hasCreditNote` sin `netConfirmed` | tiene nota crédito | «Tiene nota crédito · confirme el neto en Revisar» | C-18 409; **nuevo:** `origin: "direct"` con `netConfirmed: true` → 400 `direct_not_eligible` |
+| D13 | `!balanced` (Σ líneas vs total, ±$1) | no cuadra | «La suma de las líneas no cuadra con el total · use Revisar» | C-11 / 10.25 |
+| D14 | `missingFallback` | sin líneas y sin producto de respaldo | «Falta el producto de respaldo en Siigo (administración)» | 10.12 400 |
+| D15 | `unmappedItems.length > 0` | ítem sin producto Siigo | ««{ítem}» no tiene producto en Siigo (administración)» | 10.12 400 |
+| D16 | `missingSiigoSettings` | sin comprobante o vendedor | «Falta comprobante y vendedor (administración)» | `seller` obligatorio en el esquema (`siigo.ts:326`); `document.id`: **verificar en E.2** |
+| D17 | `!gate.canEmit` | modo/catálogo sin confirmar | `EMISSION_GATE_MESSAGES[reason]` (como el cajón) | 400 `emission_mode_mismatch`; catálogo vía 10.12 |
+| D18 | nombres y apellidos (Persona) / razón social | falta en Provet | «Faltan nombres y apellidos del cliente · use Revisar» | no (Siigo) |
+| D19 | documento (formato por tipo, NIT con DV, 9.4) | inválido o ambiguo | «Documento del cliente inválido · use Revisar» | no (Siigo) |
+| D20 | correo válido | vacío o mal escrito | «Correo del cliente vacío o inválido · use Revisar» | no (`siigo.ts:96`) |
+| D21 | teléfono (si hay: 7–20) | < 7 caracteres | «Teléfono del cliente incompleto · use Revisar» | no |
+| D22 | dirección / ciudad / responsabilidad (9.10) | falta y no hay ciudad por defecto | «Falta dirección o ciudad del cliente · use Revisar» | no |
+| D23 | forma de pago | **según la salida de P (§22.2)** | según §22.2 | según §22.2 |
+| D24 | `paidAmount > 0`, ≤ 2 decimales | total ≤ 0 | «Total $ 0 · nada que facturar» | esquema |
+| D25 | `isSubmitting` / `disableActions` | hay una emisión en curso en esta pestaña | (botón apagado sin texto; la fila que emite dice «Emitiendo…») | — |
+| D26 | «Posible factura en Siigo» (F.7) | **no bloquea** | la marca de F.7 sigue; al emitir, 409 → diálogo F.8 | F.8 |
+| D27 | `providerChanged` (M.5) | Provet cambió **mientras la confirmación está abierta** | en el diálogo: «Cambió en Provet mientras confirmaba · revise» y «Emitir» apagado | C-11 / 10.25 |
+| D28 | — (nuevo) | cliente **consumidor final** | «Consumidor final · use Revisar» | n/a (F.8 #4 sin cerrar) |
+
+D18–D22 son el `parsed.success` de l.238 desglosado. «No» en la columna Servidor significa: hoy tampoco lo revalida
+para el cajón, y el directo no lo empeora (alguien puede abrir el cajón y pulsar «Emitir» sin tocar nada: es el mismo
+caso). E.2 deja el inventario escrito y no añade validaciones nuevas de cliente (fuera de alcance; ver Q-E10).
+
+**Filas no elegibles — recomendación: «Facturar» apagado con el motivo visible**, no «que lleve al cajón».
+
+| | Apagado + motivo (recomendada) | Lleva al cajón |
+|---|---|---|
+| Qué hace un clic | siempre lo mismo: emitir (o nada) | a veces emite, a veces abre un panel |
+| Clic por error | imposible en la fila no elegible | igual de imposible, pero la persona no sabe de antemano qué hará |
+| Qué hacer | el motivo dice «use Revisar» y «Revisar» está al lado | el cajón muestra el mismo motivo E-02 |
+| Accesibilidad | `aria-disabled` (enfocable) + nota visible en la fila, no solo `title` (un `disabled` no recibe foco ni muestra el `title` con teclado) | — |
+
+### 22.2 Forma de pago por salida de la fase P (dependencia explícita de P4)
+
+**Regla fija: nunca un valor por defecto.** Ni «Efectivo», ni «la última usada», ni «la más frecuente».
+
+| Salida de P (§20) | De dónde sale la forma de pago | Fila elegible (D23) si | Qué muestra la confirmación | Servidor | Requiere de P |
+|---|---|---|---|---|---|
+| **Todavía sin decidir (hoy)** | de ningún lado (§22.0-1) | **nunca** | — | rechaza `origin: "direct"` con el interruptor apagado (409 `direct_emission_disabled`) | — |
+| **C1** (formas leídas de Provet) | `invoicepayment` + `unallocatedpayment` de Provet (P4.3), mapeadas (P4.4) | pagos leídos, todos mapeados, Σ = total al centavo. **Se comprueba al abrir la confirmación** (1 lectura, la misma de P4.7), no en cada sondeo (cupo, §20.2-Q4) | las 1–3 formas con su valor; si no cuadra o hay una sin mapear: el motivo y «Revisar» | P4.6 relee Provet en **toda** emisión; nunca usa lo del navegador | P4.3, P4.4, P4.5, P4.6, P4.7 |
+| **C3** (Crédito + RC de la app) | FV: forma **Crédito** (P4.9); RC: las formas de Provet (P4.3) | lo de C1 **y** forma Crédito configurada | «Crédito · la app hace el recibo con: Datáfono $ X, Caja $ Y» | P4.9–P4.12 | C1 + P4.9–P4.13 |
+| **A2** (Crédito + RC a mano) | forma **Crédito** por política (no es un defecto: es la única que A2 permite) | forma Crédito configurada por administración | «Crédito · después haga el recibo de caja a esta factura en Siigo Nube» | la forma enviada debe ser la Crédito configurada (regla de A2, para cualquier origen) | las 2–3 microtareas de A2 (§20.10) |
+| A1 / C2 / B3 | — | **no hay directo** (evidencia en contra, §20.11) | — | — | — |
+
+**Para «sin decidir»: el botón directo no se dibuja** (ninguna fila tiene la forma resuelta: §22.0-1). Lo que se puede
+construir antes es lo que no depende de la forma de pago (E.1–E.4, §22.9). Alternativa que **no** recomiendo (Q-E3):
+**E-P0**, un selector obligatorio sin preselección **dentro** de la confirmación. No inventa nada, pero ahorra 0–1 clic
+frente al cajón (la forma de pago es lo único que se toca hoy) y quita la revisión: menos protección por casi nada.
+
+A2 añade un paso **después** de emitir: el aviso «Haga el recibo de caja a la FV-3-n» no puede ser un toast de 5 s
+(`Toast` cierra solos los `ok`); va como aviso que espera a que lo cierren (E-08).
+
+### 22.3 Un solo camino de emisión
+
+E.3 convierte `handleSubmit` (`page.tsx:447-539`) en `submitEmission(target, values, { confirmedExternalMatches?, origin })`
+con `target = { consultationId, detail }` (hoy lo lee de `selectedId`/`selectedDetail`). El cajón y el directo lo llaman
+igual. Nada más cambia:
+
+| Pieza | Cajón | Directo |
+|---|---|---|
+| Valores | los del formulario | `initialValues(detail, defaults)` + la forma de pago de §22.2 |
+| Payload | `buildInvoicePayloadFromQuickEdit(…, { enforceTotalMatch: !values.netConfirmed })` | idéntico (`netConfirmed` siempre `false`) |
+| Ruta | `POST /api/invoices` | **la misma**; sin rutas nuevas |
+| Cuerpo | `{ consultationId, expectedTotal, payload, netConfirmed, history, confirmedExternalMatches? }` | idéntico **+ `origin: "direct"`** (el cajón manda `"drawer"`; ausente = `"drawer"`) |
+| `Idempotency-Key` | una por `submitEmission`, la misma en los 5 reintentos de `retryWithBackoff` | idéntico |
+| Claim, corte (F.3), búsqueda en vivo (F.8), C-11/C-18/10.12/10.25 | servidor | servidor, sin rama por origen salvo D12 y el interruptor |
+
+Respuestas:
+
+| Respuesta | Cajón (hoy) | Directo |
+|---|---|---|
+| 200 `Accepted` | cierra el cajón + toast E-13 | toast E-13 (número, cliente, total); la fila sale de «Por facturar» al refrescar (5.7) |
+| 200 «esperando a la DIAN» | toast `warn` | igual |
+| 200 `Rejected` | error E-08 en el cajón | **abre el cajón** con E-08 + retención local D9 |
+| 409 `external_invoice_match` | diálogo F.8 sobre el cajón | **el mismo** `ExternalInvoiceMatchDialog` sobre la cola; «Emitir de todos modos» reenvía con `confirmedExternalMatches` y `origin: "direct"` |
+| cualquier otro rechazo, respuesta perdida, 503 | error en el cajón (+ retención M.4 si `holdsEmission`) | **abre el cajón** de esa consulta con el mismo `translatedError` (+ M.4). Cuidado: el cajón reinicia su estado al cambiar `detail.id` (`QuickEditDrawer.tsx:175-183`); el error vive en `page.tsx`, así que sobrevive — E.3 lo prueba |
+
+### 22.4 Protección contra el clic por error
+
+| Criterio | Sin confirmación | **Confirmación de un clic** | Franja «Enviando en 5 s — Deshacer» | Atajo de teclado |
+|---|---|---|---|---|
+| Para el clic por error | no | **sí**: nada sale hasta el 2.º clic | solo si alguien lo ve en 5 s | empeora: una tecla sobre la fila equivocada |
+| Costo por factura | 1 clic | 2 clics | 1 clic + 5 s | 1 tecla |
+| Cerrar la pestaña / suspender el PC | — | no se envió nada (claro) | **se cancela en silencio** y la persona cree que se envió | — |
+| Multi-PC | — | la fila sigue PENDIENTE hasta el envío (como el cajón) | 5 s en que otro PC ve PENDIENTE y puede abrir el cajón; dos «deshacer» compitiendo | — |
+| Qué se revisa | nada | total, cliente + documento, correo, paciente, forma(s) de pago, modo | nada (la franja no cabe un resumen) | nada |
+| Código nuevo | 0 | `ConfirmDialog` existente | temporizador + cola de envíos diferidos + estados | modelo de foco por fila que hoy no existe |
+| Memoria muscular (§22.0-3) | no la cubre | **la cubre** | parcialmente | no |
+
+**Recomendación: confirmación de un clic** sobre `ConfirmDialog` (mockup E-02): foco inicial en **«Cancelar»** (ya es el
+comportamiento de `ConfirmDialog.tsx:73`), **sin atajo para emitir** (con teclado: Tab hasta «Emitir» y Enter), Esc cancela, «Revisar» dentro del
+diálogo abre el cajón. Razones: es la única que para el clic por error **y** el cambio de significado del botón; reutiliza
+un componente probado; no deja envíos diferidos que mueren al cerrar la pestaña. La habituación (§22.0-4) es real: por
+eso el diálogo es corto y el valor va en el botón («Emitir factura de $ 85.000»). **Elegida por Jean (2026-10-31, E-02 sí).**
+
+**¿Es práctica de la industria?** Sí, para acciones irreversibles o caras, con condiciones; no para lo rutinario. Fuentes leídas
+hoy por búsqueda (nngroup.com y smashingmagazine.com no se pudieron abrir desde esta sesión: solo extractos): NN/g
+pide reservar la confirmación para acciones de consecuencia seria porque repetida se acepta sin leer, y propone fricción
+mayor (escribir una palabra) para lo más peligroso; Material (M2, «Confirmation & acknowledgement») la omite cuando la
+acción es reversible o de consecuencia despreciable; Primer (GitHub) pide un botón con la acción exacta, no «Sí/No».
+E-02 cumple las tres (título y botón nombran la acción y el valor, consecuencia escrita, foco en «Cancelar»). Si los
+programas de facturación colombianos (Alegra, Siigo Nube) confirman antes de enviar a la DIAN: **NO LO SÉ** (la
+búsqueda no lo mostró).
+
+### 22.5 Multi-PC y estados
+
+| Escenario | Qué pasa en el cliente | Qué garantiza el servidor | Prueba |
+|---|---|---|---|
+| Doble clic en «Facturar» / «Emitir» | `ref` síncrona `directInFlight` (el `isSubmitting` de React no es síncrono) + botón apagado | aunque salieran dos: claim por consulta → 1 FV, el 2.º 409 | E.6 (UI), E.4 (`.pg`) |
+| Dos PCs pulsan a la vez | el perdedor recibe 409 «otro dispositivo» → se abre su cajón con ese texto; la fila pasa a «Emitiendo · {nombre}» (M.6a) | `acquireInvoiceClaim` atómico | E.4: 1 POST, 1 fila en `invoice_claims` |
+| Directo en un PC, cajón en otro | igual | igual | E.4 |
+| La fila cambia entre la carga y el clic (sondeo de estado 5 s fila abierta / 10 s página, `queueStatePoll.ts:12-13`; lista 20 s) | la confirmación se arma con la fila del clic; si un sondeo cambia `detailSignature` (total/líneas) con el diálogo abierto → D27; si el estado deja de ser facturable o aparece «Ya facturada en Siigo» → el diálogo se cierra con el motivo | C-11 (`expectedTotal` vs Provet), 10.25 (líneas vs filas) → 400 → cajón | E.6 |
+| «Ya facturada en Siigo» | sin botón (D3) | F.8 en vivo | — |
+| «Posible factura en Siigo» | botón activo (D26) → confirmación → 409 → diálogo F.8 | F.8: el conjunto confirmado debe ser igual al encontrado | E.3 |
+| Fuera de corte | sin botón (D2) | F.3 | — |
+| Edición abierta en otro PC (T5) | **directo bloqueado** (D7); «Revisar» sigue abierto con el aviso de hoy | ninguno (T5 no toca rutas fiscales, `page.tsx:106`) | E.1 |
+| Respuesta perdida | cajón con el texto de «resultado sin confirmar» + retención M.4 | claim `unknown` | E.3 |
+| Celular durante la confirmación | se cierra (como el cajón, `page.tsx:549-556`), salvo si ya está enviando | — | E.6 |
+
+**Qué ve la fila** (mockup E-03/E-04):
+
+| Momento | Esta pestaña | Otros PCs |
+|---|---|---|
+| Confirmación abierta | nada cambia (no se toma bloqueo T5: no hay cajón) | PENDIENTE |
+| Enviando | botón «Emitiendo…» con giro; insignia local «Emitiendo» (info); demás botones apagados (D25) | «Emitiendo · {nombre}» (EN_PROCESO, M.6a) |
+| Aceptada / esperando DIAN | toast E-13; la fila sale de «Por facturar» al refrescar | FACTURADO → sale |
+| Rechazada por la DIAN | cajón abierto con E-08; fila «Rechazada por la DIAN» | ERROR `dian_rejected` |
+| Cualquier error | cajón abierto con el error | según el claim |
+
+### 22.6 Auditoría
+
+| Pieza | Cambio (E.2) |
+|---|---|
+| Petición | `invoiceRequestSchema.origin?: "drawer" \| "direct"` (ausente = `"drawer"`; el esquema no es `.strict()`, `invoiceRequest.ts:26`, así que un cliente viejo no rompe) |
+| `invoice.emit` | `AUDIT_DETAIL_SCHEMAS["invoice.emit"]` (`auditEvent.ts:70`) suma `origin: z.enum(["drawer","direct"])`; `describeInvoiceEmit` (`:294`) lo pone en **todos** los resultados con petición válida, también `blocked` |
+| `invoice.external_match_confirmed` | también `detail.origin` |
+| Tamaño | `{"number":"20417","persisted":true,"origin":"direct"}` ≈ 50 bytes ≪ 2 KB. Sin documento, nombre ni correo |
+| Alcance | `origin` lo declara el navegador: **sirve para medir, no para controlar**. Ninguna regla fiscal depende de él salvo D12 (más estricta) y el interruptor |
+
+### 22.7 Móvil
+
+En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjetas sin acciones: **ni «Revisar» ni
+«Facturar»**. La confirmación se cierra si la ventana pasa a solo consulta (§22.5). Prueba en E.5.
+
+### 22.8 Mockup
+
+`docs/ui/mockups/14-emision-directa.html` (fuente `_src/14-emision-directa.body.html`, `node docs/ui/mockups/_src/build.mjs`):
+
+| ID | Pantalla |
+|---|---|
+| E-01 | Cola con «Revisar» + «Facturar»: elegible, bloqueada con motivo (correo, T5, nota crédito, consumidor final), «Posible…» |
+| E-02 | Confirmación de un clic (recomendada), variante C1 |
+| E-02B | Franja «Enviando en 5 s — Deshacer» (no recomendada, para comparar) |
+| E-03 | Emitiendo: esta pestaña y otro PC |
+| E-04 | Resultado: aceptada / esperando a la DIAN |
+| E-05 | Error: se abre el cajón con el error |
+| E-06 | Diálogo F.8 tras «Facturar» directo |
+| E-07 | Provet cambió con la confirmación abierta |
+| E-08 | Forma de pago según P: A2/C3 (Crédito) y aviso del recibo; «sin decidir» (solo «Revisar») |
+
+👤 **«Sí» de Jean por pantalla** antes de E.5–E.7. **Dado el 2026-10-31 para todas:** E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-08 (E-02B queda descartada). Mockup cerrado.
+
+### 22.9 Microtareas
+
+Gates en todas las de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`; las `.pg` con
+`TEST_PG_URL` (Postgres 16 local, como M.10). Merge a `main` solo con «mergea». Una microtarea por sesión.
+
+**Orden:** E.0 (este commit) → 👤 «sí» del mockup → **E.10** (independiente, puede ir ya) → **E.1 → E.2 → E.4** (no dependen de P; no cambian nada visible salvo
+que el cajón usa la regla extraída) → **decisión de P + sus microtareas** → E.3 → E.5 → E.6 → E.7 → E.8 → E.9.
+E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código muerto detrás de un interruptor se pudre.
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| **E.0** | Plan + mockup | `docs/AUDIT_REPORT.md` §22, `docs/ui/mockups/_src/14-emision-directa.body.html`, `14-emision-directa.html`, `build.mjs` | Opus | no | 👤 «sí» por pantalla |
+| **E.1** | Regla de elegibilidad pura | `src/mappers/emissionEligibility.ts` (nuevo: `initialValues`, `emissionBlockers`, `directEmissionBlockers`), `QuickEditDrawer.tsx` (usa la regla; sin cambio visible) | **Opus** | **sí** | Un test por condición D1–D28 (bloquea / no bloquea / texto). **Tabla de casos compartida**: para cada caso, `canSubmit` del cajón (render con jsdom) = `emissionBlockers(…).length === 0`, y `directEmissionBlockers` = cajón con valores iniciales + D7/D12/D28. Mutación: quitar cualquier condición hace fallar ≥ 1 caso. Sin regresión: tests del cajón intactos |
+| **E.2** | Servidor: origen, rechazo y auditoría | `src/schemas/invoiceRequest.ts` (`origin`), `src/app/api/invoices/route.ts` (`direct_not_eligible` 400 si `direct` ∧ `netConfirmed`; `direct_emission_disabled` 409 con el interruptor apagado; ambos **antes del claim**), `src/mappers/auditEvent.ts`, `errorTranslator.ts`, interruptor (variable de entorno de servidor; cómo lo lee la UI: por definir en E.2 sin ruta nueva) | **Opus** | **sí** | Tests **parametrizados por origen**: cada rechazo que el servidor ya hace (modo, corte, Draft, C-11, C-16, C-18, 10.12, 10.25, F.8, claim) da **el mismo status y código** con `drawer` y con `direct`, sin fila en `invoice_claims` ni POST a Siigo. `direct`+`netConfirmed` → 400 sin claim. Interruptor apagado → 409 sin claim; `drawer` no se afecta. Auditoría: `origin` en ok y `blocked`; `detail` ≤ 2 KB; inventario «UI sí / servidor no» (D16, D18–D22) escrito en §22 |
+| **E.3** | Un solo camino en el cliente | `src/app/page.tsx` (`submitEmission`), hook nuevo si `page.tsx` crece (≤ 617 + 0 netas como objetivo) | **Opus** | **sí** | Cuerpo **byte a byte** igual entre cajón y directo salvo `origin`; misma clave en los reintentos; 409 F.8 → mismo diálogo, reenvío con `origin`; otro error → cajón abierto con el error intacto; `holdsEmission` → retención M.4; `Rejected` → retención D9. Sin regresión: tests de `page`/cajón |
+| **E.4** | Concurrencia en Postgres real | `src/app/api/invoices/route.concurrency.pg.test.ts` | **Opus** | **sí** | (a) dos PCs pulsan «Facturar» directo a la vez sobre la misma consulta ⇒ **1 FV** (1 POST a Siigo falso) y **1 fila** en `invoice_claims`; (b) directo vs cajón a la vez ⇒ 1 FV; (c) 10 mezclados ⇒ 1 FV; (d) `direct`+`netConfirmed` ⇒ 0 filas de claim. Patrón M.10 (`pgRouteHarness.ts`) |
+| **E.5** | Cola: dos botones | `ConsultationQueue.tsx`, `QueueCells.tsx` | **Sonnet** | no | «Revisar» (secundario, abre el cajón como hoy) + «Facturar» (primario) solo con el interruptor; sin él, un solo botón como hoy. Motivo visible (D*) con `aria-disabled`; orden de Tab: Revisar → Facturar; ancho de la columna sin desbordar a 1366; solo consulta: ninguno. Tests de componente |
+| **E.6** | Confirmación y estados de la fila | `src/components/DirectEmitDialog.tsx` (sobre `ConfirmDialog`), `page.tsx` | **Sonnet** | no | Foco inicial «Cancelar», sin atajo para emitir, Esc cancela, «Revisar» abre el cajón; D27; cierre en vista celular; fila «Emitiendo…»; doble clic → 1 envío. **Sin regresión del cajón**: foco, Esc |
+| **E.7** | Forma de pago según P | `emissionEligibility.ts` (D23), `DirectEmitDialog.tsx` | **Opus** (regla) | **sí** | Solo tras la decisión de P. C1: lectura al abrir, Σ ≠ total / sin mapear → motivo + «Revisar»; A2/C3: forma Crédito configurada o motivo; aviso persistente del recibo (A2). Activa el interruptor en Pruebas |
+| **E.8** | Textos y ayuda | `src/content/ayuda`, `docs/CORTE_PRODUCCION.md` (texto para recepción: «Facturar» ya no abre el panel), `PROJECT_STATE.md` | **Sonnet** | no | 👤 Jean aprueba el texto antes de activar en Producción |
+| **E.9** | Verificación con datos | — (👤 Jean + recepción) | — | — | 1 semana en Pruebas: tiempo por factura cajón vs directo (5 de cada), `audit_events` por `origin`, 0 emisiones duplicadas. Luego interruptor en Producción |
+| **E.10** | Quitar Ctrl+Enter de toda la app y «· facturas reales» del rótulo de modo (pedido de Jean, 2026-10-31) | Atajo: `QuickEditDrawer.tsx:243` (y la pista «Ctrl+Enter emite · Esc cierra», `:360`; comentario `:163`), `LoginForm.tsx:111`, `PasswordChangeForm.tsx:65`, `CredentialsForm.tsx:102`, `src/content/ayuda.ts:114`. Rótulo: `emissionModeState.ts:200`, `QuickEditDrawer.tsx:293`, `CredentialsForm.tsx:36,217`. Tests que los fijan: `QuickEditDrawer.test.ts`, `CredentialsForm.test.ts`, `emissionModeState.test.ts` y los de login/contraseña | **Sonnet** | no (no toca la regla ni el envío; quita un disparador) | Ningún `keydown` con `ctrlKey`/`metaKey` + Enter en `src/` (test con `grep` en `src/test/`, como `noMocksInProduction.test.ts`); Esc sigue cerrando; el botón sigue siendo el único camino (Tab + Enter); el cajón ya no marca los errores al pulsar el atajo, solo al salir del campo o pulsar un motivo. Rótulo verde «Producción», ámbar «Pruebas · no van a la DIAN» y rojo «Modo sin verificar» sin otros cambios; `title` del rótulo («Las facturas se envían a la DIAN y tienen validez legal») se queda. Gates | **Hecho 2026-10-31** (ver §R).
+
+### 22.10 Preguntas para Jean (con recomendación)
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| Q-E1 | Fila no elegible: «Facturar» apagado con motivo, o que lleve al cajón | **Resuelta (E-01 sí):** apagado + motivo |
+| Q-E2 | Protección contra el clic por error | **Resuelta (E-02 sí):** confirmación de un clic, foco en «Cancelar», sin atajo |
+| Q-E3 | Mientras P no se decide: ¿no se dibuja, o E-P0 (forma de pago elegida en la confirmación)? | **Resuelta (E-08 sí):** no se dibuja hasta decidir P |
+| Q-E4 | ¿La edición abierta en otro PC (T5) bloquea el directo? | **Resuelta (E-01 sí):** sí |
+| Q-E5 | ¿«Posible factura en Siigo» permite el directo (y sale el diálogo F.8)? | **Sí**: el diálogo es el control (F-09) |
+| Q-E6 | ¿Consumidor final sin directo (D28)? | **Resuelta (E-01 sí):** sí, hasta cerrar el pendiente #4 de F.8 |
+| Q-E7 | Orden: E.1, E.2, E.4 ya; el resto tras P | **Sí** |
+| Q-E8 | Nombres: «Revisar» / «Facturar» | **Sí**; alternativa «Abrir» es menos clara. El cambio de significado de «Facturar» se avisa a recepción (E.8) |
+| Q-E9 | Interruptor de servidor, apagado por defecto, primero en Pruebas | **Sí** |
+| Q-E10 | ¿Revalidar en servidor correo/nombres/dirección (D18–D22) para **toda** emisión? | **No en E** (no cambia con el directo, §22.1); si se quiere, microtarea aparte |
+
+### 22.11 Riesgos
+
+| # | Riesgo | Sev. | Cobertura |
+|---|---|---|---|
+| R-E1 | Memoria muscular: «Facturar» abría el cajón y ahora emite | 🔴 → 🟠 | Confirmación (Q-E2), aviso a recepción (E.8), interruptor primero en Pruebas (E.9) |
+| R-E2 | La regla del directo diverge de `canSubmit` con el tiempo | 🟠 → 🟢 | Una sola función (E.1) + tabla de casos compartida |
+| R-E3 | Datos de Provet con formato válido pero **equivocados** (correo de otra persona, nombre mal escrito) salen sin que nadie los mire | 🟠 | La confirmación muestra cliente, documento y correo; se corrige con NC. Sin cierre técnico |
+| R-E4 | Presión por un valor de forma de pago por defecto para «activar ya» | 🟠 | Regla fija §22.2; servidor rechaza `direct` con el interruptor apagado |
+| R-E5 | El directo acorta la carrera con una FV hecha a mano (R-F9) | 🟡 | F.8 en vivo antes del claim; mismo minuto: regla de proceso §19.2-C |
+| R-E6 | Consumidor final ya facturado a mano sin búsqueda en vivo | 🟠 | D28 |
+| R-E7 | `origin` es declarado por el navegador | 🟡 | Solo métricas; D12 es más estricta, nunca más laxa |
+| R-E8 | Al abrir el cajón tras un error, el error se pierde por el reinicio del formulario | 🟡 | El error vive en `page.tsx`; prueba en E.3 |
+| R-E9 | La habituación vacía la confirmación | 🟡 | Aceptado: su objetivo es el clic por error, no la revisión |
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -10513,6 +11192,12 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 | F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
 | F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
 | F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
+| P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
+| Hosting (§21) | (este commit) | — | 2026-10-29 | Solo docs + `scripts/medir-memoria/`. Vercel Pro vs Railway vs Render con precios oficiales (clase B, revisar 2026-12-01). Memoria medida local con Provet/Siigo simulados: 5 PCs ≈ 290 MB; pico 20× sin límite 2,3 GB, con `--max-old-space-size=320` 451 MB y 0 errores. Render Starter viable con ese límite y sin `npm start`. `tsc` 0 |
+| plan E (§22) | (este commit) | — | 2026-10-31 | Solo docs + mockup `14-emision-directa.html`. Emisión directa desde la cola: hoy ninguna fila pasa `canSubmit` sin tocar el formulario (forma de pago vacía, `consultationQueue.ts:428`) ⇒ el directo depende de P. Regla única extraída del cajón (D1–D28), mismo `POST /api/invoices` + `origin` en auditoría, confirmación de un clic (recomendada), 10 microtareas E.0–E.9 |
+| E (respuestas) | (este commit) | — | 2026-10-31 | Solo docs + mockups. «Sí» de Jean a E-01, E-02, E-05, E-08; Q-E1/2/3/4/6 resueltas. Pedido nuevo: sin Ctrl+Enter en toda la app y rótulo «Producción» sin «facturas reales» → microtarea **E.10** (Sonnet, independiente). Mockups regenerados sin el atajo ni el sufijo. Nota con fuentes sobre si la confirmación es práctica de la industria (§22.4) |
+| E (mockup cerrado) | (este commit) | — | 2026-10-31 | «Sí» de Jean a E-03, E-04, E-06, E-07: las 8 pantallas aprobadas. Siguiente: E.10, luego E.1 |
+| E.10 | (este commit) | 5.002 (4.878 + 124 saltados sin `TEST_PG_URL`) | 2026-10-31 | Sin Ctrl/Cmd+Enter en toda la app (cajón, login, cambio de contraseña, credenciales, ayuda; se quita también la pista del pie y los «Atajo: …»). Rótulo «Producción» sin «· facturas reales» (`emissionModeState`, cajón, `CredentialsForm`; el badge de producción desaparece, el de Pruebas queda). `title` del rótulo intacto. Test nuevo `src/test/noCtrlEnter.test.ts` (grep de `ctrlKey`/`metaKey` + `Enter` y de los textos). `tsc` 0, `next build` OK. Sin `/code-review` (el plan no lo pide) |
 
 ## H. Hallazgos durante la ejecución
 

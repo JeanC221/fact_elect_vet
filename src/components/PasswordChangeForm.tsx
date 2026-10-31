@@ -25,7 +25,7 @@ const FIELDS = [
 /**
  * T8 (8.8, §13.2-E) — presentational password-change form. Pure UI: no HTTP,
  * no crypto; the injected server action does the change. Same look as
- * `LoginForm`. Ctrl/Cmd+Enter to submit.
+ * `LoginForm`.
  */
 export function PasswordChangeForm({ email, action }: PasswordChangeFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
@@ -61,12 +61,6 @@ export function PasswordChangeForm({ email, action }: PasswordChangeFormProps) {
       onSubmit={handleSubmit(onSubmit)}
       className="w-full space-y-3.5"
       noValidate
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-          e.preventDefault();
-          handleSubmit(onSubmit)();
-        }
-      }}
     >
       <input type="email" autoComplete="username" value={email} readOnly hidden />
 

@@ -599,9 +599,19 @@ Vigencia: clase A; reverificar si Siigo cambia la doc.
 | Q5 | `GET /v1/vouchers?customer_identification=…&page_size=25` → `total_results=8142`, 0/25 del cliente | **Parámetro ignorado** (igual que §2.14 de Provet). No hay listado por cliente |
 | Q6 | `date_start=<7 días>` (formato `yyyy-MM-dd`) → **`total_results=8142`, igual que sin filtro**; 300 leídos, **300/300 `AdvancePayment`**, 0/300 con `balance`, 300/300 con `customer.identification`, 176 clientes distintos | Con ese formato `date_start` **parece ignorado** (2.ª corrida prueba 4 variantes). La clínica solo usa anticipos (ningún `DebtPayment` en 300). 8142 RC en total ⇒ el espejo inicial son ~82 páginas |
 
-Pendiente (2.ª corrida, script ya ampliado): vencimiento del RC (`items[].due` = el propio RC), filtro de fecha que
-sí aplica y orden del listado, y **cómo devuelve la API las FV hechas en Siigo Nube con anticipo** (Q7: ¿`payments`
-con `40987`?, `due_date`, `balance`).
+**2.ª corrida (2026-10-20T21:01Z, producción, corrida por Jean, registrada el 2026-10-26):** 19 peticiones, 0 × 429.
+2 RC + 1 FV pasados por argumento.
+
+| # | Observado | Consecuencia |
+|---|---|---|
+| Q3 | Los 2 RC: `AdvancePayment`, `document.id=12706`, forma `40989` DATAFONO TRANSITORIO, valores 1.090.900 y 1.155.700, fecha 2026-10-16. `items[].due` = **el propio RC** (`prefix=RC-1`, `consecutive` = número del RC, `quote=1`, `date` = fecha del RC, `value` = valor del RC). `balance` ausente. Ninguna clave de cruce | Confirmado: cada RC es su propio vencimiento en 28050501 |
+| Q4 | La FV: `stamp.status=Accepted`, `document.id=60345`, **total 94.350 · `balance` 0 · `payments` vacío (0 líneas)**, `advance_payment` ausente; ninguna clave nombra un RC | El cruce hecho en Siigo Nube **no aparece en la API**. Los RC suman 2.246.600 frente a 94.350: o no son los que cruzó esa FV, o se usaron en parte. **No se puede concluir el emparejamiento** |
+| Q5 | `customer_identification` en `/v1/vouchers`: `total_results=8144`, 0/25 del cliente | Ignorado (confirma la 1.ª corrida) |
+| Q6 | `date_start` (dos formatos) → 8144 = sin filtro (**ignorado**). **`created_start` (dos formatos) → 346** en 7 días (≈ 49 RC/día). Página 1 sin filtro: 100/100 `AdvancePayment`, `metadata.created` en orden **descendente**, `date` sin orden, 0/100 con `balance` | **`created_start` sí filtra en `/v1/vouchers`.** Encontrar un RC tras una respuesta perdida cuesta 1–2 GET por día de ventana |
+| Q7 | FV de los últimos 3 días: 121; leídas 100, todas tipo `60345`. **`payments` vacío en 100/100, `balance` 0 en 100/100; `40987` en 0/100** | **Hipótesis A′ de `AUDIT_REPORT.md` §18.9.2 refutada como descripción de lo que hace Siigo Nube:** «Cruzar anticipo» **no** guarda la forma `40987` en `payments`. La FV cruzada sale de la API sin ningún pago. Que una FV de la API con `40987` cruce el RC sigue **sin probar** (sandbox S4), y ahora con evidencia en contra |
+
+3.ª corrida (2026-10-26, `--fv=FV-3-20035`): `POST /auth` → **401**. Credenciales de producción ausentes o cambiadas
+en `.env.local`. Sin datos.
 
 ### 1.19 OBSERVADO (clase A) — `GET /v1/invoices`: filtros, forma del listado y cruce con Provet (F.0, 2026-10-20T21:26Z)
 
@@ -1388,6 +1398,38 @@ lista entre los ejemplos recibir pago por crear, actualizar u hospedar el sitio.
 **Este proyecto cumple dos condiciones independientes.** El coste de no corregirlo no es
 una multa: Hobby no factura excedentes, **pausa la funcionalidad** hasta que la ventana
 de 30 días se reinicia. Para una clínica, eso son días sin poder facturar legalmente.
+
+### 3.8 OBSERVADO (clase A′, local con APIs simuladas) — Memoria de `next start` (2026-10-28)
+
+Medido con `scripts/medir-memoria/`: build de producción, Postgres 16 local con el esquema real, Provet y Siigo
+simulados con volumen de producción (250 consultas, 2.000 filas, 200 FV). Detalle y método en
+`docs/AUDIT_REPORT.md` §21.3.
+
+| Carga | Sin límite de heap | `--max-old-space-size=320` |
+|---|---|---|
+| Arranque | 83–94 MB | 84–94 MB |
+| 5 PCs (uso real) | máx. 296 MB | máx. 289 MB |
+| 25 clientes × 4 (≈ 20× real) | máx. 2.285 MB, no la devuelve | máx. 451 MB, 0 errores |
+| `npm exec` delante de `next start` | +78 MB | — |
+
+**Regla:** en un contenedor de 512 MB (Render Starter) hay que fijar `--max-old-space-size=320` y arrancar sin `npm`;
+sin el límite, V8 crece hasta provocar un reinicio por falta de memoria. No medido: CPU limitada, emisiones, ejecución
+de horas o días, datos reales.
+
+### 3.9 DOCUMENTADO (clase B) — Precios y límites de hosting, vigencia a revisar el 2026-12-01
+
+Leídos el 2026-10-28 en las páginas oficiales (lector externo; el proxy de la sesión no resuelve esos dominios):
+
+| Proveedor | Dato | Fuente |
+|---|---|---|
+| Vercel Pro | $20/mes con $20 de crédito; CPU activo $0,128/h; memoria $0,0106/GB-h; $0,60/M invocaciones; logs 1 día; Hobby «personal, non-commercial» | https://vercel.com/pricing |
+| Vercel | `maxDuration` Pro: 300 s por defecto, 800 s máx. (1800 s beta); memoria máx. 4 GB | https://vercel.com/docs/functions/limitations |
+| Railway | Hobby $5 (incluye $5) «personal projects», logs 7 días; Pro $20 (incluye $20) «shipping to production», logs 30 días; $0,00000772/vCPU-s, $0,00000386/GB-s, egress $0,05/GB | https://railway.com/pricing, https://docs.railway.com/reference/pricing/plans |
+| Railway | HTTP hasta 15 min si fluyen datos, cierre a los 5 min sin datos; cabecera `X-Real-IP`; regiones California, Virginia, Ámsterdam, Singapur | https://docs.railway.com/networking/public-networking/specs-and-limits, https://docs.railway.com/deployments/regions |
+| Render | Instancia 512 MB $7/mes, 2 GB $25/mes; logs Hobby 7 · Pro 14 · Scale 30 días; Free «do not use for production»; regiones Oregón, Ohio, Virginia, Fráncfort, Singapur | https://render.com/pricing, https://render.com/docs/logging, https://render.com/docs/free, https://render.com/docs/regions |
+
+No encontrado en la documentación oficial: límite de tiempo por petición de Render, cabecera de IP del cliente en
+Render, y si el espacio de trabajo Hobby de Render (de pago) admite uso comercial.
 
 ---
 

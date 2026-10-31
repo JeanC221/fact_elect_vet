@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Eye, EyeOff, Info, Loader2, OctagonAlert, RefreshCw, Save } from "lucide-react";
@@ -33,7 +33,7 @@ const MODE_INFO: Record<EnvironmentMode, { name: string; badge: string; tone: "o
   },
   production: {
     name: "Producción",
-    badge: "facturas reales",
+    badge: "",
     tone: "ok",
     text: "Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.",
   },
@@ -44,6 +44,7 @@ const ICON = "h-4 w-4 shrink-0";
 function ModeBadge({ mode }: { mode: EnvironmentMode }) {
   const info = MODE_INFO[mode];
   const Icon = info.tone === "ok" ? CheckCircle2 : AlertTriangle;
+  if (!info.badge) return null;
   return <Badge tone={info.tone} icon={<Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>{info.badge}</Badge>;
 }
 
@@ -72,7 +73,7 @@ function TestResult({ outcome }: { outcome: ConnectionTestOutcome }) {
 }
 
 /** Presentational credentials form (client): Zod validation, secret masking, Pruebas/Producción choice cards and a confirmation
- * before the mode changes (A-06/A-07). Delegates persistence to onSave. Ctrl/Cmd+Enter submits (never confirms the dialog). */
+ * before the mode changes (A-06/A-07). Delegates persistence to onSave. */
 export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConnection }: CredentialsFormProps) {
   const [mode, setMode] = useState<EnvironmentMode>(initialMode);
   const [showSecret, setShowSecret] = useState<Record<string, boolean>>({});
@@ -99,11 +100,10 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
     try { setTestResult(await onTestConnection(getValues())); } catch { setTestResult("unavailable"); } finally { setIsTesting(false); }
   };
   const toggleSecret = (id: string) => setShowSecret((s) => ({ ...s, [id]: !s[id] }));
-  const onKey = (e: KeyboardEvent) => { if (pending === null && (e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); handleSubmit(onSubmit)(); } };
   const toProduction = mode === "production";
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" onKeyDown={onKey}>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <Alert tone="info" icon={<Info className={`mt-0.5 ${ICON}`} aria-hidden="true" />} title="Las llaves de Siigo las configura el técnico en el servidor.">
         Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo. Escriba las 3 llaves para guardar o probar.
       </Alert>
@@ -201,7 +201,6 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
         </Button>
       </div>
       {testResult !== null && <TestResult outcome={testResult} />}
-      <p className="text-center text-xs text-muted">Atajo: Ctrl + Enter para guardar</p>
 
       <ConfirmDialog
         open={pending !== null}
@@ -214,7 +213,7 @@ export function CredentialsForm({ initialMode, configuredMap, onSave, onTestConn
             </Badge>
             <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
             <Badge tone={toProduction ? "ok" : "warn"} icon={toProduction ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}>
-              {toProduction ? "Producción · facturas reales" : "Pruebas · no van a la DIAN"}
+              {toProduction ? "Producción" : "Pruebas · no van a la DIAN"}
             </Badge>
           </div>
         }

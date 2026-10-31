@@ -111,7 +111,7 @@ export const PANTALLAS: AyudaPantalla[] = [
       "Revise nombre, documento y correo del cliente.",
       "Elija la forma de pago.",
       "Mire que diga **Cuadra**.",
-      "Pulse **Emitir factura de $…** (o Ctrl+Enter).",
+      "Pulse **Emitir factura de $…**.",
       "Espere a que termine.",
     ],
     fallas: [

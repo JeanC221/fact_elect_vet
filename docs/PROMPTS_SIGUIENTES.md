@@ -429,3 +429,124 @@ PROCESO (en este orden):
 Restricciones: cero cambios de lógica fiscal, rutas API o esquema. Gates: npx tsc --noEmit · npx vitest run · env -u
 NODE_ENV npx next build. Commits semánticos, push y PR. Tono con Jean: ultra-directo, tablas, crítico, sin relleno.
 ```
+
+## P2 — Viabilidad A vs B con notas para la dueña: la app solo factura, o factura + recibo (Opus, 2026-10-26)
+
+> Reemplaza y amplía §P (caminos C1/C2). Contexto en `docs/AUDIT_REPORT.md` §17, §18, §18.9b y §19. Decide la dueña; el agente entrega información, notas y un texto sin jerga.
+>
+> **Hecho 2026-10-26:** resultado en `docs/AUDIT_REPORT.md` §20 (notas §20.3, texto para la dueña §20.9, microtareas
+> §20.10). Pendiente: respuestas de la contadora (K-P1…K-P5), P4.1 y las sondas S1–S5 con «sí» de Jean.
+
+```
+Modelo: Opus. SOLO INVESTIGACIÓN Y MEDICIÓN: no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
+Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; EVIDENCIA_APIS.md §1.18 y §1.19;
+docs/PROMPTS_SIGUIENTES.md §P (contexto previo: caminos C1 y C2; lo que sigue lo REEMPLAZA y lo amplía).
+
+CONTEXTO (2026-10-26, hablado con la dueña)
+Hoy en la clínica: en Provet se factura (finaliza) la consulta; con esa información hacen a mano en Siigo Nube el RECIBO DE
+CAJA y después la FACTURA ELECTRÓNICA. Plan original de la app: leer las consultas finalizadas de Provet y armar y enviar
+solo la factura electrónica; el recibo seguiría a mano. La dueña pregunta si es VIABLE y razonablemente ECONÓMICO que la
+app haga también el recibo, para que quede igual que hoy trabajan. Decide ELLA al final; tú entregas la información.
+
+OPCIONES A EVALUAR
+- A: la app solo factura (lee Provet, emite la FV). El recibo sigue a mano en Siigo, antes o después. Incluye cómo evitar
+  duplicados y cómo la FV queda ligada al recibo hecho a mano.
+- B: la app hace recibo + factura (variantes C1: pago directo en la FV sin recibo, y C2: crea el RC y lo cruza con la FV).
+  Si hay una tercera opción real (p. ej. la app solo lee el RC hecho a mano y lo cruza), inclúyela.
+
+PREGUNTAS A RESPONDER CON FUENTES Y MEDICIONES (nada supuesto)
+1. Provet (solo GET): ¿qué entrega la API sobre pagos y formas de pago por factura? ¿Alcanza para decidir el medio de pago de cada
+   recibo? Ya medido: /invoicepayment/ legible, todos tipo 8 (prepago), la forma real en unallocated_payment (tipos 17, 16, 2;
+   16 y 17 fuera del enum publicado), /paymentmethod/ da 403. ¿Cómo se confirma qué son 16 y 17? ¿Qué NO deja leer Provet?
+2. Siigo: ¿hay POST /v1/vouchers (recibo de caja)? Campos, forma de pago, cliente, fecha, idempotencia, cruce con la FV
+   (forma de pago 40987 «ANTICIPO DE CLIENTES», due_date u otra), qué cuenta contable mueve cada forma de pago.
+3. Riesgo fiscal y contable: ¿qué pasa si el recibo y la factura quedan descuadrados, o se anula una? ¿Qué debe aceptar la
+   contadora? Respuesta perdida entre los dos documentos, multi-PC, notas crédito.
+4. Costo REAL (la app no usa IA al ejecutarse: «tokens» NO aplica; mide esto): llamadas extra a Provet y Siigo por consulta y
+   por refresco de la cola frente a los cupos medidos (Provet /invoice/ 60 por minuto, /invoicerow/ 100, /consultation/ 100),
+   tiempo de la función en Vercel, estados y reconciliación nuevos, y horas/microtareas de desarrollo y pruebas.
+5. Cambios para recepción: qué deja de hacer a mano y qué pasos nuevos aparecen en la pantalla.
+
+SONDAS
+Siigo de producción SOLO GET. Cualquier escritura en SANDBOX (host sandbox, usuario @siigoapi.com, stamp.send false,
+mail.send false, cupo en código, script nuevo en scripts/ siguiendo scripts/probar-t10-redondeo.ts) requiere un «sí»
+explícito de Jean en CADA corrida. Provet: nunca escribir.
+
+ENTREGABLE
+A) Sección «P4 — Viabilidad A vs B, con notas» en docs/AUDIT_REPORT.md. Para cada opción, una NOTA de 1 a 5 (5 = mejor) en
+   estos criterios, con una línea de justificación y la fuente o medición: viabilidad técnica con las APIs · riesgo fiscal/
+   contable · esfuerzo de desarrollo · costo operativo (llamadas, cupos, mantenimiento) · simplicidad para recepción ·
+   facilidad de revertir. Tabla comparativa + qué NO se pudo verificar y qué se necesita para saberlo.
+B) Un texto CORTO PARA LA DUEÑA (sin jerga, español de Colombia): qué haría la app en cada opción, qué dejaría de hacer
+   recepción, qué debe aceptar la contadora, riesgos en una frase, y las notas en una tabla simple. Cierra con «Decisión:
+   elige A o B» y NO recomiendes en ese texto; la recomendación técnica va aparte, en la sección del informe.
+C) Si hay más de una variante de B, microtareas con modelo (Opus para fiscal/pagos/claims, Sonnet para UI), archivos,
+   aceptación y pruebas (incluida concurrencia en Postgres real). Si A basta, dilo.
+
+Reglas: no implementar nada; commit y PR de los documentos, y merge solo con «mergea» de Jean. Nunca pegar secretos.
+Tono ultra-directo, tablas, «no lo sé» si no se puede verificar; no inventar campos de la API.
+```
+
+## E — Emisión directa desde la cola: «Revisar» + «Facturar» (planificación: Opus; ejecución: según cada microtarea) — 2026-10-31
+
+> Pedido de la dueña: un botón que emita enseguida, sin abrir el cajón. Propuesta de Jean: dos botones por fila. Bloqueo
+> conocido: la forma de pago hoy la elige recepción en el cajón (`QuickEditDrawer.tsx:238`); sin cajón depende de la fase P
+> (§20: P4.3 o Crédito). No inventar un valor por defecto.
+
+```
+Modelo: Opus. SOLO PLANIFICACIÓN (+ mockup si hace falta): no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
+Lee AGENTS.md, docs/AUDIT_REPORT.md §19 (fase F: corte, «Ya facturada en Siigo», diálogo F.8) y §20 (P4: formas de pago,
+opciones C1/C3/A2), y el código de emisión: src/components/ConsultationQueue.tsx (botón «Facturar», ~l.550),
+src/components/QuickEditDrawer.tsx (canSubmit l.238, motivos E-02 l.272-290, valores iniciales l.146),
+src/app/page.tsx (cómo se envía la emisión y el diálogo ExternalInvoiceMatchDialog), src/app/api/invoices/route.ts.
+
+PEDIDO DE LA DUEÑA (2026-10-31): un botón que emita la factura enseguida, sin abrir el cajón.
+Propuesta de Jean: en cada fila de la cola, dos botones: «Revisar» (abre el cajón de siempre) y «Facturar» (emite directo).
+
+ENTREGABLE: sección nueva en docs/AUDIT_REPORT.md «Fase E — Emisión directa desde la cola (desglose)», con:
+
+1. Reglas de elegibilidad (función pura, repetida en el servidor): «Facturar» directo solo si la fila cumple TODO lo
+   que hoy exige canSubmit sin que nadie toque el formulario. Lista exacta, condición por condición, de qué bloquea, con
+   su texto para recepción (tooltip o motivo en la fila). Las filas no elegibles: «Facturar» apagado con el motivo, o
+   que lleve al cajón (recomienda una).
+2. Forma de pago: hoy la elige recepción en el cajón; sin cajón no hay valor. NO inventar un valor por defecto.
+   Diseña la emisión directa para cada salida de la fase P (§20): C1 (formas leídas de Provet, P4.3), C3/A2 (Crédito +
+   recibo), y para «todavía sin decidir» (entonces el botón directo no se activa, o solo para filas cuya forma de pago
+   ya esté resuelta: di cuál). Dependencia explícita de P4.
+3. Un solo camino de emisión: el envío directo usa EXACTAMENTE el mismo cuerpo, la misma ruta (POST /api/invoices), el
+   mismo claim, la misma Idempotency-Key, el mismo corte (F.3) y la misma búsqueda en vivo en Siigo (F.8) que el
+   cajón. Sin rutas nuevas ni atajos en el servidor. Si el servidor responde 409 external_invoice_match, se abre el
+   mismo diálogo F.8; cualquier otro rechazo, abre el cajón con el error.
+4. Protección contra el clic por error (la factura va a la DIAN y solo se revierte con nota crédito). Compara: sin
+   confirmación · confirmación de un clic con total, cliente y forma de pago · franja «Enviando en 5 s — Deshacer» ·
+   atajo de teclado. Recomienda una con razones; decide Jean.
+5. Multi-PC y estados: doble clic, dos PCs pulsando a la vez, fila que cambia entre la carga y el clic (sondeo de 5–10 s),
+   «Ya facturada en Siigo» / «Posible…», Fuera de corte, edición abierta en otro PC (bloqueo blando T5). Qué ve la
+   fila mientras emite y al terminar (EN_PROCESO → FACTURADO / ERROR) sin abrir el cajón.
+6. Auditoría: el evento invoice.emit marca el origen (cajón vs directo) en detail, ≤ 2 KB, sin datos personales.
+7. Móvil: la cola en celular es solo consulta (T16): ninguno de los dos botones ahí.
+8. Mockup: docs/ui/mockups/14-emision-directa.html (fila elegible, fila bloqueada con motivo, confirmación elegida,
+   emitiendo, error, diálogo F.8). Estilo y build de los mockups existentes (docs/ui/mockups/_src/build.mjs). «Sí» de
+   Jean por pantalla antes de implementar.
+9. Microtareas, cada una con: modelo (Opus para elegibilidad/servidor/estados/concurrencia; Sonnet para UI y textos),
+   archivos, aceptación, pruebas y `/code-review high` en las que toquen emisión. Obligatorias:
+   - regla de elegibilidad pura con tests de cada condición (y prueba de que coincide con canSubmit: misma tabla de casos);
+   - servidor: la ruta rechaza igual una emisión directa no elegible (la UI no es control);
+   - Postgres real (suite .pg como M.10): dos PCs pulsan «Facturar» sobre la misma consulta a la vez ⇒ 1 FV y 1 claim;
+     directo vs cajón a la vez ⇒ 1 FV;
+   - UI: dos botones, foco y teclado, estados de la fila, sin regresión del cajón (Ctrl+Enter, foco).
+10. Preguntas para Jean (con recomendación) y riesgos.
+
+Reglas: no implementar; commit y PR de los documentos; merge solo con «mergea» de Jean. Nunca pegar secretos.
+Tono ultra-directo, tablas, «no lo sé» si no se puede verificar. La EJECUCIÓN será por microtarea, una por sesión:
+Sonnet para las de UI, Opus para las fiscales/servidor/concurrencia, como diga el plan.
+```
+
+### E — Ejecución (una microtarea por sesión, `/clear` entre ellas)
+
+```
+Modelo: <el que diga el plan>. Empieza a desarrollar la microtarea E.<n> del plan (docs/AUDIT_REPORT.md, «Fase E»).
+Lee AGENTS.md. Cumple su aceptación y pruebas, corre los gates (npx tsc --noEmit · npx vitest run ·
+env -u NODE_ENV npx next build) y /code-review high si el plan lo pide. Registra el resultado en el informe.
+Commit y PR; merge solo con «mergea».
+```

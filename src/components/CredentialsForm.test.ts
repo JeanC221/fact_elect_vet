@@ -23,7 +23,7 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).toContain("Escriba las 3 llaves para guardar o probar.");
     expect(html).toContain("Guardar modo de emisión");
     expect(html).toContain("Probar conexión con Siigo");
-    expect(html).toContain("Atajo: Ctrl + Enter para guardar");
+    expect(html).not.toContain("Ctrl");
   });
 
   it("modo: dos opciones de radio, con el modo vigente marcado y sin Producción en rojo", () => {
@@ -32,7 +32,7 @@ describe("CredentialsForm (A-05 / M-35 / M-36)", () => {
     expect(html).toMatch(/value="production"[^>]*checked|checked[^>]*value="production"/);
     expect(html).not.toMatch(/value="sandbox"[^>]*checked/);
     expect(html).toContain("no van a la DIAN");
-    expect(html).toContain("facturas reales");
+    expect(html).not.toContain("facturas reales");
     expect(html).not.toContain("status-rejected");
   });
 

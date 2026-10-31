@@ -200,8 +200,8 @@ describe("QuickEditDrawer — structure (14.8: E-01, E-02, E-03)", () => {
     expect(out).toContain("Total $ 85.000 · Pagado $ 85.000");
     expect(out).toContain("Cuadra");
     expect(out).toContain("Emitir factura de $ 85.000");
-    expect(out).toContain("Producción · facturas reales");
-    expect(out).toContain("Ctrl+Enter emite · Esc cierra");
+    expect(out).toContain("Producción");
+    expect(out).toContain("Esc cierra");
     expect(out).not.toContain("missing-reasons");
   });
 
