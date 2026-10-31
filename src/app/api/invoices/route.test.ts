@@ -2707,7 +2707,7 @@ describe("POST /api/invoices — task 3.3: audit event after the response", () =
     expect(await auditedEvents()).toEqual([{
       event: "invoice.emit", outcome: "ok", actor_role: "admin", http_status: 200, code: "Accepted",
       consultation_id: CONSULTATION_ID, document_id: "INV-A1", amount_cents: paidCents,
-      detail: { number: "777", persisted: true }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
+      detail: { number: "777", persisted: true, origin: "drawer" }, vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
     }]);
     expect(paidCents).toBeGreaterThan(0);
     expect(audit.events[0].inTransaction).toBe(false);
@@ -3126,5 +3126,247 @@ describe("POST /api/invoices — F.8: live Siigo search before the claim", () =>
     } finally {
       timers.mockRestore();
     }
+  });
+});
+
+/**
+ * E.2 (§22.6, §22.9) — `origin`. Every refusal the route already makes answers
+ * the SAME status and code whichever button sent the request (absent = the
+ * drawer), with no claim row and no POST to Siigo: the direct button adds
+ * refusals, never removes one. Its own two (`direct` + `netConfirmed`, the
+ * server switch off) come before anything is read.
+ */
+describe("POST /api/invoices — E.2: origin, direct refusals and audit", () => {
+  const stamped = { id: "INV-E2", number: 9201, cufe: "CUFE-E2", status: "Accepted" as const, observations: undefined };
+  const B = "https://p.test/api/0.1";
+  const ORIGINS = [["absent", undefined], ["drawer", "drawer"], ["direct", "direct"]] as const;
+  const withOrigin = (body: Record<string, unknown>, origin: string | undefined) => (origin === undefined ? body : { ...body, origin });
+  const withItems = (items: unknown[]) => ({ ...validBody, payload: { ...validPayload, items } });
+  const switchBefore = process.env.DIRECT_EMISSION_ENABLED;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claims.clear();
+    resetDb();
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(getProvetAccessToken).mockResolvedValue("provet-tok-live");
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    vi.mocked(fetchCreditNotesForConsultation).mockResolvedValue([]);
+    vi.mocked(fetchInvoiceRowsForInvoices).mockImplementation(drawerRows);
+    vi.mocked(reconcileInvoice).mockResolvedValue(null);
+    vi.mocked(siigoGet).mockReturnValue(async () => ({ results: [] }));
+    vi.mocked(submitInvoice).mockResolvedValue(stamped);
+    process.env.SIIGO_RECONCILE_DELAY_MS = "0";
+    process.env.DIRECT_EMISSION_ENABLED = "true";
+  });
+  afterEach(() => {
+    if (switchBefore === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = switchBefore;
+  });
+
+  const insertedClaim = () => db.log.some((sql) => sql.startsWith("INSERT INTO invoice_claims"));
+
+  /**
+   * One row per refusal the route made before E.2: how to provoke it, and the
+   * status and code it answers. `claimHeld` = a claim row exists BEFORE the
+   * request (the claim refusal), which the request must leave as it was.
+   */
+  const REFUSALS: ReadonlyArray<{ name: string; setup: () => void; body: () => Record<string, unknown>; status: number; code: string; claimHeld?: boolean }> = [
+    {
+      name: "modo (10.14)",
+      setup: () => {},
+      body: () => ({ ...validBody, payload: { ...validPayload, stamp: { send: true } } }),
+      status: 400, code: "emission_mode_mismatch",
+    },
+    {
+      name: "corte (F.3)",
+      setup: () => {
+        db.settings = { billing_start_at: new Date("2026-10-21T13:00:00.000Z"), updated_at: new Date("2026-10-20T00:00:00.000Z"), updated_by_name: "Jean" };
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
+          { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), invoice_date: "2026-10-20T15:43:38-05:00" },
+        ]);
+      },
+      body: () => validBody,
+      status: 409, code: "before_billing_start",
+    },
+    {
+      name: "Draft (corte C)",
+      setup: () => vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([{ ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), status: "1" }]),
+      body: () => validBody,
+      status: 409, code: "provet_invoice_not_finalized",
+    },
+    {
+      name: "C-11 (total de Provet ≠ payload)",
+      setup: () => vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL + 5000)]),
+      body: () => validBody,
+      status: 400, code: "total_mismatch",
+    },
+    {
+      name: "C-16 (revertida por nota crédito)",
+      setup: () => {
+        const ordinary = { ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), id: "18", url: `${B}/invoice/18/` };
+        const nc = { ...provetInvoice("", -EXPECTED_TOTAL), id: "19", url: `${B}/invoice/19/`, consultation: null, credit_note: true, original_consultation: CONSULTATION_ID };
+        vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([ordinary]);
+        serveCreditNotes([ordinary, nc]);
+        const row = (id: number, invoice: number, quantity: number, sum: number, credited: string | null) => ({
+          url: `${B}/invoicerow/${id}/`, invoice: `${B}/invoice/${invoice}/`, item: `${B}/item/100/`, name: "Consulta",
+          quantity, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: sum, sum: 0, sum_vat: 0, credited_invoicerow: credited,
+        });
+        vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([
+          row(48, 18, 1, EXPECTED_TOTAL, null),
+          row(49, 19, -1, -EXPECTED_TOTAL, `${B}/invoicerow/48/`),
+        ]);
+      },
+      body: () => validBody,
+      status: 409, code: "consultation_fully_reversed",
+    },
+    {
+      name: "C-18 (nota crédito sin confirmar)",
+      setup: () => serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]),
+      body: () => validBody,
+      status: 409, code: "credit_note_confirmation_required",
+    },
+    {
+      name: "10.12 (código fuera del mapeo)",
+      setup: () => {},
+      body: () => withItems([{ code: "PROVET-5", description: "Consulta", quantity: 1, taxed_price: EXPECTED_TOTAL }]),
+      status: 400, code: "unmapped_item",
+    },
+    {
+      name: "10.25 (línea ≠ su fila de Provet)",
+      setup: () => {
+        db.items = snapshotItems().map((m) => ((m as { provetCode: string }).provetCode === "100" ? { ...(m as object), siigoTaxIds: [13156] } : m));
+        vi.mocked(fetchInvoiceRowsForInvoices).mockResolvedValue([{
+          url: "https://p.test/invoicerow/1/", invoice: ORDINARY_INVOICE_ID, item: "https://p.test/item/100/", name: "Fila 1",
+          quantity: 1, price: 0, price_with_vat: 0, vat_percentage: 0, sum_total: EXPECTED_TOTAL, sum: 0, sum_vat: 0, credited_invoicerow: null,
+        }]);
+      },
+      body: () => withItems([{ code: "SERV-AMX-01", description: "Consulta", quantity: 1, taxed_price: EXPECTED_TOTAL }]),
+      status: 400, code: "item_taxes_mismatch",
+    },
+    {
+      name: "F.8 (FV hecha a mano sin confirmar)",
+      setup: () => {
+        const doc = validPayload.customer.identification;
+        vi.mocked(siigoGet).mockReturnValue(async () => ({
+          results: [{ name: "FV-3-19861", customer: { identification: doc }, total: EXPECTED_TOTAL, date: "2026-10-20", observations: "" }],
+        }));
+      },
+      body: () => validBody,
+      status: 409, code: "external_invoice_match",
+    },
+    {
+      name: "claim (ya emitida)",
+      setup: () => {
+        claims.set(CONSULTATION_ID, { status: "emitted", invoice_id: "INV-OLD", claimed_at: new Date(), last_error: null });
+      },
+      body: () => validBody,
+      status: 409, code: "consultation_already_claimed", claimHeld: true,
+    },
+  ];
+
+  describe.each(REFUSALS)("$name", ({ setup, body, status, code, claimHeld }) => {
+    it.each(ORIGINS)("origin %s → %#: the same status and code, no claim row, no POST to Siigo", async (_label, origin) => {
+      setup();
+      const held = claimHeld ? structuredClone(claims.get(CONSULTATION_ID)) : undefined;
+      const res = await POST(makeRequest(withOrigin(body(), origin)));
+      const json = await res.json();
+      expect({ status: res.status, code: json.error?.code }).toEqual({ status, code });
+      expect(submitInvoice).not.toHaveBeenCalled();
+      expect(db.invoices.size).toBe(0);
+      if (claimHeld) {
+        expect(claims.get(CONSULTATION_ID)).toEqual(held);
+      } else {
+        expect(claims.size).toBe(0);
+        expect(insertedClaim()).toBe(false);
+      }
+      // Audited with the origin it carried (absent = drawer). The outcome is the code table's, the same for
+      // every origin (`provet_invoice_not_finalized` is not in it and reads `uncertain` since before E.2: §H).
+      const [event] = await auditedEvents();
+      expect(event).toMatchObject({ event: "invoice.emit", http_status: status, code, detail: { origin: origin ?? "drawer" } });
+      expect(event.outcome).toBe(code === "provet_invoice_not_finalized" ? "uncertain" : "blocked");
+    });
+  });
+
+  it.each(ORIGINS)("origin %s with the switch on → 200 and the claim `emitted`", async (_label, origin) => {
+    const res = await POST(makeRequest(withOrigin(validBody, origin)));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-E2" });
+    expect(submitInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("direct + netConfirmed (credit note: %s) → 400 direct_not_eligible before anything is read; no claim", async (withCreditNote) => {
+    if (withCreditNote) serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "direct" }));
+    const json = await res.json();
+    expect(res.status).toBe(400);
+    expect(json.error.code).toBe("direct_not_eligible");
+    expect(json.error.message).toContain("Revisar");
+    expect(claims.size).toBe(0);
+    expect(insertedClaim()).toBe(false);
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(getProvetAccessToken).not.toHaveBeenCalled();
+    expect(getSiigoAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it("the drawer with netConfirmed on a real credit note still emits (D12 is the direct button's only)", async () => {
+    vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL)]);
+    serveCreditNotes([{ ...provetInvoice("", -10), id: "NC-1", consultation: null, credit_note: true, original_consultation: CONSULTATION_ID }]);
+    const res = await POST(makeRequest({ ...validBody, netConfirmed: true, origin: "drawer" }));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+  });
+
+  it.each([undefined, "", "false", "1", "TRUE", "yes"])("switch %j → direct 409 direct_emission_disabled before anything is read; no claim", async (value) => {
+    if (value === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+    else process.env.DIRECT_EMISSION_ENABLED = value;
+    const res = await POST(makeRequest({ ...validBody, origin: "direct" }));
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("direct_emission_disabled");
+    expect(json.error.message).toContain("Revisar");
+    expect(claims.size).toBe(0);
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(getProvetAccessToken).not.toHaveBeenCalled();
+    expect(submitInvoice).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([
+      expect.objectContaining({ outcome: "blocked", http_status: 409, code: "direct_emission_disabled", detail: { origin: "direct" } }),
+    ]);
+  });
+
+  it.each([["absent", undefined], ["drawer", "drawer"]] as const)("switch off → origin %s is not affected: 200", async (_label, origin) => {
+    delete process.env.DIRECT_EMISSION_ENABLED;
+    const res = await POST(makeRequest(withOrigin(validBody, origin)));
+    expect(res.status).toBe(200);
+    expect(claims.get(CONSULTATION_ID)?.status).toBe("emitted");
+  });
+
+  it("an origin outside the enum → 400 invalid_payload before any claim (the schema)", async () => {
+    const res = await POST(makeRequest({ ...validBody, origin: "robot" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
+    expect(claims.size).toBe(0);
+    expect(submitInvoice).not.toHaveBeenCalled();
+  });
+
+  it.each(ORIGINS)("audit: origin %s on the `ok` event, detail ≤ 2 KB, no customer data", async (_label, origin) => {
+    const res = await POST(makeRequest(withOrigin(validBody, origin)));
+    expect(res.status).toBe(200);
+    const [event] = await auditedEvents();
+    expect(event).toMatchObject({ event: "invoice.emit", outcome: "ok", detail: { number: "9201", persisted: true, origin: origin ?? "drawer" } });
+    expect(new TextEncoder().encode(JSON.stringify(event.detail)).length).toBeLessThanOrEqual(2048);
+    expect(JSON.stringify(event)).not.toContain(validPayload.customer.identification);
+  });
+
+  it.each(ORIGINS)("audit: invoice.external_match_confirmed carries origin %s too", async (_label, origin) => {
+    const doc = validPayload.customer.identification;
+    vi.mocked(siigoGet).mockReturnValue(async () => ({
+      results: [{ name: "FV-3-19861", customer: { identification: doc }, total: EXPECTED_TOTAL, date: "2026-10-20", observations: "" }],
+    }));
+    const res = await POST(makeRequest(withOrigin({ ...validBody, confirmedExternalMatches: ["FV-3-19861"] }, origin)));
+    expect(res.status).toBe(200);
+    const confirmed = (await auditedEvents()).find((e) => e.event === "invoice.external_match_confirmed");
+    expect(confirmed).toMatchObject({ detail: { matches: ["FV-3-19861"], origin: origin ?? "drawer" } });
   });
 });

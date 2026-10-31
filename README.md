@@ -48,6 +48,7 @@ There is no shared login: every person signs in with their own account (see [Acc
 | `SIIGO_API_BASE_URL` | no | `src/services/siigoConfig.ts` | Siigo endpoint; default `https://api.siigo.com` (sandbox: `https://api-sandbox.siigo.com`) |
 | `SIIGO_BASE_URL` | no | `src/services/siigoConfig.ts` | Legacy read-only alias of the above; never set both to different values (the app then fails without sending requests) |
 | `SIIGO_RECONCILE_DELAY_MS` | no | `src/app/api/invoices/route.ts`, `credit-notes/route.ts` | Wait before reconciling with Siigo after an ambiguous emission; default `2000` |
+| `DIRECT_EMISSION_ENABLED` | no | `src/services/directEmission.ts` (`invoices/route.ts`, `consultations/route.ts`) | Phase E (E.2): direct emission from the queue. On only with the exact text `true`; anything else → `POST /api/invoices` with `origin: "direct"` answers 409 `direct_emission_disabled` before any claim, and `meta.directEmission` is `false`. Pruebas first (§22.9) |
 | `PROVET_BASE_URL` | yes | `src/services/provetApi.ts`, `healthCheck.ts` | Tenant URL including the `provet_id`, e.g. `https://provetcloud.com/12345/api/0.1`; there is no safe default |
 | `PROVET_TOKEN_URL` | yes | `src/services/provetAuth.ts` | OAuth2 token endpoint of Provet |
 | `PROVET_CLIENT_ID` | yes | `src/services/provetAuth.ts` | OAuth2 client id |

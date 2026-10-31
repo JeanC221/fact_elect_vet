@@ -333,10 +333,10 @@ describe("GET /api/consultations — 2.15 (shared TTL cache of the Provet read)"
     );
     const a = await (await GET(authed("http://localhost/api/consultations"))).json();
     // `buildQueueFromProvet` is mocked to no rows: nothing to cross, so no serverNow.
-    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } });
+    expect(a.meta).toEqual({ provetConsultations: 1, syncWindowDays: 30, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null }, directEmission: false });
     process.env.PROVET_SYNC_WINDOW_DAYS = "5";
     const b = await (await GET(authed("http://localhost/api/consultations"))).json();
-    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null } });
+    expect(b.meta).toEqual({ provetConsultations: 0, syncWindowDays: 5, queueState: "ok", serverNow: null, siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null }, directEmission: false });
     expect(fetchConsultations).toHaveBeenCalledTimes(2);
   });
 
@@ -400,6 +400,7 @@ describe("GET /api/consultations — 6.10 (orphan-claim reconciliation after the
         queueState: "ok",
         serverNow: SERVER_NOW.toISOString(),
         siigoIndex: { state: "unavailable", complete: null, unreadable: null, readAt: null },
+        directEmission: false,
       },
     });
   });
@@ -482,6 +483,31 @@ describe("GET /api/consultations — 5.5 (per-row billing state from claims, his
     const res = await GET(req);
     return { status: res.status, json: await res.json() };
   };
+
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["1", false],
+    ["TRUE", false],
+    ["false", false],
+    [" true ", true],
+    ["true", true],
+  ])("E.2 — DIRECT_EMISSION_ENABLED=%j → meta.directEmission %s, read on every request (never from the cache)", async (value, expected) => {
+    const before = process.env.DIRECT_EMISSION_ENABLED;
+    try {
+      delete process.env.DIRECT_EMISSION_ENABLED;
+      const off = await getQueue();
+      expect(off.json.meta.directEmission).toBe(false);
+      if (value === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+      else process.env.DIRECT_EMISSION_ENABLED = value;
+      const { status, json } = await getQueue();
+      expect(status).toBe(200);
+      expect(json.meta.directEmission).toBe(expected);
+    } finally {
+      if (before === undefined) delete process.env.DIRECT_EMISSION_ENABLED;
+      else process.env.DIRECT_EMISSION_ENABLED = before;
+    }
+  });
 
   it("each row carries the state of 5.3, computed with Postgres' clock; meta says ok and serverNow", async () => {
     vi.mocked(readQueueState).mockResolvedValueOnce(
