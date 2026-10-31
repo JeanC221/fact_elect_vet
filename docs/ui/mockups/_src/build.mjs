@@ -26,9 +26,10 @@ export const PAGES = [
   ["10-pagos", "P · Pagos"],
   ["12-corte-y-siigo", "F · Corte y Siigo"],
   ["13-ayuda", "Ayuda"],
+  ["14-emision-directa", "E · Emisión directa"],
 ];
 // Páginas publicadas como Artifact principal (sin esqueleto ni menú de páginas).
-const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda"]);
+const MAIN = new Set(["index", "08-t15", "09-t16", "10-pagos", "12-corte-y-siigo", "13-ayuda", "14-emision-directa"]);
 // Páginas cuyos estados eligen su ancho (data-sizes): sin botones globales 1366/1920.
 const OWN_SIZES = new Set(["09-t16"]);
 
@@ -42,7 +43,7 @@ function nav(current) {
 }
 
 function page(id, title, body, beforeBase, fragment = false) {
-  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : `T14 ${title}`;
+  const name = id === "index" ? "Pulido de interfaz T14" : id === "08-t15" ? "Pulido T15" : id === "09-t16" ? "Responsive T16" : id === "10-pagos" ? "Pagos fase P" : id === "12-corte-y-siigo" ? "Corte y Siigo fase F" : id === "13-ayuda" ? "Ayuda en la app" : id === "14-emision-directa" ? "Emisión directa fase E" : `T14 ${title}`;
   const content = `${icons}
 <div class="pg" data-before-base="${beforeBase}">
 <div class="pg-top">${fragment && id !== "index" ? "<span></span>" : nav(id)}

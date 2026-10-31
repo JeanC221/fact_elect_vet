@@ -10808,6 +10808,260 @@ superar sus límites (`EVIDENCIA_APIS.md` §3.7).
 
 ---
 
+## 22. Fase E — Emisión directa desde la cola (desglose)
+
+Planificación (2026-10-31, Opus, solo documentos + mockup; **no se tocó `src/`**). Pedido de la dueña: un botón que
+emita enseguida, sin abrir el cajón. Propuesta de Jean: dos botones por fila, «Revisar» (cajón de siempre) y «Facturar»
+(emite directo). Prompt: `docs/PROMPTS_SIGUIENTES.md` §E. Mockup: `docs/ui/mockups/14-emision-directa.html` (E-01…E-08).
+
+Etiquetas: **[CÓDIGO]** leído hoy en el repo (archivo:línea) · **[DOC]** este informe · **NO LO SÉ**.
+
+### 22.0 Lo que hay que saber antes de decidir
+
+| # | Hecho | Fuente |
+|---|---|---|
+| 1 | **Hoy ninguna fila puede emitirse sin tocar el formulario.** El cajón arranca con `paymentMethod: ""` (`buildQuickEditDetailFromQueueRow`, `consultationQueue.ts:428` → `QuickEditDrawer.tsx:146`) y `canSubmit` exige `values.paymentMethod !== ""` (`QuickEditDrawer.tsx:238`). La fila trae `paymentMethod: "Pendiente"` fijo (`provetToQueue.ts:259`). Sin la fase P (§20) **no existe** un valor que no sea inventado | [CÓDIGO] |
+| 2 | Lo que hoy pide recepción en el cajón es casi solo la forma de pago: el resto viene de Provet (`initialValues`, `QuickEditDrawer.tsx:146`). Cuánto tiempo ahorra el directo frente al cajón: **NO LO SÉ** (no medido; E.9 lo mide) | [CÓDIGO] |
+| 3 | **Cambio de memoria muscular.** Hoy «Facturar» **abre el cajón**; con la propuesta, «Facturar» **emite**. Las primeras semanas, un clic «para revisar» emite ante la DIAN. Es exactamente el clic por error del punto 4 → R-E1 | [CÓDIGO] `ConsultationQueue.tsx:512-547` |
+| 4 | En T14 (E-01B, `03-emitir.html`) se **rechazó** una confirmación aparte en el cajón: el cajón ya es la revisión y una confirmación diaria se acepta sin leer. Sin cajón ese argumento se invierte: la confirmación pasa a ser **la única** revisión. Protege del clic por error, **no** de la desatención | [DOC] §15 |
+| 5 | La emisión es **una por pestaña**: `isSubmitting` apaga todos los botones de la cola (`page.tsx:238`, `disableActions`). El directo hereda eso: no hay «emitir 5 seguidas en paralelo» | [CÓDIGO] |
+| 6 | El cuerpo del POST se arma **en el navegador** con los valores del formulario (`buildInvoicePayloadFromQuickEdit`, `page.tsx:458`). El servidor revalida contra Provet total, líneas, nota crédito, corte, modo y Siigo (F.8); **no** revalida correo, nombres ni dirección (`siigo.ts:96`: `email` opcional) | [CÓDIGO] |
+| 7 | La búsqueda en vivo de F.8 **no cubre consumidor final** (`222222222222`, §19.17 pendiente #4): solo la marca de la cola (≤ 5 min). El directo acorta el tiempo entre finalizar y emitir → D28 | [DOC] §19.17 |
+
+### 22.1 Reglas de elegibilidad
+
+**Diseño: una sola función, no dos copias.** E.1 saca de `QuickEditDrawer.tsx` a `src/mappers/emissionEligibility.ts`:
+
+- `initialValues(detail, defaults)` (hoy `QuickEditDrawer.tsx:146`, sin cambios de comportamiento);
+- `emissionBlockers(input): Blocker[]` con **todas** las condiciones de `canSubmit` (l.238) en el orden de los motivos
+  E-02 (l.276-287). El cajón pasa a `canSubmit = emissionBlockers(…).length === 0` y sus motivos salen de la misma lista;
+- `directEmissionBlockers(row, ctx)` = `emissionBlockers` con `values = initialValues(detail, defaults)` y
+  `netConfirmed = false`, **más** las condiciones propias del directo (D1–D9, D26–D28).
+
+Así «directo ⊆ cajón sin tocar nada» se cumple **por construcción**; la tabla de casos compartida (E.1) lo comprueba.
+El servidor no repite la regla de UI (no ve el formulario ni el viewport): repite **lo que puede comprobar** (columna
+«Servidor») y no confía en `origin` (§22.6).
+
+`Blocker = { code, rowText, target? }`. En la fila se ve **el primero**, más «y N más» si hay varios.
+
+| # | Condición (hoy) | Directo bloquea si | Texto en la fila (nota bajo el botón + `title`) | Servidor |
+|---|---|---|---|---|
+| D1 | Vista de solo consulta (T16) | ancho de celular | — no se dibuja ningún botón | n/a (UI) |
+| D2 | `isOutsideCutoff` (`ConsultationQueue.tsx:513`) | fuera de corte | — no se dibuja (igual que hoy) | 409 `before_billing_start` (F.3) |
+| D3 | `isExternallyInvoiced` (F.7) | «Ya facturada en Siigo» | — no se dibuja (igual que hoy) | 409 `external_invoice_match` (F.8) |
+| D4 | `provetStatus === "pending"` | sin finalizar | «Sin finalizar en Provet» | 409 Draft (existente) |
+| D5 | `!row.queueState` | estado sin verificar | «No se pudo comprobar el estado · espere o recargue» | claim |
+| D6 | `!canBillState` (EN_PROCESO / FACTURADO / ERROR) | estado no facturable | el `message` del servidor (como hoy) | claim → 409 |
+| D7 | EN_EDICION (T5): hoy **no** bloquea el cajón | otro puesto la tiene abierta | «La está revisando {nombre} · use Revisar» | **ninguno, a propósito** (T5 es aviso; el claim garantiza 1 FV) |
+| D8 | `emissionBlocked` (M.4) | resultado sin confirmar en esta pestaña | «Resultado sin confirmar · no la facture de nuevo» | claim `unknown` → 409 |
+| D9 | `rejected` (E-08, solo dentro del cajón) | la DIAN rechazó la directa y el sondeo aún no lo trae | «Rechazada por la DIAN · corríjala en Siigo Nube» (retención local, como M.4) | claim `emitted` → 409 |
+| D10 | `fullyReversed` | revertida | «Revertida por nota crédito · nada que facturar» | C-16 |
+| D11 | `totalMismatch` sin `netConfirmed` | totales de Provet no cuadran | «Los totales de Provet no cuadran · use Revisar» | C-11 400 |
+| D12 | `hasCreditNote` sin `netConfirmed` | tiene nota crédito | «Tiene nota crédito · confirme el neto en Revisar» | C-18 409; **nuevo:** `origin: "direct"` con `netConfirmed: true` → 400 `direct_not_eligible` |
+| D13 | `!balanced` (Σ líneas vs total, ±$1) | no cuadra | «La suma de las líneas no cuadra con el total · use Revisar» | C-11 / 10.25 |
+| D14 | `missingFallback` | sin líneas y sin producto de respaldo | «Falta el producto de respaldo en Siigo (administración)» | 10.12 400 |
+| D15 | `unmappedItems.length > 0` | ítem sin producto Siigo | ««{ítem}» no tiene producto en Siigo (administración)» | 10.12 400 |
+| D16 | `missingSiigoSettings` | sin comprobante o vendedor | «Falta comprobante y vendedor (administración)» | `seller` obligatorio en el esquema (`siigo.ts:326`); `document.id`: **verificar en E.2** |
+| D17 | `!gate.canEmit` | modo/catálogo sin confirmar | `EMISSION_GATE_MESSAGES[reason]` (como el cajón) | 400 `emission_mode_mismatch`; catálogo vía 10.12 |
+| D18 | nombres y apellidos (Persona) / razón social | falta en Provet | «Faltan nombres y apellidos del cliente · use Revisar» | no (Siigo) |
+| D19 | documento (formato por tipo, NIT con DV, 9.4) | inválido o ambiguo | «Documento del cliente inválido · use Revisar» | no (Siigo) |
+| D20 | correo válido | vacío o mal escrito | «Correo del cliente vacío o inválido · use Revisar» | no (`siigo.ts:96`) |
+| D21 | teléfono (si hay: 7–20) | < 7 caracteres | «Teléfono del cliente incompleto · use Revisar» | no |
+| D22 | dirección / ciudad / responsabilidad (9.10) | falta y no hay ciudad por defecto | «Falta dirección o ciudad del cliente · use Revisar» | no |
+| D23 | forma de pago | **según la salida de P (§22.2)** | según §22.2 | según §22.2 |
+| D24 | `paidAmount > 0`, ≤ 2 decimales | total ≤ 0 | «Total $ 0 · nada que facturar» | esquema |
+| D25 | `isSubmitting` / `disableActions` | hay una emisión en curso en esta pestaña | (botón apagado sin texto; la fila que emite dice «Emitiendo…») | — |
+| D26 | «Posible factura en Siigo» (F.7) | **no bloquea** | la marca de F.7 sigue; al emitir, 409 → diálogo F.8 | F.8 |
+| D27 | `providerChanged` (M.5) | Provet cambió **mientras la confirmación está abierta** | en el diálogo: «Cambió en Provet mientras confirmaba · revise» y «Emitir» apagado | C-11 / 10.25 |
+| D28 | — (nuevo) | cliente **consumidor final** | «Consumidor final · use Revisar» | n/a (F.8 #4 sin cerrar) |
+
+D18–D22 son el `parsed.success` de l.238 desglosado. «No» en la columna Servidor significa: hoy tampoco lo revalida
+para el cajón, y el directo no lo empeora (alguien puede abrir el cajón y pulsar Ctrl+Enter sin tocar nada: es el mismo
+caso). E.2 deja el inventario escrito y no añade validaciones nuevas de cliente (fuera de alcance; ver Q-E10).
+
+**Filas no elegibles — recomendación: «Facturar» apagado con el motivo visible**, no «que lleve al cajón».
+
+| | Apagado + motivo (recomendada) | Lleva al cajón |
+|---|---|---|
+| Qué hace un clic | siempre lo mismo: emitir (o nada) | a veces emite, a veces abre un panel |
+| Clic por error | imposible en la fila no elegible | igual de imposible, pero la persona no sabe de antemano qué hará |
+| Qué hacer | el motivo dice «use Revisar» y «Revisar» está al lado | el cajón muestra el mismo motivo E-02 |
+| Accesibilidad | `aria-disabled` (enfocable) + nota visible en la fila, no solo `title` (un `disabled` no recibe foco ni muestra el `title` con teclado) | — |
+
+### 22.2 Forma de pago por salida de la fase P (dependencia explícita de P4)
+
+**Regla fija: nunca un valor por defecto.** Ni «Efectivo», ni «la última usada», ni «la más frecuente».
+
+| Salida de P (§20) | De dónde sale la forma de pago | Fila elegible (D23) si | Qué muestra la confirmación | Servidor | Requiere de P |
+|---|---|---|---|---|---|
+| **Todavía sin decidir (hoy)** | de ningún lado (§22.0-1) | **nunca** | — | rechaza `origin: "direct"` con el interruptor apagado (409 `direct_emission_disabled`) | — |
+| **C1** (formas leídas de Provet) | `invoicepayment` + `unallocatedpayment` de Provet (P4.3), mapeadas (P4.4) | pagos leídos, todos mapeados, Σ = total al centavo. **Se comprueba al abrir la confirmación** (1 lectura, la misma de P4.7), no en cada sondeo (cupo, §20.2-Q4) | las 1–3 formas con su valor; si no cuadra o hay una sin mapear: el motivo y «Revisar» | P4.6 relee Provet en **toda** emisión; nunca usa lo del navegador | P4.3, P4.4, P4.5, P4.6, P4.7 |
+| **C3** (Crédito + RC de la app) | FV: forma **Crédito** (P4.9); RC: las formas de Provet (P4.3) | lo de C1 **y** forma Crédito configurada | «Crédito · la app hace el recibo con: Datáfono $ X, Caja $ Y» | P4.9–P4.12 | C1 + P4.9–P4.13 |
+| **A2** (Crédito + RC a mano) | forma **Crédito** por política (no es un defecto: es la única que A2 permite) | forma Crédito configurada por administración | «Crédito · después haga el recibo de caja a esta factura en Siigo Nube» | la forma enviada debe ser la Crédito configurada (regla de A2, para cualquier origen) | las 2–3 microtareas de A2 (§20.10) |
+| A1 / C2 / B3 | — | **no hay directo** (evidencia en contra, §20.11) | — | — | — |
+
+**Para «sin decidir»: el botón directo no se dibuja** (ninguna fila tiene la forma resuelta: §22.0-1). Lo que se puede
+construir antes es lo que no depende de la forma de pago (E.1–E.4, §22.9). Alternativa que **no** recomiendo (Q-E3):
+**E-P0**, un selector obligatorio sin preselección **dentro** de la confirmación. No inventa nada, pero ahorra 0–1 clic
+frente al cajón (la forma de pago es lo único que se toca hoy) y quita la revisión: menos protección por casi nada.
+
+A2 añade un paso **después** de emitir: el aviso «Haga el recibo de caja a la FV-3-n» no puede ser un toast de 5 s
+(`Toast` cierra solos los `ok`); va como aviso que espera a que lo cierren (E-08).
+
+### 22.3 Un solo camino de emisión
+
+E.3 convierte `handleSubmit` (`page.tsx:447-539`) en `submitEmission(target, values, { confirmedExternalMatches?, origin })`
+con `target = { consultationId, detail }` (hoy lo lee de `selectedId`/`selectedDetail`). El cajón y el directo lo llaman
+igual. Nada más cambia:
+
+| Pieza | Cajón | Directo |
+|---|---|---|
+| Valores | los del formulario | `initialValues(detail, defaults)` + la forma de pago de §22.2 |
+| Payload | `buildInvoicePayloadFromQuickEdit(…, { enforceTotalMatch: !values.netConfirmed })` | idéntico (`netConfirmed` siempre `false`) |
+| Ruta | `POST /api/invoices` | **la misma**; sin rutas nuevas |
+| Cuerpo | `{ consultationId, expectedTotal, payload, netConfirmed, history, confirmedExternalMatches? }` | idéntico **+ `origin: "direct"`** (el cajón manda `"drawer"`; ausente = `"drawer"`) |
+| `Idempotency-Key` | una por `submitEmission`, la misma en los 5 reintentos de `retryWithBackoff` | idéntico |
+| Claim, corte (F.3), búsqueda en vivo (F.8), C-11/C-18/10.12/10.25 | servidor | servidor, sin rama por origen salvo D12 y el interruptor |
+
+Respuestas:
+
+| Respuesta | Cajón (hoy) | Directo |
+|---|---|---|
+| 200 `Accepted` | cierra el cajón + toast E-13 | toast E-13 (número, cliente, total); la fila sale de «Por facturar» al refrescar (5.7) |
+| 200 «esperando a la DIAN» | toast `warn` | igual |
+| 200 `Rejected` | error E-08 en el cajón | **abre el cajón** con E-08 + retención local D9 |
+| 409 `external_invoice_match` | diálogo F.8 sobre el cajón | **el mismo** `ExternalInvoiceMatchDialog` sobre la cola; «Emitir de todos modos» reenvía con `confirmedExternalMatches` y `origin: "direct"` |
+| cualquier otro rechazo, respuesta perdida, 503 | error en el cajón (+ retención M.4 si `holdsEmission`) | **abre el cajón** de esa consulta con el mismo `translatedError` (+ M.4). Cuidado: el cajón reinicia su estado al cambiar `detail.id` (`QuickEditDrawer.tsx:175-183`); el error vive en `page.tsx`, así que sobrevive — E.3 lo prueba |
+
+### 22.4 Protección contra el clic por error
+
+| Criterio | Sin confirmación | **Confirmación de un clic** | Franja «Enviando en 5 s — Deshacer» | Atajo de teclado |
+|---|---|---|---|---|
+| Para el clic por error | no | **sí**: nada sale hasta el 2.º clic | solo si alguien lo ve en 5 s | empeora: una tecla sobre la fila equivocada |
+| Costo por factura | 1 clic | 2 clics (o clic + Ctrl+Enter) | 1 clic + 5 s | 1 tecla |
+| Cerrar la pestaña / suspender el PC | — | no se envió nada (claro) | **se cancela en silencio** y la persona cree que se envió | — |
+| Multi-PC | — | la fila sigue PENDIENTE hasta el envío (como el cajón) | 5 s en que otro PC ve PENDIENTE y puede abrir el cajón; dos «deshacer» compitiendo | — |
+| Qué se revisa | nada | total, cliente + documento, correo, paciente, forma(s) de pago, modo | nada (la franja no cabe un resumen) | nada |
+| Código nuevo | 0 | `ConfirmDialog` existente | temporizador + cola de envíos diferidos + estados | modelo de foco por fila que hoy no existe |
+| Memoria muscular (§22.0-3) | no la cubre | **la cubre** | parcialmente | no |
+
+**Recomendación: confirmación de un clic** sobre `ConfirmDialog` (mockup E-02): foco inicial en **«Cancelar»** (ya es el
+comportamiento de `ConfirmDialog.tsx:73`), **Ctrl+Enter** emite (igual que el cajón), Esc cancela, «Revisar» dentro del
+diálogo abre el cajón. Razones: es la única que para el clic por error **y** el cambio de significado del botón; reutiliza
+un componente probado; no deja envíos diferidos que mueren al cerrar la pestaña. La habituación (§22.0-4) es real: por
+eso el diálogo es corto y el valor va en el botón («Emitir factura de $ 85.000»). **Decide Jean (Q-E2).**
+
+### 22.5 Multi-PC y estados
+
+| Escenario | Qué pasa en el cliente | Qué garantiza el servidor | Prueba |
+|---|---|---|---|
+| Doble clic en «Facturar» / «Emitir» | `ref` síncrona `directInFlight` (el `isSubmitting` de React no es síncrono) + botón apagado | aunque salieran dos: claim por consulta → 1 FV, el 2.º 409 | E.6 (UI), E.4 (`.pg`) |
+| Dos PCs pulsan a la vez | el perdedor recibe 409 «otro dispositivo» → se abre su cajón con ese texto; la fila pasa a «Emitiendo · {nombre}» (M.6a) | `acquireInvoiceClaim` atómico | E.4: 1 POST, 1 fila en `invoice_claims` |
+| Directo en un PC, cajón en otro | igual | igual | E.4 |
+| La fila cambia entre la carga y el clic (sondeo de estado 5 s fila abierta / 10 s página, `queueStatePoll.ts:12-13`; lista 20 s) | la confirmación se arma con la fila del clic; si un sondeo cambia `detailSignature` (total/líneas) con el diálogo abierto → D27; si el estado deja de ser facturable o aparece «Ya facturada en Siigo» → el diálogo se cierra con el motivo | C-11 (`expectedTotal` vs Provet), 10.25 (líneas vs filas) → 400 → cajón | E.6 |
+| «Ya facturada en Siigo» | sin botón (D3) | F.8 en vivo | — |
+| «Posible factura en Siigo» | botón activo (D26) → confirmación → 409 → diálogo F.8 | F.8: el conjunto confirmado debe ser igual al encontrado | E.3 |
+| Fuera de corte | sin botón (D2) | F.3 | — |
+| Edición abierta en otro PC (T5) | **directo bloqueado** (D7); «Revisar» sigue abierto con el aviso de hoy | ninguno (T5 no toca rutas fiscales, `page.tsx:106`) | E.1 |
+| Respuesta perdida | cajón con el texto de «resultado sin confirmar» + retención M.4 | claim `unknown` | E.3 |
+| Celular durante la confirmación | se cierra (como el cajón, `page.tsx:549-556`), salvo si ya está enviando | — | E.6 |
+
+**Qué ve la fila** (mockup E-03/E-04):
+
+| Momento | Esta pestaña | Otros PCs |
+|---|---|---|
+| Confirmación abierta | nada cambia (no se toma bloqueo T5: no hay cajón) | PENDIENTE |
+| Enviando | botón «Emitiendo…» con giro; insignia local «Emitiendo» (info); demás botones apagados (D25) | «Emitiendo · {nombre}» (EN_PROCESO, M.6a) |
+| Aceptada / esperando DIAN | toast E-13; la fila sale de «Por facturar» al refrescar | FACTURADO → sale |
+| Rechazada por la DIAN | cajón abierto con E-08; fila «Rechazada por la DIAN» | ERROR `dian_rejected` |
+| Cualquier error | cajón abierto con el error | según el claim |
+
+### 22.6 Auditoría
+
+| Pieza | Cambio (E.2) |
+|---|---|
+| Petición | `invoiceRequestSchema.origin?: "drawer" \| "direct"` (ausente = `"drawer"`; el esquema no es `.strict()`, `invoiceRequest.ts:26`, así que un cliente viejo no rompe) |
+| `invoice.emit` | `AUDIT_DETAIL_SCHEMAS["invoice.emit"]` (`auditEvent.ts:70`) suma `origin: z.enum(["drawer","direct"])`; `describeInvoiceEmit` (`:294`) lo pone en **todos** los resultados con petición válida, también `blocked` |
+| `invoice.external_match_confirmed` | también `detail.origin` |
+| Tamaño | `{"number":"20417","persisted":true,"origin":"direct"}` ≈ 50 bytes ≪ 2 KB. Sin documento, nombre ni correo |
+| Alcance | `origin` lo declara el navegador: **sirve para medir, no para controlar**. Ninguna regla fiscal depende de él salvo D12 (más estricta) y el interruptor |
+
+### 22.7 Móvil
+
+En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjetas sin acciones: **ni «Revisar» ni
+«Facturar»**. La confirmación se cierra si la ventana pasa a solo consulta (§22.5). Prueba en E.5.
+
+### 22.8 Mockup
+
+`docs/ui/mockups/14-emision-directa.html` (fuente `_src/14-emision-directa.body.html`, `node docs/ui/mockups/_src/build.mjs`):
+
+| ID | Pantalla |
+|---|---|
+| E-01 | Cola con «Revisar» + «Facturar»: elegible, bloqueada con motivo (correo, T5, nota crédito, consumidor final), «Posible…» |
+| E-02 | Confirmación de un clic (recomendada), variante C1 |
+| E-02B | Franja «Enviando en 5 s — Deshacer» (no recomendada, para comparar) |
+| E-03 | Emitiendo: esta pestaña y otro PC |
+| E-04 | Resultado: aceptada / esperando a la DIAN |
+| E-05 | Error: se abre el cajón con el error |
+| E-06 | Diálogo F.8 tras «Facturar» directo |
+| E-07 | Provet cambió con la confirmación abierta |
+| E-08 | Forma de pago según P: A2/C3 (Crédito) y aviso del recibo; «sin decidir» (solo «Revisar») |
+
+👤 **«Sí» de Jean por pantalla** antes de E.5–E.7.
+
+### 22.9 Microtareas
+
+Gates en todas las de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`; las `.pg` con
+`TEST_PG_URL` (Postgres 16 local, como M.10). Merge a `main` solo con «mergea». Una microtarea por sesión.
+
+**Orden:** E.0 (este commit) → 👤 «sí» del mockup → **E.1 → E.2 → E.4** (no dependen de P; no cambian nada visible salvo
+que el cajón usa la regla extraída) → **decisión de P + sus microtareas** → E.3 → E.5 → E.6 → E.7 → E.8 → E.9.
+E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código muerto detrás de un interruptor se pudre.
+
+| # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
+|---|---|---|---|---|---|
+| **E.0** | Plan + mockup | `docs/AUDIT_REPORT.md` §22, `docs/ui/mockups/_src/14-emision-directa.body.html`, `14-emision-directa.html`, `build.mjs` | Opus | no | 👤 «sí» por pantalla |
+| **E.1** | Regla de elegibilidad pura | `src/mappers/emissionEligibility.ts` (nuevo: `initialValues`, `emissionBlockers`, `directEmissionBlockers`), `QuickEditDrawer.tsx` (usa la regla; sin cambio visible) | **Opus** | **sí** | Un test por condición D1–D28 (bloquea / no bloquea / texto). **Tabla de casos compartida**: para cada caso, `canSubmit` del cajón (render con jsdom) = `emissionBlockers(…).length === 0`, y `directEmissionBlockers` = cajón con valores iniciales + D7/D12/D28. Mutación: quitar cualquier condición hace fallar ≥ 1 caso. Sin regresión: tests del cajón intactos |
+| **E.2** | Servidor: origen, rechazo y auditoría | `src/schemas/invoiceRequest.ts` (`origin`), `src/app/api/invoices/route.ts` (`direct_not_eligible` 400 si `direct` ∧ `netConfirmed`; `direct_emission_disabled` 409 con el interruptor apagado; ambos **antes del claim**), `src/mappers/auditEvent.ts`, `errorTranslator.ts`, interruptor (variable de entorno de servidor; cómo lo lee la UI: por definir en E.2 sin ruta nueva) | **Opus** | **sí** | Tests **parametrizados por origen**: cada rechazo que el servidor ya hace (modo, corte, Draft, C-11, C-16, C-18, 10.12, 10.25, F.8, claim) da **el mismo status y código** con `drawer` y con `direct`, sin fila en `invoice_claims` ni POST a Siigo. `direct`+`netConfirmed` → 400 sin claim. Interruptor apagado → 409 sin claim; `drawer` no se afecta. Auditoría: `origin` en ok y `blocked`; `detail` ≤ 2 KB; inventario «UI sí / servidor no» (D16, D18–D22) escrito en §22 |
+| **E.3** | Un solo camino en el cliente | `src/app/page.tsx` (`submitEmission`), hook nuevo si `page.tsx` crece (≤ 617 + 0 netas como objetivo) | **Opus** | **sí** | Cuerpo **byte a byte** igual entre cajón y directo salvo `origin`; misma clave en los reintentos; 409 F.8 → mismo diálogo, reenvío con `origin`; otro error → cajón abierto con el error intacto; `holdsEmission` → retención M.4; `Rejected` → retención D9. Sin regresión: tests de `page`/cajón |
+| **E.4** | Concurrencia en Postgres real | `src/app/api/invoices/route.concurrency.pg.test.ts` | **Opus** | **sí** | (a) dos PCs pulsan «Facturar» directo a la vez sobre la misma consulta ⇒ **1 FV** (1 POST a Siigo falso) y **1 fila** en `invoice_claims`; (b) directo vs cajón a la vez ⇒ 1 FV; (c) 10 mezclados ⇒ 1 FV; (d) `direct`+`netConfirmed` ⇒ 0 filas de claim. Patrón M.10 (`pgRouteHarness.ts`) |
+| **E.5** | Cola: dos botones | `ConsultationQueue.tsx`, `QueueCells.tsx` | **Sonnet** | no | «Revisar» (secundario, abre el cajón como hoy) + «Facturar» (primario) solo con el interruptor; sin él, un solo botón como hoy. Motivo visible (D*) con `aria-disabled`; orden de Tab: Revisar → Facturar; ancho de la columna sin desbordar a 1366; solo consulta: ninguno. Tests de componente |
+| **E.6** | Confirmación y estados de la fila | `src/components/DirectEmitDialog.tsx` (sobre `ConfirmDialog`), `page.tsx` | **Sonnet** | no | Foco inicial «Cancelar», Ctrl+Enter emite, Esc cancela, «Revisar» abre el cajón; D27; cierre en vista celular; fila «Emitiendo…»; doble clic → 1 envío. **Sin regresión del cajón**: Ctrl+Enter, foco, Esc |
+| **E.7** | Forma de pago según P | `emissionEligibility.ts` (D23), `DirectEmitDialog.tsx` | **Opus** (regla) | **sí** | Solo tras la decisión de P. C1: lectura al abrir, Σ ≠ total / sin mapear → motivo + «Revisar»; A2/C3: forma Crédito configurada o motivo; aviso persistente del recibo (A2). Activa el interruptor en Pruebas |
+| **E.8** | Textos y ayuda | `src/content/ayuda`, `docs/CORTE_PRODUCCION.md` (texto para recepción: «Facturar» ya no abre el panel), `PROJECT_STATE.md` | **Sonnet** | no | 👤 Jean aprueba el texto antes de activar en Producción |
+| **E.9** | Verificación con datos | — (👤 Jean + recepción) | — | — | 1 semana en Pruebas: tiempo por factura cajón vs directo (5 de cada), `audit_events` por `origin`, 0 emisiones duplicadas. Luego interruptor en Producción |
+
+### 22.10 Preguntas para Jean (con recomendación)
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| Q-E1 | Fila no elegible: «Facturar» apagado con motivo, o que lleve al cajón | **Apagado + motivo** (§22.1) |
+| Q-E2 | Protección contra el clic por error | **Confirmación de un clic**, foco en «Cancelar», Ctrl+Enter (§22.4) |
+| Q-E3 | Mientras P no se decide: ¿no se dibuja, o E-P0 (forma de pago elegida en la confirmación)? | **No se dibuja.** E-P0 ahorra 0–1 clic frente al cajón y quita la revisión |
+| Q-E4 | ¿La edición abierta en otro PC (T5) bloquea el directo? | **Sí** (hoy no bloquea el cajón: ahí la persona ve el aviso; en el directo no lo vería) |
+| Q-E5 | ¿«Posible factura en Siigo» permite el directo (y sale el diálogo F.8)? | **Sí**: el diálogo es el control (F-09) |
+| Q-E6 | ¿Consumidor final sin directo (D28)? | **Sí**, hasta cerrar el pendiente #4 de F.8 |
+| Q-E7 | Orden: E.1, E.2, E.4 ya; el resto tras P | **Sí** |
+| Q-E8 | Nombres: «Revisar» / «Facturar» | **Sí**; alternativa «Abrir» es menos clara. El cambio de significado de «Facturar» se avisa a recepción (E.8) |
+| Q-E9 | Interruptor de servidor, apagado por defecto, primero en Pruebas | **Sí** |
+| Q-E10 | ¿Revalidar en servidor correo/nombres/dirección (D18–D22) para **toda** emisión? | **No en E** (no cambia con el directo, §22.1); si se quiere, microtarea aparte |
+
+### 22.11 Riesgos
+
+| # | Riesgo | Sev. | Cobertura |
+|---|---|---|---|
+| R-E1 | Memoria muscular: «Facturar» abría el cajón y ahora emite | 🔴 → 🟠 | Confirmación (Q-E2), aviso a recepción (E.8), interruptor primero en Pruebas (E.9) |
+| R-E2 | La regla del directo diverge de `canSubmit` con el tiempo | 🟠 → 🟢 | Una sola función (E.1) + tabla de casos compartida |
+| R-E3 | Datos de Provet con formato válido pero **equivocados** (correo de otra persona, nombre mal escrito) salen sin que nadie los mire | 🟠 | La confirmación muestra cliente, documento y correo; se corrige con NC. Sin cierre técnico |
+| R-E4 | Presión por un valor de forma de pago por defecto para «activar ya» | 🟠 | Regla fija §22.2; servidor rechaza `direct` con el interruptor apagado |
+| R-E5 | El directo acorta la carrera con una FV hecha a mano (R-F9) | 🟡 | F.8 en vivo antes del claim; mismo minuto: regla de proceso §19.2-C |
+| R-E6 | Consumidor final ya facturado a mano sin búsqueda en vivo | 🟠 | D28 |
+| R-E7 | `origin` es declarado por el navegador | 🟡 | Solo métricas; D12 es más estricta, nunca más laxa |
+| R-E8 | Al abrir el cajón tras un error, el error se pierde por el reinicio del formulario | 🟡 | El error vive en `page.tsx`; prueba en E.3 |
+| R-E9 | La habituación vacía la confirmación | 🟡 | Aceptado: su objetivo es el clic por error, no la revisión |
+
+---
+
 ## R. Registro de ejecución
 
 | Microtarea | Commit | Tests | Fecha | Nota |
@@ -10930,6 +11184,7 @@ superar sus límites (`EVIDENCIA_APIS.md` §3.7).
 | F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
 | P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
 | Hosting (§21) | (este commit) | — | 2026-10-29 | Solo docs + `scripts/medir-memoria/`. Vercel Pro vs Railway vs Render con precios oficiales (clase B, revisar 2026-12-01). Memoria medida local con Provet/Siigo simulados: 5 PCs ≈ 290 MB; pico 20× sin límite 2,3 GB, con `--max-old-space-size=320` 451 MB y 0 errores. Render Starter viable con ese límite y sin `npm start`. `tsc` 0 |
+| plan E (§22) | (este commit) | — | 2026-10-31 | Solo docs + mockup `14-emision-directa.html`. Emisión directa desde la cola: hoy ninguna fila pasa `canSubmit` sin tocar el formulario (forma de pago vacía, `consultationQueue.ts:428`) ⇒ el directo depende de P. Regla única extraída del cajón (D1–D28), mismo `POST /api/invoices` + `origin` en auditoría, confirmación de un clic (recomendada), 10 microtareas E.0–E.9 |
 
 ## H. Hallazgos durante la ejecución
 
