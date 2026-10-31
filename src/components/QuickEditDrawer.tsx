@@ -160,7 +160,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);
-  // E-02: a field's error shows once the person leaves it or tries to emit (Ctrl+Enter / a reason link), not on open.
+  // E-02: a field's error shows once the person leaves it or taps a reason link, not on open.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [attempted, setAttempted] = useState(false);
   const [fiscalOpen, setFiscalOpen] = useState(false);
@@ -237,18 +237,6 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const providerChanged = providerChangedUnderPanel(reviewedSignature, currentSignature);
   const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked && !rowStatus && !providerChanged && !rejected;
 
-  useEffect(() => {
-    // Esc is handled by <Drawer>; only the emit shortcut lives here.
-    const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isSubmitting && !showHelp) {
-        if (canSubmit) onSubmit(values);
-        else setAttempted(true);
-      }
-    };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [canSubmit, isSubmitting, onSubmit, showHelp, values]);
-
 
   if (detail === null) return null;
 
@@ -290,7 +278,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     if (r.fiscal) setFiscalOpen(true);
     setTimeout(() => document.getElementById(r.target)?.focus(), 0);
   };
-  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción · facturas reales" : "Pruebas · no van a la DIAN";
+  const modeText = !gate.modeConfirmed ? "Modo sin verificar" : gate.mode === "production" ? "Producción" : "Pruebas · no van a la DIAN";
   const modeTone = !gate.modeConfirmed ? ROW_TONE.red : gate.mode === "production" ? ROW_TONE.green : ROW_TONE.amber;
 
   const held = emissionBlocked;
@@ -357,7 +345,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
       </Button>
       <div className="flex items-center justify-between gap-2 whitespace-nowrap text-xs text-muted">
         <span className="flex items-center gap-1">Modo: <span data-testid="footer-mode" className={`rounded-md border px-1.5 py-0.5 font-semibold ${modeTone}`}>{modeText}</span></span>
-        <span>Ctrl+Enter emite · Esc cierra</span>
+        <span>Esc cierra</span>
       </div>
     </>
   );

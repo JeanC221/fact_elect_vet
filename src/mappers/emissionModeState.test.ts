@@ -147,7 +147,7 @@ describe("modeSaveOutcome — the credentials page claims success only on a 2xx"
 
 describe("emissionModeTag — header tag mirrors the server, never a literal", () => {
   it("labels each server answer", () => {
-    expect(emissionModeTag("production")).toEqual({ kind: "production", label: "Producción · facturas reales" });
+    expect(emissionModeTag("production")).toEqual({ kind: "production", label: "Producción" });
     expect(emissionModeTag("sandbox")).toEqual({ kind: "sandbox", label: "Pruebas · no van a la DIAN" });
   });
 
