@@ -3,6 +3,7 @@
   <p>Mockup de <b>E.0</b> para <code>docs/AUDIT_REPORT.md</code> §22. Pedido de la dueña: emitir enseguida, sin abrir el panel. Propuesta de Jean: en cada fila, <b>«Revisar»</b> (abre el panel de siempre) y <b>«Facturar»</b> (emite directo tras una confirmación).</p>
   <p class="muted"><b>Bloqueo conocido:</b> hoy la forma de pago solo la elige recepción en el panel. Sin la decisión de la fase P (§20) no hay de dónde sacarla y <b>no se inventa</b>: mientras tanto la cola sigue con un solo botón (E-08). Las pantallas E-01 a E-07 muestran la variante C1 (formas de pago leídas de Provet).</p>
   <p class="muted">Responda por ID: «E-01 sí», «E-02 elijo B», «E-05 cambia X». Nada se implementa sin su «sí» por pantalla. Datos ficticios.</p>
+  <p><b>Respuestas de Jean (2026-10-31):</b> E-01 sí · E-02 sí (la franja E-02B queda descartada) · E-05 sí · E-08 sí. Además: <b>sin Ctrl+Enter en toda la app</b> y el rótulo del modo queda en <b>«Producción»</b> (sin «facturas reales»). Pendientes de su «sí»: E-03, E-04, E-06, E-07.</p>
 </div>
 
 <section class="pg-state" data-frame data-before-note="Hoy: un solo botón «Facturar» por fila, que abre el panel.">
@@ -43,7 +44,7 @@
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
       <li>«Facturar» abre esta ventana: cliente y documento, correo (a donde llega la factura), paciente, formas de pago con su valor, modo y el total en el botón.</li>
-      <li>El cursor empieza en <b>«Cancelar»</b>: un Enter de más no emite. <b>Ctrl+Enter</b> emite (como en el panel). Esc cancela.</li>
+      <li>El cursor empieza en <b>«Cancelar»</b>: un Enter de más no emite. Sin atajo de teclado para emitir (se quita en toda la app). Esc cancela.</li>
       <li>«Revisar» abre el panel completo de esa consulta.</li>
     </ul></div>
     <div><b>Por qué</b><ul>
@@ -67,7 +68,6 @@
         <dt>Modo</dt><dd>{{MODE:prod}}</dd>
       </dl></div><p class="t13 mut" style="margin:0">Queda emitida ante la DIAN. Si después hay un error, se corrige con una nota crédito.</p></div>
       <div class="x-modal-f"><button class="x-btn ghost lg">{{I:pencil}}Revisar</button><span class="grow"></span><button class="x-btn secondary lg" style="outline:2px solid var(--blue);outline-offset:2px">Cancelar</button><button class="x-btn primary lg">{{I:send}}Emitir factura de $ 85.000</button></div>
-      <div class="row t12 mut" style="justify-content:flex-end;padding:0 16px 12px">Ctrl+Enter emite · Esc cancela</div>
     </div>
   </template>
 </section>
@@ -247,7 +247,7 @@
       <tr><td>E-01 (Q-E1)</td><td>Fila no elegible: «Facturar» apagado con motivo, o que abra el panel</td><td><b>Apagado + motivo escrito</b>: el clic siempre hace lo mismo.</td></tr>
       <tr><td>E-01 (Q-E4)</td><td>Abierta en otro puesto: sin emisión directa</td><td><b>Sí</b>: en el panel se ve el aviso; en el directo no.</td></tr>
       <tr><td>E-01 (Q-E6)</td><td>Consumidor final: sin emisión directa</td><td><b>Sí</b>, hasta que la búsqueda en vivo de Siigo lo cubra.</td></tr>
-      <tr><td>E-02 / E-02B (Q-E2)</td><td>Confirmación de un clic, franja «Deshacer», atajo o nada</td><td><b>Confirmación</b> (E-02), cursor en «Cancelar», Ctrl+Enter emite.</td></tr>
+      <tr><td>E-02 / E-02B (Q-E2)</td><td>Confirmación de un clic, franja «Deshacer», atajo o nada</td><td><b>Confirmación</b> (E-02), cursor en «Cancelar», sin atajo.</td></tr>
       <tr><td>E-05</td><td>Un error abre el panel de esa consulta con el error</td><td><b>Sí</b>: los textos y acciones ya están ahí.</td></tr>
       <tr><td>E-08 (Q-E3)</td><td>Sin decidir P: no se muestra la emisión directa</td><td><b>Sí</b>. Elegir la forma de pago en la confirmación ahorraría 0–1 clic frente al panel.</td></tr>
     </tbody></table></div>

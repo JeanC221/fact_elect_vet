@@ -10876,7 +10876,7 @@ El servidor no repite la regla de UI (no ve el formulario ni el viewport): repit
 | D28 | — (nuevo) | cliente **consumidor final** | «Consumidor final · use Revisar» | n/a (F.8 #4 sin cerrar) |
 
 D18–D22 son el `parsed.success` de l.238 desglosado. «No» en la columna Servidor significa: hoy tampoco lo revalida
-para el cajón, y el directo no lo empeora (alguien puede abrir el cajón y pulsar Ctrl+Enter sin tocar nada: es el mismo
+para el cajón, y el directo no lo empeora (alguien puede abrir el cajón y pulsar «Emitir» sin tocar nada: es el mismo
 caso). E.2 deja el inventario escrito y no añade validaciones nuevas de cliente (fuera de alcance; ver Q-E10).
 
 **Filas no elegibles — recomendación: «Facturar» apagado con el motivo visible**, no «que lleve al cajón».
@@ -10938,7 +10938,7 @@ Respuestas:
 | Criterio | Sin confirmación | **Confirmación de un clic** | Franja «Enviando en 5 s — Deshacer» | Atajo de teclado |
 |---|---|---|---|---|
 | Para el clic por error | no | **sí**: nada sale hasta el 2.º clic | solo si alguien lo ve en 5 s | empeora: una tecla sobre la fila equivocada |
-| Costo por factura | 1 clic | 2 clics (o clic + Ctrl+Enter) | 1 clic + 5 s | 1 tecla |
+| Costo por factura | 1 clic | 2 clics | 1 clic + 5 s | 1 tecla |
 | Cerrar la pestaña / suspender el PC | — | no se envió nada (claro) | **se cancela en silencio** y la persona cree que se envió | — |
 | Multi-PC | — | la fila sigue PENDIENTE hasta el envío (como el cajón) | 5 s en que otro PC ve PENDIENTE y puede abrir el cajón; dos «deshacer» compitiendo | — |
 | Qué se revisa | nada | total, cliente + documento, correo, paciente, forma(s) de pago, modo | nada (la franja no cabe un resumen) | nada |
@@ -10946,10 +10946,19 @@ Respuestas:
 | Memoria muscular (§22.0-3) | no la cubre | **la cubre** | parcialmente | no |
 
 **Recomendación: confirmación de un clic** sobre `ConfirmDialog` (mockup E-02): foco inicial en **«Cancelar»** (ya es el
-comportamiento de `ConfirmDialog.tsx:73`), **Ctrl+Enter** emite (igual que el cajón), Esc cancela, «Revisar» dentro del
+comportamiento de `ConfirmDialog.tsx:73`), **sin atajo para emitir** (con teclado: Tab hasta «Emitir» y Enter), Esc cancela, «Revisar» dentro del
 diálogo abre el cajón. Razones: es la única que para el clic por error **y** el cambio de significado del botón; reutiliza
 un componente probado; no deja envíos diferidos que mueren al cerrar la pestaña. La habituación (§22.0-4) es real: por
-eso el diálogo es corto y el valor va en el botón («Emitir factura de $ 85.000»). **Decide Jean (Q-E2).**
+eso el diálogo es corto y el valor va en el botón («Emitir factura de $ 85.000»). **Elegida por Jean (2026-10-31, E-02 sí).**
+
+**¿Es práctica de la industria?** Sí, para acciones irreversibles o caras, con condiciones; no para lo rutinario. Fuentes leídas
+hoy por búsqueda (nngroup.com y smashingmagazine.com no se pudieron abrir desde esta sesión: solo extractos): NN/g
+pide reservar la confirmación para acciones de consecuencia seria porque repetida se acepta sin leer, y propone fricción
+mayor (escribir una palabra) para lo más peligroso; Material (M2, «Confirmation & acknowledgement») la omite cuando la
+acción es reversible o de consecuencia despreciable; Primer (GitHub) pide un botón con la acción exacta, no «Sí/No».
+E-02 cumple las tres (título y botón nombran la acción y el valor, consecuencia escrita, foco en «Cancelar»). Si los
+programas de facturación colombianos (Alegra, Siigo Nube) confirman antes de enviar a la DIAN: **NO LO SÉ** (la
+búsqueda no lo mostró).
 
 ### 22.5 Multi-PC y estados
 
@@ -11007,14 +11016,14 @@ En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjeta
 | E-07 | Provet cambió con la confirmación abierta |
 | E-08 | Forma de pago según P: A2/C3 (Crédito) y aviso del recibo; «sin decidir» (solo «Revisar») |
 
-👤 **«Sí» de Jean por pantalla** antes de E.5–E.7.
+👤 **«Sí» de Jean por pantalla** antes de E.5–E.7. **Dado el 2026-10-31:** E-01, E-02, E-05, E-08 (E-02B queda descartada). **Pendientes:** E-03, E-04, E-06, E-07.
 
 ### 22.9 Microtareas
 
 Gates en todas las de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`; las `.pg` con
 `TEST_PG_URL` (Postgres 16 local, como M.10). Merge a `main` solo con «mergea». Una microtarea por sesión.
 
-**Orden:** E.0 (este commit) → 👤 «sí» del mockup → **E.1 → E.2 → E.4** (no dependen de P; no cambian nada visible salvo
+**Orden:** E.0 (este commit) → 👤 «sí» del mockup → **E.10** (independiente, puede ir ya) → **E.1 → E.2 → E.4** (no dependen de P; no cambian nada visible salvo
 que el cajón usa la regla extraída) → **decisión de P + sus microtareas** → E.3 → E.5 → E.6 → E.7 → E.8 → E.9.
 E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código muerto detrás de un interruptor se pudre.
 
@@ -11026,21 +11035,22 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | **E.3** | Un solo camino en el cliente | `src/app/page.tsx` (`submitEmission`), hook nuevo si `page.tsx` crece (≤ 617 + 0 netas como objetivo) | **Opus** | **sí** | Cuerpo **byte a byte** igual entre cajón y directo salvo `origin`; misma clave en los reintentos; 409 F.8 → mismo diálogo, reenvío con `origin`; otro error → cajón abierto con el error intacto; `holdsEmission` → retención M.4; `Rejected` → retención D9. Sin regresión: tests de `page`/cajón |
 | **E.4** | Concurrencia en Postgres real | `src/app/api/invoices/route.concurrency.pg.test.ts` | **Opus** | **sí** | (a) dos PCs pulsan «Facturar» directo a la vez sobre la misma consulta ⇒ **1 FV** (1 POST a Siigo falso) y **1 fila** en `invoice_claims`; (b) directo vs cajón a la vez ⇒ 1 FV; (c) 10 mezclados ⇒ 1 FV; (d) `direct`+`netConfirmed` ⇒ 0 filas de claim. Patrón M.10 (`pgRouteHarness.ts`) |
 | **E.5** | Cola: dos botones | `ConsultationQueue.tsx`, `QueueCells.tsx` | **Sonnet** | no | «Revisar» (secundario, abre el cajón como hoy) + «Facturar» (primario) solo con el interruptor; sin él, un solo botón como hoy. Motivo visible (D*) con `aria-disabled`; orden de Tab: Revisar → Facturar; ancho de la columna sin desbordar a 1366; solo consulta: ninguno. Tests de componente |
-| **E.6** | Confirmación y estados de la fila | `src/components/DirectEmitDialog.tsx` (sobre `ConfirmDialog`), `page.tsx` | **Sonnet** | no | Foco inicial «Cancelar», Ctrl+Enter emite, Esc cancela, «Revisar» abre el cajón; D27; cierre en vista celular; fila «Emitiendo…»; doble clic → 1 envío. **Sin regresión del cajón**: Ctrl+Enter, foco, Esc |
+| **E.6** | Confirmación y estados de la fila | `src/components/DirectEmitDialog.tsx` (sobre `ConfirmDialog`), `page.tsx` | **Sonnet** | no | Foco inicial «Cancelar», sin atajo para emitir, Esc cancela, «Revisar» abre el cajón; D27; cierre en vista celular; fila «Emitiendo…»; doble clic → 1 envío. **Sin regresión del cajón**: foco, Esc |
 | **E.7** | Forma de pago según P | `emissionEligibility.ts` (D23), `DirectEmitDialog.tsx` | **Opus** (regla) | **sí** | Solo tras la decisión de P. C1: lectura al abrir, Σ ≠ total / sin mapear → motivo + «Revisar»; A2/C3: forma Crédito configurada o motivo; aviso persistente del recibo (A2). Activa el interruptor en Pruebas |
 | **E.8** | Textos y ayuda | `src/content/ayuda`, `docs/CORTE_PRODUCCION.md` (texto para recepción: «Facturar» ya no abre el panel), `PROJECT_STATE.md` | **Sonnet** | no | 👤 Jean aprueba el texto antes de activar en Producción |
 | **E.9** | Verificación con datos | — (👤 Jean + recepción) | — | — | 1 semana en Pruebas: tiempo por factura cajón vs directo (5 de cada), `audit_events` por `origin`, 0 emisiones duplicadas. Luego interruptor en Producción |
+| **E.10** | Quitar Ctrl+Enter de toda la app y «· facturas reales» del rótulo de modo (pedido de Jean, 2026-10-31) | Atajo: `QuickEditDrawer.tsx:243` (y la pista «Ctrl+Enter emite · Esc cierra», `:360`; comentario `:163`), `LoginForm.tsx:111`, `PasswordChangeForm.tsx:65`, `CredentialsForm.tsx:102`, `src/content/ayuda.ts:114`. Rótulo: `emissionModeState.ts:200`, `QuickEditDrawer.tsx:293`, `CredentialsForm.tsx:36,217`. Tests que los fijan: `QuickEditDrawer.test.ts`, `CredentialsForm.test.ts`, `emissionModeState.test.ts` y los de login/contraseña | **Sonnet** | no (no toca la regla ni el envío; quita un disparador) | Ningún `keydown` con `ctrlKey`/`metaKey` + Enter en `src/` (test con `grep` en `src/test/`, como `noMocksInProduction.test.ts`); Esc sigue cerrando; el botón sigue siendo el único camino (Tab + Enter); el cajón ya no marca los errores al pulsar el atajo, solo al salir del campo o pulsar un motivo. Rótulo verde «Producción», ámbar «Pruebas · no van a la DIAN» y rojo «Modo sin verificar» sin otros cambios; `title` del rótulo («Las facturas se envían a la DIAN y tienen validez legal») se queda. Gates |
 
 ### 22.10 Preguntas para Jean (con recomendación)
 
 | # | Pregunta | Recomendación |
 |---|---|---|
-| Q-E1 | Fila no elegible: «Facturar» apagado con motivo, o que lleve al cajón | **Apagado + motivo** (§22.1) |
-| Q-E2 | Protección contra el clic por error | **Confirmación de un clic**, foco en «Cancelar», Ctrl+Enter (§22.4) |
-| Q-E3 | Mientras P no se decide: ¿no se dibuja, o E-P0 (forma de pago elegida en la confirmación)? | **No se dibuja.** E-P0 ahorra 0–1 clic frente al cajón y quita la revisión |
-| Q-E4 | ¿La edición abierta en otro PC (T5) bloquea el directo? | **Sí** (hoy no bloquea el cajón: ahí la persona ve el aviso; en el directo no lo vería) |
+| Q-E1 | Fila no elegible: «Facturar» apagado con motivo, o que lleve al cajón | **Resuelta (E-01 sí):** apagado + motivo |
+| Q-E2 | Protección contra el clic por error | **Resuelta (E-02 sí):** confirmación de un clic, foco en «Cancelar», sin atajo |
+| Q-E3 | Mientras P no se decide: ¿no se dibuja, o E-P0 (forma de pago elegida en la confirmación)? | **Resuelta (E-08 sí):** no se dibuja hasta decidir P |
+| Q-E4 | ¿La edición abierta en otro PC (T5) bloquea el directo? | **Resuelta (E-01 sí):** sí |
 | Q-E5 | ¿«Posible factura en Siigo» permite el directo (y sale el diálogo F.8)? | **Sí**: el diálogo es el control (F-09) |
-| Q-E6 | ¿Consumidor final sin directo (D28)? | **Sí**, hasta cerrar el pendiente #4 de F.8 |
+| Q-E6 | ¿Consumidor final sin directo (D28)? | **Resuelta (E-01 sí):** sí, hasta cerrar el pendiente #4 de F.8 |
 | Q-E7 | Orden: E.1, E.2, E.4 ya; el resto tras P | **Sí** |
 | Q-E8 | Nombres: «Revisar» / «Facturar» | **Sí**; alternativa «Abrir» es menos clara. El cambio de significado de «Facturar» se avisa a recepción (E.8) |
 | Q-E9 | Interruptor de servidor, apagado por defecto, primero en Pruebas | **Sí** |
@@ -11185,6 +11195,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
 | Hosting (§21) | (este commit) | — | 2026-10-29 | Solo docs + `scripts/medir-memoria/`. Vercel Pro vs Railway vs Render con precios oficiales (clase B, revisar 2026-12-01). Memoria medida local con Provet/Siigo simulados: 5 PCs ≈ 290 MB; pico 20× sin límite 2,3 GB, con `--max-old-space-size=320` 451 MB y 0 errores. Render Starter viable con ese límite y sin `npm start`. `tsc` 0 |
 | plan E (§22) | (este commit) | — | 2026-10-31 | Solo docs + mockup `14-emision-directa.html`. Emisión directa desde la cola: hoy ninguna fila pasa `canSubmit` sin tocar el formulario (forma de pago vacía, `consultationQueue.ts:428`) ⇒ el directo depende de P. Regla única extraída del cajón (D1–D28), mismo `POST /api/invoices` + `origin` en auditoría, confirmación de un clic (recomendada), 10 microtareas E.0–E.9 |
+| E (respuestas) | (este commit) | — | 2026-10-31 | Solo docs + mockups. «Sí» de Jean a E-01, E-02, E-05, E-08; Q-E1/2/3/4/6 resueltas. Pedido nuevo: sin Ctrl+Enter en toda la app y rótulo «Producción» sin «facturas reales» → microtarea **E.10** (Sonnet, independiente). Mockups regenerados sin el atajo ni el sufijo. Nota con fuentes sobre si la confirmación es práctica de la industria (§22.4) |
 
 ## H. Hallazgos durante la ejecución
 

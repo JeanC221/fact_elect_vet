@@ -151,7 +151,7 @@
   <div class="pg-state-h"><span class="pg-id">A-05</span><h2>Credenciales y modo de emisión</h2></div>
   <div class="pg-why">
     <div><b>Qué cambia</b><ul>
-      <li>Etiqueta <code>stamp.send = true</code> → la misma etiqueta de modo que en la barra de la app: verde «Producción · facturas reales» o ámbar «Pruebas · no van a la DIAN».</li>
+      <li>Etiqueta <code>stamp.send = true</code> → la misma etiqueta de modo que en la barra de la app: verde «Producción» o ámbar «Pruebas · no van a la DIAN».</li>
       <li>Texto con <code>.env</code> / «capa cifrada (§2.1)» → «Las llaves de Siigo las configura el técnico en el servidor. Este formulario no las guarda: las usa para probar la conexión y para validar el cambio de modo».</li>
       <li>Botones «Sandbox / Producción» → dos tarjetas de opción con lo que significa cada una. Producción ya no es roja aquí y verde en la barra.</li>
       <li>Placeholder «dejar en blanco para mantener» → se quita; ayuda: «Escriba las 5 llaves para guardar o probar».</li>
@@ -183,11 +183,10 @@
         <fieldset style="border:0;margin:0;padding:0" class="col"><legend class="x-label" style="margin-bottom:6px">Modo de emisión</legend>
           <div class="x-grid2">
             <div class="x-choice" role="radio" aria-checked="false"><span class="x-radio"></span><div class="col gap4"><span class="row b">Pruebas <span class="x-badge warn">{{I:alert}}no van a la DIAN</span></span><span class="t13 mut">Las facturas se crean en Siigo pero no llegan a la DIAN y no tienen validez legal. Solo para practicar.</span></div></div>
-            <div class="x-choice on" role="radio" aria-checked="true"><span class="x-radio"></span><div class="col gap4"><span class="row b">Producción <span class="x-badge ok">{{I:check}}facturas reales</span></span><span class="t13 mut">Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.</span></div></div>
+            <div class="x-choice on" role="radio" aria-checked="true"><span class="x-radio"></span><div class="col gap4"><span class="row b">Producción</span><span class="t13 mut">Cada factura va a la DIAN y tiene validez legal. Es el modo de trabajo normal.</span></div></div>
           </div>
         </fieldset>
         <div class="row"><button class="x-btn primary lg grow">{{I:save}}Guardar modo de emisión</button><button class="x-btn secondary lg grow">{{I:refresh}}Probar conexión con Siigo</button></div>
-        <div class="x-help" style="text-align:center">Atajo: Ctrl + Enter para guardar</div>
       </div></section>
     </div></div>
   </template>
@@ -214,7 +213,7 @@
     <div class="x-modal" role="alertdialog">
       <div class="x-modal-h"><div class="grow"><h3>¿Pasar a Producción?</h3></div><button class="x-btn icon" aria-label="Cancelar">{{I:x}}</button></div>
       <div class="x-modal-b">
-        <div class="x-summary col gap4"><div class="row"><span class="x-badge warn">{{I:alert}}Pruebas</span>{{I:chev-r}}<span class="x-badge ok">{{I:check}}Producción · facturas reales</span></div></div>
+        <div class="x-summary col gap4"><div class="row"><span class="x-badge warn">{{I:alert}}Pruebas</span>{{I:chev-r}}<span class="x-badge ok">{{I:check}}Producción</span></div></div>
         <ul style="margin:0;padding-left:18px" class="t14">
           <li>Desde ahora, cada factura y nota crédito que se emita va a la DIAN y tiene validez legal.</li>
           <li>Aplica a todos los puestos en cuanto recarguen la página.</li>

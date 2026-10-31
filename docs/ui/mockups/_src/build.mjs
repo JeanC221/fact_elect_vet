@@ -77,7 +77,7 @@ ${content}
 // ---- Macros para no repetir piezas comunes en los .body.html ----
 const I = (n, cls = "ic") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const MODE = {
-  prod: `<span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal.">${I("check")}Producción · facturas reales</span>`,
+  prod: `<span class="x-mode prod" title="Las facturas se envían a la DIAN y tienen validez legal.">${I("check")}Producción</span>`,
   test: `<span class="x-mode test" title="Las facturas NO llegan a la DIAN. Solo para practicar.">${I("alert")}Pruebas · no van a la DIAN</span>`,
   unk: `<span class="x-mode unk" title="No se pudo confirmar si la app emite en Pruebas o en Producción.">${I("question")}Modo sin verificar</span>`,
 };
@@ -182,7 +182,7 @@ function dform(v = "") {
 }
 function dfoot({ btn = "primary", label = "Emitir factura de $ 85.000", disabled = false, note = "", sum = true, spin = false } = {}) {
   const summary = sum ? `<div class="row t13" style="justify-content:space-between"><span class="mut">Total $ 85.000 · Pagado $ 85.000</span><span class="x-fok b">${I("check")}Cuadra</span></div>` : "";
-  return `<div class="x-drawer-f">${summary}${note}<button class="x-btn ${btn} lg block"${disabled ? " disabled" : ""}>${spin ? I("loader", "ic x-spin") : I("send")}${label}</button><div class="row t12 mut" style="justify-content:space-between;white-space:nowrap"><span class="row gap4">Modo: ${MODE.prod.replace('class="x-mode prod"', 'class="x-mode prod" style="height:20px;font-size:12px"')}</span><span>Ctrl+Enter emite · Esc cierra</span></div></div>`;
+  return `<div class="x-drawer-f">${summary}${note}<button class="x-btn ${btn} lg block"${disabled ? " disabled" : ""}>${spin ? I("loader", "ic x-spin") : I("send")}${label}</button><div class="row t12 mut" style="justify-content:space-between;white-space:nowrap"><span class="row gap4">Modo: ${MODE.prod.replace('class="x-mode prod"', 'class="x-mode prod" style="height:20px;font-size:12px"')}</span><span>Esc cierra</span></div></div>`;
 }
 const DBG = `{{NAV}}{{TABS:queue}}<main class="x-main"><section class="x-panel fill"><div class="x-panel-h"><h2>Cola de consultas</h2></div><div class="x-tablewrap"><table class="x-table"><thead>{{QHEAD}}</thead><tbody>{{QROWS:12:sel}}</tbody></table></div></section></main><div class="x-backdrop"></div>`;
 
@@ -222,7 +222,7 @@ function r16nav(active = "home", open = false) {
   const items = [["home", "home", "Inicio", ""], ["settings", "gear", "Ajustes", ""], ["creds", "key", "Credenciales", " r16-pc-only"], ["catalog", "list", "Catálogo", " r16-pc-only"], ["profile", "user", "Mi perfil", ""]];
   const link = ([id, ic, l, cls]) => `<a href="#" class="${cls.trim()}"${id === active ? ' aria-current="page"' : ""}>${I(ic)}${l}</a>`;
   const menu = open ? `<div class="r16-menu" role="menu">${items.map(link).join("")}<p class="r16-menu-note">${I("info")}Credenciales y Catálogo: solo en computador o tablet.</p><hr><span class="r16-menu-user">${I("user")}Laura Prueba · Administración</span><button class="x-btn secondary block r16-touch">${I("logout")}Cerrar sesión</button></div>` : "";
-  return `<header class="x-nav r16-nav"><span class="brand"><span class="r16-not-m">Facturación · </span>38 Plus</span><nav class="r16-links" aria-label="Principal">${items.map(link).join("")}</nav><span class="sp"></span>${MODE.prod.replace("Producción · facturas reales", 'Producción<span class="r16-wide"> · facturas reales</span>')}<button class="x-btn secondary sm r16-links">${I("logout")}Cerrar sesión</button><button class="x-btn secondary r16-menu-b r16-touch${open ? " on" : ""}" aria-expanded="${open}">${I(open ? "x" : "menu")}Menú</button></header>${menu}`;
+  return `<header class="x-nav r16-nav"><span class="brand"><span class="r16-not-m">Facturación · </span>38 Plus</span><nav class="r16-links" aria-label="Principal">${items.map(link).join("")}</nav><span class="sp"></span>${MODE.prod}<button class="x-btn secondary sm r16-links">${I("logout")}Cerrar sesión</button><button class="x-btn secondary r16-menu-b r16-touch${open ? " on" : ""}" aria-expanded="${open}">${I(open ? "x" : "menu")}Menú</button></header>${menu}`;
 }
 function r16tabs(active = "queue") {
   const t = [["queue", "Cola", " de consultas", "", ""], ["history", "Historial", " de facturas", "", ""], ["cn", "Notas crédito", "", `<span class="x-count alert">5</span>`, " r16-not-m"]];
