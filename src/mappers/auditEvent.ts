@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { invoiceRequestSchema } from "@/schemas/invoiceRequest";
+import { invoiceRequestSchema, INVOICE_ORIGINS } from "@/schemas/invoiceRequest";
 import { creditNoteRequestSchema } from "@/schemas/creditNoteRequest";
 import { partialCreditNoteRequestSchema } from "@/schemas/partialCreditNoteRequest";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
@@ -9,6 +9,7 @@ import { toCents } from "@/schemas/provet";
 import type { ReconcileCode } from "@/mappers/claimReconciliation";
 import type { CreditNoteReadCode, DianDecision } from "@/mappers/dianStatus";
 import { STAFF_ID_PATTERN } from "@/schemas/staffUser";
+import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "@/services/directEmission";
 
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
@@ -67,9 +68,10 @@ export const AUDIT_CODE_ALLOWLISTS: Readonly<Record<string, readonly string[]>> 
 
 /** Allowed `detail` keys per event (§7.2-A1). Events not listed carry no `detail`. */
 export const AUDIT_DETAIL_SCHEMAS = {
-  "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool }).partial().strict(),
+  // E.2 — `origin`: which button sent it (§22.6); declared by the browser, for measuring only.
+  "invoice.emit": z.object({ number: shortText, persisted: bool, reconciled: bool, origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
   // F.8 — the hand-made Siigo FVs the user checked before emitting anyway (FV numbers only, never the customer).
-  "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50) }).partial().strict(),
+  "invoice.external_match_confirmed": z.object({ matches: z.array(shortText).min(1).max(50), origin: z.enum(INVOICE_ORIGINS) }).partial().strict(),
   "annulment.emit": z.object({ persisted: bool, annulledOriginal: bool }).partial().strict(),
   "partial_credit_note.emit": z.object({ persisted: bool }).partial().strict(),
   "claim.admin_release": z.object({ previousStatus: shortText }).partial().strict(),
@@ -211,6 +213,9 @@ export const INVOICE_EMIT_CODE_OUTCOMES: Readonly<Record<string, CodeRule>> = {
   item_taxes_mismatch: { status: 400, outcome: "blocked" },
   // Task 10.14 — `stamp.send` ≠ the stored emission mode; the stored mode unreadable/corrupt.
   emission_mode_mismatch: { status: 400, outcome: "blocked" },
+  // E.2 — the direct button's own refusals, before anything is read: `netConfirmed` from it; the server switch off.
+  [DIRECT_NOT_ELIGIBLE_CODE]: { status: 400, outcome: "blocked" },
+  [DIRECT_EMISSION_DISABLED_CODE]: { status: 409, outcome: "blocked" },
   config_corrupt: { status: 503, outcome: "blocked" },
   // F.3 — the billing cutoff: Producción without one, a sale finalized before it
   // (or without a readable date), `app_settings` without its row.
@@ -300,7 +305,9 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
     consultation_id: parsed.success ? parsed.data.consultationId : null,
     amount_cents: parsed.success ? paymentsCents(parsed.data.payload.payments) : null,
   };
-  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE };
+  // E.2 (§22.6) — on every answer to a valid request, `blocked` included; absent in the request = `drawer`.
+  const origin = parsed.success ? parsed.data.origin : undefined;
+  if (status === null) return { ...base, outcome: "uncertain", code: UNHANDLED_EXCEPTION_CODE, detail: { origin } };
   const body = asRecord(response);
   if (status === 200) {
     return {
@@ -311,11 +318,17 @@ export const describeInvoiceEmit: AuditDescriber = ({ request, status, response 
       detail: {
         number: typeof body.number === "number" ? String(body.number) : undefined,
         persisted: asRecord(body.history).persisted,
+        origin,
       },
     };
   }
   const code = errorCode(body);
-  return { ...base, outcome: refusedAtSchema(parsed.success, status, code) ? "blocked" : invoiceEmitOutcome(status, code), code };
+  return {
+    ...base,
+    outcome: refusedAtSchema(parsed.success, status, code) ? "blocked" : invoiceEmitOutcome(status, code),
+    code,
+    detail: { origin },
+  };
 };
 
 /**

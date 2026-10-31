@@ -86,6 +86,13 @@ describe("translateSiigoError", () => {
     expect(r).toMatchObject({ code, message, retryable: false, quickAction: "none" });
   });
 
+  it.each(["direct_emission_disabled", "direct_not_eligible"])("E.2 — %s keeps the route's own advice («use Revisar»), not retryable", (code) => {
+    const message = "La emisión directa desde la cola no está activada. Use «Revisar» para abrir el panel y emitir desde allí.";
+    const r = translateSiigoError(new SiigoApiError(code, message));
+    expect(r).toMatchObject({ code, message, severity: "warning", retryable: false, quickAction: "none" });
+    expect(holdsEmission(code)).toBe(false);
+  });
+
   it("task 2.7 — queue_time_budget_exhausted says nothing was modified", () => {
     const r = translateSiigoError(new SiigoApiError("queue_time_budget_exhausted", "x"));
     expect(r.code).toBe("queue_time_budget_exhausted");

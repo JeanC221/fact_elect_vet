@@ -10,6 +10,10 @@ import { byNumber } from "@/mappers/siigoExternalMatch";
  */
 export const MAX_EXTERNAL_MATCHES = 50;
 
+/** E.2 — the two emission buttons (§22.3). `direct` is the queue's «Facturar» without the drawer. */
+export const INVOICE_ORIGINS = ["drawer", "direct"] as const;
+export type InvoiceOrigin = (typeof INVOICE_ORIGINS)[number];
+
 /** An FV name as Siigo returns it (`FV-3-19861`), echoed back by the client: printable, no control characters. */
 const externalInvoiceNameSchema = z.string().trim().min(1).max(60).regex(/^[^\p{Cc}]+$/u);
 
@@ -76,6 +80,14 @@ export const invoiceRequestSchema = z.object({
    * so a cached old client still emits a consultation with no match.
    */
   confirmedExternalMatches: z.array(externalInvoiceNameSchema).max(MAX_EXTERNAL_MATCHES).optional(),
+  /**
+   * E.2 (§22.6) — which button sent this: the drawer's «Emitir» or the
+   * queue's direct «Facturar». Declared by the browser, so it serves to
+   * MEASURE, never to control: the only rules that read it are stricter for
+   * `direct` (the server switch, and `netConfirmed` refused), never laxer.
+   * Absent = `drawer`, so a cached old client keeps emitting as before.
+   */
+  origin: z.enum(INVOICE_ORIGINS).default("drawer"),
 });
 
 /**

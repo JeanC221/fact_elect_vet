@@ -90,7 +90,7 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     const response = { id: "INV-1", number: 501, status: "Accepted", cufe: "CUFE", customer: { identification: "1" }, history: { persisted: false, entry: { name: "X" } } };
     expect(describeInvoiceEmit({ request, status: 200, response })).toEqual({
       event: "invoice.emit", outcome: "ok", http_status: 200, code: "Accepted", consultation_id: "9911",
-      document_id: "INV-1", amount_cents: 8_000_050, detail: { number: "501", persisted: false },
+      document_id: "INV-1", amount_cents: 8_000_050, detail: { number: "501", persisted: false, origin: "drawer" },
     });
   });
 
@@ -140,6 +140,40 @@ describe("describeInvoiceEmit (task 3.3)", () => {
     expect(answer(504, "emission_time_budget_exhausted")?.outcome).toBe("uncertain");
     expect(answer(409, "ambiguous_reconciliation")?.outcome).toBe("uncertain");
     expect(answer(400, "invalid_identification")?.outcome).toBe("failed");
+  });
+
+  it.each([
+    [undefined, "drawer"],
+    ["drawer", "drawer"],
+    ["direct", "direct"],
+  ] as const)("E.2 — origin %s → detail.origin %s on ok, blocked, failed and uncertain; survives the sanitizer", (origin, expected) => {
+    const req = origin === undefined ? request : { ...request, origin };
+    const ok = describeInvoiceEmit({ request: req, status: 200, response: { id: "INV-1", number: 501, status: "Accepted", history: { persisted: true } } });
+    expect(ok?.detail).toEqual({ number: "501", persisted: true, origin: expected });
+    for (const [status, code, outcome] of [
+      [409, "consultation_already_claimed", "blocked"], [409, "direct_emission_disabled", "blocked"], [400, "direct_not_eligible", "blocked"],
+      [400, "invalid_identification", "failed"], [502, "emission_unverified", "uncertain"],
+    ] as const) {
+      const d = describeInvoiceEmit({ request: req, status, response: { error: { code } } });
+      expect(d).toMatchObject({ outcome, code, detail: { origin: expected } });
+      const stored = sanitizeAuditEvent({ ...d, actor_role: "employee" });
+      expect(stored?.detail).toEqual({ origin: expected });
+      expect(new TextEncoder().encode(JSON.stringify(stored?.detail)).length).toBeLessThanOrEqual(2048);
+    }
+    expect(describeInvoiceEmit({ request: req, status: null, response: undefined })?.detail).toEqual({ origin: expected });
+  });
+
+  it("E.2 — a request the schema refuses (an unknown origin) carries no origin", () => {
+    const d = describeInvoiceEmit({ request: { ...request, origin: "robot" }, status: 400, response: { error: { code: "invalid_payload" } } });
+    expect(d).toMatchObject({ outcome: "blocked", consultation_id: null });
+    expect(sanitizeAuditEvent({ ...d, actor_role: "employee" })?.detail).toBeNull();
+  });
+
+  it("E.2 — invoice.external_match_confirmed keeps origin; any other value is dropped", () => {
+    const e = (origin: unknown) =>
+      sanitizeAuditEvent({ event: "invoice.external_match_confirmed", outcome: "ok", actor_role: "employee", detail: { matches: ["FV-3-1"], origin } });
+    expect(e("direct")?.detail).toEqual({ matches: ["FV-3-1"], origin: "direct" });
+    expect(e("robot")?.detail).toEqual({ matches: ["FV-3-1"] });
   });
 
   it("never copies the error message or customer fields", () => {

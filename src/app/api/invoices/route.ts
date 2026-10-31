@@ -45,6 +45,13 @@ import { describeInvoiceEmit } from "@/mappers/auditEvent";
 import { getPool } from "@/services/db";
 import { recordInvoiceEmission } from "@/services/invoiceHistoryStore";
 import { invoiceRequestSchema, externalInvoiceMatchError, MAX_EXTERNAL_MATCHES, unconfirmedExternalMatches } from "@/schemas/invoiceRequest";
+import {
+  directEmissionEnabled,
+  DIRECT_EMISSION_DISABLED_CODE,
+  DIRECT_EMISSION_DISABLED_MESSAGE,
+  DIRECT_NOT_ELIGIBLE_CODE,
+  DIRECT_NOT_ELIGIBLE_MESSAGE,
+} from "@/services/directEmission";
 import { catalogMappingSchema, historyPaymentMethod, type ItemMapping, type PaymentMapping } from "@/mappers/catalogMapping";
 import { checkPayloadItems } from "@/mappers/payloadItemGuard";
 import { checkPayloadLinesAgainstRows } from "@/mappers/payloadLineBinding";
@@ -494,8 +501,19 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   let postRefused = false;
   try {
     const body = await req.json();
-    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches } = invoiceRequestSchema.parse(body);
+    const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
     consultationId = id;
+
+    // E.2 (§22.1-D12, §22.2) — the direct button's own refusals, first of all:
+    // they depend on the request alone, so nothing is read and nothing is held.
+    // Stricter for `direct`, never laxer: every check below runs the same for
+    // both origins. `netConfirmed` is a person's judgment in the drawer.
+    if (origin === "direct" && netConfirmed) {
+      return NextResponse.json({ error: { code: DIRECT_NOT_ELIGIBLE_CODE, message: DIRECT_NOT_ELIGIBLE_MESSAGE } }, { status: 400 });
+    }
+    if (origin === "direct" && !directEmissionEnabled()) {
+      return NextResponse.json({ error: { code: DIRECT_EMISSION_DISABLED_CODE, message: DIRECT_EMISSION_DISABLED_MESSAGE } }, { status: 409 });
+    }
 
     // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
     // `credentials_config`, not by the browser: a tab with a stale cached mode,
@@ -770,7 +788,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
           actor_user_id: actorUserId,
           code: "confirmed",
           consultation_id: claimed.consultationId,
-          detail: { matches: confirmedMatches },
+          detail: { matches: confirmedMatches, origin },
           vercel_id: req.headers.get("x-vercel-id"),
         }),
       );

@@ -5,6 +5,7 @@ import { EmptyConsultationError, MissingEmissionSettingError, UnmappedItemError 
 import { MissingCreditNoteSettingError } from "@/mappers/creditNote";
 import { IncompleteCustomerNameError } from "@/mappers/customerNormalizer";
 import { MissingCustomerAddressError } from "@/mappers/customerAddress";
+import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "./directEmission";
 
 /** Action the user can take to resolve the error. */
 export type QuickAction =
@@ -563,7 +564,10 @@ export function translateSiigoError(error: unknown): TranslatedError {
       // F.8a — «check Siigo Nube first»; the drawer's dialog (F.8) answers it before this text shows.
       error.code === "external_invoice_match" ||
       // F.8 — more hand-made FVs than one confirmation carries: «revise en Siigo Nube y avise».
-      error.code === "external_invoice_match_too_many"
+      error.code === "external_invoice_match_too_many" ||
+      // E.2 — the direct button refused before anything was read: «use Revisar», never «verify the data».
+      error.code === DIRECT_EMISSION_DISABLED_CODE ||
+      error.code === DIRECT_NOT_ELIGIBLE_CODE
     ) {
       return {
         code: error.code,

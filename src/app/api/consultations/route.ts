@@ -24,6 +24,7 @@ import { crossQueueState, queueCutoffFacts } from "@/services/queueStateCross";
 import { rowCutoffClass } from "@/mappers/billingCutoff";
 import { DEVICE_ID_PATTERN } from "@/mappers/deviceId";
 import { externalMatchesFor, siigoInvoiceIndex } from "@/services/siigoInvoiceIndex";
+import { directEmissionEnabled } from "@/services/directEmission";
 
 export const dynamic = "force-dynamic";
 // QUEUE_BUDGET_MS (60 s) + 20 s margin for serialization (same pattern as 1.4).
@@ -146,6 +147,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         queueState: cross.states ? "ok" : "unavailable",
         serverNow: cross.serverNow,
         siigoIndex: external.meta,
+        // E.2 (§22.2) — the server switch, read per request: whether the queue may draw «Facturar» (E.5).
+        directEmission: directEmissionEnabled(),
       },
     });
     // Task 6.10 (§8.2-G) — after the response, outside the cache, at most once
