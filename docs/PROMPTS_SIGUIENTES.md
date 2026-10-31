@@ -486,3 +486,67 @@ C) Si hay más de una variante de B, microtareas con modelo (Opus para fiscal/pa
 Reglas: no implementar nada; commit y PR de los documentos, y merge solo con «mergea» de Jean. Nunca pegar secretos.
 Tono ultra-directo, tablas, «no lo sé» si no se puede verificar; no inventar campos de la API.
 ```
+
+## E — Emisión directa desde la cola: «Revisar» + «Facturar» (planificación: Opus; ejecución: según cada microtarea) — 2026-10-31
+
+> Pedido de la dueña: un botón que emita enseguida, sin abrir el cajón. Propuesta de Jean: dos botones por fila. Bloqueo
+> conocido: la forma de pago hoy la elige recepción en el cajón (`QuickEditDrawer.tsx:238`); sin cajón depende de la fase P
+> (§20: P4.3 o Crédito). No inventar un valor por defecto.
+
+```
+Modelo: Opus. SOLO PLANIFICACIÓN (+ mockup si hace falta): no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
+Lee AGENTS.md, docs/AUDIT_REPORT.md §19 (fase F: corte, «Ya facturada en Siigo», diálogo F.8) y §20 (P4: formas de pago,
+opciones C1/C3/A2), y el código de emisión: src/components/ConsultationQueue.tsx (botón «Facturar», ~l.550),
+src/components/QuickEditDrawer.tsx (canSubmit l.238, motivos E-02 l.272-290, valores iniciales l.146),
+src/app/page.tsx (cómo se envía la emisión y el diálogo ExternalInvoiceMatchDialog), src/app/api/invoices/route.ts.
+
+PEDIDO DE LA DUEÑA (2026-10-31): un botón que emita la factura enseguida, sin abrir el cajón.
+Propuesta de Jean: en cada fila de la cola, dos botones: «Revisar» (abre el cajón de siempre) y «Facturar» (emite directo).
+
+ENTREGABLE: sección nueva en docs/AUDIT_REPORT.md «Fase E — Emisión directa desde la cola (desglose)», con:
+
+1. Reglas de elegibilidad (función pura, repetida en el servidor): «Facturar» directo solo si la fila cumple TODO lo
+   que hoy exige canSubmit sin que nadie toque el formulario. Lista exacta, condición por condición, de qué bloquea, con
+   su texto para recepción (tooltip o motivo en la fila). Las filas no elegibles: «Facturar» apagado con el motivo, o
+   que lleve al cajón (recomienda una).
+2. Forma de pago: hoy la elige recepción en el cajón; sin cajón no hay valor. NO inventar un valor por defecto.
+   Diseña la emisión directa para cada salida de la fase P (§20): C1 (formas leídas de Provet, P4.3), C3/A2 (Crédito +
+   recibo), y para «todavía sin decidir» (entonces el botón directo no se activa, o solo para filas cuya forma de pago
+   ya esté resuelta: di cuál). Dependencia explícita de P4.
+3. Un solo camino de emisión: el envío directo usa EXACTAMENTE el mismo cuerpo, la misma ruta (POST /api/invoices), el
+   mismo claim, la misma Idempotency-Key, el mismo corte (F.3) y la misma búsqueda en vivo en Siigo (F.8) que el
+   cajón. Sin rutas nuevas ni atajos en el servidor. Si el servidor responde 409 external_invoice_match, se abre el
+   mismo diálogo F.8; cualquier otro rechazo, abre el cajón con el error.
+4. Protección contra el clic por error (la factura va a la DIAN y solo se revierte con nota crédito). Compara: sin
+   confirmación · confirmación de un clic con total, cliente y forma de pago · franja «Enviando en 5 s — Deshacer» ·
+   atajo de teclado. Recomienda una con razones; decide Jean.
+5. Multi-PC y estados: doble clic, dos PCs pulsando a la vez, fila que cambia entre la carga y el clic (sondeo de 5–10 s),
+   «Ya facturada en Siigo» / «Posible…», Fuera de corte, edición abierta en otro PC (bloqueo blando T5). Qué ve la
+   fila mientras emite y al terminar (EN_PROCESO → FACTURADO / ERROR) sin abrir el cajón.
+6. Auditoría: el evento invoice.emit marca el origen (cajón vs directo) en detail, ≤ 2 KB, sin datos personales.
+7. Móvil: la cola en celular es solo consulta (T16): ninguno de los dos botones ahí.
+8. Mockup: docs/ui/mockups/14-emision-directa.html (fila elegible, fila bloqueada con motivo, confirmación elegida,
+   emitiendo, error, diálogo F.8). Estilo y build de los mockups existentes (docs/ui/mockups/_src/build.mjs). «Sí» de
+   Jean por pantalla antes de implementar.
+9. Microtareas, cada una con: modelo (Opus para elegibilidad/servidor/estados/concurrencia; Sonnet para UI y textos),
+   archivos, aceptación, pruebas y `/code-review high` en las que toquen emisión. Obligatorias:
+   - regla de elegibilidad pura con tests de cada condición (y prueba de que coincide con canSubmit: misma tabla de casos);
+   - servidor: la ruta rechaza igual una emisión directa no elegible (la UI no es control);
+   - Postgres real (suite .pg como M.10): dos PCs pulsan «Facturar» sobre la misma consulta a la vez ⇒ 1 FV y 1 claim;
+     directo vs cajón a la vez ⇒ 1 FV;
+   - UI: dos botones, foco y teclado, estados de la fila, sin regresión del cajón (Ctrl+Enter, foco).
+10. Preguntas para Jean (con recomendación) y riesgos.
+
+Reglas: no implementar; commit y PR de los documentos; merge solo con «mergea» de Jean. Nunca pegar secretos.
+Tono ultra-directo, tablas, «no lo sé» si no se puede verificar. La EJECUCIÓN será por microtarea, una por sesión:
+Sonnet para las de UI, Opus para las fiscales/servidor/concurrencia, como diga el plan.
+```
+
+### E — Ejecución (una microtarea por sesión, `/clear` entre ellas)
+
+```
+Modelo: <el que diga el plan>. Empieza a desarrollar la microtarea E.<n> del plan (docs/AUDIT_REPORT.md, «Fase E»).
+Lee AGENTS.md. Cumple su aceptación y pruebas, corre los gates (npx tsc --noEmit · npx vitest run ·
+env -u NODE_ENV npx next build) y /code-review high si el plan lo pide. Registra el resultado en el informe.
+Commit y PR; merge solo con «mergea».
+```
