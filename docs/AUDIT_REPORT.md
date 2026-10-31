@@ -11016,7 +11016,7 @@ En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjeta
 | E-07 | Provet cambió con la confirmación abierta |
 | E-08 | Forma de pago según P: A2/C3 (Crédito) y aviso del recibo; «sin decidir» (solo «Revisar») |
 
-👤 **«Sí» de Jean por pantalla** antes de E.5–E.7. **Dado el 2026-10-31:** E-01, E-02, E-05, E-08 (E-02B queda descartada). **Pendientes:** E-03, E-04, E-06, E-07.
+👤 **«Sí» de Jean por pantalla** antes de E.5–E.7. **Dado el 2026-10-31 para todas:** E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-08 (E-02B queda descartada). Mockup cerrado.
 
 ### 22.9 Microtareas
 
@@ -11196,6 +11196,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | Hosting (§21) | (este commit) | — | 2026-10-29 | Solo docs + `scripts/medir-memoria/`. Vercel Pro vs Railway vs Render con precios oficiales (clase B, revisar 2026-12-01). Memoria medida local con Provet/Siigo simulados: 5 PCs ≈ 290 MB; pico 20× sin límite 2,3 GB, con `--max-old-space-size=320` 451 MB y 0 errores. Render Starter viable con ese límite y sin `npm start`. `tsc` 0 |
 | plan E (§22) | (este commit) | — | 2026-10-31 | Solo docs + mockup `14-emision-directa.html`. Emisión directa desde la cola: hoy ninguna fila pasa `canSubmit` sin tocar el formulario (forma de pago vacía, `consultationQueue.ts:428`) ⇒ el directo depende de P. Regla única extraída del cajón (D1–D28), mismo `POST /api/invoices` + `origin` en auditoría, confirmación de un clic (recomendada), 10 microtareas E.0–E.9 |
 | E (respuestas) | (este commit) | — | 2026-10-31 | Solo docs + mockups. «Sí» de Jean a E-01, E-02, E-05, E-08; Q-E1/2/3/4/6 resueltas. Pedido nuevo: sin Ctrl+Enter en toda la app y rótulo «Producción» sin «facturas reales» → microtarea **E.10** (Sonnet, independiente). Mockups regenerados sin el atajo ni el sufijo. Nota con fuentes sobre si la confirmación es práctica de la industria (§22.4) |
+| E (mockup cerrado) | (este commit) | — | 2026-10-31 | «Sí» de Jean a E-03, E-04, E-06, E-07: las 8 pantallas aprobadas. Siguiente: E.10, luego E.1 |
 
 ## H. Hallazgos durante la ejecución
 
