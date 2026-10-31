@@ -6,8 +6,6 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, CircleHelp, Loader2, Pencil, Se
 import {
   formatCOP,
   formatDate,
-  isQueueCustomerCompany,
-  quickEditFormSchema,
   sumQuickEditItems,
   type QuickEditDetail,
   type QuickEditFormValues,
@@ -15,8 +13,8 @@ import {
 import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
-import { buildSiigoName } from "@/mappers/customerNormalizer";
-import { DEFAULT_FISCAL_RESPONSIBILITY, FISCAL_CITIES, FISCAL_RESPONSIBILITIES, initialCityKey } from "@/mappers/customerFiscalCatalog";
+import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
+import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced } from "@/mappers/emissionEligibility";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
@@ -77,8 +75,6 @@ interface QuickEditDrawerProps {
   queueStateStatus?: QueueStateStatus | null;
 }
 
-/** Under one peso is Provet's own rounding of line prices/IVA, not a payment gap: the payment sent to Siigo is always the lines' total (provetToSiigo `sumLineTotals`). */
-const ROUNDING_TOLERANCE_CENTS = 100;
 const INPUT = "h-[34px] w-full rounded-md border border-input-border bg-pure-white px-2.5 text-sm text-slate-text disabled:opacity-50";
 const INPUT_ERR = "border-danger shadow-[inset_0_0_0_1px_#B42318]";
 const LABEL = "text-[13px] font-semibold text-slate-text";
@@ -123,28 +119,7 @@ function Field({ name, label, optional, error, hint, children }: { name: string;
   );
 }
 
-/** Person/Company and the two name halves, from Provet's own fields (9.6) or, without them, the shown name. */
-function initialIdentity(d: QuickEditDetail | null): Pick<QuickEditFormValues, "personType" | "firstName" | "lastName"> {
-  const name = d?.clientName ?? "";
-  const c = d?.customer;
-  if (c && isQueueCustomerCompany(c)) return { personType: "Company", firstName: "", lastName: "" };
-  if (c && c.firstName.trim() && c.lastName.trim()) return { personType: "Person", firstName: c.firstName.trim(), lastName: c.lastName.trim() };
-  const [firstName, lastName] = name.trim().split(/\s+/).filter(Boolean).length >= 2 ? buildSiigoName(name) : [name.trim(), ""];
-  return { personType: "Person", firstName, lastName };
-}
-
 const joinNames = (a?: string, b?: string): string => `${a ?? ""} ${b ?? ""}`.trim();
-
-interface FiscalDefaults { defaultCity?: string | null; defaultFiscalResponsibility?: string | null }
-
-/** 9.10 — street and city from Provet (`customer`), else the admin default city; never an invented one. */
-function initialAddress(d: QuickEditDetail | null, f: FiscalDefaults): Pick<QuickEditFormValues, "address" | "cityKey" | "fiscalResponsibility"> {
-  return { address: d?.customer?.street.trim() ?? "", cityKey: initialCityKey(d?.customer?.city, f.defaultCity), fiscalResponsibility: f.defaultFiscalResponsibility ?? DEFAULT_FISCAL_RESPONSIBILITY };
-}
-
-function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {}): QuickEditFormValues {
-  return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", ...initialAddress(d, f), paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
-}
 
 /** Live NIT reading: «900123456-8» with the computed DV in bold, or the ambiguity warning. */
 function NitCheck({ number }: { number: string }) {
@@ -197,13 +172,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   }, [defaultCity, defaultFiscalResponsibility]);
   const update = (patch: Partial<QuickEditFormValues>) => setValues((prev) => ({ ...prev, ...patch }));
 
-  const parsed = quickEditFormSchema.safeParse(values);
-  const errors: Record<string, string> = parsed.success ? {} : Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message]));
-  // C-3(a). Compares against the amount Siigo will actually be charged
-  // (sumQuickEditItems mirrors provetToSiigo.ts's sumLineTotals), never
-  // against the raw Provet header (detail.total) — the two only agree to
-  // the cent when there is no credit note in play (C-11/C-15).
-  const balanced = Math.abs(toCents(sumQuickEditItems(detail?.items ?? [])) - toCents(values.paidAmount)) < ROUNDING_TOLERANCE_CENTS;
+  const errors = formErrors(values);
+  // C-3(a): against the amount Siigo will actually be charged, never Provet's raw header (C-11/C-15).
+  const balanced = detail !== null && isBalanced(detail, values.paidAmount);
   const missingFallback = detail !== null && detail.items.length === 0 && !fallbackItemCode;
   const missingSiigoSettings = !documentTypeId || !sellerId;
   // C-11. Provet's header total and its own invoice rows disagree for this
@@ -235,7 +206,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const rejected = errorCode === "rejected";
   const rowStatus = drawerRowStatus(rowState, queueStateStatus);
   const providerChanged = providerChangedUnderPanel(reviewedSignature, currentSignature);
-  const canSubmit = parsed.success && balanced && !isSubmitting && detail !== null && values.paymentMethod !== "" && !missingFallback && unmappedItems.length === 0 && !missingSiigoSettings && (!totalMismatch || values.netConfirmed) && (!hasCreditNote || values.netConfirmed) && !fullyReversed && gate.canEmit && !emissionBlocked && !rowStatus && !providerChanged && !rejected;
+  // E.1 (§22.1): the one emission rule, shared with the queue's direct «Facturar».
+  const blockers = detail === null ? null : emissionBlockers({ detail, values, gate, isSubmitting, fallbackItemCode, unmappedItems, documentTypeId, sellerId, emissionBlocked, rowState, queueStateStatus, providerChanged, rejected });
+  const canSubmit = blockers !== null && blockers.length === 0;
 
 
   if (detail === null) return null;
@@ -257,22 +230,8 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const diff = balanced ? 0 : (toCents(itemsTotal) - toCents(values.paidAmount)) / 100;
   const isCompany = values.personType === "Company";
   const payError = (attempted || touched.has("paymentMethod")) && values.paymentMethod === "" ? "Elija la forma de pago" : undefined;
-  // E-02: what keeps the button off, from the same conditions as `canSubmit` that belong to the form itself.
-  const reasons: { label: string; target: string; fiscal?: boolean }[] = [];
-  // What blocks emission and is NOT a form field comes first and is named: a footer that only talks about the
-  // payment while a line has no Siigo product sends the person to the wrong place.
-  if (unmappedItems.length > 0) reasons.push({ label: unmappedItems.length === 1 ? `producto en Siigo de «${unmappedItems[0].name}»` : `producto en Siigo de ${unmappedItems.length} ítems`, target: "qe-unmapped" });
-  if (missingFallback) reasons.push({ label: "producto de respaldo en Siigo", target: "qe-fallback" });
-  if (missingSiigoSettings) reasons.push({ label: "comprobante y vendedor (administración)", target: "qe-settings" });
-  if (isCompany ? errors.name : errors.firstName || errors.lastName) reasons.push({ label: isCompany ? "razón social" : "nombres y apellidos", target: fieldId(isCompany ? "name" : errors.firstName ? "firstName" : "lastName") });
-  if (errors.identificationNumber) reasons.push({ label: "número de documento", target: fieldId("identificationNumber") });
-  if (errors.email) reasons.push({ label: "correo válido", target: fieldId("email") });
-  if (errors.phone) reasons.push({ label: "teléfono válido", target: fieldId("phone") });
-  if (errors.address) reasons.push({ label: "dirección", target: fieldId("address"), fiscal: true });
-  if (errors.cityKey) reasons.push({ label: "ciudad", target: fieldId("cityKey"), fiscal: true });
-  if (errors.fiscalResponsibility) reasons.push({ label: "responsabilidad fiscal", target: fieldId("fiscalResponsibility"), fiscal: true });
-  if (values.paymentMethod === "") reasons.push({ label: "forma de pago", target: fieldId("paymentMethod") });
-  if ((totalMismatch || hasCreditNote) && !fullyReversed && !values.netConfirmed) reasons.push({ label: "confirmar el valor a facturar", target: fieldId("netConfirmed") });
+  // E-02: what keeps the button off and a form edit can fix, from the same blockers as `canSubmit` (one link per label).
+  const reasons = (blockers ?? []).filter((b, i, all) => b.label && b.target && all.findIndex((o) => o.label === b.label) === i) as { label: string; target: string; fiscal?: boolean }[];
   const goTo = (r: { target: string; fiscal?: boolean }) => {
     setAttempted(true);
     if (r.fiscal) setFiscalOpen(true);
@@ -340,7 +299,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
           </div>
         </div>
       )}
-      <Button variant="primary" size="lg" block onClick={() => canSubmit && onSubmit(values)} disabled={!canSubmit}>
+      <Button variant="primary" size="lg" block data-testid="emit-button" onClick={() => canSubmit && onSubmit(values)} disabled={!canSubmit}>
         {blockedLabel ?? (<><Send className="h-4 w-4" aria-hidden="true" />{retrying ? "Reintentar emisión de" : "Emitir factura de"} {money(itemsTotal)}</>)}
       </Button>
       <div className="flex items-center justify-between gap-2 whitespace-nowrap text-xs text-muted">
