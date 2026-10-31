@@ -55,7 +55,7 @@ export interface ExternalMatchResult {
 export const MATCH_DAY_TOLERANCE = 1;
 
 /** «Consumidor final» of the DIAN annex. Says nothing about who bought (Q5): total + day only, never «one». */
-const GENERIC_DOCUMENT = "222222222222";
+export const GENERIC_DOCUMENT = "222222222222";
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86_400_000;
