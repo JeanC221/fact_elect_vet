@@ -1,5 +1,9 @@
 # Atomic Execution Protocol & AI Agent Rules (Cline Pass Rules)
 
+> **Subordinate to `.claude/CLAUDE.md`** (loaded automatically by Claude Code). Where this file
+> contradicts it on process (read-first list, plan approval, output format), `.claude/CLAUDE.md` wins.
+> This file stays authoritative for §4, the model assignment matrix.
+
 This document governs the operational behavior of all coding agents (Claude Opus, Sonnet and Haiku — see §4) to prevent context loss, optimize token usage, enforce clinical UI standards, and guarantee production-grade code quality.
 
 ---
@@ -10,7 +14,7 @@ Every agent intervention MUST be strictly **atomic, self-contained, and scope-de
 
 ### Mandatory Pre-Flight Checklist:
 Before writing or refactoring any code, the agent MUST read the governance
-documents listed in `docs/proyecto/AGENT_DIRECTIVES.md` §1. In short:
+documents listed in `.claude/CLAUDE.md` §Sources. In short:
 1. `docs/PROJECT_STATE.md` -> `## Current State` is the source of truth. The `Next Pending Task` lines below it are an append-only changelog, not live instructions.
 2. `docs/proyecto/PROJECT_REQUIREMENTS.md` -> Verify DIAN tax rules, API specs (Provet/Siigo), and domain constraints.
 3. `docs/proyecto/UI_UX_DESIGN_SPEC.md` -> Enforce clinical UI layouts, high-density rules, and color palettes.
@@ -30,7 +34,7 @@ documents listed in `docs/proyecto/AGENT_DIRECTIVES.md` §1. In short:
 To ensure clean, maintainable, and non-redundant software:
 
 * **Reuse Before Creating (DRY Rule):** Always check `/src/services`, `/src/mappers`, and `/src/schemas` before creating new utilities. Reinventing existing helpers is strictly prohibited.
-* **Strict File Size Limit:** See `docs/proyecto/AGENT_DIRECTIVES.md` §CODE EFFICIENCY for the single authoritative definition: **150 raw lines** (`wc -l`) under `/src/services`, `/src/mappers` and `/src/components` only. `/src/app` is out of scope. The previous wording here ("no single file under `/src`") was one of three incompatible definitions of the same rule and is retired — it is not an alternative reading.
+* **Strict File Size Limit:** See `.claude/CLAUDE.md` §Code for the single authoritative definition: **150 raw lines** (`wc -l`) under `/src/services`, `/src/mappers` and `/src/components` only. `/src/app` is out of scope. The previous wording here ("no single file under `/src`") was one of three incompatible definitions of the same rule and is retired — it is not an alternative reading.
 * **Algorithmic Simplicity:** Use pure, functional transformations (Zod schemas / native JS array methods like `.map()`, `.reduce()`). Maximum allowed time complexity for data mapping is $O(n)$.
 * **Strict Layer Decoupling:**
   - `/services`: Direct HTTP API communication only.

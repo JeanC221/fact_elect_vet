@@ -1,6 +1,6 @@
 # Provet Cloud ↔ Siigo Nube Integrator
 
-Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `docs/PROJECT_STATE.md`; the full documentation index is `docs/README.md`.
+Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `docs/PROJECT_STATE.md`; the full documentation index is `docs/README.md`; agent instructions live in `.claude/CLAUDE.md`.
 
 ---
 
@@ -65,7 +65,7 @@ There is no shared login: every person signs in with their own account (see [Acc
 
 ### Accounts
 
-Staff accounts live in the `staff_users` table (`docs/SQL_T8_identidad.sql`). There is no web panel; an administrator manages them from their machine with `scripts/usuarios.ts` (needs `DATABASE_URL` and `SUPABASE_DB_CA_CERT`; output must be a terminal). Roles: `admin`, `employee` (`recepcion` is an alias).
+Staff accounts live in the `staff_users` table (`docs/sql/SQL_T8_identidad.sql`). There is no web panel; an administrator manages them from their machine with `scripts/usuarios.ts` (needs `DATABASE_URL` and `SUPABASE_DB_CA_CERT`; output must be a terminal). Roles: `admin`, `employee` (`recepcion` is an alias).
 
 ```bash
 npx tsx scripts/usuarios.ts crear --email ana@clinica.co --nombre "Ana Pérez" --rol recepcion
@@ -117,9 +117,11 @@ src/
 scripts/            # operator and measurement tools (run with `npx tsx`)
 docs/               # index in docs/README.md
 ├── PROJECT_STATE.md  # current state and backlog
-├── proyecto/       # requirements, UI spec, agent rules, findings protocol
+├── proyecto/       # requirements, UI spec, model matrix, findings protocol
 ├── apis/           # captured Provet/Siigo docs and measured API evidence
-└── SQL_*.sql       # schema, AUDIT_REPORT.md, RESTAURACION_T3.md, design notes
+├── sql/            # schema, SQL_*.sql (applied by hand in Supabase)
+└── …               # AUDIT_REPORT.md, RESTAURACION_T3.md, design notes
+.claude/CLAUDE.md   # agent instructions, loaded by Claude Code
 .github/workflows/  # ci.yml, backup.yml, reconcile-claims.yml
 vercel.json         # region and security headers
 ```
@@ -137,11 +139,11 @@ Authentication: `src/proxy.ts` verifies the signed session cookie on every non-p
 | `reconcile-claims.yml` | hourly at :23 | `POST /api/claims/reconcile` on production | secret `CRON_SECRET`, variable `APP_BASE_URL` |
 | `backup.yml` | 02:17 America/Bogotá (+ a keep-alive read at 14:43) | `pg_dump` of `public` as the read-only `backup_reader` role, test restore into a throwaway Postgres 17, `age` encryption, uploaded as an artifact | secrets `BACKUP_DATABASE_URL`, `SUPABASE_DB_CA_CERT`; variable `BACKUP_AGE_RECIPIENT` |
 
-Restoring a backup: `docs/RESTAURACION_T3.md` (needs the private `age` key, which is not in GitHub, Vercel or the repo). Role setup: `docs/SQL_T3_rol_respaldo.sql`.
+Restoring a backup: `docs/RESTAURACION_T3.md` (needs the private `age` key, which is not in GitHub, Vercel or the repo). Role setup: `docs/sql/SQL_T3_rol_respaldo.sql`.
 
 ### Database
 
-Schema lives in `docs/SQL_*.sql` (applied by hand in Supabase; there is no migration runner).
+Schema lives in `docs/sql/SQL_*.sql` (applied by hand in Supabase; there is no migration runner).
 
 ### Deployment
 

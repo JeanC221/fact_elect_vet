@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS credit_note_claims (
   dian_reason             smallint NOT NULL,
   idempotency_key         text NOT NULL,
   -- sesión 19: añadido amount_cents (tope acumulado). SQL vigente:
-  -- docs/SQL_C19_credit_note_claims.sql
+  -- docs/sql/SQL_C19_credit_note_claims.sql
   claimed_at              timestamptz NOT NULL DEFAULT now(),
   resolved_at             timestamptz,
   last_error              text
@@ -197,7 +197,7 @@ igual y no se toca**. El nuevo cubre el caso parcial.
 | `customer` | El mismo de la factura original, desde su `form_snapshot` |
 | `items` | **Solo las filas acreditadas**, resueltas por `credited_invoicerow` |
 | `payments` | Un pago, por el valor de la NC, con el método de la factura original |
-| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `docs/proyecto/AGENT_DIRECTIVES.md §3` |
+| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `.claude/CLAUDE.md §Domain laws` |
 | `observations` | Opcional, **cap 500 caracteres** |
 
 ### La única transformación de signo permitida

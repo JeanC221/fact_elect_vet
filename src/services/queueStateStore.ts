@@ -27,7 +27,7 @@ export const QUEUE_STATE_TIMEOUT_MS = 5_000;
  * (`attempt_by`, T8); NULL for a shared login, the system or a pre-T8 claim. A name only.
  * F.2b — `has_settings` / `billing_start_at`: the billing cutoff (`app_settings`, F.1), in the
  * same statement so it shares the snapshot, the connection and the server-side bound. A
- * missing row (`docs/SQL_F_fecha_corte.sql` not run) is `has_settings = false`, never «no cutoff».
+ * missing row (`docs/sql/SQL_F_fecha_corte.sql` not run) is `has_settings = false`, never «no cutoff».
  */
 export const QUEUE_STATE_SQL = `SELECT q.id,
        now() AS server_now,
@@ -254,7 +254,7 @@ export async function readQueueState(
   // Every row carries the same subquery; the first one speaks for all.
   const first = rawRows[0];
   if (first && first.has_settings !== true) {
-    throw new QueueStateReadError("settings_missing", "Falta la fila de app_settings: corra docs/SQL_F_fecha_corte.sql en Supabase.");
+    throw new QueueStateReadError("settings_missing", "Falta la fila de app_settings: corra docs/sql/SQL_F_fecha_corte.sql en Supabase.");
   }
   const billingStartAt = first && first.billing_start_at !== null ? toDate(first.billing_start_at, "Fecha de corte") : null;
   // `unnest` yields exactly one row per id; a gap means the joins are no longer 1:1.

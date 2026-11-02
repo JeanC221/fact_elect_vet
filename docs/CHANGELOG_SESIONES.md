@@ -20,7 +20,8 @@
 >
 > **Rutas.** Los archivos de la raíz que se citan aquí (`.clinerules`, `0X_*.md`,
 > `PROJECT_STATE.md`, `API_*.md`, `EVIDENCIA_APIS.md`, `PROTOCOLO_HALLAZGOS.md`) se
-> movieron a `docs/` el 2026-11-02. Equivalencias en `docs/README.md`.
+> movieron a `docs/` el 2026-11-02, y los `docs/SQL_*.sql` a `docs/sql/`. Equivalencias en
+> `docs/README.md`.
 >
 > **Lo que NO se movió y sigue en `PROJECT_STATE.md`:** el backlog consolidado,
 > las decisiones de plataforma, **todos los `### Resolved`** (son evidencia

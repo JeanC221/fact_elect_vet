@@ -14,7 +14,7 @@ import { DIRECT_EMISSION_DISABLED_CODE, DIRECT_NOT_ELIGIBLE_CODE } from "@/servi
 /**
  * Audit event (task 3.2, docs/AUDIT_REPORT.md §7.2-A) — pure, side-effect free.
  *
- * `auditEventSchema` mirrors the CHECK constraints of `docs/SQL_T3_auditoria.sql`
+ * `auditEventSchema` mirrors the CHECK constraints of `docs/sql/SQL_T3_auditoria.sql`
  * (event regex/length, outcome and actor_role enums, column lengths).
  * `detail` is a closed per-event allow-list (§7.2-A1/A2): any other key — email,
  * identification, name, message, … — is dropped before the INSERT, never stored.

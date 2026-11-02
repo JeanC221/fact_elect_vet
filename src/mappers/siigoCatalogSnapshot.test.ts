@@ -112,7 +112,7 @@ describe("slimCatalog (C-12)", () => {
   });
 
   // Measurement requested in C-12 (≈ 2,000 products). Synthetic rows built from the documented Siigo shape —
-  // the real byte count comes from V5 of docs/SQL_C12_catalogo_siigo.sql after the first production sync.
+  // the real byte count comes from V5 of docs/sql/SQL_C12_catalogo_siigo.sql after the first production sync.
   it("2,000 products: the saved snapshot is a fraction of what Siigo sends", () => {
     const raw = rawCatalog(2000);
     const rawBytes = Buffer.byteLength(JSON.stringify(raw));

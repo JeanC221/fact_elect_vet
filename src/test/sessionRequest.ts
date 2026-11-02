@@ -12,8 +12,8 @@ import { staffRow } from "@/test/staffSession";
  * and is excluded from the suite by `vitest.config.ts` (`include:
  * ["src/**\/*.test.ts"]`), so it is never collected as a test. It exists
  * because D0 adds a session guard to 13 route handlers, and duplicating the
- * signing harness across 11 test files would violate docs/proyecto/AGENT_DIRECTIVES.md ZERO
- * DUPLICATION. The harness itself is the one already proven in
+ * signing harness across 11 test files would violate the reuse rule of
+ * `.claude/CLAUDE.md` §Code. The harness itself is the one already proven in
  * `proxy.test.ts` — a signed JWT in a `cookie` header; only the fixture rows are
  * served from memory (below).
  *

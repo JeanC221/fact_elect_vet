@@ -13,18 +13,18 @@ correr, configurar y desplegar la app; aquí vive todo lo demás.
 
 ## Gobernanza del proyecto — `docs/proyecto/`
 
-Orden de lectura obligatorio para agentes: el definido en `docs/proyecto/AGENT_DIRECTIVES.md` §1.
+Las reglas de agente viven en `.claude/CLAUDE.md`: Claude Code lo carga solo en cada sesión, y su tabla
+§Sources dice qué leer según la tarea.
 
 | Archivo | Antes (raíz) | Para qué |
 | :--- | :--- | :--- |
-| `AGENT_DIRECTIVES.md` | `.clinerules` | Directivas de agente: lectura obligatoria, gate de evidencia, gates de verificación |
 | `PROJECT_REQUIREMENTS.md` | `01_PROJECT_REQUIREMENTS.md` | Lógica de negocio, reglas DIAN, contrato de API |
-| `AGENT_WORKFLOW_RULES.md` | `2_AGENT_WORKFLOW_RULES.md` | Protocolo atómico y matriz de modelos |
+| `AGENT_WORKFLOW_RULES.md` | `2_AGENT_WORKFLOW_RULES.md` | Matriz de modelos (§4); en proceso manda `.claude/CLAUDE.md` |
 | `UI_UX_DESIGN_SPEC.md` | `03_UI_UX_DESIGN_SPEC.md` | Especificación de UI clínica |
 | `PROTOCOLO_HALLAZGOS.md` | `PROTOCOLO_HALLAZGOS.md` | Triage antes de escribir cualquier guard |
 
 `AGENTS.md`, citado en varios prompts de `docs/PROMPTS_SIGUIENTES.md`, **nunca existió** en el repo:
-sus reglas son las de `AGENT_DIRECTIVES.md`; las de Next 16 están en `node_modules/next/dist/docs/`.
+sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_modules/next/dist/docs/`.
 
 ## APIs de terceros — `docs/apis/`
 
@@ -39,8 +39,9 @@ sus reglas son las de `AGENT_DIRECTIVES.md`; las de Next 16 están en `node_modu
 
 - **Diseños:** `docs/DISENO_*.md`.
 - **Operación:** `docs/CORTE_PRODUCCION.md` (checklist de corte), `docs/RESTAURACION_T3.md` (restaurar el respaldo).
-- **Esquema SQL:** `docs/SQL_*.sql`. Se aplican a mano en Supabase. Los tests y
-  `scripts/medir-memoria/` los leen por ruta: no moverlos sin actualizar ambos.
+- **Esquema SQL:** `docs/sql/SQL_*.sql`. Se aplican a mano en Supabase. Los tests
+  (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`) y `scripts/medir-memoria/schema.ts`
+  los leen por ruta: si se mueven, hay que actualizarlos.
 - **Ayuda en la app:** `docs/ayuda/`.
 - **UI:** `docs/ui/` (mockups, marca, capturas «después»).
 - **Evidencia:** `docs/evidencia/` (mediciones y capturas de UX).
@@ -52,5 +53,7 @@ sus reglas son las de `AGENT_DIRECTIVES.md`; las de Next 16 están en `node_modu
 
 Estos archivos **conservan las rutas antiguas en la raíz** (`.clinerules`,
 `01_PROJECT_REQUIREMENTS.md`, `PROJECT_STATE.md`, …) porque describen el repo en
-la fecha de cada entrada. Para encontrar el archivo actual, usa la tabla de
-`docs/proyecto/` de arriba; los demás conservan el nombre y viven en `docs/` o en `docs/apis/`.
+la fecha de cada entrada. `.clinerules` es hoy `.claude/CLAUDE.md` (recortado; texto completo:
+`git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`). Los `docs/SQL_*.sql` están en
+`docs/sql/` con el mismo nombre. Para el resto, usa la tabla de `docs/proyecto/` de arriba; los demás
+conservan el nombre y viven en `docs/` o en `docs/apis/`.

@@ -911,7 +911,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // throw it, both before the claim.
     if (err instanceof BillingStartStoreError) {
       const missing = err.code === "row_missing";
-      if (missing) console.error("[invoices] falta la fila de app_settings (docs/SQL_F_fecha_corte.sql); se bloquea la emisión.");
+      if (missing) console.error("[invoices] falta la fila de app_settings (docs/sql/SQL_F_fecha_corte.sql); se bloquea la emisión.");
       else console.error("[invoices] no se pudo verificar la fecha de corte antes del claim:", err.cause ?? err);
       return NextResponse.json(
         {
@@ -919,7 +919,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
             ? {
                 code: "settings_missing",
                 message:
-                  "Falta la configuración de la fecha de corte en la base de datos (docs/SQL_F_fecha_corte.sql). Avise al administrador. " +
+                  "Falta la configuración de la fecha de corte en la base de datos (docs/sql/SQL_F_fecha_corte.sql). Avise al administrador. " +
                   "No se envió la factura a Siigo y la consulta no quedó bloqueada.",
               }
             : {

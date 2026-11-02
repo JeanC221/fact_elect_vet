@@ -37,8 +37,8 @@ beforeAll(() => {
 });
 
 /**
- * Sessions come from the shared fixture `@/test/sessionRequest` (docs/proyecto/AGENT_DIRECTIVES.md
- * ZERO DUPLICATION): person tokens of its two fixture people.
+ * Sessions come from the shared fixture `@/test/sessionRequest` (no duplication,
+ * `.claude/CLAUDE.md` §Code): person tokens of its two fixture people.
  */
 async function request(
   path: string,

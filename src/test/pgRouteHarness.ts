@@ -12,7 +12,7 @@ import type { Pool } from "pg";
  * Columns and CHECKs as production has them (SQL_T3_auditoria.sql,
  * SQL_T6_reconciliacion.sql, SQL_T8_identidad.sql, SQL_T11_estado_dian.sql,
  * SQL_C19_credit_note_claims.sql); only what those handlers touch. F.3 —
- * `app_settings` from the REAL `docs/SQL_F_fecha_corte.sql` (row seeded, no
+ * `app_settings` from the REAL `docs/sql/SQL_F_fecha_corte.sql` (row seeded, no
  * cutoff): `POST /api/invoices` reads it before the claim. Like
  * `sessionRequest.ts`, it imports nothing from `vitest` and is not collected
  * as a test (`include: ["src/**\/*.test.ts"]`).
@@ -73,17 +73,17 @@ export async function createEmissionSchema(pool: Pool, schema: string, staff: Re
 }
 
 /**
- * The transaction of `docs/SQL_F_fecha_corte.sql` (F.1), moved from `public`
+ * The transaction of `docs/sql/SQL_F_fecha_corte.sql` (F.1), moved from `public`
  * to `schema`. One copy for every `.pg` suite that needs `app_settings`; throws
  * if the script loses its `BEGIN;`/`COMMIT;` lines instead of running nothing.
  */
 export function billingStartScript(schema: string): string {
-  return transactionOf("docs/SQL_F_fecha_corte.sql", schema);
+  return transactionOf("docs/sql/SQL_F_fecha_corte.sql", schema);
 }
 
-/** C-12 — the transaction of `docs/SQL_C12_catalogo_siigo.sql` (`siigo_catalog`), moved to `schema`. Needs `staff_users` there. */
+/** C-12 — the transaction of `docs/sql/SQL_C12_catalogo_siigo.sql` (`siigo_catalog`), moved to `schema`. Needs `staff_users` there. */
 export function siigoCatalogScript(schema: string): string {
-  return transactionOf("docs/SQL_C12_catalogo_siigo.sql", schema);
+  return transactionOf("docs/sql/SQL_C12_catalogo_siigo.sql", schema);
 }
 
 function transactionOf(file: string, schema: string): string {

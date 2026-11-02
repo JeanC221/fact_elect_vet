@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { SessionRole as CredentialRole } from "@/services/jwt";
 
 /**
- * Task 8.3 — one `staff_users` row as `pg` returns it (`docs/SQL_T8_identidad.sql`).
+ * Task 8.3 — one `staff_users` row as `pg` returns it (`docs/sql/SQL_T8_identidad.sql`).
  * Mirrors the table's CHECKs: a row that fails here is treated as a user that
  * does not exist (`staffUserStore.ts`), never half-trusted.
  */

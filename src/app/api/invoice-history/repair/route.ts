@@ -20,7 +20,7 @@ export const maxDuration = 80;
  * (`docs/AUDIT_REPORT.md` §6.2-C; the logic lives in `invoiceHistoryRepair`).
  *
  * Admin-only: `requireAdmin` here AND `ADMIN_ONLY_RULES` in `proxy.ts`.
- * - GET → the orphans (queries 3a–3c of `docs/SQL_T4_verificacion.sql`).
+ * - GET → the orphans (queries 3a–3c of `docs/sql/SQL_T4_verificacion.sql`).
  *   A database failure is an error, never an empty list ("sin huérfanos").
  * - POST `{ documentId }` → one Siigo read (Siigo token + 1 GET, both under the
  *   deadline) and the row; `already_present` without touching Siigo.

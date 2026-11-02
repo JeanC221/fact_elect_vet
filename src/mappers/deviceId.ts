@@ -4,7 +4,7 @@
  * and sent in `X-Device-Id`. Advisory only — it never decides anything fiscal.
  *
  * The same pattern is the `CHECK` on `consultation_edit_locks.editing_by` in
- * docs/SQL_T5_cola.sql; src/test/editLocksSchema.test.ts fails if they diverge.
+ * docs/sql/SQL_T5_cola.sql; src/test/editLocksSchema.test.ts fails if they diverge.
  */
 export const DEVICE_ID_PATTERN = /^[0-9a-f]{32}$/;
 

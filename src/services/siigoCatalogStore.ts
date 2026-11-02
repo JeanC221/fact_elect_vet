@@ -2,7 +2,7 @@ import { getPool, type Queryable } from "@/services/db";
 import { serverCatalogSchema, type ServerCatalog, type SiigoCatalog } from "@/mappers/siigoCatalogSnapshot";
 
 /**
- * C-12 — `siigo_catalog` (row id = 1, `docs/SQL_C12_catalogo_siigo.sql`): the
+ * C-12 — `siigo_catalog` (row id = 1, `docs/sql/SQL_C12_catalogo_siigo.sql`): the
  * last catalog an admin synced from Siigo. Seeded by the script and only ever
  * UPDATEd here, so a missing row means the script was not run and every caller
  * answers 503 instead of "nobody synced yet" (that is `version: 0`).
@@ -16,7 +16,7 @@ export class SiigoCatalogStoreError extends Error {
   }
 }
 
-const ROW_MISSING = "Falta la fila de siigo_catalog: corra docs/SQL_C12_catalogo_siigo.sql en Supabase.";
+const ROW_MISSING = "Falta la fila de siigo_catalog: corra docs/sql/SQL_C12_catalogo_siigo.sql en Supabase.";
 
 interface CatalogRow {
   version: number;
