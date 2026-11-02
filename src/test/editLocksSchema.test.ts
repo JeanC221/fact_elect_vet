@@ -5,13 +5,13 @@ import { DEVICE_ID_PATTERN, generateDeviceId } from "@/mappers/deviceId";
 import type { CredentialRole } from "@/services/auth";
 
 /**
- * `docs/SQL_T5_cola.sql` is run by hand in Supabase and is invisible to tsc,
+ * `docs/sql/SQL_T5_cola.sql` is run by hand in Supabase and is invisible to tsc,
  * vitest and `next build` (the same blind spot as §8.1-B of docs/AUDIT_REPORT.md).
  * This asserts SHAPE only; the proof that the script applies is Jean's V1–V4
  * (task 5.2).
  */
 const sql = readFileSync(
-  path.resolve(process.cwd(), "docs/SQL_T5_cola.sql"),
+  path.resolve(process.cwd(), "docs/sql/SQL_T5_cola.sql"),
   "utf8",
 ).replace(/\r\n/g, "\n");
 const noComments = sql

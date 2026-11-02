@@ -5,7 +5,7 @@ import { billingStartScript, ensureSupabaseRoles } from "@/test/pgRouteHarness";
 /**
  * F.1 — `billingStartStore` against a real Postgres
  * (`TEST_PG_URL=postgres://… npx vitest run billingStartStore.pg`); skipped
- * otherwise. Runs the REAL `docs/SQL_F_fecha_corte.sql` (its transaction, with
+ * otherwise. Runs the REAL `docs/sql/SQL_F_fecha_corte.sql` (its transaction, with
  * `public.` pointed at a throwaway schema), so the single-row table, its seed
  * and the store are proven together.
  */

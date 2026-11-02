@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS credit_note_claims (
   dian_reason             smallint NOT NULL,
   idempotency_key         text NOT NULL,
   -- sesión 19: añadido amount_cents (tope acumulado). SQL vigente:
-  -- docs/SQL_C19_credit_note_claims.sql
+  -- docs/sql/SQL_C19_credit_note_claims.sql
   claimed_at              timestamptz NOT NULL DEFAULT now(),
   resolved_at             timestamptz,
   last_error              text

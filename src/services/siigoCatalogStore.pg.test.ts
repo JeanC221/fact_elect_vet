@@ -5,7 +5,7 @@ import { ensureSupabaseRoles, siigoCatalogScript } from "@/test/pgRouteHarness";
 /**
  * C-12 — `siigoCatalogStore` against a real Postgres
  * (`TEST_PG_URL=postgres://… npx vitest run siigoCatalogStore.pg`); skipped
- * otherwise. Runs the REAL `docs/SQL_C12_catalogo_siigo.sql` (its transaction,
+ * otherwise. Runs the REAL `docs/sql/SQL_C12_catalogo_siigo.sql` (its transaction,
  * with `public.` pointed at a throwaway schema), so the single-row table, its
  * seed, its CHECKs, RLS and the store are proven together.
  */

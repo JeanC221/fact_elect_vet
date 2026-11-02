@@ -8,7 +8,7 @@ producción y solo con el «mergea» explícito de Jean**. Gates: `npx tsc --noE
 > **Rutas renombradas el 2026-11-02.** Los prompts de abajo se escribieron antes y pueden citar nombres viejos:
 > `.clinerules` → `.claude/CLAUDE.md` · `0X_*.md` → `docs/proyecto/` sin prefijo ·
 > `PROTOCOLO_HALLAZGOS.md` → `docs/proyecto/` · `API_*.md` y `EVIDENCIA_APIS.md` → `docs/apis/` ·
-> `PROJECT_STATE.md` → `docs/PROJECT_STATE.md`. **`AGENTS.md` nunca existió en el repo:** donde un prompt diga
+> `PROJECT_STATE.md` → `docs/PROJECT_STATE.md` · `docs/SQL_*.sql` → `docs/sql/`. **`AGENTS.md` nunca existió en el repo:** donde un prompt diga
 > «Lee AGENTS.md», léase `.claude/CLAUDE.md` (Claude Code lo carga solo); las reglas de Next 16 están en
 > `node_modules/next/dist/docs/`. Tabla completa: `docs/README.md`.
 
@@ -307,7 +307,7 @@ Después guía a Jean paso a paso (un paso por mensaje, esperando su confirmaci�
 1. Requisitos go/no-go (§1): Vercel Pro, Fluid compute, credenciales y resolución DIAN en Siigo, comprobantes FV/NC
    electrónicos creados, permisos de Provet 5904, variables de Preview que no escriban sandbox en la base de producción.
 2. Día del corte (§2): respaldo manual verificado, desactivar «Reconcile claims», limpieza de datos de prueba con
-   docs/SQL_C_corte.sql (PARTE 1 solo lectura → Jean confirma → PARTE 2), variables de Production + Redeploy,
+   docs/sql/SQL_C_corte.sql (PARTE 1 solo lectura → Jean confirma → PARTE 2), variables de Production + Redeploy,
    Mapeo (tipo FV/NC, vendedor, formas de pago, producto por ítem; revisar impuestos y ciudad {Co,08,08001}), Credenciales y
    modo Producción, limpiar localStorage en cada PC, reactivar y lanzar «Reconcile claims».
 3. Riesgos a verificar con datos antes de emitir: (a) facturas Finalized con cientos de líneas (hasta ~673): ¿límite de

@@ -8,7 +8,7 @@ import { billingStartScript, ensureSupabaseRoles } from "@/test/pgRouteHarness";
  * otherwise. Creates and drops its own tables in a throwaway schema, with the
  * production columns the cross reads (SQL_T5_cola.sql, SQL_T6_reconciliacion.sql,
  * SQL_T8_identidad.sql, SQL_T11_estado_dian.sql) and, since F.2b, the REAL
- * `docs/SQL_F_fecha_corte.sql` (the cutoff is read in the same statement).
+ * `docs/sql/SQL_F_fecha_corte.sql` (the cutoff is read in the same statement).
  *
  * Pins `attempt_name` (who started the claim's attempt, its own join, never the
  * lock holder's) and what another workstation's light poll sees while the REAL

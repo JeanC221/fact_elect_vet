@@ -266,7 +266,7 @@ o una a una si Jean lo prefiere.
   - **Otro tramo serie que crece:** `fetchCreditNotes` (sin ventana, 208 NC = 5 páginas) corre en paralelo con
     `consultation__in` y hoy no domina; crece ~linealmente con las NC de la clínica.
   **Avance C (2026-10-14):** checklist escrito y verificado contra el código en `docs/CORTE_PRODUCCION.md` (pasos
-  C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/SQL_C_corte.sql` (limpieza: lectura primero,
+  C-01…C-19, quién y cómo se comprueba, reversa, registro) + `docs/sql/SQL_C_corte.sql` (limpieza: lectura primero,
   borrado con aserción de conteos y `ROLLBACK` por defecto). Corregidos dos defectos que afectaban a la comprobación
   del corte: `/settings/credentials` decía «modo Producción» aunque el `PUT` fallara, y la barra de navegación y Mapeo
   decían «Sandbox» fijo (ahora `EmissionModeTag` muestra el modo que responde el servidor). Sin pasos de Jean aún;
@@ -1743,7 +1743,7 @@ React + `localStorage` y luego `apiRequest(PUT)` **sin `await`**, con
 
 **Hechos que el diseño usa:**
 - El pooler es transaccional (`db.ts`, :6543); `BEGIN … COMMIT` en un `client` ya se usa (`acquireAnnulmentClaim`, `acquireCreditNoteClaim`). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` usan `getPool().query` y hay que darles un `client` opcional.
-- `ON CONFLICT (invoice_id)` del PUT actual implica una restricción única en `invoice_id`; no está en el repo (DDL «del Project»). **Se verifica, no se supone:** `docs/SQL_T4_verificacion.sql` (consulta 1).
+- `ON CONFLICT (invoice_id)` del PUT actual implica una restricción única en `invoice_id`; no está en el repo (DDL «del Project»). **Se verifica, no se supone:** `docs/sql/SQL_T4_verificacion.sql` (consulta 1).
 - `markClaimAnnulled` reescribe `invoice_claims.invoice_id` con el **id de la NC** (`invoiceClaims.ts:346-354`): tras anular, el id de la factura original solo queda en `invoices` y en `response.invoice.id` de la NC (`siigoCreditNoteRawResponseSchema.invoice`, `creditNote.ts:181`).
 - `siigoCreditNoteResponseSchema` **sobrescribe** `observations` con `stamp.observations` (`creditNote.ts:191-196`): la marca `NC Provet #…` de la NC parcial no sobrevive al parseo; quien la necesite lee el cuerpo crudo.
 
@@ -1800,7 +1800,7 @@ dispara con un cliente modificado.
 - **Huérfanos** = claim `emitted` sin fila con su `invoice_id` · claim `annulled` sin fila
   de la NC (`invoice_id` = id de la NC) · `credit_note_claims` `resolved` sin fila con su
   `siigo_credit_note_id`. Son exactamente las consultas 3a–3c de
-  `docs/SQL_T4_verificacion.sql`; detectan también huecos **históricos** del
+  `docs/sql/SQL_T4_verificacion.sql`; detectan también huecos **históricos** del
   fire-and-forget.
 - `POST /api/invoice-history/repair { documentId }`: el servidor deduce el tipo desde
   **sus** tablas (nunca del cliente), lee el documento en Siigo
@@ -1863,7 +1863,7 @@ parcial) y `form_snapshot` **no** son editables. El `GET` sigue siendo de sesió
 Orden = numeración. Cada commit deja los 3 gates en verde y la app funcionando: el
 servidor empieza a escribir (4.3–4.4) **antes** de que el cliente deje de hacerlo (4.5), y
 el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
-`docs/SQL_T4_verificacion.sql`** (solo lectura); si la consulta 1 sale vacía, se para.
+`docs/sql/SQL_T4_verificacion.sql`** (solo lectura); si la consulta 1 sale vacía, se para.
 **No hay DDL en T4.**
 
 - [x] **4.1 — Constructores puros de filas (servidor y cliente comparten)**
@@ -1897,7 +1897,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
     tests; gates.
   - Commit: `feat(history): write the history row and the claim transition in one transaction`
   - Depende de: 4.1 y de la verificación SQL de Jean.
-  - **Resultado:** `invoiceHistoryStore.ts` con `insertHistoryRow` (`ON CONFLICT (invoice_id) DO NOTHING`; en conflicto devuelve la fila de BD saneada), `recordInvoiceEmission`, `recordAnnulment` y `recordPartialCreditNote` sobre un esqueleto común `writeInTransaction` (BEGIN → cuerpo → COMMIT; fallo → ROLLBACK, cliente destruido si el ROLLBACK falla, y fallback de solo claim en el pool). Nunca lanzan; devuelven `{ persisted, entry }` (+ `annulledOriginal` en la anulación). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan `client?: Queryable` (nuevo tipo en `db.ts`) y devuelven si actualizaron una fila (sin filas → la fila del historial se escribe igual y se loguea, §6.2-D). `INVOICE_COLUMNS`/`InvoiceRow`/`rowToEntry` se mueven de `invoice-history/route.ts` al store (la ruta los importa). D5: comentario de `invoiceClaims.ts:8-9` corregido. **Desvío de §6.2-D:** en la NC total el claim se actualiza **antes** del `SELECT … FOR UPDATE` del original (mismo orden de locks claim → `invoices` en los tres escritores; evita ciclos). Sin llamadores aún. Mutación: quitar el ROLLBACK o el fallback rompe 5 tests cada uno. `/code-review high`: 9 hallazgos, 5 aplicados (#2 `annulledOriginal` saneado, #3 log si la fila existente es inválida, #4 docstring, #5 log genérico de la transacción, #9 tests), #1/#6/#7/#8 → §H. **La verificación SQL de Jean (`docs/SQL_T4_verificacion.sql`, consulta 1) no consta en este informe:** 4.2 no tiene llamadores, pero **4.3 no se despliega sin ella**. Gates: 80 archivos / 1.513 tests, `tsc` 0, build exit 0.
+  - **Resultado:** `invoiceHistoryStore.ts` con `insertHistoryRow` (`ON CONFLICT (invoice_id) DO NOTHING`; en conflicto devuelve la fila de BD saneada), `recordInvoiceEmission`, `recordAnnulment` y `recordPartialCreditNote` sobre un esqueleto común `writeInTransaction` (BEGIN → cuerpo → COMMIT; fallo → ROLLBACK, cliente destruido si el ROLLBACK falla, y fallback de solo claim en el pool). Nunca lanzan; devuelven `{ persisted, entry }` (+ `annulledOriginal` en la anulación). `markClaimEmitted`/`markClaimAnnulled`/`markCreditNoteResolved` aceptan `client?: Queryable` (nuevo tipo en `db.ts`) y devuelven si actualizaron una fila (sin filas → la fila del historial se escribe igual y se loguea, §6.2-D). `INVOICE_COLUMNS`/`InvoiceRow`/`rowToEntry` se mueven de `invoice-history/route.ts` al store (la ruta los importa). D5: comentario de `invoiceClaims.ts:8-9` corregido. **Desvío de §6.2-D:** en la NC total el claim se actualiza **antes** del `SELECT … FOR UPDATE` del original (mismo orden de locks claim → `invoices` en los tres escritores; evita ciclos). Sin llamadores aún. Mutación: quitar el ROLLBACK o el fallback rompe 5 tests cada uno. `/code-review high`: 9 hallazgos, 5 aplicados (#2 `annulledOriginal` saneado, #3 log si la fila existente es inválida, #4 docstring, #5 log genérico de la transacción, #9 tests), #1/#6/#7/#8 → §H. **La verificación SQL de Jean (`docs/sql/SQL_T4_verificacion.sql`, consulta 1) no consta en este informe:** 4.2 no tiene llamadores, pero **4.3 no se despliega sin ella**. Gates: 80 archivos / 1.513 tests, `tsc` 0, build exit 0.
 
 - [x] **4.3 — La emisión de factura escribe su fila (D1, D3)**
   - Modelo: **Opus** — claims, idempotencia y respuesta tras Siigo. Salvaguarda: `/code-review high`.
@@ -2067,7 +2067,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
        visible, sin error fiscal; → §H). El error contrario —contar como `resolved` una NC rechazada— sobre-declara un
        crédito que la DIAN no tiene y oculta la NC pendiente.
   - **Resultado:** estado nuevo **`rejected`** en `credit_note_claims` (sin DDL: `status` es `text` sin `CHECK` en
-    `docs/SQL_C19_credit_note_claims.sql`, a diferencia de `invoice_claims` en 4.9, cuyo DDL no está en el repo).
+    `docs/sql/SQL_C19_credit_note_claims.sql`, a diferencia de `invoice_claims` en 4.9, cuyo DDL no está en el repo).
     `closeCreditNoteClaim` (nuevo, `creditNoteClaims.ts`) cierra desde `pending` según `creditNoteDianOutcome`:
     `Accepted` → `markCreditNoteResolved` (igual que hoy); `Rejected` → `rejected`; otro/ausente → `unknown`; los tres
     fijan `siigo_credit_note_id` y los dos últimos guardan `last_error` (≤ 500): «La DIAN rechazó la nota crédito X
@@ -2128,7 +2128,7 @@ ya no cierra el claim como resuelto (4.9, 4.10).
 - **NC no aceptada:** sin camino de salida automático (T6/T11) y con decisiones abiertas de Jean (§H, 4.9/4.10).
 - **Decididos no hacer:** `invoice_history_drafts` (§6.4).
 
-**Pendiente de Jean tras desplegar:** volver a correr las consultas **3a, 3b y 3c** de `docs/SQL_T4_verificacion.sql`
+**Pendiente de Jean tras desplegar:** volver a correr las consultas **3a, 3b y 3c** de `docs/sql/SQL_T4_verificacion.sql`
 en el SQL Editor de Supabase. Deben salir **vacías**; si traen filas son documentos timbrados sin fila de historial
 (huecos del *fire-and-forget* anterior o `persisted: false`) y se reparan desde Ajustes → «Reparar historial».
 La 4 sigue listando las 2 filas sin claim (limpieza del corte, fuera de T4).
@@ -2225,7 +2225,7 @@ T4), `login_rate_limits` (intentos de la ventana actual por hash de email), `cat
 | D7 | Cambio de mapeo de catálogo / modo de emisión | ⚠️ solo el valor nuevo; `version+1` en el mapeo; en modo de emisión `updated_at` lo manda el cliente (`emission-mode/route.ts:105-111`) | `catalog-mapping/route.ts:108`, `emission-mode/route.ts:94` |
 | D8 | Login fallido / bloqueo | ❌ `login_rate_limits` guarda solo la ventana actual y **un login correcto la borra** (`recordSuccess`) | `login/page.tsx:26-46` |
 | D9 | «Cambios de credenciales» | n/a en la app: las credenciales de Siigo/Provet y los hashes de acceso son **variables de entorno de Vercel**; la app solo cambia `credentials_config.mode` (= D7) y prueba credenciales (`credentials/health`, no escribe). El rastro de un cambio de variables es de Vercel, no de esta tarea | `settings/credentials/page.tsx:41-99` |
-| D10 | **Sin respaldo** | ❌ Free no tiene backups ni PITR; además el **DDL de 5 de las 6 tablas no está en el repo** (solo `credit_note_claims`, `docs/SQL_C19_…`): perder la BD es perder también el esquema | `grep CREATE TABLE` en el repo |
+| D10 | **Sin respaldo** | ❌ Free no tiene backups ni PITR; además el **DDL de 5 de las 6 tablas no está en el repo** (solo `credit_note_claims`, `docs/sql/SQL_C19_…`): perder la BD es perder también el esquema | `grep CREATE TABLE` en el repo |
 
 **Tamaño de las tablas** (2026-10-04, consultas de solo conteo y `pg_*_size` vía MCP de Supabase;
 **no se leyó contenido**). Postgres **17.6**. RLS activo en las 6, **0 políticas**, dueño `postgres`
@@ -2270,7 +2270,7 @@ hoy, de decenas de kB.
    datos del payload), contraseñas, tokens, cookies, IP. Solo ids de documentos/consultas, códigos,
    estados, montos y el rol. `detail` admite **solo** las claves de la tabla por evento (lista blanca
    en Zod, `.strict()`); cualquier otra se descarta antes del `INSERT`. Tope 2 kB (`CHECK` en BD).
-3. **Esquema:** `docs/SQL_T3_auditoria.sql` (idempotente, RLS activado sin políticas, `REVOKE` a
+3. **Esquema:** `docs/sql/SQL_T3_auditoria.sql` (idempotente, RLS activado sin políticas, `REVOKE` a
    `anon`/`authenticated`, BRIN por `occurred_at`, btree parciales por `consultation_id` y
    `document_id`, `CHECK` de longitudes/enum). **Solo inserción:** trigger que rechaza `UPDATE` y
    `TRUNCATE`, y `DELETE` salvo dentro de una purga explícita (`SET LOCAL app.audit_purge = 'on'`). El
@@ -2311,7 +2311,7 @@ hoy, de decenas de kB.
 9. **Cómo se lee:** (a) `GET /api/audit-events` admin (proxy + `requireAdmin`), filtros `since`,
    `event` (prefijo), `consultationId`, cursor por `id`, `limit ≤ 200`; (b) panel «Auditoría» en Ajustes
    (tabla densa, bajo demanda, hora en `America/Bogota`); (c) consultas SQL documentadas para el SQL
-   Editor (en `docs/SQL_T3_auditoria.sql`, sección de consultas, añadida en 3.10).
+   Editor (en `docs/sql/SQL_T3_auditoria.sql`, sección de consultas, añadida en 3.10).
 
 **B. Respaldo nocturno (GitHub Actions + `pg_dump` + `age`).**
 
@@ -2334,7 +2334,7 @@ hoy, de decenas de kB.
 3. **Versión:** servidor **17.6** (medido). `pg_dump` no vuelca un servidor más nuevo que él; la imagen
    del runner puede traer un cliente más viejo → se instala **`postgresql-client-17` del repositorio
    PGDG** (como hace la guía de migración de Supabase) y el job falla si `pg_dump --version` < 17.
-4. **Rol de solo lectura:** `backup_reader` (`docs/SQL_T3_rol_respaldo.sql`): `LOGIN BYPASSRLS`, solo
+4. **Rol de solo lectura:** `backup_reader` (`docs/sql/SQL_T3_rol_respaldo.sql`): `LOGIN BYPASSRLS`, solo
    `SELECT` en `public` (+ privilegios por defecto para tablas futuras), `default_transaction_read_only`,
    `statement_timeout` 120 s. **Por qué `BYPASSRLS`:** las 6 tablas tienen RLS sin políticas; `pg_dump`
    corre con `row_security = off` y, sin `BYPASSRLS`, **falla** en vez de volcar vacío (correcto: nunca
@@ -2415,7 +2415,7 @@ Dos ramas independientes: **auditoría** (3.1–3.11) y **respaldo** (3.12–3.1
 3.12–3.15 primero (proteger los datos antes de añadir escrituras), pero ninguna depende de la otra.
 Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano.
 
-- [x] **3.1 — 👤 Jean corre `docs/SQL_T3_auditoria.sql` y se registra el resultado**
+- [x] **3.1 — 👤 Jean corre `docs/sql/SQL_T3_auditoria.sql` y se registra el resultado**
   - Modelo: **Haiku** — solo registro en este archivo; el DDL ya está escrito y revisado en el plan.
   - Archivos: este informe.
   - Cambio: Jean corre el script en el SQL Editor de `fact-elect-vet`; pega V1–V5. Se anota en §7.3/§R.
@@ -2694,7 +2694,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 - [x] **3.10 — Lectura admin (`GET /api/audit-events`) + consultas SQL documentadas**
   - Modelo: **Opus** — nueva regla de autorización en `proxy.ts`. Salvaguarda: `/code-review high`.
   - Archivos: `src/services/auditLog.ts` (`listAuditEvents`), `src/app/api/audit-events/route.ts`
-    (nuevo), `src/proxy.ts` + tests; `docs/SQL_T3_auditoria.sql` (sección «Consultas»: últimos 7 días,
+    (nuevo), `src/proxy.ts` + tests; `docs/sql/SQL_T3_auditoria.sql` (sección «Consultas»: últimos 7 días,
     por consulta, liberaciones admin, rechazos de Siigo por semana).
   - Cambio: §7.2-A9. Filtros validados con Zod `.strict()`; `limit ≤ 200`; orden `id DESC`; BD caída →
     503, nunca lista vacía.
@@ -2714,7 +2714,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     fila; no puede retener una de las 5 conexiones del pool que usan las rutas fiscales); fallo → `ROLLBACK`,
     conexión descartada (`release(true)`) y excepción → la ruta responde **503** `audit_unavailable` **sin** clave
     `events` (nunca lista vacía); el log lleva solo el SQLSTATE/código (`42P01`, `57014`, `ECONNREFUSED`), nunca el
-    mensaje. Leer no genera evento (no está en la tabla de §7.2-A1). `docs/SQL_T3_auditoria.sql`: sección
+    mensaje. Leer no genera evento (no está en la tabla de §7.2-A1). `docs/sql/SQL_T3_auditoria.sql`: sección
     «Consultas» Q1 últimos 7 días, Q2 por consulta, Q3 liberaciones admin con `previousStatus`, Q4 por semana
     (lunes, hora Bogotá) y documento: `rechazos_siigo` (`outcome = 'failed'`), `rechazos_dian` (`code =
     'Rejected'`), `inciertos`. Tests: ruta (empleado 403 y anónimo 401 sin leer la tabla; admin 200 con forma
@@ -2747,7 +2747,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
     `next build` ✅.
 
 - [x] **3.12 — 👤 Rol `backup_reader`, clave `age` y secretos de GitHub**
-  - Modelo: **Haiku** — solo registro; el SQL ya está escrito (`docs/SQL_T3_rol_respaldo.sql`).
+  - Modelo: **Haiku** — solo registro; el SQL ya está escrito (`docs/sql/SQL_T3_rol_respaldo.sql`).
   - Archivos: este informe.
   - Cambio (Jean, a mano): (1) correr el PASO 1 del SQL; (2) generar la contraseña fuera de Supabase,
     correr solo el `ALTER ROLE … PASSWORD` y borrar el snippet; (3) `age-keygen -o clave-respaldo.txt`
@@ -3114,7 +3114,7 @@ a la vez (cupo). Sin DDL solo cabría «encontrado → cerrar», que no cumple e
 
 ### 8.2 Diseño
 
-**A. DDL (`docs/SQL_T6_reconciliacion.sql`, idempotente, lo corre Jean).**
+**A. DDL (`docs/sql/SQL_T6_reconciliacion.sql`, idempotente, lo corre Jean).**
 1. **Urgente, independiente de T6:** `ALTER TABLE invoice_claims DROP CONSTRAINT IF EXISTS invoice_claims_status_check, ADD CONSTRAINT invoice_claims_status_check CHECK (status IN ('pending','emitted','unknown','annulling','annulled'))`.
 2. Columnas: `attempt_started_at timestamptz NOT NULL DEFAULT now()` (backfill `= claimed_at`),
    `reconcile_checked_at timestamptz`, `reconcile_absent_count smallint NOT NULL DEFAULT 0`,
@@ -3224,7 +3224,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 
 - [x] **6.1 — SQL de T6 (CHECK de `annulling` + columnas) y test de forma**
   - Modelo: **Opus** — esquema de BD y estados de `invoice_claims`. Salvaguarda: `/code-review high`.
-  - Archivos: `docs/SQL_T6_reconciliacion.sql` (nuevo), `src/test/invoiceClaimsSchema.test.ts` (nuevo).
+  - Archivos: `docs/sql/SQL_T6_reconciliacion.sql` (nuevo), `src/test/invoiceClaimsSchema.test.ts` (nuevo).
   - Cambio: §8.2-A (parte 1 separada y ejecutable sola, con su V1); test que exige cada `InvoiceClaimStatus` en el `CHECK`.
   - Aceptación: script idempotente (dos ejecuciones = mismo resultado, por lectura); el test falla si se quita
     `annulling` del SQL; gates.
@@ -3247,7 +3247,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
   - Aceptación: `CHECK` con 5 estados; 4 columnas; índice; `attempt_started_at` = `claimed_at` en filas viejas.
   - Commit: `docs: record T6 SQL verification`
   - Depende de: 6.1.
-  - **Hecho (2026-10-05):** el SQL de `docs/SQL_T6_reconciliacion.sql` se aplicó a producción (proyecto Supabase
+  - **Hecho (2026-10-05):** el SQL de `docs/sql/SQL_T6_reconciliacion.sql` se aplicó a producción (proyecto Supabase
     `fact-elect-vet`, `ulnjhviyjcexuvddfepq`) vía MCP de Supabase, por petición de Jean, en dos transacciones.
     - **Antes:** 4 claims `emitted`; CHECK con 4 estados (sin `annulling`) — coincide con lo medido en §8.1-B.
     - **V1:** `invoice_claims_status_check` = `status = ANY (ARRAY['pending','emitted','unknown','annulling','annulled'])` (5 estados).
@@ -3340,7 +3340,7 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
       ausencia ≥ 10 min antes (P6 exacto: dos escaneos ≥ 10 min separados) + inicio fiable; si no, registran esta
       ausencia (`not_proven` con el conteo). Con «≥ 2 ausencias + primera ≥ 10 min» en la fila, dos ausencias a
       t=0 y t=5 se liberaban a t=10 sin un tercer escaneo.
-    - **Postgres 16 real** (DDL de `scripts/verificar-lock-nc.ts` + `docs/SQL_T6_reconciliacion.sql`, código de
+    - **Postgres 16 real** (DDL de `scripts/verificar-lock-nc.ts` + `docs/sql/SQL_T6_reconciliacion.sql`, código de
       producción, 38 comprobaciones OK): 40 carreras de 2 leases → 0 claims compartidos (37 con un lease vacío); µs
       exactos; +1 µs en `attempt_started_at` → `claim_changed`; re-claim (`releaseClaimAsAdmin` + `acquire`) →
       `claim_changed` sin escribir, también con `closeFoundInvoice(pool)`; re-claim de `annulled` y nueva anulación
@@ -3711,7 +3711,7 @@ parciales (tienen su propia cola, `/api/credit-note-queue`).
 | B6 | NC total no aceptada por la DIAN (4.9) | `annulling` + `last_error` | fila | oculta | — |
 | B7 | **Factura anulada con NC `Accepted`** | `annulled` (re-facturable, `invoiceClaims.ts:44-50` y `:150-161`) | original → `Annulled` + fila de la NC, **ambas con el mismo `consultationId`** (`invoiceHistory.ts:174-193`) | **oculta para siempre** | **no se puede re-facturar desde la cola**: contradice el caso principal que justifica la NC («monto mal → anular → refacturar») |
 | B8 | Factura rechazada por la DIAN | `emitted` | fila `Rejected` | oculta | — (T11 la reconsultará) |
-| B9 | Fila de `invoices` **sin claim** (las 2 conocidas de antes del corte, `docs/SQL_T4_verificacion.sql` consulta 4) | — | fila | oculta | si la UI la mostrara, **`acquireInvoiceClaim` la aceptaría** (no hay claim) → **segunda factura DIAN**. Hoy solo la protege el filtro por historial del navegador |
+| B9 | Fila de `invoices` **sin claim** (las 2 conocidas de antes del corte, `docs/sql/SQL_T4_verificacion.sql` consulta 4) | — | fila | oculta | si la UI la mostrara, **`acquireInvoiceClaim` la aceptaría** (no hay claim) → **segunda factura DIAN**. Hoy solo la protege el filtro por historial del navegador |
 | B10 | `GET /api/invoice-history` falla y `localStorage` está vacío/viejo | — | — | consultas facturadas **reaparecen** como pendientes | 409 si hay claim; **doble factura en B9** |
 
 ⇒ El filtro de la cola es **del cliente, depende de una lista sin paginar y no conoce el claim**. Dos
@@ -3755,7 +3755,7 @@ dato de «quién la tiene abierta» existe en el servidor.
 
 ### 9.2 Diseño
 
-**A. DDL (`docs/SQL_T5_cola.sql`, idempotente, lo corre Jean) — tabla nueva, `invoice_claims` intacta.**
+**A. DDL (`docs/sql/SQL_T5_cola.sql`, idempotente, lo corre Jean) — tabla nueva, `invoice_claims` intacta.**
 
 Por qué **no** columnas en `invoice_claims`: el bloqueo se toma **antes** de que exista claim; meter una fila
 «en edición» en la tabla de claims choca con `acquireInvoiceClaim` (`ON CONFLICT … WHERE status = 'annulled'`:
@@ -3922,7 +3922,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **5.1 — SQL de T5 (tabla de bloqueo + índice de `invoices`) y test de forma**
   - Modelo: **Opus** — esquema de BD. Salvaguarda: `/code-review high`.
-  - Archivos: `docs/SQL_T5_cola.sql` (nuevo), `src/test/editLocksSchema.test.ts` (nuevo).
+  - Archivos: `docs/sql/SQL_T5_cola.sql` (nuevo), `src/test/editLocksSchema.test.ts` (nuevo).
   - Cambio: §9.2-A. Transacción con `lock_timeout`; V1–V4. Test de forma: el `CHECK` de `editing_role` contiene
     cada rol de `CredentialRole`; el de `editing_by` coincide con el regex de `X-Device-Id` (constante compartida);
     el SQL **no** contiene `invoice_claims` fuera de las consultas V (patrón `invoiceClaimsSchema.test.ts`).
@@ -3950,7 +3950,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 - [x] **5.2 — 👤 Jean corre el SQL y se registra el resultado (incl. medición B9)**
   - Modelo: **Haiku** — solo registro.
   - Archivos: este informe.
-  - Cambio: Jean corre `docs/SQL_T5_cola.sql` y pega V1–V4. **V3 decide la fila 4 de 9.2-B:** si hay
+  - Cambio: Jean corre `docs/sql/SQL_T5_cola.sql` y pega V1–V4. **V3 decide la fila 4 de 9.2-B:** si hay
     consultas con historial y sin claim **dentro** de la ventana de 5 días, se listan en §H.
   - Aceptación: tabla con 5 columnas y 3 `CHECK`; índice presente; V3 y V4 registrados.
   - Commit: `docs: record T5 SQL verification`
@@ -4399,7 +4399,7 @@ disponible). `Rejected` se re-consulta cada 24 h durante 30 días (por si se cor
 
 ### 10.2 Diseño
 
-**A. DDL (`docs/SQL_T11_estado_dian.sql`, idempotente, lo corre Jean).** Solo `invoices`; `invoice_claims` y el
+**A. DDL (`docs/sql/SQL_T11_estado_dian.sql`, idempotente, lo corre Jean).** Solo `invoices`; `invoice_claims` y el
 `CHECK` de `invoices.status` **no cambian** (`'Rejected'` ya es válido).
 - `stamp_requested boolean` (NULL = desconocido; filas viejas quedan NULL → **no candidatas**: las 6 de sandbox).
 - `document_kind text CHECK (document_kind IN ('invoice','credit_note','partial_credit_note'))` (NULL = legado).
@@ -4475,7 +4475,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
 
 - [x] **11.1 — SQL de T11 (columnas de estado DIAN en `invoices`) y test de forma** — (este commit), 2.763 tests
   - Modelo: **Opus** — esquema de BD e historial. Salvaguarda: `/code-review high`.
-  - Archivos: `docs/SQL_T11_estado_dian.sql` (nuevo), `src/test/invoicesDianSchema.test.ts` (nuevo).
+  - Archivos: `docs/sql/SQL_T11_estado_dian.sql` (nuevo), `src/test/invoicesDianSchema.test.ts` (nuevo).
   - Cambio: §10.2-A; backfill solo con evidencia; `lock_timeout = 5s`; V1–V4.
   - Aceptación: dos ejecuciones = mismo resultado; probado en Postgres 16 local con las 6 filas sintéticas del caso
     medido (4 con claim, 2 sin claim) → 4 `invoice`, 2 NULL, 0 `stamp_requested`; mutaciones (quitar un
@@ -4497,7 +4497,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Commit: `docs: record T11 SQL verification`
   - Depende de: 11.1.
   - **CORRECCIÓN (2026-10-06, verificado por Claude, solo lectura sobre `fact-elect-vet`):** `invoices` tiene **11 columnas**, **0 de las 8 de T11** y el índice `invoices_dian_refresh_idx` **no existe**. El «Resultado» de abajo (19 columnas, 5 CHECK, índice, V4) **no se corresponde con la base de producción**: o el SQL se corrió en otra base, o el registro se escribió sin ejecutarlo. **No se debe dar por aplicado.** Hasta que Jean lo corra en el SQL Editor y pegue V1–V4 reales, 11.6 y siguientes no pueden desplegarse (ningún código de `main` lee esas columnas hoy: grep sin resultados fuera de `queueState`/`creditNoteClaims`, que solo usan la razón `dian_rejected`).
-  - **Aplicado y verificado (2026-10-06, por Claude a petición de Jean, proyecto `fact-elect-vet` `ulnjhviyjcexuvddfepq`):** antes: 11 columnas, 0 nuevas, sin índice (confirma la corrección). Aplicado con `apply_migration` (`t11_invoices_dian_status_columns`) = el contenido de `docs/SQL_T11_estado_dian.sql` sin `BEGIN/COMMIT` ni V-consultas. V1 = **19 columnas** (las 8 nuevas con tipos y nullability esperados; `dian_check_count` smallint NOT NULL DEFAULT 0) ✅; V2 = **5 CHECK** (`invoices_status_check` intacto con 4 valores + `document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count` ≥ 0) ✅; V3 = `invoices_dian_refresh_idx` parcial (`dian_checked_at NULLS FIRST WHERE stamp_requested AND status IN ('Draft','Rejected')`) ✅; V4 = `invoice/Draft/NULL` = 4, `NULL/Draft/NULL` = 2, 0 con destino, 0 con chequeo ✅. 11.6 y siguientes ya pueden desplegarse.
+  - **Aplicado y verificado (2026-10-06, por Claude a petición de Jean, proyecto `fact-elect-vet` `ulnjhviyjcexuvddfepq`):** antes: 11 columnas, 0 nuevas, sin índice (confirma la corrección). Aplicado con `apply_migration` (`t11_invoices_dian_status_columns`) = el contenido de `docs/sql/SQL_T11_estado_dian.sql` sin `BEGIN/COMMIT` ni V-consultas. V1 = **19 columnas** (las 8 nuevas con tipos y nullability esperados; `dian_check_count` smallint NOT NULL DEFAULT 0) ✅; V2 = **5 CHECK** (`invoices_status_check` intacto con 4 valores + `document_kind`, `dian_status_raw` ≤ 50, `dian_errors` ≤ 2.000, `dian_check_count` ≥ 0) ✅; V3 = `invoices_dian_refresh_idx` parcial (`dian_checked_at NULLS FIRST WHERE stamp_requested AND status IN ('Draft','Rejected')`) ✅; V4 = `invoice/Draft/NULL` = 4, `NULL/Draft/NULL` = 2, 0 con destino, 0 con chequeo ✅. 11.6 y siguientes ya pueden desplegarse.
   - **Resultado (2026-10-06, proyecto `fact-elect-vet`) — NO VERIFICADO, ver corrección:** SQL aplicado vía SQL Editor de Supabase (idempotente; segunda ejecución no pisa nada). V1 = **19 columnas** (11 originales + 8 nuevas: `stamp_requested`, `document_kind`, `target_invoice_id`, `dian_status_raw`, `dian_checked_at`, `dian_check_count`, `dian_status_changed_at`, `dian_errors`), con tipos correctos (boolean, text, smallint, timestamptz) y nullability ✅; V2 = **5 CHECK constraints** nombrados (status con 4 valores + `invoices_document_kind_check` con 3 valores + `invoices_dian_status_raw_check` ≤ 50 + `invoices_dian_errors_check` ≤ 2.000 + `invoices_dian_check_count_check` ≥ 0) ✅; V3 = **índice parcial** `invoices_dian_refresh_idx` (dian_checked_at NULLS FIRST, WHERE stamp_requested AND status IN ('Draft', 'Rejected')) ✅; V4 = recuento por tipo/estado/envío: 4 filas con `document_kind='invoice'`/`status='Draft'`/`stamp_requested=NULL`, 2 con `document_kind=NULL`/`status='Draft'`/`stamp_requested=NULL`, 0 con `target_invoice_id` (todavía), 0 con `dian_checked_at` ✅. Ningún código que lea las columnas nuevas se deploya antes de este punto.
 
 - [x] **11.3 — Script de medición de `stamp` y `/stamp/errors` (P-1)**
@@ -5032,7 +5032,7 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests
 
 | Pieza | Estado | Dónde está en el código |
 |---|---|---|
-| Columnas de estado DIAN en `invoices` (8) + índice parcial, aplicadas y verificadas en producción | ✅ | `docs/SQL_T11_estado_dian.sql`; V1–V4 en 11.2 |
+| Columnas de estado DIAN en `invoices` (8) + índice parcial, aplicadas y verificadas en producción | ✅ | `docs/sql/SQL_T11_estado_dian.sql`; V1–V4 en 11.2 |
 | Escritura en origen de `stamp_requested`/`document_kind`/`target_invoice_id` | ✅ | 11.6 (`invoiceHistory.ts`, `invoiceHistoryStore.ts`) |
 | Lector crudo de `stamp` y de `/stamp/errors` (parser permisivo, ≤ 2.000 car.) | ✅ | `src/services/siigoDianStatus.ts` |
 | Decisión pura fail-closed (`Accepted` solo con CUFE/CUDE; `Rejected` solo si el texto es `Rejected`; monótona) | ✅ | `src/mappers/dianStatus.ts` |
@@ -5178,7 +5178,7 @@ laxa).
   timeout; caché en el `catalog_mapping` o en memoria según tamaño medido).
 - `catalog_mapping` gana `defaultCity {countryCode, stateCode, cityCode}` y `defaultFiscalResponsibility`
   (por defecto `R-99-PN`), elegidos por un admin en Ajustes. Campos con `.default(null)` en el JSON ⇒ **sin DDL** si
-  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo). **Verificado en 9.9: falso** — `catalog_mapping` usa columnas propias (`document_type_id`, `seller_id`…), así que hubo DDL: `docs/SQL_T9_ciudad_responsabilidad.sql`.
+  la tabla guarda el mapeo como JSON (se verifica en 9.9 antes de tocarlo). **Verificado en 9.9: falso** — `catalog_mapping` usa columnas propias (`document_type_id`, `seller_id`…), así que hubo DDL: `docs/sql/SQL_T9_ciudad_responsabilidad.sql`.
 - Ciudad por cliente: el texto `city` de Provet se busca **exacto normalizado** (sin tildes, minúsculas) en el
   catálogo; 1 coincidencia ⇒ preseleccionada; 0 o >1 ⇒ `defaultCity` preseleccionada y **visible** en el drawer para
   que la recepcionista la confirme o cambie. Nunca se elige por similitud.
@@ -5669,7 +5669,7 @@ revisión y la emisión real siguen pendientes (abajo).
 | Persona/Empresa desde Provet + control en el drawer | ✅ | `isQueueCustomerCompany` (`consultationQueue.ts:72`), `customerIdentity`/`formIdentity` (`:439,456`); `siigo.ts:168-180` (9.6, 9.7) |
 | Nombres con dos apellidos sin `splitName` | ✅ | `buildCustomerName` (`customerNormalizer.ts:105`) con `person_names` de Provet o del drawer (9.6, 9.7) |
 | `address.city` + `fiscal_responsibilities` | ✅ con desvío | Listas **propias cerradas** (`customerFiscalCatalog.ts`), no `GET /v1/cities`/`/v1/fiscal-responsibilities` (404 en producción, 9.1); `customerAddress.ts:24-35`; `siigo.ts:151-165` (9.9, 9.10) |
-| Defaults de ciudad/responsabilidad por admin | ✅ | `settings/mapping/page.tsx` (selects), columnas de `docs/SQL_T9_ciudad_responsabilidad.sql` aplicadas (9.9, 9.10) |
+| Defaults de ciudad/responsabilidad por admin | ✅ | `settings/mapping/page.tsx` (selects), columnas de `docs/sql/SQL_T9_ciudad_responsabilidad.sql` aplicadas (9.9, 9.10) |
 | Consumidor final | ❌ por decisión | Respuesta 1 de §11.5 = no (9.8). `222222222222` pasa como CC con correo |
 | Mensajes de error por código | ⚠️ parcial | Entradas en `errorTranslator.ts` (9.11); **ningún código las emite** (ver abiertos) |
 | §1B por guard | ✅ | Escrito en 9.3, 9.5, 9.6; 9.7 lo cita para no bloquear `Company` + CC |
@@ -6718,7 +6718,7 @@ nocturno se pone rojo; y el respaldo pasará a contener hashes scrypt (ya va cif
 
 ### 13.2 Diseño
 
-**A. Esquema (`docs/SQL_T8_identidad.sql`, idempotente, aditivo, 👤 Jean lo aplica).**
+**A. Esquema (`docs/sql/SQL_T8_identidad.sql`, idempotente, aditivo, 👤 Jean lo aplica).**
 
 ```text
 staff_users
@@ -6855,13 +6855,13 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
 
 - [x] **8.1 — SQL de identidad**
   - Modelo: **Opus** — esquema de BD. `/code-review high` sobre el SQL.
-  - Archivos: `docs/SQL_T8_identidad.sql` (nuevo).
+  - Archivos: `docs/sql/SQL_T8_identidad.sql` (nuevo).
   - Cambio: §13.2-A completo, idempotente, con reversión y verificación V1–Vn. Sin datos: ningún usuario se crea en SQL.
   - Aceptación: corre dos veces sin error en una BD local con el DDL de producción (`pg_dump --schema-only`); RLS en
     `staff_users`; el código actual pasa sus tests contra el esquema nuevo (columnas `NULL`).
   - Commit: `docs(sql): add staff users and actor columns for T8`
   - Depende de: —. **👤 Jean lo aplica** (fase 0) antes de desplegar 8.6.
-  - **Resultado (2026-10-12):** `docs/SQL_T8_identidad.sql` + `src/test/staffUsersSchema.test.ts` (8 tests de forma).
+  - **Resultado (2026-10-12):** `docs/sql/SQL_T8_identidad.sql` + `src/test/staffUsersSchema.test.ts` (8 tests de forma).
     BD local: Postgres **16.14** con el esquema `public` de producción **reconstruido desde el catálogo** (leído por el
     MCP de Supabase, solo lectura; producción es 17.6 — no se hizo `pg_dump`: no hay `DATABASE_URL` en esta sesión) +
     `SQL_T3_auditoria.sql` + `SQL_T5_cola.sql`. Medido: **2 corridas sin error, V1–V7 idénticos**; código actual contra
@@ -7558,7 +7558,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, **3.895 tests (1
 
 | Pieza | Estado | Dónde está en el código |
 |---|---|---|
-| Tabla `staff_users` + scrypt 2^17 (OWASP) con rehash | ✅ | `docs/SQL_T8_identidad.sql`; `passwordHash.ts:68` (`N: 131072`); `staffUserStore.ts` |
+| Tabla `staff_users` + scrypt 2^17 (OWASP) con rehash | ✅ | `docs/sql/SQL_T8_identidad.sql`; `passwordHash.ts:68` (`N: 131072`); `staffUserStore.ts` |
 | Alta, reseteo, baja, reactivación y cierre de sesiones | ✅ solo script | `scripts/usuarios.ts` (la temporal solo a TTY, solo el hash a la BD). Panel web (8.22) **aplazado** (pregunta 3) |
 | Login por persona, mismo mensaje y una derivación por intento | ✅ | `auth.ts` (solo `staff_users`: fila activa o señuelo); `login/page.tsx` |
 | Rate limit por email (5/15 min) **e** IP (30/15 min), atómico, con purga | ✅ | `mappers/loginRateLimit.ts:16-17`; `loginRateLimitStore.ts` (`FOR UPDATE` IP→email, purga con `SKIP LOCKED`); `clientIp.ts` (`x-real-ip`) |
@@ -7779,7 +7779,7 @@ en el paso 1 porque ese análisis es de Next 14).
 
 **E. README.** Reescrito desde el código, no desde el README actual: variables = salida del grep de `process.env`
 (14.1-C) con su lector; scripts de `package.json`; versiones de `package.json`; estructura real (`proxy.ts`,
-`services/`, `mappers/`, `schemas/`, `hooks/`, `docs/SQL_*.sql`); operación (usuarios con `scripts/usuarios.ts`,
+`services/`, `mappers/`, `schemas/`, `hooks/`, `docs/sql/SQL_*.sql`); operación (usuarios con `scripts/usuarios.ts`,
 cron de GitHub Actions, respaldo de T3, `RESTAURACION_T3.md`). Sin afirmaciones normativas sin fuente. Test barato:
 cada variable nombrada en el README tiene un lector en `src/` o `scripts/` (y viceversa, con lista de exclusiones
 explícita).
@@ -9404,7 +9404,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
   - Commit: `chore(scripts): read-only Provet payments probe (P.0c)`.
 - [ ] **P.1 — «Facturada en Siigo Nube»: registrar una factura hecha a mano** — Modelo: **Opus** (+ `/code-review high`)
   - **Urgente: bloquea C-18** (`DISENO_PAGOS.md` §5). No depende de P.0.
-  - Archivos: `docs/SQL_P1_claim_external.sql` (nuevo: `CHECK` de `invoice_claims.status` + `'external'`),
+  - Archivos: `docs/sql/SQL_P1_claim_external.sql` (nuevo: `CHECK` de `invoice_claims.status` + `'external'`),
     `src/services/invoiceClaims.ts` (`registerExternalInvoice` con el mismo `INSERT … ON CONFLICT` que la emisión),
     `src/app/api/invoices/external/route.ts` (nuevo: `GET /v1/invoices?name=` en Siigo, exige documento del cliente
     igual; total distinto ⇒ motivo obligatorio), `src/mappers/auditEvent.ts` (`invoice.external`), estado de cola
@@ -9426,7 +9426,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
   - Tests: `paymentPlan.test.ts` (nuevo), `provetToSiigo.test.ts`.
   - Commit: `feat(payments): payment plan model with server-grade validation (P.2)`.
 - [ ] **P.3 — Ruta de emisión, historial y auditoría con varios pagos** — Modelo: **Opus** (+ `/code-review high`)
-  - Archivos: `docs/SQL_P3_invoice_payments.sql` (columna `invoices.payments jsonb NULL`), `src/app/api/invoices/route.ts`
+  - Archivos: `docs/sql/SQL_P3_invoice_payments.sql` (columna `invoices.payments jsonb NULL`), `src/app/api/invoices/route.ts`
     (repite V1–V5 con mapeo y total del servidor; `historyPaymentMethod` deja de leer solo `payments[0]`),
     `src/services/invoiceHistoryStore.ts`, `src/mappers/auditEvent.ts` (`detail.payments` compacto).
   - Aceptación: payload con Σ ≠ total o id no mapeado ⇒ 400 **antes** del claim (no gasta Idempotency-Key); historial
@@ -9470,7 +9470,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
   - Commit: `feat(payments): detect Siigo advances and route to Siigo Nube (P.7)`.
 - [ ] **P.8 — Cruzar anticipos desde la app (CONDICIONAL: rama A, «sí» de Jean tras P.0)** — Modelo: **Opus** (+ `/code-review high`)
   - Solo si P.0a/P.0b prueban un mecanismo de API que nombra el RC y Jean lo aprueba con el volumen de J1.
-  - Archivos: `docs/SQL_P8_advance_applications.sql` (tabla con índice único parcial por `voucher_id`), servicio de
+  - Archivos: `docs/sql/SQL_P8_advance_applications.sql` (tabla con índice único parcial por `voucher_id`), servicio de
     apartado en la **misma transacción** que el claim, cercado por intento (M.2a), reconciliador.
   - Aceptación: suite `.pg`: 25 intentos de aplicar el mismo RC a 25 consultas ⇒ 1 ganador; liberación solo con 4xx
     probado o ausencia probada; riesgo residual del cruce manual simultáneo documentado y aceptado por Jean.
@@ -9714,7 +9714,7 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
   - Aceptación: tabla en `docs/apis/EVIDENCIA_APIS.md` §1.18; rama A/B/C/D elegida con evidencia.
   - Commit: `chore(scripts): sandbox probe for crossing Siigo advances (P2.1)`.
 - [ ] **P2.2 — Espejo de RC de anticipo** — Modelo: **Opus** + `/code-review high` (alimenta datos fiscales)
-  - Archivos: `docs/SQL_P2_siigo_advances.sql` (tabla + RLS + índice `(customer_identification) WHERE balance > 0`),
+  - Archivos: `docs/sql/SQL_P2_siigo_advances.sql` (tabla + RLS + índice `(customer_identification) WHERE balance > 0`),
     `src/services/siigoVouchers.ts` (solo `GET`, cursor `updated_start`, presupuesto 100/min compartido),
     `src/app/api/advances/sync/route.ts` (`cronAuth`, como `api/claims/reconcile`) + `.github/workflows/sync-advances.yml`
     (cada 5–15 min en horario de recepción; el mínimo real de GitHub Actions es 5 min y no está garantizado), botón «Actualizar».
@@ -9728,7 +9728,7 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
     posibles ⇒ ninguna preselección). Plan de 1 pago directo ⇒ payload **byte a byte** igual al de hoy.
   - Tests: `paymentPlan.test.ts`, `advanceMatch.test.ts`. Commit: `feat(payments): advance payment plan and validation (P2.3)`.
 - [ ] **P2.4 — Reservas de anticipo en el claim** — Modelo: **Opus** + `/code-review high`
-  - Archivos: `docs/SQL_P2_advance_reservations.sql`, `src/services/invoiceClaims.ts`, `src/services/claimReconciler.ts`.
+  - Archivos: `docs/sql/SQL_P2_advance_reservations.sql`, `src/services/invoiceClaims.ts`, `src/services/claimReconciler.ts`.
   - Aceptación (**Postgres real**, suite `.pg` como M.1/M.10): 25 consultas compiten por el mismo RC ⇒ Σ reservado ≤
     saldo; 2 PCs con RC cruzados en orden inverso ⇒ sin interbloqueo; liberación solo con 4xx probado o ausencia
     probada; cerca por intento.
@@ -9998,7 +9998,7 @@ Jean · **NO LO SÉ**.
 | Pieza | Decisión (recomendada; las abiertas en §19.5) |
 |---|---|
 | Valor | **`billing_start_at timestamptz`** (día **y** hora, COT en pantalla). Se fija al hacer C-11. Día solo dejaría la mañana del corte en zona gris |
-| Dónde | Tabla nueva **`app_settings`** (una fila `id = 1`, `CHECK (id = 1)`, `updated_at`, `updated_by`), RLS como el resto (`docs/SQL_F_fecha_corte.sql`). No se mezcla con `credentials_config` (otro ciclo de vida) |
+| Dónde | Tabla nueva **`app_settings`** (una fila `id = 1`, `CHECK (id = 1)`, `updated_at`, `updated_by`), RLS como el resto (`docs/sql/SQL_F_fecha_corte.sql`). No se mezcla con `credentials_config` (otro ciclo de vida) |
 | Quién | Solo admin (`routeAuthz`), `PUT /api/settings/billing-start`; evento **`config.billing_start`** en `audit_events` con valor anterior y nuevo |
 | Regla (pura, `src/mappers/billingCutoff.ts`) | `classify(finalizedAt, cutoff)` → `before` \| `after` \| `unknown`. Campo `finalizedAt` = el que diga F.0. **`unknown` (sin campo o ilegible) no se ofrece** (falla cerrada), con rótulo propio «Sin fecha de finalización en Provet» |
 | Sin fecha de corte guardada | **Pruebas:** todo como hoy. **Producción:** «Emitir» rechazado en servidor (`billing_start_missing`, 409, antes del claim). Falla cerrada |
@@ -10045,7 +10045,7 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 | # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / tests |
 |---|---|---|---|---|---|
 | **F.0** | Medición solo lectura (Provet + Siigo de producción) | `scripts/medir-corte-app.ts` (**ya en este commit**; 6 llamadas Provet, ≤ 13 Siigo, topes en código) | **Sonnet** (interpretar) | no | 👤 Jean corre `npx tsx --env-file=.env.local scripts/medir-corte-app.ts --consulta=16471 --fv=FV-3-19861`, pega la salida; Claude la registra en `docs/apis/EVIDENCIA_APIS.md` §1.19 / §2.15. Fija: campo de finalización, filtros que sirven, si el listado trae documento/total/fecha, tamaño de la ventana. Luego C-19 |
-| **F.1** | Fecha de corte: tabla, store, ruta admin, auditoría | `docs/SQL_F_fecha_corte.sql`, `src/services/billingStartStore.ts`, `src/app/api/settings/billing-start/route.ts`, `src/mappers/auditEvent.ts` | **Opus** | **sí** (gobierna la emisión) | No admin → 403; valor inválido/futuro lejano → 400; evento `config.billing_start` con antes/después; test `.pg` de la fila única |
+| **F.1** | Fecha de corte: tabla, store, ruta admin, auditoría | `docs/sql/SQL_F_fecha_corte.sql`, `src/services/billingStartStore.ts`, `src/app/api/settings/billing-start/route.ts`, `src/mappers/auditEvent.ts` | **Opus** | **sí** (gobierna la emisión) | No admin → 403; valor inválido/futuro lejano → 400; evento `config.billing_start` con antes/después; test `.pg` de la fila única |
 | **F.2** | Regla pura de corte + campo `finalizedAt` en la cola | `src/mappers/billingCutoff.ts`, `src/schemas/provetApi.ts`, `src/mappers/provetToQueue.ts`, `src/mappers/queueState.ts` | **Opus** | sí | Tests: antes/igual/después del corte (borde exacto al minuto, COT vs UTC), campo ausente → `unknown`, Draft/Voided sin cambios, NC sin cambios |
 | **F.3** | Corte en servidor | `src/app/api/invoices/route.ts` | **Opus** | **sí** | Producción sin corte → 409 `billing_start_missing`; consulta `before`/`unknown` → 409 `before_billing_start`; ambos **antes del claim** (test: ninguna fila en `invoice_claims`, ningún POST a Siigo) |
 | **F.4a** | Mockup | `docs/ui/mockups/12-corte-y-siigo.html` (Ajustes: tarjeta de corte; cola: sección «Anterior al inicio de la app», fila «Ya facturada en Siigo», «Posible…», diálogo) | **Sonnet** | no | «sí» de Jean por pantalla |
@@ -10127,7 +10127,7 @@ cerrada) como vistas buenas. Ninguna otra Q afecta a F.1.
 
 | Pieza | Qué quedó |
 |---|---|
-| SQL | `docs/SQL_F_fecha_corte.sql`: `app_settings` (`id = 1` con `CHECK`, `billing_start_at timestamptz` nulo, `updated_at`, `updated_by` → `staff_users` `ON DELETE SET NULL`), **fila sembrada**, RLS + `REVOKE`. Idempotente: no borra una fecha ya fijada. **👤 Correr antes de desplegar F.1** (V1–V4) |
+| SQL | `docs/sql/SQL_F_fecha_corte.sql`: `app_settings` (`id = 1` con `CHECK`, `billing_start_at timestamptz` nulo, `updated_at`, `updated_by` → `staff_users` `ON DELETE SET NULL`), **fila sembrada**, RLS + `REVOKE`. Idempotente: no borra una fecha ya fijada. **👤 Correr antes de desplegar F.1** (V1–V4) |
 | Store | `src/services/billingStartStore.ts`: `readBillingStart`, `writeBillingStart({ at, expected, staffUserId })`. Solo `UPDATE` (nunca `INSERT`); «antes» leído con `SELECT … FOR UPDATE`. Errores: `row_missing`, `conflict` (con el valor actual), `query_failed` (antes del COMMIT, revertido), `commit_unknown` |
 | Ruta | `GET /api/settings/billing-start` (cualquier sesión) · `PUT` (solo admin, también en `proxy.ts`). Cuerpo `{ billingStartAt, expectedBillingStartAt }`, ambos ISO **con zona**; sin borrar (null no se acepta) |
 | Respuestas | 400 `invalid_payload` · 400 `billing_start_out_of_range` (fuera de **[ahora − 1 d, ahora + 7 d]**) · 409 `billing_start_conflict` (otro admin lo cambió; trae `current`) · 503 `settings_missing` / `storage_unavailable` (no se escribió nada) · 500 `storage_error` (el COMMIT pudo entrar) · GET nunca responde «sin corte» si no pudo leer |
@@ -10194,7 +10194,7 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.2b del PLAN» de 
 o la liberación de un claim sobre una fila facturable se ve en el sondeo de Provet (20 s), no en 5–10 s. Las filas con
 claim (EN_PROCESO, FACTURADO, ERROR) siguen al ritmo de 5–10 s.
 
-**Antes de desplegar F.2b:** `docs/SQL_F_fecha_corte.sql` aplicado (ya era requisito de F.1). Sin la fila, la cola
+**Antes de desplegar F.2b:** `docs/sql/SQL_F_fecha_corte.sql` aplicado (ya era requisito de F.1). Sin la fila, la cola
 entera queda «Sin verificar» (`unavailable`) también en Pruebas.
 
 `/code-review high`: 9 hallazgos. Aplicados 8: #1 (datos del sondeo ligero sin caducidad → 60 s), #3 (la lectura del
@@ -10258,7 +10258,7 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.4 del PLAN» de J
 | Cola | Filtro nuevo **«Anterior al inicio de la app (N)»** (solo se ofrece con N > 0 o si está elegido). «Por facturar» y su conteo ya no incluyen `FUERA_DE_CORTE`; «Todas» no oculta nada. Esas filas no dibujan el botón «Facturar». Vacío y subtítulo propios |
 | Tests | +27: mapper (hora, bordes, ida y vuelta, fallos), tarjeta (no afirma nada antes de leer), cola (conteos, filtro, segmento condicional) |
 
-Pendiente de verificación manual (👤): ver la tarjeta y el filtro en un navegador con la tabla `app_settings` creada (`docs/SQL_F_fecha_corte.sql`); el render estático no cubre los estados tras la lectura.
+Pendiente de verificación manual (👤): ver la tarjeta y el filtro en un navegador con la tabla `app_settings` creada (`docs/sql/SQL_F_fecha_corte.sql`); el render estático no cubre los estados tras la lectura.
 
 Siguiente: **F.5** (regla pura de coincidencia con Siigo).
 
@@ -10387,7 +10387,7 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 | Regla para recepción | `CORTE_PRODUCCION.md` §7: §19.2-C reescrita con los textos que la cola y el diálogo muestran de verdad, la regla del consumidor final (solo marca de cola) y los límites conocidos (R-F2, > 300 FV, retraso de 5 min) |
 | `docs/PROJECT_STATE.md` | Entrada en `## Last Update` |
 
-👤 **Pendiente: Jean aprueba el texto de §7** (criterio de aceptación de F.9) antes de dárselo a recepción. 👤 También sigue sin hacer: correr `docs/SQL_F_fecha_corte.sql` y ver la UI de F.4/F.7 en un navegador.
+👤 **Pendiente: Jean aprueba el texto de §7** (criterio de aceptación de F.9) antes de dárselo a recepción. 👤 También sigue sin hacer: correr `docs/sql/SQL_F_fecha_corte.sql` y ver la UI de F.4/F.7 en un navegador.
 
 **Fase F completa en código y docs. C-11 sigue bloqueada hasta que F.1–F.8 estén en `main` y desplegadas.**
 
@@ -10682,7 +10682,7 @@ Gates de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx
 | P4.1 | Medición 16/17 (solo GET Provet + Siigo producción) | `scripts/medir-p4-formas-pago.ts` (nuevo; patrón `medir-pagos-provet.ts`, ≤ 60/min, tope en código, sin datos personales) | **Sonnet** | no | Tabla tipo/método Provet → forma Siigo con ≥ 3 coincidencias por tipo; `docs/apis/EVIDENCIA_APIS.md` §2.16 |
 | P4.2 | Sonda sandbox S1–S3 (+S4/S5) | `scripts/probar-p4-recibos-sandbox.ts` + `.test.ts` (solo guardas) | **Opus** | **sí** (escribe en Siigo) | Tabla en `docs/apis/EVIDENCIA_APIS.md` §1.20; **cada corrida con «sí» de Jean** |
 | P4.3 | Lector de pagos de Provet | `src/services/provetPayments.ts` (nuevo: `/invoicepayment/?invoice__in=` + `/unallocatedpayment/{id}/`, Σ = total al centavo o error; negativos y cancelados incluidos; tipo/método desconocido ⇒ `unmapped`, nunca descartado) | **Opus** | **sí** | Tests con los 21 pagos medidos (formas anonimizadas): Σ ≠ total ⇒ bloqueo; prepago repartido en 2 facturas usa el valor **aplicado**; 429 ⇒ `RateLimitWait` |
-| P4.4 | Mapeo forma Provet → forma Siigo | `docs/SQL_P4_payment_map.sql`, `src/services/paymentMapStore.ts`, ruta admin | **Opus** (store, ruta) | **sí** | Solo admin; formas Siigo con vencimiento rechazadas (excepto Crédito en C3); evento de auditoría; `.pg`: 2 admins guardando a la vez ⇒ 1 gana |
+| P4.4 | Mapeo forma Provet → forma Siigo | `docs/sql/SQL_P4_payment_map.sql`, `src/services/paymentMapStore.ts`, ruta admin | **Opus** (store, ruta) | **sí** | Solo admin; formas Siigo con vencimiento rechazadas (excepto Crédito en C3); evento de auditoría; `.pg`: 2 admins guardando a la vez ⇒ 1 gana |
 | P4.4-UI | Pantalla de mapeo de formas de pago | `src/components/PaymentMapping.tsx` | **Sonnet** | no | Muestra «sin mapear» y bloquea; teclado |
 | P4.5 | Plan de pagos desde Provet + validación | `src/mappers/paymentPlan.ts` (V1–V5 de §17, centavos), `src/mappers/provetToSiigo.ts` | **Opus** | **sí** | Plan de 1 pago ⇒ payload **byte a byte** igual al de hoy; 3 formas; forma sin mapear ⇒ bloqueo; cambio de `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1 en el mismo commit con la palabra de Jean |
 | P4.6 | Emisión con varios pagos | `src/app/api/invoices/route.ts` (relee pagos de Provet en el servidor, nunca los del navegador; antes del claim), `invoices.payments jsonb`, `auditEvent.ts` | **Opus** | **sí** | Ruta real + Siigo falso (patrón M.10): Σ ≠ total ⇒ 400 sin claim; Provet ilegible ⇒ 503 sin claim; `.pg`: 2 PCs emiten la misma consulta ⇒ 1 FV |
@@ -10694,7 +10694,7 @@ Gates de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx
 | # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
 |---|---|---|---|---|---|
 | P4.9 | FV con forma Crédito | `provetToSiigo.ts` (`due_date` = fecha FV en hora de Colombia) | **Opus** | **sí** | Payload con 1 línea Crédito; NC de esa FV bloqueada (P4.13) |
-| P4.10 | Líneas de recibo y su llave | `docs/SQL_P4_receipt_lines.sql` (`(consultation_id, attempt_key, line_no)` único; estado `pending\|created\|failed`, `voucher_id`), `src/services/receiptLines.ts` | **Opus** | **sí** | `.pg` en Postgres real: 25 intentos simultáneos de crear el RC de la misma línea ⇒ **1** POST; cercado por intento (M.2a); `Idempotency-Key` por línea; un 500 ⇒ clave nueva **solo** tras ausencia probada |
+| P4.10 | Líneas de recibo y su llave | `docs/sql/SQL_P4_receipt_lines.sql` (`(consultation_id, attempt_key, line_no)` único; estado `pending\|created\|failed`, `voucher_id`), `src/services/receiptLines.ts` | **Opus** | **sí** | `.pg` en Postgres real: 25 intentos simultáneos de crear el RC de la misma línea ⇒ **1** POST; cercado por intento (M.2a); `Idempotency-Key` por línea; un 500 ⇒ clave nueva **solo** tras ausencia probada |
 | P4.11 | Saga FV → RC | `route.ts` (FV en la petición; RC en segundo paso), `src/services/siigoVouchers.ts` (POST + GET) | **Opus** | **sí** | Siigo falso: respuesta perdida en cada POST ⇒ 1 FV y 1 RC por línea; RC fallido ⇒ `receipt_pending` y la consulta sale de la cola |
 | P4.12 | Reconciliador de recibos pendientes | `src/services/receiptReconciler.ts`, enganche a `api/claims/reconcile` | **Opus** | **sí** | Busca el RC por marca en `observations` (requiere `created_start` medido) antes de repetir; `.pg`: reconciliador + petición en vivo a la vez ⇒ 1 RC |
 | P4.13 | Bloqueo de NC de FV con recibos + UI «Recibo pendiente» | `creditNoteQueueView.ts`, rutas de NC (servidor), `QueueCells.tsx` | **Opus** (bloqueo) + **Sonnet** (UI) | sí (bloqueo) | NC bloqueada en servidor con texto «Anúlela en Siigo Nube con la contadora» |
@@ -10764,7 +10764,7 @@ Pro y exige migrar. La única opción más barata y válida es **Render Starter*
 ### 21.3 Medición de memoria (2026-10-28) [OBS local, datos simulados]
 
 **Montaje** (`scripts/medir-memoria/`, reproducible): build de producción (`env -u NODE_ENV npx next build`) servido con
-`next start` (Node 22, sin `npm` delante); Postgres 16 local con TLS y el **esquema real** (`docs/SQL_T3*`, `T5`, `T6`,
+`next start` (Node 22, sin `npm` delante); Postgres 16 local con TLS y el **esquema real** (`docs/sql/SQL_T3*`, `T5`, `T6`,
 `T8`, `T9`, `T11`, `C12`, `C19` + tablas del harness `.pg`); Provet y Siigo **simulados** (`fake.cjs`) con volumen de
 producción: 250 consultas, 250 facturas (25 NC), 2.000 filas, 250 clientes/pacientes, 200 FV en Siigo; cada registro con
 ~40 claves como los reales (el esquema es `passthrough`). Sesiones reales firmadas con `signStaffSessionToken`.
@@ -11134,7 +11134,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | 12.4 | (este commit) | 1.476 | 2026-10-03 | `POST /api/credit-notes` acepta solo `{ consultationId, invoiceId, reason }` (`.strict()`, `payload` → 400). La NC se arma en el servidor desde `GET /v1/invoices/{id}` (`fetchInvoiceSource` + `creditNoteFromSiigoInvoice`) con la forma **documentada** y fallando cerrado: esquema estricto, aritmética por línea y Σ al céntimo → 409 `credit_note_source_unverified`/`_mismatch` **antes del claim**; `stamp.send: true`, `reason: 2` y tipo de comprobante del servidor. `siigoMirroredCreditNoteSchema` + `submitMirroredCreditNote`. 5 códigos en `errorTranslator`. `/code-review high`: 9 hallazgos, 6 aplicados, #1 = 12.5, #6/#9 descartados. **No desplegar sin 12.5 ni a producción sin `medir-t12.ts`.** Gates: 79 archivos / 1.476 tests, `tsc` 0, build exit 0 |
 | 12.5 | (este commit) | 1.480 | 2026-10-03 | `handleAnnulConfirm` envía `{ consultationId, invoiceId, reason }`; fuera `buildInvoicePayloadFromQuickEdit`/`toCreditNotePayload`/`formSnapshot` del camino de anulación. `buildAnnulmentHistory` (mapper puro, 4 tests): fila de la NC con `status`/`cufe` de la respuesta (`Draft` → `Draft`), original `Annulled` solo si la NC no es `Rejected`; toast según estado. `annulment_not_allowed`/`annulment_blocked_by_credit_note` pasan el mensaje del servidor (§H 12.2). `retryWithBackoff` solo reintenta `requests_limit`/`service_unavailable`, no un 4xx (§H 12.4 cerrado). **12.4 + 12.5 ya pueden desplegarse juntas.** Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | 12.6 | (este commit) | 1.480 | 2026-10-03 | Solo docs (§5.4). D1–D5 comprobados contra el código: D1, D2, D3, D5 cerrados; D4 riesgo aceptado (12.3 revertida). T12 cerrada **con excepción**: forma de `GET /v1/invoices/{id}` sin medir (12.1 → 401) → `medir-t12.ts` es requisito de producción. §H actualizado. Gates: 79 archivos / 1.480 tests |
-| T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
+| T4 plan | (este commit) | 1.480 | 2026-10-03 | Solo docs (§6) + `docs/sql/SQL_T4_verificacion.sql` (solo lectura; T4 no necesita DDL). T4 antes que T3 (nota de §2). Diagnóstico D1–D5: fila escrita por el navegador sin `await`; PUT de sesión reescribe `cufe`/`status`; **fallo de BD tras Siigo OK → `markClaimUnknown` + 500** (`invoices/route.ts`), claim liberable → riesgo de doble factura; una fila inválida tumba el GET entero. Corrección a la premisa: `credit-note-queue` no lee `invoices` (lo lee el cliente al armar la NC parcial: `paymentMethod` es dato fiscal). 9 microtareas 4.1–4.9 (Opus: 4.2, 4.3, 4.4, 4.6, 4.7; Sonnet: 4.1, 4.5, 4.8, 4.9). 3 preguntas a Jean (§6.5). Gates: 79 archivos / 1.480 tests, `tsc` 0, build exit 0 |
 | T4 decisiones | (este commit) | 1.480 | 2026-10-03 | Solo docs. Respuestas de Jean a §6.5: sin `invoice_history_drafts`; 4.6 borra el `PUT` (Sonnet); nueva 4.9 (NC completa `Rejected` no anula el claim, Opus); nueva 4.10 (mismo defecto en la NC parcial, verificado en `partial-credit-notes/route.ts:180`, Opus); cierre → 4.11 |
 | 4.2 | (este commit) | 1.513 | 2026-10-03 | `invoiceHistoryStore.ts`: claim + fila en una transacción con fallback de solo claim; nunca lanza tras Siigo OK. Sin llamadores (4.3/4.4). `/code-review high`: 9 hallazgos, 5 aplicados, 4 → §H. Verificación SQL de Jean pendiente de registrar (bloquea el despliegue de 4.3) |
 | 4.3 | (este commit) | 1.530 | 2026-10-03 | `POST /api/invoices` escribe la fila con `recordInvoiceEmission` en los 3 caminos de éxito; fallo de BD tras Siigo OK → 200 + `persisted: false` (cierra D3 en la factura). `history?` en la petición; `paymentMethod` por `historyPaymentMethod` (nuevo, `catalogMapping.ts`). `/code-review high`: 9 hallazgos, 6 aplicados, 3 → §H. Verificación SQL de Jean aún pendiente (bloquea el despliegue) |
@@ -11146,12 +11146,12 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | 4.10 | (este commit) | 1.654 | 2026-10-04 | NC parcial: solo `Accepted` → `resolved`; `Rejected` → estado nuevo `rejected` (fuera del tope, en la cola con el motivo, reintento → 409); `Draft`/sin estado → `unknown` con el id del documento (cuenta, bloquea, no liberable). `closeCreditNoteClaim` en `recordPartialCreditNote` (transacción y *fallback*). §1B por escrito. `/code-review high`: 10 hallazgos, 5 aplicados, 5 → §H |
 | T4 cierre | (este commit) | 1.654 | 2026-10-04 | Solo docs (§6.3b). D1, D2, D3, D5 cerrados contra el código; D4 mitigado en escritura, **abierto en lectura** (`GET` todo-o-nada). T4 cerrada **con excepción**: verificación SQL previa de Jean sin registrar; tras desplegar, Jean re-corre 3a–3c (deben salir vacías). §H actualizado |
 | T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
-| T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
+| T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/sql/SQL_T3_auditoria.sql` y `docs/sql/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
 | 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
 | T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `docs/PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 | T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
 | T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
-| 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
+| 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/sql/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
 | 6.3 | (este commit) | 2.234 | 2026-10-05 | Un fallo del GET de verificación tras un POST ambiguo → 502 `emission_unverified`, claim `unknown`, nunca `DELETE`; liberación decidida en el sitio (`postRefused`); marca encontrada + detalle fallido conserva el id (`InvoiceDetailUnreadableError`). `/code-review high`: 7 hallazgos, 5 aplicados (id perdido, decisión en el sitio, corte de 500, comentarios de `auditEvent.ts`, tests con el código real + caso de detalle), 2 → §H |
 | 6.4 | (este commit) | 2.269 | 2026-10-05 | Ventana anclada al intento (`reconcileWindow`, `windowQuery` validada), `scanInvoiceMarkers` (una pasada, `incomplete` por pasada, `maxPages`) + `resolveMarker`; `findCreditNoteByInvoice` con `window`/`excludeIds`; llamadores actuales sin cambios. `/code-review high`: 7 hallazgos, 4 aplicados (#1 token completo en vez de subcadena, #6 mismo arreglo O(1) por factura, #5 fecha imposible, #3 contar `maxPages` si el escaneo lanza), #2 descartado por spec (regla 1.10 es criterio de aceptación) → §H, #4/#7 → §H. Gates: 91 archivos / 2.269 tests, `tsc` 0, build exit 0 |
 | 6.5 | (este commit) | 2.340 | 2026-10-05 | `acquire*` fijan `attempt_started_at` y ponen `reconcile_*` a cero en la misma sentencia; `claimReconciliationStore.ts`: `leaseCandidates` (un `UPDATE` con `FOR UPDATE SKIP LOCKED`), identidad con `attempt_started_at` en µs y doble guarda (`FOR UPDATE` + `WHERE`), `recordCheck`/`recordAbsent`/`closeFoundInvoice`/`releaseIfProven`/`releaseAnnulmentIfProven`/`markAmbiguous`. Postgres 16 real: 38/38 (40 carreras de lease sin solapes). `/code-review high`: 10 hallazgos, 5 aplicados (#1 P6 entre ausencias → las liberaciones son el último escaneo, #3, #5, #8, #10), 1 descartado (#6, columnas ya en producción), 4 → §H. Gates: 92 archivos / 2.340 tests, `tsc` 0, build exit 0 |
@@ -11166,14 +11166,14 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | 6.12 §H review 2 | (este commit) | 2.549 | 2026-10-05 | `/code-review high` sobre `dea2468..242d481`: 8 hallazgos, 8 aplicados. Backoff solo por fallos persistentes (`detail.persistent`, decidido por la pasada; transitorios y `claim_changed` se reintentan) en vez de por quién escribió la fila; sin la rama `actor_role = 'system'`; test que emula el predicado sobre los eventos escritos (segunda pasada salta / reintenta; mutaciones detectadas); contrato SQL fijado en el test; `hasOwnProperty.call` en vez de `Object.hasOwn` (bundle cliente); la ruta admin lee sus códigos de `HISTORY_REPAIR_OUTCOMES`; `audit` como subobjeto `{ outcome, code }`. SQL probado en Postgres 16 local (7 casos). Gates: 99 archivos / 2.549 tests, `tsc` 0, build exit 0 |
 | 6.13 | (este commit) | 2.549 | 2026-10-05 | Solo docs (§8.6). T6 cerrada **con excepciones**: P1, P3, P5, P6 ✅ contra el código; **P4 sin evidencia y P2 sin medir**; cron `schedule` y correo de fallo sin verificar. **`RECONCILE_AUTO_RELEASE` NO activada** (decisión de Jean, ≥ 1 semana de `absent_proven` revisados a mano; hoy 0 candidatos) |
 | T5 plan | (este commit) | 2.549 | 2026-10-05 | Solo docs (§9). Medido en el código: la cola se filtra en el navegador contra el historial entero (`page.tsx:233-240`), no contra el claim; la insignia es siempre «Borrador» (`provetToQueue.ts:230`); `pending`/`unknown`/`emitted` sin fila se ven pendientes (409 al emitir); **una consulta anulada (`annulled`, re-facturable) queda oculta para siempre**; filas de `invoices` sin claim solo las protege ese filtro; la sesión no distingue recepcionistas (id de puesto en el navegador). Diseño: tabla aparte `consultation_edit_locks` (no toca `invoice_claims`), cruce de 1 consulta tras `queueReadCache` y antes del disparo de 6.10, tabla de 14 casos → 5 estados, TTL 90 s / latido 30 s, nunca bloquea la emisión. 10 microtareas (Opus 5, Sonnet 4, Haiku 1); 5 preguntas a Jean con respuesta por defecto. Gates: 99 archivos / 2.549 tests (sin cambios de código) |
-| 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
+| 5.1 | (este commit) | 2.559 | 2026-10-05 | `docs/sql/SQL_T5_cola.sql` (`consultation_edit_locks` con 3 `CHECK`, índice `invoices(consultation_id)`, RLS + `REVOKE` a `anon`/`authenticated`; V1–V4) + `src/mappers/deviceId.ts` (`DEVICE_ID_PATTERN`, `generateDeviceId`) + `src/test/editLocksSchema.test.ts` (10 tests). Probado ×2 en Postgres 16 local, incl. `lock_timeout` y `anon`. `/code-review high`: 7 hallazgos, 5 aplicados (#1 RLS/`REVOKE`, #2 el test ya no impedía añadirlos, #3 «correr fuera de horario», #4 el test exige `IF NOT EXISTS` en cada `CREATE`, #5 `generateDeviceId` — el diseño citaba `generateIdempotencyKey`, de 30 caracteres), #6 → §H, #7 (helper SQL compartido entre tests de forma) descartado: refactor de otro test, fuera de alcance. Gates: 100 archivos / 2.559 tests, `tsc` 0, build exit 0 |
 | 5.3 | (este commit) | 2.598 | 2026-10-05 | `src/mappers/queueState.ts` (`queueRowState`, `QueueState`, `canBill`) + 39 tests; `attemptOlderThan` exportado de `claimReconciliation.ts` y usado por `decideClaim` y la cola (un solo criterio de «huérfano»). Fila 13 → `creditNoteId` (el claim `annulled` guarda la NC). `/code-review high`: 10 hallazgos, 7 aplicados (#1 `annulling` sin factura no promete revisión automática, #2 EN_EDICION siempre `editing_elsewhere`, #3 `creditNoteId`, #4 `last_error` en blanco → texto fijo, #5 fechas del bloqueo validadas, #8 `attemptOlderThan` compartido, #9 recorte por punto de código), #6 descartado por spec (respuesta 5 de Jean), #7 → §H, #10 descartado (`CHECK` de BD + tipo). Gates: 101 archivos / 2.598 tests, `tsc` 0, build exit 0 |
 | 5.4 | (este commit) | 2.622 | 2026-10-05 | `src/services/queueStateStore.ts` (`readQueueState`, `QueueStateReadError`, `QUEUE_STATE_SQL`, `QUEUE_STATE_TIMEOUT_MS`) + 24 tests. 1 SELECT para N ids (`unnest($1::text[])`), `now()` de Postgres, en `BEGIN READ ONLY` con `statement_timeout` = restante de `min(5 s, deadline)`; la conexión que llega tras el tope se devuelve sin usar. Sin `stale`/`has_live` (los decide 5.3). Probado en Postgres 16 local (B3, B7, B9, bloqueo vencido/ajeno/propio, timeout con cancelación en servidor). `/code-review high`: 6 hallazgos, 2 aplicados (#1 tope en servidor, #2 espera de conexión), 4 → §H. Gates: 102 archivos / 2.622 tests, `tsc` 0, build exit 0 |
 | 5.6 | (este commit) | 2.723 | 2026-10-06 | `src/services/editLockStore.ts` + `POST|DELETE /api/consultations/[id]/editing` (adquirir/renovar/takeover con `FOR UPDATE` + upsert, liberar solo el propio, `?release=1` para `sendBeacon`, TTL 90 s / latido 30 s, tope 5 s en ambos lados) + `describeEditTakeover` (`queue.edit_takeover`) + `src/test/importGraph.ts` (recorredor de 2.15 compartido). Grafo: solo la ruta de edición alcanza el store. Probado en Postgres 16 local, incl. estrés de la poda (sin `SKIP LOCKED` 239/240 fallan; con él 0). `/code-review high`: 7 hallazgos, 4 aplicados, 2 → §H. Gates: 104 archivos / 2.723 tests, `tsc` 0, build exit 0 |
 | 5.7 | `98d6d02` | 2.735 | 2026-10-06 | `src/mappers/queueStateWire.ts` (tipos de cable sin tocar la capa de BD, `partitionQueueRows`, `canBillState`, `formatQueueTime`) + `QueueStateBadge.tsx` + cola y `page.tsx`: con `meta.queueState = "ok"` se oculta FACTURADO («N facturadas ocultas») y se muestra el resto con insignia y mensaje del servidor (HH:MM en Bogotá); «Facturar» deshabilitado en EN_PROCESO/ERROR/FACTURADO y habilitado con aviso en EN_EDICIÓN; la columna deja de usar `invoiceStatus`. Si el estado es `unavailable`, no hay fetch vivo, error de red o fila sin clasificar → filtro por historial, `queueState` descartado y aviso persistente «No se pudo verificar el estado de facturación» (caché/mock nunca se muestran como estado vigente). Test de componente con `renderToStaticMarkup` (12). Gates: 105 archivos / 2.735 tests, `tsc` 0, build exit 0 |
 | 5.10 | (este commit) | 2.752 | 2026-10-06 | Solo docs (§9.6). T5 cerrada **con excepciones**: objetivo de §2 y B1–B10 ✅ contra el código (B9 solo en la cola, no en el servidor); **prueba manual con 2 navegadores pendiente de Jean**; índice duplicado y guard B9 siguen abiertos. Corrige «6 tablas» en `RESTAURACION_T3.md` |
 | T11 plan | `c832977` | 2.752 | 2026-10-06 | Solo docs (§10). Medido: `invoices.status` se escribe una vez (INSERT `DO NOTHING`) y solo cambia a `Annulled`; «Draft» mezcla 4 casos (sandbox sin envío, `stamp` ausente, estado desconocido, Draft real); BD: 6 filas `Draft` sin CUFE en modo sandbox (4 con claim, 2 sin claim), 0 candidatas. `/stamp/errors` sin forma documentada. Regla: RECHAZADO_DIAN = fila `Rejected`, claim sigue `emitted`. Hallazgos: anulación sin guard de estado DIAN en servidor; mensaje de rechazo invita a reintentar. 14 microtareas, 9 preguntas |
-| 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
+| 11.1 | (este commit) | 2.763 | 2026-10-06 | `docs/sql/SQL_T11_estado_dian.sql` (1 transacción, `lock_timeout` 5 s, 8 columnas, 4 `CHECK`, 4 backfills con guard `document_kind IS NULL`, índice parcial `invoices_dian_refresh_idx`, V1–V4) + `src/test/invoicesDianSchema.test.ts` (11 tests; prefijos derivados de `buildAnnulmentHistory`). **Postgres 16 local:** caso medido (6 filas, 4 con claim `emitted`) → 4 `invoice` / 2 NULL / 0 `stamp_requested`, idéntico en 2 ejecuciones; 19 filas sintéticas (NC total/parcial, `annulling`, `unknown`, original anulado con enlace doble y simple, prefijo con `_`, id vacío o con espacio, factura con texto de NC, fila ya escrita por la app) → todas según §10.2-A, idempotente; `CHECK` rechaza `document_kind` inválido y `dian_status_raw` de 51. **Mutaciones:** 8/8 rompen el test (incl. quitar un `document_kind` y quitar el guard `IS NULL`). `/code-review high`: 10 hallazgos, 5 aplicados (#1 `annulling`, #2 original anulado, #4 orden claims→texto, #6 test del `CHECK` del contador, #7 prefijo del mapper), 5 → §H/descartados (#3, #5, #8, #9, #10). Gates: 108 archivos / 2.763 tests, `tsc` 0, build exit 0 |
 | 11.7 | (este commit) | 2.915 | 2026-10-06 | `src/services/dianStatusStore.ts` (150 líneas: lease con calendario ligado de 11.4 + `SKIP LOCKED`, transición guardada `status = $prev` solo para facturas, `dian_status_raw`/`dian_errors` acotados, `releaseDianLease` en µs) + test (30). Postgres 16 local: 6.000 filas contra `nextCheckAt` (370/370), 20×6 leases concurrentes sin repetidos, liberación µs-exacta, 7 mutaciones del SQL detectadas. `/code-review high`: 6 hallazgos, 3 aplicados (#1 `releaseDianLease`, #3 NUL en `dian_errors`, #5 un solo `UPDATE`), #2 descartado (nota para 11.12), #4/#6 → §H. Gates: 111 archivos / 2.915 tests, `tsc` 0, build exit 0 |
 | 11.4 | (este commit) | 2.827 | 2026-10-06 | `src/mappers/dianStatus.ts` (150 líneas, sin E/S) + test (64 tests): tabla 10.1-C completa, calendario por tiempo (no por contador) con bordes 72 h / 30 d, `formatStampErrors` con sobre de error de Siigo y claves con forma de dato ocultas. `KNOWN_INVOICE_STATUSES` exportado de `invoiceHistory.ts`. §1B por escrito en la microtarea. `/code-review high`: 10 hallazgos, 9 aplicados (#1 sobre `{Errors}` PascalCase, #2 corte de 72 h por tiempo, #3 claves sin pares sustitutos partidos, #4 el botón manual mueve el calendario, #5 30 d desde el rechazo, #7 calendario exportado como datos para el lease, #8 lista de estados única, #9 tests `Rejected → Accepted` sin CUFE, #10 claves con datos), #6 → §H. Gates: 109 archivos / 2.827 tests, `tsc` 0, build exit 0 (1 de 3 corridas completas: fallo intermitente ajeno, ver §H) |
 | 11.9 | (este commit) | 2.988 | 2026-10-06 | `src/services/dianCreditNoteStore.ts` (nuevo, 100 líneas) + test (27): NC aceptada tarde → claim `annulled`/`resolved` en una transacción con la fila; lease de 11.7 abierto a los 3 tipos; `writeStampRead` con `client`; `activeCreditCents`, `resolveLateAcceptedCreditNoteClaim`, `markLateRejectedCreditNoteClaim` en `creditNoteClaims.ts`; `markOriginalAnnulled` compartido. Postgres 16 local: escenarios + 2 carreras ×40 sin sobre-crédito ni deadlock. 14 mutaciones detectadas. `/code-review high`: 10 hallazgos, 4 aplicados (#1, #2, #6, #7), #3/#4/#5 → §H, #8/#9/#10 descartados. Gates: 113 archivos / 2.988 tests, `tsc` 0, build exit 0 |
@@ -11194,7 +11194,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 | 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
 | plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
-| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
+| 8.1 | (este commit) | 3.580 | 2026-10-12 | `docs/sql/SQL_T8_identidad.sql`: `staff_users` (RLS sin políticas, REVOKE, `CHECK` de email/nombre/rol/hash/epoch, sin datos), 6 columnas de actor `uuid NULL` (FK NO ACTION en las 4 fiscales, `SET NULL` en el bloqueo, sin FK en `audit_events`), `login_rate_limits` + `kind`/`updated_at` (+ trigger) **sin cambiar la PK** (desvío, §13.2-A). Probado en Postgres 16 local con el esquema de producción reconstruido: 2 corridas, código actual 24/24, restore sin tablas sin RLS, reversión OK. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 135 archivos / 3.580 tests, `tsc` 0, build exit 0 |
 | 8.1 fase 0 | (este commit) | 3.580 | 2026-10-12 | Solo docs. SQL aplicado en producción por Claude vía MCP con autorización de Jean, por pasos (el script entero agota los 60 s del MCP sin aplicar nada). V1–V7 consolidados: 10/10 = esperado. 8.3 desbloqueada |
 | 8.3 | (este commit) | 3.641 | 2026-10-12 | `staffUserStore.ts` + `schemas/staffUser.ts`: lecturas por email/id (caché 60 s desde el inicio de la lectura, invalidable por id), `recordStaffLogin`, `updateStaffPasswordHash` (`rehash` condicionado / `change`), `bumpStaffSessionEpoch`; error de BD ⇒ `StaffUserStoreError`, fila corrupta ⇒ `null` + log sin datos personales. `ttlFlight.invalidate`/`singleFlight.forget` (aditivos). Postgres 16 local: 19/19. `/code-review high`: 10/10 aplicados (§13.3, 8.3) |
 | 8.4 | (este commit) | 3.667 | 2026-10-12 | `scripts/usuarios.ts`: crear/resetear/desactivar/reactivar/cerrar-sesiones/listar; una transacción por cambio con su `staff.*` en `audit_events` (sin datos personales, vía `sanitizeAuditEvent`); temporal de 24 caracteres solo a TTY, solo el hash a la BD; no deja 0 admins activos; TLS verificado y URL sin `?host=`/`?ssl*=`. Postgres 16 local: todos los comandos + carrera de 2 `desactivar`. `/code-review high`: 10 hallazgos, 8 aplicados. Gates: 138 archivos / 3.667 tests, `tsc` 0, build exit 0 |
@@ -11212,7 +11212,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | M.10 | `4a10fed` | 4.313 (4.211 + 102 saltados sin `TEST_PG_URL`) | 2026-10-19 | Rutas reales + Postgres 16 local, Provet/Siigo falsos. **POST a Siigo por escenario = 1 en todos**: emisión, anulación y NC parcial con N = 2/5/10 × latencia 0 / 2 s / 0–2 s × 3 rondas (27 rondas por tipo ⇒ 81 documentos para 459 peticiones); anulación ∥ parcial ∥ anulación 30 rondas (≈ 23 anulación / 7 parcial, nunca las dos); respuesta perdida (factura ×2, anulación, parcial) + reintentos ⇒ 1; reintento con A en vuelo ⇒ 1; desbloqueo admin en vuelo (factura, parcial) ⇒ 409 `claim_may_be_in_flight` y 1. `/code-review high`: 9 hallazgos (tests), 9 aplicados. `tsc` 0, build exit 0 |
 | plan P2 | (este commit) | — | 2026-10-20 | Solo docs + `scripts/medir-anticipos-siigo.ts` (solo GET, ≤ 20 peticiones). §18: la API no documenta cruzar un RC en `POST /v1/invoices`; `GET /v1/vouchers` sin filtro por cliente; ramas A (nativa, por probar) / B (crédito + `POST /v1/journals` con `due`) / D (manual). 13 microtareas P2.x, preguntas D-1/D-2 y K-A1…K-A10; primera factura real = venta sin RC. `tsc` 0 |
 | P2.0 (1.ª) | (este commit) | — | 2026-10-20 | Solo docs + script. Medición de Jean (12 peticiones, 0×429): forma de pago `40987` «ANTICIPO DE CLIENTES» (`due_date=true`); `advance_payment=false` en las 3 FV; `RC-1` = tipo `12706`, visible por `/v1/vouchers`; **RC sin `balance`**; filtro por cliente y `date_start` ignorados. Nueva rama A′; V-A3 rediseñado (§18.9). Script ampliado (Q3 vencimiento, Q6 filtros, Q7 FV recientes; tope 26). `tsc` 0 |
-| F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/SQL_F_fecha_corte.sql` antes de desplegar |
+| F.1 | (este commit) | 4.565 (4.453 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Fecha de corte: `app_settings` (fila única sembrada), store con `FOR UPDATE` + conflicto 409, `GET/PUT /api/settings/billing-start`, `config.billing_start` con antes/después. Postgres 16 local: `.pg` 112/112. `/code-review high`: 8 hallazgos, 3 aplicados. `tsc` 0, build exit 0. 👤 Correr `docs/sql/SQL_F_fecha_corte.sql` antes de desplegar |
 | F.2 | (este commit) | 4.609 (4.497 + 112 saltados sin `TEST_PG_URL`) | 2026-10-20 | Regla pura de corte (`billingCutoff.ts`), `invoice_date` en el esquema, `finalizedAt` en la fila, estado `FUERA_DE_CORTE` en `queueRowState` (solo sobre salidas facturables) + UI mínima que bloquea. **Sin cablear en rutas** → F.2b nueva. `/code-review high`: 9 hallazgos, 4 aplicados, 2 → F.2b. `tsc` 0, build exit 0 |
 | F.2b | (este commit) | 4.642 (4.527 + 115 saltados sin `TEST_PG_URL`; 4.642/4.642 con Postgres 16 local) | 2026-10-20 | Corte cableado en `GET /api/consultations` y `GET /api/queue-state`: `billing_start_at` en el mismo SELECT del cruce (`settings_missing` → `unavailable`), cruce compartido `queueStateCross.ts`, sondeo ligero con datos de la instancia ≤ 60 s y `null` si no puede asegurar. `/code-review high`: 9 hallazgos, 8 aplicados. `.pg` en Postgres 16 local con el SQL real. `tsc` 0, build exit 0 |
 | P4 (P2 de PROMPTS) | (este commit) | — | 2026-10-26 | Solo docs (§20). Viabilidad A vs B con notas: 6 variantes (A1, A2, C1, C2, C3, B3); `POST /v1/vouchers` documentado en el blueprint de Apiary (una forma de pago sin vencimiento por RC; `DebtPayment` cruza la FV por `items.due`); `PaymentDocument` huérfano. 0 llamadas nuevas (sin credenciales). Recomendación técnica: contadora primero; C1 si acepta sin recibo, si no C3/A2 |
@@ -11504,7 +11504,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   con `safeParse`: una sola fila inválida **ya guardada** devuelve 503 + `[]` y deja a todo el personal sin
   historial. T4 solo evita que el servidor escriba filas así. **ABIERTO** → validar fila por fila (descartar y
   loguear la mala, devolver el resto) o T13 (paginación del historial). Sonnet, sin salvaguarda extra. **(plan T13)** → 13.10 (validación por fila, §14.3-A).
-- **(4.11) Verificación SQL de Jean sin registrar.** Consultas 1–2 de `docs/SQL_T4_verificacion.sql` (restricción
+- **(4.11) Verificación SQL de Jean sin registrar.** Consultas 1–2 de `docs/sql/SQL_T4_verificacion.sql` (restricción
   única en `invoices.invoice_id`, columnas) y, tras desplegar, 3a–3c vacías. **ABIERTO** → Jean.
 - **(4.9/4.10) Decisiones de Jean pendientes** (alinear historial a «solo `Accepted` anula»; `rejected` fuera del
   tope y de C-10): ver los hallazgos 4.9/4.10 de arriba. No se resolvieron en el cierre.

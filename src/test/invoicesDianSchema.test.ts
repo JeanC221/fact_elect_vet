@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import { buildAnnulmentHistory, type DocumentKind, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 
 /**
- * `docs/SQL_T11_estado_dian.sql` is run by hand in Supabase and is invisible to
+ * `docs/sql/SQL_T11_estado_dian.sql` is run by hand in Supabase and is invisible to
  * tsc, vitest and `next build` (the same blind spot as §8.1-B of
  * docs/AUDIT_REPORT.md). This asserts SHAPE only; the proof that the script
  * applies is Jean's V1–V4 (task 11.2).
  */
 const sql = readFileSync(
-  path.resolve(process.cwd(), "docs/SQL_T11_estado_dian.sql"),
+  path.resolve(process.cwd(), "docs/sql/SQL_T11_estado_dian.sql"),
   "utf8",
 ).replace(/\r\n/g, "\n");
 const noComments = sql

@@ -3,7 +3,7 @@ import { staffUserRowSchema } from "@/schemas/staffUser";
 
 /**
  * Task 8.3 — the `staff_users` store against a fake pool. The SQL itself was
- * run against Postgres 16 with `docs/SQL_T8_identidad.sql` (§13.3, 8.3); here
+ * run against Postgres 16 with `docs/sql/SQL_T8_identidad.sql` (§13.3, 8.3); here
  * the contract: 60 s cache with a fake clock, invalidation, typed errors
  * (never `null` on a database failure), corrupt row = no user + log.
  */

@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { getPool, type Queryable } from "@/services/db";
 
 /**
- * F.1 (§19.2-A) — `app_settings` (row id = 1, `docs/SQL_F_fecha_corte.sql`):
+ * F.1 (§19.2-A) — `app_settings` (row id = 1, `docs/sql/SQL_F_fecha_corte.sql`):
  * the billing cutoff. The row is seeded by the script and only ever UPDATEd
  * here, so a missing row is never "not configured": it means the script was
  * not run (or the row was deleted) and every caller fails closed.
@@ -54,7 +54,7 @@ function toBillingStart(row: BillingStartRow): BillingStart {
   };
 }
 
-const ROW_MISSING = "Falta la fila de app_settings: corra docs/SQL_F_fecha_corte.sql en Supabase.";
+const ROW_MISSING = "Falta la fila de app_settings: corra docs/sql/SQL_F_fecha_corte.sql en Supabase.";
 
 async function selectRow(q: Queryable): Promise<BillingStart> {
   const result = await q.query<BillingStartRow>(SELECT_SQL);

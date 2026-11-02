@@ -94,8 +94,8 @@ Hacerlo con un artefacto real, desde una carpeta vacía. Reemplazar `AAAA-MM-DD`
 5. **Verificar** con los pasos de §1.6 apuntando a `$NEW` (conteos vs `counts.txt`, RLS en todas las tablas de `public` (7 desde T5)).
 6. **Re-correr los dos SQL de T3** en el SQL Editor del proyecto nuevo (no vienen en el volcado porque
    `--no-privileges` y los roles no son parte de `public`):
-   - `docs/SQL_T3_auditoria.sql` (idempotente; confirmar V1–V5)
-   - `docs/SQL_T3_rol_respaldo.sql` (recrea `backup_reader`; **definir su contraseña nueva**)
+   - `docs/sql/SQL_T3_auditoria.sql` (idempotente; confirmar V1–V5)
+   - `docs/sql/SQL_T3_rol_respaldo.sql` (recrea `backup_reader`; **definir su contraseña nueva**)
 7. **Actualizar secretos:**
    | Dónde | Variable | Valor nuevo |
    |---|---|---|

@@ -44,7 +44,7 @@ import { ADMIN_RELEASE_IN_FLIGHT_MINUTES, creditNoteVoidsInvoice, dianStatusLabe
  *   annulled — reserved for parity with invoice_claims; re-claimable. No
  *              code path sets it today.
  *
- * Statuses are plain `text` with no CHECK (`docs/SQL_C19_credit_note_claims.sql`),
+ * Statuses are plain `text` with no CHECK (`docs/sql/SQL_C19_credit_note_claims.sql`),
  * so `rejected` needs no DDL.
  */
 export type CreditNoteClaimStatus = "pending" | "resolved" | "unknown" | "rejected" | "annulled";

@@ -39,8 +39,9 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
 
 - **Diseños:** `docs/DISENO_*.md`.
 - **Operación:** `docs/CORTE_PRODUCCION.md` (checklist de corte), `docs/RESTAURACION_T3.md` (restaurar el respaldo).
-- **Esquema SQL:** `docs/SQL_*.sql`. Se aplican a mano en Supabase. Los tests y
-  `scripts/medir-memoria/` los leen por ruta: no moverlos sin actualizar ambos.
+- **Esquema SQL:** `docs/sql/SQL_*.sql`. Se aplican a mano en Supabase. Los tests
+  (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`) y `scripts/medir-memoria/schema.ts`
+  los leen por ruta: si se mueven, hay que actualizarlos.
 - **Ayuda en la app:** `docs/ayuda/`.
 - **UI:** `docs/ui/` (mockups, marca, capturas «después»).
 - **Evidencia:** `docs/evidencia/` (mediciones y capturas de UX).
@@ -53,5 +54,6 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
 Estos archivos **conservan las rutas antiguas en la raíz** (`.clinerules`,
 `01_PROJECT_REQUIREMENTS.md`, `PROJECT_STATE.md`, …) porque describen el repo en
 la fecha de cada entrada. `.clinerules` es hoy `.claude/CLAUDE.md` (recortado; texto completo:
-`git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`). Para el resto, usa la tabla de
-`docs/proyecto/` de arriba; los demás conservan el nombre y viven en `docs/` o en `docs/apis/`.
+`git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`). Los `docs/SQL_*.sql` están en
+`docs/sql/` con el mismo nombre. Para el resto, usa la tabla de `docs/proyecto/` de arriba; los demás
+conservan el nombre y viven en `docs/` o en `docs/apis/`.

@@ -23,7 +23,7 @@ import {
  * `persisted: false` of 4.3/4.4 and the historical gaps of the browser's
  * fire-and-forget PUT.
  *
- * - Orphans = the read-only queries 3a–3c of `docs/SQL_T4_verificacion.sql`:
+ * - Orphans = the read-only queries 3a–3c of `docs/sql/SQL_T4_verificacion.sql`:
  *   claim `emitted` without the invoice's row · claim `annulled` without the
  *   credit note's row (`invoice_id` = the credit note's id) · credit-note claim
  *   `resolved` without its row.
@@ -79,7 +79,7 @@ export interface ListOrphansOptions {
 }
 
 /**
- * Queries 3a–3c of `docs/SQL_T4_verificacion.sql`, in one round trip. The
+ * Queries 3a–3c of `docs/sql/SQL_T4_verificacion.sql`, in one round trip. The
  * backoff runs before the `LIMIT`, so skipped documents never take a slot.
  */
 export async function listHistoryOrphans(options: ListOrphansOptions = {}): Promise<HistoryOrphan[]> {

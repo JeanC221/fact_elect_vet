@@ -10,7 +10,7 @@ import {
 /**
  * Task 11.6 (§10.2-A/B) — the kind of DIAN document a history row describes.
  * Mirrors the `invoices_document_kind_check` CHECK of
- * `docs/SQL_T11_estado_dian.sql` (`invoicesDianSchema.test.ts` keeps them equal).
+ * `docs/sql/SQL_T11_estado_dian.sql` (`invoicesDianSchema.test.ts` keeps them equal).
  */
 export const DOCUMENT_KINDS = ["invoice", "credit_note", "partial_credit_note"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
@@ -26,7 +26,7 @@ export const CREDIT_NOTE_STAMP_REQUESTED = true;
 
 /**
  * Limits of the `invoices_dian_status_raw_check` / `invoices_dian_errors_check`
- * CHECKs (`docs/SQL_T11_estado_dian.sql`). Postgres' `char_length` counts code
+ * CHECKs (`docs/sql/SQL_T11_estado_dian.sql`). Postgres' `char_length` counts code
  * points, not UTF-16 units: measured the same way here, or a row the database
  * accepts (an emoji in a rejection text) would fail the whole history read.
  */

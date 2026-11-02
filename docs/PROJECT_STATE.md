@@ -89,6 +89,7 @@ comentario o un archivo histórico cita el nombre viejo, el archivo es hoy:
 | `PROTOCOLO_HALLAZGOS.md` | `docs/proyecto/PROTOCOLO_HALLAZGOS.md` |
 | `API_PROVET_CLOUD_GUIAS.md`, `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, `API_SIIGO_REFERENCIA_COMPLETA.md`, `EVIDENCIA_APIS.md` | `docs/apis/` (mismo nombre) |
 | `PROJECT_STATE.md` | `docs/PROJECT_STATE.md` (este archivo) |
+| `docs/SQL_*.sql` | `docs/sql/` (mismo nombre) |
 | `AGENTS.md` (citado en `docs/PROMPTS_SIGUIENTES.md`) | **Nunca existió.** Reglas del proyecto: `.claude/CLAUDE.md`; las de Next 16: `node_modules/next/dist/docs/` |
 
 Las referencias vivas (este archivo, `docs/AUDIT_REPORT.md`, `docs/proyecto/`,
@@ -1381,7 +1382,7 @@ confirmar con la dueña**; §8.3 aceptado con la alerta dentro del alcance; tabl
   con los guards de diseño §6) y `toPartialCreditNotePayload` (signo cambiado solo en la
   frontera: `|sum_total / quantity|`, nunca recalculado). `toCreditNotePayload` (C-10) no
   se tocó.
-- `credit_note_claims` (tabla nueva; SQL en `docs/SQL_C19_credit_note_claims.sql`, **añade
+- `credit_note_claims` (tabla nueva; SQL en `docs/sql/SQL_C19_credit_note_claims.sql`, **añade
   `amount_cents`** respecto del diseño) y `src/services/creditNoteClaims.ts`.
 - Cola de NC como ítem propio: `GET /api/credit-note-queue` + `buildCreditNoteQueue`
   (precondición "emita primero la factura", fail-loud), panel "Notas crédito pendientes"
@@ -1456,7 +1457,7 @@ factura en el tope, día de Bogotá vs UTC, línea extra en el payload. Todos mu
   plazo legal. Mismo motivo para no escribir un guard contra el rechazo por aceptación: no se
   conoce el código de error.
 
-**Orden de despliegue — obligatorio:** correr `docs/SQL_C19_credit_note_claims.sql` en
+**Orden de despliegue — obligatorio:** correr `docs/sql/SQL_C19_credit_note_claims.sql` en
 Supabase **antes** de desplegar. Desde este código, Anular (C-10) consulta la tabla nueva.
 
 ### Resolved — Tarea 1, P-3/N11 (presupuesto de ejecución serverless, 2026-10-02)
@@ -1550,7 +1551,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   huérfanos desde Ajustes → «Reparar historial»; una NC no aceptada por la DIAN no cierra el claim. **Excepciones:**
   el `GET` del historial sigue siendo todo-o-nada ante una fila inválida ya guardada (D4); falta registrar la
   verificación SQL previa de Jean. **Pendiente de Jean tras desplegar:** re-correr 3a–3c de
-  `docs/SQL_T4_verificacion.sql` (deben salir vacías o repararse). 1.654 tests.
+  `docs/sql/SQL_T4_verificacion.sql` (deben salir vacías o repararse). 1.654 tests.
 
 ### Resolved — Tarea 3, T-4 mitigado (operación sobre Free, 2026-10-04)
 
@@ -1649,6 +1650,13 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### Esquema SQL → `docs/sql/` (2026-11-02)
+- Los 12 `SQL_*.sql` de `docs/` pasan a `docs/sql/` con el mismo nombre. Rutas actualizadas en los tests que los
+  leen (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`, tests `.pg`), en `scripts/medir-memoria/schema.ts`,
+  `README.md`, `docs/` vivos y comentarios de `src/`. Los archivos históricos conservan la ruta vieja.
+- **Al aplicar un SQL a mano en Supabase**, la ruta es ahora `docs/sql/SQL_….sql`. Los pasos de
+  `docs/CORTE_PRODUCCION.md` y `docs/RESTAURACION_T3.md` ya la citan.
+
 ### Directivas de agente → `.claude/CLAUDE.md`, recortadas (2026-11-02)
 - `docs/proyecto/AGENT_DIRECTIVES.md` (antes `.clinerules`) pasa a `.claude/CLAUDE.md`: Claude Code lo carga solo
   en cada sesión. De 195 a 94 líneas (12,3 KB → 7,5 KB). Texto completo anterior: `git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`.
@@ -1672,7 +1680,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   `.env.example`, `.gitignore`). Gobernanza → `docs/proyecto/`, APIs → `docs/apis/`, este archivo → `docs/`.
   Tabla de equivalencias en `## Current State` (arriba) y en `docs/README.md` (índice nuevo).
 - Sin cambios de comportamiento: en `src/` y `scripts/` solo cambian comentarios, el texto de un `ProvetApiError`
-  y salidas de consola. `docs/SQL_*.sql` no se mueven (los tests y `scripts/medir-memoria/` los leen por ruta).
+  y salidas de consola. `docs/sql/SQL_*.sql` no se mueven (los tests y `scripts/medir-memoria/` los leen por ruta).
 - Las directivas de agente no las cargaba ningún agente por sí solas (`.clinerules` solo lo lee Cline). Resuelto en
   la entrada siguiente.
 
@@ -1680,7 +1688,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 - `docs/CORTE_PRODUCCION.md`: **C-10b «Fijar fecha de corte»** antes de C-11; C-11/C-14/C-15 dependen de F.1–F.8 en `main`
   y desplegadas; §7 con la regla de proceso para recepción (**pendiente: Jean aprueba el texto**). Detalle en
   `docs/AUDIT_REPORT.md §19.18`.
-- Abiertos de la fase: 👤 correr `docs/SQL_F_fecha_corte.sql` (sin la tabla toda emisión responde 503); 👤 verificar F.4/F.7 en
+- Abiertos de la fase: 👤 correr `docs/sql/SQL_F_fecha_corte.sql` (sin la tabla toda emisión responde 503); 👤 verificar F.4/F.7 en
   navegador; consumidor final sin búsqueda en vivo y clientes con > 300 FV → 503 (`§19.17`, hasta medir el filtro combinado).
 
 ### T8 — identidad por persona: documentación de entorno (2026-10-13, microtarea 8.15)
@@ -1688,7 +1696,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   rige tras redesplegar). `README.md` corrige las variables `*_PASSWORD_HASH` (scrypt, ya no SHA-256) y añade
   «Per-person accounts». `docs/proyecto/PROJECT_REQUIREMENTS.md §2` añade la directiva de identidad.
   `docs/DISENO_A3_REVOCACION.md`: adenda — la condición de §6 se cumple; epoch cacheado 60 s implementado.
-- **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
+- **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/sql/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
   ausente → `usuarios.ts crear` por persona → todas entran y cambian la temporal → `LEGACY_SHARED_LOGIN=off` + redespliegue.
 
 ### T8 — cerrada (2026-10-13, microtarea 8.21)
