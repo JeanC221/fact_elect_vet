@@ -20,3 +20,11 @@ tsconfig.tsbuildinfo
 # real production catalogue data (products, payment types, document types)
 # and must never be committed.
 /capturas/
+# Salidas de `scripts/medir-*.ts` (redirigidas a la raíz por convención). Algunas
+# corren contra producción y traen datos reales de la clínica. Las que sirven de
+# evidencia se copian a mano a docs/evidencia/mediciones/.
+/medicion-*.txt
+
+# Prompts de sesión de chat: retirados el 2026-11-02. El vigente es
+# docs/PROMPTS_SIGUIENTES.md.
+/prompt_sesion_*.md

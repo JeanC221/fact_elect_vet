@@ -48,7 +48,7 @@
  * SANDBOX):
  *   npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt
  * (en PowerShell 5 `>` escribe UTF-16; `Out-File -Encoding utf8` evita el
- * mojibake que tuvo medicion-t2.txt).
+ * mojibake que tuvo docs/evidencia/mediciones/medicion-t2.txt).
  *
  * Variables (las mismas de la app, ya en `.env.example`):
  *   SIIGO_USERNAME, SIIGO_ACCESS_KEY, SIIGO_PARTNER_ID,

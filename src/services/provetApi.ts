@@ -128,7 +128,7 @@ function retryDelayMs(res: Response, attempt: number): number {
  * `ceil(page_size / default_page_size)`; the old 1000 cost 20 per page against
  * limits of 60–900/min).
  *
- * Origin of each value (`medicion-t2.txt`, `EVIDENCIA_APIS.md §2.14`):
+ * Origin of each value (`docs/evidencia/mediciones/medicion-t2.txt`, `EVIDENCIA_APIS.md §2.14`):
  *  - MEDIDO = 50: `/invoice/`, `/invoicerow/`, `/consultationitem/`.
  *  - NO MEDIDO (tenant demo smaller than one page, inconclusive): the 50 is the
  *    documented value for `/consultation/`, `/client/`, `/patient/` and
