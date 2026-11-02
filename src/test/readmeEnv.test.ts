@@ -27,7 +27,7 @@ const NOT_IN_README = new Set([
 /** Documented in the README but absent from `.env.example` on purpose. */
 const NOT_IN_EXAMPLE = new Set(["SIIGO_BASE_URL"]); // legacy alias, see siigoConfig.ts
 
-const varsTable = readme.split("### Environment variables")[1]?.split("\n### ")[0] ?? "";
+const varsTable = readme.split("### Variables de entorno")[1]?.split("\n### ")[0] ?? "";
 const readmeVars = new Set([...varsTable.matchAll(/^\| `([A-Z][A-Z0-9_]+)` \|/gm)].map((m) => m[1]));
 
 const codeVars = new Set<string>();
