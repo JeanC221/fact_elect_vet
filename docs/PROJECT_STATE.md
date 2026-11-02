@@ -7,7 +7,7 @@ Internal web application (Middleware API + Operational Dashboard) designed to au
 
 ## Technical & Design Specifications
 - Requirements & Domain Rules: `docs/proyecto/PROJECT_REQUIREMENTS.md`[cite: 1, 3]
-- Agent Execution Protocol & Governance: `docs/proyecto/AGENT_WORKFLOW_RULES.md` + `docs/proyecto/AGENT_DIRECTIVES.md`
+- Agent Execution Protocol & Governance: `docs/proyecto/AGENT_WORKFLOW_RULES.md` + `.claude/CLAUDE.md`
 - Clinical UI/UX System Specification: `docs/proyecto/UI_UX_DESIGN_SPEC.md`[cite: 3, 7]
 
 ---
@@ -82,14 +82,14 @@ comentario o un archivo histórico cita el nombre viejo, el archivo es hoy:
 
 | Nombre viejo (raíz) | Ruta actual |
 | :--- | :--- |
-| `.clinerules` | `docs/proyecto/AGENT_DIRECTIVES.md` |
+| `.clinerules` | `.claude/CLAUDE.md` (recortado; texto completo: `git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`) |
 | `01_PROJECT_REQUIREMENTS.md` | `docs/proyecto/PROJECT_REQUIREMENTS.md` |
 | `2_AGENT_WORKFLOW_RULES.md` (a veces citado `02_…`) | `docs/proyecto/AGENT_WORKFLOW_RULES.md` |
 | `03_UI_UX_DESIGN_SPEC.md` | `docs/proyecto/UI_UX_DESIGN_SPEC.md` |
 | `PROTOCOLO_HALLAZGOS.md` | `docs/proyecto/PROTOCOLO_HALLAZGOS.md` |
 | `API_PROVET_CLOUD_GUIAS.md`, `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, `API_SIIGO_REFERENCIA_COMPLETA.md`, `EVIDENCIA_APIS.md` | `docs/apis/` (mismo nombre) |
 | `PROJECT_STATE.md` | `docs/PROJECT_STATE.md` (este archivo) |
-| `AGENTS.md` (citado en `docs/PROMPTS_SIGUIENTES.md`) | **Nunca existió.** Reglas del proyecto: `docs/proyecto/AGENT_DIRECTIVES.md`; las de Next 16: `node_modules/next/dist/docs/` |
+| `AGENTS.md` (citado en `docs/PROMPTS_SIGUIENTES.md`) | **Nunca existió.** Reglas del proyecto: `.claude/CLAUDE.md`; las de Next 16: `node_modules/next/dist/docs/` |
 
 Las referencias vivas (este archivo, `docs/AUDIT_REPORT.md`, `docs/proyecto/`,
 `docs/apis/`, `src/`, `scripts/`) ya usan la ruta nueva. `docs/CHANGELOG_SESIONES.md`,
@@ -104,7 +104,7 @@ mismo.
 
 Y esta nota vive **solo aquí**. No se copia al conocimiento del Project de
 Claude: duplicar gobernanza sin mecanismo de sincronización ya provocó que un
-agente leyera un `docs/proyecto/AGENT_DIRECTIVES.md` viejo durante varias sesiones.
+agente leyera un `.clinerules` viejo durante varias sesiones.
 
 ### Bloqueantes de corrección — sesión 2 (ruta crítica de la factura)
 
@@ -372,7 +372,7 @@ el importe equivocado— pero recepción lo va a notar. Avisar antes. **La cifra
 `### El tenant medido NO es el de la clínica`.**
 
 **Deuda registrada, no pagada:** `consultationQueue.ts` pasa de 197 a 284 líneas
-(límite `docs/proyecto/AGENT_DIRECTIVES.md` 150). Tercera vez que crece en esta sesión. Decidir si se
+(límite `.claude/CLAUDE.md` 150). Tercera vez que crece en esta sesión. Decidir si se
 parte cuando se toque C-3.
 
 ### Resolved — sesión 2, C-16/C-4/C-7/C-5/C-6 (2026-09-14)
@@ -539,7 +539,7 @@ coincidió al dígito con `prompt_sesion_6.md`.
 
 - **H-10 — CI en GitHub Actions.** Nuevo `.github/workflows/ci.yml`: un job
   (`gates`) en `push`/`pull_request` sobre `main`, que corre los tres gates
-  exactos de `docs/proyecto/AGENT_DIRECTIVES.md §2` como steps separados — `npx tsc --noEmit`,
+  exactos de `.claude/CLAUDE.md §Verification and delivery` como steps separados — `npx tsc --noEmit`,
   `npx vitest run`, `env -u NODE_ENV npx next build` — sin `npm run lint`
   (alias de `tsc`, no añade cobertura) ni `npm audit` (no es uno de los tres
   gates oficiales; se puede añadir aparte si se decide que lo sea). Node fijado
@@ -780,7 +780,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Entregable:** `sesion6_higiene_h10.zip` (`package.json` únicamente) +
   `ci_workflow_sesion6.yml.txt` **suelto, fuera del ZIP** — `.github/` es un
   dotfolder en la raíz y Archive Utility lo habría descartado en la
-  extracción, el mismo problema que ya perdió un `docs/proyecto/AGENT_DIRECTIVES.md` entero. SHA-256
+  extracción, el mismo problema que ya perdió un `.clinerules` entero. SHA-256
   de cada uno dado en el chat. **Aplicado y confirmado en `main` (`efc52b8`).**
   El bump a v5 de `checkout`/`setup-node` queda como entregable suelto nuevo
   (`ci_workflow_sesion6_v2.yml.txt`) para que Jean lo aplique encima.
@@ -839,11 +839,11 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | Origen | Estado |
 |---|---|
-| H-1 (informe de proyecto) | **Cerrado.** `docs/apis/EVIDENCIA_APIS.md` y las dos referencias de API están commiteadas en la raíz (`a882791`, `0019ef5`) y añadidas a `docs/proyecto/AGENT_DIRECTIVES.md §1` |
-| H-2 (informe de proyecto) | **Cerrado.** Una sola definición del cap, en `docs/proyecto/AGENT_DIRECTIVES.md §CODE EFFICIENCY`: 150 líneas crudas en `/services`, `/mappers`, `/components`; `/src/app` fuera. 17 violaciones, no remediadas a propósito |
+| H-1 (informe de proyecto) | **Cerrado.** `docs/apis/EVIDENCIA_APIS.md` y las dos referencias de API están commiteadas en la raíz (`a882791`, `0019ef5`) y añadidas a `.claude/CLAUDE.md §Sources` |
+| H-2 (informe de proyecto) | **Cerrado.** Una sola definición del cap, en `.claude/CLAUDE.md §Code`: 150 líneas crudas en `/services`, `/mappers`, `/components`; `/src/app` fuera. 17 violaciones, no remediadas a propósito |
 | N21 | **Cerrado.** El repo es la única fuente. Prohibido duplicar gobernanza en el Project |
 | N22 | **Cerrado por Jean** en `instrucciones_proyecto.md` (quinta tabla `invoice_claims` + ruta `api/invoice-claims`) |
-| Gate 3 | **Corregido** en `docs/proyecto/AGENT_DIRECTIVES.md §2` y `docs/proyecto/AGENT_WORKFLOW_RULES.md §1`: `next build`, no `npm run lint` |
+| Gate 3 | **Corregido** en `.claude/CLAUDE.md §Verification and delivery` y `docs/proyecto/AGENT_WORKFLOW_RULES.md §1`: `next build`, no `npm run lint` |
 | P-7 (`external_info`) | **Descartado, no diferido.** No existe en `/invoice/`. Sustituto registrado: `set_integration_status` |
 | Sobrescritura en `provetToQueue.ts:87-90` | **Hipótesis falsificada.** `consultation` es `null` en las NC, así que `.set()` nunca se sobrescribe. Registrada para que nadie la reabra. El fallo real es C-1, por omisión |
 | `status = 99` como marcador de anulación | **Sin evidencia.** `status` es `integer` `readOnly` sin enum publicado; las 4 filas medidas traen `3`. El marcador es `credit_note` |
@@ -1649,6 +1649,23 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### Directivas de agente → `.claude/CLAUDE.md`, recortadas (2026-11-02)
+- `docs/proyecto/AGENT_DIRECTIVES.md` (antes `.clinerules`) pasa a `.claude/CLAUDE.md`: Claude Code lo carga solo
+  en cada sesión. De 195 a 94 líneas (12,3 KB → 7,5 KB). Texto completo anterior: `git show 882c811:docs/proyecto/AGENT_DIRECTIVES.md`.
+- **Se conservan íntegras:** las leyes de dominio (Siigo, DIAN, Provet) y el gate de evidencia de 4 preguntas.
+- **Cambia:** la lectura obligatoria de los nueve documentos (~600 KB, inviable si se carga en cada sesión) pasa a
+  una tabla «cuándo leer qué». `## Current State` de este archivo sigue siendo obligatorio.
+- **Se quita:** Plan Mode bloqueante («no editar hasta aprobación»), el formato de salida de chat («archivos
+  completos, nunca diffs», bloque de PROJECT_STATE) y la narrativa histórica. Se añaden dos reglas que solo
+  vivían en `docs/PROMPTS_SIGUIENTES.md`: merge a `main` = producción, solo con «mergea» de Jean; y leer
+  `node_modules/next/dist/docs/` antes de escribir código de Next 16.
+- **Corregido, era falso:**
+  - «`src/mocks/` lo importa producción»: `src/test/noMocksInProduction.test.ts` lo prohíbe.
+  - La regla de `ts-prune`: no está instalado.
+  - «17 violaciones del límite de 150 líneas»: medidas **66** el 2026-11-02. El límite no se está cumpliendo;
+    decidir si se hace cumplir con un test, se cambia o se retira.
+- `docs/proyecto/AGENT_WORKFLOW_RULES.md` queda subordinado a `.claude/CLAUDE.md` en proceso; manda solo en §4 (matriz de modelos).
+
 ### Limpieza de la raíz — documentación a `docs/` (2026-11-02)
 - La raíz queda con `README.md` y los archivos que el tooling exige ahí (`package*.json`, `tsconfig.json`,
   `next.config.js`, `postcss.config.js`, `tailwind.config.ts`, `vitest.config.ts`, `vercel.json`, `next-env.d.ts`,
@@ -1656,9 +1673,8 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   Tabla de equivalencias en `## Current State` (arriba) y en `docs/README.md` (índice nuevo).
 - Sin cambios de comportamiento: en `src/` y `scripts/` solo cambian comentarios, el texto de un `ProvetApiError`
   y salidas de consola. `docs/SQL_*.sql` no se mueven (los tests y `scripts/medir-memoria/` los leen por ruta).
-- Abierto: `docs/proyecto/AGENT_DIRECTIVES.md` no lo carga ningún agente por sí solo (antes tampoco: `.clinerules`
-  solo lo lee Cline). Pasarlo a `.claude/CLAUDE.md` exige recortarlo antes (Plan Mode y «archivos completos» chocan
-  con Claude Code). Pendiente de decisión de Jean.
+- Las directivas de agente no las cargaba ningún agente por sí solas (`.clinerules` solo lo lee Cline). Resuelto en
+  la entrada siguiente.
 
 ### Fase F — facturas hechas fuera de la app: documentación (2026-10-21, microtarea F.9)
 - `docs/CORTE_PRODUCCION.md`: **C-10b «Fijar fecha de corte»** antes de C-11; C-11/C-14/C-15 dependen de F.1–F.8 en `main`
@@ -1852,7 +1868,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
      devuelve `true`.
 - **`src/proxy.test.ts` migrado a `@/test/sessionRequest`.** Tenía un arnés de
   firma propio anterior al fixture compartido; parchearlo habría duplicado la
-  lógica de `cv` (docs/proyecto/AGENT_DIRECTIVES.md ZERO DUPLICATION).
+  lógica de `cv` (`.claude/CLAUDE.md` §Code).
 - **Archivos tocados:** `src/services/passwordHash.ts` (nuevo),
   `src/services/passwordHash.test.ts` (nuevo), `src/services/authTiming.test.ts`
   (nuevo), `scripts/gen-password-hash.ts` (nuevo),
@@ -2401,7 +2417,7 @@ deleted, four regression tests were added (see C6 below).
   exists to calibrate it, is option 2: a `sum(sum_total)` rule.**
   `consultationSchema` and its tests are kept intact meanwhile.
 
-- **C4 — broken references in `docs/proyecto/AGENT_DIRECTIVES.md` fixed.** §1 pointed at
+- **C4 — broken references in `.clinerules` fixed.** §1 pointed at
   `02_AGENT_WORKFLOW_RULES.md`; the real file was `2_AGENT_WORKFLOW_RULES.md`,
   without the zero (today `docs/proyecto/AGENT_WORKFLOW_RULES.md`). §1 also told agents to read a `Next Pending Task` block that
   no longer exists as live state — it now points at `## Current State`. The
@@ -2412,7 +2428,7 @@ deleted, four regression tests were added (see C6 below).
 - **C5 — the 150-line rule: analysis only, nothing refactored.**
   `docs/proyecto/AGENT_WORKFLOW_RULES.md` §2 caps every file under `/src` at 150 lines.
   **25 non-test files violate it**, not the nine previously believed (17 under
-  the narrower `/services`, `/mappers`, `/components` scope `docs/proyecto/AGENT_DIRECTIVES.md` uses —
+  the narrower `/services`, `/mappers`, `/components` scope `.claude/CLAUDE.md` uses —
   the two documents disagree on scope, which is itself worth resolving).
   Largest: `app/page.tsx` 361, `app/settings/mapping/page.tsx` 351,
   `services/errorTranslator.ts` 282, `schemas/siigo.ts` 255,

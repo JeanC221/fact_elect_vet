@@ -103,7 +103,7 @@ export function resolveRouteAccess(
 
 /**
  * Wire shape for a denial: `{ error: { code, message } }`, matching the error
- * envelope required by docs/proyecto/AGENT_DIRECTIVES.md §3 and already emitted by `middleware.ts`.
+ * envelope required by .claude/CLAUDE.md §Domain laws and already emitted by `middleware.ts`.
  * The numeric status is deliberately excluded — it belongs in the HTTP
  * response, not duplicated in the body where a client could trust the wrong one.
  */

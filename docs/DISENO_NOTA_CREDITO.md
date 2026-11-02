@@ -197,7 +197,7 @@ igual y no se toca**. El nuevo cubre el caso parcial.
 | `customer` | El mismo de la factura original, desde su `form_snapshot` |
 | `items` | **Solo las filas acreditadas**, resueltas por `credited_invoicerow` |
 | `payments` | Un pago, por el valor de la NC, con el método de la factura original |
-| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `docs/proyecto/AGENT_DIRECTIVES.md §3` |
+| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `.claude/CLAUDE.md §Domain laws` |
 | `observations` | Opcional, **cap 500 caracteres** |
 
 ### La única transformación de signo permitida

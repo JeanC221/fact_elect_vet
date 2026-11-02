@@ -253,7 +253,7 @@ Se resuelve con un POST real usando `reason: 7`.
 contrato de tolerancia de §1.3.
 
 **`stamp.send` debe ser `true` siempre en notas crédito**, por Resolución DIAN 000042.
-Esto es una excepción a la regla de sandbox de `docs/proyecto/AGENT_DIRECTIVES.md §3`, que no la menciona.
+Esto es una excepción a la regla de sandbox de `.claude/CLAUDE.md §Domain laws`, que no la menciona.
 
 **Precondición legal, DOCUMENTADO:** el error `invalid_document` establece que si el
 comprobante tiene marcación electrónica, **debe haberse enviado a la DIAN para poder

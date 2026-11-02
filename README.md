@@ -1,6 +1,6 @@
 # Provet Cloud ↔ Siigo Nube Integrator
 
-Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `docs/PROJECT_STATE.md`; the full documentation index is `docs/README.md`.
+Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `docs/PROJECT_STATE.md`; the full documentation index is `docs/README.md`; agent instructions live in `.claude/CLAUDE.md`.
 
 ---
 

@@ -6,7 +6,7 @@
 >
 > **Qué NO es.** No sustituye a `docs/PROJECT_STATE.md → ## Current State — Backlog
 > Consolidado`, que sigue siendo la fuente de verdad del estado verificado
-> (`docs/proyecto/AGENT_DIRECTIVES.md §1`). Cada tarea de aquí cita el ID del backlog que cierra
+> (`.claude/CLAUDE.md §Sources`). Cada tarea de aquí cita el ID del backlog que cierra
 > (`C-*`, `H-*`, `P-*`, `T-*`) cuando existe; al cerrar una tarea se registra
 > también allí, con el mismo formato `### Resolved` de siempre.
 
@@ -17,7 +17,7 @@
 Cada microtarea se ejecuta en una sesión aislada (`/clear` entre una y otra).
 Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 
-1. **Leer:** este archivo completo → `docs/proyecto/AGENT_DIRECTIVES.md` → `docs/proyecto/PROTOCOLO_HALLAZGOS.md`
+1. **Leer:** este archivo completo → `.claude/CLAUDE.md` → `docs/proyecto/PROTOCOLO_HALLAZGOS.md`
    **solo si** la microtarea añade un guard o rama defensiva (§1B) → los
    archivos que la microtarea declara. `docs/PROJECT_STATE.md` se consulta por
    sección (grep del ID), no entero.
@@ -39,7 +39,7 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
    y `git push -u origin <rama activa>`. Rama activa de este roadmap:
    **`claude/great-ride-8ekqyr`**. Nada se mergea a `main` sin PR revisado.
 5. **Nunca** en una microtarea: cambiar contratos con Siigo/Provet sin la
-   evidencia que pide `docs/proyecto/AGENT_DIRECTIVES.md §1B`, tocar `invoice_claims` fuera de una
+   evidencia que pide `.claude/CLAUDE.md §Evidence gate`, tocar `invoice_claims` fuera de una
    transacción, o "arreglar de paso".
 6. **Modelo:** cada microtarea declara el modelo con el que se ejecuta
    (línea `Modelo:`). Si la sesión corre con un modelo distinto, se detiene y
@@ -1453,7 +1453,7 @@ desde Provet en el servidor y queda **fuera**.
 
 **Hechos que el diseño usa (verificados en el código):**
 - `invoice_claims.invoice_id` guarda el **id de Siigo** de la factura (`markClaimEmitted(consultationId, response.id)`, `invoices/route.ts:444,466,473`): es el mismo espacio de valores que `payload.invoice`. Una comparación de texto basta.
-- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:208`; `docs/apis/EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`docs/proyecto/AGENT_DIRECTIVES.md §1B`).
+- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:208`; `docs/apis/EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`.claude/CLAUDE.md §Evidence gate`).
 - El tipo de comprobante de NC se guarda en el servidor (`/api/catalog-mapping`, `creditNoteDocumentTypeId`): el servidor puede leerlo sin pasar por el cliente.
 
 ### 5.2 Diseño
@@ -4294,7 +4294,7 @@ historial, la cola y Ajustes; y cerrar las NC que la DIAN acepta **después** de
 
 Solo 2–4 deben refrescarse; 1 no (gastaría cupo para siempre). Hoy no hay forma de separarlos: falta **qué se pidió**
 (`stamp.send`) y **qué devolvió Siigo en crudo**. Nota: el aplanado de `siigo.ts:312-317` contradice la letra de
-`docs/proyecto/AGENT_DIRECTIVES.md §3` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
+`.claude/CLAUDE.md §Domain laws` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
 comentario `siigo.ts:284-292`). T11 **no** la cambia en el POST; el refresco usa un lector crudo propio que sí
 distingue ausente / conocido / desconocido y **nunca** escribe un estado que no vio.
 
@@ -4370,7 +4370,7 @@ corrige **en Siigo Nube**. → 11.11.
 | Pasada T6 | tope **12 prod / 4 sandbox** por pasada (`SIIGO_REQUEST_CAP`, `claimReconciler.ts:83`); claims → reparaciones (`:659-661`); corte en el primer no-2xx | §8.2-C.7 |
 | Disparos T6 | cron horario `'23 * * * *'` (`reconcile-claims.yml`), botón admin, `after()` de la cola (1 claim) | §8.6 |
 | Coste por documento | 1 GET (`/v1/invoices/{id}` o `/v1/credit-notes/{id}`) + 1 GET `/stamp/errors` solo al pasar a `Rejected` | C |
-| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `docs/proyecto/AGENT_DIRECTIVES.md` → **no** se le añade una fase; módulo propio |
+| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `.claude/CLAUDE.md` → **no** se le añade una fase; módulo propio |
 
 Volumen esperado (2–3 recepcionistas, decenas de facturas/día): si la DIAN contesta en minutos, casi todo pasa a
 `Accepted` en la 1.ª consulta. Con el cupo que deje la pasada (≤ 12 − lo usado) cabe con holgura cada hora.
@@ -4700,7 +4700,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Mutaciones** (todas detectadas): quitar `!lease.hasErrors`, tratar el 404 de `/stamp/errors` como fallo, quitar el
     corte por cupo 0, quitar el tope de cupo antes de `/stamp/errors`, no liberar, `/stamp/errors` solo en
     `already_rejected`, quitar el corte `siigo_cap` a mitad de pasada.
-  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `docs/proyecto/AGENT_DIRECTIVES.md`); `claimReconciler.ts` 688 → 721 (ya violado;
+  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `.claude/CLAUDE.md`); `claimReconciler.ts` 688 → 721 (ya violado;
     solo el callback, el memo y el flag). Aceptado por Jean (2026-10-06): el límite de 150 es flexible en archivos
     importantes si el exceso es pequeño. **Para 11.9:** la lógica de NC va en su propio módulo, no dentro de
     `dianRefresher.ts` (crecería a ~250+).
@@ -11650,7 +11650,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
   defecto el disparo de la cola nunca empezaría un claim. **CERRADO en 6.10** (20 s para empezar, 10 s de reserva
   con la opción nueva `writeReserveMs`).
-- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `docs/proyecto/AGENT_DIRECTIVES.md`). **ABIERTO**, con el resto.
+- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.claude/CLAUDE.md`). **ABIERTO**, con el resto.
 
 **Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
 
@@ -11687,7 +11687,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `acquireAnnulmentClaim` no destruye un cliente roto). Refactor fuera de alcance. **ABIERTO**.
 - **(6.5) 4 viajes a la BD por `recordCheck`** (BEGIN, `FOR UPDATE`, `UPDATE`, COMMIT) cuando el `UPDATE` con la
   identidad en el `WHERE` bastaría. Lo pide §8.2-B («todas releen `FOR UPDATE`»). Aceptado.
-- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `docs/proyecto/AGENT_DIRECTIVES.md`). **ABIERTO**, con el
+- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `.claude/CLAUDE.md`). **ABIERTO**, con el
   resto de violaciones.
 
 - **(T6 pre-merge, `/code-review high` 2026-10-05) Corregido:** `EmissionUnverifiedError` ponía los textos de error del POST y de la

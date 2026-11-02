@@ -5,7 +5,7 @@
 > mientras el proveedor publicaba la solución en sus guías.
 >
 > **Leer antes de escribir cualquier guard, validación o rama defensiva.**
-> Referenciado desde `docs/proyecto/AGENT_DIRECTIVES.md §1.7` y `§1B`.
+> Referenciado desde `.claude/CLAUDE.md` §Sources y §Evidence gate.
 
 ---
 
@@ -193,4 +193,4 @@ descubre tarde.
    desde la lista de URLs de `docs/apis/API_PROVET_CLOUD_GUIAS.md §Índice`, no desde cero.
 4. **Ningún documento de gobernanza se duplica en el conocimiento del Project de
    Claude.** El repo es la única fuente. Esa duplicación ya hizo que un agente
-   leyera un `.clinerules` viejo (hoy `docs/proyecto/AGENT_DIRECTIVES.md`) durante varias sesiones.
+   leyera un `.clinerules` viejo (hoy `.claude/CLAUDE.md`) durante varias sesiones.
