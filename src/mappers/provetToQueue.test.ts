@@ -553,7 +553,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
   });
 
   it("C-2 still holds for a negative row INSIDE the ordinary invoice itself (not a separate credit note)", () => {
-    // PROTOCOLO_HALLAZGOS.md §4: `invoice-negative-amount` lets Provet put a
+    // docs/proyecto/PROTOCOLO_HALLAZGOS.md §4: `invoice-negative-amount` lets Provet put a
     // negative row directly in an ordinary invoice (a credit item on the same
     // document, not a separate NC). C-18 only excludes rows whose OWNING
     // INVOICE is a credit note; a negative row inside the ordinaria is still
@@ -602,7 +602,7 @@ describe("C-2 — el filtro `<= 0` descarta dinero real", () => {
     // reconciling) and `buildInvoicePayloadFromQuickEdit` THROWS. The throw
     // does not live here: `buildQueueFromProvet` must not throw, or one
     // corrupt row blanks the queue for all 39 consultations — decided in
-    // C-11, `PROJECT_STATE.md -> Resolved sesion 2`, layer 1.
+    // C-11, `docs/PROJECT_STATE.md -> Resolved sesion 2`, layer 1.
     //
     // Reachability, measured against the real schema on 2026-09-11:
     //   "abc" / NaN -> REJECTED, "Expected number, received nan". The parse is

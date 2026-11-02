@@ -10,7 +10,7 @@ const INVOICE_ID = "63f918c2-ca65-4edc-a7db-66bcdd5159fb";
 
 /**
  * Replica of the DOCUMENTED `GET /v1/invoices/{id}` body
- * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, "Respuesta 201"): one IVA 19 %
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, "Respuesta 201"): one IVA 19 %
  * line with the official example's numbers, one untaxed line, extra fields
  * the mapper must ignore. Not an observed response (12.1 could not run).
  */

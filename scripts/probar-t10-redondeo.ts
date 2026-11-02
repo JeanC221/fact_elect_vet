@@ -1,7 +1,7 @@
 /**
  * probar-t10-redondeo.ts — sonda de ESCRITURA, SOLO SANDBOX, para decidir la rama
  * R1/R2/R3 del redondeo de Siigo (docs/AUDIT_REPORT.md §12.2-F.2–3, microtarea 10.16;
- * registro en EVIDENCIA_APIS.md §1.16).
+ * registro en docs/apis/EVIDENCIA_APIS.md §1.16).
  *
  * Pregunta: ¿qué total calcula Siigo para una línea con IVA cuando
  *   A1) se envía `taxed_price` 35.000 con IVA 19 %       (lo que hace la app hoy);

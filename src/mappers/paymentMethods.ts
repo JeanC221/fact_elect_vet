@@ -25,7 +25,7 @@
  * component gets reviewed by nobody, which is how `Nequi/Daviplata` survived: a
  * payment method the clinic does not accept under that name, offered to staff
  * as if it did. Here it is importable, testable, and its test forces whoever
- * changes it to update `01_PROJECT_REQUIREMENTS.md` too.
+ * changes it to update `docs/proyecto/PROJECT_REQUIREMENTS.md` too.
  *
  * ## Provenance
  *
@@ -53,7 +53,7 @@
  * The payment means travels into the electronic document filed with DIAN, so a
  * change here is a fiscal change, not a label. It needs the owner's word — not
  * an inference from Provet data, and not a developer's guess. Update
- * `01_PROJECT_REQUIREMENTS.md` and `src/mappers/paymentMethods.test.ts` in the
+ * `docs/proyecto/PROJECT_REQUIREMENTS.md` and `src/mappers/paymentMethods.test.ts` in the
  * same commit.
  *
  * Removing an entry drops its saved mapping on the next reconcile, by design:

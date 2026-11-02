@@ -7,7 +7,7 @@
  *     (was `middleware.ts` on Edge; `proxy` cannot be configured for Edge).
  *   - `services/routeGuard.ts` — defense in depth inside every route handler,
  *     because a middleware bypass otherwise reaches `POST /api/invoices`
- *     unauthenticated (see 01_PROJECT_REQUIREMENTS §2).
+ *     unauthenticated (see docs/proyecto/PROJECT_REQUIREMENTS.md §2).
  *
  * Ordering rule: an ABSENT session is 401 even on an admin-only route. 403
  * there would confirm to an anonymous caller that the route exists and is
@@ -103,7 +103,7 @@ export function resolveRouteAccess(
 
 /**
  * Wire shape for a denial: `{ error: { code, message } }`, matching the error
- * envelope required by .clinerules §3 and already emitted by `middleware.ts`.
+ * envelope required by docs/proyecto/AGENT_DIRECTIVES.md §3 and already emitted by `middleware.ts`.
  * The numeric status is deliberately excluded — it belongs in the HTTP
  * response, not duplicated in the body where a client could trust the wrong one.
  */

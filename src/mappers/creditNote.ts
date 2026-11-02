@@ -8,7 +8,7 @@ import { todayInColombia } from "@/mappers/provetToSiigo";
 
 /**
  * DIAN rejection-motive codes for `POST /v1/credit-notes` (Siigo docs,
- * `API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). The two published lists disagree
+ * `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). The two published lists disagree
  * on the edges (the field table lists 1,2,3,4,6,7; the request schema
  * declares 1-6) — unresolved without a live POST using 7, so this app never
  * emits anything outside the range both lists agree on.
@@ -71,7 +71,7 @@ export interface CreditNoteOptions {
 
 /**
  * Reversal line item. Official Siigo NC contract: `items.price` is positive
- * (`API_SIIGO_REFERENCIA_COMPLETA.md` §4.1 — "Los valores van en positivo");
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §4.1 — "Los valores van en positivo");
  * a credit note is a reversal DOCUMENT by nature, not a document of negative
  * amounts. Precision cap is 6 decimals for NC items (the doc states this
  * explicitly for credit notes; the sibling invoice schema caps at 2 only
@@ -108,7 +108,7 @@ export const siigoCreditNotePaymentSchema = z.object({
 export const siigoCreditNoteReasonSchema = z.number().int().min(1).max(6);
 
 /**
- * Siigo POST /v1/credit-notes payload (`API_SIIGO_REFERENCIA_COMPLETA.md`
+ * Siigo POST /v1/credit-notes payload (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`
  * §4.1). No `customer`/`seller` (those are only required via the
  * `invoice_data` path, for a factura that does not exist in Siigo Nube — not
  * this app's flow, since every annulled invoice was just emitted through
@@ -162,7 +162,7 @@ export const siigoMirroredCreditNoteSchema = siigoCreditNoteObjectSchema;
  * Mirrors `siigoInvoiceRawResponseSchema`/`siigoInvoiceResponseSchema`
  * deliberately: nobody on this project has ever seen a real populated
  * `stamp` for ANY document type (invoice or credit note) — see
- * `EVIDENCIA_APIS.md` §1.8, "Sigue NO VERIFICADO: la forma real del 201".
+ * `docs/apis/EVIDENCIA_APIS.md` §1.8, "Sigue NO VERIFICADO: la forma real del 201".
  * Requiring `stamp.cufe` here would mean every real credit-note emission
  * throws instead of landing in this app's already-modelled `"Draft"` status
  * (`src/mappers/consultationQueue.ts`'s `InvoiceStatus`), for a shape this

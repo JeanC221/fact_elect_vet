@@ -7,7 +7,7 @@
  * NOT throw on a non-2xx status — the 18 call sites branch on
  * 409/503/403 differently, and some need `retryWithBackoff` plus an
  * idempotency key while others are fire-and-forget (see the H-8 inventory in
- * PROJECT_STATE.md). Centralizing those here would either hide those
+ * docs/PROJECT_STATE.md). Centralizing those here would either hide those
  * differences or force every caller through the least common shape.
  *
  * JSON parsing is lenient by design (`.catch(() => null)`), matching how

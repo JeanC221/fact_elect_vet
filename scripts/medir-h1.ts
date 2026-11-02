@@ -4,17 +4,17 @@
  * NO emite nada, NO escribe en Postgres, NO llama a Siigo. Solo hace GET
  * contra Provet Cloud y escribe un informe en stdout.
  *
- * Responde las dos preguntas que `PROJECT_STATE.md` (fila H-1) y
- * `EVIDENCIA_APIS.md §2.9` dejan pendientes y que el diseño necesita antes de
+ * Responde las dos preguntas que `docs/PROJECT_STATE.md` (fila H-1) y
+ * `docs/apis/EVIDENCIA_APIS.md §2.9` dejan pendientes y que el diseño necesita antes de
  * tocar `provetApi.ts`:
  *
  *   Q1. ¿Cuántos ids caben en un `invoice__in=` antes de reventar (límite de
  *       longitud de URL, o un límite propio del servidor)? "El tamaño del
- *       lote se mide, no se elige" — EVIDENCIA_APIS.md §2.9.
+ *       lote se mide, no se elige" — docs/apis/EVIDENCIA_APIS.md §2.9.
  *   Q2. `/consultationitem/` acepta `type_code` como parámetro — ¿lo respeta
  *       de verdad (narrows server-side) o es "aceptado e ignorado", el mismo
  *       patrón medido para `consultation=` en el mismo endpoint?
- *       (API_PROVET_CLOUD_GUIAS.md §3.3, EVIDENCIA_APIS.md §2.9 "matizada")
+ *       (docs/apis/API_PROVET_CLOUD_GUIAS.md §3.3, docs/apis/EVIDENCIA_APIS.md §2.9 "matizada")
  *
  * Q1 crece el batch con ids REALES del tenant, repetidos si hace falta para
  * alcanzar longitudes grandes — duplicar un id no cambia si el servidor

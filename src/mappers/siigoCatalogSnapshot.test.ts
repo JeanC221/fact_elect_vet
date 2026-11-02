@@ -17,7 +17,7 @@ import {
   type SiigoCatalog,
 } from "./siigoCatalogSnapshot";
 
-/** A product as `GET /v1/products` sends it (shape from API_SIIGO_REFERENCIA_COMPLETA.md §5.2). */
+/** A product as `GET /v1/products` sends it (shape from docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §5.2). */
 function rawProduct(n: number): Record<string, unknown> {
   return {
     id: `0f3c9b7e-0000-4000-8000-${String(n).padStart(12, "0")}`,

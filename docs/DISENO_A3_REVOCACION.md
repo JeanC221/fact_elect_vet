@@ -52,7 +52,7 @@ se persiste un epoch (§6), no va en esa tabla.
 
 ---
 
-## 2. Compuerta de evidencia — `PROTOCOLO_HALLAZGOS.md §1`
+## 2. Compuerta de evidencia — `docs/proyecto/PROTOCOLO_HALLAZGOS.md §1`
 
 Las cuatro preguntas, respondidas por escrito como exige el protocolo. El
 protocolo está redactado para guards contra datos de Provet/Siigo; este no lo
@@ -321,7 +321,7 @@ de rol del mensaje HMAC.
   condición que lo reabre (la dueña no opera Vercel) aplica o no. Solo Jean
   puede responderlo.
 - **8.3 — Dónde va la nota operativa de revocación** (§6, último párrafo):
-  `/settings/profile`, `/settings`, o solo en `PROJECT_STATE.md` sin UI.
+  `/settings/profile`, `/settings`, o solo en `docs/PROJECT_STATE.md` sin UI.
 
 ---
 

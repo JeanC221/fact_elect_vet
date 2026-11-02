@@ -7,7 +7,7 @@ import { SESSION_TTL_SECONDS } from "@/services/sessionCookies";
  * Crypto, so it was runtime-agnostic and needed no change when A-4 moved the
  * authorization boundary from the Edge runtime to Node.
  *
- * Security (per 01_PROJECT_REQUIREMENTS §2):
+ * Security (per docs/proyecto/PROJECT_REQUIREMENTS.md §2):
  *   - Signature verified by crypto.subtle.verify (constant time).
  *   - Signing key from JWT_SECRET (min 16 chars).
  */

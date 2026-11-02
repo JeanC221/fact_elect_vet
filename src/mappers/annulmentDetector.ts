@@ -5,7 +5,7 @@ import { extractId } from "@/mappers/provetToQueue";
  * H-14 — read-only detector for a Provet-side annulment (credit note) that
  * has NOT yet been mirrored in Siigo/DIAN.
  *
- * Specified in `PROJECT_STATE.md` (H-14 row) and `EVIDENCIA_APIS.md §2.8(a)`:
+ * Specified in `docs/PROJECT_STATE.md` (H-14 row) and `docs/apis/EVIDENCIA_APIS.md §2.8(a)`:
  * a Provet credit note carries `consultation: null` and links back to the
  * consultation it reverses via `original_consultation` — the same one-hop
  * join already established and reused by `hasRealCreditNote`
@@ -13,7 +13,7 @@ import { extractId } from "@/mappers/provetToQueue";
  * invented here.
  *
  * `credit_note__is` is a documented Provet filter
- * (`API_PROVET_CLOUD_GUIAS.md` §… / `EVIDENCIA_APIS.md §2.9`), so the fetch
+ * (`docs/apis/API_PROVET_CLOUD_GUIAS.md` §… / `docs/apis/EVIDENCIA_APIS.md §2.9`), so the fetch
  * side (`fetchCreditNotesInProvet`, `provetApi.ts`) asks Provet directly for
  * credit notes instead of fetching every invoice and filtering client-side.
  *

@@ -1,7 +1,7 @@
 /**
  * Session & role cookie descriptors (no crypto, no side effects beyond env read).
  *
- * Security model (per 01_PROJECT_REQUIREMENTS §2):
+ * Security model (per docs/proyecto/PROJECT_REQUIREMENTS.md §2):
  *   - Session cookie (`vet_session`): HttpOnly + SameSite=Strict + Secure(prod) +
  *     Path=/ + MaxAge=8h. Carries the JWT; never readable by client JS.
  *   - Role cookie (`vet_role`): NON-HttpOnly (client-readable) for UI display

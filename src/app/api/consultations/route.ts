@@ -225,7 +225,7 @@ async function fetchQueue(token: string, deadline: Deadline): Promise<QueuePaylo
   // a real dependency, not an accidental serialization. This trades one
   // parallel unfiltered call for one sequential filtered call that returns
   // only the rows these invoices actually have (8 rows vs 223 measured
-  // live — EVIDENCIA_APIS.md §2.9), so the net request volume drops even
+  // live — docs/apis/EVIDENCIA_APIS.md §2.9), so the net request volume drops even
   // though this one step is no longer concurrent with the rest.
   // Corte C (2026-10-14): on production 5904 that step is ~38 pages, so it
   // runs as batches of 20 invoices, 4 at a time (`INVOICE_ROW_PLAN`), and goes

@@ -56,7 +56,7 @@ export interface QueueTotalMismatch {
 /**
  * Task 9.6 (§11.2-D) — Provet's client fields, separate. `customerType` is
  * Provet's raw `customer_type` (0 person, 1 company, 2 EU company, 3/4
- * charity — `API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` prefill the
+ * charity — `docs/apis/API_PROVET_CLOUD_GUIAS.md` §4). `street`/`city` prefill the
  * drawer's address and city (9.10).
  */
 export interface QueueCustomer {

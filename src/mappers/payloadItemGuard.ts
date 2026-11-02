@@ -6,7 +6,7 @@ import { FALLBACK_PROVET_CODE, type ItemMapping } from "@/mappers/catalogMapping
  * a direct POST or an old bundle skips that. This checks every line against
  * the snapshot saved with the mapping (10.11): the code must be one of the
  * snapshot's codes and its `taxes`, as a set, exactly that code's tax ids.
- * Siigo applies no tax without `items.taxes` (EVIDENCIA_APIS.md §1.7), so a
+ * Siigo applies no tax without `items.taxes` (docs/apis/EVIDENCIA_APIS.md §1.7), so a
  * missing or foreign tax id changes the DIAN document silently.
  *
  * What it guarantees: payload ≡ saved mapping. Not payload ≡ Siigo's current

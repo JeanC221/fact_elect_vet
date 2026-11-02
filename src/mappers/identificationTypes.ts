@@ -3,7 +3,7 @@
  * Siigo/DIAN. Pure, no I/O. The form's enum, the strict entry check and the
  * Siigo `id_type` code all derive from this table.
  *
- * Codes and formats: `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC].
+ * Codes and formats: `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC].
  * Numeric types (CC, NIT): 3–13 digits; the rest alphanumeric 1–20
  * (TI: "máx 20"). For NIT the 3–13 digits are the base without the DV, which
  * `parseNitInput` checks (`nitCheckDigit.ts`). Final consumer is NOT a type

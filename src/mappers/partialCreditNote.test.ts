@@ -16,10 +16,10 @@ import type { SiigoProduct } from "@/schemas/siigo";
 
 /**
  * C-19 — fixtures follow the DOCUMENTED Provet convention
- * (`API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`): a credit note is a new invoice with
+ * (`docs/apis/API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`): a credit note is a new invoice with
  * `credit_note: true`, `consultation: null`, `original_consultation` set, and
  * NEGATIVE rows, each linked to the row it credits by `credited_invoicerow`.
- * Shapes registered as demo artifacts (`PROTOCOLO_HALLAZGOS.md §3`) appear
+ * Shapes registered as demo artifacts (`docs/proyecto/PROTOCOLO_HALLAZGOS.md §3`) appear
  * here only as inputs that must be BLOCKED, never modelled.
  */
 const BASE = "https://provet.example/api/0.1";

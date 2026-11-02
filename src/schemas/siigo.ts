@@ -149,7 +149,7 @@ export const siigoCustomerSchema = z
     contacts: z.array(siigoContactSchema).min(1).optional(),
     /**
      * Task 9.10 (rama X, 9.2) — always sent: Siigo only reads them when it
-     * creates the customer (an existing one ignores the body, `EVIDENCIA_APIS.md`
+     * creates the customer (an existing one ignores the body, `docs/apis/EVIDENCIA_APIS.md`
      * §1.14). Required and from the closed lists of 9.9 only, so a browser
      * cannot create a customer with an invented city (hallazgo D).
      */
@@ -241,7 +241,7 @@ export const siigoInvoiceItemSchema = z
     // H-4: official doc caps price/taxed_price at 6 decimals, not 2 — the
     // decimals cited elsewhere (`payments.value`, `advance_payment`,
     // `tax_base`) genuinely are 2, but `items.price` is not one of them
-    // (API_SIIGO_REFERENCIA_COMPLETA.md, confirmed at two separate doc
+    // (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md, confirmed at two separate doc
     // sections). Was latent while `toSiigoLine` forced `quantity: 1`; a
     // higher-precision unit price built any other way silently rejected a
     // valid payload.
@@ -255,7 +255,7 @@ export const siigoInvoiceItemSchema = z
     taxed_price: z.number().positive().max(1e9).refine((n) => hasMaxDecimals(n, 6), "Taxed price max 6 decimals").optional(),
     /**
      * H-18 — real declared value of a gift line (`price: 0`). DOC
-     * (API_SIIGO_REFERENCIA_COMPLETA.md §3.1/§3.8): "Obligatorio si price es
+     * (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §3.1/§3.8): "Obligatorio si price es
      * 0 (obsequios). Máx 11 enteros y 2 decimales." Never sent otherwise —
      * see the refine below.
      */
@@ -291,12 +291,12 @@ export const siigoPaymentSchema = z.object({
 /**
  * Task 10.13 (§12.2-E) — the one rule for `mail.send` on every document this
  * app sends to Siigo. Siigo emails the customer when `mail.send` is true
- * (default `false`, `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1):
+ * (default `false`, `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1):
  *  - without `stamp.send` the document has no DIAN validity (sandbox), so the
  *    customer would receive a copy of a non-invoice;
  *  - without a contact the customer has no address to receive it, and Siigo
  *    documents `customer_settings` («el tercero debe tener contactos creados»,
- *    `EVIDENCIA_APIS.md` §1.11).
+ *    `docs/apis/EVIDENCIA_APIS.md` §1.11).
  */
 export function mailSendFor(stampSend: boolean, hasContact: boolean): boolean {
   return stampSend && hasContact;
@@ -313,7 +313,7 @@ export function customerHasContact(customer: { contacts?: readonly unknown[] }):
  * the drawer's mandatory email (T9) as its contact. The contact is therefore
  * inherited, not re-read (a `GET /v1/customers` per annulment was ruled out,
  * decision of 2026-10-12). Risk kept open in AUDIT_REPORT §H: an existing
- * third party with no contacts in Siigo (body ignored, `EVIDENCIA_APIS.md`
+ * third party with no contacts in Siigo (body ignored, `docs/apis/EVIDENCIA_APIS.md`
  * §1.14) ⇒ `customer_settings`, a 4xx with nothing created.
  */
 export const CREDIT_NOTE_CUSTOMER_HAS_CONTACT = true;

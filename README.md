@@ -1,6 +1,6 @@
 # Provet Cloud ↔ Siigo Nube Integrator
 
-Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `PROJECT_STATE.md`.
+Internal web application for a Colombian veterinary clinic. It reads finished consultations from **Provet Cloud** and issues electronic invoices and credit notes through **Siigo Nube** (which stamps them with the DIAN). Everything here is derived from the code; for design decisions and the audit history see `docs/AUDIT_REPORT.md` and `docs/PROJECT_STATE.md`; the full documentation index is `docs/README.md`.
 
 ---
 
@@ -115,7 +115,11 @@ src/
 ├── test/           # cross-cutting tests (CSP headers, mocks, backup workflow, this README)
 └── proxy.ts        # route guard (Next 16 `proxy`, Node.js runtime)
 scripts/            # operator and measurement tools (run with `npx tsx`)
-docs/               # SQL_*.sql (schema), AUDIT_REPORT.md, RESTAURACION_T3.md, design notes
+docs/               # index in docs/README.md
+├── PROJECT_STATE.md  # current state and backlog
+├── proyecto/       # requirements, UI spec, agent rules, findings protocol
+├── apis/           # captured Provet/Siigo docs and measured API evidence
+└── SQL_*.sql       # schema, AUDIT_REPORT.md, RESTAURACION_T3.md, design notes
 .github/workflows/  # ci.yml, backup.yml, reconcile-claims.yml
 vercel.json         # region and security headers
 ```

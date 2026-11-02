@@ -128,7 +128,7 @@ function retryDelayMs(res: Response, attempt: number): number {
  * `ceil(page_size / default_page_size)`; the old 1000 cost 20 per page against
  * limits of 60–900/min).
  *
- * Origin of each value (`docs/evidencia/mediciones/medicion-t2.txt`, `EVIDENCIA_APIS.md §2.14`):
+ * Origin of each value (`docs/evidencia/mediciones/medicion-t2.txt`, `docs/apis/EVIDENCIA_APIS.md §2.14`):
  *  - MEDIDO = 50: `/invoice/`, `/invoicerow/`, `/consultationitem/`.
  *  - NO MEDIDO (tenant demo smaller than one page, inconclusive): the 50 is the
  *    documented value for `/consultation/`, `/client/`, `/patient/` and
@@ -257,7 +257,7 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
  * of 223 invoicerows and 166 of 199 consultationitems.
  *
  * `/consultationitem/` offers no usable parent filter (`?consultation=38` is
- * silently ignored and returns the full set — EVIDENCIA_APIS.md §2.9), so it
+ * silently ignored and returns the full set — docs/apis/EVIDENCIA_APIS.md §2.9), so it
  * is still fetched whole and joined in memory. `/invoicerow/`, by contrast,
  * DOES declare a real parent filter (`invoice__in`, measured: 8 rows for
  * `invoice__in=11,48` vs 223 unfiltered) — see `fetchInvoiceRowsForInvoices`
@@ -399,7 +399,7 @@ const SERIAL_PLAN: BatchPlan = { batchSize: ID_BATCH_SIZE, concurrency: 1 };
 
 /**
  * Corte C (2026-10-14) — `/invoicerow/` only. Measured on production 5904
- * (`EVIDENCIA_APIS.md §2.11`): ~12,5 rows per invoice, ~150 window invoices
+ * (`docs/apis/EVIDENCIA_APIS.md §2.11`): ~12,5 rows per invoice, ~150 window invoices
  * ⇒ ~1.900 rows ⇒ ~38 pages of 50 that, in ONE serial `next` chain after the
  * rest of the fan-out (0,6–1,5 s each), spent the 60 s `QUEUE_BUDGET_MS`.
  * 20 invoices ≈ 250 rows ≈ 5 pages per chain; 4 chains at once ⇒ ~10 page
@@ -442,7 +442,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
   if (uniqueIds.length > MAX_BATCHED_IDS) {
     throw new ProvetApiError(
       errorCode,
-      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_BATCHED_IDS} (${MAX_ID_BATCHES} lotes de ${ID_BATCH_SIZE}) — ver H-1 en PROJECT_STATE.md.`,
+      `El lote de ${filterName} (${uniqueIds.length} ids) superó el techo de seguridad de ${MAX_BATCHED_IDS} (${MAX_ID_BATCHES} lotes de ${ID_BATCH_SIZE}) — ver H-1 en docs/PROJECT_STATE.md.`,
     );
   }
   const batches: string[][] = [];
@@ -488,7 +488,7 @@ async function fetchByIds<S extends z.ZodTypeAny>(
  * `fetchInvoiceRows` (which pulled `/invoicerow/` whole — up to 50,000 rows
  * per the MAX_RECORDS ceiling above — every poll). `invoice__in` is a
  * DOCUMENTADO **and** OBSERVADO Provet filter for this collection
- * (EVIDENCIA_APIS.md §2.9: `invoice__in=11,48` → 8 rows vs 223 unfiltered),
+ * (docs/apis/EVIDENCIA_APIS.md §2.9: `invoice__in=11,48` → 8 rows vs 223 unfiltered),
  * unlike `consultationitem?consultation=` on the sibling collection, which is
  * accepted and silently ignored.
  *
@@ -534,7 +534,7 @@ export async function fetchInvoiceRowsForInvoices(
  * cannot be evaded by a client-controlled `expectedTotal`.
  *
  * `consultation__is` is DOCUMENTADO (declared in the OpenAPI schema,
- * `EVIDENCIA_APIS.md` §2.9) but not OBSERVADO — nobody has measured it
+ * `docs/apis/EVIDENCIA_APIS.md` §2.9) but not OBSERVADO — nobody has measured it
  * against a live response (its sibling `consultation__in` is: 3 of 52,
  * §2.14). This function does NOT assume the filter narrowed the result.
  *
@@ -568,7 +568,7 @@ export async function fetchInvoicesForConsultation(
  * credit-note queue (the ordinaries its credit notes reverse). Task 2.10
  * reuses it for the sync window (`fetchQueueInvoices`).
  *
- * `consultation__in` is DOCUMENTADO and OBSERVADO (`EVIDENCIA_APIS.md §2.14`,
+ * `consultation__in` is DOCUMENTADO and OBSERVADO (`docs/apis/EVIDENCIA_APIS.md §2.14`,
  * 3 of 52). Same shape as `fetchInvoiceRowsForInvoices`: ids deduped and
  * blank ones dropped; an EMPTY set returns `[]` without calling Provet (an
  * empty `consultation__in=` was never measured); more than
@@ -680,8 +680,8 @@ export const fetchPhoneNumbersByClients = (clientIds: ReadonlyArray<string | nul
  * H-14 — credit notes recorded in Provet within the sync window, for the
  * annulment detector (`@/mappers/annulmentDetector`).
  *
- * `credit_note__is` is a DOCUMENTADO Provet filter (`API_PROVET_CLOUD_GUIAS.md`,
- * `EVIDENCIA_APIS.md §2.9`), so this asks Provet directly instead of fetching
+ * `credit_note__is` is a DOCUMENTADO Provet filter (`docs/apis/API_PROVET_CLOUD_GUIAS.md`,
+ * `docs/apis/EVIDENCIA_APIS.md §2.9`), so this asks Provet directly instead of fetching
  * every invoice and filtering `credit_note` client-side.
  *
  * `windowed = true` here scopes `/invoice/` by ITS OWN `modified`, not a
@@ -706,7 +706,7 @@ export const fetchCreditNotesInProvet = (token: string, deadline?: Deadline) =>
  * re-derivation and the credit-note queue.
  *
  * `credit_note__is=true` is the only working narrowing (OBSERVADO, 8 of 52,
- * `EVIDENCIA_APIS.md §2.14`), so this grows with the tenant's credit notes,
+ * `docs/apis/EVIDENCIA_APIS.md §2.14`), so this grows with the tenant's credit notes,
  * never with its invoices. Deliberately UNWINDOWED, unlike
  * `fetchCreditNotesInProvet`: a credit note last modified before the sync
  * window can still reverse an invoice this app emitted (C-18) or still be
@@ -742,7 +742,7 @@ export async function fetchCreditNotes(
  * the link is `original_consultation` (a credit note's own `consultation` is
  * always null, C-1), and both `original_consultation__is|in` and
  * `credit_note_original_invoice__is|in` are accepted and IGNORED — measured
- * 2026-10-02, `EVIDENCIA_APIS.md §2.14`. So this is `fetchCreditNotes` (all
+ * 2026-10-02, `docs/apis/EVIDENCIA_APIS.md §2.14`. So this is `fetchCreditNotes` (all
  * of them, unwindowed: missing one here is a C-18 false negative — the gross
  * invoice emitted with no human confirmation) narrowed client-side.
  *

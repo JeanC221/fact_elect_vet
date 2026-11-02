@@ -49,7 +49,7 @@ describe("provetInvoiceRowRawSchema — sum_total (C-17)", () => {
     // Medido en vivo contra el sandbox de Provet: 0 de 223 invoicerows reales
     // vienen sin esta clave. `.default(0)` no protege ningún caso real — solo
     // enmascara uno hipotético que, si ocurriera, facturaría de menos en
-    // silencio. Ver EVIDENCIA_APIS.md para el detalle de la medición.
+    // silencio. Ver docs/apis/EVIDENCIA_APIS.md para el detalle de la medición.
     const raw = { ...base }; // sin `sum_total`
     const parsed = provetInvoiceRowRawSchema.safeParse(raw);
     expect(parsed.success).toBe(false);

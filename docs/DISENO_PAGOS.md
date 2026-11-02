@@ -7,7 +7,7 @@ Planificación del 2026-10-20 (Opus, sesión de solo planificación, rama `claud
 **No se tocó `src/`.** Microtareas en `docs/AUDIT_REPORT.md` §17. Mockup: `docs/ui/mockups/10-pagos.html`
 (fuente `_src/10-pagos.body.html`), **pendiente de aprobación de Jean antes de implementar cualquier UI**.
 
-Etiquetas de evidencia (igual que `EVIDENCIA_APIS.md`): **[DOC]** leído en la documentación oficial hoy ·
+Etiquetas de evidencia (igual que `docs/apis/EVIDENCIA_APIS.md`): **[DOC]** leído en la documentación oficial hoy ·
 **[OBS]** medido con una llamada real · **[CÓDIGO]** leído en el repo · **NO LO SÉ** = sin evidencia fiable.
 
 ---
@@ -61,7 +61,7 @@ proxy de la sesión no resuelve `developers.siigo.com`, igual que el 2026-10-07)
 | `GET /v1/vouchers` filtra por `name`, `created_*`, `updated_*`, `date_*`, `page`, `page_size`. **No documenta filtro por cliente ni por tipo** | `/docs/siigoapi/voucher/5-get-vouchers` | [DOC]; si `customer_identification` se acepta e ignora (como `/phonenumber/?id__in` en Provet, EVIDENCIA §2.14) → P.0a lo mide |
 | `GET /v1/vouchers/{id}` lista `balance` = «Saldo del recibo de caja» y `type` | `/docs/siigoapi/voucher/4-get-voucher` | [DOC] en la tabla; el ejemplo JSON **no trae `balance`**. Si baja al cruzar: **NO LO SÉ** |
 | Caso real visto por Jean: factura de $2.005.800, «Contado», medio de pago = 3 RC (RC-1-7946-1, -8044-1, -8093-1) que suman el total | Siigo Nube (captura de Jean, no en el repo) | [OBS en UI]. **Cómo se ve ese documento por API: NO LO SÉ** → P.0a |
-| Las 3 facturas de producción leídas en T12 vinieron con **`payments` vacío** y `balance` presente | `EVIDENCIA_APIS.md` §1.13 | [OBS]. ¿Eran a crédito o con anticipos cruzados? **NO LO SÉ** — P.0a lo cruza |
+| Las 3 facturas de producción leídas en T12 vinieron con **`payments` vacío** y `balance` presente | `docs/apis/EVIDENCIA_APIS.md` §1.13 | [OBS]. ¿Eran a crédito o con anticipos cruzados? **NO LO SÉ** — P.0a lo cruza |
 
 **Conclusión 1.2:** con la documentación pública **no existe** una forma documentada de que la API aplique un RC de
 anticipo concreto a una factura. Se puede (a) que exista un tipo de pago especial en el catálogo real, (b) que
@@ -96,11 +96,11 @@ correcta para el efectivo de recepción — eso lo decide la contadora, no la AP
 
 | Hecho | Fuente | Estado |
 |---|---|---|
-| `GET /invoicepayment/` respondió **200** en sandbox (33 pagos; `payment_type` 0, 1, 8, 12 y 16 — el 16 fuera del enum publicado; el 8 = prepago) | `EVIDENCIA_APIS.md` §2.11-quinquies | [OBS sandbox, clase A′]. **Producción 5904: sin medir** |
+| `GET /invoicepayment/` respondió **200** en sandbox (33 pagos; `payment_type` 0, 1, 8, 12 y 16 — el 16 fuera del enum publicado; el 8 = prepago) | `docs/apis/EVIDENCIA_APIS.md` §2.11-quinquies | [OBS sandbox, clase A′]. **Producción 5904: sin medir** |
 | `GET /paymentmethod/` → **403** (pide `Settings: Settings page`) | idem | [OBS] |
-| `/unallocatedpayment/` (prepagos/depósitos; `unused_amount` baja al aplicarse) pide `Financial: Invoices`, el mismo permiso que `/invoicepayment/` | `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1276-1289`, `API_PROVET_CLOUD_GUIAS.md` §1.7 | [DOC]. Legible con los permisos actuales: **probable, NO medido** |
+| `/unallocatedpayment/` (prepagos/depósitos; `unused_amount` baja al aplicarse) pide `Financial: Invoices`, el mismo permiso que `/invoicepayment/` | `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1276-1289`, `docs/apis/API_PROVET_CLOUD_GUIAS.md` §1.7 | [DOC]. Legible con los permisos actuales: **probable, NO medido** |
 | `POST /appointment/{id}/create_advance_payment/` existe (cobrar anticipo en la cita) | Referencia :640 | [DOC] |
-| La app no lee ningún pago de Provet: la cola pone `paymentMethod: "Pendiente"` y la recepcionista elige | `provetToQueue.ts:258`; `01_PROJECT_REQUIREMENTS.md` §1.2.1 (decisión 2026-10-12: «la recepcionista sigue siendo la fuente») | [CÓDIGO] |
+| La app no lee ningún pago de Provet: la cola pone `paymentMethod: "Pendiente"` y la recepcionista elige | `provetToQueue.ts:258`; `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1 (decisión 2026-10-12: «la recepcionista sigue siendo la fuente») | [CÓDIGO] |
 | Si la clínica registra los abonos de hospitalización en Provet, en Siigo o en ambos | — | **NO LO SÉ** → J2 + P.0c |
 
 ### 1.6 Lo que dice hoy el código (para el diseño)
@@ -294,5 +294,5 @@ redondeo (lección de §1.7/§1.16 de la evidencia).
 - Siigo API, Novedades (ajustes en recibos de caja): https://developers.siigo.com/docs/siigoapi/novedades/
 - Siigo Nube, Cruzar anticipos en factura de venta: https://siigonube.portaldeclientes.siigo.com/cruzar-anticipos-en-factura-de-venta/
 - Siigo Nube, Registrar anticipo de clientes: https://siigonube.portaldeclientes.siigo.com/registrar-anticipo-de-clientes/
-- Repo: `EVIDENCIA_APIS.md` §1.13, §1.15, §1.16, §2.11-quinquies; `API_PROVET_CLOUD_GUIAS.md` §1.6–1.7;
-  `01_PROJECT_REQUIREMENTS.md` §1.2.1.
+- Repo: `docs/apis/EVIDENCIA_APIS.md` §1.13, §1.15, §1.16, §2.11-quinquies; `docs/apis/API_PROVET_CLOUD_GUIAS.md` §1.6–1.7;
+  `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1.

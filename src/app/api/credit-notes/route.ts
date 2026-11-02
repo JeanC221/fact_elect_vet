@@ -125,7 +125,7 @@ class AnnulmentTimeBudgetExhaustedError extends Error {
 
 /**
  * Task 11.10 (§1B) — only an invoice the DIAN accepted is annulled. `Draft`
- * and `Rejected` were never received by the DIAN (`API_SIIGO_REFERENCIA_COMPLETA.md`
+ * and `Rejected` were never received by the DIAN (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`
  * «Estados de factura electrónica»): a credit note against them voids nothing
  * there. The `stamp` is read by `toStampRead` and compared raw and exact, as
  * `decideDianTransition` (11.4) does: an unreadable or unknown status is

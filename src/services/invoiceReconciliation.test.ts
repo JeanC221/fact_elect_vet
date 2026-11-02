@@ -86,7 +86,7 @@ describe("findInvoiceByMarker", () => {
     expect(new Date(start).getTime()).toBeLessThan(new Date(end).getTime());
   });
 
-  it("C-4: created_end extends to TOMORROW, not today — Siigo treats a date with no time as T00:00:00 and 'created_end=today' silently excludes everything created today after midnight (API_SIIGO_REFERENCIA_COMPLETA.md, Trampa de fechas sin hora)", async () => {
+  it("C-4: created_end extends to TOMORROW, not today — Siigo treats a date with no time as T00:00:00 and 'created_end=today' silently excludes everything created today after midnight (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md, Trampa de fechas sin hora)", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
     await findInvoiceByMarker("FEV:abc", "tok", "P1");
     const url = fetchMock.mock.calls[0][0] as string;

@@ -1,15 +1,16 @@
-# AGENT SYSTEM DIRECTIVES & IDE GOVERNANCE (.clinerules)
+# AGENT SYSTEM DIRECTIVES & IDE GOVERNANCE
+# (formerly `.clinerules` at the repo root; moved to docs/proyecto/ on 2026-11-02)
 # Project: Provet Cloud ↔ Siigo Nube Integrator (DIAN Electronic Invoicing)
 
 ---
 
 ## 1. MANDATORY READ-FIRST PROTOCOL
 Before writing, refactoring, or planning any code, you MUST inspect the following
-root files. All nine live in the repo. **None of them may be duplicated into the
+files (paths from the repo root). All nine live in the repo. **None of them may be duplicated into the
 Project knowledge**: two unsynchronised copies already caused an agent to read a
-stale `.clinerules` with a broken reference for several sessions.
+stale copy of this file (then `.clinerules`) with a broken reference for several sessions.
 
-1. `PROJECT_STATE.md` -> Its `## Current State` section is the single source of
+1. `docs/PROJECT_STATE.md` -> Its `## Current State` section is the single source of
    truth for verified state. The `Next Pending Task` lines further down are an
    append-only changelog, **not** live instructions.
    **Reduced on 2026-09-16** from 315 KB to 171 KB: the per-task changelog older
@@ -19,12 +20,12 @@ stale `.clinerules` with a broken reference for several sessions.
    truth, nothing is executed from it**, and its test counts and file paths
    describe the repo on the date of each entry, not today. Do not read it to
    establish current state; read it only to trace where something came from.
-   Every `### Resolved` section stayed in `PROJECT_STATE.md` — those are measured
+   Every `### Resolved` section stayed in `docs/PROJECT_STATE.md` — those are measured
    evidence, not changelog.
-2. `01_PROJECT_REQUIREMENTS.md` -> Business logic, DIAN tax rules, API contract.
-3. `2_AGENT_WORKFLOW_RULES.md` -> Token rules, atomic scope, agent matrix.
-4. `03_UI_UX_DESIGN_SPEC.md` -> Strict clinical UI design constraints.
-5. `EVIDENCIA_APIS.md` -> Observed evidence from Siigo and Provet, under the
+2. `docs/proyecto/PROJECT_REQUIREMENTS.md` -> Business logic, DIAN tax rules, API contract.
+3. `docs/proyecto/AGENT_WORKFLOW_RULES.md` -> Token rules, atomic scope, agent matrix.
+4. `docs/proyecto/UI_UX_DESIGN_SPEC.md` -> Strict clinical UI design constraints.
+5. `docs/apis/EVIDENCIA_APIS.md` -> Observed evidence from Siigo and Provet, under the
    class rule the document itself defines. **Corrected 2026-09-16:** class A
    (response/request shape, error codes) — OBSERVED wins over the docs. Class
    **A'** (semantics: enums, sign conventions, lifecycles, field meaning) —
@@ -33,20 +34,20 @@ stale `.clinerules` with a broken reference for several sessions.
    The old blanket rule "observed always wins" was applied for eleven sessions
    against a 2021 US demo tenant and falsified two of this document's own
    entries. Do not restore it.
-6. `API_SIIGO_REFERENCIA_COMPLETA.md` -> Captured official Siigo doc, endpoint by
+6. `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` -> Captured official Siigo doc, endpoint by
    endpoint. Live source: `developers.siigo.com/docs/siigoapi/`.
    `developers.siigolatam.com` is dead — do not cite it.
-7. `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` -> Captured official Provet doc.
+7. `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` -> Captured official Provet doc.
    Live source: `developers.provetcloud.com`, plus the raw OpenAPI schema at
    `developers.provetcloud.com/restapi/0.1/openapi-schema-01.json`, which is
    authoritative over the captured markdown when the two disagree.
    **This file is the SCHEMA half only: endpoints, types, declared filters.**
-8. `API_PROVET_CLOUD_GUIAS.md` -> **The other half.** Captured prose guides from
+8. `docs/apis/API_PROVET_CLOUD_GUIAS.md` -> **The other half.** Captured prose guides from
    `developers.provetcloud.com/restapi/` plus `support.provet.cloud`. This is
    where business enums, sign conventions, lifecycles and correct flows live —
    none of which appear in the OpenAPI schema. Created 2026-09-16 after eleven
    sessions of treating documented behaviour as "NOT VERIFIED".
-9. `PROTOCOLO_HALLAZGOS.md` -> **Read before writing any guard, validation or
+9. `docs/proyecto/PROTOCOLO_HALLAZGOS.md` -> **Read before writing any guard, validation or
    defensive branch.** Triage gate that separates a real, documented behaviour
    from an artifact of the demo tenant. Hardening against demo artifacts is how
    this project accumulated rework; this file exists to stop it.
@@ -56,13 +57,13 @@ and the retired six-session plan, archived on 2026-09-10 for traceability only.
 Every file there carries a header stating it is not a source of truth, and both
 audits contain claims **falsified by live measurement** — listed in their headers.
 Do not read them to decide what to do, and never execute anything from them. The
-live backlog is `PROJECT_STATE.md` → `## Current State — Backlog Consolidado`.
+live backlog is `docs/PROJECT_STATE.md` → `## Current State — Backlog Consolidado`.
 
 ---
 
 ## 1B. EVIDENCE GATE — run this BEFORE writing any guard or defensive branch
 
-Full version, with the registries, in `PROTOCOLO_HALLAZGOS.md`. Short form:
+Full version, with the registries, in `docs/proyecto/PROTOCOLO_HALLAZGOS.md`. Short form:
 
 **A guard costs something.** Every guard that blocks emission can block a
 legitimate invoice in production. A guard written against a shape that only the
@@ -71,8 +72,8 @@ it can fire on real data that merely looks similar.
 
 Before writing one, answer all four **in writing**, in your session report:
 
-1. **Is the behaviour documented?** Check `API_PROVET_CLOUD_GUIAS.md` and
-   `API_SIIGO_REFERENCIA_COMPLETA.md` FIRST. If the vendor documents the
+1. **Is the behaviour documented?** Check `docs/apis/API_PROVET_CLOUD_GUIAS.md` and
+   `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` FIRST. If the vendor documents the
    mechanism, **implement the documented mechanism — do not invent a defence**.
    Eleven sessions were spent inferring a credit-note sign convention that the
    vendor publishes, while `credited_invoicerow` made the whole inference
@@ -83,7 +84,7 @@ Before writing one, answer all four **in writing**, in your session report:
    for a hand-rolled substitute when a native one exists is the same failure.
 3. **Can this shape exist in the clinic's data?** The measured tenant is
    `TEST CLIENT`, Colorado Springs, 2021, VAT 12.4% — a rate that does not exist
-   in Colombia. Check the artifact registry in `PROTOCOLO_HALLAZGOS.md` before
+   in Colombia. Check the artifact registry in `docs/proyecto/PROTOCOLO_HALLAZGOS.md` before
    hardening. If the shape is listed as demo-suspect, **record it, do not guard
    it**.
 4. **If it fires wrongly in production, what breaks?** A guard on the emission
@@ -94,7 +95,7 @@ Before writing one, answer all four **in writing**, in your session report:
 **Never write "NOT VERIFIED" about vendor behaviour without first checking the
 vendor's prose guides.** An OpenAPI schema gives types and endpoints; enums,
 sign conventions and lifecycles live in the guides. The Provet guide URLs are
-listed in `API_PROVET_CLOUD_GUIAS.md`; re-capture from that list.
+listed in `docs/apis/API_PROVET_CLOUD_GUIAS.md`; re-capture from that list.
 
 ---
 
@@ -118,7 +119,7 @@ listed in `API_PROVET_CLOUD_GUIAS.md`; re-capture from that list.
 - **The three gates do not see `vercel.json`.** A deleted or malformed header
   ships silently. That is why `src/test/vercelSecurityHeaders.test.ts` exists;
   generalise that shape-test pattern rather than removing it.
-- If any command fails, fix the errors before updating `PROJECT_STATE.md`.
+- If any command fails, fix the errors before updating `docs/PROJECT_STATE.md`.
 
 ---
 
@@ -160,7 +161,7 @@ listed in `API_PROVET_CLOUD_GUIAS.md`; re-capture from that list.
 ---
 
 ## 4. UI/UX CLINICAL CONSTRAINTS
-- Strictly enforce `03_UI_UX_DESIGN_SPEC.md`.
+- Strictly enforce `docs/proyecto/UI_UX_DESIGN_SPEC.md`.
 - Palette: Cool Grey (`#F4F6F8`), Pure White (`#FFFFFF`), Clinical Blue (`#0052CC`), Slate Text (`#1A202C`).
 - Layout: Dense tabular display, compact padding (`p-2` to `p-4`), max border-radius `rounded-md` (6px).
 - Strictly PROHIBITED: Glowing neon colors, floating cards with massive drop shadows, oversized rounded corners (`rounded-2xl`/`3xl`), and generic SaaS illustrations.
@@ -176,7 +177,7 @@ All task completion responses MUST strictly adhere to this format:
 2. **Complete files, never partial diffs**, each with its full path from the repo
    root. A partial diff already caused one route handler to overwrite another and
    broke invoice emission in production undetected.
-3. **Updated PROJECT_STATE.md:** Markdown snippet reflecting the completed task,
+3. **Updated docs/PROJECT_STATE.md:** Markdown snippet reflecting the completed task,
    modified files, and the next pending task.
 
 ## CODE EFFICIENCY & REUSE LAWS

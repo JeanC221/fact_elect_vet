@@ -16,12 +16,12 @@
 >
 > **Por qué existe A′.** La regla original ("observado gana siempre") se aplicó
 > durante once sesiones contra la demo US de Provet de 2021 (ver
-> `PROJECT_STATE.md → ### El tenant medido NO es el de la clínica`: IVA 12.4%,
+> `docs/PROJECT_STATE.md → ### El tenant medido NO es el de la clínica`: IVA 12.4%,
 > `TEST CLIENT`, Colorado Springs). "Observado" pasó a significar "lo que
 > alguien tecleó a mano hace cinco años", y esa regla **desincentivaba
 > activamente volver a leer la doc**. Coste medido: §2.1(e) y §2.8(f) de este
 > mismo documento quedaron falsificados, y el pendiente de permisos se pidió
-> mal. Ver `API_PROVET_CLOUD_GUIAS.md`.
+> mal. Ver `docs/apis/API_PROVET_CLOUD_GUIAS.md`.
 >
 > El shape sigue siendo territorio de la medición: la doc omite campos, miente
 > sobre nulabilidad y no dice qué llega de verdad. Eso no cambia.
@@ -62,16 +62,16 @@
 > DOCUMENTADO con la tabla oficial · §1.9 pasa de SIN EVIDENCIA a DOCUMENTADO ·
 > §2.3 y §2.4 ampliadas · §2.6 nueva.
 
-**Documentos hermanos, en la raíz del repo:** `API_SIIGO_REFERENCIA_COMPLETA.md`,
-`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` y **`API_PROVET_CLOUD_GUIAS.md`**
+**Documentos hermanos, en la raíz del repo:** `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`,
+`docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` y **`docs/apis/API_PROVET_CLOUD_GUIAS.md`**
 (nuevo, 2026-09-16). Los dos primeros contienen la doc oficial capturada endpoint
 por endpoint (esquema OpenAPI); el tercero captura las **guías de uso** de
 `developers.provetcloud.com`, donde viven los enums de negocio, las convenciones y
 los flujos. **Este documento no los duplica**: cuando algo está resuelto allí, aquí
 queda un puntero y el estado de verificación, nada más.
 
-> **No confundir** `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (OpenAPI: endpoints y
-> tipos) con `API_PROVET_CLOUD_GUIAS.md` (guías: enums, convenciones, flujos).
+> **No confundir** `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (OpenAPI: endpoints y
+> tipos) con `docs/apis/API_PROVET_CLOUD_GUIAS.md` (guías: enums, convenciones, flujos).
 > Nombres parecidos, contenidos complementarios. El segundo existe porque el
 > primero capturó solo la mitad que menos ayudaba, y eso costó once sesiones.
 
@@ -225,7 +225,7 @@ del cliente, mandando a la recepcionista a corregir un NIT que está bien.
 
 **Cambio de estado respecto a la revisión anterior.** Este bloque decía "sin verificar".
 La documentación oficial se recuperó completa y está en
-`API_SIIGO_REFERENCIA_COMPLETA.md`: tabla de campos, ejemplo cURL y respuesta 201.
+`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`: tabla de campos, ejemplo cURL y respuesta 201.
 
 Lo que eso reveló: **el mapper actual está construido contra un contrato inventado**
 (hallazgo N8, CRÍTICO). Resumen de las divergencias, para que ninguna sesión futura
@@ -253,7 +253,7 @@ Se resuelve con un POST real usando `reason: 7`.
 contrato de tolerancia de §1.3.
 
 **`stamp.send` debe ser `true` siempre en notas crédito**, por Resolución DIAN 000042.
-Esto es una excepción a la regla de sandbox de `.clinerules §3`, que no la menciona.
+Esto es una excepción a la regla de sandbox de `docs/proyecto/AGENT_DIRECTIVES.md §3`, que no la menciona.
 
 **Precondición legal, DOCUMENTADO:** el error `invalid_document` establece que si el
 comprobante tiene marcación electrónica, **debe haberse enviado a la DIAN para poder
@@ -290,7 +290,7 @@ ni caracteres especiales. El guion **es** carácter especial (N1).
 
 ### 1.11 DOCUMENTADO (clase A) — Errores que la capa de traducción no conoce
 
-Faltan en la tabla de `01_PROJECT_REQUIREMENTS §3` y la recepción no puede
+Faltan en la tabla de `docs/proyecto/PROJECT_REQUIREMENTS.md §3` y la recepción no puede
 diagnosticarlos hoy:
 
 - `invalid_dian_resolution` — resolución agotada por rango de fecha o consecutivo.
@@ -307,7 +307,7 @@ devolviendo 500 en ~10% y sesiones largas de scripts de prueba, es alcanzable.
 
 **No es el mismo hallazgo que H-5, ni la misma fuente.** El límite de `observations`
 de **factura** (500 → 4.000 caracteres, ya corregido en H-5) sale de
-`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 — la doc de API para desarrolladores
+`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 — la doc de API para desarrolladores
 (`developers.siigo.com`). Para **nota crédito**, esa misma doc de API (§4.1, tabla
 de campos) no da un número: solo dice "Comentarios adicionales", sin cifra.
 
@@ -366,7 +366,7 @@ Dos mediciones de Jean, insumo de la microtarea 9.2 de `docs/AUDIT_REPORT.md` §
 
 **a) Producción, solo lectura (`scripts/medir-t9.ts`, `api.siigo.com`):**
 - `GET /v1/id-types`, `GET /v1/fiscal-responsibilities` y `GET /v1/cities` → **HTTP 404**. El origen
-  [TER] de `API_SIIGO_REFERENCIA_COMPLETA.md` (MCP de terceros) era falso para esta cuenta: no hay catálogos de
+  [TER] de `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` (MCP de terceros) era falso para esta cuenta: no hay catálogos de
   Siigo para ciudades, responsabilidades ni tipos de documento; la app usa listas propias.
 - El tercero de consumidor final `222222222222` (12 caracteres) **existe**: claves raíz `active, address,
   branch_office, check_digit, contacts, fiscal_responsibilities, id, id_type, identification, metadata, name,
@@ -472,12 +472,12 @@ alguno se rechaza).
 
 ### 1.15 DOCUMENTADO (clase A) — Contrato vigente de Siigo: `Partner-Id`, límites y pagos (leído 2026-10-07)
 
-Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es OBSERVADO**: es lo que dice la documentación el 2026-10-07 y ninguna llamada real lo ha confirmado. `developers.siigo.com` bloqueó el proxy de la sesión (`EGRESS_BLOCKED`); se leyó por un lector web externo. Detalle y tablas en `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1, §1.2 y §1.4 (aquí solo punteros y estado).
+Insumo de la microtarea 10.1 de `docs/AUDIT_REPORT.md` §12. **Nada de esto es OBSERVADO**: es lo que dice la documentación el 2026-10-07 y ninguna llamada real lo ha confirmado. `developers.siigo.com` bloqueó el proxy de la sesión (`EGRESS_BLOCKED`); se leyó por un lector web externo. Detalle y tablas en `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §1.1, §1.2 y §1.4 (aquí solo punteros y estado).
 
 | Hecho | Fuente | Estado |
 |---|---|---|
 | `Partner-Id` también va en `POST /auth` (la página de Autenticación lo declara; su `curl` no lo lleva) | `developers.siigo.com/docs/siigoapi/autenticacion/autenticacion` | [DOC] 2026-10-07; efecto de omitirlo en `/auth`: sin medir |
-| El valor es el nombre del software en camelCase, igual para todas las empresas; no es una credencial ni lo emite Siigo (corrige `API_SIIGO_REFERENCIA_COMPLETA.md` §1.1) | Portal de clientes de Siigo, «Campo obligatorio para Siigo API Partner-id» (URL exacta no registrada) | [DOC, manual] 2026-10-07 |
+| El valor es el nombre del software en camelCase, igual para todas las empresas; no es una credencial ni lo emite Siigo (corrige `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §1.1) | Portal de clientes de Siigo, «Campo obligatorio para Siigo API Partner-id» (URL exacta no registrada) | [DOC, manual] 2026-10-07 |
 | Sandbox: 10 peticiones/min; producción: 100/min por empresa; HTTP 429 `requests_limit`; retirada exponencial recomendada | `developers.siigo.com/docs/siigoapi/manejo-de-errores/`, `…/codigos-de-estado-http/` | [DOC] 2026-10-07; 0 × 429 capturados |
 | `Retry-After` en el 429 | — | **No documentado / no hay información confiable** |
 | `payments[]` admite varios medios; solo uno con `due_date`; Σ pagos = total | `developers.siigo.com/docs/siigoapi/invoice/1-create-invoice` | [DOC] 2026-10-07; sin emisión mixta observada |
@@ -517,7 +517,7 @@ frente a Provet (decisión 4a de Jean). **R3** = sin dato concluyente.
 Lectura: el tipo de documento 27860 del sandbox compartido tiene el consecutivo roto (número −1); el error es del
 comprobante, **no** del importe ⇒ A1–B2 INDETERMINADO, rama sigue **R3**.
 
-**Hallazgo colateral:** `API_SIIGO_REFERENCIA_COMPLETA.md:1171` trata `already_exists` como prueba de que el documento
+**Hallazgo colateral:** `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:1171` trata `already_exists` como prueba de que el documento
 **sí** existe. Aquí `already_exists` llegó sin documento creado (el `number` −1 es del comprobante). Si un comprobante
 de producción se desconfigura así, la app tomaría el 400 como «ya creado». Revisar en 10.21 / §H.
 
@@ -625,7 +625,7 @@ en `.env.local`. Sin datos.
 | SG1 | Documento Siigo = documento Provet (`id_number`, 10 dígitos): **igual**. Total = `total_with_vat`: **igual**. `date` − `invoice_date` Provet = **0 días** | La regla de coincidencia de §19.2-B **habría detectado** este caso |
 | SG2 | Sin filtro: `total_results = 19848`. `customer_identification=<doc>` → **4 resultados, 4/4 del cliente** | **En `/v1/invoices` el filtro por cliente SÍ funciona** (en `/v1/vouchers` se ignora, §1.18 Q5). La búsqueda en vivo por consulta cuesta 1 GET |
 | SG2 | Página 1 sin filtro: primera `date` 2026-10-18, última 2026-10-20 | Orden **no** es por `date` descendente estricto. No se usa: los filtros sirven |
-| SG3 | `date_start=D&date_end=D` (`yyyy-MM-dd`, mismo día) → **0**. `date_start=D` solo → 69, 69/69 dentro. `date_end=D` solo → 19779 = 19848 − 69: **excluye D**. `date_start=DT00:00:00Z&date_end=(D+1)T00:00:00Z` → 25/25. `created_start=D&created_end=D+1` (`yyyy-MM-dd` y RFC3339) → 25/25 | Los dos filtros funcionan. **El extremo final es exclusivo** (medianoche): siempre `*_end = día siguiente` (confirma la trampa de `API_SIIGO_REFERENCIA_COMPLETA.md` §3.3) |
+| SG3 | `date_start=D&date_end=D` (`yyyy-MM-dd`, mismo día) → **0**. `date_start=D` solo → 69, 69/69 dentro. `date_end=D` solo → 19779 = 19848 − 69: **excluye D**. `date_start=DT00:00:00Z&date_end=(D+1)T00:00:00Z` → 25/25. `created_start=D&created_end=D+1` (`yyyy-MM-dd` y RFC3339) → 25/25 | Los dos filtros funcionan. **El extremo final es exclusivo** (medianoche): siempre `*_end = día siguiente` (confirma la trampa de `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.3) |
 | SG4 | `created_start = hoy − 5 d`, `created_end = mañana` → **195 facturas**, 2 páginas de 100. Por día: 33, 40, 34, 19, 25, 44 | Índice de la cola = **2 GET por refresco**. ≈ 33 FV/día (Jean estimó ≈ 40) |
 
 No medido: si `customer_identification` + `date_start` combinados filtran a la vez; contenido de `stamp` en el listado.
@@ -753,7 +753,7 @@ Sección nueva. Todo verificado como ausente en `src/` por grep:
 
 ### 2.7 Confirmaciones — no cambiar nada
 
-- El trigger **45 es "Consultation finalized"**. `01_PROJECT_REQUIREMENTS §1.2.1` es
+- El trigger **45 es "Consultation finalized"**. `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1` es
   correcto.
 - Enum autoritativo para el mapeo de pagos, `invoicepayment.payment_type`: 0 tarjeta,
   1 efectivo, 2 transferencia, 3 redondeo, 4 cheque, 5 vale, 6 factura consolidada,
@@ -827,7 +827,7 @@ descuento convive con un `sum_total` **positivo** en la misma fila:
 
 **El mecanismo queda VERIFICADO: Provet aplica el descuento DENTRO de la fila,
 no como fila negativa aparte.** Respaldo documental: existe el permiso
-`settings-discounts` ("Discount settings"), ver `API_PROVET_CLOUD_GUIAS.md §7`.
+`settings-discounts` ("Discount settings"), ver `docs/apis/API_PROVET_CLOUD_GUIAS.md §7`.
 
 **Consecuencia para C-18:** una fila negativa **no** es el mecanismo de
 descuento de Provet. Las filas negativas son otra cosa — ver §2.13.
@@ -846,7 +846,7 @@ La versión anterior decía *"sin enum publicado… no hay evidencia del 'estado
 anulación"*. **La auditoría previa tenía razón.** Se la retiró midiendo cuatro
 filas del tenant demo en vez de leer la guía.
 
-Ciclo de vida publicado (`API_PROVET_CLOUD_GUIAS.md §1.1`):
+Ciclo de vida publicado (`docs/apis/API_PROVET_CLOUD_GUIAS.md §1.1`):
 
 | Valor | Estado |
 |---|---|
@@ -896,14 +896,14 @@ se queda como está — para esa colección la causa raíz escrita era correcta.
 sub-recursos anidados**: `GET /consultation/<id>/medicines/`, `/procedures/`,
 `/supplies/`, `/foods/`, `/analyses/`. Y la colección plana acepta `type_code`
 (1 procedimiento · 2 medicina · 3 insumo · 4 alimento · 5 análisis · 6 panel).
-Ver `API_PROVET_CLOUD_GUIAS.md §3.3`. Relevante para **H-1**: hay más de un
+Ver `docs/apis/API_PROVET_CLOUD_GUIAS.md §3.3`. Relevante para **H-1**: hay más de un
 camino para acotar el fetch, y el elegido debe medirse, no suponerse.
 
 **También del 2026-09-16, y más importante para el join:** la respuesta de
 `/consultation/` incluye el campo **`invoice`** — la URI de su factura. El
 enlace directo consulta→factura existe. `provetToQueue.ts` hace el join al
 revés (`invoice.consultation`, con fallback a `original_consultation`). Ver
-`API_PROVET_CLOUD_GUIAS.md §3.2`.
+`docs/apis/API_PROVET_CLOUD_GUIAS.md §3.2`.
 
 **Pendiente de medir:** cuántos ids caben en un `invoice__in` antes de reventar el
 límite de longitud de URL. Hay que lotear; el tamaño del lote se mide, no se elige.
@@ -972,7 +972,7 @@ no una respuesta de la API: Provet devuelve `403` a secas.
 esta sección cerraba diciendo *"los dos 403 son la misma petición de permisos a la
 clínica, no dos"*. Es falso. La lista oficial de permisos
 (`developers.provetcloud.com/restapi/permissions.html`, capturada en
-`API_PROVET_CLOUD_GUIAS.md §7`) los publica con **claves distintas**:
+`docs/apis/API_PROVET_CLOUD_GUIAS.md §7`) los publica con **claves distintas**:
 
 | Qué se desbloquea | Nombre del permiso | **Clave exacta** |
 |---|---|---|
@@ -1021,7 +1021,7 @@ atendida.
 #### Lo que esto NO fija
 
 - **Es clase A′, no A.** Una medición contra el sandbox no fija la semántica del
-  tenant real de la clínica (`PROTOCOLO_HALLAZGOS.md`). `financial_period_lock_date`
+  tenant real de la clínica (`docs/proyecto/PROTOCOLO_HALLAZGOS.md`). `financial_period_lock_date`
   vale `null` **aquí**; en producción puede traer fecha. El código tiene que
   manejar los dos casos, y `null` no significa "no hay bloqueo de periodo" como
   hecho general — significa que este tenant de pruebas no lo tiene puesto.
@@ -1068,7 +1068,7 @@ atendida.
 
 **Medido el 2026-09-18**, en la misma respuesta de `GET /settings/department/`.
 
-**Esto NO es un hallazgo nuevo: `API_PROVET_CLOUD_GUIAS.md §2.4` ya publicaba los
+**Esto NO es un hallazgo nuevo: `docs/apis/API_PROVET_CLOUD_GUIAS.md §2.4` ya publicaba los
 tres campos** a partir de la documentación de Provet. Lo nuevo es que ahora están
 **confirmados en la respuesta real de la API**, que era exactamente lo que el 403
 impedía. Pasa de DOCUMENTADO a OBSERVADO.
@@ -1136,7 +1136,7 @@ llamar a los otros seis. Es lo que usa H-16.
 **Medido el 2026-09-22** con `scripts/medir-paymentmethod.ts` sobre los 33 pagos
 del sandbox (`GET /invoicepayment/`, 200):
 
-| `payment_type` | Enum publicado (`API_PROVET_CLOUD_GUIAS.md §1.6`) | Pagos |
+| `payment_type` | Enum publicado (`docs/apis/API_PROVET_CLOUD_GUIAS.md §1.6`) | Pagos |
 |---|---|---|
 | 0 | tarjeta | 8 |
 | 1 | efectivo | 16 |
@@ -1151,7 +1151,7 @@ escribirlo no son la misma operación, así que no es imposible; lo que sí es
 seguro es que **el enum publicado no basta para interpretar datos existentes**.
 
 **Consecuencia hoy: ninguna.** La app no lee `payment_type` (ver
-`01_PROJECT_REQUIREMENTS.md §1.2.1`). Queda anotado para quien alguna vez quiera
+`docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1`). Queda anotado para quien alguna vez quiera
 derivar de Provet la forma de pago: **no tratar el enum como cerrado, y no
 descartar un valor desconocido en silencio.**
 
@@ -1193,7 +1193,7 @@ diseño previo y confirmación explícita de Jean.
 ### 2.13 DOCUMENTADO (clase A′) — Notas crédito: endpoints nativos y signo
 
 **Sección nueva, 2026-09-16.** Esto es lo que resuelve C-18 y lo que faltó durante
-once sesiones. Detalle completo en `API_PROVET_CLOUD_GUIAS.md §1.4` y `§1.5`.
+once sesiones. Detalle completo en `docs/apis/API_PROVET_CLOUD_GUIAS.md §1.4` y `§1.5`.
 
 **Una NC es una factura nueva con `credit_note=true`.** Se crean con endpoints
 nativos, no a mano:
@@ -1299,7 +1299,7 @@ concluyente». No se puede cerrar con este tenant.
 | # | Observado | Consecuencia |
 |---|---|---|
 | PV1 | Las **45 claves** de `/invoice/`: `additional_reference, client, client_due_sum, consultation, countersale, created, credit_note, credit_note_original_invoice, date_paid, department, due_sum, health_plan_payments, id, internal_remarks, invoice_date, invoice_due_date, invoice_extras, invoice_number, invoice_prefix, invoice_row, modified, original_consultation, payer_*` (13), `remarks, send_date, send_method, status, supervising_veterinarian_id, tags_rel, total, total_vat, total_with_vat, url` | **No hay campo `finalized_*`**. Candidatos: `invoice_date`, `date_paid` |
-| PV1 | Consulta #16471: `consultation.created` 14:40:00, `finished` = `ended` = **15:43:38**. Factura: `created` 14:40:00 (borrador al abrir la consulta), **`invoice_date` = `date_paid` = `modified` = 15:43:38** (−05:00), `invoice_due_date` = `2026-11-03` (solo día) | `invoice_date` lleva **fecha y hora** y en este caso es el instante en que se cerró la consulta («Finalizar dispara la creación de la factura», `API_PROVET_CLOUD_GUIAS.md` §3.1). El borrador se crea antes, con otra hora |
+| PV1 | Consulta #16471: `consultation.created` 14:40:00, `finished` = `ended` = **15:43:38**. Factura: `created` 14:40:00 (borrador al abrir la consulta), **`invoice_date` = `date_paid` = `modified` = 15:43:38** (−05:00), `invoice_due_date` = `2026-11-03` (solo día) | `invoice_date` lleva **fecha y hora** y en este caso es el instante en que se cerró la consulta («Finalizar dispara la creación de la factura», `docs/apis/API_PROVET_CLOUD_GUIAS.md` §3.1). El borrador se crea antes, con otra hora |
 | PV2 | Muestra de 50 Finalized ordinarias (ventana 5 d, `count = 167`): `created < invoice_date` **50/50** (40 el mismo día); `invoice_date ≤ modified` **50/50** (= en 36); `date_paid` vs `invoice_date`: = 37, **> 11, < 2**; todas con hora salvo `invoice_due_date` | `invoice_date` nunca es la hora del borrador y nunca es posterior a `modified`: consistente con «se fija al finalizar». `date_paid` **no** sirve (2 casos pagados antes de `invoice_date`, 11 después: registra el pago, no el cierre) |
 | PV3 | `/invoice/?status__is=3&invoice_date__gte=2026-10-18` → `count = 86`, **50/50** cumplen | `invoice_date__gte` filtra de verdad |
 
@@ -1443,8 +1443,8 @@ Cada vez que se capture una respuesta real que contradiga o confirme algo de aqu
    `documentTypeId`, qué credenciales.
 4. **Declarar la clase.** Si es un límite de plataforma (clase B), ponerle **fecha de
    revisión**. Sin fecha de revisión, un dato de clase B no puede marcarse OBSERVADO.
-5. Si el punto queda cubierto por `API_SIIGO_REFERENCIA_COMPLETA.md` o
-   `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, **dejar aquí un puntero, no una copia**.
+5. Si el punto queda cubierto por `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` o
+   `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, **dejar aquí un puntero, no una copia**.
    Dos fuentes diciendo lo mismo con distinta antigüedad es el fallo que este documento
    existe para evitar.
 

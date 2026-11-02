@@ -217,7 +217,7 @@ describe("siigoInvoiceItemSchema — the price / taxed_price XOR rule", () => {
 
 /**
  * H-18 — gift/giveaway lines (`price: 0`). Siigo's documented contract
- * (API_SIIGO_REFERENCIA_COMPLETA.md §3.8): a line with `price: 0` requires
+ * (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §3.8): a line with `price: 0` requires
  * `tax_base` (the real declared value) and `taxpayer` (`"Company"` or
  * `"Customer"`) — otherwise the DIAN never sees what was actually given away.
  * `price` itself was `.positive()` before this — a real Provet giveaway row

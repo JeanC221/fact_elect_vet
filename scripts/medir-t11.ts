@@ -17,7 +17,7 @@
  * de CUFE/CUDE), nunca valores personales. Solo se imprime el valor de
  * `stamp.status` (enumerado). Nunca imprime el CUFE/CUDE ni el texto de los
  * errores (pueden traer datos del cliente). Aun así, revise la salida antes de
- * pegarla en EVIDENCIA_APIS.md §1.3.
+ * pegarla en docs/apis/EVIDENCIA_APIS.md §1.3.
  *
  * ---------------------------------------------------------------------------
  * PRESUPUESTO DE RATE LIMIT (producción 100 peticiones/min por empresa;
