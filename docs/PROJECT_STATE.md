@@ -1650,6 +1650,19 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### README reescrito para mantenimiento; sin atribución a Claude (2026-11-02)
+- `README.md` en español, para quien mantiene el código: qué hace, estado actual (foto con fuentes), arquitectura
+  (capas, flujo de `POST /api/invoices`, invariantes, tablas, auth, límites de Provet/Siigo), desarrollo local,
+  operación, forma de trabajo, mapa de docs y deuda técnica. La tabla de variables conserva el formato; su encabezado
+  pasa a `### Variables de entorno` y `src/test/readmeEnv.test.ts` lo busca con ese nombre.
+- **Hallado al escribirlo:** no hay DDL de las tablas base (`invoices`, base de `invoice_claims`, `catalog_mapping`,
+  `credentials_config`, `login_rate_limits`); quedó anotado en el README §3.5 y §10.
+- **Sin atribución a Claude (pedido de Jean):** `.claude/settings.json` con `attribution` vacío (`commit`, `pr`,
+  `sessionUrl: false`; doc oficial `code.claude.com/docs/en/settings-reference`) y regla en `.claude/CLAUDE.md`: sin
+  trailers `Co-Authored-By`/`Claude-Session`, commits con autor Jean. El historial de `main` (702 commits, 487 con autor
+  `Claude`, medido hoy) **no** se reescribió: exige force-push a `main` y lo decide Jean.
+- Gates: `tsc` 0, `vitest` 5.073 ✔ (135 `.pg` saltados sin `TEST_PG_URL`), `next build` ✔.
+
 ### Esquema SQL → `docs/sql/` (2026-11-02)
 - Los 12 `SQL_*.sql` de `docs/` pasan a `docs/sql/` con el mismo nombre. Rutas actualizadas en los tests que los
   leen (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`, tests `.pg`), en `scripts/medir-memoria/schema.ts`,

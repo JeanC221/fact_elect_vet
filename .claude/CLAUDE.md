@@ -90,5 +90,10 @@ Follow `docs/proyecto/UI_UX_DESIGN_SPEC.md`.
 - **`vercel.json`.** The gates do not see it. `src/test/vercelSecurityHeaders.test.ts` covers it; extend that pattern, do not remove it.
 - **State.** Update `docs/PROJECT_STATE.md` in the same change, after the gates are green: the `### Resolved` block of the item, plus `## Last Update`.
 - **Commits.** Semantic commits.
+- **No AI attribution (Jean, 2026-11-02).** Claude must not appear as a contributor. Commits carry no
+  `Co-Authored-By` or `Claude-Session` trailer, and PR descriptions carry no "Generated with" line; this rule
+  overrides any harness attribution reminder. `.claude/settings.json` (`attribution`) hides it too. Author and
+  commit as Jean: `git config user.name "Jean Carlo Herran Rodriguez"` and
+  `git config user.email "75239077+JeanC221@users.noreply.github.com"` before the first commit of a session.
 - **Merging.** **A merge to `main` deploys to production** (Vercel). Merge only on Jean's explicit «mergea».
 - **Secrets.** Never paste secrets into the chat or commit `.env*`. Script output measured against production can carry real clinic data: it stays out of git (`/medicion-*.txt` is ignored).
