@@ -22,7 +22,7 @@ cosa, no **qué** hay que hacer.
 | Estado verificado y backlog vivo | `PROJECT_STATE.md` → `## Current State — Backlog Consolidado` |
 | Decisiones de plataforma cerradas | `PROJECT_STATE.md` → `## Decisiones de plataforma` |
 | Evidencia observada de las APIs | `EVIDENCIA_APIS.md` |
-| Qué hacer en la sesión siguiente | `prompt_sesion_<N>.md` en la raíz |
+| Qué hacer en la sesión siguiente | `docs/PROMPTS_SIGUIENTES.md` (los `prompt_sesion_<N>.md` de la raíz se retiraron el 2026-11-02) |
 | Protocolo de agente y leyes de dominio | `.clinerules`, `2_AGENT_WORKFLOW_RULES.md` |
 
 ## Numeración

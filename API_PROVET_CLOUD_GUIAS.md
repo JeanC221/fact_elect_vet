@@ -126,7 +126,7 @@ El Help Centre de Provet documenta el flujo manual:
 
 **La convención documentada es: la NC va en negativo.**
 
-Medido contra el tenant sandbox el 2026-09-16 (ver `c18.md`): de las 6 NC que
+Medido contra el tenant sandbox el 2026-09-16 (ver `docs/evidencia/mediciones/c18.md`): de las 6 NC que
 alcanzan una consulta, 4 cumplen (`#16 −15.00`, `#17 −187.50`, `#19 −24.11`,
 `#31 −831.14`) y **2 no** (`#6 +125.00`, `#12 +158.28`). Esas dos siguen sin
 explicación. Hipótesis no verificada: el flujo "Credit and invoice again"

@@ -4,6 +4,10 @@ Script Playwright que captura cada pantalla y estado de la app con **datos ficti
 y las APIs de Provet y Siigo **interceptadas** en el navegador (nunca toca producción ni sandbox). Lo usan las microtareas de
 T14 (§15 de `docs/AUDIT_REPORT.md`) para las capturas «antes» (`docs/ui/antes/`) y «después» (`docs/ui/despues/<id>/`).
 
+> **2026-11-02:** las capturas «antes» de T14/T16 (`docs/ui/antes/`, 665 archivos) se retiraron del árbol. Siguen en
+> git: `git checkout 968b12e -- docs/ui/antes`. Mientras no estén, la pestaña «Antes» de los mockups 01–10 muestra
+> «No hay captura para…» (`page.js` ya maneja la imagen ausente). El script sigue escribiendo en `docs/ui/antes/` por defecto.
+
 ## Preparar el entorno (una vez por contenedor)
 
 ```bash

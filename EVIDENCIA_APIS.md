@@ -1242,7 +1242,7 @@ negativo**; el original no se borra.
 
 **Medido el 2026-10-02** con `scripts/medir-t2.ts` (solo lectura, 35 GET, peso 54, 0 × 429)
 contra `awstest.provetcloud.com` (el mismo tenant demo US de §2.1; ver el aviso de A′ sobre
-datos). Salida íntegra en `medicion-t2.txt`. Un filtro que «funciona» es un comportamiento del
+datos). Salida íntegra en `docs/evidencia/mediciones/medicion-t2.txt`. Un filtro que «funciona» es un comportamiento del
 servidor, no del volumen de datos: la clase A aplica. Los **conteos** no: describen un tenant
 de 39 consultas, no el de la clínica.
 
