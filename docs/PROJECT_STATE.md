@@ -1667,6 +1667,8 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 - Los 12 `SQL_*.sql` de `docs/` pasan a `docs/sql/` con el mismo nombre. Rutas actualizadas en los tests que los
   leen (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`, tests `.pg`), en `scripts/medir-memoria/schema.ts`,
   `README.md`, `docs/` vivos y comentarios de `src/`. Los archivos históricos conservan la ruta vieja.
+- **Corregido después (2026-11-02):** `docs/ui/captura/README.md` seguía corriendo `psql -f docs/$f.sql`; ahora
+  `docs/sql/$f.sql`.
 - **Al aplicar un SQL a mano en Supabase**, la ruta es ahora `docs/sql/SQL_….sql`. Los pasos de
   `docs/CORTE_PRODUCCION.md` y `docs/RESTAURACION_T3.md` ya la citan.
 

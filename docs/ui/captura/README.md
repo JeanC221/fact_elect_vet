@@ -30,7 +30,7 @@ CREATE TABLE invoice_claims (consultation_id text primary key);
 CREATE TABLE credit_note_claims (id serial primary key);
 CREATE TABLE login_rate_limits (email_hash text primary key, failures int not null default 0, locked_until bigint);
 SQL
-for f in SQL_T3_auditoria SQL_T5_cola SQL_T8_identidad; do psql "$U" -q -f docs/$f.sql; done
+for f in SQL_T3_auditoria SQL_T5_cola SQL_T8_identidad; do psql "$U" -q -f docs/sql/$f.sql; done
 psql "$U" -q -c "ALTER TABLE login_rate_limits ADD COLUMN IF NOT EXISTS attempts jsonb NOT NULL DEFAULT '[]'::jsonb"
 # Usuarios ficticios (contraseña "Prueba-UI-2026!", la que usa lib.cjs)
 printf 'import { hashPassword } from "/home/user/fact_elect_vet/src/services/passwordHash";\nhashPassword("Prueba-UI-2026!").then((h) => console.log(h));\n' > $S/hash.ts
