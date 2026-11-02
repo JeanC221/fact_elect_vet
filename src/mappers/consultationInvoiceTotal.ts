@@ -94,7 +94,7 @@ export function resolveConsultationInvoice(
  * Deliberately narrow: this answers "does a credit note exist for this
  * consultation", never "what is the correct net total" — the project has
  * already measured that the sign convention is NOT derivable
- * (`### Por qué C-15 NO netea la cabecera`, PROJECT_STATE.md), so this
+ * (`### Por qué C-15 NO netea la cabecera`, docs/PROJECT_STATE.md), so this
  * function must not attempt it. `netConfirmed` is what supplies that human
  * judgment; this function only gates WHETHER that judgment call was even
  * possible to make honestly.

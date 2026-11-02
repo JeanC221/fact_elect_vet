@@ -22,7 +22,7 @@ Todo lo de las secciones 4 a 24 —ruta, método, resumen, **permisos requeridos
 
 Las secciones de contexto (1 a 3) provienen de las páginas Sphinx de `developers.provetcloud.com`, recuperadas íntegras: autenticación OAuth 2.0, webhooks, filtrado, paginación, expose, rate limit, permisos, changelog y las nueve guías de uso.
 
-Lo marcado **[OBS]** proviene de llamadas reales del proyecto `fact_elect_vet` (`EVIDENCIA_APIS.md`) y **tiene prioridad sobre la documentación cuando se contradicen**.
+Lo marcado **[OBS]** proviene de llamadas reales del proyecto `fact_elect_vet` (`docs/apis/EVIDENCIA_APIS.md`) y **tiene prioridad sobre la documentación cuando se contradicen**.
 
 ### Cifras
 
@@ -2585,7 +2585,7 @@ El esquema lo aclara: `GET /item/` exige el permiso **`Settings: Items`**, que e
 
 ### Fuente de las observaciones
 
-- `EVIDENCIA_APIS.md` del proyecto `fact_elect_vet` — comportamientos medidos contra el tenant real.
+- `docs/apis/EVIDENCIA_APIS.md` del proyecto `fact_elect_vet` — comportamientos medidos contra el tenant real.
 
 ---
 

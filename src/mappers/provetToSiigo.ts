@@ -112,7 +112,7 @@ export class PaymentTypeRequiresDueDateError extends Error {
  * The detection lives in `provetToQueue.ts`, which KEEPS the value instead of
  * dropping it; this is the second layer, at the payload boundary. Splitting it
  * that way is deliberate: `buildQueueFromProvet` must not throw, or one bad row
- * blanks the queue for every consultation (C-11, `PROJECT_STATE.md ->
+ * blanks the queue for every consultation (C-11, `docs/PROJECT_STATE.md ->
  * Resolved sesion 2`, layer 1).
  *
  * Only `Infinity` gets this far. `NaN` and non-numeric strings are rejected by
@@ -176,7 +176,7 @@ export class TotalMismatchError extends Error {
  *
  * `TotalMismatchError`'s message ("uno de los dos importes es incorrecto")
  * would be false in this case, so this gets its own name and its own
- * message rather than reusing that guard's output — see `PROJECT_STATE.md`,
+ * message rather than reusing that guard's output — see `docs/PROJECT_STATE.md`,
  * hallazgo C-16.
  */
 export class ReversedConsultationError extends Error {
@@ -241,7 +241,7 @@ export interface UnmappedItem {
  * under. Replaces `code: product?.code ?? item.code`: an unmapped line went to
  * Siigo with Provet's own code and no `taxes`, and if that code happened to
  * exist in Siigo the invoice was accepted with zero IVA (Siigo applies no tax
- * on its own, `EVIDENCIA_APIS.md §1.7`). Three cases, all fail-closed:
+ * on its own, `docs/apis/EVIDENCIA_APIS.md §1.7`). Three cases, all fail-closed:
  *   - `no_mapping`: the Provet code has no Siigo product in Ajustes → Mapeo.
  *   - `product_not_in_catalog`: the mapped product is not in the loaded Siigo
  *     catalog (deleted, inactive, or the catalog was never synced here).

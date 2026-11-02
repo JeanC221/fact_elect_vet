@@ -473,7 +473,7 @@ export async function markClaimAnnulled(target: AnnulmentTarget, creditNoteId: s
 
 /**
  * Task 4.9 — only an `Accepted` credit note voids the invoice at the DIAN
- * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: `Draft` never reached the DIAN,
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1: `Draft` never reached the DIAN,
  * `Rejected` must be corrected and resent from Siigo Nube). Anything else —
  * rejected, draft, absent (`stamp` missing → "Draft"), unknown — leaves the
  * invoice alive, so the consultation must not become re-billable.

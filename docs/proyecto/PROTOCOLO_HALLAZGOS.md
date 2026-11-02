@@ -5,7 +5,7 @@
 > mientras el proveedor publicaba la solución en sus guías.
 >
 > **Leer antes de escribir cualquier guard, validación o rama defensiva.**
-> Referenciado desde `.clinerules §1.7` y `§1B`.
+> Referenciado desde `docs/proyecto/AGENT_DIRECTIVES.md §1.7` y `§1B`.
 
 ---
 
@@ -17,21 +17,21 @@ la **demo de Provet de 2021**: `payer_name: TEST CLIENT`, Colorado Springs,
 Colombia**. Es un entorno donde se probó de todo durante años, no un modelo de
 cómo opera una veterinaria.
 
-Al mismo tiempo, `EVIDENCIA_APIS.md` ordenaba que **la evidencia observada gana
+Al mismo tiempo, `docs/apis/EVIDENCIA_APIS.md` ordenaba que **la evidencia observada gana
 siempre a la documentación**. La combinación de las dos cosas produjo el fallo:
 
 - "Observado" pasó a significar *"lo que alguien tecleó a mano hace cinco años"*.
 - La regla **desincentivaba activamente** volver a leer la doc.
-- `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` capturó el esquema OpenAPI y **no**
+- `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` capturó el esquema OpenAPI y **no**
   las guías en prosa, que es donde viven los enums y las convenciones. Su propia
   línea 2581 lista las URLs de esas guías como recurso pendiente. Nadie las
   abrió.
 
-**Coste medido:** dos entradas de `EVIDENCIA_APIS.md` falsificadas (§2.1(e),
+**Coste medido:** dos entradas de `docs/apis/EVIDENCIA_APIS.md` falsificadas (§2.1(e),
 §2.8(f)), el pedido de permisos a la clínica mal formulado durante semanas, y el
 hallazgo C-18 planteado sobre la pregunta equivocada.
 
-La regla ya está enmendada (clase A′ en `EVIDENCIA_APIS.md`). Este documento es
+La regla ya está enmendada (clase A′ en `docs/apis/EVIDENCIA_APIS.md`). Este documento es
 la parte operativa.
 
 ---
@@ -47,7 +47,7 @@ Responder las cuatro **por escrito**, en el reporte de sesión:
 
 ### 1. ¿Está documentado el comportamiento?
 
-Mirar **primero** `API_PROVET_CLOUD_GUIAS.md` y `API_SIIGO_REFERENCIA_COMPLETA.md`.
+Mirar **primero** `docs/apis/API_PROVET_CLOUD_GUIAS.md` y `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`.
 Si el proveedor documenta el mecanismo, **implementar el mecanismo documentado —
 no inventar una defensa.**
 
@@ -83,11 +83,11 @@ impacto antes de añadirlo.
 
 | # | Fuente | Para qué | Dónde |
 |---|---|---|---|
-| 1 | Guías en prosa de Provet | **Enums, convenciones, ciclos de vida, flujos** | `API_PROVET_CLOUD_GUIAS.md` · live: `developers.provetcloud.com/restapi/` |
+| 1 | Guías en prosa de Provet | **Enums, convenciones, ciclos de vida, flujos** | `docs/apis/API_PROVET_CLOUD_GUIAS.md` · live: `developers.provetcloud.com/restapi/` |
 | 2 | Help Centre de Provet | Comportamiento de la UI que genera los datos | `support.provet.cloud/hc/en-gb/` |
-| 3 | Esquema OpenAPI de Provet | **Solo** endpoints, tipos, filtros declarados | `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` · live: `developers.provetcloud.com/restapi/0.1/openapi-schema-01.json` |
-| 4 | Doc de Siigo | Contrato de emisión, errores, límites | `API_SIIGO_REFERENCIA_COMPLETA.md` · live: `developers.siigo.com/docs/siigoapi/` (`developers.siigolatam.com` **está muerto**) |
-| 5 | Evidencia medida | **Shape** de respuestas, nunca semántica | `EVIDENCIA_APIS.md` |
+| 3 | Esquema OpenAPI de Provet | **Solo** endpoints, tipos, filtros declarados | `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` · live: `developers.provetcloud.com/restapi/0.1/openapi-schema-01.json` |
+| 4 | Doc de Siigo | Contrato de emisión, errores, límites | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` · live: `developers.siigo.com/docs/siigoapi/` (`developers.siigolatam.com` **está muerto**) |
+| 5 | Evidencia medida | **Shape** de respuestas, nunca semántica | `docs/apis/EVIDENCIA_APIS.md` |
 | 6 | Medición nueva | Cuando 1-5 no alcanzan | `scripts/medir-c18.ts` como plantilla |
 
 **Regla de desempate (clase A′):** la medición gana para el *shape*; la
@@ -190,7 +190,7 @@ descubre tarde.
 2. Cuando entren datos reales de la clínica, **re-correr `scripts/medir-c18.ts`**
    y reclasificar §3: lo que siga apareciendo deja de ser artefacto.
 3. Cuando Provet publique un cambio (RSS del changelog), **recapturar las guías**
-   desde la lista de URLs de `API_PROVET_CLOUD_GUIAS.md §Índice`, no desde cero.
+   desde la lista de URLs de `docs/apis/API_PROVET_CLOUD_GUIAS.md §Índice`, no desde cero.
 4. **Ningún documento de gobernanza se duplica en el conocimiento del Project de
    Claude.** El repo es la única fuente. Esa duplicación ya hizo que un agente
-   leyera un `.clinerules` viejo durante varias sesiones.
+   leyera un `.clinerules` viejo (hoy `docs/proyecto/AGENT_DIRECTIVES.md`) durante varias sesiones.

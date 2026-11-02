@@ -34,7 +34,7 @@ export interface FiscalResponsibility {
   label: string;
 }
 
-/** The 5 codes of `API_SIIGO_REFERENCIA_COMPLETA.md` §5.1. */
+/** The 5 codes of `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §5.1. */
 export const FISCAL_RESPONSIBILITIES: readonly FiscalResponsibility[] = [
   { code: "R-99-PN", label: "No responsable de IVA (R-99-PN)" },
   { code: "O-13", label: "Gran contribuyente (O-13)" },

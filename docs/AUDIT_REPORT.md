@@ -4,9 +4,9 @@
 > del 2026-10-02: análisis inicial, 13 tareas principales en 4 bloques y su
 > desglose en microtareas atómicas. Es el **checklist vivo** de este roadmap.
 >
-> **Qué NO es.** No sustituye a `PROJECT_STATE.md → ## Current State — Backlog
+> **Qué NO es.** No sustituye a `docs/PROJECT_STATE.md → ## Current State — Backlog
 > Consolidado`, que sigue siendo la fuente de verdad del estado verificado
-> (`.clinerules §1`). Cada tarea de aquí cita el ID del backlog que cierra
+> (`docs/proyecto/AGENT_DIRECTIVES.md §1`). Cada tarea de aquí cita el ID del backlog que cierra
 > (`C-*`, `H-*`, `P-*`, `T-*`) cuando existe; al cerrar una tarea se registra
 > también allí, con el mismo formato `### Resolved` de siempre.
 
@@ -17,9 +17,9 @@
 Cada microtarea se ejecuta en una sesión aislada (`/clear` entre una y otra).
 Este archivo es lo único que la sesión siguiente sabe del plan, así que:
 
-1. **Leer:** este archivo completo → `.clinerules` → `PROTOCOLO_HALLAZGOS.md`
+1. **Leer:** este archivo completo → `docs/proyecto/AGENT_DIRECTIVES.md` → `docs/proyecto/PROTOCOLO_HALLAZGOS.md`
    **solo si** la microtarea añade un guard o rama defensiva (§1B) → los
-   archivos que la microtarea declara. `PROJECT_STATE.md` se consulta por
+   archivos que la microtarea declara. `docs/PROJECT_STATE.md` se consulta por
    sección (grep del ID), no entero.
 2. **Alcance:** solo la microtarea indicada. Máximo 1–3 archivos de código
    (los tests del mismo módulo no cuentan) + este archivo. Lo que aparezca fuera
@@ -27,7 +27,7 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
    Las secciones de registro y hallazgos usan letra fija (**§R**, **§H**), no
    número: cada tarea nueva añade su sección (§3 = T1, §4 = T2, …) sin
    desplazar esas referencias. Hasta el desglose de T2 se llamaban §4 y §5.
-3. **Gates obligatorios** (`2_AGENT_WORKFLOW_RULES.md §1.3`), los tres en verde
+3. **Gates obligatorios** (`docs/proyecto/AGENT_WORKFLOW_RULES.md §1.3`), los tres en verde
    antes del commit:
    ```bash
    npx tsc --noEmit
@@ -39,7 +39,7 @@ Este archivo es lo único que la sesión siguiente sabe del plan, así que:
    y `git push -u origin <rama activa>`. Rama activa de este roadmap:
    **`claude/great-ride-8ekqyr`**. Nada se mergea a `main` sin PR revisado.
 5. **Nunca** en una microtarea: cambiar contratos con Siigo/Provet sin la
-   evidencia que pide `.clinerules §1B`, tocar `invoice_claims` fuera de una
+   evidencia que pide `docs/proyecto/AGENT_DIRECTIVES.md §1B`, tocar `invoice_claims` fuera de una
    transacción, o "arreglar de paso".
 6. **Modelo:** cada microtarea declara el modelo con el que se ejecuta
    (línea `Modelo:`). Si la sesión corre con un modelo distinto, se detiene y
@@ -78,7 +78,7 @@ Dos puntos **no son técnicos** y no los resuelve ningún commit:
 
 | Punto | Naturaleza | Decisión |
 |---|---|---|
-| Vercel Hobby prohíbe uso comercial (ToS) | **Legal/contractual** | Decisión de la dueña (`PROJECT_STATE.md` T-3). El roadmap no lo trata como resuelto |
+| Vercel Hobby prohíbe uso comercial (ToS) | **Legal/contractual** | Decisión de la dueña (`docs/PROJECT_STATE.md` T-3). El roadmap no lo trata como resuelto |
 | Supabase Free sin backups ni PITR | Riesgo de pérdida de `invoice_claims` | Mitigado en Tarea 3 con backup propio gratuito |
 
 Límites Free que el código debe respetar (fuente: docs de Vercel/Supabase,
@@ -497,13 +497,13 @@ siguen siendo de diseño; medir en preview sigue abierto (§H 1.7/1.8).
   - Modelo: **Haiku** — una línea en `vercel.json` (bloqueada por el dato de región).
   - Archivos: `vercel.json`.
   - **Bloqueada por un dato externo:** confirmar la región real del proyecto
-    Supabase en el dashboard (`PROJECT_STATE.md` dice `us-east-2`, no medido
+    Supabase en el dashboard (`docs/PROJECT_STATE.md` dice `us-east-2`, no medido
     aquí). Si es `us-east-2` → `cle1`. Anotar la latencia medida antes/después.
   - Commit: `chore(vercel): colocate functions with Supabase region`
 
 - [x] **1.9 — Cierre de T1**
   - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso de §3.1.
-  - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de P-3/N11).
+  - Archivos: este archivo + `docs/PROJECT_STATE.md` (`### Resolved` de P-3/N11).
   - Recalcular la tabla de §3.1 con los valores nuevos (peor caso ≤ 280 s).
   - **Resultado:** §3.1.1. El peor caso teórico es ≈ 400 s, **no ≤ 280 s**: la
     reconciliación de facturas no recibe el deadline. T1 queda cerrada
@@ -534,8 +534,8 @@ siguen siendo de diseño; medir en preview sigue abierto (§H 1.7/1.8).
 ### 4.1 Diagnóstico (medido en el código, 2026-10-02, `141e59d`)
 
 Fuentes: el código actual (no este informe); límites por endpoint de
-`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (tabla de operaciones, extraída del
-OpenAPI); peso `ceil(page_size / default)` de `EVIDENCIA_APIS.md §2.4/§2.10`.
+`docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` (tabla de operaciones, extraída del
+OpenAPI); peso `ceil(page_size / default)` de `docs/apis/EVIDENCIA_APIS.md §2.4/§2.10`.
 Todas las listas piden `page_size=1000` (`provetApi.ts:93`) y siguen `next`
 hasta `MAX_PAGES = 50` (`provetApi.ts:52`): **≤ 50 páginas y ≤ 50.000
 registros por colección**, 20 de peso por página.
@@ -641,7 +641,7 @@ archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
   - filas por `invoice__in` de **esas** facturas;
   - clientes, pacientes y teléfonos por id, si Provet lo permite (lo mide 2.1).
 
-  Nunca `modified__gte` en hijos (trampa #1 de `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`).
+  Nunca `modified__gte` en hijos (trampa #1 de `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`).
 - **La emisión deja de bajar `/invoice/` entero.** C-18/C-19 necesitan la
   ordinaria y las NC que apuntan a la consulta. Candidatos, por orden de
   preferencia y según lo que 2.1 mida como declarado **y** funcional. **2.1
@@ -684,7 +684,7 @@ archivo (`Partner-Id` en `/auth`) sin conflicto de orden. Siguen en T10:
 **Dependencias.** 2.8–2.12 estaban **bloqueadas por el resultado de 2.1**. Lo
 ejecutó Jean el 2026-10-02 (este contenedor no llega a Provet ni a
 `developers.provetcloud.com`: el proxy devuelve 403 al CONNECT). Con
-`medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14` **ya no están bloqueadas**: cada
+`medicion-t2.txt` y `docs/apis/EVIDENCIA_APIS.md §2.14` **ya no están bloqueadas**: cada
 una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.1.
 
 - [x] **2.1 — Script de medición de carga de Provet**
@@ -720,7 +720,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       por llamada, salvo la única llamada con `page_size=1000`.
     - Gates en verde.
     - **El resultado de la medición no entra en la aceptación.** Lo registra en
-      `EVIDENCIA_APIS.md` (§2.4/§2.10, clase A) la sesión que lo reciba.
+      `docs/apis/EVIDENCIA_APIS.md` (§2.4/§2.10, clase A) la sesión que lo reciba.
   - Commit: `chore(scripts): add Provet load measurement for task 2`
   - **Resultado:** `scripts/medir-t2.ts`. Ejecución (Jean, con `.env.local`):
     `npx tsx --env-file=.env.local scripts/medir-t2.ts > medicion-t2.txt`.
@@ -728,7 +728,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
     20 % del límite en `/invoice/` (12/60) y 9 % en `/patient/` (27/300, donde va
     la única llamada `page_size=1000`). Limitador propio al 50 % del límite.
   - **Medición ejecutada (Jean, 2026-10-02, 35 GET / peso 54 / 0 × 429)** →
-    `medicion-t2.txt` y `EVIDENCIA_APIS.md §2.14`. Lo que decide:
+    `medicion-t2.txt` y `docs/apis/EVIDENCIA_APIS.md §2.14`. Lo que decide:
     - **Funcionan:** `/client/?id__in`, `/patient/?id__in`,
       `/phonenumber/?client__in`, `/invoice/?consultation__in`,
       `/invoice/?consultation__is` (ya OBSERVADO) y `/invoice/?credit_note__is=true`.
@@ -868,7 +868,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 
 - [x] **2.8 — Emisión sin `/invoice/` entero (C-18/C-19)**
   - Modelo: **Opus** — toca el chequeo no evadible de C-18 (`hasRealCreditNote`) y el de C-19 (`findFullReversal`): un falso negativo emite la factura bruta con una NC real. `/code-review high`. **§1B obligatorio** (las preguntas 1–4, por escrito).
-  - Desbloqueada por 2.1: el único filtro de NC que funciona es `credit_note__is=true` (candidato (c)); `original_consultation` y `credit_note_original_invoice` no filtran (`EVIDENCIA_APIS.md §2.14`).
+  - Desbloqueada por 2.1: el único filtro de NC que funciona es `credit_note__is=true` (candidato (c)); `original_consultation` y `credit_note_original_invoice` no filtran (`docs/apis/EVIDENCIA_APIS.md §2.14`).
   - Archivos: `src/services/provetApi.ts` (fetcher nuevo
     `fetchCreditNotesForConsultation(consultationId, ordinaryInvoiceIds, token, deadline?)`),
     `src/app/api/invoices/route.ts` (+ tests).
@@ -971,7 +971,7 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
       `fetchInvoicesForConsultations` con los `original_consultation` de esas NC;
       filas por `invoice__in` de ese conjunto (los mismos ids que antes).
     - **Desvío del plan (NC parcial):** no se usa `GET /invoice/{id}/`. Está
-      DOCUMENTADO (`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, 250/min) pero
+      DOCUMENTADO (`docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, 250/min) pero
       nunca OBSERVADO en este proyecto, y no se puede medir desde aquí (proxy
       403). Con el detalle, un 404 de Provet tendría que distinguirse de un 404
       por otra causa (p. ej. `PROVET_BASE_URL` mal) para cumplir «Provet caído →
@@ -1190,8 +1190,8 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
 
 - [x] **2.13 — Cierre de T2**
   - Modelo: **Sonnet** — solo docs, pero recalcula el peor caso y el peso.
-  - Archivos: este archivo + `PROJECT_STATE.md` (`### Resolved` de H-1, por el
-    techo de 800 sobre la ventana, y de H-15) + `EVIDENCIA_APIS.md` si nadie
+  - Archivos: este archivo + `docs/PROJECT_STATE.md` (`### Resolved` de H-1, por el
+    techo de 800 sobre la ventana, y de H-15) + `docs/apis/EVIDENCIA_APIS.md` si nadie
     registró antes el resultado de 2.1.
   - Verificar contra el código:
     1. ninguna colección sin ventana o sin ids en la cola ni en la emisión
@@ -1246,13 +1246,13 @@ una recoge abajo lo que la medición decidió. 2.2–2.7 nunca dependieron de 2.
        tenant demo) no se puede decir en qué zona está la clínica. T2 queda **cerrada
        con excepción** (como T1): lo cerrado es la independencia del histórico, los
        deadlines y el single-flight (2.3–2.7); lo abierto es el peso, §H.
-    - **H-1:** cerrado en `PROJECT_STATE.md` también por el techo de 800 sobre la
+    - **H-1:** cerrado en `docs/PROJECT_STATE.md` también por el techo de 800 sobre la
       **ventana** (2.10), con el riesgo residual de §H (2.10) abierto.
     - **H-15:** **sigue abierto**, causa acotada: `page_size=1000` (peso 20) ya no
       se pide; **no hay cabeceras de rate limit y 0 × 429 en la medición de 2.1**, así
       que el peso sigue siendo DOCUMENTADO y la degradación 3,8 s → 44 s sigue sin
       atribuirse a un 429 capturado. Se cierra solo con una medición posterior.
-    - `EVIDENCIA_APIS.md`: no se toca; 2.1 ya está en §2.14 (y las notas de §2.4/§2.10).
+    - `docs/apis/EVIDENCIA_APIS.md`: no se toca; 2.1 ya está en §2.14 (y las notas de §2.4/§2.10).
 
 ### 4.4 Extensión de T2 — peso real de la cola (2.14–2.18)
 
@@ -1453,7 +1453,7 @@ desde Provet en el servidor y queda **fuera**.
 
 **Hechos que el diseño usa (verificados en el código):**
 - `invoice_claims.invoice_id` guarda el **id de Siigo** de la factura (`markClaimEmitted(consultationId, response.id)`, `invoices/route.ts:444,466,473`): es el mismo espacio de valores que `payload.invoice`. Una comparación de texto basta.
-- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`API_SIIGO_REFERENCIA_COMPLETA.md:208`; `EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`.clinerules §1B`).
+- `fetchInvoiceDetail` (`invoiceReconciliation.ts:270`) ya lee `GET /v1/invoices/{id}` con deadline, pero su esquema (`siigoInvoiceResponseSchema`) **solo parsea id/number/name/stamp**. La forma de `items`/`payments` en la respuesta es **[SDK], no OBSERVADA** (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:208`; `docs/apis/EVIDENCIA_APIS.md §1.8` sigue sin la forma real de un 201) → **D2 exige medirla antes** (`docs/proyecto/AGENT_DIRECTIVES.md §1B`).
 - El tipo de comprobante de NC se guarda en el servidor (`/api/catalog-mapping`, `creditNoteDocumentTypeId`): el servidor puede leerlo sin pasar por el cliente.
 
 ### 5.2 Diseño
@@ -1479,12 +1479,12 @@ se puede parsear la factura) y de 12.2.
     Σ(ítems) = Σ(pagos) = `total`. Sin nombres, documentos ni importes de clientes en
     la salida. ≤ 4 llamadas (Siigo: 100/min).
   - **Lo ejecuta Jean** (desde aquí no hay salida a Siigo). Resultado →
-    `EVIDENCIA_APIS.md` (nueva §1.x, clase OBSERVADO) y la nota de esta microtarea.
+    `docs/apis/EVIDENCIA_APIS.md` (nueva §1.x, clase OBSERVADO) y la nota de esta microtarea.
   - Aceptación: script con `tsc` limpio; probado contra un Siigo simulado en local;
     salida de Jean registrada.
   - Commit: `chore(scripts): measure the Siigo invoice detail shape for credit notes`
   - **Resultado (script):** `scripts/medir-t12.ts`, solo lectura y sin importar nada de `src/` (convención de `medir-t2.ts`). 1 `POST /auth` + 1 `GET /v1/invoices?created_start=<90 d>&page_size=100` + ≤ 3 `GET /v1/invoices/{id}` = **≤ 5 peticiones** (50 % del límite de sandbox, 10/min). Elige facturas con la marca `FEV:` en `observations` (las de la app); si el listado trae `items`, prefiere variedad (con/sin impuestos); si ninguna lleva marca, lo avisa y mide las primeras. Por factura imprime **solo estructura**: ruta · tipos · presencia k/n de todo el documento; valores únicamente de catálogo/enumerados (`document.id`, `prefix`, `currency.code`, ids de impuesto y de medio de pago, `taxes[].type/percentage`, `stamp.status`); y el cuadre: `items[].total` frente a la fórmula de Siigo (`round2(cantidad×precio−descuento)` + IVA), si `price` de la respuesta es **neto** (`taxes[].base_value` = base), si `taxes[].value` sale de `base×%`, forma de `discount` (número u objeto), si la respuesta trae `taxed_price`, y Σ(ítems) − Σ(pagos) − `total` **en centavos** (0 = cuadra). Sin nombres, documentos, descripciones, códigos ni importes. Probado contra un Siigo simulado en local (2 facturas: con IVA y descuento + `stamp`, y sin impuestos ni `stamp` con un pago descuadrado 1 centavo → el informe marca el descuadre y la ausencia de `stamp`) y contra falta de variables de entorno. `tsc` limpio.
-  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla), registrada luego en `EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
+  - **Pendiente de Jean:** `npx tsx --env-file=.env.local scripts/medir-t12.ts | Out-File -Encoding utf8 medicion-t12.txt` con credenciales de **sandbox** (revisar la salida antes de pegarla), registrada luego en `docs/apis/EVIDENCIA_APIS.md` (§1.x, clase OBSERVADO).
   - **Actualización 2026-10-03:** el script se corrió y Siigo respondió **401** en `/auth` (credenciales del sandbox compartido rotadas o reiniciadas); Jean pidió credenciales nuevas, idealmente una empresa de pruebas propia. La colección de Postman de Siigo no trae respuestas guardadas. **12.4 ya no espera esta medición** (decisión en 12.4, a prueba de fallos); la medición pasa a ser condición para producción.
 
 - [x] **12.2 — Vincular el claim de anulación a la factura (D1)**
@@ -1573,7 +1573,7 @@ se puede parsear la factura) y de 12.2.
     credenciales del sandbox de Siigo dejaron de funcionar (POST /auth → 401; Jean
     escribió a `soporteapi@siigo.com`) y la colección de Postman que Siigo envía **no
     trae respuestas guardadas** (solo peticiones), así que la forma de
-    `GET /v1/invoices/{id}` queda en lo DOCUMENTADO (`API_SIIGO_REFERENCIA_COMPLETA.md`
+    `GET /v1/invoices/{id}` queda en lo DOCUMENTADO (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`
     §3.1, respuesta 201). Condiciones, todas obligatorias:
     1. **Esquema Zod estricto sobre los campos que se usan** (`items[].code`,
        `quantity`, `price`, `discount`, `taxes[].id/percentage/value/base_value`,
@@ -1586,7 +1586,7 @@ se puede parsear la factura) y de 12.2.
        neto, que es lo que la NC espeja.)
     3. El guard de Σ de arriba se mantiene al céntimo.
     4. **No se despliega a producción con DIAN real hasta correr `medir-t12.ts`
-       contra Siigo** y registrar el resultado en `EVIDENCIA_APIS.md`; si la forma
+       contra Siigo** y registrar el resultado en `docs/apis/EVIDENCIA_APIS.md`; si la forma
        real difiere de la documentada, se ajusta el esquema (o falla cerrado, como
        arriba) antes de usarlo. Mientras tanto fallar cerrado es el comportamiento
        seguro: la NC se emite a mano en Siigo Nube.
@@ -1664,7 +1664,7 @@ se puede parsear la factura) y de 12.2.
 
 - [x] **12.6 — Cierre de T12**
   - Modelo: **Sonnet** — documentación.
-  - Cambio: comprobar D1–D5 contra el código, §R, `PROJECT_STATE.md` (C-10:
+  - Cambio: comprobar D1–D5 contra el código, §R, `docs/PROJECT_STATE.md` (C-10:
     endurecimiento) y abrir en §H lo que quede (p. ej. `mail.send` ligado a
     `stamp.send` → T10).
   - Commit: `docs: close task 12 (safe full credit note)`
@@ -1686,7 +1686,7 @@ D1–D5 comprobados contra el código (no contra este informe):
 - **Forma de `GET /v1/invoices/{id}` sin medir.** 12.1 devolvió 401 (credenciales del
   sandbox caídas); el espejo usa la forma documentada y falla cerrado. **Requisito de
   producción con DIAN real:** correr `scripts/medir-t12.ts` y registrar el resultado
-  en `EVIDENCIA_APIS.md`. Sin eso, la NC se emite a mano en Siigo Nube.
+  en `docs/apis/EVIDENCIA_APIS.md`. Sin eso, la NC se emite a mano en Siigo Nube.
 - **D4 abierto por decisión.** Sin identidad individual no hay rastro de quién anula.
 - Obsequios y descuentos ≠ 0 no se anulan desde la app (409) — §H.
 
@@ -1830,7 +1830,7 @@ inserta igual**: describe un documento que existe; se loguea la discrepancia.
 **E. Compatibilidad.**
 - **Filas existentes:** no se migran ni se reescriben. `DO NOTHING` no las toca.
 - **Las 2 filas sin claim:** fuera de T4 (limpieza del corte, SQL preparado según
-  `PROJECT_STATE.md` «Decidido NO hacer»). La consulta 4 del SQL las lista; la reparación
+  `docs/PROJECT_STATE.md` «Decidido NO hacer»). La consulta 4 del SQL las lista; la reparación
   no las ve (parte de claims, no de filas).
 - **Cliente viejo en caché** (no envía `history`, sigue haciendo PUT): hasta 4.6 su PUT
   sigue aceptado y hace `DO UPDATE` con sus valores sobre la fila del servidor (mismos
@@ -1972,7 +1972,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Modelo: **Sonnet** — UI.
   - Archivos: `src/components/HistoryRepairPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx` + test del mapper de vista si lo hay.
   - Cambio: panel admin junto a `InvoiceClaimsPanel` (`settings/page.tsx:60`): lista de huérfanos bajo demanda,
-    botón «Reparar historial» por fila, resultado por fila. Estilo de `03_UI_UX_DESIGN_SPEC.md`.
+    botón «Reparar historial» por fila, resultado por fila. Estilo de `docs/proyecto/UI_UX_DESIGN_SPEC.md`.
   - Aceptación: solo admin; lista vacía dice «sin huérfanos», error dice error (nunca lista vacía falsa); gates.
   - Commit: `feat(settings): history repair panel`
   - Depende de: 4.7.
@@ -1999,7 +1999,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Commit: `fix(credit-notes): keep the claim when the DIAN rejects the credit note`
   - Depende de: — (independiente de 4.1–4.8; puede ir antes).
   - **Compuerta §1B (por escrito):**
-    1. **¿Documentado?** Sí. `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 «Estados de factura electrónica» [DOC]: solo
+    1. **¿Documentado?** Sí. `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 «Estados de factura electrónica» [DOC]: solo
        `Accepted` = recibido por la DIAN; `Draft` = no enviado (sin CUFE); `Rejected` = «debe corregirse y reenviarse
        desde Siigo Nube». §4.1: una NC no enviada a la DIAN deja la factura **vigente**. Se implementa la regla
        documentada: solo `Accepted` anula.
@@ -2052,7 +2052,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
   - Commit: `fix(credit-notes): do not count a DIAN-rejected partial credit note as resolved`
   - Depende de: 4.9 (mismo criterio).
   - **Compuerta §1B (por escrito):**
-    1. **¿Documentado?** Sí, la misma fuente que 4.9: `API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 [DOC] — solo `Accepted`
+    1. **¿Documentado?** Sí, la misma fuente que 4.9: `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1 [DOC] — solo `Accepted`
        = recibido por la DIAN; `Rejected` = «debe corregirse y reenviarse desde Siigo Nube»; `Draft` = no enviado.
        Se implementa la regla documentada: solo `Accepted` es crédito declarado (`resolved`).
     2. **¿Campo nativo?** `stamp.status` de `POST /v1/credit-notes`, ya parseado por `siigoCreditNoteResponseSchema`
@@ -2095,7 +2095,7 @@ el PUT se cierra (4.6) cuando ya no lo usa nadie. **Antes de 4.2, Jean corre
 - [x] **4.11 — Cierre de T4**
   - Modelo: **Sonnet** — documentación.
   - Cambio: comprobar D1–D5 contra el código con una tabla estilo §5.4 (`# | Estado | Dónde está en el código`),
-    §R, `PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
+    §R, `docs/PROJECT_STATE.md` (`### Resolved`), §H con lo que quede, y pedir a Jean que vuelva a correr las
     consultas 3a–3c tras desplegar (deben salir vacías o repararse).
   - Commit: `docs: close task 4 (server-written invoice history)`
   - Depende de: 4.1–4.10.
@@ -2734,7 +2734,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Archivos: `src/components/AuditPanel.tsx` (nuevo, ≤ 150 líneas), `src/app/settings/page.tsx`,
     `src/mappers/auditAdmin.ts` (nuevo, parser/vista testeable sin jsdom) + tests.
   - Cambio: bajo demanda (botón «Buscar»), filtros por evento y consulta, «Cargar más» por cursor, hora
-    en `America/Bogota`, estilo `03_UI_UX_DESIGN_SPEC.md`. Solo admin.
+    en `America/Bogota`, estilo `docs/proyecto/UI_UX_DESIGN_SPEC.md`. Solo admin.
   - Aceptación: cuerpo inesperado → error (nunca lista vacía falsa); vacío → «Sin eventos»; gates.
   - Commit: `feat(settings): audit events panel`
   - Depende de: 3.10.
@@ -2878,7 +2878,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
 - [x] **3.16 — Cierre de T3**
   - Modelo: **Sonnet** — documentación.
   - Cambio: tabla estilo §6.3b (`# | Estado | Dónde está en el código`) para D1–D10 de §7.1; §R;
-    `PROJECT_STATE.md` (`### Resolved`: T-4 queda **mitigado**, no resuelto: el plan de pago sigue siendo
+    `docs/PROJECT_STATE.md` (`### Resolved`: T-4 queda **mitigado**, no resuelto: el plan de pago sigue siendo
     decisión de la dueña); §H con lo que quede; reconfirmar los límites de §1.2 de los que depende T3
     (pausa, artefactos, minutos) con la doc del día.
   - Aceptación: cada D con evidencia en código o en una ejecución real (enlace a la ejecución del
@@ -2886,7 +2886,7 @@ Cada commit deja los 3 gates en verde. 👤 = requiere que Jean haga algo a mano
   - Commit: `docs: close task 3 (operation on free tiers)`
   - Depende de: 3.1–3.15.
   - **Avance (2026-10-04):** ejecutada como cierre **con excepción** (precedente T2/T4): 3.13–3.15 siguen abiertas, así
-    que D10 y «Pausa» quedan ⏳ y D1 queda ⏳ por `reconciled`. Tabla en §7.4, `PROJECT_STATE.md`
+    que D10 y «Pausa» quedan ⏳ y D1 queda ⏳ por `reconciled`. Tabla en §7.4, `docs/PROJECT_STATE.md`
     (`### Resolved — Tarea 3`, T-4 **mitigado**), §R y §H. Límites de §1.2 reconfirmados con búsqueda web (no con las
     páginas oficiales: el proxy bloquea `vercel.com`, `supabase.com` y `docs.github.com`) — ver §7.4.
 
@@ -3073,12 +3073,12 @@ reconciliador consume cupo de Siigo y sube la probabilidad de un 429 en la verif
 
 | Límite | Valor | Fuente |
 |---|---|---|
-| Siigo producción / sandbox | **100 / 10 req/min por empresa**; 429 `requests_limit` | `API_SIIGO_REFERENCIA_COMPLETA.md:96-101` [DOC] |
+| Siigo producción / sandbox | **100 / 10 req/min por empresa**; 429 `requests_limit` | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:96-101` [DOC] |
 | Bloqueo Siigo | > 80 % de errores en 7 días | `…REFERENCIA…:111-115` [DOC] |
 | Creación de comprobantes | media < 2 s; Siigo recomienda timeouts ≥ 120 s | `…REFERENCIA…:104-108` [DOC] |
-| Filtro del listado | `created_start/_end` = fecha de **creación**; fecha sin hora = `T00:00:00` | `…REFERENCIA…:537-544` [DOC]; zona de `metadata.created` **sin medir** (`EVIDENCIA_APIS.md` §1.4) |
-| Listado | sin `stamp`; `observations` nullable | `EVIDENCIA_APIS.md` §1.4 [OBS] |
-| Sandbox | **compartido entre empresas** → listados con documentos ajenos (más páginas, truncado probable) | `EVIDENCIA_APIS.md` §1.6 [OBS] |
+| Filtro del listado | `created_start/_end` = fecha de **creación**; fecha sin hora = `T00:00:00` | `…REFERENCIA…:537-544` [DOC]; zona de `metadata.created` **sin medir** (`docs/apis/EVIDENCIA_APIS.md` §1.4) |
+| Listado | sin `stamp`; `observations` nullable | `docs/apis/EVIDENCIA_APIS.md` §1.4 [OBS] |
+| Sandbox | **compartido entre empresas** → listados con documentos ajenos (más páginas, truncado probable) | `docs/apis/EVIDENCIA_APIS.md` §1.6 [OBS] |
 | Función | `maxDuration = 300` (`invoices/route.ts:44`), `REQUEST_BUDGET_MS = 280_000` (`httpTimeout.ts:57`); **300 s solo con Fluid**, sin confirmar (§7.4: 60 s sin Fluid) | T1, §H |
 | Cola | `consultations/route.ts:24` `maxDuration = 80`, sondeo 20 s/dispositivo; regla T5: el cruce con claims va **fuera** de la caché (`:34-38`) | T2 |
 | Auth | `proxy.ts:102-120`: todo lo que no sea `/login` exige cookie de sesión → **401** sin ella | — |
@@ -3564,11 +3564,11 @@ columnas nuevas se despliega antes de 6.2.** 6.3 es independiente y puede ir pri
 
 - [x] **6.13 — 👤 Activación y cierre de T6** _(cierre documental 2026-10-05; **activación del flag pendiente**, §8.6)_
   - Modelo: **Sonnet** — documentación; la activación del flag la decide Jean.
-  - Cambio: tabla de cierre (regla P1–P6 contra el código), §R, `PROJECT_STATE.md`, §H; si Jean lo aprueba tras
+  - Cambio: tabla de cierre (regla P1–P6 contra el código), §R, `docs/PROJECT_STATE.md`, §H; si Jean lo aprueba tras
     ≥ 1 semana con `absent_proven` revisados a mano, `RECONCILE_AUTO_RELEASE=on` en Vercel.
   - Commit: `docs: close task 6 (orphan claim reconciliation)`
   - Depende de: 6.1–6.11 (6.12 si se hace).
-  - **Resultado (2026-10-05):** hecho el cierre documental (§8.6, §R, `PROJECT_STATE.md`, §H). **No se activó
+  - **Resultado (2026-10-05):** hecho el cierre documental (§8.6, §R, `docs/PROJECT_STATE.md`, §H). **No se activó
     `RECONCILE_AUTO_RELEASE`**: la condición es ≥ 1 semana con `absent_proven` revisados a mano y hoy hay 0 candidatos
     (los 4 claims están `emitted`); la decisión es de Jean y queda abierta con su criterio en §8.6.
 
@@ -4122,7 +4122,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     facturadas ocultas»; si `queueState` es `null` → filtro por historial de hoy + aviso persistente «No se pudo
     verificar el estado de facturación». La columna de estado deja de usar `invoiceStatus`.
   - Aceptación: B1–B10 de §9.1 se ven como en 9.2-B (test de componente con filas de cada estado); la paleta y
-    densidad de `03_UI_UX_DESIGN_SPEC.md`; gates.
+    densidad de `docs/proyecto/UI_UX_DESIGN_SPEC.md`; gates.
   - Commit: `feat(queue): render server billing state per row`
   - Depende de: 5.5.
 
@@ -4167,7 +4167,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **5.10 — 👤 Cierre de T5** _(cierre documental 2026-10-06; **prueba manual con 2 navegadores pendiente de Jean**, §9.6)_
   - Modelo: **Sonnet** — documentación.
-  - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`).
+  - Archivos: este informe, `docs/PROJECT_STATE.md` (`### Resolved`).
   - Cambio: tabla de cierre contra el código (objetivo de §2 + B1–B10); prueba manual de Jean con 2 navegadores
     (abrir la misma consulta, takeover, cerrar pestaña, emitir en uno → FACTURADO en el otro ≤ 20 s).
   - Commit: `docs: close task 5 (authoritative queue and soft lock)`
@@ -4288,13 +4288,13 @@ historial, la cola y Ajustes; y cerrar las NC que la DIAN acepta **después** de
 
 **B. 🔴 «Draft» hoy significa cuatro cosas distintas, indistinguibles en la BD.**
 1. Documento creado con `stamp.send: false` (modo sandbox, `stampSendFor`, `provetToSiigo.ts:320`): nunca se envió a la DIAN; `Draft` es su estado **final**.
-2. `stamp` ausente en una respuesta con `stamp.send: true` (forma no medida, §1.3 de `EVIDENCIA_APIS.md`).
+2. `stamp` ausente en una respuesta con `stamp.send: true` (forma no medida, §1.3 de `docs/apis/EVIDENCIA_APIS.md`).
 3. Un `stamp.status` que no es uno de los 4 valores (p. ej. un estado intermedio que la doc no lista) → `mapSiigoInvoiceStatus` lo colapsa en `Draft`.
 4. Un `Draft` real devuelto por Siigo tras pedir el envío (la DIAN aún no contestó).
 
 Solo 2–4 deben refrescarse; 1 no (gastaría cupo para siempre). Hoy no hay forma de separarlos: falta **qué se pidió**
 (`stamp.send`) y **qué devolvió Siigo en crudo**. Nota: el aplanado de `siigo.ts:312-317` contradice la letra de
-`.clinerules §3` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
+`docs/proyecto/AGENT_DIRECTIVES.md §3` («tolerancia»): es una excepción deliberada (lanzar tras un POST OK fijaría el claim en `unknown`,
 comentario `siigo.ts:284-292`). T11 **no** la cambia en el POST; el refresco usa un lector crudo propio que sí
 distingue ausente / conocido / desconocido y **nunca** escribe un estado que no vio.
 
@@ -4308,10 +4308,10 @@ es candidata** a refresco y ninguna está rechazada. Un `Rejected` hoy solo podr
 
 | Hecho | Fuente | Estado |
 |---|---|---|
-| `GET /v1/invoices/{id}` existe | `API_SIIGO_REFERENCIA_COMPLETA.md:209` [SDK]; ya en uso (`getInvoiceBody`, `invoiceReconciliation.ts:433-458`) | **OBS** (ruta y cuerpo; T12) |
+| `GET /v1/invoices/{id}` existe | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:209` [SDK]; ya en uso (`getInvoiceBody`, `invoiceReconciliation.ts:433-458`) | **OBS** (ruta y cuerpo; T12) |
 | Su `stamp`: `{status, cufe, cude, observations, errors}` con `errors` **texto** | `…REFERENCIA…:473-474` [DOC] | **sin medir** con CUFE (§1.3) |
 | Estados `Draft` (no enviada, sin CUFE) / `Accepted` / `Rejected` («debe corregirse y **reenviarse desde Siigo Nube**») | `…REFERENCIA…:486-491` [DOC], clase A′ → **gana la doc** | documentado |
-| `stamp` ausente si no se pidió el envío | `EVIDENCIA_APIS.md` §1.1 [OBS] | medido |
+| `stamp` ausente si no se pidió el envío | `docs/apis/EVIDENCIA_APIS.md` §1.1 [OBS] | medido |
 | `GET /v1/invoices/{id}` de 3 facturas del sandbox: `stamp` ausente en 2, `{status: "Draft"}` en 1 | §H «Medición T12» (`scripts/medir-t12.ts:243-246`) | medido (no son de la app) |
 | Listado sin `stamp` | §1.4 [OBS] | medido → el refresco exige **1 GET por documento** |
 | `GET /v1/invoices/{id}/stamp/errors` | `…REFERENCIA…:213` [SDK]: **solo ruta y verbo**; ninguna forma de respuesta en el repo; «de una factura rechazada» (`:1214`) | **sin documentar ni medir** |
@@ -4370,7 +4370,7 @@ corrige **en Siigo Nube**. → 11.11.
 | Pasada T6 | tope **12 prod / 4 sandbox** por pasada (`SIIGO_REQUEST_CAP`, `claimReconciler.ts:83`); claims → reparaciones (`:659-661`); corte en el primer no-2xx | §8.2-C.7 |
 | Disparos T6 | cron horario `'23 * * * *'` (`reconcile-claims.yml`), botón admin, `after()` de la cola (1 claim) | §8.6 |
 | Coste por documento | 1 GET (`/v1/invoices/{id}` o `/v1/credit-notes/{id}`) + 1 GET `/stamp/errors` solo al pasar a `Rejected` | C |
-| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `.clinerules` → **no** se le añade una fase; módulo propio |
+| Tamaño de archivo | `claimReconciler.ts` 688 líneas (límite 150, ya violado) | `docs/proyecto/AGENT_DIRECTIVES.md` → **no** se le añade una fase; módulo propio |
 
 Volumen esperado (2–3 recepcionistas, decenas de facturas/día): si la DIAN contesta en minutos, casi todo pasa a
 `Accepted` en la 1.ª consulta. Con el cupo que deje la pasada (≤ 12 − lo usado) cabe con holgura cada hora.
@@ -4510,7 +4510,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - Aceptación: corre en seco sin credenciales con mensaje claro; gates.
   - Commit: `chore(scripts): add read-only DIAN stamp measurement (T11)`
   - Depende de: —. **Ejecución (👤):** Jean, con credenciales de producción, tras la primera emisión real (P-1) y, si
-    existe, sobre un documento rechazado; se registra en `EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
+    existe, sobre un documento rechazado; se registra en `docs/apis/EVIDENCIA_APIS.md` §1.3 (Haiku) y, si la forma difiere de
     la documentada, se abre un ajuste de 11.4/11.5 **antes** de 11.8.
   - **Ampliación (2026-10-06):** opción `--name=<prefijo-número>` (p. ej. `FV-003-457`, el nombre que muestra Siigo Nube) que resuelve el id con `GET /v1/invoices?name=` (1 petición más; exige 1 coincidencia exacta). Permite medir cualquier factura aceptada de producción sin esperar a la primera emisión de la app. Presupuesto ≤ 1 + 3·N + nº de `--name`.
 
@@ -4541,7 +4541,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
     `interval[]` (`EXISTS (… unnest($pts) p WHERE emitted_at + p <= now() AND (dian_checked_at IS NULL OR emitted_at +
     p > dian_checked_at))`) y las constantes `*_GIVE_UP_MS`, no con una copia del calendario; `dian_check_count` queda
     solo como métrica. (2) `formatStampErrors` lee también el sobre de error documentado de Siigo `{Status, Errors:
-    [{Code, Message}]}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §1.8) y las claves en PascalCase; 6 formas + objeto
+    [{Code, Message}]}` (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §1.8) y las claves en PascalCase; 6 formas + objeto
     suelto. Forma desconocida → «Siigo no devolvió un detalle legible (claves: …)» con **solo** claves con forma de
     nombre de campo (`/^[A-Za-z_][A-Za-z0-9_]{0,39}$/`, máx. 10); las demás (un NIT, un nombre) se cuentan
     («+N sin listar»), nunca se muestran. Quita caracteres de control (NUL lo rechaza Postgres) y trunca a 2.000
@@ -4549,7 +4549,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Compuerta §1B (por escrito):**
     1. *¿Documentado?* Sí: estados `Draft` (sin CUFE) / `Accepted` / `Rejected` («se corrige y reenvía desde Siigo
        Nube») en `…REFERENCIA…:486-491` [DOC, clase A′ → gana la doc]; `stamp` ausente sin envío [OBS, §1.1]; `stamp`
-       con `status: "Accepted"` + `cufe` medido en producción en 3 facturas (`EVIDENCIA_APIS.md` §1.13). Sobre de
+       con `status: "Accepted"` + `cufe` medido en producción en 3 facturas (`docs/apis/EVIDENCIA_APIS.md` §1.13). Sobre de
        error [DOC] §1.8. **No documentado:** la forma de `/stamp/errors` y el campo de la NC (`cude` vs `cufe`) → el
        parser solo produce texto y la NC acepta cualquiera de los dos, ninguno decide un estado por sí solo.
     2. *¿Campo/endpoint nativo?* Sí y es el que se usa: `stamp.status` del `GET /v1/invoices/{id}` /
@@ -4700,7 +4700,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
   - **Mutaciones** (todas detectadas): quitar `!lease.hasErrors`, tratar el 404 de `/stamp/errors` como fallo, quitar el
     corte por cupo 0, quitar el tope de cupo antes de `/stamp/errors`, no liberar, `/stamp/errors` solo en
     `already_rejected`, quitar el corte `siigo_cap` a mitad de pasada.
-  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `.clinerules`); `claimReconciler.ts` 688 → 721 (ya violado;
+  - **Tamaño:** `dianRefresher.ts` = 185 líneas (> 150 de `docs/proyecto/AGENT_DIRECTIVES.md`); `claimReconciler.ts` 688 → 721 (ya violado;
     solo el callback, el memo y el flag). Aceptado por Jean (2026-10-06): el límite de 150 es flexible en archivos
     importantes si el exceso es pequeño. **Para 11.9:** la lógica de NC va en su propio módulo, no dentro de
     `dianRefresher.ts` (crecería a ~250+).
@@ -4972,7 +4972,7 @@ nuevas se despliega antes de 11.2.** 11.3 (script) y 11.11-parcial (mensaje de `
 
 - [x] **11.14 — Cierre de T11** — (este commit), 3.121 tests (cierre en §10.6)
   - Modelo: **Sonnet** — documentación.
-  - Archivos: este informe, `PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `EVIDENCIA_APIS.md` si 11.3 corrió.
+  - Archivos: este informe, `docs/PROJECT_STATE.md` (`### Resolved`, P-1 actualizado), `docs/apis/EVIDENCIA_APIS.md` si 11.3 corrió.
   - Cambio: tabla de cierre contra el código (objetivo de §2 + reglas de 10.1-C/D).
   - Commit: `docs: close task 11 (DIAN status tracking)`
   - Depende de: 11.1–11.13 (incl. 11.9a y 11.9b).
@@ -5059,7 +5059,7 @@ Comprobado contra el código (no contra este informe). `tsc` limpio, 3.121 tests
 | Mensaje de rechazo en la emisión ya no induce a reintentar | ✅ | `page.tsx:434`: «No la vuelva a emitir aquí: corríjala y reenvíela desde Siigo Nube» (11.11) |
 
 **T11 cerrada con excepciones.** Lo que **no** está:
-- **P-1 sigue abierto: nadie ha medido un `stamp` real con CUFE ni la forma de `/stamp/errors`.** `scripts/medir-t11.ts` existe (11.3) pero **no se ha ejecutado** (credenciales de producción, 👤 Jean) y `EVIDENCIA_APIS.md` §1.3 **no se ha tocado**. Consecuencia ya diseñada: si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada** y todo queda «Sin respuesta DIAN» a las 72 h (visible, no silencioso). Si la forma difiere, se abre un ajuste de 11.4/11.5.
+- **P-1 sigue abierto: nadie ha medido un `stamp` real con CUFE ni la forma de `/stamp/errors`.** `scripts/medir-t11.ts` existe (11.3) pero **no se ha ejecutado** (credenciales de producción, 👤 Jean) y `docs/apis/EVIDENCIA_APIS.md` §1.3 **no se ha tocado**. Consecuencia ya diseñada: si producción nombra distinto `status`/`cufe`, el refresco **no escribe nada** y todo queda «Sin respuesta DIAN» a las 72 h (visible, no silencioso). Si la forma difiere, se abre un ajuste de 11.4/11.5.
 - **Sin prueba contra Siigo real** de ninguna transición (`Draft → Accepted/Rejected`, `Rejected → Accepted`, NC aceptada tarde): todo está probado con dobles.
 - **Preguntas 7 y 8 de §10.5: respondidas por Jean (2026-10-06).** 7: corrige en Siigo Nube el admin/contadora; abandonar un documento rechazado = anulación en Siigo, fuera de la app (la fila queda `Rejected` y el claim bloquea hasta que un admin decida). 8: las filas anteriores a T11 (`stamp_requested` NULL) nunca se consultan solas. Sin cambio de código.
 - Fuera de alcance, sin cambio: timbrar/reenviar desde la app, anular en Siigo, webhooks.
@@ -5095,11 +5095,11 @@ payload desde Provet (ver hallazgo D), contrato `Partner-Id`/`mail.send`/redonde
 |---|---|---|---|
 | B1 | **Empresa emitida como persona natural.** La ruta Provet fija `client_type: "natural"` ⇒ `person_type: "Person"` y la razón social se parte en dos: «Veterinaria Los Andes SAS» → `["Veterinaria Los Andes", "SAS"]`. `siigoCustomerSchema` no lo detecta (solo valida Company ⇒ 1 elemento) | `consultationQueue.ts:432`, `customerNormalizer.ts:33-37,83-92` | 🔴 |
 | B2 | **DV del NIT nunca calculado ni validado.** `900123456-1` con DV erróneo pasa; `900123456` (sin guion) se envía sin `check_digit`; `9001234561` (10 dígitos, DV pegado) pasa la regex `\d{8,11}` y se envía como NIT **9001234561**: identificación equivocada en un documento legal | `schemas/provet.ts:15`, `customerNormalizer.ts:71-80` | 🔴 |
-| B3 | **Faltan tipos de documento.** Solo `CC(13)/CE(22)/NIT(31)/PA(41)`. Sin TI(12), PEP(47), PPT(48), NIT de otro país(50), documento extranjero(42), registro civil(11), NUIP(91). Un venezolano con PPT hoy se emite como CE o PA: tipo falso ante la DIAN | `customerNormalizer.ts:10-15`, `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC] | 🔴 |
+| B3 | **Faltan tipos de documento.** Solo `CC(13)/CE(22)/NIT(31)/PA(41)`. Sin TI(12), PEP(47), PPT(48), NIT de otro país(50), documento extranjero(42), registro civil(11), NUIP(91). Un venezolano con PPT hoy se emite como CE o PA: tipo falso ante la DIAN | `customerNormalizer.ts:10-15`, `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC] | 🔴 |
 | B4 | **Sin consumidor final.** La regex de CC (6–10 dígitos) rechaza `222222222222` (12); `email` obligatorio en el formulario impide emitir a quien no da correo | `schemas/provet.ts:14`, `consultationQueue.ts:266` | 🟠 |
 | B5 | **Dos apellidos mal partidos.** Provet separa nombre y apellidos, la cola los junta y `splitName` los vuelve a partir por el **último** espacio: «María José Pérez Gómez» → `["María José Pérez", "Gómez"]`. Una sola palabra → nombre = apellido | `provetToQueue.ts:28`, `customerNormalizer.ts:40-47` | 🟠 |
-| B6 | **Regex más estricta que Siigo.** CC 6–10 vs. Siigo 3–13 dígitos (cédulas antiguas de 3–5 dígitos se rechazan); NIT 8–11 vs. 3–13 | `API_SIIGO_REFERENCIA_COMPLETA.md:1231-1232` | 🟡 |
-| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza**. **9.2 (sandbox):** con dirección crea el tercero; un tercero existente **no** se actualiza ⇒ rama X; sin dirección, sin reportar | [DOC] §3.2, §5.1; [OBS] sandbox `EVIDENCIA_APIS.md` §1.14 | 🟠 (🔴 si un tercero nuevo falla) |
+| B6 | **Regex más estricta que Siigo.** CC 6–10 vs. Siigo 3–13 dígitos (cédulas antiguas de 3–5 dígitos se rechazan); NIT 8–11 vs. 3–13 | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:1231-1232` | 🟡 |
+| B7 | **Sin `address.city` ni `fiscal_responsibilities`.** Obligatorios al **crear** el tercero (`POST /v1/customers` y «crear el cliente desde la propia factura», §3.2/§5.1 [DOC]). Si el tercero **ya existe** en Siigo, la doc de la factura solo pide `identification` + `branch_office`. **NO SE SABE** qué hace Siigo con un tercero inexistente sin dirección (¿error? ¿código?) ni si un cuerpo completo sobre un tercero existente lo **actualiza**. **9.2 (sandbox):** con dirección crea el tercero; un tercero existente **no** se actualiza ⇒ rama X; sin dirección, sin reportar | [DOC] §3.2, §5.1; [OBS] sandbox `docs/apis/EVIDENCIA_APIS.md` §1.14 | 🟠 (🔴 si un tercero nuevo falla) |
 | B8 | **`id_type` sin lista blanca en el servidor** (`max(5)` de texto libre) | `siigo.ts:112` | 🟡 |
 
 **C. 🟠 Trampa de compatibilidad (la descubre este diagnóstico).** `invoiceHistoryEntrySchema.formSnapshot` y
@@ -5124,8 +5124,8 @@ evadible). La reconstrucción completa → §H como abierto, no se arregla aquí
 | Crear el cliente desde la factura exige `address` + `city{country_code,state_code,city_code}` | `…REFERENCIA…:495-525` [DOC] | sin medir |
 | `fiscal_responsibilities[].code` obligatorio al crear tercero; común `R-99-PN` | `…REFERENCIA…:779,816-822` [DOC] | sin medir en la factura |
 | `GET /v1/cities`, `/v1/id-types`, `/v1/fiscal-responsibilities` | `…REFERENCIA…:325-327` **[TER]** (MCP de terceros) | **404 en producción** (9.1, medido 2026-10-07): el [TER] era falso |
-| `customer_settings`: el tercero debe tener contactos | `EVIDENCIA_APIS.md` §1.11 [DOC] | documentado |
-| Provet `customer_type`: 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia | `API_PROVET_CLOUD_GUIAS.md:320` [DOC] | **valor real del tenant sin medir** (el esquema lo lee como texto) |
+| `customer_settings`: el tercero debe tener contactos | `docs/apis/EVIDENCIA_APIS.md` §1.11 [DOC] | documentado |
+| Provet `customer_type`: 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia | `docs/apis/API_PROVET_CLOUD_GUIAS.md:320` [DOC] | **valor real del tenant sin medir** (el esquema lo lee como texto) |
 | DV del NIT: módulo 11 con pesos 3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71 (de derecha a izquierda); resto 0/1 → DV = resto, si no 11 − resto | algoritmo público de la DIAN (Orden Administrativa 4/1989) | se fija con vectores conocidos en el test |
 | Consumidor final: identificación `222222222222` | práctica del Anexo Técnico de FE | **No hay información confiable en el repo** sobre tipo exigido (13 vs. 31), nombre, ni límites; la búsqueda (Res. DIAN 165/2023) no lo aclara → **pregunta a Jean/contadora** |
 
@@ -5187,7 +5187,7 @@ laxa).
   existe ⇒ 1 `GET /v1/customers?identification=&branch_office=0` previo en el servidor (cupo: +1 por emisión).
   **Rama Z (no medible):** se queda en X y se documenta el riesgo. Se decide en 9.2 con la evidencia.
 - **Decidido en 9.2 (2026-10-07): rama X** (sandbox: un tercero existente no cambia con otro nombre, dirección y
-  ciudad; `EVIDENCIA_APIS.md` §1.14). Consecuencias: (1) `address`/`city`/`fiscal_responsibilities` van **siempre**
+  ciudad; `docs/apis/EVIDENCIA_APIS.md` §1.14). Consecuencias: (1) `address`/`city`/`fiscal_responsibilities` van **siempre**
   en el bloque `customer`, sin `GET` previo (0 peticiones extra por emisión); (2) para un tercero que ya existe,
   **todo** el bloque salvo `identification`/`branch_office` se ignora: nombre, Persona/Empresa, ciudad y
   responsabilidad que la recepcionista corrija en el drawer **no** llegan a la factura; los datos del adquirente son
@@ -5237,7 +5237,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **9.2 — 👤 Registro de la medición y decisión de rama (X/Y/Z de §11.2-F)**
   - Modelo: **Opus** — decide qué datos fiscales se envían.
-  - Archivos: `EVIDENCIA_APIS.md` (sección nueva), este informe.
+  - Archivos: `docs/apis/EVIDENCIA_APIS.md` (sección nueva), este informe.
   - Cambio: pegar la salida de 9.1; si Jean autoriza la prueba de sandbox (pregunta 6), registrar qué devuelve
     `POST /v1/invoices` (`stamp.send: false`, **solo sandbox**) para un tercero inexistente sin dirección y con
     dirección, y si un cuerpo completo cambia un tercero existente. Fijar rama X/Y/Z y ajustar 9.9–9.10 **antes**
@@ -5257,11 +5257,11 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     Deducido del script, no reportado: B respondió 200/201 y creó el tercero (C solo corre en ese caso), y lo hizo
     con `country_code: "Co"`. **No reportado:** el resultado de A (tercero nuevo **sin** `address` ni
     `fiscal_responsibilities`) ni qué guardó B en `address.city`/`fiscal_responsibilities`; la salida cruda no está
-    pegada (`EVIDENCIA_APIS.md` §1.14 la deja pendiente). Para la rama da igual: X envía siempre esos campos.
+    pegada (`docs/apis/EVIDENCIA_APIS.md` §1.14 la deja pendiente). Para la rama da igual: X envía siempre esos campos.
     **Segunda ejecución de `medir-t9.ts`** (01:02:54Z, salida pegada en §1.14): dos identificaciones de 9 y 10
     caracteres **no existen** en Siigo (0 coincidencias); `222222222222` igual que antes, y el `GET` devuelve `id_type`
     como objeto `{code, name}` y una clave `vat_responsible`; Provet devolvió 0 de 2 clientes (nada medido).
-    Registro en `EVIDENCIA_APIS.md` §1.14. **Ajustes:** §11.2-F (decisión), 9.9 (listas propias: los 3 catálogos
+    Registro en `docs/apis/EVIDENCIA_APIS.md` §1.14. **Ajustes:** §11.2-F (decisión), 9.9 (listas propias: los 3 catálogos
     dan 404), 9.10 (sin GET previo ni cambios en `invoices/route.ts`), §11.4 y respuesta 4 de §11.5.
     **Barranquilla verificada:** DIVIPOLA del DANE `08001` (departamento Atlántico `08`, municipio capital `001`). Que
     Siigo acepte `{Co, 08, 08001}` **no está observado**: los ejemplos de la doc de Siigo (`11/11001`, `05/05001`)
@@ -5296,7 +5296,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       escritos sin guion pide confirmar con guion.
     - **§1B (por escrito):**
       1. *¿Documentado?* Siigo: `check_digit` 0–9, «se calcula si se omite» **solo** en `POST /v1/customers`
-         (`API_SIIGO_REFERENCIA_COMPLETA.md:773` [DOC]); nada para la factura. El algoritmo es el público de la DIAN
+         (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:773` [DOC]); nada para la factura. El algoritmo es el público de la DIAN
          (pesos y mod 11), fijado con NIT reales publicados. Formato 3–13 dígitos: `…REFERENCIA…:1232` [DOC].
       2. *¿Nativo?* No hay endpoint de validación de NIT en Siigo (los catálogos auxiliares dan 404, 9.1). Ni Provet
          ni Siigo exponen el DV para un NIT arbitrario.
@@ -5373,7 +5373,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       `invalid_payload` — es **9.11**; (c) doble búsqueda del código y tests dentro de `describe.each` — coste nulo /
       patrón del archivo.
     - **§1B (por escrito):**
-      1. *¿Documentado?* Códigos y formatos: `API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC]; `check_digit` 0–9 y
+      1. *¿Documentado?* Códigos y formatos: `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:796-812` [DOC]; `check_digit` 0–9 y
          «se calcula si se omite» solo en `POST /v1/customers` (`:773` [DOC]), nada para la factura ⇒ se envía
          siempre. Algoritmo DV: DIAN, vectores públicos (9.3).
       2. *¿Nativo?* Siigo no valida el DV de forma documentada en `POST /v1/invoices` ni expone un endpoint de
@@ -5429,8 +5429,8 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
       drawer ni cruce con el tipo, #7 `customer_type` 1–4 sugiere NIT con `id_number`; #9 (normalización de espacios
       repetida en 3 sitios) coste nulo.
     - **§1B (por escrito)** — el único guard nuevo es el bloqueo de nombre incompleto:
-      1. *¿Documentado?* Siigo: `name` de Person = **2** elementos (`API_SIIGO_REFERENCIA_COMPLETA.md:774` [DOC]);
-         Provet: `customer_type` 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia (`API_PROVET_CLOUD_GUIAS.md` §4
+      1. *¿Documentado?* Siigo: `name` de Person = **2** elementos (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:774` [DOC]);
+         Provet: `customer_type` 0 persona, 1 empresa, 2 empresa UE, 3/4 beneficencia (`docs/apis/API_PROVET_CLOUD_GUIAS.md` §4
          [DOC]). Ninguno dice qué hacer con una persona sin apellido: duplicar el nombre era invención propia.
       2. *¿Nativo?* Provet separa `firstname`/`lastname`: se usan en vez de reconstruirlos con `splitName`.
       3. *¿Forma posible en la clínica?* Sí: un cliente de una sola palabra o con el nombre entero en un campo es una
@@ -5507,7 +5507,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     listas **propias y cerradas**. Ciudades: `{ key, label, countryCode: "Co", stateCode, cityCode }` con
     Barranquilla `08/08001` (DIVIPOLA verificada en 9.2) y las dos documentadas por Siigo, Bogotá `11/11001` y Medellín
     `05/05001`; ampliar la lista es un cambio de código con su fuente DIVIPOLA, nunca texto libre. Responsabilidades:
-    las 5 de `API_SIIGO_REFERENCIA_COMPLETA.md` §5.1 (`R-99-PN`, `O-13`, `O-15`, `O-23`, `O-47`). `catalog_mapping`
+    las 5 de `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §5.1 (`R-99-PN`, `O-13`, `O-15`, `O-23`, `O-47`). `catalog_mapping`
     gana `defaultCity` (una `key` de la lista) y `defaultFiscalResponsibility` (por defecto `R-99-PN`), elegidos por
     admin en Ajustes (select, no texto); verificar primero cómo se persiste `catalog_mapping` (si exige DDL, se para y
     se planifica un SQL aparte, Opus). `country_code` = `"Co"`: es lo que aceptó el sandbox en 9.2 (la doc escribe
@@ -5536,7 +5536,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Aceptación: sin `defaultCity` configurada y sin coincidencia → bloqueo con mensaje (nunca ciudad inventada);
     `siigoCustomerSchema` acepta solo `city`/`fiscal_responsibilities` de las listas de 9.9 (el servidor no confía
     en el navegador, hallazgo D); calle vacía → bloqueo con mensaje; gates. **Primera emisión real a un tercero
-    nuevo:** confirmar que Siigo acepta `{Co, 08, 08001}` (no observado en 9.2) y anotarlo en `EVIDENCIA_APIS.md` §1.14.
+    nuevo:** confirmar que Siigo acepta `{Co, 08, 08001}` (no observado en 9.2) y anotarlo en `docs/apis/EVIDENCIA_APIS.md` §1.14.
   - Commit: `feat(customer): send address city and fiscal responsibilities to Siigo`
   - Depende de: 9.2, 9.7, 9.9.
   - **Código presente sin registrar (detectado en 9.12, 2026-10-07):** entró en `cd08596` con mensaje de otro commit
@@ -5549,7 +5549,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     identificación, pago, monto) al llegar el mapeo del servidor o un evento `storage`: ahora solo rellena una ciudad
     vacía y una responsabilidad que siga en el default anterior; #2 `MissingCustomerAddressError` sin rama en
     `errorTranslator` (salía el genérico) → `missing_city`/`missing_address` con su mensaje; #5 fallback muerto en
-    `formAddress` eliminado; #6 `EVIDENCIA_APIS.md` con la respuesta de Provet duplicada y una viñeta que la
+    `formAddress` eliminado; #6 `docs/apis/EVIDENCIA_APIS.md` con la respuesta de Provet duplicada y una viñeta que la
     contradecía; #7 el formulario aceptaba la calle `—` que el mapper rechaza (regla única `isMissingStreet`); #8
     R-99-PN dos veces en el select de Ajustes; #9 `.max()` redundante. **No aplicados:** #3 la dirección y la ciudad
     se exigen también a terceros que ya existen en Siigo (que las ignoran): es la aceptación de 9.10; distinguirlos
@@ -5559,7 +5559,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     se reescribe historia publicada, queda documentado aquí. **Sin test de interacción** para #1 (el repo no tiene
     jsdom/testing-library); +1 test (traducción por campo) y un caso nuevo (calle `—`).
   - **Sigue abierto (👤 Jean):** primera emisión real a un tercero nuevo para confirmar `{Co, 08, 08001}` en
-    `EVIDENCIA_APIS.md` §1.14. Ver §11.6.
+    `docs/apis/EVIDENCIA_APIS.md` §1.14. Ver §11.6.
 
 - [x] **9.11 — Traducción de errores del cliente**
   - Modelo: **Sonnet** — textos.
@@ -5578,7 +5578,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **9.12 — Cierre de T9**
   - Modelo: **Opus** — comprobar contra el código, no contra este informe.
-  - Archivos: este informe (§11.6), `PROJECT_STATE.md` (`### Resolved`).
+  - Archivos: este informe (§11.6), `docs/PROJECT_STATE.md` (`### Resolved`).
   - Aceptación: tabla objetivo de §2 + B1–B8 con evidencia por línea; abiertos explícitos (hallazgo D, medición).
   - Commit: `docs: close task 9 (complete DIAN customer)`
   - Depende de: todas.
@@ -5690,7 +5690,7 @@ revisión y la emisión real siguen pendientes (abajo).
 **T9 cerrada con excepciones.** Lo que **no** está:
 - ~~**9.10 sin `/code-review high` ni registro**~~ **Hecho tras el cierre** (ver 9.10): 7 hallazgos aplicados.
 - **Primera emisión real a un tercero nuevo (👤 Jean):** confirmar que Siigo acepta `{Co, 08, 08001}` y anotarlo en
-  `EVIDENCIA_APIS.md` §1.14. Hasta entonces Barranquilla es inferencia (DIVIPOLA = ejemplos de la doc de Siigo).
+  `docs/apis/EVIDENCIA_APIS.md` §1.14. Hasta entonces Barranquilla es inferencia (DIVIPOLA = ejemplos de la doc de Siigo).
 - **Ninguna regla de T9 probada contra Siigo real** salvo la rama X en sandbox (9.2): todo lo demás con dobles.
 - **Códigos de error sin emisor:** el servidor sigue devolviendo `invalid_payload` (Zod) para DV, tipo y ciudad;
   `bad_dv`/`ambiguous_nit`/`unsupported_id_type` existen en `errorTranslator.ts` pero nada los produce
@@ -5731,7 +5731,7 @@ Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no
 
 | Hecho | Fuente | Estado |
 |---|---|---|
-| `Partner-Id` va en **todas** las peticiones, 3–100 alfanuméricos sin espacios ni especiales; Siigo bloquea usuarios API que no envíen «información real» | `developers.siigo.com/docs/siigoapi/partner-id/` [DOC] | igual que `API_SIIGO_REFERENCIA_COMPLETA.md §1.2` |
+| `Partner-Id` va en **todas** las peticiones, 3–100 alfanuméricos sin espacios ni especiales; Siigo bloquea usuarios API que no envíen «información real» | `developers.siigo.com/docs/siigoapi/partner-id/` [DOC] | igual que `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §1.2` |
 | La página de **Autenticación** declara `Authorization` y `Partner-Id` como cabeceras de `POST /auth` (el `curl` de ejemplo no lo lleva: la doc se contradice; se sigue la regla general) | `…/siigoapi/autenticacion/autenticacion` [DOC] | **nuevo**: el repo no lo tenía |
 | El **valor** de `Partner-Id` es el **nombre del software integrado**, en camelCase (`shopifyEcommerce`), igual para todas las empresas; **no** lo emite Siigo | Portal de clientes, «Campo obligatorio para Siigo API Partner-id» [DOC, manual] | **contradice** `…REFERENCIA…:52` («Mi credencial API entrega Partner-ID») |
 | Límite: **100 req/min por empresa** en producción, **10 req/min** en la empresa de pruebas; error `requests_limit` (HTTP 429); «recomendamos una retirada exponencial» | `…/manejo-de-errores/`, `…/codigos-de-estado-http/` [DOC] | igual que `…REFERENCIA…§1.4` |
@@ -5740,7 +5740,7 @@ Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no
 | `mail.send` / `stamp.send`: opcionales, por defecto `false` | `…/invoice/1-create-invoice` [DOC] | igual |
 | `payments[]`: varios medios permitidos; **solo uno** con `due_date`; Σ `payments` = total de la factura | ídem [DOC] | ⇒ pago mixto **soportado** por Siigo |
 | `retentions[]`: ids de ReteICA, ReteIVA o Autorretención (`/taxes`), según la configuración del comprobante; `invalid_retentions` si no aplica | ídem + `manejo-de-errores` [DOC] | igual |
-| Total por ítem: `ValorBase = Redondear(Cant × ValorUnitario − Desc, 2)`, `IVA = Redondear(Base × % / 100, 2)`, `Total = Redondear(Base + IVA, 2)` | `manejo-de-errores` (`invalid_total_payments`) [DOC] | igual que `EVIDENCIA_APIS.md §1.7` |
+| Total por ítem: `ValorBase = Redondear(Cant × ValorUnitario − Desc, 2)`, `IVA = Redondear(Base × % / 100, 2)`, `Total = Redondear(Base + IVA, 2)` | `manejo-de-errores` (`invalid_total_payments`) [DOC] | igual que `docs/apis/EVIDENCIA_APIS.md §1.7` |
 | Cómo deriva Siigo `price` (neto) a partir de `taxed_price` | — | **No documentado. No lo sé.** |
 
 **B. Defectos medidos (F10 confirmado y ampliado).**
@@ -5749,13 +5749,13 @@ Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no
 |---|---|---|---|
 | B1 | **`POST /auth` sin `Partner-Id`.** Cabeceras = solo `Content-Type`. Si Siigo empieza a exigirlo (la doc ya lo declara) **toda** la app queda sin token. `partnerId` se resuelve y se devuelve, pero no se envía ni se valida antes del POST | `siigoAuth.ts:167-175` (headers en `:171`) | 🟠 |
 | B2 | **Dos URL base que pueden divergir.** `siigoAuth.ts:45-51` lee `SIIGO_API_BASE_URL ?? SIIGO_BASE_URL`; `siigoApi.ts:19` (constante de módulo), `siigoCatalogs.ts:22-24`, `products/route.ts:27`, `payment-types/route.ts:28` leen **solo** `SIIGO_API_BASE_URL`. Con solo `SIIGO_BASE_URL` definida —lo que pide el `README.md:62,138,171`— el token sale de esa URL y el POST de la factura, la reconciliación y la DIAN van a `https://api.siigo.com` por defecto. `.env.example:77-80` documenta ambas («Base usada por el chequeo de salud/autenticación»). Scripts: `?? SIIGO_BASE_URL` en `medir-t9/t11/t12.ts`, `smoke-h11.ts`; no en `probar-t9-sandbox.ts:51` | líneas citadas | 🟠 (🔴 si Vercel solo tiene `SIIGO_BASE_URL` apuntando a sandbox: token sandbox contra producción) |
-| B3 | **Sin espera ante 429 en el servidor.** `toSiigoError` mapea 429 → `requests_limit` (`siigoApi.ts:43-46`); la ruta lo ve como 4xx «nada creado» (`invoices/route.ts:267-271`), **libera el claim** y devuelve 429. Quien reintenta es el **navegador**: `retryWithBackoff` hasta **5 veces** (1–16 s) con la **misma** `X-Idempotency-Key` (`page.tsx:401-418`, `errorTranslator.ts:415-462`). Cada reintento repite `getProvetAccessToken` + 2–3 lecturas de Provet + (si el token caducó) `/auth` + POST. Si Siigo registra la clave aunque responda 429 (como con el 500, `EVIDENCIA_APIS.md §1.5`), el 2.º intento sale `400 documents_service` → liberado → error opaco. **No sé** si un 429 consume la clave | líneas citadas | 🟠 |
+| B3 | **Sin espera ante 429 en el servidor.** `toSiigoError` mapea 429 → `requests_limit` (`siigoApi.ts:43-46`); la ruta lo ve como 4xx «nada creado» (`invoices/route.ts:267-271`), **libera el claim** y devuelve 429. Quien reintenta es el **navegador**: `retryWithBackoff` hasta **5 veces** (1–16 s) con la **misma** `X-Idempotency-Key` (`page.tsx:401-418`, `errorTranslator.ts:415-462`). Cada reintento repite `getProvetAccessToken` + 2–3 lecturas de Provet + (si el token caducó) `/auth` + POST. Si Siigo registra la clave aunque responda 429 (como con el 500, `docs/apis/EVIDENCIA_APIS.md §1.5`), el 2.º intento sale `400 documents_service` → liberado → error opaco. **No sé** si un 429 consume la clave | líneas citadas | 🟠 |
 | B4 | **429 en lecturas tras un POST ambiguo** = `EmissionUnverifiedError` → claim `unknown` (`invoices/route.ts:188-217`); igual en la NC. Correcto (fail-closed) pero sin una sola espera: un pico de cupo convierte un 500 recuperable en un bloqueo manual | `invoiceReconciliation.ts:355,447`, `creditNoteReconciliation.ts:135,184` | 🟡 |
-| B5 | **Ítem sin mapear llega a Siigo con el código de Provet y sin IVA.** `code: product?.code ?? item.code` y `taxes` solo si hay producto mapeado (`provetToSiigo.ts:346-357,371,381`). Si el código de Provet **coincide** con un producto de Siigo, la factura se acepta **sin `taxes`** ⇒ IVA 0 en un documento DIAN (Siigo no aplica impuestos por su cuenta, `EVIDENCIA_APIS.md §1.7` [OBS]). Si no coincide, 400 y el claim se libera (menor). El servidor **no** comprueba códigos ni impuestos: el payload lo arma el navegador (`consultationQueue.ts:546,559`) | líneas citadas | 🔴 |
+| B5 | **Ítem sin mapear llega a Siigo con el código de Provet y sin IVA.** `code: product?.code ?? item.code` y `taxes` solo si hay producto mapeado (`provetToSiigo.ts:346-357,371,381`). Si el código de Provet **coincide** con un producto de Siigo, la factura se acepta **sin `taxes`** ⇒ IVA 0 en un documento DIAN (Siigo no aplica impuestos por su cuenta, `docs/apis/EVIDENCIA_APIS.md §1.7` [OBS]). Si no coincide, 400 y el claim se libera (menor). El servidor **no** comprueba códigos ni impuestos: el payload lo arma el navegador (`consultationQueue.ts:546,559`) | líneas citadas | 🔴 |
 | B6 | **El código de respaldo vive en `localStorage`** de cada navegador (`emissionOptionsStorage.ts:29`, `useEmissionOptions.ts:55`), texto libre, y se envía tal cual sin `taxes` (`provetToSiigo.ts:328-335` + B5) | líneas citadas | 🟠 |
-| B7 | **`mail.send: true` fijo** en la factura (`provetToSiigo.ts:395-397`), también con `stamp.send: false` (sandbox): Siigo enviaría al cliente un documento **sin validez DIAN**. Sin contacto (sin correo) el bloque `contacts` se omite (`customerNormalizer.ts:144`) y `mail.send` sigue `true`; Siigo documenta que el tercero debe tener contactos (`customer_settings`, `EVIDENCIA_APIS.md §1.11`). Hoy el formulario exige correo (T9), así que el caso sin contacto solo llega por POST directo o por un tercero **existente** sin contactos en Siigo (rama X de T9: el cuerpo se ignora). NC: `mail.send: true` con `stamp.send: true` fijos (`creditNoteFromSiigo.ts:178-179`, `partialCreditNote.ts:304-305`) — ligados ya, pero sin mirar contactos. El servidor no valida la relación (`siigo.ts:302-303`) | líneas citadas | 🟠 |
-| B8 | **Redondeo: el cuadre depende de cómo Siigo trate `taxed_price`, que nadie ha medido.** La app envía `taxed_price = round2(unit × (1+t) − desc/q)` y `payments.value = round2(Σ taxed_price × q)` (`provetToSiigo.ts:290-295,337`); el servidor compara `Σ q × taxed_price` con el total de Provet al centavo (`invoices/route.ts:228-246`). **Simulación de esta planificación** (`scratchpad`, no código del repo) aplicando la fórmula documentada sobre `price = taxed_price / (1 + t)`: con precios enteros en pesos, **15,9 %** de los casos al 19 % y **4,1 %** al 5 % salen a ±1 centavo del pago (p. ej. **35.000 al 19 % → base 29.411,76 + IVA 5.588,23 = 34.999,99**; 58.000 al 5 % → 58.000,01). Si Siigo calcula así, esas facturas vuelven con `invalid_total_payments` (400 ⇒ claim liberado, nada creado). Hay totales **inalcanzables** al 19 %: ninguna base da 35.000,00 exacto (cada centavo de base mueve el total 1,19 centavos). **Contraevidencia:** `EVIDENCIA_APIS.md §1.7` [OBS] (`taxed_price 119` + 19 % → 100 + 19 = 119, caso limpio) y §1.13 [OBS] (Σ ítems − total = 0 en 3 facturas de producción **no** emitidas por la app, ítems con `price` neto). **Ninguna emisión con un precio «sucio» observada** | simulación + líneas citadas | 🔴 si la hipótesis se confirma (bloquea ~1 de cada 6 líneas al 19 %); ⚪ si Siigo fuerza total = `taxed_price` |
-| B9 | **`invalid_total_payments` mal traducido**: «Verifique los montos», acción `edit_payments` (`errorTranslator.ts:74-79`). Si B8 ocurre, manda a la recepcionista a corregir datos que están bien (ya anotado en `EVIDENCIA_APIS.md §1.7`) | línea citada | 🟡 |
+| B7 | **`mail.send: true` fijo** en la factura (`provetToSiigo.ts:395-397`), también con `stamp.send: false` (sandbox): Siigo enviaría al cliente un documento **sin validez DIAN**. Sin contacto (sin correo) el bloque `contacts` se omite (`customerNormalizer.ts:144`) y `mail.send` sigue `true`; Siigo documenta que el tercero debe tener contactos (`customer_settings`, `docs/apis/EVIDENCIA_APIS.md §1.11`). Hoy el formulario exige correo (T9), así que el caso sin contacto solo llega por POST directo o por un tercero **existente** sin contactos en Siigo (rama X de T9: el cuerpo se ignora). NC: `mail.send: true` con `stamp.send: true` fijos (`creditNoteFromSiigo.ts:178-179`, `partialCreditNote.ts:304-305`) — ligados ya, pero sin mirar contactos. El servidor no valida la relación (`siigo.ts:302-303`) | líneas citadas | 🟠 |
+| B8 | **Redondeo: el cuadre depende de cómo Siigo trate `taxed_price`, que nadie ha medido.** La app envía `taxed_price = round2(unit × (1+t) − desc/q)` y `payments.value = round2(Σ taxed_price × q)` (`provetToSiigo.ts:290-295,337`); el servidor compara `Σ q × taxed_price` con el total de Provet al centavo (`invoices/route.ts:228-246`). **Simulación de esta planificación** (`scratchpad`, no código del repo) aplicando la fórmula documentada sobre `price = taxed_price / (1 + t)`: con precios enteros en pesos, **15,9 %** de los casos al 19 % y **4,1 %** al 5 % salen a ±1 centavo del pago (p. ej. **35.000 al 19 % → base 29.411,76 + IVA 5.588,23 = 34.999,99**; 58.000 al 5 % → 58.000,01). Si Siigo calcula así, esas facturas vuelven con `invalid_total_payments` (400 ⇒ claim liberado, nada creado). Hay totales **inalcanzables** al 19 %: ninguna base da 35.000,00 exacto (cada centavo de base mueve el total 1,19 centavos). **Contraevidencia:** `docs/apis/EVIDENCIA_APIS.md §1.7` [OBS] (`taxed_price 119` + 19 % → 100 + 19 = 119, caso limpio) y §1.13 [OBS] (Σ ítems − total = 0 en 3 facturas de producción **no** emitidas por la app, ítems con `price` neto). **Ninguna emisión con un precio «sucio» observada** | simulación + líneas citadas | 🔴 si la hipótesis se confirma (bloquea ~1 de cada 6 líneas al 19 %); ⚪ si Siigo fuerza total = `taxed_price` |
+| B9 | **`invalid_total_payments` mal traducido**: «Verifique los montos», acción `edit_payments` (`errorTranslator.ts:74-79`). Si B8 ocurre, manda a la recepcionista a corregir datos que están bien (ya anotado en `docs/apis/EVIDENCIA_APIS.md §1.7`) | línea citada | 🟡 |
 | B10 | **`res.json()` crudo en catálogos (§H 1.5 → T10).** `getFromSiigo` hace `schema.parse(await res.json())` (`siigoCatalogs.ts:53`): un timeout mientras llega el cuerpo sale como `DOMException` y un cuerpo no-JSON como `SyntaxError`, no como `SiigoApiError`; un cuerpo con otra forma, como `ZodError` crudo | `siigoCatalogs.ts:52-53` | 🟡 |
 | B11 | **Catálogos sin paginar.** `fetchProducts` y `fetchSellers` leen **solo la página 1** de `/v1/products` y `/v1/users` (`siigoCatalogs.ts:76-82,102-107`); el `page_size` por defecto del ejemplo de la doc es 25 (`…REFERENCIA…:175`). Con más productos que una página, los restantes **no se pueden mapear** ⇒ alimentan B5. **No sé** cuántos productos tiene la cuenta de producción | líneas citadas | 🟠 |
 | B12 | **Texto de `emission_time_budget_exhausted` (§H 1.10 → T10).** El traductor dice «Siigo falló y no se reintentó por tiempo» (`errorTranslator.ts:187-195`), pero desde 1.10 el mismo código cubre también «la reconciliación se quedó sin tiempo» y «la factura **SÍ existe**, NO la reemita» (`invoices/route.ts:204-215`). El banner muestra `detail` debajo (`ErrorBanner.tsx:78-79`), pero el texto principal es falso en 2 de los 3 casos | líneas citadas | 🟡 |
@@ -5769,7 +5769,7 @@ Línea base: `tsc` 0 · **3.335 tests / 128 archivos** en verde (`next build` no
   comprobante.
 - **Medio de pago de Provet ignorado (H-17, abierto «sin decidir»):** Provet registra su `payment_type`; la app no lo lee
   (`/paymentmethod/` → 403) y pregunta a la recepcionista. Si eligen distinto, el documento DIAN y el registro clínico
-  divergen en silencio (`PROJECT_STATE.md` H-17). El enum de Provet está incompleto (`EVIDENCIA_APIS.md §2.11-quinquies`).
+  divergen en silencio (`docs/PROJECT_STATE.md` H-17). El enum de Provet está incompleto (`docs/apis/EVIDENCIA_APIS.md §2.11-quinquies`).
 
 **D. 🟠 Hallazgo — el servidor confía en `stamp.send` del navegador.** El modo de emisión vive en `credentials_config`
 (`GET /api/emission-mode`), pero `POST /api/invoices` usa `payload.stamp.send` tal cual (`invoices/route.ts:496`); un
@@ -5846,7 +5846,7 @@ X): no detectable sin un `GET /v1/customers`; queda como riesgo (12.4) con su er
 2. 👤 **Sonda en sandbox** (si Jean la autoriza, como en 9.2): `POST /v1/invoices` con `stamp.send: false` y
    `taxed_price` 35.000 (IVA 19 %) y 58.000 (IVA 5 %) + sus `payments` = `taxed_price`; registrar si Siigo acepta y qué
    `total`, `price` e impuestos devuelve. ≤ 1 `/auth` + 2 POST + 2 GET (cupo sandbox 10/min).
-3. **Rama R1** (Siigo acepta y `total = taxed_price`): nada que cambiar; se documenta en `EVIDENCIA_APIS.md` y B8 se
+3. **Rama R1** (Siigo acepta y `total = taxed_price`): nada que cambiar; se documenta en `docs/apis/EVIDENCIA_APIS.md` y B8 se
    cierra. **Rama R2** (`invalid_total_payments` o total ≠): el cuadre de la app debe usar la fórmula de Siigo para
    `payments` y el guard C-12 necesita una tolerancia explícita frente a Provet (Σ ±1 centavo por línea) — **decisión de
    Jean/contadora** (pregunta 4), en 10.17. **Rama R3** (no medible): se queda como hoy y B8 queda abierto con el
@@ -5881,7 +5881,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **10.1 — Docs: contrato vigente de Siigo**
   - Modelo: **Sonnet** — solo docs, con juicio sobre fuentes.
-  - Archivos: `API_SIIGO_REFERENCIA_COMPLETA.md` (§1.1, §1.2, §1.4), `EVIDENCIA_APIS.md` (§1.15 nueva, [DOC] fechado
+  - Archivos: `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` (§1.1, §1.2, §1.4), `docs/apis/EVIDENCIA_APIS.md` (§1.15 nueva, [DOC] fechado
     2026-10-07).
   - Cambio: `Partner-Id` también en `/auth` (página de Autenticación); el valor es el nombre del software en camelCase,
     no una credencial (corrige `:52`); sandbox 10/min; `Retry-After` **no documentado**; pago mixto permitido (un solo
@@ -5930,7 +5930,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     saneada (`invalid_partner_id`, 0 peticiones); `getFromSiigo` valida igual. Los tests con `VET-PARTNER-01`,
     `PARTNER-A/B`, `P1`, `P2` usaban guiones o <3 caracteres (inválidos para Siigo): renombrados.
   - **§1B (por escrito):** (1) documentado: `Partner-Id` 3–100 alfanuméricos y cabecera de `/auth`
-    (`API_SIIGO_REFERENCIA_COMPLETA.md §1.2`, 10.1); se reutiliza el esquema que ya validaba el POST, no se inventa
+    (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §1.2`, 10.1); se reutiliza el esquema que ya validaba el POST, no se inventa
     otro. (2) No hay campo nativo alternativo. (3) La forma no depende de datos de clínica: es configuración de
     entorno/credenciales. (4) Radio de impacto: si `SIIGO_PARTNER_ID` en Vercel tiene guion o espacio, **toda** la app
     queda sin token (antes ya fallaba en el POST de factura y no en catálogos); verificar el valor real (pregunta 1,
@@ -6041,7 +6041,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     dejaba pasar el guard contra fixtures (respaldo = código de un mock ⇒ línea sin IVA); ahora `[]`. Fixtures de tests
     que emitían ítems sin mapear: `identityItemCatalog` (`mocks/siigo.ts`); dos tests que fijaban el comportamiento
     viejo («conserva el código de Provet», «omite taxes sin producto») pasan a esperar `UnmappedItemError`.
-  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`docs/apis/EVIDENCIA_APIS.md §1.7`
     [OBS]); un código desconocido ⇒ 400. (2) Nativo: el `code` y los `taxes` del producto del catálogo de Siigo son la
     fuente; no se inventa nada. (3) Datos reales: catálogo de producción **no medido** (B11, página 1); una cuenta con
     ítems sin mapear verá el bloqueo en cada consulta afectada hasta mapearlos — es el comportamiento buscado. (4) Radio de
@@ -6112,7 +6112,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     viejo; `items` corrupto/NULL). Fixture de la ruta: `snapshotItems()` en `resetDb`. Mutación: sin el `return` del
     guard fallan 8 tests de la ruta. 1 fallo intermitente en la suite completa en
     `queueStateStore.test.ts` (presupuesto de 5 s, archivo no tocado); 3 corridas aisladas + suite completa en verde.
-  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`
+  - **§1B (por escrito):** (1) Documentado: Siigo no aplica impuestos sin `items.taxes` (`docs/apis/EVIDENCIA_APIS.md §1.7`
     [OBS]); el `code` debe existir en Siigo (400 si no). (2) Nativo: no hay endpoint que diga «estos impuestos son los
     del producto» sin un `GET /v1/products` por emisión; la instantánea de 10.11 es la fuente (0 peticiones extra).
     (3) Datos reales: catálogo de producción **no medido**; mapeos de producción guardados antes de 10.11 **no tienen
@@ -6154,9 +6154,9 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     (sandbox ⇒ `false`; producción sin correo ⇒ `false` y pasa el esquema), ruta +2 ×2 (`stamp:false + mail:true` y
     sin contacto ⇒ 400 sin claim, sin Provet, sin Siigo), NC ×2 fijan `mail.send: true`. RED confirmado (6 fallos).
     Mutación: sin el `superRefine` fallan 4 tests de la ruta.
-  - **§1B (por escrito):** (1) Documentado: `mail.send` opcional, por defecto `false` (`API_SIIGO_REFERENCIA_COMPLETA.md`
+  - **§1B (por escrito):** (1) Documentado: `mail.send` opcional, por defecto `false` (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`
     §3.1); `customer_settings` = «el tercero relacionado no tiene contactos creados» (`…REFERENCIA…:1024`,
-    `EVIDENCIA_APIS.md` §1.11). Que Siigo **envíe** un correo de un documento sin timbre: **no medido** (nunca se ha
+    `docs/apis/EVIDENCIA_APIS.md` §1.11). Que Siigo **envíe** un correo de un documento sin timbre: **no medido** (nunca se ha
     emitido con `mail.send: true`); el guard no depende de ello — un documento sin validez DIAN no se le manda al
     cliente por regla propia. (2) Nativo: no hay campo que diga «este tercero tiene contactos» sin `GET /v1/customers`
     (descartado: petición extra bajo deadline). (3) Datos reales: el flujo normal (drawer, correo obligatorio) siempre
@@ -6194,7 +6194,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     tests; sin el bloqueo de fila corrupta, 2. **Desvío:** 4 archivos de código (+`errorTranslator.ts`, una línea por
     código; el límite §0 es 1–3) — sin él el guard funciona pero el usuario no ve la acción correcta.
   - **§1B (por escrito):** (1) Documentado: `stamp.send` decide si Siigo envía el documento a la DIAN
-    (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1); el modo de la cuenta es dato propio (`credentials_config`), no de Siigo.
+    (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1); el modo de la cuenta es dato propio (`credentials_config`), no de Siigo.
     (2) Nativo: Siigo no expone «esta cuenta timbra» por API; la fuente es la BD que ya consulta `GET /api/emission-mode`.
     (3) Datos reales: el drawer confirmado en la sesión envía `stampSendFor(modo del servidor)` ⇒ coincide siempre;
     solo diverge una pestaña con el modo en caché (`cached_production` con servidor caído, o un admin que cambió el
@@ -6212,16 +6212,16 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Archivos: `src/mappers/siigoRounding.ts` (nuevo) + test.
   - Cambio: §12.2-F.1, con los vectores de B8.
   - Commit: `test(siigo): pin Siigo's documented line-total rounding`
-  - **Hecho:** `siigoLineTotal(q, unitNet, discount, ratePercent)` → `{base, iva, total}` (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, cada paso a 2 decimales). Sin llamadores. 7 vectores: ejemplo oficial 1130,50; 119 al 19 % = 119; **35.000 al 19 % = 34.999,99** (red y neto a 6 decimales); **58.000 al 5 % = 58.000,01**; regalo = 0; descuento. Confirma la simulación de B8 sobre la fórmula; lo que hace Siigo de verdad lo mide 10.16.
+  - **Hecho:** `siigoLineTotal(q, unitNet, discount, ratePercent)` → `{base, iva, total}` (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, cada paso a 2 decimales). Sin llamadores. 7 vectores: ejemplo oficial 1130,50; 119 al 19 % = 119; **35.000 al 19 % = 34.999,99** (red y neto a 6 decimales); **58.000 al 5 % = 58.000,01**; regalo = 0; descuento. Confirma la simulación de B8 sobre la fórmula; lo que hace Siigo de verdad lo mide 10.16.
   - Depende de: —.
 
 - [x] **10.16 — 👤 Sonda de redondeo en sandbox y decisión R1/R2/R3** — **R1**
   - Modelo: **Opus** — decide montos del documento DIAN.
   - Archivos: `scripts/probar-t10-redondeo.ts` (nuevo, `stamp.send: false`, imprime solo importes de prueba y claves),
-    `EVIDENCIA_APIS.md` (§1.16), este informe.
+    `docs/apis/EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: §12.2-F.2–3. **Escritura en sandbox: solo con autorización explícita de Jean** (pregunta 3); sin ella, R3.
     **Variante autorizada por Jean (2026-10-07): 4 facturas en sandbox en total** (2 con `taxed_price` + 2 así; cupo: ≤ 1 `/auth` + 4 POST + 4 GET): los mismos 2 importes enviados como
-    `price` **neto con 6 decimales** (`items.price` admite 6, `API_SIIGO_REFERENCIA_COMPLETA.md:378`; la app hoy
+    `price` **neto con 6 decimales** (`items.price` admite 6, `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:378`; la app hoy
     redondea a 2 y envía `taxed_price`, `provetToSiigo.ts:291`): 35.000 / 1,19 = 29.411,764706. Si Siigo calcula el
     IVA sobre la base sin redondear (5.588,235 → 5.588,24) el total da 35.000,00 exacto y R2 no requiere tolerancia.
     Ruta alternativa si ninguna variante cuadra: línea de ajuste de ±0,01 exenta — **no** sin aval de la contadora.
@@ -6229,17 +6229,17 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
   - Depende de: 10.15.
   - **Parcial (2026-10-12):** `scripts/probar-t10-redondeo.ts` escrito con la variante autorizada (A1/A2 al 19 %,
     B1/B2 al 5 %), cupo impuesto en código (lanza antes de la 10.ª petición, sin reintentos: un 5xx puede haber
-    creado la factura, `EVIDENCIA_APIS.md` §1.5) y sin GET de catálogos (ids por argumento). Un tercero inventado por
+    creado la factura, `docs/apis/EVIDENCIA_APIS.md` §1.5) y sin GET de catálogos (ids por argumento). Un tercero inventado por
     factura para no chocar con el 409 de duplicado. Verificado: guardas sin credenciales/producción salen sin
     peticiones; contra `fetch` simulado usa 8–9 peticiones y no imprime token ni tercero. **No ejecutado:** la sesión
-    no tenía credenciales de Siigo ⇒ **rama R3 provisional**, B8 abierto, 10.17 bloqueada. `EVIDENCIA_APIS.md` §1.16
+    no tenía credenciales de Siigo ⇒ **rama R3 provisional**, B8 abierto, 10.17 bloqueada. `docs/apis/EVIDENCIA_APIS.md` §1.16
     con predicciones y lectura. Falta 👤: Jean corre la sonda y pega la salida; con ella se decide R1/R2 y se cierra.
   - **Hecho (2026-10-12): rama R1.** Jean la corrió dos veces. 1.ª (tipo 27860): 4 × 400 `already_exists: The number
     already exists: -1` (consecutivo roto del comprobante en el sandbox compartido; nada creado). 2.ª (tipo 26562,
     autorizada por Jean): 4 × 201, **A1/A2 = 35.000 y B1/B2 = 58.000 exactos**. Siigo guarda `price` = `taxed_price`
     / (1 + t) a 6 decimales y calcula el IVA sobre la base sin redondear ⇒ **la app no cambia**, B8 cerrado en sandbox.
     La fórmula documentada (y `siigoRounding.ts`, 10.15) **no** coincide con lo observado → §H. Detalle en
-    `EVIDENCIA_APIS.md` §1.16. Pendiente: confirmarlo en la primera emisión real (P-1); no probados `quantity` > 1,
+    `docs/apis/EVIDENCIA_APIS.md` §1.16. Pendiente: confirmarlo en la primera emisión real (P-1); no probados `quantity` > 1,
     descuentos ni varias líneas. Hallazgo colateral (§1.16): `already_exists` llegó **sin** documento creado.
 
 - [x] **10.17 — (condicional, R2) Cuadre con la fórmula de Siigo** — **cerrada sin código (R1, 10.16)**
@@ -6281,7 +6281,7 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
 
 - [x] **10.20 — 👤 Decisión documentada: pago mixto, retenciones, medio de pago de Provet**
   - Modelo: **Sonnet** — documentación de una decisión ya tomada por Jean.
-  - Archivos: `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` (H-17), este informe.
+  - Archivos: `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1`, `docs/PROJECT_STATE.md` (H-17), este informe.
   - Cambio: registrar las respuestas 2 y 5 de §12.5 con fecha; si alguna es «sí», abrir tarea nueva (no se implementa
     en T10).
   - Commit: `docs: record payment, retention and payment-source decisions (T10)`
@@ -6290,15 +6290,15 @@ Orden = numeración. 👤 = requiere a Jean. Cada commit deja los 3 gates en ver
     en el sentido del valor por defecto ⇒ **ninguna tarea nueva**: (2) pago mixto **no** en T10, se factura en Siigo
     Nube; (5) retenciones **no** se envían (sin respuesta de Jean ⇒ por defecto) y el medio de pago sigue saliendo de la
     recepcionista (la divergencia con el `payment_type` de Provet queda aceptada). Registrado en
-    `01_PROJECT_REQUIREMENTS.md §1.2.1` (sustituye el «Open, not decided») y en `PROJECT_STATE.md` H-17. Las
+    `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1` (sustituye el «Open, not decided») y en `docs/PROJECT_STATE.md` H-17. Las
     retenciones no estaban confirmadas por la clínica: si aparece un cliente agente retenedor, se abre tarea nueva.
 
 - [x] **10.21 — Cierre de T10**
   - Modelo: **Sonnet** — documentación.
-  - Cambio: comprobar B1–B13 y el objetivo de §2 contra el código; §R; `PROJECT_STATE.md` (F10, Partner-Id, H-17);
+  - Cambio: comprobar B1–B13 y el objetivo de §2 contra el código; §R; `docs/PROJECT_STATE.md` (F10, Partner-Id, H-17);
     abrir en §H lo que quede.
   - Commit: `docs: close task 10 (Siigo contract)`
-  - **Hecho (2026-10-12).** Solo documentación: §12.6, fila en §R, `PROJECT_STATE.md` y §H. T10 cerrada **con excepciones**.
+  - **Hecho (2026-10-12).** Solo documentación: §12.6, fila en §R, `docs/PROJECT_STATE.md` y §H. T10 cerrada **con excepciones**.
     Gates: `tsc` 0, 133 archivos / 3.490 tests (`next build` no se corrió: sin cambios de código).
 
 **Microtareas de seguimiento de T10 (añadidas el 2026-10-12, tras 10.21; Jean pidió hacerlas antes de pasar a T8).** Cierran
@@ -6312,7 +6312,7 @@ de §R (una sola fila «10.22–10.27»).
   - Cambio: hoy toda línea sin `taxed_price` se rechaza (`total_mismatch`), incluida la de obsequio de H-18 (`price: 0` +
     `tax_base`, sin `taxed_price`). Una línea con `price === 0` y sin `taxed_price` suma 0 al cuadre; cualquier otra línea sin
     `taxed_price` se sigue rechazando. **§1B:** rama nueva sobre un guard fiscal — escribir la entrada (el regalo no mueve el
-    total, `EVIDENCIA_APIS.md` H-18; riesgo: una línea de `price: 0` que oculte un importe no puede existir, su suma es 0).
+    total, `docs/apis/EVIDENCIA_APIS.md` H-18; riesgo: una línea de `price: 0` que oculte un importe no puede existir, su suma es 0).
   - Aceptación: consulta con una línea de pago y una de regalo ⇒ pasa el cuadre; `price: 0` con `taxed_price` ⇒ como hoy;
     línea con `price > 0` y sin `taxed_price` ⇒ sigue rechazada; el total de Provet distinto de la suma ⇒ sigue rechazado.
     Mutación: sin el filtro del regalo falla el primer caso. Cierra §H «(10.12) Consulta con regalo ⇒ `total_mismatch`».
@@ -6322,9 +6322,9 @@ de §R (una sola fila «10.22–10.27»).
     `price === 0` **y** `taxpayer === "Company"` (suma 0); cualquier otra línea sin `taxed_price` sigue ⇒ `total_mismatch`.
     **Desvío:** se exige además `taxpayer: "Company"` (hallazgo #1 del `/code-review high`): con `"Customer"` el IVA del regalo
     lo paga el cliente y la línea sí movería lo cobrado; el mapper solo emite `"Company"` (`provetToSiigo.ts`), así que no
-    bloquea nada legítimo. **§1B:** (1) documentado: `API_SIIGO_REFERENCIA_COMPLETA.md §3.8` (obsequio = `price: 0` +
+    bloquea nada legítimo. **§1B:** (1) documentado: `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §3.8` (obsequio = `price: 0` +
     `tax_base` + `taxpayer`); (2) campo nativo: es el mecanismo documentado, no un sustituto; (3) existe en los datos: 10
-    consultas del tenant con fila `sum_total: 0` (H-18, `PROJECT_STATE.md`), no es artefacto de §3 de `PROTOCOLO_HALLAZGOS.md`;
+    consultas del tenant con fila `sum_total: 0` (H-18, `docs/PROJECT_STATE.md`), no es artefacto de §3 de `docs/proyecto/PROTOCOLO_HALLAZGOS.md`;
     (4) si dispara mal: la rama **relaja** el guard solo para `price` exactamente 0 a cargo de la empresa, que no puede ocultar
     un importe cobrado; el peor caso es declarar un obsequio no facturado en Provet (abierto en §H). Tests: +5 casos ×2 modos
     del escritor de auditoría (pago + regalo ⇒ 200; total de Provet distinto ⇒ `total_mismatch`; `price > 0` sin `taxed_price`
@@ -6354,7 +6354,7 @@ de §R (una sola fila «10.22–10.27»).
     (tercer archivo de código). (b) El guard corre **antes de Provet**, no solo antes del claim: un rechazo no gasta lecturas
     de Provet. (c) Los mensajes del guard decían «recargue la consulta»; ahora «la consulta o la cola de notas crédito»
     (hallazgo #6). (d) El test de 4.4 que enumera las consultas a BD incluye la lectura del mapeo (antes de `BEGIN`).
-    **§1B:** (1) documentado: Siigo no aplica impuesto sin `items.taxes` (`EVIDENCIA_APIS.md §1.7`, citado en el guard); el
+    **§1B:** (1) documentado: Siigo no aplica impuesto sin `items.taxes` (`docs/apis/EVIDENCIA_APIS.md §1.7`, citado en el guard); el
     guard es el de 10.12 reutilizado, no una defensa nueva. (2) Campo nativo: Siigo no valida un payload contra el mapeo de la
     app; no hay sustituto nativo. (3) Existe en los datos: el navegador arma los ítems con el mismo mapeo
     (`toPartialCreditNotePayload`, `partialCreditNote.ts:269-283`) y una línea sin mapear sale con el código de Provet y sin
@@ -6415,7 +6415,7 @@ de §R (una sola fila «10.22–10.27»).
 - [x] **10.26 — Borrar `siigoRounding.ts`**
   - Modelo: **Haiku** — borrado de código sin llamadores, sin lógica.
   - Archivos: `src/mappers/siigoRounding.ts`, `src/mappers/siigoRounding.test.ts`.
-  - Cambio: re-verificar 0 llamadores (`grep -rn siigoRounding src scripts`) y borrar ambos; `EVIDENCIA_APIS.md §1.16` y este
+  - Cambio: re-verificar 0 llamadores (`grep -rn siigoRounding src scripts`) y borrar ambos; `docs/apis/EVIDENCIA_APIS.md §1.16` y este
     informe conservan la fórmula documentada y los vectores observados (no se pierde el dato).
   - Aceptación: `tsc` y build sin esos archivos; ningún test los importa. Cierra §H «(10.16) `siigoRounding.ts` codifica la
     fórmula refutada».
@@ -6482,7 +6482,7 @@ de §R (una sola fila «10.22–10.27»).
     contrato (`payloadLineBinding.contract.test.ts`): filas crudas → `buildQueueFromProvet` → `buildInvoicePayloadFromQuickEdit`
     → cruce; mutar `toSiigoLine` lo rompe (hallazgo #4, mitigado, no resuelto → §H). **§1B:** (1) documentado: el guard nace
     del hallazgo D de §11.1 y de §H «(10.12) El guard valida por conjunto de códigos»; Siigo no aplica impuesto sin
-    `items.taxes` (`EVIDENCIA_APIS.md §1.7`). (2) Campo nativo: Siigo no conoce las filas de Provet ni el mapeo; no hay
+    `items.taxes` (`docs/apis/EVIDENCIA_APIS.md §1.7`). (2) Campo nativo: Siigo no conoce las filas de Provet ni el mapeo; no hay
     sustituto. (3) Existe en los datos: la forma comparada es la que el navegador construye de verdad (test de contrato sobre
     el mapper real); filas con `item`/`url` y `sum_total` presentes en 223/223 del tenant (`provetApi.ts`). (4) Si dispara mal:
     400 antes de claim y Siigo (nada creado ni retenido); se recupera recargando la consulta o mapeando el ítem. Peor caso: una
@@ -6497,13 +6497,13 @@ de §R (una sola fila «10.22–10.27»).
 
 - [x] **10.27 — 👤 Sonda de redondeo ampliada (cantidad > 1, descuento, varias líneas)** — C1 y C3 cuadran; C2 = `discount` es valor sobre base neta (la app no lo envía)
   - Modelo: **Sonnet** — script de medición; sin tocar la emisión. Si el resultado fuera R2, la decisión de montos pasa a Opus.
-  - Archivos: `scripts/probar-t10-redondeo.ts`, `EVIDENCIA_APIS.md` (§1.16), este informe.
+  - Archivos: `scripts/probar-t10-redondeo.ts`, `docs/apis/EVIDENCIA_APIS.md` (§1.16), este informe.
   - Cambio: añadir casos a `CASES`: **C1** `quantity: 3` al 19 % con `taxed_price` no divisible (p. ej. 11.900 → base de 6
     decimales); **C2** descuento (`discount` por línea) al 19 %; **C3** factura con dos líneas (19 % y 5 %) y un solo pago que
     suma ambas. Mismo límite de cupo del script (lanza antes de la 10.ª petición, sin reintentos, `stamp.send: false`, un tercero
     inventado por factura); ≤ 1 `/auth` + 3 POST + 3 GET. Registrar `total`, `price` e impuestos devueltos y comparar con los
     `payments` enviados. **Escritura en sandbox: solo con autorización explícita de Jean**; sin ella, queda abierto en §12.6.
-  - Aceptación: salida pegada por Jean en `EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
+  - Aceptación: salida pegada por Jean en `docs/apis/EVIDENCIA_APIS.md §1.16` con veredicto por caso: cuadra al centavo (B8 cerrado
     también para estos casos), o descuadra ⇒ rama R2 con la decisión (a) de Jean (±1 centavo aceptado) como microtarea nueva.
     Verificar antes sin red contra el `fetch` simulado que el script respeta el cupo.
   - **Autorización de Jean (2026-10-12): sí, la corre él** (3 POST + 3 GET en sandbox, `stamp.send: false`, sin reintentos). Salida pendiente.
@@ -6518,7 +6518,7 @@ de §R (una sola fila «10.22–10.27»).
     C2 (`discount` 10) → 400 `invalid_total_payments`, «total calculado 34988.1» = (base neta − 10) × 1,19: **`discount` de Siigo es un
     valor en pesos sobre la base neta antes del IVA**, no un porcentaje. La app **no envía `discount`** (lo resta de `taxed_price`,
     `provetToSiigo.ts:383`), así que no hay cambio: B8 cerrado también para cantidad > 1, varias líneas y descuento.
-    Detalle en `EVIDENCIA_APIS.md §1.16` (Ejecución 3). Residuo: el descuento de Provet se asume **con IVA incluido** (sin medir).
+    Detalle en `docs/apis/EVIDENCIA_APIS.md §1.16` (Ejecución 3). Residuo: el descuento de Provet se asume **con IVA incluido** (sin medir).
   - Commit: `docs: record extended Siigo rounding probe (T10)`
   - Depende de: autorización de Jean para la sonda (el tipo de comprobante del sandbox debe tener consecutivo sano: la 1.ª
     corrida de 10.16 falló con `already_exists … [number] -1`).
@@ -6594,8 +6594,8 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 | `mail.send` ligado a `stamp.send` y contacto | ✅ factura · ⚠️ NC | `schemas/siigo.ts` (`mailSendFor`, `superRefine`); NC hereda `true` por decisión de Jean (10.13) |
 | Ítem sin mapear bloqueado antes de Siigo | ✅ factura · ❌ NC parcial | `provetToSiigo.ts` (`UnmappedItemError`) + `payloadItemGuard.ts` en `invoices/route.ts:570` |
 | `stamp.send` = modo de BD (pregunta 6) | ✅ | `emissionModeStore.ts` + `invoices/route.ts` (10.14) |
-| Redondeo | ✅ sandbox (R1) | `EVIDENCIA_APIS.md §1.16`: 35.000 y 58.000 exactos; la app no cambia |
-| Pago mixto, retenciones, medio de pago | ✅ decidido | `01_PROJECT_REQUIREMENTS.md §1.2.1`, `PROJECT_STATE.md` H-17 (10.20) |
+| Redondeo | ✅ sandbox (R1) | `docs/apis/EVIDENCIA_APIS.md §1.16`: 35.000 y 58.000 exactos; la app no cambia |
+| Pago mixto, retenciones, medio de pago | ✅ decidido | `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1`, `docs/PROJECT_STATE.md` H-17 (10.20) |
 
 **Defectos B1–B13:**
 
@@ -6615,7 +6615,7 @@ Comprobado contra el código (no contra este informe). `tsc` 0, 3.490 tests (133
 | B12 | ✅ | 10.19 |
 | B13 | ✅ | 10.4 (rutas borradas) |
 
-**F10** (`/auth` sin `Partner-Id`, dos URL base, `mail.send` en sandbox): cerrado. Registrado en `PROJECT_STATE.md → Resolved — Tarea 10`.
+**F10** (`/auth` sin `Partner-Id`, dos URL base, `mail.send` en sandbox): cerrado. Registrado en `docs/PROJECT_STATE.md → Resolved — Tarea 10`.
 
 **Decisiones de 10.21 sobre los dos ítems que 10.16 dejó para el cierre** (sin código: este cierre es solo documentación):
 - **`already_exists` con `[number]` −1:** se **deja como está**. Tratarlo como «el documento existe» falla cerrado (el claim queda
@@ -7328,15 +7328,15 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
 
 - [x] **8.15 — Docs de entorno y requisitos**
   - Modelo: **Sonnet** — solo docs.
-  - Archivos: `.env.example`, `README.md`, `01_PROJECT_REQUIREMENTS.md §2`, `docs/DISENO_A3_REVOCACION.md` (adenda:
-    la condición de §6 se cumple; epoch cacheado 60 s implementado), `PROJECT_STATE.md`.
+  - Archivos: `.env.example`, `README.md`, `docs/proyecto/PROJECT_REQUIREMENTS.md §2`, `docs/DISENO_A3_REVOCACION.md` (adenda:
+    la condición de §6 se cumple; epoch cacheado 60 s implementado), `docs/PROJECT_STATE.md`.
   - Commit: `docs(auth): document per-person login and the shared-login switch`
   - Depende de: 8.8.
   - **Resultado (2026-10-13):** `.env.example`: `LEGACY_SHARED_LOGIN` (solo `off` apaga; ausente ⇒ on; rige tras
     redesplegar) y los `*_HASH` marcados como login heredado. `README.md`: filas de hash corregidas (scrypt, no
     SHA-256), fila del interruptor y sección «Per-person accounts» (comandos de `usuarios.ts`, cambio obligatorio,
-    orden de despliegue). `01_PROJECT_REQUIREMENTS.md §2`: directiva 3 de identidad (la de APIs pasa a 4).
-    `DISENO_A3_REVOCACION.md`: adenda bajo §6. `PROJECT_STATE.md`: entrada T8/8.15. Solo docs; sin tests de código.
+    orden de despliegue). `docs/proyecto/PROJECT_REQUIREMENTS.md §2`: directiva 3 de identidad (la de APIs pasa a 4).
+    `DISENO_A3_REVOCACION.md`: adenda bajo §6. `docs/PROJECT_STATE.md`: entrada T8/8.15. Solo docs; sin tests de código.
 
 - [x] **8.16 — Cierre de código (antes de desplegar)**
   - Modelo: **Opus** — revisión de seguridad de todo T8.
@@ -7433,7 +7433,7 @@ antes del push** (§0.6); Sonnet hace auditoría, UI y docs sobre columnas ya cr
     - Páginas: `/settings/password` sin rama compartida; `/settings/profile` explica cambiar contraseña /
       `usuarios.ts cerrar-sesiones` en vez de rotar hashes en Vercel; login agenda `recordLogin` siempre.
     - Código muerto borrado: `describeStoredHash` (diagnóstico del hash env), `scripts/gen-password-hash.ts` y su test.
-      `.env.example`, README (tabla de env, runbook de rotación, troubleshooting) y `01_PROJECT_REQUIREMENTS.md` sin
+      `.env.example`, README (tabla de env, runbook de rotación, troubleshooting) y `docs/proyecto/PROJECT_REQUIREMENTS.md` sin
       el login compartido.
     - Tests: el fixture `src/test/sessionRequest.ts` firma tokens de **persona** (2 ids fijos por rol);
       `src/test/setup.ts` (vitest `setupFiles`) sirve esas 2 filas a `findStaffUserById`, el resto pasa al store real.
@@ -7652,7 +7652,7 @@ el bundle). BD de producción (`fact-elect-vet`) leída por el MCP de Supabase, 
 | 429: «System automatically retries with exponential backoff» | Backoff del 429 en el servidor (T10) con `Retry-After` acotado; el texto mezcla el reintento del navegador | `siigoApi.ts:216-260` |
 | «Invoice stuck in Draft … saves as draft for manual retry» / «PDF fails → wait for DIAN acceptance» | Draft = sin respuesta DIAN; el botón «Consultar DIAN» (T11) y el panel admin son el camino; no hay «reintento manual» del borrador | `InvoiceHistory.tsx:187`; §10.6 |
 | «DIAN Compliance … Resolution 948» | **No verificado** en esta sesión (no se buscó la norma vigente); se quita la afirmación o se cita con fuente | — |
-| Checklist «Confirm PDF/XML downloads work» sin marcar | Ninguna descarga observada contra Siigo real: producción tiene **0** NC (medido) y el XML de factura es `[TER]` en la referencia del repo | `API_SIIGO_REFERENCIA_COMPLETA.md:226-236` |
+| Checklist «Confirm PDF/XML downloads work» sin marcar | Ninguna descarga observada contra Siigo real: producción tiene **0** NC (medido) y el XML de factura es `[TER]` en la referencia del repo | `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:226-236` |
 
 **D. Datos medidos en producción (2026-10-13, solo lectura).**
 
@@ -7669,9 +7669,9 @@ el bundle). BD de producción (`fact-elect-vet`) leída por el MCP de Supabase, 
 
 | Hecho | Fuente | Consecuencia |
 |---|---|---|
-| `GET /v1/credit-notes/{id}/pdf` existe («Gets the credit note PDF by GUID») | SDK oficial `SiigoDev/siigo_sdk_javascript`, `docs/CreditNoteApi.md`; coincide con `API_SIIGO_REFERENCIA_COMPLETA.md:236` (`[SDK]`) | Endpoint correcto para el PDF de NC |
+| `GET /v1/credit-notes/{id}/pdf` existe («Gets the credit note PDF by GUID») | SDK oficial `SiigoDev/siigo_sdk_javascript`, `docs/CreditNoteApi.md`; coincide con `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:236` (`[SDK]`) | Endpoint correcto para el PDF de NC |
 | **No hay XML de NC** en el SDK (métodos: crear, consultar, listar, PDF) | mismo documento | XML de NC: **no disponible por API hasta medir lo contrario** |
-| El SDK de facturas **tampoco** lista `/v1/invoices/{id}/xml`; solo terceros lo documentan | SDK `docs/InvoiceApi.md`; `API_SIIGO_REFERENCIA_COMPLETA.md:227` (`[TER]`) | El XML de factura que la app ya ofrece está **sin verificar** contra Siigo |
+| El SDK de facturas **tampoco** lista `/v1/invoices/{id}/xml`; solo terceros lo documentan | SDK `docs/InvoiceApi.md`; `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:227` (`[TER]`) | El XML de factura que la app ya ofrece está **sin verificar** contra Siigo |
 | Formato de respuesta del PDF (base64 en JSON vs binario) | Solo fuentes de terceros (servidores MCP comunitarios) dicen base64 | El código ya acepta ambos (`siigoApi.ts:303-308`); se conserva |
 
 ### 14.2 Defectos
@@ -7686,7 +7686,7 @@ el bundle). BD de producción (`fact-elect-vet`) leída por el MCP de Supabase, 
 | B6 | **Semilla de medios de pago con ids del fixture** en Ajustes → Mapeo: un equipo sin catálogo sincronizado (o con la caché corrupta) propone y puede **guardar** ids inventados en el mapeo compartido; producción contiene 3 ids idénticos a los del fixture | `settings/mapping/page.tsx:54`, `:63`, `:71-77`, `:169-175`; 14.1-D | 🟠 (sin medir si son reales) |
 | B7 | **Salud «online» inventada en sandbox** y variable `SIIGO_SANDBOX_MODE` cuyo único efecto es ese | `healthCheck.ts:81-94`, `:122` | 🟡 |
 | B8 | **README desalineado** (14.1-C): variables que no existen, faltan las que sí, versiones, TTL y archivos | `README.md` | 🟡 |
-| B9 | **CSP solo en Report-Only y sin colector**: la condición de salida de la fase 2 (P-5) es inobservable; el análisis de nonces de `PROJECT_STATE.md` se hizo sobre Next 14.2.35 y el proyecto está en 16.3.4 | `vercel.json` (`Content-Security-Policy-Report-Only`, sin `report-uri`/`report-to`); `src/test/vercelSecurityHeaders.test.ts:27-28`; `PROJECT_STATE.md` P-5 | 🟡 |
+| B9 | **CSP solo en Report-Only y sin colector**: la condición de salida de la fase 2 (P-5) es inobservable; el análisis de nonces de `docs/PROJECT_STATE.md` se hizo sobre Next 14.2.35 y el proyecto está en 16.3.4 | `vercel.json` (`Content-Security-Policy-Report-Only`, sin `report-uri`/`report-to`); `src/test/vercelSecurityHeaders.test.ts:27-28`; `docs/PROJECT_STATE.md` P-5 | 🟡 |
 | B10 | **Botón «Anular factura» en filas de NC** `Accepted`. El servidor lo rechaza (T12: el claim exige `invoice_id = payload.invoice`), pero la UI lo ofrece | `InvoiceHistory.tsx:192` (solo mira `status`); `page.tsx:306-311` | ⚪ |
 
 ### 14.3 Diseño
@@ -7695,7 +7695,7 @@ el bundle). BD de producción (`fact-elect-vet`) leída por el MCP de Supabase, 
 
 | Criterio | Offset (`LIMIT/OFFSET` + total) | Cursor (keyset) |
 |---|---|---|
-| Lo que pide la especificación | ✅ «Mostrando 1–15 de 142» y páginas numeradas (`03_UI_UX_DESIGN_SPEC.md` §2.2) | ❌ sin total ni salto a página N sin contar aparte |
+| Lo que pide la especificación | ✅ «Mostrando 1–15 de 142» y páginas numeradas (`docs/proyecto/UI_UX_DESIGN_SPEC.md` §2.2) | ❌ sin total ni salto a página N sin contar aparte |
 | Orden por columnas elegidas por el usuario (hoy 7) | ✅ cualquier `ORDER BY` de una lista blanca | ❌ un cursor por cada orden posible |
 | Estabilidad si entra una fila mientras se pagina | ⚠️ puede desplazar una fila entre páginas | ✅ |
 | Coste a 18.250 filas/año | `count(*)` + `OFFSET` sobre ~14 MB: despreciable | despreciable |
@@ -7767,14 +7767,14 @@ parámetros; 13.15 la retira **un despliegue después** de 13.13.
 - UI: XML deshabilitado en filas de NC con `title` explicativo; nombre de archivo `nota-credito-…`; «Anular» solo en
   filas `documentKind === "invoice"` o sin tipo (B10).
 
-**D. CSP enforce (P-5).** El colector público que pedía `PROJECT_STATE.md` es superficie nueva sin autenticar en una
+**D. CSP enforce (P-5).** El colector público que pedía `docs/PROJECT_STATE.md` es superficie nueva sin autenticar en una
 app de 5 usuarios ⇒ **se sustituye por medición**: (1) script con Chromium (preinstalado) contra `next build && next
 start`, que inyecta la política de `vercel.json` como `Content-Security-Policy` (enforcing) en cada respuesta y
 recorre `/login`, `/`, las pestañas y todas las páginas de `/settings/*` con sesión, registrando
 `securitypolicyviolation` y errores de consola; (2) 👤 Jean abre la consola del navegador en producción (la política
 Report-Only ya está activa: el navegador **escribe** las violaciones en la consola aunque no haya colector) en las
 mismas páginas; (3) con ambas en 0, se cambia la clave en `vercel.json` y en su test. `'unsafe-inline'` en
-`script-src` se mantiene (los nonces rompen las páginas estáticas, `PROJECT_STATE.md` «Why not a nonce»; **re-medir**
+`script-src` se mantiene (los nonces rompen las páginas estáticas, `docs/PROJECT_STATE.md` «Why not a nonce»; **re-medir**
 en el paso 1 porque ese análisis es de Next 14).
 
 **E. README.** Reescrito desde el código, no desde el README actual: variables = salida del grep de `process.env`
@@ -7963,7 +7963,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
       medir una factura **aceptada por la DIAN** (GET de solo lectura sobre una factura real de producción, decisión de Jean).
   - **Medición de factura real de producción — script listo, PENDIENTE de Jean (2026-10-14):** Jean dio los nombres de facturas reales
     de Siigo Nube (columna «Comprobante», p. ej. `FV-3-19627`, DIAN «Aprobada»). `scripts/medir-t13-factura-produccion.ts` (solo GET + `/auth`, 4
-    peticiones, sin reintentos) resuelve el nombre → id con `GET /v1/invoices?name=` (filtro documentado, `API_SIIGO_REFERENCIA_COMPLETA.md:549`) y mide
+    peticiones, sin reintentos) resuelve el nombre → id con `GET /v1/invoices?name=` (filtro documentado, `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:549`) y mide
     (1) `GET /v1/invoices/{id}/xml` sobre una factura aceptada y (2) la forma de `stamp` y `mail` (valor de `status`; sin imprimir correos ni datos del
     cliente). Verificado contra un Siigo simulado local: 4 peticiones (1 POST `/auth` + 3 GET), 0 datos del cliente en la salida. Correr con las
     credenciales de **producción** en `.env.local` (y borrarlas al terminar): `npx tsx --env-file=.env.local scripts/medir-t13-factura-produccion.ts FV-3-19627`.
@@ -8126,7 +8126,7 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
     se verificó aquí la cabecera `content-security-policy-report-only` en la respuesta.
 
 - [x] **13.19 — CSP en modo enforce**
-  - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`PROJECT_STATE.md`).
+  - Modelo: **Sonnet** — una clave de `vercel.json`, pero una política mala deja páginas en blanco (`docs/PROJECT_STATE.md`).
   - Archivos: `vercel.json`, `src/test/vercelSecurityHeaders.test.ts`.
   - Cambio: `Content-Security-Policy-Report-Only` → `Content-Security-Policy`, misma política.
   - Aceptación: test actualizado; 👤 Jean, tras el despliegue, entra y emite/consulta normalmente; vuelta atrás =
@@ -8157,11 +8157,11 @@ antes del push (§0.6). Ninguna microtarea toca esquema de BD.
 
 - [x] **13.21 — Cierre de T13**
   - Modelo: **Sonnet** (docs).
-  - Cambio: cierre contra el código (objetivo de §2 + B1–B10 con línea), §H y `PROJECT_STATE.md` (P-5). **Desvío:** el
+  - Cambio: cierre contra el código (objetivo de §2 + B1–B10 con línea), §H y `docs/PROJECT_STATE.md` (P-5). **Desvío:** el
     cierre está en **§14.8**, no en §14.6 (§14.6 ya son las preguntas a Jean, como §13.6 era el cierre de T8).
   - Commit: `docs: close T13`
   - Depende de: todas.
-  - **Hecho (2026-10-13):** §14.8, §H (3 abiertos) y `PROJECT_STATE.md` (P-5 y cierre). **Cerrada con excepciones:** 13.16
+  - **Hecho (2026-10-13):** §14.8, §H (3 abiertos) y `docs/PROJECT_STATE.md` (P-5 y cierre). **Cerrada con excepciones:** 13.16
     (👤) y 13.17 sin hacer; ver §14.8. Gates: `tsc` 0 · **4.028 tests + 5 omitidos / 152 archivos (151 pasan, 1 omitido)**;
     `next build` no se corrió (solo docs).
 
@@ -9379,7 +9379,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
     → `payments`, `advance_payment`, `balance`; (4) `/v1/vouchers?name=RC-1-7946-1` (y los otros dos) → `type`,
     `balance`, `items`; (5) `/v1/vouchers?customer_identification=<doc>&page_size=5` — ¿filtra o ignora? (criterio T2);
     (6) `/v1/vouchers` de los últimos 30 días: cuántos `AdvancePayment` y si traen `balance`.
-  - Aceptación: salida pegada por Jean; registrada en `EVIDENCIA_APIS.md` §1.17 como OBSERVADO; decide rama A/B de P.7–P.8.
+  - Aceptación: salida pegada por Jean; registrada en `docs/apis/EVIDENCIA_APIS.md` §1.17 como OBSERVADO; decide rama A/B de P.7–P.8.
   - Tests: ninguno (script de medición, patrón `medir-t12.ts`).
   - `/code-review high`: no (solo lectura).
   - Commit: `chore(scripts): read-only Siigo payments/vouchers probe (P.0a)`.
@@ -9391,7 +9391,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
     S3 solo crédito con `due_date`; S4 crédito + efectivo (resuelve la contradicción); S5 tipo `Cartera/Proveedor` si el
     sandbox tiene uno; S6 `advance_payment` (si el tipo FV lo permite) — qué guarda y qué `balance`; S7 NC total de S1
     copiando los 2 pagos (con permiso aparte); S8 NC total de S3 sin `due_date` → ¿`parameter_required`?
-  - Aceptación: tabla en `EVIDENCIA_APIS.md` §1.17; V6 de `DISENO_PAGOS.md` §2.2 confirmada o cambiada.
+  - Aceptación: tabla en `docs/apis/EVIDENCIA_APIS.md` §1.17; V6 de `DISENO_PAGOS.md` §2.2 confirmada o cambiada.
   - Tests: `scripts/probar-pagos-sandbox.test.ts` (nuevo) solo para las guardas (sin sandbox ⇒ no envía nada; cupo).
   - `/code-review high`: **sí** (escribe en Siigo).
   - Commit: `chore(scripts): sandbox probe for mixed payments, credit and advance_payment (P.0b)`.
@@ -9399,7 +9399,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
   - Archivos: `scripts/medir-pagos-provet.ts` (nuevo).
   - Cambio: solo `GET`: `/invoicepayment/` de 30 días (distribución de `payment_type`, cuántas facturas con > 1 pago,
     cuántos `8` prepago), `/unallocatedpayment/` (status 200/403, conteo, campos). Sin nombres ni documentos en la salida.
-  - Aceptación: salida pegada; `EVIDENCIA_APIS.md` §2.x; responde J1/J2 con datos.
+  - Aceptación: salida pegada; `docs/apis/EVIDENCIA_APIS.md` §2.x; responde J1/J2 con datos.
   - Tests: ninguno. `/code-review high`: no.
   - Commit: `chore(scripts): read-only Provet payments probe (P.0c)`.
 - [ ] **P.1 — «Facturada en Siigo Nube»: registrar una factura hecha a mano** — Modelo: **Opus** (+ `/code-review high`)
@@ -9451,7 +9451,7 @@ Gates de siempre (`tsc`, `vitest`, `next build`). Merge a `main` solo con «merg
   - Tests: `creditNoteFromSiigo.test.ts`, `partialCreditNote.test.ts`.
   - Commit: `feat(credit-notes): credit notes for split-payment invoices (P.5)`.
 - [ ] **P.6 — Venta a crédito con vencimiento (CONDICIONAL: palabra de la dueña, J4/K6)** — Modelo: **Opus** (+ `/code-review high`)
-  - Cambio fiscal: `src/mappers/paymentMethods.ts` («Crédito»), `01_PROJECT_REQUIREMENTS.md` §1.2.1 y
+  - Cambio fiscal: `src/mappers/paymentMethods.ts` («Crédito»), `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1 y
     `src/mappers/paymentMethods.test.ts` **en el mismo commit**, con fecha y palabra de la dueña.
   - Archivos: además `paymentPlan.ts` (`kind: "credit"`, V6–V7), `provetToSiigo.ts`, `QuickEditDrawer.tsx` (P-07),
     `creditNoteFromSiigo.ts` (copiar `due_date` o bloquear según P.0b S8).
@@ -9522,7 +9522,7 @@ Siigo Nube · **NO LO SÉ** = sin evidencia fiable.
 | Al cobrar, recepción crea un **RC de anticipo** (`RC-1-…`, cuenta 28050501, forma de pago CAJA RECEPCION / DATAFONO TRANSITORIO / Bancolombia, «Valor anticipos» = monto). ~1.039 RC en el periodo; ≈ $297 M/mes | [JEAN] |
 | Siigo Nube **solo admite una forma de pago por RC**: «si el pago se realiza utilizando dos medios diferentes… elaborar un recibo de caja por el valor correspondiente a la primera forma de pago y… otro… por el valor restante» | [DOC, soporte] `nueva-vista-elaborar-recibo-de-caja/` (comentarios 6, 24, 25). **Explica** los 3 RC del mismo día con montos dispares |
 | La FV-3 se hace en Siigo Nube y **cruza** los RC («Forma de pago: Contado», «Medio de pago: RC-1-7941 $1.056.900») | [JEAN] + [DOC] `cruzar-anticipos-en-factura-de-venta/` |
-| Las 3 facturas de producción leídas en T12 vinieron con **`payments` vacío** y `balance` presente | [OBS] `EVIDENCIA_APIS.md` §1.13. Hipótesis fuerte, sin probar: eran facturas con anticipos cruzados y la API **no expone el cruce como pago**. P2.0 Q4 lo confirma o lo tumba |
+| Las 3 facturas de producción leídas en T12 vinieron con **`payments` vacío** y `balance` presente | [OBS] `docs/apis/EVIDENCIA_APIS.md` §1.13. Hipótesis fuerte, sin probar: eran facturas con anticipos cruzados y la API **no expone el cruce como pago**. P2.0 Q4 lo confirma o lo tumba |
 | La app emite `payments: [{ id, value: total }]` | [CÓDIGO] `src/mappers/provetToSiigo.ts:483` |
 | **Corrección a la premisa** «cada venta queda contabilizada dos veces»: el **ingreso no se duplica** (la FV se hace una vez). Lo que se duplica es la **entrada de dinero**: el RC ya debitó caja/banco contra 2805 y la FV de la app vuelve a debitar caja contra ingresos. Resultado: caja/banco inflados por el valor de la venta y un **pasivo 2805 falso** (saldo a favor del cliente) que nunca se cierra | Inferencia contable desde [DOC] + [JEAN]; la confirma la contadora (K-A2) |
 
@@ -9531,7 +9531,7 @@ normal) queda bloqueada por esta fase, no solo por P.1.
 
 ### 18.1 Respuestas a las 5 preguntas
 
-> **Actualizado por la medición P2.0 (§18.9, `EVIDENCIA_APIS.md` §1.18):** existe la forma de pago `40987`
+> **Actualizado por la medición P2.0 (§18.9, `docs/apis/EVIDENCIA_APIS.md` §1.18):** existe la forma de pago `40987`
 > «ANTICIPO DE CLIENTES» (Q1); `advance_payment` está apagado en las 3 FV (Q1); el RC **no trae `balance`** (Q2);
 > `RC-1` es un recibo normal visible por `/v1/vouchers` (Q4, H2 descartada).
 
@@ -9688,16 +9688,16 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
 `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`. Merge a `main` solo con «mergea».
 
 - [ ] **P2.0 — Medición de solo lectura en producción** — Modelo: **Sonnet** (interpretar la salida) — **1.ª corrida
-  hecha** (`EVIDENCIA_APIS.md` §1.18, §18.9); **2.ª pendiente** con el script ampliado (Q3 vencimiento del RC, Q6
+  hecha** (`docs/apis/EVIDENCIA_APIS.md` §1.18, §18.9); **2.ª pendiente** con el script ampliado (Q3 vencimiento del RC, Q6
   filtros de fecha y orden, Q7 cómo salen por API las FV hechas en Siigo Nube con anticipo)
   - Archivos: `scripts/medir-anticipos-siigo.ts` (**ya en este commit**; solo `GET` + `/auth`, ≤ 20 peticiones,
     tope duro 22, sin nombres ni documentos, RC/FV como «RC#n»/«FV#1»).
   - 👤 Jean: `npx tsx --env-file=.env.local scripts/medir-anticipos-siigo.ts --rc=RC-1-7941 --fv=FV-3-<n>` con una
     FV que cruzó RC y sus RC (si son 3, los 3). Pegar la salida.
-  - Aceptación: `EVIDENCIA_APIS.md` §1.18 OBSERVADO con Q1–Q6 respondidas; H2 de §18.1 Q4 descartada o confirmada.
+  - Aceptación: `docs/apis/EVIDENCIA_APIS.md` §1.18 OBSERVADO con Q1–Q6 respondidas; H2 de §18.1 Q4 descartada o confirmada.
   - Tests: ninguno. `/code-review high`: no. Commit: `docs(evidence): Siigo advances read-only probe results (P2.0)`.
 - [ ] **P2.0b — Pregunta a soporte de Siigo API** — 👤 Jean (texto en §18.6). Aceptación: respuesta pegada en
-  `EVIDENCIA_APIS.md` §1.18 como [DOC, soporte].
+  `docs/apis/EVIDENCIA_APIS.md` §1.18 como [DOC, soporte].
 - [ ] **P2.1 — Sonda en sandbox (cada corrida con «sí» de Jean)** — Modelo: **Opus** + `/code-review high`
   - Archivos: `scripts/probar-anticipos-sandbox.ts` (nuevo, guardas de `probar-t10-redondeo.ts`: host sandbox,
     usuario `@siigoapi.com`, `stamp.send: false`, `mail.send: false`, cupo en código: 1 `/auth`, ≤ 10 POST, ≤ 15 GET),
@@ -9711,7 +9711,7 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
     a crédito + CC Db 2805 (`due` RC) / Cr 1305 (`due` FV) y releer saldo RC y `balance` FV; S-A5 CC por más del
     saldo ⇒ ¿`invalid_amount`?; S-A6 RC `DebtPayment` con forma de pago ligada a 2805 (rama C); S-A7 FV con 2
     `payments` contado; S-A8 crédito + contado en la misma FV.
-  - Aceptación: tabla en `EVIDENCIA_APIS.md` §1.18; rama A/B/C/D elegida con evidencia.
+  - Aceptación: tabla en `docs/apis/EVIDENCIA_APIS.md` §1.18; rama A/B/C/D elegida con evidencia.
   - Commit: `chore(scripts): sandbox probe for crossing Siigo advances (P2.1)`.
 - [ ] **P2.2 — Espejo de RC de anticipo** — Modelo: **Opus** + `/code-review high` (alimenta datos fiscales)
   - Archivos: `docs/SQL_P2_siigo_advances.sql` (tabla + RLS + índice `(customer_identification) WHERE balance > 0`),
@@ -9831,7 +9831,7 @@ P2.2 → P2.3 → P2.4 → P2.5 → P2.6 → P2.7a (mockup) → P2.7 → P2.8 �
 
 ### 18.9 Resultado de P2.0 (1.ª corrida, 2026-10-20) y qué cambia
 
-Evidencia completa: `EVIDENCIA_APIS.md` §1.18. 12 peticiones, 0 errores 429.
+Evidencia completa: `docs/apis/EVIDENCIA_APIS.md` §1.18. 12 peticiones, 0 errores 429.
 
 #### 18.9.1 Lo que quedó resuelto
 
@@ -9983,7 +9983,7 @@ Jean · **NO LO SÉ**.
 
 | Pregunta | Lo que hay | Estado |
 |---|---|---|
-| Campo de Provet con la **fecha de finalización** de la factura | `invoice_date` = fecha de negocio, editable en borrador, y existe `POST /invoice/{id}/invoice_date/` («cambiar la fecha de la factura») [DOC] `API_PROVET_CLOUD_GUIAS.md` §1, `REFERENCIA` l.1229. `created` = alta del registro, «no sirve para contabilidad» [DOC]. `modified` cambia con pagos/extras (lo usa la caché de filas) → **descartado**. Ninguna clave tipo `finalized_at` está declarada en `provetInvoiceRawSchema`; el objeto tiene ~45 claves [OBS 2026-09-11] sin listarlas | **NO LO SÉ** → F.0 (PV1–PV3) |
+| Campo de Provet con la **fecha de finalización** de la factura | `invoice_date` = fecha de negocio, editable en borrador, y existe `POST /invoice/{id}/invoice_date/` («cambiar la fecha de la factura») [DOC] `docs/apis/API_PROVET_CLOUD_GUIAS.md` §1, `REFERENCIA` l.1229. `created` = alta del registro, «no sirve para contabilidad» [DOC]. `modified` cambia con pagos/extras (lo usa la caché de filas) → **descartado**. Ninguna clave tipo `finalized_at` está declarada en `provetInvoiceRawSchema`; el objeto tiene ~45 claves [OBS 2026-09-11] sin listarlas | **NO LO SÉ** → F.0 (PV1–PV3) |
 | ¿`invoice_date` se puede cambiar **después** de finalizar? | El endpoint existe; si aplica a Finalized, no está dicho | **NO LO SÉ** → F.0 (PV2 compara `invoice_date` con las demás fechas) |
 | `GET /v1/invoices`: ¿filtra por `customer_identification`? | Documentado [DOC]. En `/v1/vouchers` el mismo parámetro se **ignora** [OBS §1.18 Q5] | **NO LO SÉ** para `/invoices` → F.0 SG2 |
 | ¿Filtra por `date_start`/`date_end` (elaboración) y `created_start`/`created_end`? | Documentado. `date_start` en `/v1/vouchers` **pareció ignorado** [OBS §1.18 Q6]. El reconciliador usa `created_start/created_end` en `/v1/invoices` [CÓDIGO `invoiceReconciliation.ts:153`] y T12 leyó un listado de 90 d [OBS §1.13], pero **nadie comprobó que toda fila devuelta cumpla el filtro** | **NO LO SÉ** → F.0 SG3 |
@@ -10044,7 +10044,7 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 
 | # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / tests |
 |---|---|---|---|---|---|
-| **F.0** | Medición solo lectura (Provet + Siigo de producción) | `scripts/medir-corte-app.ts` (**ya en este commit**; 6 llamadas Provet, ≤ 13 Siigo, topes en código) | **Sonnet** (interpretar) | no | 👤 Jean corre `npx tsx --env-file=.env.local scripts/medir-corte-app.ts --consulta=16471 --fv=FV-3-19861`, pega la salida; Claude la registra en `EVIDENCIA_APIS.md` §1.19 / §2.15. Fija: campo de finalización, filtros que sirven, si el listado trae documento/total/fecha, tamaño de la ventana. Luego C-19 |
+| **F.0** | Medición solo lectura (Provet + Siigo de producción) | `scripts/medir-corte-app.ts` (**ya en este commit**; 6 llamadas Provet, ≤ 13 Siigo, topes en código) | **Sonnet** (interpretar) | no | 👤 Jean corre `npx tsx --env-file=.env.local scripts/medir-corte-app.ts --consulta=16471 --fv=FV-3-19861`, pega la salida; Claude la registra en `docs/apis/EVIDENCIA_APIS.md` §1.19 / §2.15. Fija: campo de finalización, filtros que sirven, si el listado trae documento/total/fecha, tamaño de la ventana. Luego C-19 |
 | **F.1** | Fecha de corte: tabla, store, ruta admin, auditoría | `docs/SQL_F_fecha_corte.sql`, `src/services/billingStartStore.ts`, `src/app/api/settings/billing-start/route.ts`, `src/mappers/auditEvent.ts` | **Opus** | **sí** (gobierna la emisión) | No admin → 403; valor inválido/futuro lejano → 400; evento `config.billing_start` con antes/después; test `.pg` de la fila única |
 | **F.2** | Regla pura de corte + campo `finalizedAt` en la cola | `src/mappers/billingCutoff.ts`, `src/schemas/provetApi.ts`, `src/mappers/provetToQueue.ts`, `src/mappers/queueState.ts` | **Opus** | sí | Tests: antes/igual/después del corte (borde exacto al minuto, COT vs UTC), campo ausente → `unknown`, Draft/Voided sin cambios, NC sin cambios |
 | **F.3** | Corte en servidor | `src/app/api/invoices/route.ts` | **Opus** | **sí** | Producción sin corte → 409 `billing_start_missing`; consulta `before`/`unknown` → 409 `before_billing_start`; ambos **antes del claim** (test: ninguna fila en `invoice_claims`, ningún POST a Siigo) |
@@ -10055,7 +10055,7 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 | **F.7** | Marca en la fila | `src/mappers/queueStateWire.ts`, `src/components/QueueCells.tsx`, `ConsultationQueue.tsx` | **Sonnet** | no | «Ya facturada en Siigo · <número>» / «Posible…»; tests de componente |
 | **F.8a** | Contrato 409 + confirmación | `src/schemas/invoiceRequest.ts` (`confirmedExternalMatches?: string[]`) | **Opus** | sí (con F.8) | — |
 | **F.8** | Búsqueda en vivo al emitir + diálogo | `src/app/api/invoices/route.ts`, `src/services/siigoInvoiceIndex.ts` (`liveMatches`), `src/components/QuickEditDrawer.tsx`, `src/mappers/auditEvent.ts` | **Opus** (servidor) + **Sonnet** (diálogo) | **sí** | Ruta real + Siigo falso: coincidencia sin confirmar → 409 sin claim; confirmación igual → emite y audita; FV nueva no confirmada → 409; lectura falla → 503 sin claim; 429 → una espera (`RateLimitWait`) |
-| **F.9** | Docs y checklist | `docs/CORTE_PRODUCCION.md` (C-10b «Fijar fecha de corte» antes de C-11; C-11/C-15 dependen de F.1–F.8), texto de §19.2-C para recepción, `PROJECT_STATE.md` | **Sonnet** | no | Jean aprueba el texto |
+| **F.9** | Docs y checklist | `docs/CORTE_PRODUCCION.md` (C-10b «Fijar fecha de corte» antes de C-11; C-11/C-15 dependen de F.1–F.8), texto de §19.2-C para recepción, `docs/PROJECT_STATE.md` | **Sonnet** | no | Jean aprueba el texto |
 
 ### 19.4 Riesgos
 
@@ -10085,7 +10085,7 @@ F.8a → F.8 → F.9. **C-11 queda bloqueada hasta F.1–F.8 en `main`.** Gates 
 
 ### 19.6 Resultado de F.0 (2026-10-20T21:26Z) y qué cambia
 
-Evidencia: `EVIDENCIA_APIS.md` §1.19 (Siigo) y §2.15 (Provet). 18 peticiones, 0 × 429.
+Evidencia: `docs/apis/EVIDENCIA_APIS.md` §1.19 (Siigo) y §2.15 (Provet). 18 peticiones, 0 × 429.
 
 | Pregunta de §19.1 | Respuesta |
 |---|---|
@@ -10385,7 +10385,7 @@ Arrancada con la orden «Empieza a desarrollar la microtarea F.9 del PLAN» de J
 |---|---|
 | `docs/CORTE_PRODUCCION.md` | Nota de cabecera (C-10b, C-11 y C-15 dependen de F.1–F.8). **C-10b «Fijar fecha de corte»** antes de C-11, con los nombres reales de la UI (tarjeta «Inicio de la app», «Fijar fecha de inicio», «Usar la hora actual», «¿Fijar el inicio de la app?») y su comprobación (UI, cola, SQL sobre `app_settings`, `config.billing_start`). C-11 «Requiere C-10b»; C-14 elige consulta finalizada después del corte; C-15 no emite si la cola marca «Ya facturada en Siigo» o el diálogo avisa. Filas nuevas en el registro (F.4–F.7, F.9, C-10b) |
 | Regla para recepción | `CORTE_PRODUCCION.md` §7: §19.2-C reescrita con los textos que la cola y el diálogo muestran de verdad, la regla del consumidor final (solo marca de cola) y los límites conocidos (R-F2, > 300 FV, retraso de 5 min) |
-| `PROJECT_STATE.md` | Entrada en `## Last Update` |
+| `docs/PROJECT_STATE.md` | Entrada en `## Last Update` |
 
 👤 **Pendiente: Jean aprueba el texto de §7** (criterio de aceptación de F.9) antes de dárselo a recepción. 👤 También sigue sin hacer: correr `docs/SQL_F_fecha_corte.sql` y ver la UI de F.4/F.7 en un navegador.
 
@@ -10445,10 +10445,10 @@ A1 y B3 son la misma FV; B3 además **verifica** los RC (espejo + reservas, §18
 | `GET /invoicepayment/?invoice__in=<id>` legible (200), filtra sin filas ajenas; 13/13 facturas con pagos suman `total_with_vat` al centavo; 1–3 pagos por factura | [OBS §18.9b] |
 | Los 21 pagos medidos son `payment_type = 8` (prepago): la factura **consume** prepagos | [OBS §18.9b] |
 | La forma real está en el prepago de origen (`unallocated_payment` → `GET /unallocatedpayment/{id}/`): tipos **17** (13), **16** (4), **2** transferencia (4); trae además `payment_method` (solo id: #22, #23, #3) | [OBS §18.9b] |
-| 16 y 17 **no** están en el enum publicado (0–7, 9–12, 15); el sandbox ya mostró un 16 en 2026-09-22 | [DOC] `API_PROVET_CLOUD_GUIAS.md` §1.6 · [OBS] `EVIDENCIA_APIS.md` §2.11-quinquies |
+| 16 y 17 **no** están en el enum publicado (0–7, 9–12, 15); el sandbox ya mostró un 16 en 2026-09-22 | [DOC] `docs/apis/API_PROVET_CLOUD_GUIAS.md` §1.6 · [OBS] `docs/apis/EVIDENCIA_APIS.md` §2.11-quinquies |
 | `GET /paymentmethod/` → **403** (pide el permiso «Settings: Settings page») | [OBS] §2.11-quinquies |
 | Búsqueda web hoy de un enum actualizado de Provet con 16/17: **sin resultados**; `developers.provetcloud.com` no resuelve desde esta sesión | hoy |
-| Cupos: `/invoicepayment/` lista **100/min**; `/unallocatedpayment/{id}/` **800/min**; lista 200/min. **Ninguno comparte cupo con `/invoice/` (60/min)** | [DOC] `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1190`, `:1280-1282` |
+| Cupos: `/invoicepayment/` lista **100/min**; `/unallocatedpayment/{id}/` **800/min**; lista 200/min. **Ninguno comparte cupo con `/invoice/` (60/min)** | [DOC] `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1190`, `:1280-1282` |
 | Cancelación de pago = registro **negativo** nuevo; el original no se borra | [DOC] `GUIAS` §1.6 |
 
 **¿Alcanza para decidir la forma de pago de cada recibo?** **Sí en estructura** (valor exacto + una forma por
@@ -10476,12 +10476,12 @@ franquicia o número de aprobación del datáfono: **no lo sé** (ningún campo 
 
 | Pregunta | Respuesta | Fuente |
 |---|---|---|
-| ¿Existe `POST /v1/vouchers`? | **Sí.** Tipos `DebtPayment` (abono a deuda), `AdvancePayment` (anticipo), `MiscIncome` | [APIB l.4902-4936], [DOC] `API_SIIGO_REFERENCIA_COMPLETA.md` §5.3 |
+| ¿Existe `POST /v1/vouchers`? | **Sí.** Tipos `DebtPayment` (abono a deuda), `AdvancePayment` (anticipo), `MiscIncome` | [APIB l.4902-4936], [DOC] `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §5.3 |
 | Campos | `document.id` (obligatorio; tipo de comprobante RC, aquí `12706` = RC-1 [OBS §1.18]), `date` `yyyy-MM-dd` (obligatorio), `type`, `customer.identification` (obligatorio, debe existir y estar activo), `customer.branch_office`, `cost_center`, `currency`, `items[]` (**obligatorio si `DebtPayment`**: `due.prefix`, `due.consecutive`, `due.quote`, `due.date`, `value`, `taxes`, `discounts`), `payment {id, value}`, `observations` | [APIB l.1890-1898, l.4906-4927] |
 | Forma de pago | **Una sola** (`payment` es objeto). `payment.id` = «medio de pago con cuenta contable **que no maneja vencimiento**» ⇒ DATAFONO TRANSITORIO `40989`, CAJA RECEPCION `40876`, Bancolombia `2928` sirven; `40987` (vencimiento) **no** | [APIB l.1364-1366] + [OBS §1.18 Q1] |
 | Cliente | Por documento (`customer.identification`); si no existe en Siigo, falla (la app ya crea/busca clientes para la FV) | [APIB] |
 | Fecha | `date` libre `yyyy-MM-dd` | [APIB] |
-| Idempotencia | `Idempotency-Key` admitido en `/v1/vouchers` (≤ 30, alfanumérico). **Un 500 consume la clave** (medido en FV) | [APIB l.157-169] · [OBS] `API_SIIGO_REFERENCIA_COMPLETA.md` §1.3 |
+| Idempotencia | `Idempotency-Key` admitido en `/v1/vouchers` (≤ 30, alfanumérico). **Un 500 consume la clave** (medido en FV) | [APIB l.157-169] · [OBS] `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §1.3 |
 | Saldo del RC | Documentado `balance`; **no viene** en producción (0/300) | [APIB l.1911] vs [OBS §1.18 Q3/Q6] |
 | Cruce RC ↔ FV | (a) **RC después**: `DebtPayment` con `items.due` = FV (`FV-3`, consecutivo, cuota 1) — **documentado**. (b) **RC antes**: FV con `payments[].id = 40987` + `due_date` — la forma existe [OBS], que cruce el RC **no lo sé**; Siigo Nube «Cruzar anticipo» no tiene equivalente documentado | [APIB Due l.1827] · §18.9.2 |
 | Cuenta que mueve cada forma | **La API no la expone.** RC-1: crédito a 28050501 según la configuración del comprobante [JEAN §18.0]; débito = cuenta de la forma de pago (caja / datáfono transitorio / banco): **la confirma la contadora** (K-A11) | [OBS §1.18] |
@@ -10576,7 +10576,7 @@ La suma es orientativa: un «no» de la contadora anula una opción aunque sume 
   RC de anticipo antes de la FV **y** S4 sale bien.
 - **§17 P.2–P.5 (pago dividido):** pasan a ser el **núcleo de C1** con una diferencia: los pagos vienen **de Provet**,
   no de la recepcionista. Eso **revierte** la decisión 2026-10-12 (H-17: «la recepcionista es la fuente del medio de
-  pago»). Necesita el «sí» explícito de Jean en el mismo commit que cambie `01_PROJECT_REQUIREMENTS.md` §1.2.1.
+  pago»). Necesita el «sí» explícito de Jean en el mismo commit que cambie `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1.
 - **Fase F (§19):** sigue igual en todas las opciones.
 
 ### 20.6 Preguntas para la contadora (para copiar)
@@ -10679,12 +10679,12 @@ Gates de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx
 | # | Qué | Archivos | Modelo | `/code-review high` | Aceptación / pruebas |
 |---|---|---|---|---|---|
 | P4.0 | Preguntas K-P1…K-P5 a la contadora | — (👤 Jean) | — | — | Respuestas pegadas en §20.6 |
-| P4.1 | Medición 16/17 (solo GET Provet + Siigo producción) | `scripts/medir-p4-formas-pago.ts` (nuevo; patrón `medir-pagos-provet.ts`, ≤ 60/min, tope en código, sin datos personales) | **Sonnet** | no | Tabla tipo/método Provet → forma Siigo con ≥ 3 coincidencias por tipo; `EVIDENCIA_APIS.md` §2.16 |
-| P4.2 | Sonda sandbox S1–S3 (+S4/S5) | `scripts/probar-p4-recibos-sandbox.ts` + `.test.ts` (solo guardas) | **Opus** | **sí** (escribe en Siigo) | Tabla en `EVIDENCIA_APIS.md` §1.20; **cada corrida con «sí» de Jean** |
+| P4.1 | Medición 16/17 (solo GET Provet + Siigo producción) | `scripts/medir-p4-formas-pago.ts` (nuevo; patrón `medir-pagos-provet.ts`, ≤ 60/min, tope en código, sin datos personales) | **Sonnet** | no | Tabla tipo/método Provet → forma Siigo con ≥ 3 coincidencias por tipo; `docs/apis/EVIDENCIA_APIS.md` §2.16 |
+| P4.2 | Sonda sandbox S1–S3 (+S4/S5) | `scripts/probar-p4-recibos-sandbox.ts` + `.test.ts` (solo guardas) | **Opus** | **sí** (escribe en Siigo) | Tabla en `docs/apis/EVIDENCIA_APIS.md` §1.20; **cada corrida con «sí» de Jean** |
 | P4.3 | Lector de pagos de Provet | `src/services/provetPayments.ts` (nuevo: `/invoicepayment/?invoice__in=` + `/unallocatedpayment/{id}/`, Σ = total al centavo o error; negativos y cancelados incluidos; tipo/método desconocido ⇒ `unmapped`, nunca descartado) | **Opus** | **sí** | Tests con los 21 pagos medidos (formas anonimizadas): Σ ≠ total ⇒ bloqueo; prepago repartido en 2 facturas usa el valor **aplicado**; 429 ⇒ `RateLimitWait` |
 | P4.4 | Mapeo forma Provet → forma Siigo | `docs/SQL_P4_payment_map.sql`, `src/services/paymentMapStore.ts`, ruta admin | **Opus** (store, ruta) | **sí** | Solo admin; formas Siigo con vencimiento rechazadas (excepto Crédito en C3); evento de auditoría; `.pg`: 2 admins guardando a la vez ⇒ 1 gana |
 | P4.4-UI | Pantalla de mapeo de formas de pago | `src/components/PaymentMapping.tsx` | **Sonnet** | no | Muestra «sin mapear» y bloquea; teclado |
-| P4.5 | Plan de pagos desde Provet + validación | `src/mappers/paymentPlan.ts` (V1–V5 de §17, centavos), `src/mappers/provetToSiigo.ts` | **Opus** | **sí** | Plan de 1 pago ⇒ payload **byte a byte** igual al de hoy; 3 formas; forma sin mapear ⇒ bloqueo; cambio de `01_PROJECT_REQUIREMENTS.md` §1.2.1 en el mismo commit con la palabra de Jean |
+| P4.5 | Plan de pagos desde Provet + validación | `src/mappers/paymentPlan.ts` (V1–V5 de §17, centavos), `src/mappers/provetToSiigo.ts` | **Opus** | **sí** | Plan de 1 pago ⇒ payload **byte a byte** igual al de hoy; 3 formas; forma sin mapear ⇒ bloqueo; cambio de `docs/proyecto/PROJECT_REQUIREMENTS.md` §1.2.1 en el mismo commit con la palabra de Jean |
 | P4.6 | Emisión con varios pagos | `src/app/api/invoices/route.ts` (relee pagos de Provet en el servidor, nunca los del navegador; antes del claim), `invoices.payments jsonb`, `auditEvent.ts` | **Opus** | **sí** | Ruta real + Siigo falso (patrón M.10): Σ ≠ total ⇒ 400 sin claim; Provet ilegible ⇒ 503 sin claim; `.pg`: 2 PCs emiten la misma consulta ⇒ 1 FV |
 | P4.7 | Cajón: formas de pago leídas (solo lectura) | `src/components/QuickEditDrawer.tsx` | **Sonnet** | no | Mockup aprobado por ID antes; Ctrl+Enter igual |
 | P4.8 | NC con varios pagos | `creditNoteFromSiigo.ts`, `partialCreditNote.ts` (= P.5 de §17) | **Opus** | **sí** | NC total copia los 3 pagos; NC parcial no supera lo pagado por un medio |
@@ -10706,7 +10706,7 @@ bloqueo de NC). Con A no hace falta P4.3–P4.8.
 
 ### 20.11 Resultado de la 2.ª corrida de P2.0 (registrada 2026-10-26) y qué cambia
 
-Evidencia: `EVIDENCIA_APIS.md` §1.18 (2.ª corrida). La salida existía desde el 2026-10-20 en el PC de Jean y no se
+Evidencia: `docs/apis/EVIDENCIA_APIS.md` §1.18 (2.ª corrida). La salida existía desde el 2026-10-20 en el PC de Jean y no se
 había registrado.
 
 | Dato | Efecto en §20 |
@@ -10730,8 +10730,8 @@ débil.
 
 Investigación pedida por Jean (tope ≈ USD 20/mes). **No se tocó `src/`.** Páginas oficiales leídas el 2026-10-28 con un
 lector externo (el proxy de la sesión no resuelve `vercel.com`, `railway.com` ni `render.com`); los precios son
-**[DOC] clase B**, vigencia a revisar el **2026-12-01** (`EVIDENCIA_APIS.md` §3.9). La memoria es **[OBS] local con
-Provet y Siigo simulados** (`EVIDENCIA_APIS.md` §3.8).
+**[DOC] clase B**, vigencia a revisar el **2026-12-01** (`docs/apis/EVIDENCIA_APIS.md` §3.9). La memoria es **[OBS] local con
+Provet y Siigo simulados** (`docs/apis/EVIDENCIA_APIS.md` §3.8).
 
 ### 21.1 Qué ata la app a Vercel [CÓDIGO]
 
@@ -10804,7 +10804,7 @@ ruta espera. Artefacto del montaje, no de la app. Una 1.ª corrida con `npx next
 **Vercel Pro ahora** (cero migración justo antes de la primera factura real); **Render Starter ($7)** como ahorro de
 ~$13/mes cuando la facturación esté estable, con la configuración de §21.3-3 y una semana vigilando memoria y latencia.
 Si el proyecto sigue en Hobby de Vercel, pasar a Pro **antes** de C-11: Hobby es «no comercial» y pausa la app al
-superar sus límites (`EVIDENCIA_APIS.md` §3.7).
+superar sus límites (`docs/apis/EVIDENCIA_APIS.md` §3.7).
 
 ---
 
@@ -11060,7 +11060,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | **E.5** | Cola: dos botones | `ConsultationQueue.tsx`, `QueueCells.tsx` | **Sonnet** | no | «Revisar» (secundario, abre el cajón como hoy) + «Facturar» (primario) solo con el interruptor; sin él, un solo botón como hoy. Motivo visible (D*) con `aria-disabled`; orden de Tab: Revisar → Facturar; ancho de la columna sin desbordar a 1366; solo consulta: ninguno. Tests de componente |
 | **E.6** | Confirmación y estados de la fila | `src/components/DirectEmitDialog.tsx` (sobre `ConfirmDialog`), `page.tsx` | **Sonnet** | no | Foco inicial «Cancelar», sin atajo para emitir, Esc cancela, «Revisar» abre el cajón; D27; cierre en vista celular; fila «Emitiendo…»; doble clic → 1 envío. **Sin regresión del cajón**: foco, Esc |
 | **E.7** | Forma de pago según P | `emissionEligibility.ts` (D23), `DirectEmitDialog.tsx` | **Opus** (regla) | **sí** | Solo tras la decisión de P. C1: lectura al abrir, Σ ≠ total / sin mapear → motivo + «Revisar»; A2/C3: forma Crédito configurada o motivo; aviso persistente del recibo (A2). Activa el interruptor en Pruebas |
-| **E.8** | Textos y ayuda | `src/content/ayuda`, `docs/CORTE_PRODUCCION.md` (texto para recepción: «Facturar» ya no abre el panel), `PROJECT_STATE.md` | **Sonnet** | no | 👤 Jean aprueba el texto antes de activar en Producción |
+| **E.8** | Textos y ayuda | `src/content/ayuda`, `docs/CORTE_PRODUCCION.md` (texto para recepción: «Facturar» ya no abre el panel), `docs/PROJECT_STATE.md` | **Sonnet** | no | 👤 Jean aprueba el texto antes de activar en Producción |
 | **E.9** | Verificación con datos | — (👤 Jean + recepción) | — | — | 1 semana en Pruebas: tiempo por factura cajón vs directo (5 de cada), `audit_events` por `origin`, 0 emisiones duplicadas. Luego interruptor en Producción |
 | **E.10** | Quitar Ctrl+Enter de toda la app y «· facturas reales» del rótulo de modo (pedido de Jean, 2026-10-31) | Atajo: `QuickEditDrawer.tsx:243` (y la pista «Ctrl+Enter emite · Esc cierra», `:360`; comentario `:163`), `LoginForm.tsx:111`, `PasswordChangeForm.tsx:65`, `CredentialsForm.tsx:102`, `src/content/ayuda.ts:114`. Rótulo: `emissionModeState.ts:200`, `QuickEditDrawer.tsx:293`, `CredentialsForm.tsx:36,217`. Tests que los fijan: `QuickEditDrawer.test.ts`, `CredentialsForm.test.ts`, `emissionModeState.test.ts` y los de login/contraseña | **Sonnet** | no (no toca la regla ni el envío; quita un disparador) | Ningún `keydown` con `ctrlKey`/`metaKey` + Enter en `src/` (test con `grep` en `src/test/`, como `noMocksInProduction.test.ts`); Esc sigue cerrando; el botón sigue siendo el único camino (Tab + Enter); el cajón ya no marca los errores al pulsar el atajo, solo al salir del campo o pulsar un motivo. Rótulo verde «Producción», ámbar «Pruebas · no van a la DIAN» y rojo «Modo sin verificar» sin otros cambios; `title` del rótulo («Las facturas se envían a la DIAN y tienen validez legal») se queda. Gates | **Hecho 2026-10-31** (ver §R).
 
@@ -11108,10 +11108,10 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | 1.6 | (este commit) | 1.192 | 2026-10-02 | `submitCreditNote(…, timeoutMs)` (por defecto 120 s). `reconcileCreditNote`/`findCreditNoteByInvoice`/`fetchCreditNoteDetail` aceptan `deadline` opcional: cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status); `res.json()` con `TimeoutError` → `request_timeout` sin status. Anular: deadline al entrar; si min(120 s, restante − 62 s) < 30 s → 503 `credit_note_not_started_time_budget` **sin claim**; POST recalculado tras el claim (el lock no come la reserva); reconciliación sin tiempo → claim `annulling` + 504 `annulment_time_budget_exhausted`. Parcial: POST = min(120 s, restante) (sin reserva: no reconcilia), mismo rechazo previo al claim; POST cortado por el deadline → `unknown` + 504 `credit_note_time_budget_exhausted`. 4xx sigue liberando. 3 códigos en `errorTranslator`. Mensaje de timeout de `postToSiigo` neutro ("El documento…"). `/code-review high`: 10 hallazgos, 4 aplicados (#2–#4 recalcular tras claim + log del error original, #10 mensaje); #1 descartado por spec; #5–#9 → §H |
 | 1.7 | (este commit) | 1.195 | 2026-10-02 | `attachDatabasePool(pool)` de `@vercel/functions@3.9.11` (firma `attachDatabasePool(dbPool): void`, *Experimental*; doc: github.com/vercel/vercel `packages/functions/docs/index/functions/attachDatabasePool.md`, vía Context7). `idleTimeoutMillis` 5 s (default pg-pool 10 s) y `connectionTimeoutMillis` 10 s (default pg-pool 0 = sin límite): valores elegidos por el proyecto, no recomendados por el vendor. `createPool` exportado + `db.test.ts` (3 tests). **Pendiente: medición de fugas de conexión en preview** (no medible aquí). Lock: `npm install` reescribía campos `libc` ajenos (deriva de versión de npm); se conservaron solo las 4 entradas nuevas de `@vercel/functions` |
 | 1.8 | (este commit) | 1.195 | 2026-10-02 | `vercel.json` `regions`: `["iad1"]` → `["cle1"]` (Cleveland, mismo metro que AWS `us-east-2`; región Supabase confirmada por el usuario en el dashboard). Docs Vercel: vercel.com/docs/functions/configuring-functions/region. `vercelSecurityHeaders.test.ts` fijaba `iad1`: actualizado. **Latencia antes/después: pendiente de medir en preview** (no medible aquí; comparar `Server-Timing`/duración de una ruta con consulta a BD en `iad1` vs `cle1`). |
-| 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
+| 1.9 | (este commit) | 1.195 | 2026-10-02 | Solo docs. §3.1.1 recalculada contra el código (no contra el informe): **peor caso teórico ≈ 400 s, no ≤ 280 s** — `reconcileInvoice` sin deadline (§H, 1.5), fases previas sin deadline (§H, 1.9). Las 4 menciones vigentes de `iad1` actualizadas a `cle1`. T1 cerrada **con excepción**; nueva 1.10. `### Resolved` de P-3/N11 en `docs/PROJECT_STATE.md`. P-3 sigue abierto en su mitad de producción: confirmar Fluid compute y medir latencia/fugas en preview |
 | 1.10 | (este commit) | 1.214 | 2026-10-02 | `reconcileInvoice`/`findInvoiceByMarker`/`fetchInvoiceDetail` aceptan `deadline` opcional (patrón 1.6): cada GET = min(30 s, restante); sin tiempo o cortado por el deadline → `ReconciliationBudgetExhaustedError` (subclase de `request_timeout` sin status, `name` propio); `res.json()` con `TimeoutError` → `request_timeout` sin status (`readJson`). Ruta: deadline a las dos reconciliaciones; sin tiempo → claim `unknown` + 504 `emission_time_budget_exhausted`, sin POST extra; error original del POST en log y en `last_error`. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 una coincidencia ya vista no se degrada a «no verificado»: si se agota el tiempo en una página posterior se devuelve el hit (razonamiento C-7), y si se agota en el detalle el error lleva `foundInvoice` → mensaje/`last_error` «la factura SÍ existe (id, número), NO la reemita»; #3 error del POST en `last_error`; #8 `name`); #7 descartado (con < 30 s restantes el corte sí es del deadline, misma semántica que 1.6); #4, #5, #6, #9 → §H. §3.1.1 recalculada: camino con claim ≤ 300 s, global no (tramo previo) |
 | T2 plan | (este commit) | 1.214 | 2026-10-02 | Solo docs. Desglose de T2 en §4 (13 microtareas, 2.1–2.13). Medido en el código: 6 de 7 colecciones de la cola sin ventana ni ids; `/consultationitem/` se descarga y se descarta; el `invoice__in` de H-1 recibe los ids de **todas** las facturas → la cola falla con > 800 facturas históricas; `page_size=1000` = peso 20 por llamada → con 1 dispositivo `/invoice/` ya está al 100 % de 60/min (cálculo desde el peso documentado, sin 429 capturados); la emisión baja `/invoice/` entero (también `partial-credit-notes` y `credit-note-queue`). §H (1.9) → 2.3–2.5; `getSiigoAccessToken` entra en T2 (2.4): sin él, peor caso global 280 + 120 = 400 s. 2.8–2.12 bloqueadas por la medición de 2.1 (sin salida a Provet desde aquí: el proxy devuelve 403). Registro y hallazgos pasan de §4/§5 a §R/§H. Gates: 69 archivos / 1.214 tests, build exit 0 |
-| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
+| 2.1 | (este commit) | 1.214 | 2026-10-02 | `scripts/medir-t2.ts` (solo lectura; sin `src/`). Mide los 4 puntos de §4.3: totales (`page_size=1`), filtros declarados en el OpenAPI, filtros que funcionan (filtrado vs total + toda fila cumple; incluye `consultation__is`, `credit_note__is`) y `page_size` por defecto + cabeceras antes/después de `page_size=1000` y `50` (sobre `/patient/`, no `/invoice/`). Presupuesto: ≤ 36 GET / peso 55, ≤ 20 % del límite por endpoint, limitador propio 50 %, 1 reintento por 429. Verificado solo contra un Provet simulado en local (veredictos FUNCIONA/NO FILTRA correctos); **ejecutado por Jean contra Provet el 2026-10-02** (35 GET, peso 54, 0 × 429): resultado en `medicion-t2.txt` y `docs/apis/EVIDENCIA_APIS.md` §2.14 (los filtros por `original_consultation` y `credit_note_original_invoice` no filtran → solo queda el candidato (c); 2.8–2.12 desbloqueadas). Gates: 69 archivos / 1.214 tests, build exit 0 |
 | 2.3 | (este commit) | 1.225 | 2026-10-02 | `provetApi.ts`/`provetAuth.ts`: `deadline?: Deadline` opcional en `fetchProvetPage`, `firstPage`, todos los `fetch*` y `getProvetAccessToken`; timeout = `min(tope, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `Retry-After`/backoff ≥ restante no se duerme; `res.json()` con `TimeoutError` → `request_timeout` (`isTimeoutError` en `httpTimeout.ts`). Ningún llamador pasa aún el deadline (2.5) |
 | 2.4 | `862a4fb` | 1.229 | 2026-10-02 | `siigoAuth.ts`: `deadline?: Deadline` opcional; `AbortController` propio → `fetchWithTimeout`; timeout = `min(120 s, restante)`; restante 0 → `request_budget_exhausted` sin `fetch`; `TimeoutError` al leer cuerpo → `request_timeout`. Ningún llamador pasa aún el deadline (2.5). Test H-7 adaptado (`AbortSignal.timeout` usa timers nativos: deadline real de 30 ms) |
 | 2.5 | (este commit) | 1.248 | 2026-10-02 | Las 3 rutas de emisión pasan el `deadline` a Provet (`getProvetAccessToken`, `fetchInvoicesForConsultation`, `fetchInvoices`, `fetchInvoiceRowsForInvoices`) y a `getSiigoAccessToken`; sin tiempo antes del claim → 503 de los códigos existentes, sin claim ni POST. `/code-review high`: 9 hallazgos, 4 aplicados (#1/#2 `request_timeout` con deadline vencido → 503, no 502; #8 el test realista devolvía éxito fuera del timeout recortado → transporte falso que respeta el timeout; #9 `PROVET_BASE_URL` restaurado); #3/#4/#5, #6, #7 → §H. §3.1.1: peor caso global ≤ 300 s (BD sana). §H (1.9) «Fases previas» CERRADO. Gates: 69 archivos / 1.248 tests, `tsc` 0, build exit 0 |
@@ -11148,7 +11148,7 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | T4 verificación | (este commit) | 1.654 | 2026-10-04 | Solo docs. Resultados de `SQL_T4_verificacion.sql` registrados: consultas 1 y 2 correctas, 3a/3b/3c vacías como línea base; `PROVET_SYNC_WINDOW_DAYS=5` en Vercel. Sin bloqueos de BD para mergear el PR #41 |
 | T3 plan | (este commit) | 1.654 | 2026-10-04 | Solo docs (§7) + `docs/SQL_T3_auditoria.sql` y `docs/SQL_T3_rol_respaldo.sql` (idempotentes, los corre Jean). Diagnóstico D1–D10: solo `console.*` (~1 h); los 4xx de Siigo y la **liberación admin borran el claim sin rastro**; config y login sin historial; sin respaldo y con el DDL de 5/6 tablas fuera del repo. Medido en BD (solo conteos): 6 tablas, ~250 kB, BD 10,7 MiB, PG 17.6, RLS sin políticas. Verificado en doc vigente: directa solo IPv6 en Free, Actions solo IPv4 → pooler de sesión; `verify-full` con el CA de `db.ts`; regla de 60 días de GitHub solo para repos públicos; umbral de pausa no publicado → keep-alive. 16 microtareas (Opus 6, Sonnet 8, Haiku 2); 4 preguntas a Jean (§7.6) |
 | 3.12 | (este commit) | 1.654 | 2026-10-04 | Solo docs. Pasos (2)–(5) hechos y confirmados por Jean (contraseña del rol, clave `age`, 2 secretos y 1 variable en GitHub, retención 400 d); lo comprobable desde aquí (V1–V4) ya estaba registrado. 3.13 desbloqueada |
-| T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
+| T3 cierre | (este commit) | 2.200 | 2026-10-04 | Solo docs (§7.4). T3 cerrada **con excepción**: D2–D8 ✅ contra el código; D1 parcial (`reconciled` nunca se escribe); **D10 y Pausa abiertos** (3.13 sin ejecución en verde, 3.14 sin ejecutar, 3.15 sin simulacro). Límites de §1.2 reconfirmados por búsqueda web: **duración máxima Hobby = 60 s según el extracto, no 300 s** (depende de Fluid, sin confirmar). `docs/PROJECT_STATE.md`: T-4 mitigado. Gates: 90 archivos / 2.200 tests, `tsc` 0, build exit 0 |
 | T6 plan | (este commit) | 2.200 | 2026-10-05 | Solo docs (§8). Diagnóstico medido en código y BD (MCP, solo metadatos): **el `CHECK` real de `invoice_claims.status` no admite `annulling`** → toda anulación completa falla en producción antes de Siigo; **un 4xx del GET de verificación libera el claim** de una factura ambigua (`invoices/route.ts:541`); la ventana de búsqueda es relativa a hoy (inútil para huérfanos > 1 día); `annulling` no registra cuándo empezó. Regla de «ausencia probada» P1–P6; DDL de 4 columnas + CHECK; 13 microtareas (Opus 9, Sonnet 3, Haiku 1); 8 preguntas a Jean con respuesta por defecto |
 | T6 decisiones | (este commit) | 2.200 | 2026-10-05 | Solo docs. Jean acepta las 8 respuestas por defecto de §8.5: liberación automática apagada al inicio, N = 15 min + 2 ausencias ≥ 10 min, DDL completo aprobado (CHECK urgente), cron horario 24/7, dominio de producción público (a confirmar en 6.9), 6.12 confirmada, NC parciales fuera (T11), sandbox con tope 4 |
 | 6.1 | (este commit) | 2.209 | 2026-10-05 | `docs/SQL_T6_reconciliacion.sql` (parte 1 = CHECK con 5 estados + V1, sola; parte 2 = 4 columnas, backfill solo `IS NULL`, aborto si hay `annulling` sin inicio, índice parcial; V2–V4) + `src/test/invoiceClaimsSchema.test.ts` (9 tests; `Record<InvoiceClaimStatus, true>` hace fallar tsc si el tipo cambia). Probado ×2 en Postgres 16 local. `/code-review high`: 7 hallazgos, 6 aplicados (aborto de `annulling`, encabezado, comentario del índice, test de tablas sin `public.`, `lock_timeout` dentro de la transacción, CRLF); #5 (estados no terminales derivados del tipo) descartado: no derivable del tipo. Regla de inicio no fiable → §H 6.1 y aceptación de 6.6. Gates: 91 archivos / 2.209 tests, `tsc` 0, build exit 0 |
@@ -11183,14 +11183,14 @@ E.3 y E.5–E.7 esperan a P: sin forma de pago no hay qué emitir, y código mue
 | 11.10 | (este commit) | 3.035 | 2026-10-06 | Guard de servidor: `POST /api/credit-notes` responde 409 `source_not_accepted` (sin claim ni POST) si el `stamp.status` crudo del original ≠ `Accepted`; consejo por estado (`Draft`/sin `stamp`, `Rejected`, ilegible). Respuesta 5 asumida por defecto. `auditEvent` → `blocked`. +11 tests; 2 mutaciones detectadas. `/code-review high`: 8 hallazgos, 4 aplicados (#1, #3, #5, #6), #4/#7/#8 descartados, #2 → §H. Gates: 113 archivos / 3.035 tests, `tsc` 0, build exit 0 (1 de 3 corridas: fallo intermitente ajeno de `queueStateStore`, ya en §H) |
 | 11.13 | (este commit) | 3.067 | 2026-10-06 | `reason: "dian_pending"` (FACTURADO) para `emitted` con fila `Draft` y `stamp_requested`; fila 9 intacta. Panel admin «Estado DIAN» en Ajustes: rechazadas, `Draft` > 1 h, > 72 h, bloqueos por NC sin aceptar (fuera de lease = predicado de `DUE`), anomalías `dian.refresh` de 11.9 y latido; 0 Siigo. `dianStatusChangedAt` expuesto en el historial. +24 tests; 3 mutaciones detectadas. `/code-review high`: 10 hallazgos, 9 aplicados (#1 banner verde con fuentes ilegibles, #2 NC `Accepted` leída como «no encontrada», #3 NC parcial `unknown`, #4 `Rejected` > 30 d, #5 filas que el lease no toma, #6 filas legadas sin `document_kind`, #8 anomalías en 1 página, #9 cargas solapadas / `isLoading` colgado, #10 clases duplicadas), #7 → §H. Gates: 117 archivos / 3.067 tests, `tsc` 0, build exit 0 |
 | 11.12 | (este commit) | 3.121 | 2026-10-06 | `POST /api/invoices/[id]/dian-status` (empleado y admin, 60 s por fila, `maxDuration` 60): lease de una fila (`dianManualCheck.ts`) + la pasada de 11.8 con lease inyectado (mismas escrituras, `/stamp/errors`, liberación, `dian.refresh` con trigger `manual` y el rol de la sesión). Admin fuerza filas sin `stamp_requested` (cierra §H «11.1, para 11.12»). Botón de 11.11 cableado en `page.tsx`. Postgres 16: matriz de puertas, 20×8 clics → 1 lease, clic vs pasada → 1 lector, extremo a extremo; 7 mutaciones detectadas. `/code-review high`: 9 hallazgos, 7 aplicados, #2/#9 → §H. Gates: 120 archivos / 3.121 tests, `tsc` 0, build exit 0 |
-| 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
+| 11.14 | (este commit) | 3.121 | 2026-10-06 | Solo docs. §10.6: cierre de T11 contra el código (objetivo de §2 + reglas 10.1-C/D). Abiertos: P-1 (`medir-t11.ts` sin ejecutar, `docs/apis/EVIDENCIA_APIS.md` sin tocar) y sin prueba contra Siigo real. Preguntas 7–8 de §10.5 respondidas. |
 | T9 plan | (este commit) | 3.121 | 2026-10-06 | Solo docs (§11). Medido en el código (`37c8151`): la ruta Provet emite **toda empresa como `Person`** con la razón social partida (`client_type: "natural"` fijo, `consultationQueue.ts:432`); DV del NIT nunca calculado ni validado (`9001234561` sale como NIT de 10 dígitos); solo 4 tipos de documento; sin consumidor final; apellidos mal partidos; sin `address.city`/`fiscal_responsibilities`; `id_type` sin lista blanca en el servidor. Trampa: `formSnapshot` del historial reutiliza el esquema del formulario (endurecerlo rompería filas viejas → esquema estricto/tolerante). Comportamiento de Siigo con tercero inexistente **sin medir** → 9.1/9.2 primero; 9.9–9.10 condicionales. 12 microtareas (Opus 8, Sonnet 4), 8 preguntas a Jean. Gates: 120 archivos / 3.121 tests (sin cambios de código) |
-| 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `EVIDENCIA_APIS.md` §1.14 |
+| 9.2 | (este commit) | 3.129 | 2026-10-07 | Solo docs. **Rama X**: en sandbox, C (tercero existente, otro nombre/dirección/ciudad) → HTTP 201 y el tercero **no cambia**; A sin reportar. Los 3 catálogos de Siigo → 404 en producción ⇒ 9.9 con listas propias cerradas (Barranquilla DIVIPOLA `08/08001` verificada contra el DANE; aceptación por Siigo sin observar). 9.10 sin GET previo ni cambios en `invoices/route.ts`. Nuevo riesgo en §11.4: con rama X las correcciones del drawer no llegan a un tercero existente. `docs/apis/EVIDENCIA_APIS.md` §1.14 |
 | 9.4 | (este commit) | 3.201 | 2026-10-07 | Catálogo único de 9 tipos (`identificationTypes.ts`); esquema **estricto** (formato por tipo + DV vía `parseNitInput`) para formulario, **tolerante** (tipo del catálogo + texto) para `formSnapshot` del historial y el campo `history` de la emisión. CC 3–13. Mock NIT corregido a `900123456-8`. Formas reales de las 6 filas **no medidas** (solo metadatos); test con todas las formas que el código anterior podía escribir. Gates: 124 archivos / 3.201 tests, `tsc` 0, build exit 0 |
 | 9.6 | (este commit) | 3.255 | 2026-10-07 | Fila de cola con `customer` (nombre, apellidos, razón social, `customer_type`, calle, ciudad separados); `customer_type` 1–4 o razón social ⇒ `Company` con 1 elemento; persona ⇒ `[firstname, lastname]` de Provet sin `splitName` si el nombre no se editó; persona sin nombre o apellido ⇒ `IncompleteCustomerNameError` (no duplica). Filas en caché sin `customer` emiten como antes. 6 mutaciones rotas. `/code-review high`: 9 hallazgos, 3 aplicados, 5 → §H. Desvío: +`schemas/provet.ts` y `page.tsx` (5 archivos de código). Gates: 125 archivos / 3.255 tests, `tsc` 0, build exit 0 |
 | 9.8 | (este commit) | 3.274 | 2026-10-07 | Solo docs. **Cerrada sin código**: respuesta 1 de §11.5 = no se factura a consumidor final. Medido: tras 9.4, `222222222222` pasa como CC (3–13 dígitos) con correo obligatorio; por la rama X saldría al tercero existente en Siigo. Abierto para 9.12. |
 | 9.12 | (este commit) | 3.332 | 2026-10-07 | Solo docs. §11.6: cierre de T9 contra el código (objetivo de §2 + B1–B8 con línea). **Cerrada con excepciones.** Hallazgo: el código de 9.10 entró en `cd08596` con mensaje de otro commit, sin fila en §R ni `/code-review high`; aceptación verificada con tests, 9.10 queda sin marcar. Abiertos: `{Co, 08, 08001}` sin observar en Siigo, códigos de 9.11 sin emisor, teléfono obligatorio, hallazgo D. Gates: 128 archivos / 3.332 tests, `tsc` 0, build exit 0 |
-| 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
+| 9.10 review | (este commit) | 3.333 | 2026-10-07 | `/code-review high` del código de 9.10 (entró en `cd08596`). 10 hallazgos: 7 aplicados (#1 el drawer ya no reinicia el formulario al cargar los defaults, #2 `MissingCustomerAddressError` traducido, #5 fallback muerto, #6 `docs/apis/EVIDENCIA_APIS.md` duplicada/contradictoria, #7 calle `—` en el formulario, #8 R-99-PN duplicado en Ajustes, #9 `.max` redundante); #3/#4 por diseño (→ §H / precedente 9.5), #10 historia no se reescribe. 9.10 marcada. Gates: 128 archivos / 3.333 tests, `tsc` 0, build exit 0 |
 | plan T10 | (este commit) | 3.335 | 2026-10-07 | Solo docs. §12: desglose de T10 (21 microtareas). Medido: `/auth` sin `Partner-Id`, URL base partida entre `SIIGO_API_BASE_URL`/`SIIGO_BASE_URL`, 429 solo reintentado por el navegador (5× misma clave), ítem sin mapear enviado con el código de Provet y sin `taxes`, `mail.send: true` fijo. Simulación: con la fórmula documentada, 15,9 % de precios enteros al 19 % descuadran 1 centavo (sin medir en Siigo) |
 | 10.21 | (este commit) | 3.490 | 2026-10-12 | Solo docs. §12.6: cierre de T10 contra el código (objetivo de §2 + B1–B13 con línea). **Cerrada con excepciones** (ver §12.6). Decisiones: `already_exists` `[number]` −1 se deja; `siigoRounding.ts` se propone borrar. Gates: 133 archivos / 3.490 tests, `tsc` 0 |
 | plan T8 | (este commit) | 3.572 | 2026-10-12 | Solo docs. §13: desglose de T8 (21 microtareas + 1 opcional). Medido: 2 credenciales de env compartidas, rate limit solo por email y no atómico (lectura→scrypt→escritura), `login_rate_limits` sin purga, ninguna tabla fiscal guarda la persona, scrypt 2^14/p=1 bajo la tabla OWASP. Diseño: `staff_users` + `verifySession()` con caché 60 s (proxy sin I/O), actor en BD, límite por email (5) e IP (30), migración en 5 fases con `LEGACY_SHARED_LOGIN` |
@@ -11352,7 +11352,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   vista solo informa; la cola no la muestra. Hoy el camino es ampliar
   `PROVET_SYNC_WINDOW_DAYS` temporalmente. Decidir si hace falta una acción
   «traer a la cola» (fuera del alcance: 2.18 es solo lectura).
-- **(2.18) La lista no está paginada.** `03_UI_UX_DESIGN_SPEC` pide paginación
+- **(2.18) La lista no está paginada.** `docs/proyecto/UI_UX_DESIGN_SPEC.md` pide paginación
   explícita; con la premisa (consultas facturadas al momento) la lista debería
   estar casi vacía. Truncarla sería un falso negativo; paginar si crece.
 - **(2.18) Una consulta revertida del todo por una NC de Provet sale como
@@ -11373,7 +11373,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   (el cliente pasa el mensaje del servidor).
 - **(12.4) Forma de `GET /v1/invoices/{id}` sin medir.** El espejo usa la forma
   DOCUMENTADA (§3.1) y falla cerrado. Antes de producción con DIAN real: correr
-  `scripts/medir-t12.ts` contra Siigo y registrar en `EVIDENCIA_APIS.md`; si
+  `scripts/medir-t12.ts` contra Siigo y registrar en `docs/apis/EVIDENCIA_APIS.md`; si
   `description`, `discount` (objeto), `taxes[].base_value` o `price` neto difieren, ajustar
   `siigoInvoiceSourceSchema`. Condición 4 de 12.4.
 - **(12.4) Descuentos y obsequios no se pueden anular desde la app.** Una línea con
@@ -11641,7 +11641,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   en la ventana de ayer → mañana se tomaría como la anulación. No se cambia en 6.7 (llamadores sin cambios, §8.3 6.4).
   **ABIERTO**, microtarea propia (Opus: claims de anulación). Además, una NC parcial creada **a mano en Siigo Nube** (sin
   la marca) sigue sin poder distinguirse de la total: `reason` no figura en la respuesta documentada del GET
-  (`API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). **ABIERTO**, medir con la primera NC real.
+  (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §4.1). **ABIERTO**, medir con la primera NC real.
 - **(6.7) `annulling` ambiguo sigue re-escaneándose** cada 5 min (`markAmbiguous` no le deja motivo, a propósito: 4.9).
   Acotado por el tope por pasada. **ABIERTO**, menor.
 - **(6.7) La reparación (`invoiceHistoryRepair.writeRow`) mantiene su copia** del `UPDATE … 'Annulled'` y de
@@ -11650,7 +11650,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
 - **(6.7, para 6.10) `MIN_CLAIM_BUDGET_MS` = 70 s > presupuesto de 40 s de la cola (§8.2-G):** con los valores por
   defecto el disparo de la cola nunca empezaría un claim. **CERRADO en 6.10** (20 s para empezar, 10 s de reserva
   con la opción nueva `writeReserveMs`).
-- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `.clinerules`). **ABIERTO**, con el resto.
+- **(6.7) Tamaño:** `claimReconciler.ts` = 562 líneas (límite 150, `docs/proyecto/AGENT_DIRECTIVES.md`). **ABIERTO**, con el resto.
 
 **Hallazgos de 6.6 (2026-10-05, `/code-review high`: 9 hallazgos, 8 aplicados):**
 
@@ -11687,7 +11687,7 @@ _(Fuera de alcance de la microtarea en curso. Se anotan aquí, no se arreglan.)_
   `acquireAnnulmentClaim` no destruye un cliente roto). Refactor fuera de alcance. **ABIERTO**.
 - **(6.5) 4 viajes a la BD por `recordCheck`** (BEGIN, `FOR UPDATE`, `UPDATE`, COMMIT) cuando el `UPDATE` con la
   identidad en el `WHERE` bastaría. Lo pide §8.2-B («todas releen `FOR UPDATE`»). Aceptado.
-- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `.clinerules`). **ABIERTO**, con el
+- **(6.5) Tamaño:** `claimReconciliationStore.ts` = 405 líneas (límite de 150, `docs/proyecto/AGENT_DIRECTIVES.md`). **ABIERTO**, con el
   resto de violaciones.
 
 - **(T6 pre-merge, `/code-review high` 2026-10-05) Corregido:** `EmissionUnverifiedError` ponía los textos de error del POST y de la
@@ -11984,7 +11984,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   fila `invoices` en `credit-notes/route.ts` y del historial en `creditNoteQueueView.ts` (opción descartada en 10.13
   por alcance).
 - **(10.13, abierto, 🟡) Rama X y `mail.send`.** El contacto que mira el guard es el del payload; un tercero **existente**
-  en Siigo ignora el cuerpo (`EVIDENCIA_APIS.md` §1.14): con contactos en el payload y ninguno en Siigo ⇒
+  en Siigo ignora el cuerpo (`docs/apis/EVIDENCIA_APIS.md` §1.14): con contactos en el payload y ninguno en Siigo ⇒
   `customer_settings` tras el claim (ya traducido, liberado como 4xx); con contactos en Siigo y sin correo en Provet ⇒
   `mail.send: false` y el cliente no recibe la factura (solo POST directo). Igual que §12.4.
 - **(10.13, abierto, bajo) NC parcial sin chequeo de `mail.send` en el servidor.** `partial-credit-notes/route.ts:151`
@@ -12013,7 +12013,7 @@ V1c lo comprueba). Corregir el número del runbook (o hacerlo independiente del 
   recargar. Es el comportamiento buscado.
 - **(10.16, abierto, medio) `already_exists` no siempre prueba que el documento existe.** La sonda recibió 400
   `already_exists: The number already exists: -1 [number]` sin crear nada (comprobante con consecutivo roto).
-  `API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». **Decidido en 10.21: se deja** (falla
+  `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md:1171` y la app lo leen como «ya creado». **Decidido en 10.21: se deja** (falla
   cerrado; el claim queda `unknown` y lo resuelve T6). Reabrir si se mide otra respuesta `already_exists` con `[number]` −1.
 - **(10.16, CERRADO en 10.26, bajo) `siigoRounding.ts` codifica la fórmula documentada, refutada por la sonda** (Siigo calcula
   el IVA sobre la base de 6 decimales, no redondeada). Sin llamadores. **Borrado en 10.26** (archivo + test) en

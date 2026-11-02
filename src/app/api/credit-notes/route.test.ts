@@ -3,7 +3,7 @@ import { creditNoteFromSiigoInvoice } from "@/mappers/creditNoteFromSiigo";
 
 /**
  * Task 12.4 — the stamped invoice as `GET /v1/invoices/{id}` documents it
- * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1): the route builds the credit note
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1): the route builds the credit note
  * from this, never from a client payload.
  */
 function sourceInvoice(): Record<string, unknown> {

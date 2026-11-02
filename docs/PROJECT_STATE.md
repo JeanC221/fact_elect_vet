@@ -6,9 +6,9 @@ Internal web application (Middleware API + Operational Dashboard) designed to au
 ---
 
 ## Technical & Design Specifications
-- Requirements & Domain Rules: `01_PROJECT_REQUIREMENTS.md`[cite: 1, 3]
-- Agent Execution Protocol & Governance: `02_AGENT_WORKFLOW_RULES.md`
-- Clinical UI/UX System Specification: `03_UI_UX_DESIGN_SPEC.md`[cite: 3, 7]
+- Requirements & Domain Rules: `docs/proyecto/PROJECT_REQUIREMENTS.md`[cite: 1, 3]
+- Agent Execution Protocol & Governance: `docs/proyecto/AGENT_WORKFLOW_RULES.md` + `docs/proyecto/AGENT_DIRECTIVES.md`
+- Clinical UI/UX System Specification: `docs/proyecto/UI_UX_DESIGN_SPEC.md`[cite: 3, 7]
 
 ---
 
@@ -77,6 +77,25 @@ movieron a `docs/evidencia/mediciones/`. El prompt vigente es
 `docs/PROMPTS_SIGUIENTES.md`. También se retiró `docs/ui/antes/` (665 capturas
 «antes» de T14/T16; `docs/ui/despues/` se conserva): `git checkout 968b12e -- docs/ui/antes`.
 
+**Documentación movida de la raíz a `docs/` el 2026-11-02.** Si un prompt, un
+comentario o un archivo histórico cita el nombre viejo, el archivo es hoy:
+
+| Nombre viejo (raíz) | Ruta actual |
+| :--- | :--- |
+| `.clinerules` | `docs/proyecto/AGENT_DIRECTIVES.md` |
+| `01_PROJECT_REQUIREMENTS.md` | `docs/proyecto/PROJECT_REQUIREMENTS.md` |
+| `2_AGENT_WORKFLOW_RULES.md` (a veces citado `02_…`) | `docs/proyecto/AGENT_WORKFLOW_RULES.md` |
+| `03_UI_UX_DESIGN_SPEC.md` | `docs/proyecto/UI_UX_DESIGN_SPEC.md` |
+| `PROTOCOLO_HALLAZGOS.md` | `docs/proyecto/PROTOCOLO_HALLAZGOS.md` |
+| `API_PROVET_CLOUD_GUIAS.md`, `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, `API_SIIGO_REFERENCIA_COMPLETA.md`, `EVIDENCIA_APIS.md` | `docs/apis/` (mismo nombre) |
+| `PROJECT_STATE.md` | `docs/PROJECT_STATE.md` (este archivo) |
+| `AGENTS.md` (citado en `docs/PROMPTS_SIGUIENTES.md`) | **Nunca existió.** Reglas del proyecto: `docs/proyecto/AGENT_DIRECTIVES.md`; las de Next 16: `node_modules/next/dist/docs/` |
+
+Las referencias vivas (este archivo, `docs/AUDIT_REPORT.md`, `docs/proyecto/`,
+`docs/apis/`, `src/`, `scripts/`) ya usan la ruta nueva. `docs/CHANGELOG_SESIONES.md`,
+`docs/audits/` y `docs/evidencia/` conservan la de su fecha. Índice completo:
+`docs/README.md`.
+
 **La referencia válida de alcance es la columna `#` de este backlog.** Si un
 prompt y esta tabla se contradicen sobre a qué sesión pertenece un hallazgo,
 gana esta tabla. Un hallazgo **nunca** se renumera para que cuadre con el
@@ -85,7 +104,7 @@ mismo.
 
 Y esta nota vive **solo aquí**. No se copia al conocimiento del Project de
 Claude: duplicar gobernanza sin mecanismo de sincronización ya provocó que un
-agente leyera un `.clinerules` viejo durante varias sesiones.
+agente leyera un `docs/proyecto/AGENT_DIRECTIVES.md` viejo durante varias sesiones.
 
 ### Bloqueantes de corrección — sesión 2 (ruta crítica de la factura)
 
@@ -112,7 +131,7 @@ ejecución.
 | **C-15** ✅ **CERRADO 2026-09-15 (sesión 10)** — ver `### Resolved — sesión 10, C-3/C-15` | nuevo 2026-09-11 (C-1 + C-2) · **reescrito el 2026-09-11** | **Confirmación humana del neto cuando la consulta tiene nota de crédito.** C-1 enruta el abono a su consulta y C-2 deja de tirarlo, así que `items` ya refleja la nota; el `total` sigue saliendo crudo de `invoice.total_with_vat` de la factura original, los dos dejan de cuadrar y el guard de C-11 bloquea. El drawer muestra las líneas de la factura y las del abono con el neto calculado, y una persona de la clínica **confirma el importe** antes de emitir. **No se deduce ninguna convención de signo: se le enseña a alguien lo que Provet dice y decide.** Toca UI, así que va junto a C-3, en la sesión que tenga preview y guion de verificación manual. Ver abajo por qué NO se netea automáticamente | volcado crudo de las 8 NC + volcado de `consultation`, 2026-09-11 |
 | **C-17** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **`sum_total: z.coerce.number().default(0)` convierte un campo ausente en un importe plausible.** Medido: `sum_total: null` o ausente → `0`, y el filtro lo descarta como si fuera un obsequio. Es **la misma clase de fallo que el `cufe: ""`** — un `.default()` que fabrica un valor creíble para un dato que no llegó — y viola el contrato de tolerancia del proyecto: el esquema tolera campos extra, la lógica no tolera campos ausentes. **Desbloqueante: medir cuántas filas del tenant vienen sin `sum_total`. Si son cero, quitar el `.default(0)` es gratis.** `NaN` y las cadenas no numéricas ya las rechaza el esquema, y como el parse es un `safeParse` sobre la página entera, una sola fila así tira el fetch con `ProvetApiError("parse_failed")` | medición 2026-09-11 |
 | **H-18** ✅ **CERRADO 2026-09-15 (sesión 9)** — ver `### Resolved — sesión 9, C-17/H-18` | nuevo 2026-09-11 (C-2) | **Las líneas de obsequio no se pueden representar.** Diez consultas (`#18, #23, #24, #28, #30, #32, #33, #34, #35, #36`) traen una fila de `sum_total` exactamente `0`, siempre el mismo ítem. C-2 las sigue descartando **a propósito**: no mueven ningún total y `siigoInvoicePayloadSchema.taxed_price` es `positive()` — medido, `0` → *"Number must be greater than 0"*. Emitirlas exige `items.tax_base` y `items.taxpayer`, que no existen ni en `src/schemas/siigo.ts` ni en `provetToSiigo.ts`. Sin esto, quitar el filtro cambiaría 4 consultas mal facturadas por 10 que dejan de emitir | `API_SIIGO §3.1` + medición 2026-09-11 |
-| **C-18** ✅ **CERRADO 2026-09-16 (sesión 12, mismo chat)** — ver `### Resolved — sesión 12, C-18 (completo)`. **REPLANTEADO 2026-09-16 (sesión 11), tras leer las guías de Provet.** **El hallazgo original estaba bien; la pregunta estaba mal.** Se planteó como *"¿cómo se representa una línea negativa en un payload de Siigo?"*. La respuesta es que **no se representa**: Siigo no admite importes negativos (`invalid_amount` exige monto positivo; la sección de NC dice explícitamente que los valores van en positivo porque la NC ya es el documento de reversión). **La pregunta correcta es de qué documento es cada fila.** Medido el 2026-09-16 (`scripts/medir-c18.ts`, salida en `docs/evidencia/mediciones/c18.md`): de las 10 filas con `sum_total < 0` del tenant, **las 6 que alcanzan una consulta vienen TODAS de una factura con `credit_note: true`**; las otras 4 cuelgan de facturas sin `consultation` ni `original_consultation` (`#10`, `#32`) y la integración **no las ve** (`provetToQueue.ts`, `if (!cid) continue`). **Causa raíz estructural:** `provetToQueue.ts` construye `consultationByInvoiceId` y después **descarta la procedencia** al empujar a `itemsByConsultation`; `QuickEditItem` es `{code,name,quantity,lineTotal}` y no lleva de qué factura vino ni si esa factura es NC. Resultado: la cabecera sale de la factura ordinaria (`invoiceByConsultation` excluye las NC **a propósito**, línea 119-121) mientras las líneas mezclan ordinaria + NC. **La asimetría es el bug.** **Medido y confirmado:** Σ(filas de cada factura) == su propio `total_with_vat` en **52 de 52** facturas, Δ=0 al centavo. Separar por factura padre hace que cada documento cuadre solo. Cero consultas con más de una NC. **El neteo NO se deriva del signo: se deriva de `credited_invoicerow`**, que enlaza cada fila de NC con la fila original que acredita, y que `POST /invoice/<id>/partial_refund/` fija explícitamente. Campo con cero apariciones en el código (ya registrado en `EVIDENCIA §2.6`). Detalle en `EVIDENCIA_APIS.md §2.13` y `API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`. **Alcance: (a) separar las filas por factura padre — HECHO sesión 12; (b) bloquear por nombre la consulta con NC real, reemplazando el mensaje FALSO de `TotalMismatchError` (*"uno de los dos importes es incorrecto"* — los dos son correctos) — HECHO sesión 12, `ConsultationHasCreditNoteError` (cliente) / `EmissionCreditNoteConfirmationRequiredError` (servidor); (c) el bypass del checkbox de C-15 NO se desactivó — Jean confirmó explícitamente ("arregla eso") cerrar solo la brecha server-side, manteniendo el mecanismo de confirmación humana intacto.** **El conjunto emisible no cambia**: las 6 consultas con NC siguen bloqueadas hasta que alguien confirme el checkbox. **Brecha server-side cerrada, mismo chat:** `invoices/route.ts` ahora llama `fetchInvoices` (verificación de NC real) en **toda** petición, no solo cuando `netConfirmed=true` — se aceptó el costo de una llamada extra a Provet por emisión para cerrar el hueco que abrió (a): antes, un payload ordinaria-only ya cuadraba con `resolveConsultationInvoiceTotal` y `assertPayloadMatchesProvetTotal` dejaba de detectar la NC. Nueva respuesta `409 credit_note_confirmation_required`, verificada con un test que reproduce exactamente el escenario (payload ordinaria-only construido a mano, NC real, `netConfirmed` ausente). **La mitad NC no se automatiza en esta sesión:** `toCreditNotePayload` está cableado a anulación total (`reason: 2` siempre, `items` espejo de toda la factura) y no puede expresar una devolución parcial; el `reason` DIAN no tiene fuente en Provet; y la NC de Siigo exige el GUID de la factura ya emitida, lo que abre una ventana de fallo que `invoice_claims` no modela. **Ya NO es Opus High:** la ambigüedad de causa raíz está resuelta. Implementación con Sonnet 5 Medium | medición 2026-09-16 (sesión 11), tenant completo · implementación 2026-09-16 (sesión 12) |
+| **C-18** ✅ **CERRADO 2026-09-16 (sesión 12, mismo chat)** — ver `### Resolved — sesión 12, C-18 (completo)`. **REPLANTEADO 2026-09-16 (sesión 11), tras leer las guías de Provet.** **El hallazgo original estaba bien; la pregunta estaba mal.** Se planteó como *"¿cómo se representa una línea negativa en un payload de Siigo?"*. La respuesta es que **no se representa**: Siigo no admite importes negativos (`invalid_amount` exige monto positivo; la sección de NC dice explícitamente que los valores van en positivo porque la NC ya es el documento de reversión). **La pregunta correcta es de qué documento es cada fila.** Medido el 2026-09-16 (`scripts/medir-c18.ts`, salida en `docs/evidencia/mediciones/c18.md`): de las 10 filas con `sum_total < 0` del tenant, **las 6 que alcanzan una consulta vienen TODAS de una factura con `credit_note: true`**; las otras 4 cuelgan de facturas sin `consultation` ni `original_consultation` (`#10`, `#32`) y la integración **no las ve** (`provetToQueue.ts`, `if (!cid) continue`). **Causa raíz estructural:** `provetToQueue.ts` construye `consultationByInvoiceId` y después **descarta la procedencia** al empujar a `itemsByConsultation`; `QuickEditItem` es `{code,name,quantity,lineTotal}` y no lleva de qué factura vino ni si esa factura es NC. Resultado: la cabecera sale de la factura ordinaria (`invoiceByConsultation` excluye las NC **a propósito**, línea 119-121) mientras las líneas mezclan ordinaria + NC. **La asimetría es el bug.** **Medido y confirmado:** Σ(filas de cada factura) == su propio `total_with_vat` en **52 de 52** facturas, Δ=0 al centavo. Separar por factura padre hace que cada documento cuadre solo. Cero consultas con más de una NC. **El neteo NO se deriva del signo: se deriva de `credited_invoicerow`**, que enlaza cada fila de NC con la fila original que acredita, y que `POST /invoice/<id>/partial_refund/` fija explícitamente. Campo con cero apariciones en el código (ya registrado en `EVIDENCIA §2.6`). Detalle en `docs/apis/EVIDENCIA_APIS.md §2.13` y `docs/apis/API_PROVET_CLOUD_GUIAS.md §1.4/§1.5`. **Alcance: (a) separar las filas por factura padre — HECHO sesión 12; (b) bloquear por nombre la consulta con NC real, reemplazando el mensaje FALSO de `TotalMismatchError` (*"uno de los dos importes es incorrecto"* — los dos son correctos) — HECHO sesión 12, `ConsultationHasCreditNoteError` (cliente) / `EmissionCreditNoteConfirmationRequiredError` (servidor); (c) el bypass del checkbox de C-15 NO se desactivó — Jean confirmó explícitamente ("arregla eso") cerrar solo la brecha server-side, manteniendo el mecanismo de confirmación humana intacto.** **El conjunto emisible no cambia**: las 6 consultas con NC siguen bloqueadas hasta que alguien confirme el checkbox. **Brecha server-side cerrada, mismo chat:** `invoices/route.ts` ahora llama `fetchInvoices` (verificación de NC real) en **toda** petición, no solo cuando `netConfirmed=true` — se aceptó el costo de una llamada extra a Provet por emisión para cerrar el hueco que abrió (a): antes, un payload ordinaria-only ya cuadraba con `resolveConsultationInvoiceTotal` y `assertPayloadMatchesProvetTotal` dejaba de detectar la NC. Nueva respuesta `409 credit_note_confirmation_required`, verificada con un test que reproduce exactamente el escenario (payload ordinaria-only construido a mano, NC real, `netConfirmed` ausente). **La mitad NC no se automatiza en esta sesión:** `toCreditNotePayload` está cableado a anulación total (`reason: 2` siempre, `items` espejo de toda la factura) y no puede expresar una devolución parcial; el `reason` DIAN no tiene fuente en Provet; y la NC de Siigo exige el GUID de la factura ya emitida, lo que abre una ventana de fallo que `invoice_claims` no modela. **Ya NO es Opus High:** la ambigüedad de causa raíz está resuelta. Implementación con Sonnet 5 Medium | medición 2026-09-16 (sesión 11), tenant completo · implementación 2026-09-16 (sesión 12) |
 | **C-19** | ✅ **IMPLEMENTADO 2026-09-22 (sesión 19) — ver `### Resolved — sesión 19, C-19`. Pendiente: la corrida real contra la cuenta Siigo de la clínica (la validación DIAN no se puede ejercer en el sandbox) y la confirmación de la dueña sobre §8.2.** Historia previa: **NUEVO 2026-09-16 (sesión 11) — emisión automática de notas crédito. DISEÑO ESCRITO, NO IMPLEMENTADO: `docs/DISENO_NOTA_CREDITO.md`.** Abierto a petición explícita de Jean, sobre la premisa que él fijó: *"el flujo que ellos usaban va a cambiar sí o sí con esta app"*, por lo que el diseño **no** se construye sobre cómo la clínica registra hoy las reversiones sino sobre el modelo nativo de Provet, que la app impone como único camino soportado. **Arquitectura elegida: Provet sigue siendo el origen y la app espeja** (la app NO escribe en Provet, sigue read-only). El argumento decisivo es que el registro clínico —inventario, historia, saldo— debe estar correcto con independencia de la DIAN: si falla el espejado, Provet queda bien y solo falta el documento fiscal, que además queda visible en la cola. **Hallazgo de diseño que reduce el alcance:** la ventana de fallo "factura timbrada sin su NC" era **artefacto de asumir una sola acción**. Con la NC como ítem propio de la cola y una **precondición** (la factura de esa consulta ya debe existir en `invoices`), no hay transacción que abarque dos documentos y **`invoice_claims` no se toca**. **Modelo de datos: tabla NUEVA `credit_note_claims`**, PK = id de la factura-NC de Provet (clave natural distinta de `consultation_id`: una NC trae `consultation: null` y solo `original_consultation`). Se descarta extender `invoice_claims` con PK compuesta: es un guard fiscal probado y cambiarle la PK lo debilita sin ganar nada. SQL listo en el diseño §4, a correr a mano en Supabase. **Motivo DIAN corregido:** son **SEIS**, no cinco. El Anexo Técnico 1.9 (Res. 000165 del 01/11/2023, obligatorio desde el 01/05/2024) **eliminó "Otros"** y añadió "Descuento comercial por pronto pago" y "por volumen de ventas". El concepto `2` (Anulación) **exige NC referenciada** o la DIAN la rechaza por regla CBF03a. Y por el Decreto 1074 de 2015 art. 2.2.2.53.4 par. 3, **no se puede aplicar NC a una factura con evento de aceptación expresa o tácita** — ventana de tiempo real, error nuevo a manejar fail-loud. **El motivo no se deriva de Provet y no se inventa:** dropdown de seis opciones en un drawer propio, con default sugerido por la forma del documento (`full_refund` → 2, `partial_refund` → 1) y confirmación humana, exactamente el patrón del Quick-Edit actual. **Depende de C-18** (procedencia de fila) y de leer `credited_invoicerow`. **Siete tareas, ninguna requiere Opus.** **BLOQUEADO por tres decisiones abiertas (diseño §8):** apagar el permiso `invoice-negative-amount` en Provet · confirmar que la plantilla habilita `partial_refund` · decisión de la dueña sobre la reversión total (interacción con C-16: emitiría factura completa **y** NC completa, dos documentos DIAN por algo que la clínica considera nunca facturado) | diseño 2026-09-16 (sesión 11) |
 
 **Abierto sin numerar — no es un hallazgo, es una medición pendiente.** El
@@ -246,14 +265,14 @@ Es el entorno de demostración de Provet, no datos de la veterinaria.
 ### Resolved — sesión 3, C-8/C-9/C-10 (2026-09-14)
 
 - **C-9 primero, como manda el protocolo:** `src/mappers/creditNote.test.ts` (23 tests contra el contrato inventado) borrado ANTES de tocar el mapper.
-- **C-8 — `src/mappers/creditNote.ts` reescrito contra `API_SIIGO_REFERENCIA_COMPLETA.md` §4.1 y `EVIDENCIA_APIS.md` §1.8, campo a campo:**
+- **C-8 — `src/mappers/creditNote.ts` reescrito contra `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §4.1 y `docs/apis/EVIDENCIA_APIS.md` §1.8, campo a campo:**
   - `invoice` (GUID string) reemplaza a `base_document: {id, cufe}` — este proyecto SIEMPRE anula una factura que ya existe en Siigo Nube (nunca el path `invoice_data`), así que `customer`/`seller` **dejan de enviarse** (solo son obligatorios en el path de factura externa).
   - `date` (YYYY-MM-DD, hora Colombia) — antes ausente.
   - `reason` es ahora `z.number().int().min(1).max(6)` en el schema; el mapper **siempre envía `2`** ("Anulación de factura electrónica") vía la constante `ANNULMENT_DIAN_REASON`, independientemente del motivo elegido en el dropdown de la UI (`AnnulmentReason`, 5 valores) — este proyecto solo anula facturas completas, nunca hace devolución parcial (códigos 1/3/4/6/7). El motivo de UI se preserva en `observations` vía `buildAnnulmentObservations()`, no en el `reason` de la petición.
   - `items.price`/`payments.value` ahora **positivos** (antes negados) — Siigo trata la NC como documento de reversión por naturaleza. Precisión de `items.price`/`taxed_price` a **6 decimales** (el doc de NC lo especifica así, distinto de las 2 decimales de factura — no es el mismo campo aunque comparta nombre).
   - `total` eliminado del payload — no es campo de request, solo de respuesta.
   - Refine de totales ahora compara `items` vs `payments` directamente (cent-integer, `toCents`), ya que no hay `total` que comparar.
-  - **Respuesta (`siigoCreditNoteResponseSchema`):** decisión de diseño corregida a mitad de sesión — se propuso inicialmente "fail-loud" (lanzar si `stamp.cufe` falta), pero se verificó contra el precedente YA establecido para facturas (`siigoInvoiceRawResponseSchema`, con su propio razonamiento documentado: nadie ha visto nunca un `stamp` real poblado, ni para facturas ni para NC — `EVIDENCIA_APIS.md` §1.8, "Sigue NO VERIFICADO"). Se adoptó el mismo patrón: `stamp` `.nullish()`, default `cufe: ""` / `status: "Draft"` — consistente con el `InvoiceStatus` que la app ya modela (`"Draft"` es un estado visible, no oculto). Response ahora también modela `invoice: {id, name}`, el ancla de C-10.
+  - **Respuesta (`siigoCreditNoteResponseSchema`):** decisión de diseño corregida a mitad de sesión — se propuso inicialmente "fail-loud" (lanzar si `stamp.cufe` falta), pero se verificó contra el precedente YA establecido para facturas (`siigoInvoiceRawResponseSchema`, con su propio razonamiento documentado: nadie ha visto nunca un `stamp` real poblado, ni para facturas ni para NC — `docs/apis/EVIDENCIA_APIS.md` §1.8, "Sigue NO VERIFICADO"). Se adoptó el mismo patrón: `stamp` `.nullish()`, default `cufe: ""` / `status: "Draft"` — consistente con el `InvoiceStatus` que la app ya modela (`"Draft"` es un estado visible, no oculto). Response ahora también modela `invoice: {id, name}`, el ancla de C-10.
 - **C-10 — reconciliación y candado de anulación, mirando el patrón ya probado de `invoices/route.ts`:**
   - Nuevo estado `annulling` en `invoice_claims.status` (antes: `pending | emitted | unknown | annulled`). Transición atómica `emitted → annulling` vía `acquireInvoiceClaim`'s hermano nuevo, `acquireAnnulmentClaim` (`src/services/invoiceClaims.ts`) — MUST llamarse antes de tocar Siigo, igual que `acquireInvoiceClaim` para emisión. Bloquea dos anulaciones concurrentes de la misma consulta.
   - `markClaimAnnulled` ahora exige `WHERE status = 'annulling'` (antes sin condición) — defensa en profundidad.
@@ -270,7 +289,7 @@ Es el entorno de demostración de Provet, no datos de la veterinaria.
 
 Base: `412619b` (`Session updated`, commit de documentación con un solo padre,
 no merge). Delta contra el merge de la sesión 1 (`0684cfb`): solo
-`PROJECT_STATE.md` y `prompt_sesion_2.md`, cero archivos bajo `src/`.
+`docs/PROJECT_STATE.md` y `prompt_sesion_2.md`, cero archivos bajo `src/`.
 Baseline verificado antes de tocar nada: 45 files / 637 tests, `tsc` limpio,
 build `(8/8)`, 20 rutas, 4 estáticas, `npm audit` 0/0.
 
@@ -353,7 +372,7 @@ el importe equivocado— pero recepción lo va a notar. Avisar antes. **La cifra
 `### El tenant medido NO es el de la clínica`.**
 
 **Deuda registrada, no pagada:** `consultationQueue.ts` pasa de 197 a 284 líneas
-(límite `.clinerules` 150). Tercera vez que crece en esta sesión. Decidir si se
+(límite `docs/proyecto/AGENT_DIRECTIVES.md` 150). Tercera vez que crece en esta sesión. Decidir si se
 parte cuando se toque C-3.
 
 ### Resolved — sesión 2, C-16/C-4/C-7/C-5/C-6 (2026-09-14)
@@ -392,7 +411,7 @@ archivo, `invoiceReconciliation.ts`); la nota del backlog es para cuando esa
 reconciliación se construya.
 
 **C-4 — `created_end` extiende a mañana, no a hoy.** Enunciado contrastado
-contra `API_SIIGO_REFERENCIA_COMPLETA.md` (clase A, "Trampa de fechas sin
+contra `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` (clase A, "Trampa de fechas sin
 hora") antes de tocar código. `colombiaDate(-1)` en vez de `colombiaDate(0)`
 en `invoiceReconciliation.ts`; la función ya soportaba offsets negativos, solo
 hacía falta invocarla así. Único punto del repo que usa `created_end`.
@@ -482,9 +501,9 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
   - `src/middleware.ts`: `ADMIN_ONLY_RULES` gana `{ prefix: "/api/catalog-mapping", sessionOnlyMethods: ["GET"] }` y `{ prefix: "/api/credentials/health" }`.
   - `src/app/api/catalog-mapping/route.ts`: `PUT` pasa de `requireSession` a `requireAdmin` (GET sin cambio — lectura, sin consecuencia fiscal).
   - `src/app/api/credentials/health/route.ts`: `POST` pasa de `requireSession` a `requireAdmin`.
-- **A-2 — comentario falso en `auth.ts:14-19` corregido.** Ya no afirma que el hash SHA-256 es "irreversible" (sin sal ni coste, es crackeable offline por diccionario/rainbow table). Documenta que esa afirmación falsa se usaba como argumento para aplazar D1, y referencia D1/`PROJECT_STATE.md` como la corrección real pendiente. Sin cambio de comportamiento, sin tests nuevos — es una corrección de documentación, no un bug de lógica.
+- **A-2 — comentario falso en `auth.ts:14-19` corregido.** Ya no afirma que el hash SHA-256 es "irreversible" (sin sal ni coste, es crackeable offline por diccionario/rainbow table). Documenta que esa afirmación falsa se usaba como argumento para aplazar D1, y referencia D1/`docs/PROJECT_STATE.md` como la corrección real pendiente. Sin cambio de comportamiento, sin tests nuevos — es una corrección de documentación, no un bug de lógica.
 - **A-3 — mitigación, NO el diseño completo (decisión explícita de Jean).** `SESSION_TTL_SECONDS` baja de 24h a 8h (`src/services/sessionCookies.ts`). Acota la ventana de "contraseña rotada en Vercel pero JWT viejo sigue vivo" a un turno en vez de un día completo; no la cierra — sigue sin existir un mecanismo de revocación inmediata más allá de rotar `JWT_SECRET` (que además desloguea a todo el mundo, admin incluido). De paso se corrigió una violación de ZERO DUPLICATION que este mismo cambio habría dejado mintiendo: `src/app/settings/profile/page.tsx` tenía un `SESSION_TTL_HOURS = 24` hardcodeado e independiente de `SESSION_TTL_SECONDS`; ahora se deriva de la constante única. El diseño completo (epoch de sesión en `credentials_config`, `ALTER TABLE`, UI de "cerrar todas las sesiones") queda para su propia sesión con Opus High.
-- **C-12 — assert de total server-side, ya no evadible.** Nuevo `src/mappers/consultationInvoiceTotal.ts`: `resolveConsultationInvoiceTotal(consultationId, invoices)` filtra por `!credit_note && extractId(consultation) === consultationId` (reutiliza `extractId` de `provetToQueue.ts`), y **falla loud** — `NoInvoiceForConsultationError` con cero matches, `AmbiguousConsultationInvoiceError` con más de uno. **Decisión explícita de Jean: NO replicar el "último gana" de `invoiceByConsultation` — más de una factura es una ambigüedad fiscal que se revisa a mano en Provet, no se adivina.** Nueva `fetchInvoicesForConsultation` en `provetApi.ts` (extiende `firstPage`/`fetchProvetPage` con un `extraQuery` opcional) pide `GET /invoice/?consultation__is=<id>` — **DOCUMENTADO en el schema OpenAPI, NO OBSERVADO en vivo** (`EVIDENCIA_APIS.md §2.9`); por eso el filtrado real ocurre client-side en el mapper, no confía en que el filtro del servidor haya funcionado. `src/app/api/invoices/route.ts`: el fetch a Provet ocurre ANTES de tomar el claim y antes de tocar Siigo (mismo principio ya establecido para el check C-11/D); `expectedTotal` del cliente queda **vestigial** para el check real — sigue siendo obligatorio en el schema (compat de contrato con el frontend) pero ya no es el valor contra el que se compara `payload`. Nuevas ramas de error: `no_provet_invoice` (409), `ambiguous_consultation_invoice` (409), y mapeo de `ProvetAuthError`/`ProvetApiError` a 502 — las tres ocurren antes de `acquireInvoiceClaim`, así que ninguna toca la tabla de claims.
+- **C-12 — assert de total server-side, ya no evadible.** Nuevo `src/mappers/consultationInvoiceTotal.ts`: `resolveConsultationInvoiceTotal(consultationId, invoices)` filtra por `!credit_note && extractId(consultation) === consultationId` (reutiliza `extractId` de `provetToQueue.ts`), y **falla loud** — `NoInvoiceForConsultationError` con cero matches, `AmbiguousConsultationInvoiceError` con más de uno. **Decisión explícita de Jean: NO replicar el "último gana" de `invoiceByConsultation` — más de una factura es una ambigüedad fiscal que se revisa a mano en Provet, no se adivina.** Nueva `fetchInvoicesForConsultation` en `provetApi.ts` (extiende `firstPage`/`fetchProvetPage` con un `extraQuery` opcional) pide `GET /invoice/?consultation__is=<id>` — **DOCUMENTADO en el schema OpenAPI, NO OBSERVADO en vivo** (`docs/apis/EVIDENCIA_APIS.md §2.9`); por eso el filtrado real ocurre client-side en el mapper, no confía en que el filtro del servidor haya funcionado. `src/app/api/invoices/route.ts`: el fetch a Provet ocurre ANTES de tomar el claim y antes de tocar Siigo (mismo principio ya establecido para el check C-11/D); `expectedTotal` del cliente queda **vestigial** para el check real — sigue siendo obligatorio en el schema (compat de contrato con el frontend) pero ya no es el valor contra el que se compara `payload`. Nuevas ramas de error: `no_provet_invoice` (409), `ambiguous_consultation_invoice` (409), y mapeo de `ProvetAuthError`/`ProvetApiError` a 502 — las tres ocurren antes de `acquireInvoiceClaim`, así que ninguna toca la tabla de claims.
 - **Mutación manual (sin Stryker), 3 mutantes verificados, los 3 muertos:** subir el umbral de ambigüedad a `> 2` (muere en `consultationInvoiceTotal.test.ts`), quitar la exclusión de notas crédito (muere en el mismo archivo), y reemplazar el total de Provet por un valor fijo en `route.ts` (muere 29/38 tests de `invoices/route.test.ts` — confirma que el número realmente se usa, no decorativo).
 - **Verification:** `npx tsc --noEmit` ✅ exit 0 (los 4 sub-pasos) | `npx vitest run` ✅ **47 files / 733 tests** (711 → 733: +6 A-1, +0 A-2, +0 neto A-3 [2 asserts actualizados], +16 C-12 [3 en `provetApi.test.ts` + 7 en `consultationInvoiceTotal.test.ts` nuevo + 6 en `invoices/route.test.ts`]) | `env -u NODE_ENV npx next build` ✅ exit 0, **20 rutas, 4 estáticas, `(8/8)`**, sin cambio de forma | `npm audit` **0/0, sin cambio**.
 - **Entregable:** un solo ZIP (`sesion5_frontera_autorizacion.zip`), SHA-256 por archivo dado en el chat. **No aplicado todavía** — Jean lo aplica con `rsync` y confirma los gates de su lado antes de mergear.
@@ -508,7 +527,7 @@ intercaló entre A-2 y C-12 tras confirmar el TTL con Jean.
 | **H-13** ✅ **CERRADO 2026-09-15 (sesión 7), ya estaba resuelto** — ver `### Resolved — sesión 7, Higiene` | D-k | `customer_settings` en la tabla de traducción de errores. **Hallazgo obsoleto: la entrada ya existía en `ERROR_TRANSLATIONS`** de una sesión anterior sin marcar en el backlog; solo le faltaba test dedicado |
 | **H-14** ✅ **CERRADO 2026-09-16 (sesión 13)** — ver `### Resolved — sesión 13, H-14` | P-1 rama A | **Detector de anulaciones en Provet.** `GET /api/annulment-detector` (admin-only), join por `original_consultation` (un salto, ya medido en vivo, no `credit_note_original_invoice`), filtro nativo `credit_note__is=true`. Panel `AnnulmentDetectorPanel.tsx`, solo lectura. Una fila se omite si la factura local ya está `Annulled` (ajuste de Jean) |
 | **N24** ✅ **CERRADO 2026-09-15 (sesión 8)** — ver `### Resolved — sesión 8, N24` | nuevo, sesión 7 | **Riesgo de redondeo real, no solo estilo — descubierto al mirar H-9.** `toCents(n) = Math.round(n*100)` puede redondear mal en el límite exacto `x.xx5` (ej. `1.005` → 100 en vez de 101) por el error de punto flotante de la multiplicación directa. `round2` en `provetToSiigo.ts` usa el truco de notación exponencial (`` `${n}e2` ``) que sí lo evita. `toCents` se usa en los guards de coincidencia de totales de C-11/C-12 (ruta crítica legal) — un valor exactamente en el borde podría dar un falso mismatch/match. **Confirmado con Jean: unificar hacia el truco de `round2`, y consolidar ambas en una sola primitiva compartida (`shiftRound`/`roundTo` en `schemas/provet.ts`)** |
-| **N25** ✅ **CERRADO 2026-09-15 (sesión 8) — documental, sin cambio de código** — ver `EVIDENCIA_APIS.md §1.12` | nuevo, sesión 7 | `creditNote.ts` tiene el mismo cap de `observations` a 500 que tenía la factura (H-5). **Confirmado vía el portal de ayuda al cliente de Siigo** (fuente distinta de la doc de API citada en H-5): 5 páginas del manual coinciden en 500 caracteres para nota crédito. El cap actual es correcto, no se tocó nada. **Más débil que un 400 real en sandbox — queda pendiente de confirmación empírica si algún día hay POST real de nota crédito (P-2)** |
+| **N25** ✅ **CERRADO 2026-09-15 (sesión 8) — documental, sin cambio de código** — ver `docs/apis/EVIDENCIA_APIS.md §1.12` | nuevo, sesión 7 | `creditNote.ts` tiene el mismo cap de `observations` a 500 que tenía la factura (H-5). **Confirmado vía el portal de ayuda al cliente de Siigo** (fuente distinta de la doc de API citada en H-5): 5 páginas del manual coinciden en 500 caracteres para nota crédito. El cap actual es correcto, no se tocó nada. **Más débil que un 400 real en sandbox — queda pendiente de confirmación empírica si algún día hay POST real de nota crédito (P-2)** |
 | **H-19** ✅ **CERRADO 2026-09-15 (sesión 7)** — ver `### Resolved — sesión 7, H-19/H-8` | nuevo 2026-09-14 (sesión 3) | **`invoice_claims` no tenía archivo de test propio en todo el proyecto.** Los guards `WHERE status = 'emitted'`/`'annulling'` de `acquireInvoiceClaim`/`acquireAnnulmentClaim` solo se ejercitaban indirectamente vía tests de ruta que mockeaban `getPool().query` con respuestas canned — un mutante que borraba esa cláusula WHERE no lo detectaba ningún test existente (confirmado por mutación manual en la sesión 3, y de nuevo — ya muerto — en la sesión 7) |
 
 ### Resolved — sesión 6, H-10 (2026-09-15)
@@ -520,7 +539,7 @@ coincidió al dígito con `prompt_sesion_6.md`.
 
 - **H-10 — CI en GitHub Actions.** Nuevo `.github/workflows/ci.yml`: un job
   (`gates`) en `push`/`pull_request` sobre `main`, que corre los tres gates
-  exactos de `.clinerules §2` como steps separados — `npx tsc --noEmit`,
+  exactos de `docs/proyecto/AGENT_DIRECTIVES.md §2` como steps separados — `npx tsc --noEmit`,
   `npx vitest run`, `env -u NODE_ENV npx next build` — sin `npm run lint`
   (alias de `tsc`, no añade cobertura) ni `npm audit` (no es uno de los tres
   gates oficiales; se puede añadir aparte si se decide que lo sea). Node fijado
@@ -652,7 +671,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
   validar — una cantidad de dosificación de Provet como `0.028` pasaba Zod y
   Siigo la rechazaba, quemando el Idempotency-Key); `price`/`taxed_price`
   suben de `hasMaxDecimals(n, 2)` a `hasMaxDecimals(n, 6)`, el límite real
-  documentado (`API_SIIGO_REFERENCIA_COMPLETA.md`, dos secciones distintas lo
+  documentado (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`, dos secciones distintas lo
   confirman, incluida la nota nº17: *"quantity admite 2 decimales; price,
   6"*). 3 tests de `siigo.test.ts` que fijaban el límite viejo corregidos al
   contrato real (no son casos nuevos: son los mismos casos con la aserción
@@ -761,7 +780,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 - **Entregable:** `sesion6_higiene_h10.zip` (`package.json` únicamente) +
   `ci_workflow_sesion6.yml.txt` **suelto, fuera del ZIP** — `.github/` es un
   dotfolder en la raíz y Archive Utility lo habría descartado en la
-  extracción, el mismo problema que ya perdió un `.clinerules` entero. SHA-256
+  extracción, el mismo problema que ya perdió un `docs/proyecto/AGENT_DIRECTIVES.md` entero. SHA-256
   de cada uno dado en el chat. **Aplicado y confirmado en `main` (`efc52b8`).**
   El bump a v5 de `checkout`/`setup-node` queda como entregable suelto nuevo
   (`ci_workflow_sesion6_v2.yml.txt`) para que Jean lo aplique encima.
@@ -785,16 +804,16 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 | **T-2** | Resolución DIAN activa y `documentTypeId` de la cuenta | Dueña |
 | **T-3** | **Plan Vercel Pro.** El ToS se incumple hoy por dos vías | Dueña |
 | **T-4** | Plan de Supabase con backups. **MITIGADO (no resuelto) 2026-10-04:** respaldo propio cifrado escrito (`backup.yml`, Tarea 3) pero **sin ejecución en verde ni simulacro de restauración**; ver `### Resolved — Tarea 3`. El plan de pago sigue siendo decisión de la dueña | Dueña |
-| **T-5** | ✅ **CERRADO 2026-09-18 — Provet concedió los tres permisos.** Medido contra el sandbox (Provet Cloud ID 9174) con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`: los 7 catálogos responden **200** (`/item/` con 176 registros), `GET /settings/department/` responde **200** (ids 1 y 3) y `financial_period_lock_date` es legible en lista y detalle. Evidencia en `EVIDENCIA_APIS.md §2.11-bis`. **Dos cosas siguen abiertas y NO son este ítem:** producción (ID 5904) no está medida — es otra plantilla, no hay credenciales — y `partial_refund` no se verificó a propósito, porque llamarlo crearía una reversión real; esa confirmación se pide por escrito. **Actualización 2026-10-07 (soporte de Provet, por escrito):** 5904 aún no está habilitada (avisarán); `partial_refund` va con el permiso de facturas y exige escritura, que **no se pide** porque la app solo lee de Provet (`EVIDENCIA_APIS.md §2.11-bis`). **Y el permiso no es el consumidor:** ningún archivo de `src/` llama a esos 7 endpoints, ver H-16. Historia previa, que se conserva porque nombra las claves exactas: **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
+| **T-5** | ✅ **CERRADO 2026-09-18 — Provet concedió los tres permisos.** Medido contra el sandbox (Provet Cloud ID 9174) con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`: los 7 catálogos responden **200** (`/item/` con 176 registros), `GET /settings/department/` responde **200** (ids 1 y 3) y `financial_period_lock_date` es legible en lista y detalle. Evidencia en `docs/apis/EVIDENCIA_APIS.md §2.11-bis`. **Dos cosas siguen abiertas y NO son este ítem:** producción (ID 5904) no está medida — es otra plantilla, no hay credenciales — y `partial_refund` no se verificó a propósito, porque llamarlo crearía una reversión real; esa confirmación se pide por escrito. **Actualización 2026-10-07 (soporte de Provet, por escrito):** 5904 aún no está habilitada (avisarán); `partial_refund` va con el permiso de facturas y exige escritura, que **no se pide** porque la app solo lee de Provet (`docs/apis/EVIDENCIA_APIS.md §2.11-bis`). **Y el permiso no es el consumidor:** ningún archivo de `src/` llama a esos 7 endpoints, ver H-16. Historia previa, que se conserva porque nombra las claves exactas: **CORREGIDO 2026-09-16 — son TRES permisos con clave exacta, no uno.** La versión anterior decía "permiso `Settings`, una sola petición, no dos": falso. La lista oficial (`developers.provetcloud.com/restapi/permissions.html`, capturada en `docs/apis/API_PROVET_CLOUD_GUIAS.md §7`) los publica por separado: **`settings-items`** (desbloquea `/item/` y los 6 catálogos por tipo) · **`settings-department`** (desbloquea `GET /settings/department/<id>/`) · **`settings-department-finance`** (desbloquea `financial_period_lock_date` y demás campos financieros). Pedirlo como "Settings" a secas es probablemente por qué sigue sin resolverse. Los permisos se gestionan por **plantilla**, que hay que solicitar a soporte de Provet para la plantilla de la integración; sin plantilla la integración hereda los del grupo **Users**. Sigue en pie: la hipótesis de que los catálogos por tipo esquivaran el 403 es FALSA, los 7 dan 403 | Dueña / Provet |
 | **T-6** | ¿Se anula alguna vez desde Provet? P-6 puede responderlo sin preguntar | Dueña |
 
 ### Hallazgos abiertos el 2026-09-18
 
 | # | Qué | Evidencia |
 |---|---|---|
-| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar. **ABIERTO, causa acotada en Tarea 2 (2.12/2.13, 2026-10-03): ya no se pide `page_size=1000`; el default 50 está medido en 3 de 7 endpoints; Provet NO devuelve cabeceras de rate limit y la medición dio 0 × 429, así que el peso sigue siendo documentado — ver `### Resolved — Tarea 2`** | `EVIDENCIA_APIS.md §2.4`, `§2.14` |
-| **H-16** | ✅ **CERRADO 2026-09-21.** La pantalla de mapeo usa el catálogo maestro `GET /item/` (una llamada, no siete: `/item/` es la base polimórfica de los seis tipos, medido en `EVIDENCIA_APIS.md §2.11-quater`), más los `ROW-` de la cola marcados como "Sin ítem en Provet"; archivados y ocultos se muestran con distintivo. **Cero migración:** la clave `provetCode` guarda el id del item, el mismo espacio que `/item/`. **Cierra un defecto que estaba ahí desde siempre:** `reconcileMapping` borraba sin aviso el mapeo de todo ítem no facturado dentro de `PROVET_SYNC_WINDOW_DAYS`. Al implementar aparecieron dos más, también cerrados: el catálogo caído reabría ese borrado por la puerta del error (`preserveSavedCodes`), y elegir producto para un ítem ausente del mapeo guardado era un no-op silencioso (`setItemMapping`). Diseño en `docs/DISENO_H16_CATALOGO.md`. Historia previa: **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `EVIDENCIA_APIS.md §2.3`, §2.11-bis |
-| **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `01_PROJECT_REQUIREMENTS.md §1.2.1`. **Decidido 2026-10-12 (T10, 10.20; respuestas de Jean del 2026-10-07):** la recepcionista sigue siendo la fuente del medio de pago del documento DIAN aunque Provet registre otro `payment_type` (cada forma de pago de Siigo lleva su cuenta contable y código de medio DIAN); la divergencia con el registro clínico se acepta. Pago mixto: no en T10 (se factura en Siigo Nube). Retenciones: no se envían (sin respuesta ⇒ por defecto). Detalle en `01_PROJECT_REQUIREMENTS.md §1.2.1`. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `API_PROVET_CLOUD_GUIAS.md §1.6` |
+| **H-15** | **La cola degrada la latencia de forma monótona: 3,8 s → 44 s.** Observado en `npm run dev` con la cola abierta, sin cambiar consulta ni volumen. Cada refresco (20 s, `NEXT_PUBLIC_QUEUE_POLL_MS`) dispara 7 endpoints con `page_size=1000`, y el peso documentado es `ceil(page_size / default_page_size)` = **20 peticiones por llamada** contra un límite de 60/min por endpoint. **La latencia está medida; la causa es hipótesis** — no se capturaron los 429 ni las cabeceras de rate limit. **Antes de tocar `page_size` hay que medir el `default_page_size` real por endpoint**; el 50 es documentado, no medido. Cambiarlo sin eso es adivinar. **ABIERTO, causa acotada en Tarea 2 (2.12/2.13, 2026-10-03): ya no se pide `page_size=1000`; el default 50 está medido en 3 de 7 endpoints; Provet NO devuelve cabeceras de rate limit y la medición dio 0 × 429, así que el peso sigue siendo documentado — ver `### Resolved — Tarea 2`** | `docs/apis/EVIDENCIA_APIS.md §2.4`, `§2.14` |
+| **H-16** | ✅ **CERRADO 2026-09-21.** La pantalla de mapeo usa el catálogo maestro `GET /item/` (una llamada, no siete: `/item/` es la base polimórfica de los seis tipos, medido en `docs/apis/EVIDENCIA_APIS.md §2.11-quater`), más los `ROW-` de la cola marcados como "Sin ítem en Provet"; archivados y ocultos se muestran con distintivo. **Cero migración:** la clave `provetCode` guarda el id del item, el mismo espacio que `/item/`. **Cierra un defecto que estaba ahí desde siempre:** `reconcileMapping` borraba sin aviso el mapeo de todo ítem no facturado dentro de `PROVET_SYNC_WINDOW_DAYS`. Al implementar aparecieron dos más, también cerrados: el catálogo caído reabría ese borrado por la puerta del error (`preserveSavedCodes`), y elegir producto para un ítem ausente del mapeo guardado era un no-op silencioso (`setItemMapping`). Diseño en `docs/DISENO_H16_CATALOGO.md`. Historia previa: **El permiso de catálogo está concedido y el consumidor no existe.** Ningún archivo de `src/` llama a `/item/`, `/medicine/`, `/procedure/`, `/supply/`, `/food/`, `/laboratoryanalysis/` ni `/laboratoryanalysispanel/` (verificado por `grep` el 2026-09-17). La pantalla de mapeo deriva los ítems de `data.rows[].items` de `/api/consultations`, o sea **solo lo facturado dentro de `PROVET_SYNC_WINDOW_DAYS`** — 176 ítems en el catálogo del sandbox frente a los pocos que caen en la ventana. T-5 se pidió para arreglar esto y se pidió **antes** de que existiera el código que lo usa; el ítem faltaba en el backlog. **Candidato a delegar**: es mecánico y los tres gates lo validan | `docs/apis/EVIDENCIA_APIS.md §2.3`, §2.11-bis |
+| **H-17** | ✅ **CERRADO 2026-09-22 — no era un resto de maqueta.** La lista es el vocabulario propio de la app para un dato que la recepcionista ELIGE en el drawer; nada se lee de Provet, así que el 403 de `GET /paymentmethod/` (permiso `Settings: Settings page`, otra clave más) **no bloquea nada y no hay que pedirlo**. Lo que sí faltaba: nadie había contrastado la lista con lo que la clínica cobra. La dueña confirmó el 2026-09-22 **cuatro** formas — Efectivo, Transferencia (cubre Nequi y Bancolombia: "es lo mismo"), Tarjeta Crédito y Tarjeta Débito — y se retiró `Nequi/Daviplata`, que se ofrecía sin que la clínica lo acepte con ese nombre. La lista sale de `page.tsx` a `src/mappers/paymentMethods.ts`, con test y procedencia, y queda documentada en `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1`. **Decidido 2026-10-12 (T10, 10.20; respuestas de Jean del 2026-10-07):** la recepcionista sigue siendo la fuente del medio de pago del documento DIAN aunque Provet registre otro `payment_type` (cada forma de pago de Siigo lleva su cuenta contable y código de medio DIAN); la divergencia con el registro clínico se acepta. Pago mixto: no en T10 (se factura en Siigo Nube). Retenciones: no se envían (sin respuesta ⇒ por defecto). Detalle en `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.1`. Historia previa: **`FIXED_PROVET_PAYMENT_METHODS` está hardcodeado** en `src/app/settings/mapping/page.tsx` como array literal de cinco cadenas (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`, `Nequi/Daviplata`). No viene de ninguna API. **Sin decidir**: si es una lista deliberada del lado Provet (el enum real de `invoicepayment.payment_type` tiene 14 valores documentados) o un resto de maqueta que sobrevivió. Contrastar contra la regla del proyecto sobre valores inventados antes de tocarlo | `docs/apis/API_PROVET_CLOUD_GUIAS.md §1.6` |
 
 ### Evidencia medida el 2026-09-11 — no repetir como hallazgo nuevo
 
@@ -820,11 +839,11 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 
 | Origen | Estado |
 |---|---|
-| H-1 (informe de proyecto) | **Cerrado.** `EVIDENCIA_APIS.md` y las dos referencias de API están commiteadas en la raíz (`a882791`, `0019ef5`) y añadidas a `.clinerules §1` |
-| H-2 (informe de proyecto) | **Cerrado.** Una sola definición del cap, en `.clinerules §CODE EFFICIENCY`: 150 líneas crudas en `/services`, `/mappers`, `/components`; `/src/app` fuera. 17 violaciones, no remediadas a propósito |
+| H-1 (informe de proyecto) | **Cerrado.** `docs/apis/EVIDENCIA_APIS.md` y las dos referencias de API están commiteadas en la raíz (`a882791`, `0019ef5`) y añadidas a `docs/proyecto/AGENT_DIRECTIVES.md §1` |
+| H-2 (informe de proyecto) | **Cerrado.** Una sola definición del cap, en `docs/proyecto/AGENT_DIRECTIVES.md §CODE EFFICIENCY`: 150 líneas crudas en `/services`, `/mappers`, `/components`; `/src/app` fuera. 17 violaciones, no remediadas a propósito |
 | N21 | **Cerrado.** El repo es la única fuente. Prohibido duplicar gobernanza en el Project |
 | N22 | **Cerrado por Jean** en `instrucciones_proyecto.md` (quinta tabla `invoice_claims` + ruta `api/invoice-claims`) |
-| Gate 3 | **Corregido** en `.clinerules §2` y `2_AGENT §1`: `next build`, no `npm run lint` |
+| Gate 3 | **Corregido** en `docs/proyecto/AGENT_DIRECTIVES.md §2` y `docs/proyecto/AGENT_WORKFLOW_RULES.md §1`: `next build`, no `npm run lint` |
 | P-7 (`external_info`) | **Descartado, no diferido.** No existe en `/invoice/`. Sustituto registrado: `set_integration_status` |
 | Sobrescritura en `provetToQueue.ts:87-90` | **Hipótesis falsificada.** `consultation` es `null` en las NC, así que `.set()` nunca se sobrescribe. Registrada para que nadie la reabra. El fallo real es C-1, por omisión |
 | `status = 99` como marcador de anulación | **Sin evidencia.** `status` es `integer` `readOnly` sin enum publicado; las 4 filas medidas traen `3`. El marcador es `credit_note` |
@@ -907,12 +926,12 @@ verificado antes de tocar nada: 49 files / 812 tests, `tsc` limpio, build
   caracteres en `creditNote.ts` (`siigoCreditNoteSchema.observations`) se
   confirmó correcto contra el portal de ayuda al cliente de Siigo (fuente
   distinta de la doc de API para desarrolladores citada en H-5) — ver
-  `EVIDENCIA_APIS.md §1.12` para el detalle completo y la salvedad de que es
+  `docs/apis/EVIDENCIA_APIS.md §1.12` para el detalle completo y la salvedad de que es
   más débil que OBSERVADO. TDD no aplica: es una tarea de investigación
   documental, no un fix de código.
 - **Verification:** ningún cambio de código — no aplica correr los tres
-  gates. Solo se editaron `EVIDENCIA_APIS.md` y este archivo
-  (`PROJECT_STATE.md`).
+  gates. Solo se editaron `docs/apis/EVIDENCIA_APIS.md` y este archivo
+  (`docs/PROJECT_STATE.md`).
 
 ### Resolved — sesión 8, N24 (2026-09-15)
 
@@ -1403,7 +1422,7 @@ factura) en la cola (`fullyReversed`) y server-side en `POST /api/invoices` (409
 `/invoicerow/` por emisión **solo** cuando hay NC.
 
 **Compuerta de evidencia (PROTOCOLO_HALLAZGOS §1)**
-1. Documentado: sí — `partial_refund/` y `credited_invoicerow` (`API_PROVET_CLOUD_GUIAS.md §1.4`),
+1. Documentado: sí — `partial_refund/` y `credited_invoicerow` (`docs/apis/API_PROVET_CLOUD_GUIAS.md §1.4`),
    signo negativo (§1.5).
 2. Nativo: se usa `credited_invoicerow`; nada se infiere del signo.
 3. ¿Forma de la clínica?: NC parcial nativa, sí. Signos mezclados, NC positiva y abono que
@@ -1603,7 +1622,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   servidor rechaza anular un original no `Accepted` (409 `source_not_accepted`). UI: «Rechazada por la DIAN» con detalle,
   botón «Consultar DIAN» por fila (60 s por fila), aviso en la pantalla principal, razón `dian_pending` en la cola y panel
   admin «Estado DIAN» en Ajustes. **Excepciones:** **P-1 abierto** (`scripts/medir-t11.ts` sin ejecutar;
-  `EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles). Preguntas 7–8 de §10.5 respondidas por Jean: corrige el admin/contadora en Siigo Nube; abandonar = anular en Siigo, fuera de la app. 3.121 tests.
+  `docs/apis/EVIDENCIA_APIS.md` §1.3 sin actualizar); ninguna transición probada contra Siigo real (solo dobles). Preguntas 7–8 de §10.5 respondidas por Jean: corrige el admin/contadora en Siigo Nube; abandonar = anular en Siigo, fuera de la app. 3.121 tests.
 
 ### Resolved — Tarea 5, cola autoritativa y bloqueo blando (2026-10-06)
 
@@ -1630,6 +1649,17 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 
 ## Last Update
 
+### Limpieza de la raíz — documentación a `docs/` (2026-11-02)
+- La raíz queda con `README.md` y los archivos que el tooling exige ahí (`package*.json`, `tsconfig.json`,
+  `next.config.js`, `postcss.config.js`, `tailwind.config.ts`, `vitest.config.ts`, `vercel.json`, `next-env.d.ts`,
+  `.env.example`, `.gitignore`). Gobernanza → `docs/proyecto/`, APIs → `docs/apis/`, este archivo → `docs/`.
+  Tabla de equivalencias en `## Current State` (arriba) y en `docs/README.md` (índice nuevo).
+- Sin cambios de comportamiento: en `src/` y `scripts/` solo cambian comentarios, el texto de un `ProvetApiError`
+  y salidas de consola. `docs/SQL_*.sql` no se mueven (los tests y `scripts/medir-memoria/` los leen por ruta).
+- Abierto: `docs/proyecto/AGENT_DIRECTIVES.md` no lo carga ningún agente por sí solo (antes tampoco: `.clinerules`
+  solo lo lee Cline). Pasarlo a `.claude/CLAUDE.md` exige recortarlo antes (Plan Mode y «archivos completos» chocan
+  con Claude Code). Pendiente de decisión de Jean.
+
 ### Fase F — facturas hechas fuera de la app: documentación (2026-10-21, microtarea F.9)
 - `docs/CORTE_PRODUCCION.md`: **C-10b «Fijar fecha de corte»** antes de C-11; C-11/C-14/C-15 dependen de F.1–F.8 en `main`
   y desplegadas; §7 con la regla de proceso para recepción (**pendiente: Jean aprueba el texto**). Detalle en
@@ -1640,7 +1670,7 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
 ### T8 — identidad por persona: documentación de entorno (2026-10-13, microtarea 8.15)
 - `.env.example` documenta `LEGACY_SHARED_LOGIN` (solo el literal `off` apaga el login compartido; ausente ⇒ encendido;
   rige tras redesplegar). `README.md` corrige las variables `*_PASSWORD_HASH` (scrypt, ya no SHA-256) y añade
-  «Per-person accounts». `01_PROJECT_REQUIREMENTS.md §2` añade la directiva de identidad.
+  «Per-person accounts». `docs/proyecto/PROJECT_REQUIREMENTS.md §2` añade la directiva de identidad.
   `docs/DISENO_A3_REVOCACION.md`: adenda — la condición de §6 se cumple; epoch cacheado 60 s implementado.
 - **Despliegue (8.17/8.18, a cargo de Jean):** SQL de `docs/SQL_T8_identidad.sql` → desplegar con `LEGACY_SHARED_LOGIN`
   ausente → `usuarios.ts crear` por persona → todas entran y cambian la temporal → `LEGACY_SHARED_LOGIN=off` + redespliegue.
@@ -1713,7 +1743,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
   gates antes de continuar, sin pérdida de estado.
 - **Documento de diseño nuevo: `docs/DISENO_A3_REVOCACION.md`.** Escrito antes
   de una sola línea de código, con la compuerta de evidencia de
-  `PROTOCOLO_HALLAZGOS.md §1` respondida por escrito (§2 del diseño). Radio de
+  `docs/proyecto/PROTOCOLO_HALLAZGOS.md §1` respondida por escrito (§2 del diseño). Radio de
   impacto declarado: **este chequeo NO puede bloquear una factura** — vive en la
   frontera de autenticación, no en la ruta de emisión; el peor caso es un
   relogin.
@@ -1822,7 +1852,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
      devuelve `true`.
 - **`src/proxy.test.ts` migrado a `@/test/sessionRequest`.** Tenía un arnés de
   firma propio anterior al fixture compartido; parchearlo habría duplicado la
-  lógica de `cv` (.clinerules ZERO DUPLICATION).
+  lógica de `cv` (docs/proyecto/AGENT_DIRECTIVES.md ZERO DUPLICATION).
 - **Archivos tocados:** `src/services/passwordHash.ts` (nuevo),
   `src/services/passwordHash.test.ts` (nuevo), `src/services/authTiming.test.ts`
   (nuevo), `scripts/gen-password-hash.ts` (nuevo),
@@ -1831,7 +1861,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
   `src/services/jwt.test.ts`, `src/services/sessionCookies.ts`,
   `src/services/routeGuard.test.ts`, `src/proxy.test.ts`,
   `src/test/sessionRequest.ts`, `src/app/settings/profile/page.tsx`,
-  `.env.example`, `PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`,
+  `.env.example`, `docs/PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`,
   `prompt_sesion_18.md` (nuevo).
 - **⚠️ PENDIENTE OPERATIVO — BLOQUEA EL DESPLIEGUE.** Este cambio **no se puede
   desplegar sin regenerar las dos credenciales primero**. Si se despliega con
@@ -1913,7 +1943,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
     conservador confirmado por Jean en sesión 14 (NO un techo medido:
     `medir-h1.ts` llegó a 8000 ids sin encontrar un techo real del servidor;
     "una medición contra el tenant sandbox no fija semántica" —
-    `PROTOCOLO_HALLAZGOS.md`), falla loud por encima, mismo patrón que
+    `docs/proyecto/PROTOCOLO_HALLAZGOS.md`), falla loud por encima, mismo patrón que
     `MAX_PAGES`. Una sola llamada, sin loop multi-lote — no se encontró techo
     que lo exigiera. Deliberadamente sin `modified__gte` (misma razón que
     `fetchInvoicesForConsultation`/`fetchCreditNotesInProvet`): una fila de
@@ -1924,7 +1954,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
     después de resolver `invoices`, porque el filtro `invoice__in` necesita
     sus ids — una dependencia real, no una serialización accidental. Cambia
     una llamada paralela sin filtro por una secuencial filtrada (8 filas vs
-    223 medido en vivo, `EVIDENCIA_APIS.md §2.9`), así que el volumen de red
+    223 medido en vivo, `docs/apis/EVIDENCIA_APIS.md §2.9`), así que el volumen de red
     neto baja aunque este paso deje de ser concurrente con el resto.
 - **Completed Task — H-11, implementado como script, no como test de
   Vitest.** `scripts/smoke-h11.ts` (nuevo, standalone, sin alias `@/` —
@@ -1960,7 +1990,7 @@ en el chat sigue donde estaba; esta vez costó una rotación completa.
 - **Archivos tocados:** `src/services/provetApi.ts`,
   `src/services/provetApi.test.ts`, `src/app/api/consultations/route.ts`,
   `src/app/api/consultations/route.test.ts` (nuevo), `scripts/smoke-h11.ts`
-  (nuevo), `PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`,
+  (nuevo), `docs/PROJECT_STATE.md`, `docs/CHANGELOG_SESIONES.md`,
   `prompt_sesion_16.md` (nuevo).
 - **Next Pending Task:** **H-1 y H-11, ambos cerrados.** Resto del backlog:
   **C-19** (diseño escrito, bloqueado por las tres decisiones de
@@ -2371,18 +2401,18 @@ deleted, four regression tests were added (see C6 below).
   exists to calibrate it, is option 2: a `sum(sum_total)` rule.**
   `consultationSchema` and its tests are kept intact meanwhile.
 
-- **C4 — broken references in `.clinerules` fixed.** §1 pointed at
-  `02_AGENT_WORKFLOW_RULES.md`; the real file is `2_AGENT_WORKFLOW_RULES.md`,
-  without the zero. §1 also told agents to read a `Next Pending Task` block that
+- **C4 — broken references in `docs/proyecto/AGENT_DIRECTIVES.md` fixed.** §1 pointed at
+  `02_AGENT_WORKFLOW_RULES.md`; the real file was `2_AGENT_WORKFLOW_RULES.md`,
+  without the zero (today `docs/proyecto/AGENT_WORKFLOW_RULES.md`). §1 also told agents to read a `Next Pending Task` block that
   no longer exists as live state — it now points at `## Current State`. The
   `Next Pending Task` lines below the separator are append-only changelog
-  entries. `01_PROJECT_REQUIREMENTS.md` and `03_UI_UX_DESIGN_SPEC.md` were
+  entries. `docs/proyecto/PROJECT_REQUIREMENTS.md` and `docs/proyecto/UI_UX_DESIGN_SPEC.md` were
   already correct.
 
 - **C5 — the 150-line rule: analysis only, nothing refactored.**
-  `2_AGENT_WORKFLOW_RULES.md` §2 caps every file under `/src` at 150 lines.
+  `docs/proyecto/AGENT_WORKFLOW_RULES.md` §2 caps every file under `/src` at 150 lines.
   **25 non-test files violate it**, not the nine previously believed (17 under
-  the narrower `/services`, `/mappers`, `/components` scope `.clinerules` uses —
+  the narrower `/services`, `/mappers`, `/components` scope `docs/proyecto/AGENT_DIRECTIVES.md` uses —
   the two documents disagree on scope, which is itself worth resolving).
   Largest: `app/page.tsx` 361, `app/settings/mapping/page.tsx` 351,
   `services/errorTranslator.ts` 282, `schemas/siigo.ts` 255,
@@ -2403,7 +2433,7 @@ deleted, four regression tests were added (see C6 below).
   teaches the next agent to distrust the rest of the document. The replacement
   already exists in §2 as "Strict Layer Decoupling" (components never perform
   raw mapping or HTTP), and that one *is* being honoured. **Decision on whether
-  to amend `2_AGENT_WORKFLOW_RULES.md` is the owner's; the file was not
+  to amend `docs/proyecto/AGENT_WORKFLOW_RULES.md` is the owner's; the file was not
   modified.**
 
 - **C6 — the timezone-dependent test is fixed, and so is the same bug in
@@ -2435,8 +2465,8 @@ deleted, four regression tests were added (see C6 below).
     `UTC`, `Asia/Tokyo` and `Pacific/Kiritimati` (UTC+14, the extreme case).
 
 - **C7 — the false sandbox claim was corrected in four places, not three.** The
-  prompt listed the `siigoInvoiceRawResponseSchema` comment, `PROJECT_STATE.md`
-  and `EVIDENCIA_APIS.md`. `EVIDENCIA_APIS.md` **does not exist in this repo**
+  prompt listed the `siigoInvoiceRawResponseSchema` comment, `docs/PROJECT_STATE.md`
+  and `docs/apis/EVIDENCIA_APIS.md`. `docs/apis/EVIDENCIA_APIS.md` **does not exist in this repo**
   (it is maintained outside it and must be corrected there separately). Two
   further copies were found and fixed: `src/schemas/siigo.test.ts:45-52` and the
   "Open items" entry below, which recorded the same falsehood in different
@@ -2822,8 +2852,8 @@ already over. Both are queued for a splitting session.
 
 ### Open items
 
-The planned scope of `01_PROJECT_REQUIREMENTS.md`, `2_AGENT_WORKFLOW_RULES.md`
-and `03_UI_UX_DESIGN_SPEC.md` is exhausted once chat 6b (CSP) lands. Everything
+The planned scope of `docs/proyecto/PROJECT_REQUIREMENTS.md`, `docs/proyecto/AGENT_WORKFLOW_RULES.md`
+and `docs/proyecto/UI_UX_DESIGN_SPEC.md` is exhausted once chat 6b (CSP) lands. Everything
 below is post-plan work, ordered by what blocks it.
 
 **Blocked on production credentials (cannot be closed from the code):**
@@ -2924,7 +2954,7 @@ below is post-plan work, ordered by what blocks it.
 - **Resolución 948 health-sector fields do not apply.** A veterinary clinic is
   not an SGSSS provider, so `healthcare_company`, `operation_type`, CUCON and the
   EPS/ADRES/SOAT/ARL catalogues are out of scope. Remove the "if applicable" from
-  `01_PROJECT_REQUIREMENTS §1.2.4` so no future agent implements it.
+  `docs/proyecto/PROJECT_REQUIREMENTS.md §1.2.4` so no future agent implements it.
 - **Missing from the error table:** `invalid_dian_resolution` (the electronic
   resolution has exceeded its date and/or consecutive range),
   `document_settings`, `blocked_transactions`, `duplicated_document`.

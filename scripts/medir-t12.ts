@@ -16,7 +16,7 @@
  *   - qué fórmula cuadra con el `total` del ítem;
  *   - si Σ(ítems) = Σ(pagos) = `total`;
  *   - qué claves trae `stamp` (o si está ausente: sin timbrar, §1.1 de
- *     EVIDENCIA_APIS.md).
+ *     docs/apis/EVIDENCIA_APIS.md).
  *
  * PRIVACIDAD: el informe imprime ESTRUCTURA (claves, tipos, presencia), no
  * datos. Nunca imprime nombres, documentos, correos, teléfonos, descripciones,
@@ -26,7 +26,7 @@
  * (0 si cuadra). Aun así, revise la salida antes de pegarla.
  *
  * ---------------------------------------------------------------------------
- * PRESUPUESTO DE RATE LIMIT (API_SIIGO_REFERENCIA_COMPLETA.md §1.4: producción
+ * PRESUPUESTO DE RATE LIMIT (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §1.4: producción
  * 100 peticiones/min por empresa; sandbox 10/min)
  *
  *   POST /auth               1
@@ -167,7 +167,7 @@ function printShape(shape: Map<string, ShapeEntry>): void {
 }
 
 // ---------------------------------------------------------------------------
-// Cuadre: fórmula documentada de Siigo (API_SIIGO_REFERENCIA_COMPLETA.md §3.1)
+// Cuadre: fórmula documentada de Siigo (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §3.1)
 // ---------------------------------------------------------------------------
 
 const toCents = (n: number): number => Math.round((n + Number.EPSILON) * 100);
@@ -242,7 +242,7 @@ function describeInvoice(inv: Rec, index: number): void {
   L(`Valores de catálogo: document.id=${String(doc.id)} · prefix=${String(inv.prefix)} · currency.code=${cur.code === undefined ? "ausente" : String(cur.code)}`);
 
   const stamp = inv.stamp;
-  if (stamp === undefined) L("stamp: AUSENTE (factura sin timbrar; coincide con EVIDENCIA_APIS.md §1.1)");
+  if (stamp === undefined) L("stamp: AUSENTE (factura sin timbrar; coincide con docs/apis/EVIDENCIA_APIS.md §1.1)");
   else if (isRec(stamp)) L(`stamp: presente · claves=${Object.keys(stamp).sort().join(",")} · status=${String(stamp.status)} · cufe presente=${typeof stamp.cufe === "string" && stamp.cufe.length > 0 ? "SÍ" : "NO"}`);
   else L(`stamp: ${typeOf(stamp)}`);
   L("");

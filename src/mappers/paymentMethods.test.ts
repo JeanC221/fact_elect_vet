@@ -11,7 +11,7 @@ import { PROVET_PAYMENT_METHODS } from "@/mappers/paymentMethods";
  * acepta con ese nombre.
  *
  * Si alguien cambia la lista, este test falla y le obliga a actualizar también
- * `01_PROJECT_REQUIREMENTS.md`. Ese es todo su propósito.
+ * `docs/proyecto/PROJECT_REQUIREMENTS.md`. Ese es todo su propósito.
  */
 describe("PROVET_PAYMENT_METHODS (H-17)", () => {
   it("son exactamente las cuatro por canal de cobro aprobadas el 2026-10-21", () => {

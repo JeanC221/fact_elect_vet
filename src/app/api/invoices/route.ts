@@ -305,7 +305,7 @@ async function reconcileWithinBudget(
  *
  * Task 10.22 — the one exception is a gift line (H-18): `price: 0` +
  * `tax_base` + `taxpayer: "Company"`, no `taxed_price`
- * (`API_SIIGO_REFERENCIA_COMPLETA.md §3.8`). It adds 0: Provet's row is
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md §3.8`). It adds 0: Provet's row is
  * `sum_total: 0`, `price` is exactly 0 and the clinic absorbs the IVA, so it
  * cannot hide an amount charged to the customer. `taxpayer: "Customer"` (never
  * sent by the mapper) would put the gift's IVA on the customer: refused, like
@@ -340,7 +340,7 @@ function assertPayloadMatchesProvetTotal(
  *
  * C-5 — `duplicated_document` and `already_exists` are 4xx too, but they mean
  * the OPPOSITE: Siigo is refusing the request precisely BECAUSE a document
- * already exists (`API_SIIGO_REFERENCIA_COMPLETA.md`, "duplicated_document
+ * already exists (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`, "duplicated_document
  * llega con HTTP 400 y significa lo contrario de 'no se creó nada'" — Siigo's
  * own recommended defense against this is the Idempotency-Key already in use
  * here). Treating them like any other 4xx made the final catch block RELEASE
@@ -595,7 +595,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // Task 2.8 — no longer the whole of `/invoice/`: the credit notes come
     // from `credit_note__is=true` filtered client-side by
     // `original_consultation` (no server filter exists for that link,
-    // EVIDENCIA_APIS.md §2.14). Union with the consultation's own invoices,
+    // docs/apis/EVIDENCIA_APIS.md §2.14). Union with the consultation's own invoices,
     // deduped by id: if Provet ignored `consultation__is`, the first set
     // already holds these credit notes, and a duplicate would be counted
     // twice by `findFullReversal`'s partial sum.
@@ -646,7 +646,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // client (or a frontend bug) sending it on ANY invoice would reopen
     // exactly what C-12 closed. This does NOT attempt to compute the correct
     // net total — that sign convention is not derivable (`### Por qué C-15 NO
-    // netea la cabecera`, PROJECT_STATE.md) — it only gates whether the
+    // netea la cabecera`, docs/PROJECT_STATE.md) — it only gates whether the
     // human's judgment call was even honest to make.
     const skipTotalMatch = netConfirmed && consultationHasCreditNote;
 

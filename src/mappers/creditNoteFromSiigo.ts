@@ -17,7 +17,7 @@ import {
  * mirroring it voids exactly what was declared, whatever Provet or the local
  * form say today.
  *
- * The shape read is the DOCUMENTED one (`API_SIIGO_REFERENCIA_COMPLETA.md`
+ * The shape read is the DOCUMENTED one (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`
  * §3.1, "Respuesta 201"), not an observed one: the 12.1 measurement could not
  * run (sandbox `/auth` → 401). Decision of 2026-10-03 (AUDIT_REPORT §5.3,
  * 12.4): build against the documented shape and FAIL CLOSED on anything that

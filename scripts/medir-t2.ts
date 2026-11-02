@@ -33,7 +33,7 @@
  *
  * Los resultados NO se interpretan aquí como decisiones de diseño: el informe
  * da el dato y un veredicto mecánico por filtro. Quien reciba la salida la
- * registra en EVIDENCIA_APIS.md (§2.4/§2.10, clase A).
+ * registra en docs/apis/EVIDENCIA_APIS.md (§2.4/§2.10, clase A).
  *
  * ---------------------------------------------------------------------------
  * PRESUPUESTO DE RATE LIMIT DE ESTE SCRIPT (EVIDENCIA §2.4/§2.10)
@@ -65,7 +65,7 @@
  *   - Timeout de 30 s por petición (mismo orden que `PROVET_REQUEST_TIMEOUT_MS`).
  * El informe termina con el consumo REAL por endpoint para contrastarlo con
  * esta tabla. Los límites por endpoint salen de
- * API_PROVET_CLOUD_REFERENCIA_COMPLETA.md (tabla de operaciones) y de
+ * docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md (tabla de operaciones) y de
  * AUDIT_REPORT.md §4.1.1; son DOCUMENTADOS, no medidos.
  * ---------------------------------------------------------------------------
  *

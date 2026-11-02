@@ -6,7 +6,7 @@
  * `GET /settings/department/` y nada más; un 200 ahí confirma el permiso
  * `settings-department`, pero los campos financieros del departamento cuelgan de
  * `settings-department-finance`, que es una CLAVE DISTINTA
- * (`API_PROVET_CLOUD_GUIAS.md §7`). Un 200 en la lista era compatible con el
+ * (`docs/apis/API_PROVET_CLOUD_GUIAS.md §7`). Un 200 en la lista era compatible con el
  * campo ausente, y el script concluía "nada que reclamar" sin haberlo mirado.
  *
  * Aquí se comprueba el campo, no el status: se imprimen las claves del objeto de
@@ -24,7 +24,7 @@
  * Resultado del 2026-09-18 contra el sandbox (Provet Cloud ID 9174): el campo
  * está presente en lista y detalle, con valor `null` en los departamentos 1 y 3.
  * Eso es clase A′: `null` es lo que tiene ESTE tenant, no un hecho sobre el de
- * la clínica. Ver `EVIDENCIA_APIS.md §2.11-bis`.
+ * la clínica. Ver `docs/apis/EVIDENCIA_APIS.md §2.11-bis`.
  */
 
 function requireEnv(name: string): string {
@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   console.log(
     "\nRecordatorio: esto mide ACCESO al campo, no su semántica. Un `null` aquí " +
       "no dice nada sobre el tenant real de la clínica (regla de clase A′, " +
-      "`PROTOCOLO_HALLAZGOS.md`). Y ojo con " +
+      "`docs/proyecto/PROTOCOLO_HALLAZGOS.md`). Y ojo con " +
       "`automatic_financial_period_lock_enabled`: si está activo, la fecha se " +
       "mueve sola cada mes y cachearla es incorrecto.",
   );

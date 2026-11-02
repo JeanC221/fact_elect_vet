@@ -201,7 +201,7 @@ async function main(): Promise<void> {
   );
   console.log(
     "\n> Recordatorio: esto mide ACCESO, no semántica. Que un endpoint responda 200 en sandbox no fija " +
-      "cómo se comporta el dato en el tenant real de la clínica (`PROTOCOLO_HALLAZGOS.md`, regla de clase A′).",
+      "cómo se comporta el dato en el tenant real de la clínica (`docs/proyecto/PROTOCOLO_HALLAZGOS.md`, regla de clase A′).",
   );
 }
 

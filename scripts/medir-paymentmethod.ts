@@ -6,7 +6,7 @@
  * `src/app/settings/mapping/page.tsx` tiene cinco cadenas literales
  * (`Efectivo`, `Tarjeta Crédito`, `Tarjeta Débito`, `Transferencia`,
  * `Nequi/Daviplata`) que NO salen de ninguna API. La referencia capturada
- * (`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1264` y :2551) publica
+ * (`docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:1264` y :2551) publica
  * `GET /paymentmethod/`, y ya anotaba que el mapeo se configura a mano sin
  * contrastarlo contra ese catálogo.
  *
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
 
   console.log(
     "\n> Clase A′: el tenant sandbox no fija la configuración del de la clínica " +
-      "(`PROTOCOLO_HALLAZGOS.md`). Las formas de pago son configurables por " +
+      "(`docs/proyecto/PROTOCOLO_HALLAZGOS.md`). Las formas de pago son configurables por " +
       "tenant, así que esto describe el sandbox, no la veterinaria.",
   );
 }

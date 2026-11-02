@@ -12,7 +12,7 @@
  * documentos, todos los tipos) NINGUNO tiene un envío exitoso a la DIAN. Es
  * decir: es estructuralmente imposible que este POST produzca un documento
  * con validez legal real — cero riesgo de duplicado fiscal. Ver
- * `PROJECT_STATE.md` → `## Last Update` (sesión 14) para el detalle completo.
+ * `docs/PROJECT_STATE.md` → `## Last Update` (sesión 14) para el detalle completo.
  *
  * Qué prueba (y qué NO prueba):
  *   Prueba que la app maneja bien un RECHAZO real de Siigo: el claim se
@@ -297,7 +297,7 @@ async function main(): Promise<void> {
       if (body.stamp?.cufe) {
         L("");
         L("CUFE PRESENTE — esto NUNCA se ha visto en este sandbox (ver H-11 en");
-        L("PROJECT_STATE.md). La premisa de seguridad de este script (habilitación");
+        L("docs/PROJECT_STATE.md). La premisa de seguridad de este script (habilitación");
         L("DIAN rota a nivel de cuenta) ya NO aplica. NO correr este script otra vez");
         L("sin revisar Siigo Nube a mano primero — puede haber emitido un documento");
         L("con validez legal real. Revisar el comprobante en el portal antes de nada.");

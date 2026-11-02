@@ -443,7 +443,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
         </Alert>
       )}
       {/* C-15/C-18. Human confirmation only — this checkbox does not decide anything about sign
-          convention (never inferred: see `### Por qué C-15 NO netea la cabecera` in PROJECT_STATE.md).
+          convention (never inferred: see `### Por qué C-15 NO netea la cabecera` in docs/PROJECT_STATE.md).
           It only records that a person reviewed the lines above and judges the neto correct. The server
           independently re-verifies a real credit note backs this consultation (hasRealCreditNote) before
           it will actually honor this — an unconfirmed or fabricated flag still gets

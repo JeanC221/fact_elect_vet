@@ -396,7 +396,7 @@ async function closeAs(
 
 /**
  * Task 4.10 — only a DIAN-`Accepted` credit note is a declared credit
- * (`API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, same rule as task 4.9's
+ * (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` §3.1, same rule as task 4.9's
  * `creditNoteVoidsInvoice`).
  */
 export type CreditNoteDianOutcome = "accepted" | "rejected" | "unconfirmed";

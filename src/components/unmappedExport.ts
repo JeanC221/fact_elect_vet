@@ -7,7 +7,7 @@
 import { nameSimilarity, type ItemMappingRow } from "@/mappers/catalogMapping";
 import type { SiigoProduct } from "@/schemas/siigo";
 
-/** Enum `type_code` publicado por Provet (`API_PROVET_CLOUD_GUIAS.md §3.3`). */
+/** Enum `type_code` publicado por Provet (`docs/apis/API_PROVET_CLOUD_GUIAS.md §3.3`). */
 const TYPE_LABELS: Record<number, string> = {
   1: "procedimiento",
   2: "medicamento",

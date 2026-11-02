@@ -322,7 +322,7 @@ async function fetchListPage(
  * C-4 — the window ENDS tomorrow, not today. Siigo documents `created_start`/
  * `created_end` as RFC3339 `date-time` but accepts a bare `yyyy-MM-dd`, which
  * it then reads as `T00:00:00`: `created_end=<hoy>` silently excludes
- * everything created today after midnight (`API_SIIGO_REFERENCIA_COMPLETA.md`,
+ * everything created today after midnight (`docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md`,
  * "Trampa de fechas sin hora" — Siigo's own recommendation is exactly this,
  * extend `created_end` to tomorrow). Reconciliation runs moments after
  * emitting, so the invoice being searched for is almost always "created

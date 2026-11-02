@@ -31,7 +31,7 @@ export { StaffUserStoreError } from "@/services/staffUserStore";
  * owns the format; the parameters travel inside each stored hash, so raising
  * the work factor needs no code migration).
  *
- * Security (per 01_PROJECT_REQUIREMENTS section 2):
+ * Security (per docs/proyecto/PROJECT_REQUIREMENTS.md section 2):
  *   - Constant-time comparison of the derived key (`passwordHash.ts`).
  *   - Exactly one scrypt derivation per attempt, matched email or not, so
  *     response time does not reveal which addresses exist.

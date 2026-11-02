@@ -17,7 +17,7 @@
  *
  * Pero una suma que cuadra NO es una prueba: 176 puede salir de conjuntos
  * distintos. Este script lo mide en vez de asumirlo, que es lo que exige
- * `PROTOCOLO_HALLAZGOS.md §1` antes de escribir código apoyado en la idea.
+ * `docs/proyecto/PROTOCOLO_HALLAZGOS.md §1` antes de escribir código apoyado en la idea.
  *
  * ## La trampa que este script NO da por resuelta
  *
@@ -29,7 +29,7 @@
  * que los tipos tienen espacio de ids propio — no que no sean la misma cosa.
  *
  * El script REPORTA. No concluye. La conclusión se escribe a mano en
- * `EVIDENCIA_APIS.md` después de leer la salida.
+ * `docs/apis/EVIDENCIA_APIS.md` después de leer la salida.
  *
  * ## Presupuesto de rate limit
  *
@@ -239,7 +239,7 @@ async function main(): Promise<void> {
   );
   console.log(
     "\nNada de esto fija la semántica del tenant real de la clínica: es el " +
-      "sandbox, o sea clase A′ (`PROTOCOLO_HALLAZGOS.md`). Un catálogo de " +
+      "sandbox, o sea clase A′ (`docs/proyecto/PROTOCOLO_HALLAZGOS.md`). Un catálogo de " +
       "pruebas puede no tener un tipo que en producción sí exista.",
   );
 }

@@ -16,7 +16,7 @@ Cada endpoint lleva una marca de procedencia. **No mezcles los niveles al escrib
 | **[DOC]** | Recuperado literalmente de la documentación oficial de Siigo el 2026-09-09. Tabla de campos, ejemplo cURL y/o respuesta completos |
 | **[SDK]** | Ruta y verbo confirmados en el SDK oficial `SiigoSAS/siigo_sdk_javascript` (generado con OpenAPI desde el contrato real). La ruta es fiable; **los campos no están verificados aquí** |
 | **[TER]** | Confirmado en clientes de terceros ampliamente usados (MCP server `jdlar1/siigo-mcp` v3.2, SDKs de Python/PHP/Node). Fiable como indicio, **no como contrato** |
-| **[OBS]** | Comportamiento observado en llamadas reales del proyecto `fact_elect_vet` (`EVIDENCIA_APIS.md`). **Gana sobre la documentación cuando se contradicen** |
+| **[OBS]** | Comportamiento observado en llamadas reales del proyecto `fact_elect_vet` (`docs/apis/EVIDENCIA_APIS.md`). **Gana sobre la documentación cuando se contradicen** |
 
 **Advertencia importante sobre las dos URLs de documentación.** El proyecto guarda enlaces a `developers.siigolatam.com`, que **no responde**. El contenido vivo está en **`developers.siigo.com/docs/siigoapi/`**. La documentación también aparece en `siigoapi.docs.apiary.io`, que es la versión antigua y requiere JavaScript.
 
@@ -901,7 +901,7 @@ Catálogos auxiliares: `GET /v1/expenses` (conceptos de gasto para ajustes) y `G
 | `payment {id, value}` | **Un objeto, una sola forma de pago.** `id` = «medio de pago con cuenta contable que no maneja vencimiento»; `value` ≤ 2 decimales |
 | `cost_center`, `currency`, `observations` | Opcionales |
 
-Respuesta documentada con `balance` («Saldo del recibo de caja»); en producción **no viene** [OBS `EVIDENCIA_APIS.md` §1.18].
+Respuesta documentada con `balance` («Saldo del recibo de caja»); en producción **no viene** [OBS `docs/apis/EVIDENCIA_APIS.md` §1.18].
 El blueprint define además `PaymentDocument` (`prefix` «Comprobante a cruzar, si el cliente tiene anticipos»,
 `consecutive`, `quote`) **sin que ninguna petición lo referencie**: no usar hasta que soporte diga con qué propiedad.
 
@@ -1296,7 +1296,7 @@ Qué usa hoy el proyecto, de los 68 endpoints disponibles:
 - **SDK oficial** `github.com/SiigoSAS/siigo_sdk_javascript` — generado con OpenAPI desde el contrato real. Fuente de las 46 rutas marcadas **[SDK]**
 - **MCP server** `github.com/jdlar1/siigo-mcp` v3.2.0 — 75 herramientas. Fuente de los endpoints más recientes marcados **[TER]**: cotizaciones, documentos soporte, recibos de pago, lote de facturas, y los catálogos `cities`, `id-types`, `fiscal-responsibilities`, `expenses`, `misc-income`
 - **SDKs de terceros**: `siigo-python` (GearPlug), `siigo-api-node`, `srdorado/siigo-client-php`
-- **`EVIDENCIA_APIS.md`** del proyecto — fuente de todo lo marcado **[OBS]**
+- **`docs/apis/EVIDENCIA_APIS.md`** del proyecto — fuente de todo lo marcado **[OBS]**
 
 ### Lo que no pude verificar y no voy a inventar
 

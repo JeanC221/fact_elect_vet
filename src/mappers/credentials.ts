@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Pure credentials layer (no side effects, no HTTP, no crypto).
  * Runtime validation for the admin credentials form + environment mode toggle.
- * Per 01_PROJECT_REQUIREMENTS §2.1: secret VALUES are never persisted to
+ * Per docs/proyecto/PROJECT_REQUIREMENTS.md §2.1: secret VALUES are never persisted to
  * localStorage — only the environment `mode` and per-field `configured` flags.
  */
 

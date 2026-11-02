@@ -9,6 +9,10 @@ repo — ese desfase ya provocó que un agente leyera un `.clinerules` obsoleto 
 varias sesiones. Se conservan aquí para poder trazar **por qué** se decidió cada
 cosa, no **qué** hay que hacer.
 
+**Rutas.** Los archivos de la raíz que se citan aquí (`.clinerules`, `0X_*.md`,
+`PROJECT_STATE.md`, `API_*.md`, `EVIDENCIA_APIS.md`, `PROTOCOLO_HALLAZGOS.md`) se
+movieron a `docs/` el 2026-11-02. Equivalencias en `docs/README.md`.
+
 | Archivo | Qué es | Estado |
 |---|---|---|
 | `AUDITORIA_PROYECTO_2026-09-09.md` | Auditoría de proceso, gobernanza e infraestructura sobre `81b1003`. 22 hallazgos | Fusionada |

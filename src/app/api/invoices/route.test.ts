@@ -1946,7 +1946,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     }
 
     const invoiceCalls = (calls: URL[]) => calls.filter((u) => u.pathname.endsWith("/invoice/"));
-    /** Provet's documented weight: ceil(page_size / 50) per request (EVIDENCIA_APIS.md §2.4). */
+    /** Provet's documented weight: ceil(page_size / 50) per request (docs/apis/EVIDENCIA_APIS.md §2.4). */
     const invoiceWeight = (calls: URL[]) => invoiceCalls(calls).reduce((w, u) => w + Math.ceil(Number(u.searchParams.get("page_size") ?? "50") / 50), 0);
 
     async function emit(history: number, honorFilters = true, creditNoteTotal = -EXPECTED_TOTAL) {

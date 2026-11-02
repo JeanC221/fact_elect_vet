@@ -26,7 +26,7 @@
  * Únicas excepciones, ambas valores de catálogo/enumerados y no personales: los
  * `code` de `/v1/id-types` y `/v1/fiscal-responsibilities` (listas cortas, tope
  * 40) y los valores de `customer_type` de Provet (0–9). Aun así, revise la salida
- * antes de pegarla en EVIDENCIA_APIS.md.
+ * antes de pegarla en docs/apis/EVIDENCIA_APIS.md.
  *
  * ---------------------------------------------------------------------------
  * PRESUPUESTO DE RATE LIMIT (producción 100 peticiones/min por empresa;

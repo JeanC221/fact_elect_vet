@@ -3,16 +3,16 @@
 > **Capturado el 2026-09-16** desde `developers.provetcloud.com/restapi/`, más
 > `support.provet.cloud` para el comportamiento de notas crédito en la UI.
 >
-> **Por qué existe este archivo.** `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`
+> **Por qué existe este archivo.** `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`
 > capturó el **esquema OpenAPI**: endpoints, tipos, filtros declarados. No
 > capturó las **guías de uso**, donde viven los enums de negocio, las
 > convenciones y los flujos correctos. La consecuencia se pagó durante once
 > sesiones: hallazgos tratados como "NO VERIFICADO" que estaban publicados.
-> El propio `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` lista las URLs de estas
+> El propio `docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md` lista las URLs de estas
 > guías en su línea 2581, como recurso pendiente, y nadie las abrió.
 >
 > **Clase de evidencia: DOCUMENTADO.** Ver la enmienda a la regla de clases en
-> `EVIDENCIA_APIS.md`: la medición gana para el *shape* de una respuesta; la
+> `docs/apis/EVIDENCIA_APIS.md`: la medición gana para el *shape* de una respuesta; la
 > documentación gana para el *significado* (enums, convenciones, ciclo de
 > vida), salvo medición contra datos reales de la clínica. El tenant sandbox
 > es la demo US de 2021 y no es fuente autoritativa de semántica.
@@ -55,7 +55,7 @@
 Los pagos **solo** se registran contra facturas en estado `3`. Intentarlo
 sobre una Draft o Voided devuelve error de validación.
 
-> **Esto falsifica `EVIDENCIA_APIS.md §2.8(f)`**, que dice "no hay evidencia
+> **Esto falsifica `docs/apis/EVIDENCIA_APIS.md §2.8(f)`**, que dice "no hay evidencia
 > del estado 99 = anulada, no usar `status` como marcador de anulación". La
 > auditoría anterior tenía razón; se retiró midiendo cuatro filas del tenant
 > demo en vez de leer la doc.
@@ -419,7 +419,7 @@ eventos). Los cuatro publicados son de planes de salud y no aplican acá.
 
 ## 7. Permisos — claves exactas
 
-**Esto corrige el pendiente de `PROJECT_STATE.md`**, que dice pedir "el
+**Esto corrige el pendiente de `docs/PROJECT_STATE.md`**, que dice pedir "el
 permiso `Settings`" como **una sola** petición. Son claves distintas:
 
 | Qué se necesita | Permiso | Clave | Estado sandbox |
@@ -432,7 +432,7 @@ permiso `Settings`" como **una sola** petición. Son claves distintas:
 
 **Concedidos el 2026-09-18 en el tenant sandbox (Provet Cloud ID 9174)**, medido
 con `scripts/verificar-permisos-provet.ts` y `scripts/verificar-lock-date.ts`.
-Evidencia en `EVIDENCIA_APIS.md §2.11-bis`.
+Evidencia en `docs/apis/EVIDENCIA_APIS.md §2.11-bis`.
 
 **En producción (Provet Cloud ID 5904) NO está medido** — es otra plantilla de
 permisos y no hay credenciales de producción todavía. No dar por hecho que los

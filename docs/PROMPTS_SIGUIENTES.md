@@ -1,9 +1,16 @@
 # Prompts para las siguientes fases (2026-10-14)
 
 Cada prompt va en una sesión nueva (`/clear` antes). Contexto común: `docs/AUDIT_REPORT.md` (§2 roadmap y decisión de
-hosting), `PROJECT_STATE.md`, `README.md`. Rama de trabajo: la que asigne la sesión; **merge a `main` = despliegue a
+hosting), `docs/PROJECT_STATE.md`, `README.md`. Rama de trabajo: la que asigne la sesión; **merge a `main` = despliegue a
 producción y solo con el «mergea» explícito de Jean**. Gates: `npx tsc --noEmit`, `npx vitest run`,
 `env -u NODE_ENV npx next build`. Commits semánticos. Nunca pegar secretos en el chat.
+
+> **Rutas renombradas el 2026-11-02.** Los prompts de abajo se escribieron antes y pueden citar nombres viejos:
+> `.clinerules` → `docs/proyecto/AGENT_DIRECTIVES.md` · `0X_*.md` → `docs/proyecto/` sin prefijo ·
+> `PROTOCOLO_HALLAZGOS.md` → `docs/proyecto/` · `API_*.md` y `EVIDENCIA_APIS.md` → `docs/apis/` ·
+> `PROJECT_STATE.md` → `docs/PROJECT_STATE.md`. **`AGENTS.md` nunca existió en el repo:** donde un prompt diga
+> «Lee AGENTS.md», léase `docs/proyecto/AGENT_DIRECTIVES.md`; las reglas de Next 16 están en
+> `node_modules/next/dist/docs/`. Tabla completa: `docs/README.md`.
 
 ---
 
@@ -132,7 +139,7 @@ Barranquilla: Provet Cloud → Siigo → DIAN). Lo funcional está terminado y a
 QUÉ QUIERE JEAN
 - Debe verse como lo que es: una app de facturación para una clínica, del tipo software hospitalario / utilidad
   clínica: sobria, clara, sin adornos ni decoración, información justa y legible. Misma identidad que hoy
-  (03_UI_UX_DESIGN_SPEC.md «Enterprise Clinical Utility»: #F4F6F8 / #FFFFFF / #1A202C / #5A6A85 / #0052CC, alta
+  (docs/proyecto/UI_UX_DESIGN_SPEC.md «Enterprise Clinical Utility»: #F4F6F8 / #FFFFFF / #1A202C / #5A6A85 / #0052CC, alta
   densidad, sin scroll de página, paginación explícita). NO es un rediseño: misma estructura, mismas pantallas, misma
   ubicación de cada acción; las recepcionistas no deben re-aprender.
 - MÁS AMIGABLE para recepción y para la dueña (Andrea): menos dudas, menos errores humanos, lenguaje claro en
@@ -330,7 +337,7 @@ crítico (si algo del plan es riesgoso, dilo), sin relleno, nunca inventar.
 
 ```
 Modelo: Opus. SOLO PLANIFICACIÓN Y MEDICIÓN: no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
-Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; EVIDENCIA_APIS.md §1.18 y §1.19.
+Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; docs/apis/EVIDENCIA_APIS.md §1.18 y §1.19.
 
 Decisión de la dueña (2026-10-21): quiere que la app lea lo facturado en Provet y lo pase a Siigo, y que, si es viable,
 la app haga también el RECIBO DE CAJA (el que hoy se ve en Siigo Nube) y la factura electrónica, todo en la misma app.
@@ -439,7 +446,7 @@ NODE_ENV npx next build. Commits semánticos, push y PR. Tono con Jean: ultra-di
 
 ```
 Modelo: Opus. SOLO INVESTIGACIÓN Y MEDICIÓN: no tocar src/. fact_elect_vet (Provet Cloud → Siigo Nube → DIAN).
-Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; EVIDENCIA_APIS.md §1.18 y §1.19;
+Lee AGENTS.md y docs/AUDIT_REPORT.md §17, §18 (incluido §18.9b) y §19; docs/apis/EVIDENCIA_APIS.md §1.18 y §1.19;
 docs/PROMPTS_SIGUIENTES.md §P (contexto previo: caminos C1 y C2; lo que sigue lo REEMPLAZA y lo amplía).
 
 CONTEXTO (2026-10-26, hablado con la dueña)

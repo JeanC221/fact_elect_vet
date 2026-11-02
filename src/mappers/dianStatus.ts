@@ -5,7 +5,7 @@ import { KNOWN_INVOICE_STATUSES } from "@/mappers/invoiceHistory";
  * Task 11.4 — pure rules of the DIAN status refresh (docs/AUDIT_REPORT.md
  * §10.1-C/E, §10.2-D). No I/O. Fail-closed: only a documented `stamp.status`
  * ever writes, and nothing is inferred from an absent, unknown or error read.
- * [DOC] `API_SIIGO_REFERENCIA_COMPLETA.md` «Estados de factura electrónica».
+ * [DOC] `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` «Estados de factura electrónica».
  */
 export type DianDocumentKind = "invoice" | "credit_note" | "partial_credit_note";
 

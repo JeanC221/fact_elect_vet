@@ -8,7 +8,7 @@ import { historyRepairNeedsReview } from "@/mappers/historyRepairOutcome";
  * response parsing, status wording, and how each API failure is explained to
  * the admin — lives here so it is covered by the node-environment Vitest suite
  * (this repo has no jsdom/RTL, by convention: see the Task 5.1 note in
- * PROJECT_STATE.md).
+ * docs/PROJECT_STATE.md).
  *
  * Why the panel exists at all: releasing a claim is the only way to unwedge a
  * consultation left `pending` by a dead lambda or `unknown` by a timeout, and

@@ -9,7 +9,7 @@
  *
  * Siempre `stamp.send: false` y `mail.send: false`: no se timbra ante la DIAN ni se
  * envía correo. Aun así CREA facturas (y terceros) de prueba en un sandbox
- * COMPARTIDO (EVIDENCIA_APIS.md §1.6): solo datos inventados, nunca reales.
+ * COMPARTIDO (docs/apis/EVIDENCIA_APIS.md §1.6): solo datos inventados, nunca reales.
  *
  * GUARDA DE SEGURIDAD: se niega a correr salvo que SIIGO_SANDBOX_MODE=true y el
  * usuario termine en @siigoapi.com (cuenta pública de sandbox). Con credenciales de
@@ -25,7 +25,7 @@
  * 6,5 s entre peticiones (≈ 9/min). Se detiene en el primer 4xx inesperado de un
  * catálogo y NUNCA reintenta un 4xx. Ahí el informe sigue con lo que haya.
  *
- * Datos de ciudad/responsabilidad: los DOCUMENTADOS (API_SIIGO_REFERENCIA_COMPLETA.md
+ * Datos de ciudad/responsabilidad: los DOCUMENTADOS (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md
  * §5.1/§3.2): Bogotá {Co, 11, 11001}, Medellín {Co, 05, 05001}, `R-99-PN`.
  *
  * Sin alias `@/` ni imports de `src/`. Progreso por stderr, informe por stdout.

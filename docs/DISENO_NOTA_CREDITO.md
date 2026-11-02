@@ -1,6 +1,6 @@
 # Diseño — emisión automática de notas crédito
 
-> **Estado: IMPLEMENTADO 2026-09-22 (sesión 19) — ver `PROJECT_STATE.md` →
+> **Estado: IMPLEMENTADO 2026-09-22 (sesión 19) — ver `docs/PROJECT_STATE.md` →
 > `### Resolved — sesión 19, C-19` para lo que cambió respecto de este diseño
 > (guards cruzados con C-10, `amount_cents`, cierre de §8.2).** Texto original:
 > **Estado: PROPUESTA DE DISEÑO. No implementado. No es fuente de verdad de
@@ -197,7 +197,7 @@ igual y no se toca**. El nuevo cubre el caso parcial.
 | `customer` | El mismo de la factura original, desde su `form_snapshot` |
 | `items` | **Solo las filas acreditadas**, resueltas por `credited_invoicerow` |
 | `payments` | Un pago, por el valor de la NC, con el método de la factura original |
-| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `.clinerules §3` |
+| `stamp.send` | **Siempre `true`** (Resolución DIAN 000042). Excepción a `docs/proyecto/AGENT_DIRECTIVES.md §3` |
 | `observations` | Opcional, **cap 500 caracteres** |
 
 ### La única transformación de signo permitida
@@ -221,7 +221,7 @@ destino lo exige y el documento de destino ya es, por naturaleza, la reversión.
 2. Signos mezclados dentro de una misma NC → **lanzar**. Bajo el modelo nativo no
    debería ocurrir; si ocurre, es edición manual y no se adivina. *(Medido: las NC
    `#6` y `#12` del tenant demo tienen esta forma — ver
-   `PROTOCOLO_HALLAZGOS.md §3`.)*
+   `docs/proyecto/PROTOCOLO_HALLAZGOS.md §3`.)*
 3. Σ(items) ≠ Σ(payments) → **lanzar**. Siigo rechaza el descuadre igual.
 4. El valor de la NC excede el de la factura original → **lanzar**. *(Medido en
    el demo: un abono de 125.00 qty 2 contra una línea de 62.50 qty 1.)*
@@ -249,7 +249,7 @@ mappers puros, una tabla y UI.
 
 ---
 
-## 8. Decisiones — CERRADAS el 2026-09-22 (ver `prompt_sesion_19.md` y `PROJECT_STATE.md`)
+## 8. Decisiones — CERRADAS el 2026-09-22 (ver `prompt_sesion_19.md` y `docs/PROJECT_STATE.md`)
 
 > §8.2 lo decidió Jean, **pendiente de confirmar con la dueña**. La reversión total
 > **posterior** a la factura va por Anular (C-10); la previa no emite nada, y desde la
@@ -298,6 +298,6 @@ diseño cubre solo las NC parciales.
 - **No adivina el motivo DIAN.** Lo sugiere; lo confirma un humano.
 - **No representa una línea negativa dentro de una factura de Siigo.** Siigo no
   tiene esa representación y no se va a inventar una.
-- **No se diseña contra las formas del tenant demo** (`PROTOCOLO_HALLAZGOS.md
+- **No se diseña contra las formas del tenant demo** (`docs/proyecto/PROTOCOLO_HALLAZGOS.md
   §3`). Las NC con total positivo (`#6`, `#12`) y el abono que excede su línea
   **se bloquean fail-loud**, no se modelan.

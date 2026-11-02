@@ -1,9 +1,9 @@
 # H-16 — Catálogo maestro de Provet como fuente del mapeo
 
 > Escrito el 2026-09-18, **antes de tocar código**, según la compuerta de
-> evidencia de `PROTOCOLO_HALLAZGOS.md §1`.
+> evidencia de `docs/proyecto/PROTOCOLO_HALLAZGOS.md §1`.
 >
-> Evidencia que lo sostiene: `EVIDENCIA_APIS.md §2.3`, §2.11-bis y la medición
+> Evidencia que lo sostiene: `docs/apis/EVIDENCIA_APIS.md §2.3`, §2.11-bis y la medición
 > de `scripts/medir-catalogo-item.ts` del 2026-09-18.
 
 ## 1. Qué problema resuelve — y no es el que parecía
@@ -64,7 +64,7 @@ empeorado un problema abierto. Una llamada lo evita.
   paneles y no aparecen en `/item/`, este diseño se queda corto: se detecta
   comparando el conteo de `/item/` contra la suma de los tipos en el tenant real.
 - **Es clase A′.** Sandbox, no el tenant de la clínica
-  (`PROTOCOLO_HALLAZGOS.md`).
+  (`docs/proyecto/PROTOCOLO_HALLAZGOS.md`).
 - **`/item/` no trae los campos propios de cada tipo** — sin `active_substance`,
   `is_antibiotic`, `dispense_fee`, `unit`, `manufacturer`,
   `minimum_dosage_units`. Para mapear a Siigo no hacen falta: `id`, `code`,

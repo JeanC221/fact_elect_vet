@@ -200,7 +200,7 @@ export const provetInvoiceRowRawSchema = z
      * Authoritative tax-inclusive line amount. The only field to bill from.
      *
      * No `.default(0)`: measured live against the sandbox tenant (223 of 223
-     * invoicerows, 2026-09-15, ver EVIDENCIA_APIS.md), zero rows omit this
+     * invoicerows, 2026-09-15, ver docs/apis/EVIDENCIA_APIS.md), zero rows omit this
      * key. A future row missing it fails loudly instead of fabricating a
      * `0` that would under-bill silently — `0` is still accepted when the
      * key IS present (legitimate discount/adjustment rows, see C-2).
@@ -210,7 +210,7 @@ export const provetInvoiceRowRawSchema = z
     sum_vat: z.coerce.number().default(0),
     /**
      * C-19 — on a credit-note row, the ordinary-invoice row it credits (URI,
-     * `EVIDENCIA_APIS.md §2.8(a)`; documented in `API_PROVET_CLOUD_GUIAS.md
+     * `docs/apis/EVIDENCIA_APIS.md §2.8(a)`; documented in `docs/apis/API_PROVET_CLOUD_GUIAS.md
      * §1.4`, set explicitly by `partial_refund/`). `null` on ordinary rows.
      * `.catch(null)` is safe HERE and only here: a malformed value degrades to
      * "no link", which `analyzeProvetCreditNote` refuses loudly

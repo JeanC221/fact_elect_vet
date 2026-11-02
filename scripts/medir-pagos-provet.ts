@@ -37,7 +37,7 @@ const PAYMENT_PAGE_SIZE = 100;
 const MAX_PAYMENT_PAGES = 2;
 const REQUEST_BUDGET = 120;
 
-/** Enum publicado de `invoicepayment.payment_type` (API_PROVET_CLOUD_GUIAS.md §1.6). 8 = prepago (medido, §2.11-quinquies). */
+/** Enum publicado de `invoicepayment.payment_type` (docs/apis/API_PROVET_CLOUD_GUIAS.md §1.6). 8 = prepago (medido, §2.11-quinquies). */
 const ENUM_PAYMENT_TYPE: Record<number, string> = {
   0: "tarjeta",
   1: "efectivo",
