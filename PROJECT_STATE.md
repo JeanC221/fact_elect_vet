@@ -74,7 +74,8 @@ aplicados) se borraron del árbol; las citas que quedan en este archivo, en
 historial de git: `git show 968b12e:prompt_sesion_3.md`. Las salidas de medición
 que estaban en la raíz (`c18.md`, `medicion-t2.txt`, `medicion-h1.txt`) se
 movieron a `docs/evidencia/mediciones/`. El prompt vigente es
-`docs/PROMPTS_SIGUIENTES.md`.
+`docs/PROMPTS_SIGUIENTES.md`. También se retiró `docs/ui/antes/` (665 capturas
+«antes» de T14/T16; `docs/ui/despues/` se conserva): `git checkout 968b12e -- docs/ui/antes`.
 
 **La referencia válida de alcance es la columna `#` de este backlog.** Si un
 prompt y esta tabla se contradicen sobre a qué sesión pertenece un hallazgo,
