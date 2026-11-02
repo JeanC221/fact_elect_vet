@@ -18,6 +18,10 @@
 > retirados**; se conservan solo para rastrear el origen. La numeración válida es
 > la columna `#` del backlog consolidado.
 >
+> **Rutas.** Los archivos de la raíz que se citan aquí (`.clinerules`, `0X_*.md`,
+> `PROJECT_STATE.md`, `API_*.md`, `EVIDENCIA_APIS.md`, `PROTOCOLO_HALLAZGOS.md`) se
+> movieron a `docs/` el 2026-11-02. Equivalencias en `docs/README.md`.
+>
 > **Lo que NO se movió y sigue en `PROJECT_STATE.md`:** el backlog consolidado,
 > las decisiones de plataforma, **todos los `### Resolved`** (son evidencia
 > medida, no changelog), `## Current State (verified …)` con sus gates de

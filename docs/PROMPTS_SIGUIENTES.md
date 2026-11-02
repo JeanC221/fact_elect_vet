@@ -5,6 +5,13 @@ hosting), `docs/PROJECT_STATE.md`, `README.md`. Rama de trabajo: la que asigne l
 producción y solo con el «mergea» explícito de Jean**. Gates: `npx tsc --noEmit`, `npx vitest run`,
 `env -u NODE_ENV npx next build`. Commits semánticos. Nunca pegar secretos en el chat.
 
+> **Rutas renombradas el 2026-11-02.** Los prompts de abajo se escribieron antes y pueden citar nombres viejos:
+> `.clinerules` → `docs/proyecto/AGENT_DIRECTIVES.md` · `0X_*.md` → `docs/proyecto/` sin prefijo ·
+> `PROTOCOLO_HALLAZGOS.md` → `docs/proyecto/` · `API_*.md` y `EVIDENCIA_APIS.md` → `docs/apis/` ·
+> `PROJECT_STATE.md` → `docs/PROJECT_STATE.md`. **`AGENTS.md` nunca existió en el repo:** donde un prompt diga
+> «Lee AGENTS.md», léase `docs/proyecto/AGENT_DIRECTIVES.md`; las reglas de Next 16 están en
+> `node_modules/next/dist/docs/`. Tabla completa: `docs/README.md`.
+
 ---
 
 ## C — Corte a producción (Opus)

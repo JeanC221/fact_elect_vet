@@ -77,6 +77,25 @@ movieron a `docs/evidencia/mediciones/`. El prompt vigente es
 `docs/PROMPTS_SIGUIENTES.md`. También se retiró `docs/ui/antes/` (665 capturas
 «antes» de T14/T16; `docs/ui/despues/` se conserva): `git checkout 968b12e -- docs/ui/antes`.
 
+**Documentación movida de la raíz a `docs/` el 2026-11-02.** Si un prompt, un
+comentario o un archivo histórico cita el nombre viejo, el archivo es hoy:
+
+| Nombre viejo (raíz) | Ruta actual |
+| :--- | :--- |
+| `.clinerules` | `docs/proyecto/AGENT_DIRECTIVES.md` |
+| `01_PROJECT_REQUIREMENTS.md` | `docs/proyecto/PROJECT_REQUIREMENTS.md` |
+| `2_AGENT_WORKFLOW_RULES.md` (a veces citado `02_…`) | `docs/proyecto/AGENT_WORKFLOW_RULES.md` |
+| `03_UI_UX_DESIGN_SPEC.md` | `docs/proyecto/UI_UX_DESIGN_SPEC.md` |
+| `PROTOCOLO_HALLAZGOS.md` | `docs/proyecto/PROTOCOLO_HALLAZGOS.md` |
+| `API_PROVET_CLOUD_GUIAS.md`, `API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`, `API_SIIGO_REFERENCIA_COMPLETA.md`, `EVIDENCIA_APIS.md` | `docs/apis/` (mismo nombre) |
+| `PROJECT_STATE.md` | `docs/PROJECT_STATE.md` (este archivo) |
+| `AGENTS.md` (citado en `docs/PROMPTS_SIGUIENTES.md`) | **Nunca existió.** Reglas del proyecto: `docs/proyecto/AGENT_DIRECTIVES.md`; las de Next 16: `node_modules/next/dist/docs/` |
+
+Las referencias vivas (este archivo, `docs/AUDIT_REPORT.md`, `docs/proyecto/`,
+`docs/apis/`, `src/`, `scripts/`) ya usan la ruta nueva. `docs/CHANGELOG_SESIONES.md`,
+`docs/audits/` y `docs/evidencia/` conservan la de su fecha. Índice completo:
+`docs/README.md`.
+
 **La referencia válida de alcance es la columna `#` de este backlog.** Si un
 prompt y esta tabla se contradicen sobre a qué sesión pertenece un hallazgo,
 gana esta tabla. Un hallazgo **nunca** se renumera para que cuadre con el
@@ -1629,6 +1648,17 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   después?) y **P2 sin medir**; falta verificar el disparo `schedule` del workflow y el correo de fallo. 2.549 tests.
 
 ## Last Update
+
+### Limpieza de la raíz — documentación a `docs/` (2026-11-02)
+- La raíz queda con `README.md` y los archivos que el tooling exige ahí (`package*.json`, `tsconfig.json`,
+  `next.config.js`, `postcss.config.js`, `tailwind.config.ts`, `vitest.config.ts`, `vercel.json`, `next-env.d.ts`,
+  `.env.example`, `.gitignore`). Gobernanza → `docs/proyecto/`, APIs → `docs/apis/`, este archivo → `docs/`.
+  Tabla de equivalencias en `## Current State` (arriba) y en `docs/README.md` (índice nuevo).
+- Sin cambios de comportamiento: en `src/` y `scripts/` solo cambian comentarios, el texto de un `ProvetApiError`
+  y salidas de consola. `docs/SQL_*.sql` no se mueven (los tests y `scripts/medir-memoria/` los leen por ruta).
+- Abierto: `docs/proyecto/AGENT_DIRECTIVES.md` no lo carga ningún agente por sí solo (antes tampoco: `.clinerules`
+  solo lo lee Cline). Pasarlo a `.claude/CLAUDE.md` exige recortarlo antes (Plan Mode y «archivos completos» chocan
+  con Claude Code). Pendiente de decisión de Jean.
 
 ### Fase F — facturas hechas fuera de la app: documentación (2026-10-21, microtarea F.9)
 - `docs/CORTE_PRODUCCION.md`: **C-10b «Fijar fecha de corte»** antes de C-11; C-11/C-14/C-15 dependen de F.1–F.8 en `main`

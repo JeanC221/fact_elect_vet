@@ -23,6 +23,9 @@ Orden de lectura obligatorio para agentes: el definido en `docs/proyecto/AGENT_D
 | `UI_UX_DESIGN_SPEC.md` | `03_UI_UX_DESIGN_SPEC.md` | Especificación de UI clínica |
 | `PROTOCOLO_HALLAZGOS.md` | `PROTOCOLO_HALLAZGOS.md` | Triage antes de escribir cualquier guard |
 
+`AGENTS.md`, citado en varios prompts de `docs/PROMPTS_SIGUIENTES.md`, **nunca existió** en el repo:
+sus reglas son las de `AGENT_DIRECTIVES.md`; las de Next 16 están en `node_modules/next/dist/docs/`.
+
 ## APIs de terceros — `docs/apis/`
 
 | Archivo | Para qué |
