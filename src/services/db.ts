@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { attachDatabasePool } from "@vercel/functions";
+import { overridingDatabaseUrlParams, overridingParamsMessage } from "@/mappers/databaseUrl";
 
 /**
  * Shared Postgres connection pool (Supabase, transaction-mode pooler on :6543).
@@ -55,6 +56,9 @@ export function createPool(): Pool {
   //
   // Do NOT set `rejectUnauthorized: false` — that disables certificate
   // verification entirely and exposes the connection to MITM interception.
+  // F-04 — the URL must not carry parameters that pg would apply OVER `ssl` below.
+  const overriding = overridingDatabaseUrlParams(connectionString);
+  if (overriding.length > 0) throw new Error(overridingParamsMessage(overriding, "la app"));
   const caCert = process.env.SUPABASE_DB_CA_CERT;
   if (!caCert) {
     throw new Error(

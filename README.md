@@ -247,8 +247,8 @@ No hay login compartido: cada persona entra con su cuenta. La primera se crea co
 | Variable | Obligatoria | La lee | Para qué |
 |---|---|---|---|
 | `JWT_SECRET` | sí | `src/services/jwt.ts`, `auth.ts` | Clave HMAC-SHA256 del token de sesión (≥ 16 caracteres) |
-| `DATABASE_URL` | sí | `src/services/db.ts` | Cadena de conexión Postgres (Supabase) |
-| `SUPABASE_DB_CA_CERT` | prod | `src/services/db.ts`, `scripts/usuarios.ts` | Certificado CA (PEM) para TLS estricto con la base |
+| `DATABASE_URL` | sí | `src/services/db.ts` | Cadena de conexión Postgres (Supabase), **sin** `?sslmode=`/`?ssl=`/`?host=` (el pool se niega: pg los aplicaría sobre el TLS verificado) |
+| `SUPABASE_DB_CA_CERT` | sí | `src/services/db.ts`, `scripts/usuarios.ts` | Certificado CA (PEM) para TLS estricto con la base |
 | `SIIGO_USERNAME` | sí | `src/services/siigoAuth.ts` | Usuario API de Siigo |
 | `SIIGO_ACCESS_KEY` | sí | `src/services/siigoAuth.ts` | Access key de la API de Siigo |
 | `SIIGO_PARTNER_ID` | sí | `src/services/siigoAuth.ts` | Cabecera `Partner-Id` de toda petición a Siigo (3–100 caracteres alfanuméricos; Siigo bloquea valores ficticios) |
