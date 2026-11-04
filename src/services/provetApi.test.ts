@@ -119,6 +119,29 @@ describe("fetchConsultations", () => {
     expect(secondCallUrl).toBe("https://api.provet.test/consultation?page=2");
   });
 
+  /**
+   * Audit 2026-11-04 (F-06) — `next` comes from the response body and is fetched
+   * with `Authorization: Bearer <token>`. Provet documents it as an absolute
+   * https URL on the API's own host (API_PROVET_CLOUD_REFERENCIA_COMPLETA.md,
+   * paginated envelope). Any other origin — another host, or plain http — would
+   * hand the OAuth token to whoever answers there: refused before the request.
+   */
+  it.each([
+    ["another host", "https://evil.example/consultation/?page=2"],
+    ["a downgrade to http on the same host", "http://api.provet.test/consultation/?page=2"],
+    ["another port", "https://api.provet.test:8443/consultation/?page=2"],
+  ])("F-06 — never follows a next link to %s: the token is not sent, the read fails loudly", async (_label, next) => {
+    fetchMock.mockResolvedValueOnce(
+      fakeRes({ count: 2, next, previous: null, results: [
+        { id: "C-1", client: "CL-1", patients: [], status: "finished", created: "2026-08-01T00:00:00Z", modified: "2026-08-01T00:00:00Z" },
+      ] }),
+    );
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProvetApiError);
+    expect((err as ProvetApiError).code).toBe("invalid_next_link");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("stops after a safety cap instead of looping forever on a malformed next chain", async () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(fakeRes({ count: 1, next: url + "&x=1", previous: null, results: [
