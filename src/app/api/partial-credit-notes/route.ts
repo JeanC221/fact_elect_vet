@@ -159,7 +159,8 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
     const rows = await fetchInvoiceRowsForInvoices(rowIds, token, deadline);
     analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
-    invoiceTotalCents = originalInvoice ? toCents(originalInvoice.total_with_vat) : 0;
+    // F-05 — a missing total is refused by the analysis (`missing_total`) before this value is used.
+    invoiceTotalCents = originalInvoice?.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);

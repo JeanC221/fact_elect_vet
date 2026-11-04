@@ -8,7 +8,7 @@ import { formatClaimAge } from "@/mappers/invoiceClaimsAdmin";
  */
 
 const provetInvoiceSchema = z
-  .object({ id: z.string().min(1), number: z.string().nullable(), total: z.number() })
+  .object({ id: z.string().min(1), number: z.string().nullable(), total: z.number().nullable() })
   .nullable();
 
 const baseRowSchema = z.object({
@@ -62,9 +62,9 @@ export function describeProvetInvoice(
   row: Pick<StalePendingWire, "provetInvoice" | "multipleProvetInvoices" | "hasCreditNote">,
 ): string {
   const inv = row.provetInvoice;
-  const total = inv ? inv.total.toLocaleString("es-CO", { maximumFractionDigits: 2 }) : "";
+  const total = inv?.total == null ? "sin total en Provet" : `$ ${inv.total.toLocaleString("es-CO", { maximumFractionDigits: 2 })}`;
   return [
-    inv ? `factura Provet #${inv.number ?? inv.id} · $ ${total}` : "sin factura en Provet",
+    inv ? `factura Provet #${inv.number ?? inv.id} · ${total}` : "sin factura en Provet",
     row.multipleProvetInvoices ? "varias facturas en Provet" : null,
     row.hasCreditNote ? "con nota crédito en Provet" : null,
   ].filter(Boolean).join(" · ");

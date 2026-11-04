@@ -1569,6 +1569,17 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 
+    it("F-05 — a Provet invoice without total_with_vat is refused by name (409 provet_total_missing): no claim, no Siigo, never compared against 0 or the VAT-exclusive `total`", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([{ ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), total_with_vat: null }]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("provet_total_missing");
+      expect(json.error.message).toContain(CONSULTATION_ID);
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
     it("returns 409 ambiguous_consultation_invoice when Provet reports more than one non-credit-note invoice — fails loud rather than guessing which is authoritative", async () => {
       vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([
         provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL),

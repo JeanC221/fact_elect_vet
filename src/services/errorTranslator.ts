@@ -553,6 +553,8 @@ export function translateSiigoError(error: unknown): TranslatedError {
       error.code === "emission_created_unreadable" ||
       error.code === "annulment_created_unreadable" ||
       error.code === "credit_note_created_unreadable" ||
+      // F-05 — Provet sent no total with VAT: «revísela en Provet Cloud», never «verify the data».
+      error.code === "provet_total_missing" ||
       // M.4 — raised in the browser; the message is already the whole explanation.
       error.code === EMISSION_RESPONSE_LOST_CODE ||
       error.code === CREDIT_NOTE_RESPONSE_LOST_CODE ||

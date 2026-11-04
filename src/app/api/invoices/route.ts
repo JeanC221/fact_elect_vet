@@ -39,6 +39,8 @@ import {
   AmbiguousConsultationInvoiceError,
   InvoiceNotFinalizedError,
   isFinalizedProvetInvoice,
+  provetInvoiceTotal,
+  ProvetTotalMissingError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
 import { opaqueError } from "@/services/routeErrors";
@@ -595,7 +597,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         throw new BeforeBillingStartError(consultationId, cutoff);
       }
     }
-    const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
+    // F-05 — `null` throws by name (409); never 0, never the VAT-exclusive `total`.
+    const provetTotal = provetInvoiceTotal(ordinaryInvoice, consultationId);
     const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
     // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
@@ -888,6 +891,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
+    }
+    if (err instanceof ProvetTotalMissingError) {
+      return NextResponse.json({ error: { code: "provet_total_missing", message: err.message } }, { status: 409 });
     }
     if (err instanceof BeforeBillingStartError) {
       return NextResponse.json({ error: { code: "before_billing_start", message: err.message } }, { status: 409 });

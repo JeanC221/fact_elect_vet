@@ -225,7 +225,10 @@ export function buildQueueFromProvet(
     //    Only `Infinity` reaches this point; `NaN` is already rejected by
     //    `provetInvoiceRowRawSchema`, which fails the whole page fetch.
     const list = itemsByConsultation.get(cid) ?? [];
-    list.push({ code: invoiceRowItemCode(r, list.length), name: r.name, quantity: r.quantity, lineTotal });
+    // F-05 — the quantity is display-only here: `toSiigoLine` bills every line as one unit at
+    // `sum_total` and `payloadLineBinding` binds quantity 1. A row Provet sent without one
+    // is shown as that one unit; the amount is still `sum_total`, verbatim.
+    list.push({ code: invoiceRowItemCode(r, list.length), name: r.name, quantity: r.quantity ?? 1, lineTotal });
     itemsByConsultation.set(cid, list);
   }
 
@@ -241,7 +244,9 @@ export function buildQueueFromProvet(
     const customer = queueCustomer(client);
     const { type: identificationType, number: identificationNumber } = inferIdentification(client, customer);
     const items = itemsByConsultation.get(con.id) ?? [];
-    const total = invoice?.total_with_vat ?? invoice?.total ?? 0;
+    // F-05 — never `total` (WITHOUT VAT). Missing ⇒ 0 here, so the row reads as not
+    // matching its lines (C-11) and the emission refuses it by name (`provet_total_missing`).
+    const total = invoice?.total_with_vat ?? 0;
     const hasCreditNote = creditNoteConsultationIds.has(con.id);
     return {
       id: con.id,

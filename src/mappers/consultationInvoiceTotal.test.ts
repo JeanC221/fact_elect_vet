@@ -4,6 +4,7 @@ import {
   hasRealCreditNote,
   NoInvoiceForConsultationError,
   AmbiguousConsultationInvoiceError,
+  ProvetTotalMissingError,
 } from "./consultationInvoiceTotal";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
 
@@ -24,6 +25,18 @@ function invoice(overrides: Partial<ProvetInvoiceRaw>): ProvetInvoiceRaw {
     ...overrides,
   };
 }
+
+describe("resolveConsultationInvoiceTotal — F-05 (audit 2026-11-04)", () => {
+  it("a missing total_with_vat throws by name: never 0, never the VAT-EXCLUSIVE `total`", () => {
+    const invoices = [invoice({ consultation: "C-9", total_with_vat: null, total: 100 })];
+    expect(() => resolveConsultationInvoiceTotal("C-9", invoices)).toThrow(ProvetTotalMissingError);
+    expect(() => resolveConsultationInvoiceTotal("C-9", invoices)).toThrow(/C-9/);
+  });
+
+  it("a real 0 total is a value, not a missing one", () => {
+    expect(resolveConsultationInvoiceTotal("C-9", [invoice({ consultation: "C-9", total_with_vat: 0 })])).toBe(0);
+  });
+});
 
 describe("resolveConsultationInvoiceTotal — C-12", () => {
   it("returns total_with_vat for the single non-credit-note invoice matching the consultation", () => {
