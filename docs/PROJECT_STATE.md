@@ -860,7 +860,7 @@ entre cada uno. El ZIP final de esta sesión (más abajo) reemplaza al
 | Migrar `invoice_claims` a `external_info` | Imposible: el campo no existe en `invoice` |
 | `ts-prune` como tarea recurrente | Falsos positivos con `z.infer` |
 | Las 2 filas `invoices` sin `claim` como tarea de código | Limpieza de datos del día del corte. SQL preparado |
-| Subir `@hookform/resolvers` a 5.x en la sesión 1 | Arrastra un bump de Zod, que valida todos los payloads de Siigo. Otra sesión |
+| Subir `@hookform/resolvers` a 5.x en la sesión 1 | Arrastra un bump de Zod, que valida todos los payloads de Siigo. Otra sesión. **Hecho el 2026-11-04 (F-15b, `476e101`): zod 4.6.7 + resolvers 5.9.2, con los cambios de semántica medidos** |
 
 ---
 
@@ -1668,26 +1668,24 @@ saltados · `next build` ✔ (36 rutas). Cierre: `tsc` 0 · `vitest` 197 (+7) / 
 | F-11 | 1 | `.gitignore` | 🟠 | Salidas documentadas por scripts sin ignorar: `cedula-provet.txt` (**cédulas**), `prueba-t9.txt`, `prueba-t10.txt`, `catalogos-t10.txt` | `src/test/scriptOutputsIgnored.test.ts` | `dcbaa36` |
 | F-12 | 8 | `src/services/sessionCookies.ts`, `README.md` | 🟡 | Comentario describía las credenciales por env y el claim `cv` (retirados en 8.20); versión de Next en README | — | `827c4da`, `a9d7506` |
 
-**Propuestos, NO aplicados (riesgo alto, fiscal o no verificable desde aquí):**
-- **F-04 (🟠) TLS de la base, `src/services/db.ts:66`.** `pg` 8.23 hace `Object.assign(config, parse(DATABASE_URL))`:
-  si la URL trae `sslmode=`/`sslrootcert`, **sustituye** el `ssl` explícito (CA + `rejectUnauthorized`). `require`/`verify-*`
-  ⇒ sin CA (falla ruidoso); `no-verify` ⇒ `rejectUnauthorized: false` **en silencio**; `disable` ⇒ sin TLS. Patch:
-  rechazar en `createPool` una URL con parámetros `ssl*`. No aplicado: si la URL de Vercel los trae hoy, el deploy tumba la
-  base. 👤 Comprobar primero que `DATABASE_URL` (Vercel y `BACKUP_DATABASE_URL`) no contiene `sslmode`.
-- **F-05 (🟠) `src/schemas/provetApi.ts:78-80,122,195`.** `total/total_vat/total_with_vat: z.coerce.number().default(0)` y
-  `quantity: default(1)` fabrican valores (misma clase que C-17 y que el `cufe: ""` de `schemas/siigo.ts:427`); dejan muerto
-  el `total_with_vat ?? total ?? 0` de `invoices/route.ts`, `consultationInvoiceTotal.ts`, `provetToQueue.ts`. Hoy falla
-  cerrado (bloquea con un «total no coincide» que miente). Patch: `nullable()` sin coerción de `null` + medir el tenant real
-  con `scripts/medir-c18.ts` antes de exigirlos (un `parse_failed` tumba la página entera de la cola).
-- **F-13 (🟡) `cufe: raw.stamp?.cufe ?? ""` (`schemas/siigo.ts:427`).** Es el ejemplo literal de la ley de tolerancia de
-  `.claude/CLAUDE.md`, pero la laxitud está decidida y documentada en el propio archivo; endurecerlo antes de F-03 habría
-  aumentado el riesgo de doble emisión. Revisar con la primera emisión real (P-1).
-- **F-14 (🟡) Marca de emisión solo con la `X-Idempotency-Key` del cliente** (`invoiceReconciliation.ts`): un cliente que
-  reutilice la clave de otra emisión reciente podría hacer que la reconciliación «encuentre» la factura de otra consulta.
-  Patch: exigir `Consulta Provet #<id>` en `observations` al reconciliar.
-- **F-15 (🟡) Dependencias restantes:** `zod` < 4.6.6 (DoS con colecciones enormes; requiere zod 4, decidido para otra
-  sesión), `vitest` 4.1.11 (dev; npm 10.9.9 falla con `edgesOut` al resolver 4.1.12), `undici` vía `@vercel/blob` (solo
-  `scripts/migrate-blob-to-postgres.ts`), `postcss-selector-parser`/`source-map-js`/`vite` (build/dev).
+**Segunda pasada, mismo día (2026-11-04) — los propuestos, corregidos a pedido de Jean («los demás Fs propuestos, arréglalos»):**
+
+| Id | Eje | Archivo | Sev. | Qué se cambió | Test | Commit |
+|---|---|---|---|---|---|---|
+| F-14 | 2 | `src/services/invoiceReconciliation.ts` (`resolveMarker`, `findInvoiceByMarker`, `reconcileInvoice`), `claimReconciler.ts`, `invoices/route.ts` | 🟠 | La marca `FEV:<clave>` sale de la `X-Idempotency-Key` del navegador: una clave reutilizada hacía que la reconciliación «encontrara» la factura de **otra** consulta (este claim `emitted` con factura ajena; anularla anulaba la otra). Ahora la consulta del claim es obligatoria y un documento cuyo `observations` empieza por `Consulta Provet #<otra> · ` no cuenta (log). Sin prefijo (editado a mano) sigue contando | `invoiceReconciliation.test.ts` (F-14 ×4), `claimReconciler.test.ts`; mutación: 4 tests caen sin el chequeo | `5cec1fd` |
+| F-04 | 1 | `src/services/db.ts`, `src/mappers/databaseUrl.ts` (nuevo), `scripts/usuarios.ts` | 🟠 | `createPool` rechaza (sin crear el pool) una `DATABASE_URL` con `ssl*`/`uselibpqcompat`/`host`/`hostaddr`, que `pg` aplicaría **encima** del TLS verificado (`?sslmode=no-verify` quitaba la verificación en silencio). Misma regla que ya aplicaba `usuarios.ts`, ahora compartida. `.env.example` y README decían «CA opcional en desarrollo»: falso, `db.ts` la exige siempre | `databaseUrl.test.ts` (nuevo), `db.test.ts`, `usuariosScript.test.ts` | `4a9b257` |
+| F-05 | 2 | `src/schemas/provetApi.ts`, `consultationInvoiceTotal.ts`, `invoices/route.ts`, `partialCreditNote.ts`, `provetToQueue.ts`, `stalePending*.ts` | 🟠 | Importes y cantidades ausentes/`null` ⇒ `null`, nunca 0/1 fabricados. **Además:** el respaldo `total_with_vat ?? total` comparaba el payload CON IVA contra `total`, que es SIN IVA (referencia de Provet). Emisión: total con IVA `null` ⇒ **409 `provet_total_missing`** antes del claim; NC parcial: `missing_total`/`missing_quantity`; cola: la cantidad solo describe la línea (se factura 1 unidad por `sum_total`) | `provetApi.test.ts` (esquema), `consultationInvoiceTotal`, `partialCreditNote`, `provetToQueue`, `stalePending*`, ruta de emisión, traductor | `c05f0cf` |
+| F-13 | 2 | `src/mappers/dianIdentifier.ts` (nuevo), `schemas/siigo.ts`, `mappers/creditNote.ts`, `dianStatus.ts` | 🟠 | `cufe: raw.stamp?.cufe ?? ""` + status crudo: una factura «Accepted» sin CUFE quedaba Accepted con CUFE vacío y el refresco DIAN (T11) no la vuelve a leer; la NC leía solo `cufe` y **descartaba el CUDE**. Regla única `initialDianRecord` = `decideDianTransition` desde Draft (test de contrato, 33 combinaciones): Accepted solo con identificador (factura CUFE; NC CUDE o CUFE), Rejected tal cual, todo lo demás Draft (lo relee T11). El valor crudo sigue en `stamp` | `dianIdentifier.test.ts` (nuevo), `schemas/siigo.test.ts`, `creditNote.test.ts`; mutación: 11 tests caen | `9bd3714` |
+| F-15a | 1 | `package.json`, `package-lock.json` | 🟡 | vitest 4.1.12 y `npm audit fix` (undici, vite, sharp, postcss-selector-parser, source-map-js, `@vercel/functions` 3.10.6, `@vercel/blob` 2.8.2), hechos con **npm 11.21.1** (npm 10.9.9 falla con `edgesOut`). `npm ci` de npm 10 instala el lock sin problema | gates | `ca934e3` |
+| F-15b | 1, 2 | `package.json` (zod 4.6.7, `@hookform/resolvers` 5.9.2, `overrides`), `billingCutoff.ts`, `auth.ts`, `schemas/provetApi.ts` | 🟠 | GHSA-mrhx-c7xc-m3w5 (zod < 4.6.6). **npm audit: 0 vulnerabilidades.** Cambios de zod 4 medidos y neutralizados: `datetime({offset})` rechaza `-0500` y hora sin segundos ⇒ `invoice_date` usa la gramática exacta de zod 3 (regex, 14 casos idénticos; si no, una fecha legible pasaba a `unknown` y la emisión se rechazaba); `.max()` cuenta puntos de código ⇒ contraseñas de vuelta a UTF-16; `next` de Provet sin `.url().catch(null)` (truncaba la lectura en silencio) | `billingCutoff.test.ts`, `auth.test.ts`, `provetApi.test.ts` (next malformado; mutación cae); login probado en Chromium | `476e101` |
+
+**Aún abierto tras la segunda pasada:**
+- **`.max()`/`.min()` de strings en puntos de código (zod 4):** solo difiere con caracteres astrales (emoji) en textos que van
+  a Siigo. NO VERIFICADO si Siigo/DIAN cuentan UTF-16 o puntos de código; si alguno superara el límite de Siigo, la respuesta
+  sería un 4xx que libera el claim (sin duplicado).
+- **`sumQuickEditItems` (`consultationQueue.ts:221`)** reconstruye `round2(lineTotal/qty)·qty`, pero el payload factura cada
+  línea como 1 unidad por `lineTotal` (`toSiigoLine`): el «Total» del cajón puede diferir unos céntimos del pago enviado
+  (cubierto por la tolerancia de 1,00 de `isBalanced`). Hallazgo nuevo, sin corregir.
 - **Límite de 150 líneas:** siguen **66** violaciones (sin cambio neto). No se partió ningún archivo: el riesgo de regresión
   en `invoiceClaims`/`provetApi`/`claimReconciler` no se justifica en una auditoría.
 - **P-6 ya respondido por evidencia:** `docs/apis/EVIDENCIA_APIS.md:1051` midió **208** NC en producción
@@ -1701,6 +1699,13 @@ Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claim
 Siigo/Provet reales.
 
 ## Last Update
+
+### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
+- F-04, F-05, F-13, F-14 y F-15 (zod 4, vitest, `npm audit fix`): detalle en la tabla «Segunda pasada» de
+  `### Resolved — Auditoría integral pre-producción`. **npm audit: 0 vulnerabilidades.**
+- 👤 Antes de mergear: confirmar que `DATABASE_URL` en Vercel **no** trae `?sslmode=`/`?ssl=`/`?host=` (F-04: con ellos el
+  pool ya no arranca). La regla es la misma que ya exigía `scripts/usuarios.ts`, usado contra producción en T8.
+- Gates: `tsc` 0, `vitest` 5.221 ✔ (135 `.pg` saltados), `next build` ✔ (37 rutas).
 
 ### Auditoría integral pre-producción (2026-11-04)
 - 12 hallazgos corregidos con test (F-01…F-12) y 6 propuestos (F-04, F-05, F-13, F-14, F-15, límite de 150), detalle en
