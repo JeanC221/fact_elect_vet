@@ -152,6 +152,8 @@ describe("GET /api/annulment-detector", () => {
     const res = await GET(authed(adminCookie));
     expect(res.status).toBe(503);
     expect(getProvetAccessToken).not.toHaveBeenCalled();
+    // F-02 — the raw database text stays in the server log.
+    expect((await res.json()).error.message).not.toContain("connection terminated");
   });
 
   it("includes syncWindowDays in meta so the UI can explain an empty list", async () => {

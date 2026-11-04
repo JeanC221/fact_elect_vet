@@ -284,6 +284,27 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
     });
 
+    it("F-02 — a body that is not JSON is a 400 invalid_payload: nothing read, nothing claimed", async () => {
+      const res = await POST(authed("http://localhost/api/credit-notes", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{no-json",
+      }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_payload");
+      expect(fetchInvoiceSource).not.toHaveBeenCalled();
+      expect(submitMirroredCreditNote).not.toHaveBeenCalled();
+    });
+
+    it("F-02 — an unclassified error answers a Spanish 500, never its own text", async () => {
+      vi.mocked(fetchInvoiceSource).mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'x')"));
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await POST(postCreditNote(annulRequest));
+      const json = await res.json();
+      log.mockRestore();
+      expect(res.status).toBe(500);
+      expect(json.error.code).toBe("default");
+      expect(json.error.message).not.toContain("Cannot read properties");
+    });
+
     it("acquires the annulment claim BEFORE calling Siigo", async () => {
       vi.mocked(submitMirroredCreditNote).mockResolvedValue({ id: "NC-1", cufe: "CUFE-1", status: "Accepted", observations: undefined, invoice: { id: "INV-1" } });
 

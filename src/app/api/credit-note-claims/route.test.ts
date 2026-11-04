@@ -150,7 +150,10 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(releaseCreditNoteClaimAsAdmin).mockRejectedValue(new Error("connection terminated"));
       const res = await DELETE(requestWithCookie(url("?provetCreditNoteId=60"), admin, { method: "DELETE" }));
       expect(res.status).toBe(500);
-      expect((await res.json()).error.code).toBe("default");
+      const json = await res.json();
+      expect(json.error.code).toBe("default");
+      // F-02 — the raw database text stays in the server log.
+      expect(json.error.message).not.toContain("connection terminated");
     });
   });
 });

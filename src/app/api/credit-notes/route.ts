@@ -37,6 +37,7 @@ import { toStampRead } from "@/services/siigoDianStatus";
 import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
@@ -231,7 +232,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   // "Siigo proved the credit note was not created").
   let claimResolved = false;
   try {
-    const body = await req.json();
+    // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
+    const body: unknown = await req.json().catch(() => undefined);
     const { consultationId: id, invoiceId, reason } = creditNoteRequestSchema.parse(body);
     consultationId = id;
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
@@ -475,7 +477,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticacion con Siigo." } },
+        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
         { status: 502 },
       );
     }
@@ -488,8 +490,13 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       console.error("Credit note request failed Zod validation:", detail);
       return NextResponse.json({ error: { code: "invalid_payload", message: `Petición de anulación inválida: ${detail}` } }, { status: 400 });
     }
-    const message = err instanceof Error ? err.message : "Error inesperado al generar la nota crédito.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError(
+      "credit-notes",
+      err,
+      500,
+      "default",
+      "Error inesperado al generar la nota crédito. Antes de reintentar revise el historial: si la anulación quedó bloqueada, un administrador debe verificarla en Siigo Nube.",
+    );
   }
 }
 

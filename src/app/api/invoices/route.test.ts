@@ -712,7 +712,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(502);
       expect(json.error.code).toBe("missing_credentials");
-      expect(json.error.message).toContain("Error de autenticacion");
+      expect(json.error.message).toContain("Error de autenticación");
       expect(json.error.message).not.toContain("SIIGO_USERNAME");
       expect(claims.size).toBe(0);
     });
@@ -786,6 +786,21 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(500);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      // F-02 — an unclassified error's own text stays in the server log (and the claim's last_error).
+      expect((await res.json()).error.message).not.toContain("Invalid response shape");
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Invalid response shape");
+    });
+
+    it("F-02 — a body that is not JSON is a 400 invalid_payload before anything is read or claimed", async () => {
+      const res = await POST(requestWithCookie("http://localhost/api/invoices", sessionCookie, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{no-json",
+      }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
     });
 
     /**

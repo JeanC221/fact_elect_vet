@@ -23,6 +23,7 @@ import {
   type CreditNoteAttempt,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 import { schedule, withAudit } from "@/services/withAudit";
@@ -163,7 +164,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
     }
-    return fail(502, "provet_unavailable", err instanceof Error ? err.message : "Error al consultar Provet.");
+    return fail(502, "provet_unavailable", provetFailureMessage("partial-credit-notes", err));
   }
 
   if (analysis.kind === "invalid") return fail(409, "credit_note_invalid", analysis.message);
@@ -329,7 +330,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       );
     }
     if (err instanceof SiigoApiError) return fail(err.status ?? 502, err.code, err.message);
-    return fail(500, "default", err instanceof Error ? err.message : "Error inesperado al emitir la nota crédito.");
+    return opaqueError("partial-credit-notes", err, 500, "default", "Error inesperado al emitir la nota crédito. No se envió nada a Siigo; reintente.");
   }
 }
 

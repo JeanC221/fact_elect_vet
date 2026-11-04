@@ -7,6 +7,7 @@ import { getPool } from "@/services/db";
 import { createDeadline } from "@/services/httpTimeout";
 import { requireSession } from "@/services/routeGuard";
 import { invoiceIdSchema } from "@/schemas/siigoDocumentId";
+import { opaqueError } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 // DOWNLOAD_BUDGET_MS (55 s) + margin for the response.
@@ -94,12 +95,11 @@ export async function GET(
     });
   } catch (err) {
     if (err instanceof SiigoAuthError) {
-      return NextResponse.json({ error: { code: err.code, message: "Error de autenticacion con Siigo." } }, { status: 502 });
+      return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Siigo." } }, { status: 502 });
     }
     if (err instanceof SiigoApiError) {
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status ?? 502 });
     }
-    const message = err instanceof Error ? err.message : "Error inesperado al descargar el documento.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("download", err, 500, "default", "Error inesperado al descargar el documento. Reintente; si persiste, descárguelo desde Siigo Nube.");
   }
 }

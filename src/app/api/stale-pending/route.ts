@@ -14,6 +14,7 @@ import { listClaimsForConsultations, type InvoiceClaim } from "@/services/invoic
 import { classifyStalePending, staleConsultationsInRange } from "@/mappers/stalePending";
 import { requireAdmin } from "@/services/routeGuard";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
+import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 // REQUEST_BUDGET_MS (280 s) + 20 s margin, same pattern as the emission routes:
@@ -71,16 +72,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         ]);
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
-    const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
-    return NextResponse.json({ error: { code, message } }, { status: 502 });
+    return NextResponse.json({ error: { code, message: provetFailureMessage("stale-pending", err) } }, { status: 502 });
   }
 
   let claims: InvoiceClaim[];
   try {
     claims = await listClaimsForConsultations(consultations.map((c) => c.id));
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al consultar los claims de emisión.";
-    return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });
+    return opaqueError("stale-pending", err, 503, "storage_unavailable", "No se pudo leer el estado de facturación en la base de datos. Reintente.");
   }
 
   const { stale, openClaims } = classifyStalePending(consultations, invoices, creditNotes, claims);

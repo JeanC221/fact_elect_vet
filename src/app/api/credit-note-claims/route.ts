@@ -7,6 +7,7 @@ import { requireAdmin } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeCreditNoteClaimRelease } from "@/mappers/auditEvent";
 import { provetCreditNoteIdSchema } from "@/schemas/creditNoteClaimRelease";
+import { opaqueError } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +25,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const claims = await listOpenCreditNoteClaims();
     return NextResponse.json({ claims, count: claims.length });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al consultar las notas crédito bloqueadas.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("credit-note-claims", err, 500, "default", "No se pudo consultar las notas crédito bloqueadas. Reintente en un momento.");
   }
 }
 
@@ -77,8 +77,7 @@ async function releaseCreditNoteClaim(req: NextRequest): Promise<NextResponse> {
       { status: 409 },
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al desbloquear la nota crédito.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("credit-note-claims", err, 500, "default", "No se pudo desbloquear la nota crédito: la base de datos no respondió. No se cambió nada; reintente.");
   }
 }
 

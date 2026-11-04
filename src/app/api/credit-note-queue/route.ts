@@ -8,6 +8,7 @@ import { alertBusinessDays, buildCreditNoteQueue, creditNoteConsultationToAnalys
 import { extractId } from "@/mappers/provetToQueue";
 import { creditNoteQueueCache } from "@/services/creditNoteQueueCache";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -51,8 +52,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       siigoCreditNoteId: c.siigoCreditNoteId,
     }));
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al consultar la base de datos.";
-    return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });
+    return opaqueError("credit-note-queue", err, 503, "storage_unavailable", "No se pudo leer la base de datos para armar la cola de notas crédito. Reintente.");
   }
 
   try {
@@ -95,7 +95,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
-    const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
-    return NextResponse.json({ error: { code, message } }, { status: 502 });
+    return NextResponse.json({ error: { code, message: provetFailureMessage("credit-note-queue", err) } }, { status: 502 });
   }
 }

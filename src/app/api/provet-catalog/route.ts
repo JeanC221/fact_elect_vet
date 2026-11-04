@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCatalogItems, ProvetApiError } from "@/services/provetApi";
 import { requireSession } from "@/services/routeGuard";
+import { provetFailureMessage } from "@/services/routeErrors";
 import type { CatalogItemRef } from "@/mappers/catalogMapping";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +53,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ items, count: items.length });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
-    const message = err instanceof Error ? err.message : "Error desconocido al consultar el catálogo de Provet.";
-    return NextResponse.json({ error: { code, message } }, { status: 502 });
+    return NextResponse.json({ error: { code, message: provetFailureMessage("provet-catalog", err) } }, { status: 502 });
   }
 }

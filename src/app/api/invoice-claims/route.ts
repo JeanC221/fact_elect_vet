@@ -7,6 +7,7 @@ import { inFlightMessage, NOT_PROVEN_ABSENT_MESSAGE } from "@/mappers/claimRelea
 import { withAudit } from "@/services/withAudit";
 import { describeInvoiceClaimRelease } from "@/mappers/auditEvent";
 import { consultationIdSchema } from "@/schemas/invoiceClaimRelease";
+import { opaqueError } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -67,8 +68,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       heartbeat,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al consultar las emisiones bloqueadas.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("invoice-claims", err, 500, "default", "No se pudo consultar las emisiones bloqueadas. Reintente en un momento.");
   }
 }
 
@@ -155,8 +155,7 @@ async function releaseClaim(req: NextRequest): Promise<NextResponse> {
       { status: 409 },
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al desbloquear la consulta.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("invoice-claims", err, 500, "default", "No se pudo desbloquear la consulta: la base de datos no respondió. No se cambió nada; reintente.");
   }
 }
 

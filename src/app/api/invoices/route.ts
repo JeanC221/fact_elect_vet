@@ -41,6 +41,7 @@ import {
   isFinalizedProvetInvoice,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
@@ -521,7 +522,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   // reaches the catch: a lookup's 4xx after an ambiguous POST proves nothing.
   let postRefused = false;
   try {
-    const body = await req.json();
+    // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
+    const body: unknown = await req.json().catch(() => undefined);
     const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
@@ -1025,7 +1027,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticacion con Siigo." } },
+        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
         { status: 502 },
       );
     }
@@ -1041,8 +1043,14 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       console.error("Invoice request failed Zod validation:", detail);
       return NextResponse.json({ error: { code: "invalid_payload", message: `Payload inválido para Siigo: ${detail}` } }, { status: 400 });
     }
-    const message = err instanceof Error ? err.message : "Error inesperado al emitir la factura.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    // F-02 — its own text stays in the log and, with a claim held, in its `last_error`.
+    return opaqueError(
+      "invoices",
+      err,
+      500,
+      "default",
+      "Error inesperado al emitir la factura. Antes de reintentar revise la cola: si la consulta quedó bloqueada, un administrador debe verificarla en Siigo Nube.",
+    );
   }
 }
 
