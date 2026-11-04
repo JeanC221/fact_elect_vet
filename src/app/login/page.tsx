@@ -90,7 +90,7 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
     <main className="flex h-screen w-screen items-center justify-center overflow-y-auto bg-cool-grey p-4">
       <section className="w-full max-w-[400px] space-y-4 rounded-md border border-[#CBD5E1] bg-pure-white p-7 shadow-[0_1px_2px_rgba(26,32,44,0.06),0_8px_24px_rgba(26,32,44,0.08)]">
         <header className="flex flex-col items-center gap-1 text-center">
-          <Image src={logo} alt="38 Plus" width={64} height={64} priority className="mb-2 h-16 w-16 rounded-xl" />
+          <Image src={logo} alt="38 Plus" width={64} height={64} priority className="mb-2 h-16 w-16 rounded-md" />
           <h1 className="text-xl font-semibold text-slate-text">Facturación · 38 Plus</h1>
           <p className="text-[13px] text-muted">Acceso solo para el personal de la clínica.</p>
         </header>

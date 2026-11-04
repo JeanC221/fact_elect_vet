@@ -94,7 +94,7 @@ export function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         tabIndex={-1}
-        className={`flex ${wide ? "w-[560px]" : "w-[520px]"} max-h-[calc(100vh-2rem)] max-w-full flex-col rounded-lg bg-pure-white shadow-[0_20px_48px_rgba(15,23,42,0.28)]`}
+        className={`flex ${wide ? "w-[560px]" : "w-[520px]"} max-h-[calc(100vh-2rem)] max-w-full flex-col rounded-md bg-pure-white shadow-[0_20px_48px_rgba(15,23,42,0.28)]`}
       >
         <div className="flex items-start gap-2 px-5 pt-4">
           <div className="min-w-0 flex-1">
