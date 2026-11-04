@@ -393,6 +393,28 @@ describe("acquireAnnulmentClaim", () => {
     expect(releaseMock).toHaveBeenCalledTimes(1);
   });
 
+  it("audit 2026-11-04 — a ROLLBACK that fails discards the client instead of returning it to the pool mid-transaction", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-A" });
+    const original = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (...args: Parameters<typeof original>) => {
+      if (String(args[0]).trim() === "ROLLBACK") throw new Error("Connection terminated unexpectedly");
+      return original(...args);
+    });
+    try {
+      await expect(acquireAnnulmentClaim(ID, "INV-B", null)).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    } finally {
+      queryMock.mockImplementation(original);
+    }
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+    expect(releaseMock).toHaveBeenCalledWith(true);
+  });
+
+  it("a ROLLBACK that succeeds returns the client to the pool as usual", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-A" });
+    await expect(acquireAnnulmentClaim(ID, "INV-B", null)).rejects.toBeInstanceOf(AnnulmentInvoiceMismatchError);
+    expect(releaseMock).toHaveBeenCalledWith(undefined);
+  });
+
   it("a mismatch wins over the partial-credit-note check (that check is about the claim's own invoice)", async () => {
     seed(ID, { status: "emitted", invoice_id: "INV-A" });
     creditNoteClaims.set("NC-60", { siigo_invoice_id: "INV-A", status: "resolved" });

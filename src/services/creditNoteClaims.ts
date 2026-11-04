@@ -200,11 +200,13 @@ function attemptWhere(a: CreditNoteAttempt, params: unknown[], status = "status 
   };
 }
 
-async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<void> {
+/** `false` when the ROLLBACK itself failed: the client may still sit inside the transaction (audit 2026-11-04). */
+async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown> }): Promise<boolean> {
   try {
     await client.query("ROLLBACK");
+    return true;
   } catch {
-    /* the original error is the one worth reporting */
+    return false; // the original error is the one worth reporting
   }
 }
 
@@ -216,6 +218,7 @@ async function rollbackQuietly(client: { query: (sql: string) => Promise<unknown
 export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput): Promise<CreditNoteAttempt> {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new Error("amountCents inválido");
   const client = await getPool().connect();
+  let broken = false;
   try {
     await client.query("BEGIN");
     // The shared mutex with C-10 — see the module header.
@@ -259,10 +262,10 @@ export async function acquireCreditNoteClaim(input: AcquireCreditNoteClaimInput)
     await client.query("COMMIT");
     return { provetCreditNoteId: input.provetCreditNoteId, idempotencyKey: input.idempotencyKey, claimedUs: String(inserted.rows[0].claimed_us) };
   } catch (err) {
-    await rollbackQuietly(client);
+    broken = !(await rollbackQuietly(client));
     throw err;
   } finally {
-    client.release();
+    client.release(broken || undefined);
   }
 }
 
