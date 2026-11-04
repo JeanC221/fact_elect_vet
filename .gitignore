@@ -24,6 +24,12 @@ tsconfig.tsbuildinfo
 # corren contra producción y traen datos reales de la clínica. Las que sirven de
 # evidencia se copian a mano a docs/evidencia/mediciones/.
 /medicion-*.txt
+# Auditoría 2026-11-04 — otras salidas que los propios scripts documentan:
+# `buscar-cedula-provet.ts` (cédulas: datos personales), `probar-t9/t10-*.ts`
+# (sandbox compartido). Lo cubre `src/test/scriptOutputsIgnored.test.ts`.
+/cedula-*.txt
+/prueba-*.txt
+/catalogos-*.txt
 
 # Prompts de sesión de chat: retirados el 2026-11-02. El vigente es
 # docs/PROMPTS_SIGUIENTES.md.
