@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { isNavigationInterrupt } from "@/mappers/serverActionFailure";
 import { AlertTriangle, Clock, Eye, EyeOff, Loader2, LogIn, OctagonAlert, WifiOff } from "lucide-react";
 import { authErrorToSpanish, loginFormSchema, type LoginFormValues } from "@/mappers/auth";
 import { Alert, type AlertTone } from "@/components/ui/Alert";
@@ -83,6 +84,7 @@ export function LoginForm({ action }: LoginFormProps) {
   const onSubmit = async (values: LoginFormValues) => {
     setIsSubmitting(true);
     setNotice(null);
+    let navigating = false;
     try {
       const res = await action(values);
       if (res?.error) {
@@ -91,11 +93,16 @@ export function LoginForm({ action }: LoginFormProps) {
       }
       // res is undefined when the server action calls redirect("/") on success.
       // Next.js intercepts the redirect and navigates to the dashboard automatically.
-    } catch {
+    } catch (err) {
+      // El redirect("/") de la acción llega como excepción: es la entrada en curso, no «sin conexión».
+      if (isNavigationInterrupt(err)) {
+        navigating = true;
+        return;
+      }
       // Sin red la petición no llega: nunca un no-op silencioso (el intento no se cuenta).
       setNotice(OFFLINE_NOTICE);
     } finally {
-      setIsSubmitting(false);
+      if (!navigating) setIsSubmitting(false);
     }
   };
 
