@@ -890,7 +890,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       // Task 10.8 — the lookup may wait once on a 429, keeping one read's worth of the deadline.
-      const wait = vi.mocked(reconcileInvoice).mock.calls[0][4];
+      const wait = vi.mocked(reconcileInvoice).mock.calls[0][5];
       expect(wait).toBeInstanceOf(RateLimitWait);
       expect(wait?.reserveMs).toBe(10_000);
     });
@@ -1250,7 +1250,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
-    const reconcileUntilDeadline = async (_m: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
+    const reconcileUntilDeadline = async (_m: string, _c: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
       advance(deadline?.remainingMs() ?? 0);
       throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
     };
@@ -1262,7 +1262,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
-      const deadline = vi.mocked(reconcileInvoice).mock.calls[0][3];
+      const deadline = vi.mocked(reconcileInvoice).mock.calls[0][4];
       expect(deadline?.remainingMs()).toBe(270_000);
     });
 
@@ -1451,6 +1451,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(2);
       expect(vi.mocked(reconcileInvoice).mock.calls[0][0]).toBe("FEV:IDEMKEYFIRST");
+      // F-14 — the lookup is bound to this consultation, not only to the client-chosen key.
+      expect(vi.mocked(reconcileInvoice).mock.calls[0][1]).toBe(CONSULTATION_ID);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-FOUND" });
     });
 
@@ -1458,7 +1460,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(submitInvoice)
         .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo429("10"); })
         .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo500(); });
-      vi.mocked(reconcileInvoice).mockImplementationOnce(async (_m, _t, _p, deadline) => {
+      vi.mocked(reconcileInvoice).mockImplementationOnce(async (_m, _c, _t, _p, deadline) => {
         expect(deadline?.remainingMs()).toBe(60_000);
         advance(deadline?.remainingMs() ?? 0);
         throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");

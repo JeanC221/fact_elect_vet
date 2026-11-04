@@ -57,29 +57,29 @@ describe("findInvoiceByMarker", () => {
         { id: "MINE", number: 7, observations: "Consulta Provet #19 · FEV:abc" },
       ])),
     );
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toEqual({ id: "MINE", number: 7 });
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toEqual({ id: "MINE", number: 7 });
   });
 
   it("returns null when no document carries the marker — the retry is then safe", async () => {
     fetchMock.mockResolvedValue(res(listOf([{ id: "OTHER", observations: "FEV:zzz" }])));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toBeNull();
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toBeNull();
   });
 
   it("tolerates documents with null or missing observations", async () => {
     fetchMock.mockResolvedValue(res(listOf([{ id: "A", observations: null }, { id: "B" }])));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toBeNull();
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toBeNull();
   });
 
   it("THROWS when the marker matches more than one document instead of picking one", async () => {
     fetchMock.mockResolvedValue(
       res(listOf([{ id: "A", observations: "FEV:abc" }, { id: "B", observations: "FEV:abc" }])),
     );
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).rejects.toBeInstanceOf(AmbiguousReconciliationError);
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).rejects.toBeInstanceOf(AmbiguousReconciliationError);
   });
 
   it("searches from YESTERDAY, so an emission near midnight is not missed", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:abc", "tok", "P1");
+    await findInvoiceByMarker("FEV:abc", "19", "tok", "P1");
     const url = fetchMock.mock.calls[0][0] as string;
     const start = /created_start=(\d{4}-\d{2}-\d{2})/.exec(url)![1];
     const end = /created_end=(\d{4}-\d{2}-\d{2})/.exec(url)![1];
@@ -88,7 +88,7 @@ describe("findInvoiceByMarker", () => {
 
   it("C-4: created_end extends to TOMORROW, not today — Siigo treats a date with no time as T00:00:00 and 'created_end=today' silently excludes everything created today after midnight (docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md, Trampa de fechas sin hora)", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:abc", "tok", "P1");
+    await findInvoiceByMarker("FEV:abc", "19", "tok", "P1");
     const url = fetchMock.mock.calls[0][0] as string;
     const end = /created_end=(\d{4}-\d{2}-\d{2})/.exec(url)![1];
     const todayCOT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
@@ -102,24 +102,24 @@ describe("findInvoiceByMarker", () => {
     fetchMock
       .mockResolvedValueOnce(res(listOf(full)))
       .mockResolvedValueOnce(res(listOf([{ id: "HIT", observations: "FEV:abc" }])));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toMatchObject({ id: "HIT" });
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toMatchObject({ id: "HIT" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("THROWS rather than returning null when the lookup itself fails — a failed check is not evidence of absence", async () => {
     fetchMock.mockResolvedValue(res({ error: "boom" }, 503));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).rejects.toBeInstanceOf(SiigoApiError);
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).rejects.toBeInstanceOf(SiigoApiError);
   });
 
   it("THROWS on a network failure during the lookup", async () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).rejects.toMatchObject({ code: "service_unavailable" });
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).rejects.toMatchObject({ code: "service_unavailable" });
   });
 
   it("C-7: THROWS instead of returning null when the search is truncated at MAX_RECONCILE_PAGES with the marker not yet found — 'I stopped looking' must not be reported as 'it does not exist'", async () => {
     const fullPage = Array.from({ length: 100 }, (_, i) => ({ id: `P-${i}`, observations: "FEV:zzz" }));
     fetchMock.mockResolvedValue(res(listOf(fullPage))); // every one of the 5 pages comes back full, marker never seen
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).rejects.toBeInstanceOf(ReconciliationTruncatedError);
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).rejects.toBeInstanceOf(ReconciliationTruncatedError);
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
@@ -134,12 +134,12 @@ describe("findInvoiceByMarker", () => {
       .mockResolvedValueOnce(res(listOf(pageWithHit)))
       .mockResolvedValueOnce(res(listOf(fullPage)))
       .mockResolvedValueOnce(res(listOf(fullPage)));
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toMatchObject({ id: "HIT" });
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toMatchObject({ id: "HIT" });
   });
 
   it("sends the Siigo auth headers", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:abc", "tok-123", "PARTNER");
+    await findInvoiceByMarker("FEV:abc", "19", "tok-123", "PARTNER");
     const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
     expect(init.headers["Partner-Id"]).toBe("PARTNER");
     expect(init.headers.Authorization).toBe("Bearer tok-123");
@@ -165,7 +165,7 @@ async function withHungFetch<T>(fn: () => Promise<T>): Promise<unknown> {
 
 describe("reconciliation timeouts (task 1.3)", () => {
   it("a hung list page throws request_timeout with no HTTP status — unresolved, never 'absent'", async () => {
-    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "tok", "P1"));
+    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "19", "tok", "P1"));
     expect(err).toBeInstanceOf(SiigoApiError);
     expect((err as SiigoApiError).code).toBe("request_timeout");
     // No status → the route's provablyCreatedNothing() is false → claim not released.
@@ -197,7 +197,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
       .mockImplementationOnce(async () => { clock.advance(25_000); return res(listOf([{ id: "INV-1", observations: "FEV:k" }])); })
       .mockResolvedValueOnce(res(stamped));
 
-    await expect(reconcileInvoice("FEV:k", "tok", "P1", deadline)).resolves.toMatchObject({ id: "INV-1" });
+    await expect(reconcileInvoice("FEV:k", "19", "tok", "P1", deadline)).resolves.toMatchObject({ id: "INV-1" });
     expect(timeoutSpy.mock.calls.map((c) => c[0])).toEqual([30_000, 15_000]);
   });
 
@@ -211,14 +211,14 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
       .mockImplementationOnce(async () => { clock.advance(20_000); return res(fullPage); })
       .mockResolvedValueOnce(res(listOf([])));
 
-    await expect(findInvoiceByMarker("FEV:k", "tok", "P1", deadline)).resolves.toBeNull();
+    await expect(findInvoiceByMarker("FEV:k", "19", "tok", "P1", deadline)).resolves.toBeNull();
     expect(timeoutSpy.mock.calls.map((c) => c[0])).toEqual([30_000, 30_000, 10_000]);
   });
 
   it("without a deadline every lookup keeps its own 30 s (unchanged for other callers)", async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:k", "tok", "P1");
+    await findInvoiceByMarker("FEV:k", "19", "tok", "P1");
     expect(timeoutSpy).toHaveBeenCalledWith(30_000);
   });
 
@@ -226,7 +226,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     const clock = clockAt(0);
     const deadline = createDeadline(1_000, clock.now);
     clock.advance(1_000);
-    const err = await reconcileInvoice("FEV:k", "tok", "P1", deadline).catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect(err).toBeInstanceOf(SiigoApiError);
     expect((err as SiigoApiError).code).toBe("request_timeout");
@@ -239,7 +239,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     const clock = clockAt(0);
     const deadline = createDeadline(10_000, clock.now);
     fetchMock.mockImplementationOnce(async () => { clock.advance(10_000); return res(listOf([{ id: "INV-1", observations: "FEV:k" }])); });
-    const err = await reconcileInvoice("FEV:k", "tok", "P1", deadline).catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -248,7 +248,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     const clock = clockAt(0);
     const deadline = createDeadline(10_000, clock.now);
     fetchMock.mockImplementationOnce(async () => { clock.advance(10_000); return res(listOf([{ id: "INV-1", number: 7, observations: "FEV:k" }])); });
-    const err = await reconcileInvoice("FEV:k", "tok", "P1", deadline).catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1", deadline).catch((e: unknown) => e);
     expect((err as ReconciliationBudgetExhaustedError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
     expect((err as Error).message).toContain("la factura sí existe: id INV-1, número 7");
     expect((err as Error).name).toBe("ReconciliationBudgetExhaustedError");
@@ -258,7 +258,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     fetchMock
       .mockResolvedValueOnce(res(listOf([{ id: "INV-1", number: 7, observations: "FEV:k" }])))
       .mockResolvedValueOnce(res({}, status));
-    const err = await reconcileInvoice("FEV:k", "tok", "P1").catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
     expect(err).not.toBeInstanceOf(SiigoApiError);
     expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
@@ -270,7 +270,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     fetchMock
       .mockResolvedValueOnce(res(listOf([{ id: "INV-1", observations: "FEV:k" }])))
       .mockResolvedValueOnce(res({ unexpected: true }));
-    const err = await reconcileInvoice("FEV:k", "tok", "P1").catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
     expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1" });
   });
@@ -283,7 +283,7 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
       ...Array.from({ length: 99 }, (_, i) => ({ id: `X${i}`, observations: "otro" })),
     ]);
     fetchMock.mockImplementationOnce(async () => { clock.advance(10_000); return res(fullPage); });
-    await expect(findInvoiceByMarker("FEV:k", "tok", "P1", deadline)).resolves.toEqual({ id: "MINE", number: 9 });
+    await expect(findInvoiceByMarker("FEV:k", "19", "tok", "P1", deadline)).resolves.toEqual({ id: "MINE", number: 9 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -292,14 +292,14 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
     const deadline = createDeadline(10_000, clock.now);
     const fullPage = listOf(Array.from({ length: 100 }, (_, i) => ({ id: `X${i}`, observations: "otro" })));
     fetchMock.mockImplementationOnce(async () => { clock.advance(10_000); return res(fullPage); });
-    const err = await findInvoiceByMarker("FEV:k", "tok", "P1", deadline).catch((e: unknown) => e);
+    const err = await findInvoiceByMarker("FEV:k", "19", "tok", "P1", deadline).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect((err as ReconciliationBudgetExhaustedError).foundInvoice).toBeUndefined();
   });
 
   it("a hung lookup cut by the deadline (not by its own 30 s) is a ReconciliationBudgetExhaustedError", async () => {
     const deadline = createDeadline(5_000, clockAt(0).now);
-    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "tok", "P1", deadline));
+    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "19", "tok", "P1", deadline));
     expect(err).toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect((err as SiigoApiError).status).toBeUndefined();
   });
@@ -313,14 +313,14 @@ describe("reconciliation under a request deadline (task 1.10)", () => {
 
   it("a hung lookup at its own 30 s ceiling stays a plain request_timeout", async () => {
     const deadline = createDeadline(200_000, clockAt(0).now);
-    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "tok", "P1", deadline));
+    const err = await withHungFetch(() => findInvoiceByMarker("FEV:k", "19", "tok", "P1", deadline));
     expect(err).toBeInstanceOf(SiigoApiError);
     expect(err).not.toBeInstanceOf(ReconciliationBudgetExhaustedError);
     expect((err as SiigoApiError).code).toBe("request_timeout");
   });
 
   it.each([
-    ["list page", () => findInvoiceByMarker("FEV:k", "tok", "P1")],
+    ["list page", () => findInvoiceByMarker("FEV:k", "19", "tok", "P1")],
     ["detail GET", () => fetchInvoiceDetail("inv-1", "tok", "P1")],
   ])("a TimeoutError while reading the %s body maps to a status-less request_timeout, not a raw DOMException", async (_label, call) => {
     fetchMock.mockResolvedValue({
@@ -360,7 +360,7 @@ describe("attempt-anchored window (task 6.4, P5)", () => {
   it("a claim from 10 days ago searches ITS window, not today's", async () => {
     const started = Date.now() - 10 * DAY;
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:k", "tok", "P1", undefined, reconcileWindow(new Date(started)));
+    await findInvoiceByMarker("FEV:k", "19", "tok", "P1", undefined, reconcileWindow(new Date(started)));
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain(`created_start=${cot(started - DAY)}&created_end=${cot(started + 2 * DAY)}`);
     expect(url).not.toContain(`created_end=${cot(Date.now() + DAY)}`);
@@ -368,7 +368,7 @@ describe("attempt-anchored window (task 6.4, P5)", () => {
 
   it("without a window the URL is yesterday → tomorrow, exactly as before", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
-    await findInvoiceByMarker("FEV:k", "tok", "P1");
+    await findInvoiceByMarker("FEV:k", "19", "tok", "P1");
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain(`created_start=${cot(Date.now() - DAY)}&created_end=${cot(Date.now() + DAY)}&page=1&page_size=100`);
   });
@@ -381,7 +381,7 @@ describe("attempt-anchored window (task 6.4, P5)", () => {
     [{ start: "2026-02-30", end: "2026-03-02" }],
     [{ start: "2026-09-24", end: "2026-13-01" }],
   ])("a malformed or inverted window %j throws before any GET — never searches the wrong days", async (window) => {
-    await expect(findInvoiceByMarker("FEV:k", "tok", "P1", undefined, window)).rejects.toThrow(/Ventana/);
+    await expect(findInvoiceByMarker("FEV:k", "19", "tok", "P1", undefined, window)).rejects.toThrow(/Ventana/);
     await expect(scanInvoiceMarkers(["FEV:k"], window, "tok", "P1")).rejects.toThrow(/Ventana/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -403,9 +403,9 @@ describe("scanInvoiceMarkers (task 6.4)", () => {
     expect(scan.matches.get("FEV:a")).toEqual([{ id: "A", number: 1 }]);
     expect(scan.matches.get("FEV:b")).toEqual([{ id: "B1" }, { id: "B2" }]);
     expect(scan.matches.get("FEV:c")).toEqual([]);
-    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A", number: 1 });
-    expect(() => resolveMarker(scan, "FEV:b")).toThrow(AmbiguousReconciliationError);
-    expect(resolveMarker(scan, "FEV:c")).toBeNull();
+    expect(resolveMarker(scan, "FEV:a", "19")).toEqual({ id: "A", number: 1 });
+    expect(() => resolveMarker(scan, "FEV:b", "19")).toThrow(AmbiguousReconciliationError);
+    expect(resolveMarker(scan, "FEV:c", "19")).toBeNull();
     const urls = fetchMock.mock.calls.map((c) => c[0] as string);
     expect(urls[0]).toContain("created_start=2026-09-24&created_end=2026-09-27&page=1&page_size=100");
     expect(urls[1]).toContain("&page=2&");
@@ -416,15 +416,15 @@ describe("scanInvoiceMarkers (task 6.4)", () => {
     const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(scan.incomplete).toBeInstanceOf(ReconciliationTruncatedError);
-    expect(() => resolveMarker(scan, "FEV:a")).toThrow(ReconciliationTruncatedError);
+    expect(() => resolveMarker(scan, "FEV:a", "19")).toThrow(ReconciliationTruncatedError);
   });
 
   it("truncated is per pass: a marker seen inside the truncated listing still resolves to its match", async () => {
     fetchMock.mockResolvedValue(res(listOf(filler(100))));
     fetchMock.mockResolvedValueOnce(res(listOf([{ id: "A", observations: "FEV:a" }, ...filler(99)])));
     const scan = await scanInvoiceMarkers(["FEV:a", "FEV:z"], window, "tok", "P1");
-    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
-    expect(() => resolveMarker(scan, "FEV:z")).toThrow(ReconciliationTruncatedError);
+    expect(resolveMarker(scan, "FEV:a", "19")).toEqual({ id: "A" });
+    expect(() => resolveMarker(scan, "FEV:z", "19")).toThrow(ReconciliationTruncatedError);
   });
 
   it("a match already seen + deadline spent on a later page → the match is returned (rule 1.10); unseen markers stay unresolved", async () => {
@@ -434,8 +434,8 @@ describe("scanInvoiceMarkers (task 6.4)", () => {
     const scan = await scanInvoiceMarkers(["FEV:a", "FEV:z"], window, "tok", "P1", deadline);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(scan.incomplete).toBeInstanceOf(ReconciliationBudgetExhaustedError);
-    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
-    expect(() => resolveMarker(scan, "FEV:z")).toThrow(ReconciliationBudgetExhaustedError);
+    expect(resolveMarker(scan, "FEV:a", "19")).toEqual({ id: "A" });
+    expect(() => resolveMarker(scan, "FEV:z", "19")).toThrow(ReconciliationBudgetExhaustedError);
   });
 
   it("any other failure (non-2xx) throws the whole scan — no partial verdict", async () => {
@@ -468,15 +468,48 @@ describe("scanInvoiceMarkers (task 6.4)", () => {
   it("matches whole tokens: FEV:abc is NOT found in another attempt's FEV:abcdef (client keys are 1–30 chars)", async () => {
     fetchMock.mockResolvedValue(res(listOf([{ id: "OTHER", observations: "Consulta Provet #2 · FEV:abcdef" }])));
     const scan = await scanInvoiceMarkers(["FEV:abc", "FEV:abcdef"], window, "tok", "P1");
-    expect(resolveMarker(scan, "FEV:abc")).toBeNull();
-    expect(resolveMarker(scan, "FEV:abcdef")).toEqual({ id: "OTHER" });
-    await expect(findInvoiceByMarker("FEV:abc", "tok", "P1")).resolves.toBeNull();
+    expect(resolveMarker(scan, "FEV:abc", "19")).toBeNull();
+    expect(resolveMarker(scan, "FEV:abcdef", "2")).toEqual({ id: "OTHER" });
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toBeNull();
+  });
+
+  /**
+   * Audit 2026-11-04 (F-14). The marker is built from the client's
+   * `X-Idempotency-Key`: a client that reuses another emission's key would make
+   * the lookup «find» that OTHER consultation's invoice and pin this claim to it
+   * (this consultation unbilled; annulling it would void the other invoice). A
+   * document whose observations name ANOTHER consultation is not this claim's.
+   */
+  it("F-14 — a document carrying the marker but naming ANOTHER consultation is not this claim's (null, not a match)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "FOREIGN", observations: "Consulta Provet #7 · FEV:abc" }])));
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toBeNull();
+  });
+
+  it("F-14 — the own document wins over a foreign one with the same marker (no false ambiguity)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([
+      { id: "FOREIGN", observations: "Consulta Provet #7 · FEV:abc" },
+      { id: "MINE", number: 3, observations: "Consulta Provet #19 · FEV:abc" },
+    ])));
+    await expect(findInvoiceByMarker("FEV:abc", "19", "tok", "P1")).resolves.toEqual({ id: "MINE", number: 3 });
+  });
+
+  it("F-14 — consultation 19 does not claim a document of consultation 190 (whole id, not a prefix)", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "C190", observations: "Consulta Provet #190 · FEV:abc" }])));
+    const scan = await scanInvoiceMarkers(["FEV:abc"], window, "tok", "P1");
+    expect(resolveMarker(scan, "FEV:abc", "19")).toBeNull();
+    expect(resolveMarker(scan, "FEV:abc", "190")).toEqual({ id: "C190" });
+  });
+
+  it("F-14 — a document whose observations name no consultation (edited by hand) still counts: absence of the prefix is not proof it is foreign", async () => {
+    fetchMock.mockResolvedValue(res(listOf([{ id: "EDITED", observations: "nota de Siigo Nube · FEV:abc" }])));
+    const scan = await scanInvoiceMarkers(["FEV:abc"], window, "tok", "P1");
+    expect(resolveMarker(scan, "FEV:abc", "19")).toEqual({ id: "EDITED" });
   });
 
   it("the same token twice in one document is one match, not an ambiguity", async () => {
     fetchMock.mockResolvedValue(res(listOf([{ id: "A", observations: "FEV:a · copia FEV:a" }])));
     const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
-    expect(resolveMarker(scan, "FEV:a")).toEqual({ id: "A" });
+    expect(resolveMarker(scan, "FEV:a", "19")).toEqual({ id: "A" });
   });
 
   it("no markers → no GET", async () => {
@@ -488,7 +521,7 @@ describe("scanInvoiceMarkers (task 6.4)", () => {
   it("resolveMarker refuses a marker the scan never looked for — 'not scanned' is not 'absent'", async () => {
     fetchMock.mockResolvedValue(res(listOf([])));
     const scan = await scanInvoiceMarkers(["FEV:a"], window, "tok", "P1");
-    expect(() => resolveMarker(scan, "FEV:b")).toThrow();
+    expect(() => resolveMarker(scan, "FEV:b", "19")).toThrow();
   });
 });
 
@@ -553,7 +586,7 @@ describe("one wait on a 429 under the deadline (task 10.8)", () => {
     vi.useFakeTimers();
     fetchMock.mockResolvedValueOnce(tooMany("3")).mockResolvedValueOnce(hit()).mockResolvedValueOnce(res(stamped));
     const deadline = createDeadline(60_000);
-    const out = reconcileInvoice("FEV:k", "tok", "P1", deadline, new RateLimitWait());
+    const out = reconcileInvoice("FEV:k", "19", "tok", "P1", deadline, new RateLimitWait());
     await vi.advanceTimersByTimeAsync(2_999);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -565,7 +598,7 @@ describe("one wait on a 429 under the deadline (task 10.8)", () => {
 
   it("429 then 429 → the second 429 is thrown as today, after exactly one wait", async () => {
     fetchMock.mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(tooMany("0"));
-    const err = await findInvoiceByMarker("FEV:k", "tok", "P1", createDeadline(60_000), undefined, new RateLimitWait()).catch((e: unknown) => e);
+    const err = await findInvoiceByMarker("FEV:k", "19", "tok", "P1", createDeadline(60_000), undefined, new RateLimitWait()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SiigoApiError);
     expect(err).toMatchObject({ status: 429, retryAfter: "0" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -573,7 +606,7 @@ describe("one wait on a 429 under the deadline (task 10.8)", () => {
 
   it("one wait for the whole reconciliation: a 429 on the detail after a waited listing is not retried", async () => {
     fetchMock.mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(hit()).mockResolvedValueOnce(tooMany("0"));
-    const err = await reconcileInvoice("FEV:k", "tok", "P1", createDeadline(60_000), new RateLimitWait()).catch((e: unknown) => e);
+    const err = await reconcileInvoice("FEV:k", "19", "tok", "P1", createDeadline(60_000), new RateLimitWait()).catch((e: unknown) => e);
     // The listing saw the invoice: the id still reaches whoever releases the claim (6.3).
     expect(err).toBeInstanceOf(InvoiceDetailUnreadableError);
     expect((err as InvoiceDetailUnreadableError).foundInvoice).toEqual({ id: "INV-1", number: 7 });
@@ -582,7 +615,7 @@ describe("one wait on a 429 under the deadline (task 10.8)", () => {
 
   it("the detail GET gets the wait too: 429 then 200 → the invoice", async () => {
     fetchMock.mockResolvedValueOnce(hit()).mockResolvedValueOnce(tooMany("0")).mockResolvedValueOnce(res(stamped));
-    await expect(reconcileInvoice("FEV:k", "tok", "P1", createDeadline(60_000), new RateLimitWait())).resolves.toMatchObject({ id: "INV-1" });
+    await expect(reconcileInvoice("FEV:k", "19", "tok", "P1", createDeadline(60_000), new RateLimitWait())).resolves.toMatchObject({ id: "INV-1" });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

@@ -33,7 +33,22 @@ export { buildEmissionMarker, isEmissionMarker } from "@/mappers/emissionMarker"
 
 /** Staff-facing note stored on the Siigo document. */
 export function buildObservations(consultationId: string, emissionKey: string): string {
-  return `Consulta Provet #${consultationId} · ${buildEmissionMarker(emissionKey)}`;
+  return `${CONSULTATION_PREFIX}${consultationId} · ${buildEmissionMarker(emissionKey)}`;
+}
+
+/** How every app invoice's `observations` starts (`buildObservations`). */
+const CONSULTATION_PREFIX = "Consulta Provet #";
+
+/**
+ * Audit 2026-11-04 (F-14) — the marker comes from the client's
+ * `X-Idempotency-Key`, so a reused key makes another consultation's invoice
+ * carry this claim's marker. A document whose observations NAME another
+ * consultation is not this claim's. One that names none (staff edited it in
+ * Siigo Nube) still counts: a missing prefix is not proof it is foreign.
+ */
+function namesAnotherConsultation(observations: string | undefined, consultationId: string): boolean {
+  const obs = observations ?? "";
+  return obs.startsWith(CONSULTATION_PREFIX) && !obs.startsWith(`${CONSULTATION_PREFIX}${consultationId} · `);
 }
 
 const listedInvoiceSchema = z
@@ -341,6 +356,7 @@ async function fetchListPage(
  */
 export async function findInvoiceByMarker(
   marker: string,
+  consultationId: string,
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
@@ -348,13 +364,15 @@ export async function findInvoiceByMarker(
   wait?: RateLimitWait,
 ): Promise<ReconciledInvoice | null> {
   const scan = await scanListing([marker], windowQuery(window), accessToken, partnerId, deadline, MAX_RECONCILE_PAGES, wait);
-  return resolveMarker(scan, marker);
+  return resolveMarker(scan, marker, consultationId);
 }
 
 /** Task 6.4 — one pass over the invoice listing for several markers at once. */
 export interface MarkerScan {
   /** Every marker scanned → the listed invoices carrying it (empty = not seen). */
   matches: Map<string, ReconciledInvoice[]>;
+  /** F-14 — each matched document's `observations`, by id, for `resolveMarker`'s consultation check. */
+  observations: Map<string, string>;
   /** Why the listing was NOT read to its end; undefined = complete (P5), so an empty match list proves absence. */
   incomplete?: ReconciliationTruncatedError | ReconciliationBudgetExhaustedError;
   /** Pages attempted — an upper bound of the GETs sent, for the caller's per-pass Siigo cap. */
@@ -399,7 +417,8 @@ async function scanListing(
     throw new Error(`Número de páginas de verificación inválido: ${maxPages}.`);
   }
   const matches = new Map(markers.map((m) => [m, [] as ReconciledInvoice[]]));
-  if (matches.size === 0) return { matches, requests: 0 };
+  const observations = new Map<string, string>();
+  if (matches.size === 0) return { matches, observations, requests: 0 };
   let requests = 0;
   for (let page = 1; page <= maxPages; page++) {
     const url = `${siigoApiBaseUrl()}/v1/invoices?${query}&page=${page}&page_size=100`;
@@ -411,21 +430,24 @@ async function scanListing(
       // A marker already seen on an earlier page is proof the invoice exists;
       // running out of request time on a LATER page must not demote it to
       // "unverified" — same reasoning as C-7 (ReconciliationTruncatedError).
-      if (err instanceof ReconciliationBudgetExhaustedError) return { matches, incomplete: err, requests };
+      if (err instanceof ReconciliationBudgetExhaustedError) return { matches, observations, incomplete: err, requests };
       throw err;
     }
     for (const inv of results) {
       // Whole tokens, not substrings: client keys are 1–30 alphanumerics
       // (`idempotencyKeyHeaderSchema`), so `FEV:abc` is a prefix of `FEV:abcdef`.
       for (const token of new Set((inv.observations ?? "").match(MARKER_TOKENS) ?? [])) {
-        matches.get(token)?.push({ id: inv.id, number: inv.number });
+        const hits = matches.get(token);
+        if (!hits) continue;
+        hits.push({ id: inv.id, number: inv.number });
+        observations.set(inv.id, inv.observations ?? "");
       }
     }
-    if (results.length < 100) return { matches, requests };
+    if (results.length < 100) return { matches, observations, requests };
   }
   // C-7. The last page examined was still full: there may be more documents
   // past `maxPages` that were never looked at.
-  return { matches, incomplete: new ReconciliationTruncatedError(maxPages), requests };
+  return { matches, observations, incomplete: new ReconciliationTruncatedError(maxPages), requests };
 }
 
 /**
@@ -433,10 +455,16 @@ async function scanListing(
  * listing was complete; otherwise throws (> 1 → ambiguous, never picks one;
  * 0 with an incomplete listing → why it is incomplete). A confirmed hit needs
  * no completeness caveat — see ReconciliationTruncatedError.
+ * F-14 — `consultationId` is the claim's: a hit naming another consultation
+ * is left out (logged), never this claim's document.
  */
-export function resolveMarker(scan: MarkerScan, marker: string): ReconciledInvoice | null {
-  const found = scan.matches.get(marker);
-  if (!found) throw new Error(`La marca ${marker} no se buscó en esta verificación.`);
+export function resolveMarker(scan: MarkerScan, marker: string, consultationId: string): ReconciledInvoice | null {
+  const seen = scan.matches.get(marker);
+  if (!seen) throw new Error(`La marca ${marker} no se buscó en esta verificación.`);
+  const found = seen.filter((hit) => !namesAnotherConsultation(scan.observations.get(hit.id), consultationId));
+  if (found.length < seen.length) {
+    console.warn(`[reconcile] la marca ${marker} aparece en ${seen.length - found.length} documento(s) de otra consulta; no se toman como de la consulta ${consultationId}.`);
+  }
   if (found.length > 1) throw new AmbiguousReconciliationError(found.length);
   if (found.length === 1) return found[0];
   if (scan.incomplete) throw scan.incomplete;
@@ -543,12 +571,13 @@ export async function getSiigoJson(
  */
 export async function reconcileInvoice(
   marker: string,
+  consultationId: string,
   accessToken: string,
   partnerId: string,
   deadline?: Deadline,
   wait?: RateLimitWait,
 ): Promise<SiigoInvoiceResponse | null> {
-  const hit = await findInvoiceByMarker(marker, accessToken, partnerId, deadline, undefined, wait);
+  const hit = await findInvoiceByMarker(marker, consultationId, accessToken, partnerId, deadline, undefined, wait);
   if (!hit) return null;
   try {
     return await fetchInvoiceDetail(hit.id, accessToken, partnerId, deadline, wait);

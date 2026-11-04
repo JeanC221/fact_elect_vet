@@ -294,7 +294,7 @@ async function reconcileWithinBudget(
 ): Promise<SiigoInvoiceResponse | null> {
   try {
     // Task 10.8 — one wait on a 429 for the whole lookup, only if a read still fits after it.
-    return await reconcileInvoice(marker, accessToken, partnerId, deadline, new RateLimitWait());
+    return await reconcileInvoice(marker, consultationId, accessToken, partnerId, deadline, new RateLimitWait());
   } catch (err) {
     if (err instanceof AmbiguousReconciliationError || err instanceof ReconciliationTruncatedError) throw err;
     if (!(err instanceof ReconciliationBudgetExhaustedError)) {
