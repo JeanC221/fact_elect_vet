@@ -1648,7 +1648,69 @@ excepción:** el criterio de peso «≤ 25 % con 3 dispositivos» **no se cumple
   Jean tras ≥ 1 semana con `absent_proven` revisados a mano); **P4 sin evidencia** (¿crea Siigo el documento > 25 min
   después?) y **P2 sin medir**; falta verificar el disparo `schedule` del workflow y el correo de fallo. 2.549 tests.
 
+### Resolved — Auditoría integral pre-producción, 8 ejes (2026-11-04)
+
+Base `bb56000` (merge del PR #96). Línea base: `tsc` 0 · `vitest` 193 archivos (+7 saltados) / **5.073** ✔ / 135
+saltados · `next build` ✔ (36 rutas). Cierre: `tsc` 0 · `vitest` 197 (+7) / **5.146** ✔ / 135 saltados · `next build` ✔
+(mismas rutas). Rama `claude/great-ride-8ekqyr`, sin mergear.
+
+| Id | Eje | Archivo:línea | Sev. | Qué se cambió | Test | Commit |
+|---|---|---|---|---|---|---|
+| F-03 | 2 | `src/services/siigoApi.ts` (`postToSiigo`), `src/app/api/invoices/route.ts`, `credit-notes/route.ts`, `partial-credit-notes/route.ts` | 🔴 | Un **2xx de Siigo con cuerpo ilegible** (fuera del esquema, no JSON o cortado) lanzaba un `ZodError`/`SyntaxError` crudo y las rutas lo trataban como fallo ambiguo: la factura **reenviaba con clave nueva** si la lista aún no la mostraba (2.ª factura DIAN) y la anulación **liberaba el claim** y respondía 400 «Petición de anulación inválida» (2.ª NC al siguiente clic). Ahora `SiigoResponseUnreadableError` (sin status, id si legible, «SÍ existe» para `DOCUMENT_SEEN`): factura `unknown`, anulación `annulling`, NC parcial `unknown`, nunca reenvío. Códigos nuevos `emission_created_unreadable` / `annulment_created_unreadable` / `credit_note_created_unreadable` (traductor + `EMISSION_HOLD_CODES`) | `siigoApi.test.ts` (F-03 ×3, 2xx timeout ×2), `invoices/route.test.ts` (F-03 ×2), `credit-notes/route.test.ts`, `partial-credit-notes/route.test.ts`, `errorTranslator.test.ts` | `ac6f371` |
+| F-03b | 7 | `src/app/api/invoices/route.test.ts:782` | 🟠 | El test «KEEPS the claim as unknown when the Siigo response body fails validation» **no contaba los POST**: con la reconciliación vacía por defecto pasaba con dos. Cubierto por los F-03 que exigen `toHaveBeenCalledTimes(1)` | — | `ac6f371` |
+| F-01 | 1 | `src/app/api/health/route.ts:27` | 🟠 | `POST /api/health` aceptaba credenciales Siigo del cuerpo con solo `requireSession`: oráculo de credenciales para un empleado (mismo hueco que A-1 cerró en `/api/credentials/health`) y cada intento gastaba el presupuesto de errores de `/auth`. Sin consumidor: eliminado | `src/app/api/health/route.test.ts` (nuevo) | `de4ea75` |
+| F-02 | 1, 3 | 20 `catch` en `src/app/api/**` | 🟠 | Devolvían `err.message` crudo (texto de `pg` en inglés con tabla/constraint/host, o de un `TypeError`). `src/services/routeErrors.ts`: `opaqueError` (log en servidor + mensaje en español) y `provetFailureMessage` (conserva el texto propio de `ProvetApiError`/`ProvetAuthError`). Cuerpo no JSON en `/api/invoices`, `/api/credit-notes` y `PUT /api/emission-mode` → 400 `invalid_payload` (antes 500). Tildes en mensajes de autenticación | `routeErrors.test.ts` (nuevo) + aserciones en 9 tests de ruta | `83eeabd` |
+| F-07 | 1 | `package.json` (`next`) | 🔴 | `npm audit`: next 16.3.4 crítico. Aplican **GHSA-p3m5-59mp-jv5r** (DoS con Server Actions: login/logout/contraseña) y **GHSA-2464-fhr4-w9xw** (sharp/librsvg en Image Optimization). → **16.4.5** (0 vulns de next; 16.3.8 aún tenía 3). Matcher compilado del proxy idéntico; probado con `next start`: sin cookie 307/401, empleado 403 en rutas admin, `mcp` 403/307, Bearer de cron llega al handler | gates + prueba manual (commit) | `fb93ef7` |
+| F-06 | 1, 4 | `src/services/provetApi.ts` (`firstPage`) | 🟠 | El `next` de Provet se pedía tal cual con el Bearer: otro host/puerto o `http` habría entregado el token. Ahora solo el mismo origen que `PROVET_BASE_URL` (`invalid_next_link`). **Evidence gate:** (1) documentado: `next` https absoluto del mismo host (`API_PROVET_CLOUD_REFERENCIA_COMPLETA.md:163`); (2) sin mecanismo nativo; (3) en producción la paginación ya es de mismo origen (≈40 páginas en corte C, y `fetch` quita `Authorization` entre orígenes); (4) si dispara mal: la lectura falla con mensaje propio (502), nunca factura de menos | `provetApi.test.ts` (F-06 ×3) | `da23ae0` |
+| F-08 | 4 | `src/services/invoiceClaims.ts` (`acquireAnnulmentClaim`), `creditNoteClaims.ts` (`acquireCreditNoteClaim`) | 🟡 | Tras un `ROLLBACK` fallido devolvían el cliente al pool (podía seguir en la transacción). Ahora `release(true)`, como los otros 7 stores | `invoiceClaims.test.ts`, `creditNoteClaims.test.ts` | `d206691` |
+| F-09 | 1, 7 | `src/test/noMocksInProduction.test.ts` | 🟡 | La guarda vigilaba 4 entradas a mano; ahora todas las `page/layout/route/error` de `src/app` + `proxy.ts` (40). Ninguna alcanza `src/mocks` | el propio test | `c19088c` |
+| F-10 | 8 | `login/page.tsx`, `AyudaGlobo.tsx`, `SessionExpiredDialog.tsx`, `ui/ConfirmDialog.tsx` | 🟡 | `rounded-lg`/`rounded-xl` → `rounded-md` (spec §4.1). Test estático nuevo | `src/test/uiSpecRadius.test.ts` | `d868597`, `049d743` |
+| F-11 | 1 | `.gitignore` | 🟠 | Salidas documentadas por scripts sin ignorar: `cedula-provet.txt` (**cédulas**), `prueba-t9.txt`, `prueba-t10.txt`, `catalogos-t10.txt` | `src/test/scriptOutputsIgnored.test.ts` | `dcbaa36` |
+| F-12 | 8 | `src/services/sessionCookies.ts`, `README.md` | 🟡 | Comentario describía las credenciales por env y el claim `cv` (retirados en 8.20); versión de Next en README | — | `827c4da`, `a9d7506` |
+
+**Propuestos, NO aplicados (riesgo alto, fiscal o no verificable desde aquí):**
+- **F-04 (🟠) TLS de la base, `src/services/db.ts:66`.** `pg` 8.23 hace `Object.assign(config, parse(DATABASE_URL))`:
+  si la URL trae `sslmode=`/`sslrootcert`, **sustituye** el `ssl` explícito (CA + `rejectUnauthorized`). `require`/`verify-*`
+  ⇒ sin CA (falla ruidoso); `no-verify` ⇒ `rejectUnauthorized: false` **en silencio**; `disable` ⇒ sin TLS. Patch:
+  rechazar en `createPool` una URL con parámetros `ssl*`. No aplicado: si la URL de Vercel los trae hoy, el deploy tumba la
+  base. 👤 Comprobar primero que `DATABASE_URL` (Vercel y `BACKUP_DATABASE_URL`) no contiene `sslmode`.
+- **F-05 (🟠) `src/schemas/provetApi.ts:78-80,122,195`.** `total/total_vat/total_with_vat: z.coerce.number().default(0)` y
+  `quantity: default(1)` fabrican valores (misma clase que C-17 y que el `cufe: ""` de `schemas/siigo.ts:427`); dejan muerto
+  el `total_with_vat ?? total ?? 0` de `invoices/route.ts`, `consultationInvoiceTotal.ts`, `provetToQueue.ts`. Hoy falla
+  cerrado (bloquea con un «total no coincide» que miente). Patch: `nullable()` sin coerción de `null` + medir el tenant real
+  con `scripts/medir-c18.ts` antes de exigirlos (un `parse_failed` tumba la página entera de la cola).
+- **F-13 (🟡) `cufe: raw.stamp?.cufe ?? ""` (`schemas/siigo.ts:427`).** Es el ejemplo literal de la ley de tolerancia de
+  `.claude/CLAUDE.md`, pero la laxitud está decidida y documentada en el propio archivo; endurecerlo antes de F-03 habría
+  aumentado el riesgo de doble emisión. Revisar con la primera emisión real (P-1).
+- **F-14 (🟡) Marca de emisión solo con la `X-Idempotency-Key` del cliente** (`invoiceReconciliation.ts`): un cliente que
+  reutilice la clave de otra emisión reciente podría hacer que la reconciliación «encuentre» la factura de otra consulta.
+  Patch: exigir `Consulta Provet #<id>` en `observations` al reconciliar.
+- **F-15 (🟡) Dependencias restantes:** `zod` < 4.6.6 (DoS con colecciones enormes; requiere zod 4, decidido para otra
+  sesión), `vitest` 4.1.11 (dev; npm 10.9.9 falla con `edgesOut` al resolver 4.1.12), `undici` vía `@vercel/blob` (solo
+  `scripts/migrate-blob-to-postgres.ts`), `postcss-selector-parser`/`source-map-js`/`vite` (build/dev).
+- **Límite de 150 líneas:** siguen **66** violaciones (sin cambio neto). No se partió ningún archivo: el riesgo de regresión
+  en `invoiceClaims`/`provetApi`/`claimReconciler` no se justifica en una auditoría.
+- **P-6 ya respondido por evidencia:** `docs/apis/EVIDENCIA_APIS.md:1051` midió **208** NC en producción
+  (`credit_note__is=true`, 2026-10-14): el detector H-14 hace falta y T-6 se responde «sí, se anula desde Provet».
+
+**Lo que no se verificó en esta sesión:** la lectura línea a línea de los ~48.000 de `src/` + `scripts/` no fue completa;
+se leyeron enteros proxy, auth, guardas, las 26 rutas API, `siigoApi`, `siigoAuth`, `invoiceReconciliation`,
+`invoiceClaims`, `provetAuth`, `loginRateLimitStore`, `db`, `healthCheck`, `provetApi` (paginación) y esquemas de
+Provet/Siigo; el resto (componentes, hooks, mappers de cola/NC/historial, `claimReconciler`) por búsqueda dirigida.
+`docs/AUDIT_REPORT.md` (1,3 MB) se leyó por secciones (§0–2, §H). Sin credenciales de producción: nada se midió contra
+Siigo/Provet reales.
+
 ## Last Update
+
+### Auditoría integral pre-producción (2026-11-04)
+- 12 hallazgos corregidos con test (F-01…F-12) y 6 propuestos (F-04, F-05, F-13, F-14, F-15, límite de 150), detalle en
+  `### Resolved — Auditoría integral pre-producción, 8 ejes (2026-11-04)`. Lo más grave: **F-03** (doble factura o doble NC
+  si Siigo crea el documento y su respuesta no pasa el esquema — el escenario esperado de la primera emisión real, P-1) y
+  **F-07** (Next 16.3.4 crítico → 16.4.5).
+- 👤 Pendientes de Jean: P-1 (`scripts/medir-t11.ts` tras la primera emisión real), P-2 (captura del 201 de NC), P-3
+  (Fluid compute en el dashboard), P-4 (sin script: comparar `metadata.created` de una factura con su hora de emisión),
+  F-04 (revisar `sslmode` en `DATABASE_URL`), y el merge con «mergea».
+- Gates: `tsc` 0, `vitest` 5.146 ✔ (135 `.pg` saltados), `next build` ✔ con Next 16.4.5.
 
 ### README reescrito para mantenimiento; sin atribución a Claude (2026-11-02)
 - `README.md` en español, para quien mantiene el código: qué hace, estado actual (foto con fuentes), arquitectura
