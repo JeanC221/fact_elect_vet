@@ -276,7 +276,7 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
-import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { SiigoApiError, SiigoResponseUnreadableError, submitInvoice } from "@/services/siigoApi";
 import { siigoGet } from "@/services/siigoLiveMatch";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
@@ -786,6 +786,49 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(500);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+    });
+
+    /**
+     * Audit 2026-11-04 (F-03). Siigo answered 2xx — it CREATED the invoice — but
+     * the body failed the response schema (the first real `stamp` with CUFE, P-1,
+     * has never been seen). The listing may not show the invoice 2 s later; before
+     * the fix a `null` reconciliation sent a SECOND POST with a fresh key: a
+     * second DIAN-stamped invoice for the same consultation. The test above never
+     * counted the POSTs, so it passed with two.
+     */
+    it("F-03 — a 2xx with an unreadable body is NEVER re-sent, even when the listing does not show the invoice yet", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(
+        new SiigoResponseUnreadableError("response_unreadable", "/v1/invoices", "INV-CREATED"),
+      );
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("emission_created_unreadable");
+      expect(json.error.message).toMatch(/SÍ existe/);
+      expect(json.error.message).toContain("INV-CREATED");
+      const claim = claims.get(CONSULTATION_ID);
+      expect(claim).toMatchObject({ status: "unknown" });
+      // The reconciler's document-seen guard (`DOCUMENT_SEEN`) must read it: never released as absent.
+      expect(claim?.last_error).toMatch(/SÍ existe/);
+      expect(claim?.last_error).toMatch(/NO la reemita/);
+    });
+
+    it("F-03 — a 2xx with an unreadable body that the reconciliation DOES find is reported as the emission", async () => {
+      const found = { id: "INV-CREATED", number: 77, cufe: "CUFE-77", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockRejectedValue(
+        new SiigoResponseUnreadableError("response_unreadable", "/v1/invoices", "INV-CREATED"),
+      );
+      vi.mocked(reconcileInvoice).mockResolvedValue(found);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-CREATED" });
     });
 
     it("lets an ANNULLED consultation be invoiced again — voiding an invoice so a corrected one can be issued is the point of a credit note", async () => {

@@ -7,7 +7,10 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice, submitWithRateLimitWait } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
+  submitInvoice, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
@@ -233,6 +236,24 @@ class EmissionUnverifiedError extends Error {
             "La consulta queda bloqueada: revise en Siigo Nube si la factura existe antes de liberarla."),
     );
     this.name = "EmissionUnverifiedError";
+  }
+}
+
+/**
+ * Audit 2026-11-04 (F-03) — Siigo answered 2xx (it CREATED the invoice) but the
+ * body could not be read, and the reconciliation does not list it yet. That is
+ * listing lag, not absence: a second POST with a fresh key would stamp a second
+ * DIAN invoice. Claim `unknown`; the message (also `last_error`) carries «SÍ
+ * existe» / «NO la reemita», which the reconciler's `DOCUMENT_SEEN` guard reads.
+ */
+class EmissionCreatedUnreadableError extends Error {
+  constructor(readonly postError: SiigoResponseUnreadableError) {
+    super(
+      "Siigo confirmó la creación de la factura (HTTP 2xx), pero su respuesta no se pudo leer y la verificación aún no la lista: " +
+        `la factura SÍ existe en Siigo${postError.documentId ? ` (id ${postError.documentId})` : ""}. ` +
+        "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo.",
+    );
+    this.name = "EmissionCreatedUnreadableError";
   }
 }
 
@@ -813,6 +834,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         // It was created; only the response was lost. Report success.
         return await emitted(claimed, existing);
       }
+      // F-03 — a 2xx already proved creation: an empty listing is lag. Never a second POST.
+      if (first instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(first);
 
       // Siigo answered and the document is genuinely absent, so exactly one
       // more attempt is safe. A NEW key is required (see above); the marker
@@ -837,6 +860,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         await sleep(reconcileDelayMs());
         const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
         if (afterRetry) return await emitted(claimed, afterRetry);
+        if (second instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(second);
         throw second;
       }
     }
@@ -979,6 +1003,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof EmissionUnverifiedError) {
       return NextResponse.json({ error: { code: "emission_unverified", message: err.message } }, { status: 502 });
+    }
+    if (err instanceof EmissionCreatedUnreadableError) {
+      console.error("[claims] factura creada (2xx) con respuesta ilegible y aún no listada:", consultationId, err.postError);
+      return NextResponse.json({ error: { code: "emission_created_unreadable", message: err.message } }, { status: 502 });
     }
     if (err instanceof ReconciliationTruncatedError) {
       // C-7. Not the same as "no lo encontré, no existe": the search gave up

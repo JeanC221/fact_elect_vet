@@ -9,7 +9,8 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import {
-  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote, submitWithRateLimitWait,
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
+  submitCreditNote, submitWithRateLimitWait,
 } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
@@ -310,6 +311,10 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       }
       // Task 1.6 — a clamped POST that timed out was cut by the request
       // deadline, not by Siigo's own 120 s: same `unknown` claim, honest code.
+      // F-03 — Siigo answered 2xx: the credit note exists, only its body was unreadable.
+      if (err instanceof SiigoResponseUnreadableError) {
+        return fail(502, "credit_note_created_unreadable", `${err.message} Quedó bloqueada: resuélvala en el panel de Emisiones Bloqueadas.`);
+      }
       if (postTimeoutMs < SIIGO_POST_TIMEOUT_MS && err instanceof SiigoApiError && err.code === "request_timeout") {
         return fail(
           504,

@@ -209,7 +209,7 @@ async function auditedEvents() {
 import { NextRequest } from "next/server";
 import { POST } from "./route";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { SiigoApiError, submitMirroredCreditNote } from "@/services/siigoApi";
+import { SiigoApiError, SiigoResponseUnreadableError, submitMirroredCreditNote } from "@/services/siigoApi";
 import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import {
   AmbiguousReconciliationError,
@@ -464,6 +464,31 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(json.error.code).toBe("service_unavailable");
         const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
         expect(releaseCall?.[1]).toEqual([CONSULTATION_ID, ATTEMPT_US]);
+      });
+
+      /**
+       * Audit 2026-11-04 (F-03). A 2xx means Siigo created the credit note; a
+       * listing that does not show it yet is lag, not absence. Before the fix the
+       * claim was released and the answer was a 400 «Petición de anulación
+       * inválida», so the next click emitted a SECOND credit note.
+       */
+      it("F-03 — a 2xx with an unreadable body is never released, even when the reconciliation finds nothing yet", async () => {
+        vi.mocked(submitMirroredCreditNote).mockRejectedValue(
+          new SiigoResponseUnreadableError("response_unreadable", "/v1/credit-notes", "NC-CREATED"),
+        );
+        vi.mocked(reconcileCreditNote).mockResolvedValue(null);
+
+        const res = await POST(postCreditNote(annulRequest));
+        const json = await res.json();
+
+        expect(res.status).toBe(502);
+        expect(json.error.code).toBe("annulment_created_unreadable");
+        expect(json.error.message).toMatch(/SÍ existe/);
+        expect(json.error.message).toContain("NC-CREATED");
+        const releaseCall = queryMock.mock.calls.find(([sql]) => String(sql).includes("SET status = 'emitted'"));
+        expect(releaseCall).toBeUndefined();
+        expect(annulCalls()).toEqual([]);
+        expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
       });
 
       it("leaves the claim `annulling` (does not release, does not mark annulled) when reconciliation ITSELF fails", async () => {

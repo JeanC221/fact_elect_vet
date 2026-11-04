@@ -17,6 +17,40 @@ export class SiigoApiError extends Error {
   }
 }
 
+/**
+ * Audit 2026-11-04 (F-03) — Siigo answered 2xx to a POST, so the document WAS
+ * created, but its body could not be read: it timed out while streaming
+ * (`code: "request_timeout"`, kept so the routes' deadline branches still see
+ * it) or failed JSON/the response schema (`code: "response_unreadable"`).
+ * Status-less on purpose, like every ambiguous failure: no `provablyCreatedNothing`
+ * reads it as a refusal. Unlike them it is NOT ambiguous about existence — a
+ * route must never re-send or release on it, even when the listing does not
+ * show the document yet (that is lag, not absence). The message carries
+ * «SÍ existe» for the reconciler's document-seen guard (`DOCUMENT_SEEN`).
+ */
+export class SiigoResponseUnreadableError extends SiigoApiError {
+  constructor(
+    code: "request_timeout" | "response_unreadable",
+    path: string,
+    readonly documentId: string | null,
+  ) {
+    const what = path.includes("credit-notes") ? "la nota crédito" : "la factura";
+    super(
+      code,
+      `Siigo confirmó la creación (HTTP 2xx) pero ${code === "request_timeout" ? "no terminó de enviar" : "devolvió en un formato inesperado"} ` +
+        `la respuesta: ${what} SÍ existe en Siigo${documentId ? ` (id ${documentId})` : ""}. NO la reemita; verifíquela en Siigo Nube.`,
+    );
+    this.name = "SiigoResponseUnreadableError";
+  }
+}
+
+/** The `id` of a 2xx body the response schema refused, when it is still readable. */
+function documentIdOf(raw: unknown): string | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const id = (raw as Record<string, unknown>).id;
+  return typeof id === "string" && id.trim().length > 0 ? id.trim() : null;
+}
+
 export { siigoApiBaseUrl };
 
 /** Unique idempotency key (alphanumeric, max 30 chars) — prevents duplicate documents per Siigo spec. */
@@ -141,22 +175,22 @@ async function postToSiigo<B, R>(
     throw new SiigoApiError("service_unavailable", "Network failure while reaching the Siigo API.");
   }
   if (!res.ok) throw await toSiigoError(res);
-  // The timeout signal stays armed while the body streams: a 2xx whose body
-  // is cut off by it is still ambiguous (the document may exist), so it maps
-  // to the same status-less request_timeout instead of a raw DOMException.
+  // The timeout signal stays armed while the body streams. From here on Siigo
+  // has already answered 2xx: whatever goes wrong reading the body, the
+  // document exists (F-03) — never a raw DOMException, SyntaxError or ZodError.
   let raw: unknown;
   try {
     raw = await res.json();
   } catch (err) {
-    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new SiigoApiError(
-        "request_timeout",
-        `Siigo no terminó de responder en ${Math.ceil(timeoutMs / 1000)}s. El documento puede haberse creado igualmente — revise el historial antes de reintentar.`,
-      );
-    }
-    throw err;
+    const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    throw new SiigoResponseUnreadableError(timedOut ? "request_timeout" : "response_unreadable", path, null);
   }
-  return responseSchema.parse(raw);
+  const parsed = responseSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.error(`[Siigo] respuesta 2xx de POST ${path} fuera del esquema:`, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | "));
+    throw new SiigoResponseUnreadableError("response_unreadable", path, documentIdOf(raw));
+  }
+  return parsed.data;
 }
 
 /**
