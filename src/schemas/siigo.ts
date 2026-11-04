@@ -3,6 +3,7 @@ import { hasMaxDecimals, sanitizedText } from "./provet";
 import { identificationTypeBySiigoCode, SIIGO_ID_TYPE_CODES } from "@/mappers/identificationTypes";
 import { computeNitCheckDigit } from "@/mappers/nitCheckDigit";
 import { FISCAL_RESPONSIBILITY_CODES, isListedCity } from "@/mappers/customerFiscalCatalog";
+import { initialDianRecord, stampReadOf } from "@/mappers/dianIdentifier";
 
 /** Siigo document type discriminator (Factura de Venta, Nota Crédito, ...). */
 export const siigoDocumentTypeSchema = z.object({ id: z.number().int().positive() });
@@ -421,13 +422,17 @@ export const siigoInvoiceRawResponseSchema = z.object({
   }).nullish(),
 }).passthrough();
 
-/** Flattened shape this app's UI/history layer consumes (cufe/status/observations at root). */
-export const siigoInvoiceResponseSchema = siigoInvoiceRawResponseSchema.transform((raw) => ({
-  ...raw,
-  cufe: raw.stamp?.cufe ?? "",
-  status: raw.stamp?.status ?? "Draft",
-  observations: raw.stamp?.observations ?? undefined,
-}));
+/**
+ * Flattened shape this app's UI/history layer consumes (cufe/status/observations
+ * at root). Audit 2026-11-04 (F-13): `status`/`cufe` follow the DIAN refresher's
+ * rule (`initialDianRecord`): `Accepted` only WITH its CUFE, everything else not
+ * `Rejected` is `Draft` (re-read by the DIAN pass when stamped). The raw value
+ * stays readable in `stamp`.
+ */
+export const siigoInvoiceResponseSchema = siigoInvoiceRawResponseSchema.transform((raw) => {
+  const record = initialDianRecord("invoice", stampReadOf(raw.stamp));
+  return { ...raw, cufe: record.identifier, status: record.status, observations: raw.stamp?.observations ?? undefined };
+});
 
 export const siigoErrorSchema = z.object({
   code: z.string().trim().min(1).max(50),

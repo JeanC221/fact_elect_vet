@@ -176,11 +176,23 @@ describe("siigoCreditNoteItemSchema — description is sanitised like the invoic
 });
 
 describe("siigoCreditNoteResponseSchema", () => {
-  it("reads cufe/cude/status from under `stamp`, never the root", () => {
+  it("reads cufe/cude/status from under `stamp`, never the root — a credit note's DIAN identifier is its CUDE (F-13)", () => {
     const raw = { id: "NC-1", stamp: { cufe: "CUFE-1", cude: "CUDE-1", status: "Accepted" } };
     const parsed = siigoCreditNoteResponseSchema.parse(raw);
-    expect(parsed.cufe).toBe("CUFE-1");
+    expect(parsed.cufe).toBe("CUDE-1");
     expect(parsed.status).toBe("Accepted");
+  });
+
+  it("F-13 — an Accepted credit note that carries only its CUDE keeps it (it used to be discarded)", () => {
+    const parsed = siigoCreditNoteResponseSchema.parse({ id: "NC-2", stamp: { cude: "CUDE-2", status: "Accepted" } });
+    expect(parsed.cufe).toBe("CUDE-2");
+    expect(parsed.status).toBe("Accepted");
+  });
+
+  it("F-13 — an Accepted credit note with no identifier at all is not recorded as Accepted (it voids nothing until the DIAN pass confirms it)", () => {
+    const parsed = siigoCreditNoteResponseSchema.parse({ id: "NC-3", stamp: { status: "Accepted" } });
+    expect(parsed.status).toBe("Draft");
+    expect(parsed.cufe).toBe("");
   });
 
   it("keeps the echoed `invoice: {id, name}` — the anchor for credit-note reconciliation", () => {

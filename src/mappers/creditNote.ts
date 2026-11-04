@@ -5,6 +5,7 @@ import {
   type SiigoInvoicePayload,
 } from "@/schemas/siigo";
 import { todayInColombia } from "@/mappers/provetToSiigo";
+import { initialDianRecord, stampReadOf } from "@/mappers/dianIdentifier";
 
 /**
  * DIAN rejection-motive codes for `POST /v1/credit-notes` (Siigo docs,
@@ -188,12 +189,17 @@ export const siigoCreditNoteRawResponseSchema = z.object({
   }).nullish(),
 }).passthrough();
 
-export const siigoCreditNoteResponseSchema = siigoCreditNoteRawResponseSchema.transform((raw) => ({
-  ...raw,
-  cufe: raw.stamp?.cufe ?? "",
-  status: raw.stamp?.status ?? "Draft",
-  observations: raw.stamp?.observations ?? undefined,
-}));
+/**
+ * Audit 2026-11-04 (F-13): `cufe` carries the credit note's DIAN identifier —
+ * its CUDE (or a CUFE if Siigo names it so); it used to read `stamp.cufe` only
+ * and discard the CUDE. `status` is `Accepted` only with that identifier, the
+ * DIAN refresher's rule (`initialDianRecord`): an accepted credit note without
+ * it voids nothing until the DIAN pass confirms it (`creditNoteVoidsInvoice`).
+ */
+export const siigoCreditNoteResponseSchema = siigoCreditNoteRawResponseSchema.transform((raw) => {
+  const record = initialDianRecord("credit_note", stampReadOf(raw.stamp));
+  return { ...raw, cufe: record.identifier, status: record.status, observations: raw.stamp?.observations ?? undefined };
+});
 
 export type SiigoCreditNoteResponse = z.infer<typeof siigoCreditNoteResponseSchema>;
 
