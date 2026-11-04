@@ -12,19 +12,16 @@
  * A-3 (2026-09-14, mitigation): TTL cut from 24h to 8h. That mitigation stands
  * and is still why this constant is 8h rather than 24h.
  *
- * A-3 (2026-09-17, CLOSED): revocation itself is now real, and it did NOT need
- * the session epoch this comment used to anticipate. There is no in-app
- * password-change flow — staff credentials are Vercel env vars — and Vercel
- * applies an env var change only to NEW deployments. So the credential is
- * present at the boundary for free, and `auth.ts` binds each token to it via
- * the `cv` claim: rotating a PASSWORD_HASH kills that role's live sessions at
- * the redeployment that activates the new password, instead of letting them
- * outlive it by a full TTL. No Postgres round trip, no `ALTER TABLE`, and
- * per-role rather than global. See `docs/DISENO_A3_REVOCACION.md`.
+ * Revocation (T8, 8.6/8.20): every token belongs to a person of `staff_users`
+ * and carries `sv = HMAC(JWT_SECRET, id + password_hash + session_epoch)`
+ * (`sessionToken.ts`). A password change or reset, «cerrar sesiones», a
+ * deactivation or a role change stops the token in the DAL (`auth.ts`
+ * `verifySession`) within the 60 s row cache; rotating JWT_SECRET is the
+ * immediate global cut. The env-var credentials and the `cv` claim this
+ * comment described until 2026-11-04 are gone (8.20).
  *
- * What the TTL still buys, now that revocation exists: it bounds the window for
- * a STOLEN COOKIE, which no credential rotation is aware of unless someone
- * notices and rotates. Keep it short.
+ * What the TTL still buys: it bounds the window for a STOLEN COOKIE, which no
+ * revocation notices unless someone acts. Keep it short.
  */
 export const SESSION_COOKIE_NAME = "vet_session";
 export const ROLE_COOKIE_NAME = "vet_role";
