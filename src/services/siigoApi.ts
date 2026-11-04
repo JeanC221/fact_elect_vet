@@ -144,7 +144,7 @@ export async function toSiigoError(res: Response): Promise<SiigoApiError> {
 export const SIIGO_POST_TIMEOUT_MS = 120_000;
 
 async function postToSiigo<B, R>(
-  path: string, body: B, bodySchema: z.ZodType<B>, responseSchema: z.ZodType<R, z.ZodTypeDef, unknown>,
+  path: string, body: B, bodySchema: z.ZodType<B>, responseSchema: z.ZodType<R, unknown>,
   accessToken: string, partnerId: string, idempotencyKey: string,
   timeoutMs: number = SIIGO_POST_TIMEOUT_MS,
 ): Promise<R> {

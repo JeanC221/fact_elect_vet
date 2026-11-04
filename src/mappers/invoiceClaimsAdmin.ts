@@ -237,8 +237,8 @@ const reconcileBodySchema = z.object({
   skipped: z.number().int().nonnegative().optional(),
   siigoRequests: z.number().int().nonnegative().optional(),
   stop: z.string().nullable().optional(),
-  codes: z.record(z.number()).optional(),
-  historyRepairs: z.record(z.number().int().nonnegative()).optional(),
+  codes: z.record(z.string(), z.number()).optional(),
+  historyRepairs: z.record(z.string(), z.number().int().nonnegative()).optional(),
 });
 
 /** The history-orphan part of a pass (6.12), or null when it repaired nothing and failed nothing. */

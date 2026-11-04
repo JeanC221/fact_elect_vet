@@ -142,6 +142,16 @@ describe("fetchConsultations", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("a malformed next link fails loudly (invalid_next_link) instead of ending the read early as if it were the last page", async () => {
+    fetchMock.mockResolvedValueOnce(
+      fakeRes({ count: 2, next: "not a url", previous: null, results: [
+        { id: "C-1", client: "CL-1", patients: [], status: "finished", created: "2026-08-01T00:00:00Z", modified: "2026-08-01T00:00:00Z" },
+      ] }),
+    );
+    const err = await fetchConsultations("tok").catch((e: unknown) => e);
+    expect((err as ProvetApiError).code).toBe("invalid_next_link");
+  });
+
   it("stops after a safety cap instead of looping forever on a malformed next chain", async () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(fakeRes({ count: 1, next: url + "&x=1", previous: null, results: [

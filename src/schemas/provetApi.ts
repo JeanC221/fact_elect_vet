@@ -3,8 +3,13 @@ import { z } from "zod";
 export function provetPaginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({
     count: z.number().int().nonnegative().catch(0),
-    next: z.string().url().nullable().catch(null),
-    previous: z.string().url().nullable().catch(null),
+    /**
+     * Audit 2026-11-04 — no `.url().catch(null)`: a `next` the validator disliked
+     * became `null` and the paginated read stopped SILENTLY (rows missing, billed
+     * short). `firstPage` checks it (`sameOriginNext`) and fails loudly instead.
+     */
+    next: z.string().nullable(),
+    previous: z.string().nullable().catch(null),
     results: z.array(item),
   });
 }

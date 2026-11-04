@@ -15,7 +15,7 @@
     "migrate:blob-to-postgres": "tsx scripts/migrate-blob-to-postgres.ts"
   },
   "dependencies": {
-    "@hookform/resolvers": "^3.9.0",
+    "@hookform/resolvers": "^5.9.2",
     "@vercel/blob": "^2.8.0",
     "@vercel/functions": "^3.9.11",
     "lucide-react": "^0.427.0",
@@ -24,7 +24,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hook-form": "^7.52.1",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.14.15",
@@ -37,5 +37,8 @@
     "tsx": "^4.23.13",
     "typescript": "^5.5.4",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "zod": "$zod"
   }
 }

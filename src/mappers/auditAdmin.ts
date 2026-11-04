@@ -20,7 +20,7 @@ export const auditEventWireSchema = z.object({
   documentId: nullableText,
   relatedId: nullableText,
   amountCents: z.number().nullable(),
-  detail: z.record(z.unknown()).nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
 });
 
 export const auditResponseSchema = z.object({
