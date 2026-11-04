@@ -93,7 +93,7 @@ Versiones tomadas de `package.json` y `package-lock.json`.
 
 | Pieza | Versión |
 | :--- | :--- |
-| Next.js (App Router) + React | 16.3.4 + 19.3.0. Next 16 usa `src/proxy.ts` en lugar del antiguo *middleware*; sus docs están en `node_modules/next/dist/docs/` |
+| Next.js (App Router) + React | 16.4.5 + 19.3.0 (16.3.4 hasta el 2026-11-04: advisories GHSA-p3m5-59mp-jv5r y GHSA-2464-fhr4-w9xw). Next 16 usa `src/proxy.ts` en lugar del antiguo *middleware*; sus docs están en `node_modules/next/dist/docs/` |
 | TypeScript (strict) | 5.9 (`^5.5.4`) |
 | Zod | 3.25 (`^3.23.8`) |
 | Tailwind CSS | 3.4 |
