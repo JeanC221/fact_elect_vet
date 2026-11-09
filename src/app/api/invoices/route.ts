@@ -7,7 +7,10 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { findFullReversal, invoiceIdOf } from "@/mappers/partialCreditNote";
 import { extractId } from "@/mappers/provetToQueue";
-import { generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitInvoice, submitWithRateLimitWait } from "@/services/siigoApi";
+import {
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
+  submitInvoice, submitWithRateLimitWait,
+} from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
   buildEmissionMarker,
@@ -36,8 +39,11 @@ import {
   AmbiguousConsultationInvoiceError,
   InvoiceNotFinalizedError,
   isFinalizedProvetInvoice,
+  provetInvoiceTotal,
+  ProvetTotalMissingError,
 } from "@/mappers/consultationInvoiceTotal";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
@@ -236,6 +242,24 @@ class EmissionUnverifiedError extends Error {
   }
 }
 
+/**
+ * Audit 2026-11-04 (F-03) — Siigo answered 2xx (it CREATED the invoice) but the
+ * body could not be read, and the reconciliation does not list it yet. That is
+ * listing lag, not absence: a second POST with a fresh key would stamp a second
+ * DIAN invoice. Claim `unknown`; the message (also `last_error`) carries «SÍ
+ * existe» / «NO la reemita», which the reconciler's `DOCUMENT_SEEN` guard reads.
+ */
+class EmissionCreatedUnreadableError extends Error {
+  constructor(readonly postError: SiigoResponseUnreadableError) {
+    super(
+      "Siigo confirmó la creación de la factura (HTTP 2xx), pero su respuesta no se pudo leer y la verificación aún no la lista: " +
+        `la factura SÍ existe en Siigo${postError.documentId ? ` (id ${postError.documentId})` : ""}. ` +
+        "La consulta queda bloqueada: NO la reemita; verifíquela en Siigo Nube antes de resolver el bloqueo.",
+    );
+    this.name = "EmissionCreatedUnreadableError";
+  }
+}
+
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /**
  * Bounded copy for `EmissionUnverifiedError`: its message lands in the claim's
@@ -272,7 +296,7 @@ async function reconcileWithinBudget(
 ): Promise<SiigoInvoiceResponse | null> {
   try {
     // Task 10.8 — one wait on a 429 for the whole lookup, only if a read still fits after it.
-    return await reconcileInvoice(marker, accessToken, partnerId, deadline, new RateLimitWait());
+    return await reconcileInvoice(marker, consultationId, accessToken, partnerId, deadline, new RateLimitWait());
   } catch (err) {
     if (err instanceof AmbiguousReconciliationError || err instanceof ReconciliationTruncatedError) throw err;
     if (!(err instanceof ReconciliationBudgetExhaustedError)) {
@@ -500,7 +524,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
   // reaches the catch: a lookup's 4xx after an ambiguous POST proves nothing.
   let postRefused = false;
   try {
-    const body = await req.json();
+    // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
+    const body: unknown = await req.json().catch(() => undefined);
     const { consultationId: id, payload, netConfirmed, history, confirmedExternalMatches, origin } = invoiceRequestSchema.parse(body);
     consultationId = id;
 
@@ -572,7 +597,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         throw new BeforeBillingStartError(consultationId, cutoff);
       }
     }
-    const provetTotal = ordinaryInvoice.total_with_vat ?? ordinaryInvoice.total ?? 0;
+    // F-05 — `null` throws by name (409); never 0, never the VAT-exclusive `total`.
+    const provetTotal = provetInvoiceTotal(ordinaryInvoice, consultationId);
     const ordinaryInvoiceId = invoiceIdOf(ordinaryInvoice);
 
     // C-18 / C-15 layer D. Re-verified from a fresh Provet fetch on EVERY
@@ -813,6 +839,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         // It was created; only the response was lost. Report success.
         return await emitted(claimed, existing);
       }
+      // F-03 — a 2xx already proved creation: an empty listing is lag. Never a second POST.
+      if (first instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(first);
 
       // Siigo answered and the document is genuinely absent, so exactly one
       // more attempt is safe. A NEW key is required (see above); the marker
@@ -837,6 +865,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         await sleep(reconcileDelayMs());
         const afterRetry = await reconcileWithinBudget(marker, accessToken, partnerId, deadline, consultationId, second);
         if (afterRetry) return await emitted(claimed, afterRetry);
+        if (second instanceof SiigoResponseUnreadableError) throw new EmissionCreatedUnreadableError(second);
         throw second;
       }
     }
@@ -862,6 +891,9 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof InvoiceNotFinalizedError) {
       return NextResponse.json({ error: { code: "provet_invoice_not_finalized", message: err.message } }, { status: 409 });
+    }
+    if (err instanceof ProvetTotalMissingError) {
+      return NextResponse.json({ error: { code: "provet_total_missing", message: err.message } }, { status: 409 });
     }
     if (err instanceof BeforeBillingStartError) {
       return NextResponse.json({ error: { code: "before_billing_start", message: err.message } }, { status: 409 });
@@ -980,6 +1012,10 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (err instanceof EmissionUnverifiedError) {
       return NextResponse.json({ error: { code: "emission_unverified", message: err.message } }, { status: 502 });
     }
+    if (err instanceof EmissionCreatedUnreadableError) {
+      console.error("[claims] factura creada (2xx) con respuesta ilegible y aún no listada:", consultationId, err.postError);
+      return NextResponse.json({ error: { code: "emission_created_unreadable", message: err.message } }, { status: 502 });
+    }
     if (err instanceof ReconciliationTruncatedError) {
       // C-7. Not the same as "no lo encontré, no existe": the search gave up
       // after MAX_RECONCILE_PAGES without reaching the end of the listing, so
@@ -997,7 +1033,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticacion con Siigo." } },
+        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
         { status: 502 },
       );
     }
@@ -1013,8 +1049,14 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
       console.error("Invoice request failed Zod validation:", detail);
       return NextResponse.json({ error: { code: "invalid_payload", message: `Payload inválido para Siigo: ${detail}` } }, { status: 400 });
     }
-    const message = err instanceof Error ? err.message : "Error inesperado al emitir la factura.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    // F-02 — its own text stays in the log and, with a claim held, in its `last_error`.
+    return opaqueError(
+      "invoices",
+      err,
+      500,
+      "default",
+      "Error inesperado al emitir la factura. Antes de reintentar revise la cola: si la consulta quedó bloqueada, un administrador debe verificarla en Siigo Nube.",
+    );
   }
 }
 

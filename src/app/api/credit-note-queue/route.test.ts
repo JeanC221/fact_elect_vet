@@ -175,6 +175,8 @@ describe("GET /api/credit-note-queue", () => {
     queryMock.mockRejectedValue(new Error("connection terminated"));
     const res = await get();
     expect(res.status).toBe(503);
+    // F-02 — the raw database text stays in the server log.
+    expect((await res.json()).error.message).not.toContain("connection terminated");
   });
 
   it("Provet down → 502, never an empty queue", async () => {

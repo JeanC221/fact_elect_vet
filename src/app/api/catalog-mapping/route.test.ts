@@ -259,7 +259,8 @@ describe("PUT /api/catalog-mapping — optimistic concurrency", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it("returns 500 with a clear message when the UPDATE itself fails", async () => {
+  it("returns 500 with a Spanish message when the UPDATE itself fails — never the raw database text (F-02)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     queryMock.mockRejectedValueOnce(new Error("connection terminated"));
     const req = authed("http://localhost/api/catalog-mapping", {
       method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(validMapping),
@@ -267,7 +268,9 @@ describe("PUT /api/catalog-mapping — optimistic concurrency", () => {
     const res = await PUT(req);
     const json = await res.json();
     expect(res.status).toBe(500);
-    expect(json.error.message).toContain("connection terminated");
+    expect(json.error.message).not.toContain("connection terminated");
+    expect(json.error.message).toMatch(/No se pudo guardar el mapeo/);
+    log.mockRestore();
   });
 
   it("returns 503 when rowCount is 0 and the reconciliation read itself also fails", async () => {

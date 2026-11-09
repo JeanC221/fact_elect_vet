@@ -61,6 +61,8 @@ const EMISSION_HOLD_CODES: ReadonlySet<string> = new Set([
   "emission_unverified",
   "emission_time_budget_exhausted",
   "consultation_already_claimed",
+  // F-03 — Siigo created it (2xx) and the answer was unreadable: never offer a second emission.
+  "emission_created_unreadable",
 ]);
 
 export function holdsEmission(code: string): boolean {
@@ -547,6 +549,12 @@ export function translateSiigoError(error: unknown): TranslatedError {
     // to do exactly the wrong thing when the consultation is already invoiced.
     if (
       error.code === "consultation_already_claimed" ||
+      // F-03 — the document exists (2xx, unreadable body): the server names its id and says not to re-emit.
+      error.code === "emission_created_unreadable" ||
+      error.code === "annulment_created_unreadable" ||
+      error.code === "credit_note_created_unreadable" ||
+      // F-05 — Provet sent no total with VAT: «revísela en Provet Cloud», never «verify the data».
+      error.code === "provet_total_missing" ||
       // M.4 — raised in the browser; the message is already the whole explanation.
       error.code === EMISSION_RESPONSE_LOST_CODE ||
       error.code === CREDIT_NOTE_RESPONSE_LOST_CODE ||

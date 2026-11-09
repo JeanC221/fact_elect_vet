@@ -28,6 +28,8 @@ describe("stalePendingAdmin (task 2.18)", () => {
     expect(describeProvetInvoice({ ...flags, provetInvoice: null })).toBe("sin factura en Provet");
     expect(describeProvetInvoice({ ...flags, provetInvoice: { id: "7", number: "F-7", total: 119 } })).toContain("#F-7");
     expect(describeProvetInvoice({ ...flags, provetInvoice: { id: "7", number: null, total: 119 } })).toContain("#7");
+    // F-05 — no total from Provet: said so, never "$ 0".
+    expect(describeProvetInvoice({ ...flags, provetInvoice: { id: "7", number: "F-7", total: null } })).toBe("factura Provet #F-7 · sin total en Provet");
     const flagged = describeProvetInvoice({ provetInvoice: null, multipleProvetInvoices: true, hasCreditNote: true });
     expect(flagged).toContain("varias facturas");
     expect(flagged).toContain("nota crédito");

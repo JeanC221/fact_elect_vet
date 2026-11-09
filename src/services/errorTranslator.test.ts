@@ -399,6 +399,22 @@ describe("M.4 — emission outcome unknown (§16.3-C)", () => {
     expect(showsOutcomeUnknownText("emission_unverified")).toBe(true);
   });
 
+  it("F-03 — a document created with an unreadable answer: the server's «SÍ existe» text, never a retry, and the button stays off", () => {
+    for (const code of ["emission_created_unreadable", "annulment_created_unreadable", "credit_note_created_unreadable"]) {
+      const r = translateSiigoError(new SiigoApiError(code, "la factura SÍ existe en Siigo (id X). NO la reemita.", 502));
+      expect(r).toMatchObject({ code, message: "la factura SÍ existe en Siigo (id X). NO la reemita.", retryable: false, quickAction: "none" });
+      expect(r.message).not.toContain("intente nuevamente");
+    }
+    expect(holdsEmission("emission_created_unreadable")).toBe(true);
+    expect(showsOutcomeUnknownText("emission_created_unreadable")).toBe(false);
+  });
+
+  it("F-05 — provet_total_missing shows the server's text (revise en Provet), never a retry", () => {
+    const r = translateSiigoError(new SiigoApiError("provet_total_missing", "La factura de Provet de la consulta #9 no trae su total con IVA…", 409));
+    expect(r).toMatchObject({ code: "provet_total_missing", retryable: false, quickAction: "none" });
+    expect(r.message).toContain("consulta #9");
+  });
+
   it("advanceEmissionHolds: the first verified poll may predate the claim, the second releases", () => {
     const held = new Map([["c1", 0]]);
     const afterFirst = advanceEmissionHolds(held);

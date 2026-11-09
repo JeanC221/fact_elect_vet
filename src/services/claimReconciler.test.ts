@@ -228,7 +228,8 @@ function candidate(id: string, over: Partial<ReconcileCandidate> & { status?: Cl
   };
 }
 
-const listed = (id: string, key: string) => ({ id, number: 7, observations: `Consulta Provet #x · FEV:${key}` });
+// F-14 — names the claim's own consultation (`candidate` keys are `KEY<consultationId>`), as `buildObservations` does.
+const listed = (id: string, key: string) => ({ id, number: 7, observations: `Consulta Provet #${key.replace(/^KEY/, "")} · FEV:${key}` });
 const filler = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `F-${i}`, observations: `FEV:OTHER${i}` }));
 const invoiceBody = (id: string) => ({ id, number: 7, name: "FV-1-7", payments: [{ id: 5, value: 1000 }], stamp: { status: "Accepted", cufe: "CUFE-7" } });
 
@@ -295,6 +296,19 @@ describe("runClaimReconciliation — no candidates", () => {
   it("leases with the configured minimum age and the claim limit", async () => {
     await run({ maxClaims: 1, settings: { ...settings, minAgeMin: 20 } });
     expect(store.leaseCandidates).toHaveBeenCalledWith(20, 1);
+  });
+});
+
+describe("runClaimReconciliation — F-14, the marker on ANOTHER consultation's document", () => {
+  it("a document carrying this claim's marker but naming consultation C9 is not C1's: no emitted, no history row", async () => {
+    fake.candidates = [candidate("C1")];
+    fake.invoicePages = [[{ id: "INV-C9", number: 7, observations: "Consulta Provet #C9 · FEV:KEYC1" }]];
+    fake.invoiceDetails.set("INV-C9", invoiceBody("INV-C9"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await run();
+    warn.mockRestore();
+    expect(fake.claims.get("C1")).toEqual({ status: "pending", invoiceId: null });
+    expect(fake.history).toEqual([]);
   });
 });
 

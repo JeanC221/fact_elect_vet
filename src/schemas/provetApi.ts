@@ -3,8 +3,13 @@ import { z } from "zod";
 export function provetPaginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({
     count: z.number().int().nonnegative().catch(0),
-    next: z.string().url().nullable().catch(null),
-    previous: z.string().url().nullable().catch(null),
+    /**
+     * Audit 2026-11-04 — no `.url().catch(null)`: a `next` the validator disliked
+     * became `null` and the paginated read stopped SILENTLY (rows missing, billed
+     * short). `firstPage` checks it (`sameOriginNext`) and fails loudly instead.
+     */
+    next: z.string().nullable(),
+    previous: z.string().nullable().catch(null),
     results: z.array(item),
   });
 }
@@ -12,6 +17,15 @@ export function provetPaginatedSchema<T extends z.ZodTypeAny>(item: T) {
 const rel = z.coerce.string().trim().min(1);
 /** Tolerant text field: numbers → string, null/undefined/missing → "". */
 const txt = z.preprocess((v) => (v == null ? "" : String(v)), z.string().trim());
+
+/**
+ * Audit 2026-11-04 (F-05) — an amount or quantity Provet omits, or sends as
+ * null or "", reads `null`: never a fabricated 0 or 1 (C-17's class, and the
+ * `cufe: ""` example of `.claude/CLAUDE.md`). A non-numeric string still fails
+ * the page, as before. Each consumer that needs the value refuses by name
+ * (`provetInvoiceTotal`, `analyzeProvetCreditNote`).
+ */
+const optionalNumber = z.preprocess((v) => (v === undefined || v === "" ? null : v), z.coerce.number().nullable());
 
 export const provetConsultationRawSchema = z
   .object({
@@ -75,9 +89,11 @@ export const provetInvoiceRawSchema = z
     id: rel,
     url: z.string().nullable().catch(null),
     status: txt,
-    total: z.coerce.number().default(0),
-    total_vat: z.coerce.number().default(0),
-    total_with_vat: z.coerce.number().default(0),
+    /** Without VAT (`docs/apis/API_PROVET_CLOUD_REFERENCIA_COMPLETA.md`): never a stand-in for `total_with_vat`. */
+    total: optionalNumber,
+    total_vat: optionalNumber,
+    /** With VAT: the header every check compares against (C-11/C-12). `null` = Provet did not say. */
+    total_with_vat: optionalNumber,
     consultation: rel.nullable().catch(null),
     /**
      * C-1 — `true` on a Provet credit note. Provet has no document-type field:
@@ -119,10 +135,10 @@ export const provetConsultationItemRawSchema = z
     patient: rel.nullable().catch(null),
     code: txt,
     name: txt,
-    quantity: z.coerce.number().default(1),
-    price: z.coerce.number().default(0),
-    price_with_vat: z.coerce.number().catch(0),
-    vat_percentage: z.coerce.number().default(0),
+    quantity: optionalNumber,
+    price: optionalNumber,
+    price_with_vat: optionalNumber.catch(null),
+    vat_percentage: optionalNumber,
     hide_on_consultation: z.boolean().catch(false),
     type_code: z.coerce.number().nullable().catch(null),
     usage_size: z.coerce.number().nullable().catch(null),
@@ -192,10 +208,11 @@ export const provetInvoiceRowRawSchema = z
     invoice: rel.nullable().catch(null),
     item: rel.nullable().catch(null),
     name: txt,
-    quantity: z.coerce.number().default(1),
-    price: z.coerce.number().default(0),
-    price_with_vat: z.coerce.number().catch(0),
-    vat_percentage: z.coerce.number().default(0),
+    /** `null` = not sent. Display-only on an invoice (billed as one unit, `toSiigoLine`); a credit note refuses it. */
+    quantity: optionalNumber,
+    price: optionalNumber,
+    price_with_vat: optionalNumber.catch(null),
+    vat_percentage: optionalNumber,
     /**
      * Authoritative tax-inclusive line amount. The only field to bill from.
      *
@@ -206,8 +223,8 @@ export const provetInvoiceRowRawSchema = z
      * key IS present (legitimate discount/adjustment rows, see C-2).
      */
     sum_total: z.coerce.number(),
-    sum: z.coerce.number().default(0),
-    sum_vat: z.coerce.number().default(0),
+    sum: optionalNumber,
+    sum_vat: optionalNumber,
     /**
      * C-19 — on a credit-note row, the ordinary-invoice row it credits (URI,
      * `docs/apis/EVIDENCIA_APIS.md §2.8(a)`; documented in `docs/apis/API_PROVET_CLOUD_GUIAS.md

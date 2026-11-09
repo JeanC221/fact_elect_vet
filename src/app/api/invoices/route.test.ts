@@ -276,7 +276,7 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchInvoicesForConsultation, fetchCreditNotesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { extractId } from "@/mappers/provetToQueue";
 import type { ProvetInvoiceRaw } from "@/schemas/provetApi";
-import { SiigoApiError, submitInvoice } from "@/services/siigoApi";
+import { SiigoApiError, SiigoResponseUnreadableError, submitInvoice } from "@/services/siigoApi";
 import { siigoGet } from "@/services/siigoLiveMatch";
 import { fetchWithTimeout, HttpTimeoutError } from "@/services/httpTimeout";
 import {
@@ -712,7 +712,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(502);
       expect(json.error.code).toBe("missing_credentials");
-      expect(json.error.message).toContain("Error de autenticacion");
+      expect(json.error.message).toContain("Error de autenticación");
       expect(json.error.message).not.toContain("SIIGO_USERNAME");
       expect(claims.size).toBe(0);
     });
@@ -786,6 +786,64 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
 
       expect(res.status).toBe(500);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "unknown" });
+      // F-02 — an unclassified error's own text stays in the server log (and the claim's last_error).
+      expect((await res.json()).error.message).not.toContain("Invalid response shape");
+      expect(claims.get(CONSULTATION_ID)?.last_error).toContain("Invalid response shape");
+    });
+
+    it("F-02 — a body that is not JSON is a 400 invalid_payload before anything is read or claimed", async () => {
+      const res = await POST(requestWithCookie("http://localhost/api/invoices", sessionCookie, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{no-json",
+      }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("invalid_payload");
+      expect(claims.size).toBe(0);
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Audit 2026-11-04 (F-03). Siigo answered 2xx — it CREATED the invoice — but
+     * the body failed the response schema (the first real `stamp` with CUFE, P-1,
+     * has never been seen). The listing may not show the invoice 2 s later; before
+     * the fix a `null` reconciliation sent a SECOND POST with a fresh key: a
+     * second DIAN-stamped invoice for the same consultation. The test above never
+     * counted the POSTs, so it passed with two.
+     */
+    it("F-03 — a 2xx with an unreadable body is NEVER re-sent, even when the listing does not show the invoice yet", async () => {
+      vi.mocked(submitInvoice).mockRejectedValue(
+        new SiigoResponseUnreadableError("response_unreadable", "/v1/invoices", "INV-CREATED"),
+      );
+      vi.mocked(reconcileInvoice).mockResolvedValue(null);
+
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("emission_created_unreadable");
+      expect(json.error.message).toMatch(/SÍ existe/);
+      expect(json.error.message).toContain("INV-CREATED");
+      const claim = claims.get(CONSULTATION_ID);
+      expect(claim).toMatchObject({ status: "unknown" });
+      // The reconciler's document-seen guard (`DOCUMENT_SEEN`) must read it: never released as absent.
+      expect(claim?.last_error).toMatch(/SÍ existe/);
+      expect(claim?.last_error).toMatch(/NO la reemita/);
+    });
+
+    it("F-03 — a 2xx with an unreadable body that the reconciliation DOES find is reported as the emission", async () => {
+      const found = { id: "INV-CREATED", number: 77, cufe: "CUFE-77", status: "Accepted" as const, observations: undefined };
+      vi.mocked(submitInvoice).mockRejectedValue(
+        new SiigoResponseUnreadableError("response_unreadable", "/v1/invoices", "INV-CREATED"),
+      );
+      vi.mocked(reconcileInvoice).mockResolvedValue(found);
+
+      const res = await POST(makeRequest(validBody));
+
+      expect(res.status).toBe(200);
+      expect(submitInvoice).toHaveBeenCalledTimes(1);
+      expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-CREATED" });
     });
 
     it("lets an ANNULLED consultation be invoiced again — voiding an invoice so a corrected one can be issued is the point of a credit note", async () => {
@@ -832,7 +890,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-RECON" });
       expect(submitInvoice).toHaveBeenCalledTimes(1);
       // Task 10.8 — the lookup may wait once on a 429, keeping one read's worth of the deadline.
-      const wait = vi.mocked(reconcileInvoice).mock.calls[0][4];
+      const wait = vi.mocked(reconcileInvoice).mock.calls[0][5];
       expect(wait).toBeInstanceOf(RateLimitWait);
       expect(wait?.reserveMs).toBe(10_000);
     });
@@ -1192,7 +1250,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
     });
 
     /** Task 1.10 — stands in for reconcileInvoice running out of the deadline it was handed. */
-    const reconcileUntilDeadline = async (_m: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
+    const reconcileUntilDeadline = async (_m: string, _c: string, _t: string, _p: string, deadline?: { remainingMs(): number }) => {
       advance(deadline?.remainingMs() ?? 0);
       throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
     };
@@ -1204,7 +1262,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await POST(makeRequest(validBody));
 
       expect(res.status).toBe(200);
-      const deadline = vi.mocked(reconcileInvoice).mock.calls[0][3];
+      const deadline = vi.mocked(reconcileInvoice).mock.calls[0][4];
       expect(deadline?.remainingMs()).toBe(270_000);
     });
 
@@ -1393,6 +1451,8 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(200);
       expect(submitInvoice).toHaveBeenCalledTimes(2);
       expect(vi.mocked(reconcileInvoice).mock.calls[0][0]).toBe("FEV:IDEMKEYFIRST");
+      // F-14 — the lookup is bound to this consultation, not only to the client-chosen key.
+      expect(vi.mocked(reconcileInvoice).mock.calls[0][1]).toBe(CONSULTATION_ID);
       expect(claims.get(CONSULTATION_ID)).toMatchObject({ status: "emitted", invoice_id: "INV-FOUND" });
     });
 
@@ -1400,7 +1460,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       vi.mocked(submitInvoice)
         .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo429("10"); })
         .mockImplementationOnce(async (_p, _t, _pid, _k, timeoutMs) => { advance(timeoutMs ?? 0); throw siigo500(); });
-      vi.mocked(reconcileInvoice).mockImplementationOnce(async (_m, _t, _p, deadline) => {
+      vi.mocked(reconcileInvoice).mockImplementationOnce(async (_m, _c, _t, _p, deadline) => {
         expect(deadline?.remainingMs()).toBe(60_000);
         advance(deadline?.remainingMs() ?? 0);
         throw new ReconciliationBudgetExhaustedError("verificar el estado de la factura");
@@ -1506,6 +1566,17 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(fetchInvoiceRowsForInvoices).not.toHaveBeenCalled();
       expect(claims.size).toBe(0);
       expect(getSiigoAccessToken).not.toHaveBeenCalled();
+      expect(submitInvoice).not.toHaveBeenCalled();
+    });
+
+    it("F-05 — a Provet invoice without total_with_vat is refused by name (409 provet_total_missing): no claim, no Siigo, never compared against 0 or the VAT-exclusive `total`", async () => {
+      vi.mocked(fetchInvoicesForConsultation).mockResolvedValue([{ ...provetInvoice(CONSULTATION_ID, EXPECTED_TOTAL), total_with_vat: null }]);
+      const res = await POST(makeRequest(validBody));
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error.code).toBe("provet_total_missing");
+      expect(json.error.message).toContain(CONSULTATION_ID);
+      expect(claims.size).toBe(0);
       expect(submitInvoice).not.toHaveBeenCalled();
     });
 

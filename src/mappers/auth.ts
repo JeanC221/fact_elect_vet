@@ -26,7 +26,8 @@ export const loginFormSchema = z.object({
     .string()
     .trim()
     .min(1, "Escriba su contraseña")
-    .max(PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
+    // UTF-16 units, like `newPassword` below: zod 4's `.max()` counts code points (F-15).
+    .refine((p) => p.length <= PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
 });
 
 /**
@@ -58,7 +59,7 @@ export const passwordChangeSchema = z
       .string()
       .trim()
       .min(1, "Escriba su contraseña actual")
-      .max(PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
+      .refine((p) => p.length <= PASSWORD_MAX_LENGTH, `La contraseña no puede tener más de ${PASSWORD_MAX_LENGTH} caracteres`),
     newPassword: z
       .string()
       .trim()

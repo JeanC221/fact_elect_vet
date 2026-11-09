@@ -12,6 +12,7 @@ import {
 } from "@/services/provetApi";
 import { buildQueueFromProvet, extractId } from "@/mappers/provetToQueue";
 import { requireSession } from "@/services/routeGuard";
+import { provetFailureMessage } from "@/services/routeErrors";
 import { freezeDeep, queueReadCache, type QueuePayload } from "@/services/queueReadCache";
 import { withPollMetrics, summarizePoll } from "@/services/provetMetrics";
 import { invoiceRowCache } from "@/services/invoiceRowCache";
@@ -164,8 +165,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         { status: 503 },
       );
     }
-    const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
-    return NextResponse.json({ error: { code, message }, rows: [], count: 0 }, { status: 502 });
+    return NextResponse.json({ error: { code, message: provetFailureMessage("consultations", err) }, rows: [], count: 0 }, { status: 502 });
   }
 }
 

@@ -68,6 +68,18 @@ describe("extractId", () => {
   });
 });
 
+describe("buildQueueFromProvet — F-05 (audit 2026-11-04)", () => {
+  it("a row without quantity bills its sum_total as one unit (the line is billed as one unit anyway, toSiigoLine), never NaN", () => {
+    const rows = buildQueueFromProvet([con()], [cli()], [pat()], [inv({ id: "INV-1", total_with_vat: 31.57 })], [], [row({ quantity: null })]);
+    expect(rows[0].items).toEqual([expect.objectContaining({ quantity: 1, lineTotal: 31.57 })]);
+  });
+
+  it("an invoice without total_with_vat shows total 0 and never its VAT-EXCLUSIVE `total`", () => {
+    const rows = buildQueueFromProvet([con()], [cli()], [pat()], [inv({ total_with_vat: null, total: 80000 })]);
+    expect(rows[0].total).toBe(0);
+  });
+});
+
 describe("buildQueueFromProvet", () => {
   it("resolves client name/doc, patient name, total and closed status", () => {
     const rows = buildQueueFromProvet([con()], [cli()], [pat()], [inv()]);

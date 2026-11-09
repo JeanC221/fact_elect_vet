@@ -271,6 +271,22 @@ describe("acquireCreditNoteClaim — precondition (design §3)", () => {
     expect(releaseMock).toHaveBeenCalledTimes(1);
   });
 
+  it("audit 2026-11-04 — a ROLLBACK that fails discards the client instead of returning it to the pool mid-transaction", async () => {
+    invoiceClaims.clear();
+    const original = queryMock.getMockImplementation()!;
+    queryMock.mockImplementation(async (...args: Parameters<typeof original>) => {
+      if (String(args[0]).trim() === "ROLLBACK") throw new Error("Connection terminated unexpectedly");
+      return original(...args);
+    });
+    try {
+      await expect(acquireCreditNoteClaim(input())).rejects.toBeInstanceOf(CreditNotePreconditionError);
+    } finally {
+      queryMock.mockImplementation(original);
+    }
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+    expect(releaseMock).toHaveBeenCalledWith(true);
+  });
+
   it.each(["pending", "unknown", "annulling", "annulled"])("invoice claim '%s' → refused", async (status) => {
     invoiceClaims.set("7", { status, invoice_id: "GUID-50" });
     const err = await acquireCreditNoteClaim(input()).catch((e) => e);

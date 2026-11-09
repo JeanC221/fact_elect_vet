@@ -10,7 +10,8 @@ import {
 import { getPool } from "@/services/db";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import {
-  generateIdempotencyKey, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote, submitWithRateLimitWait,
+  generateIdempotencyKey, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS, submitMirroredCreditNote,
+  submitWithRateLimitWait,
 } from "@/services/siigoApi";
 import { reconcileCreditNote, ReconciliationBudgetExhaustedError } from "@/services/creditNoteReconciliation";
 import { createDeadline, REQUEST_BUDGET_MS } from "@/services/httpTimeout";
@@ -36,6 +37,7 @@ import { toStampRead } from "@/services/siigoDianStatus";
 import type { DianStampRead } from "@/mappers/dianStatus";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { schedule, withAudit } from "@/services/withAudit";
 import { writeAuditEvent } from "@/services/auditLog";
@@ -120,6 +122,22 @@ class AnnulmentTimeBudgetExhaustedError extends Error {
         "La anulación quedó bloqueada: revise en Siigo Nube si la nota crédito existe antes de liberarla.",
     );
     this.name = "AnnulmentTimeBudgetExhaustedError";
+  }
+}
+
+/**
+ * Audit 2026-11-04 (F-03) — Siigo answered 2xx (it CREATED the credit note) but
+ * the body could not be read and the reconciliation does not list it yet. The
+ * claim stays `annulling` (never released): a retry would emit a second one.
+ */
+class AnnulmentCreatedUnreadableError extends Error {
+  constructor(readonly postError: SiigoResponseUnreadableError) {
+    super(
+      "Siigo confirmó la creación de la nota crédito (HTTP 2xx), pero su respuesta no se pudo leer y la verificación aún no la lista: " +
+        `la nota crédito SÍ existe en Siigo${postError.documentId ? ` (id ${postError.documentId})` : ""}. ` +
+        "La anulación quedó bloqueada: NO la reemita; verifíquela en Siigo Nube antes de liberarla.",
+    );
+    this.name = "AnnulmentCreatedUnreadableError";
   }
 }
 
@@ -214,7 +232,8 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
   // "Siigo proved the credit note was not created").
   let claimResolved = false;
   try {
-    const body = await req.json();
+    // F-02 — a body that is not JSON fails the schema below (400), never the catch-all 500.
+    const body: unknown = await req.json().catch(() => undefined);
     const { consultationId: id, invoiceId, reason } = creditNoteRequestSchema.parse(body);
     consultationId = id;
     const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? generateIdempotencyKey();
@@ -350,6 +369,12 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
         throw reconcileErr;
       }
       if (existing) return await annulled(claimed, existing);
+      // F-03 — a 2xx already proved creation: an empty listing is lag, not
+      // absence. Releasing here let the next click emit a second credit note.
+      if (first instanceof SiigoResponseUnreadableError) {
+        claimResolved = true;
+        throw new AnnulmentCreatedUnreadableError(first);
+      }
       // Siigo answered and confirmed the credit note genuinely does not
       // exist: safe to free the consultation for a clean retry.
       if (!(await releaseAnnulmentClaim(claimed))) recordFenceMiss(claimed, null);
@@ -417,6 +442,10 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     if (err instanceof AnnulmentTimeBudgetExhaustedError) {
       return NextResponse.json({ error: { code: "annulment_time_budget_exhausted", message: err.message } }, { status: 504 });
     }
+    if (err instanceof AnnulmentCreatedUnreadableError) {
+      console.error("[claims] nota crédito creada (2xx) con respuesta ilegible y aún no listada:", consultationId, err.postError);
+      return NextResponse.json({ error: { code: "annulment_created_unreadable", message: err.message } }, { status: 502 });
+    }
     if (err instanceof AmbiguousReconciliationError) {
       return NextResponse.json(
         {
@@ -448,7 +477,7 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
     }
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
-        { error: { code: err.code, message: "Error de autenticacion con Siigo." } },
+        { error: { code: err.code, message: "Error de autenticación con Siigo." } },
         { status: 502 },
       );
     }
@@ -461,8 +490,13 @@ async function emitAnnulment(req: NextRequest): Promise<NextResponse> {
       console.error("Credit note request failed Zod validation:", detail);
       return NextResponse.json({ error: { code: "invalid_payload", message: `Petición de anulación inválida: ${detail}` } }, { status: 400 });
     }
-    const message = err instanceof Error ? err.message : "Error inesperado al generar la nota crédito.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError(
+      "credit-notes",
+      err,
+      500,
+      "default",
+      "Error inesperado al generar la nota crédito. Antes de reintentar revise el historial: si la anulación quedó bloqueada, un administrador debe verificarla en Siigo Nube.",
+    );
   }
 }
 

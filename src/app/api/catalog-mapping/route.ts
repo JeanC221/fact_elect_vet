@@ -5,6 +5,7 @@ import { catalogMappingSchema, type CatalogMapping } from "@/mappers/catalogMapp
 import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeCatalogMappingChange } from "@/mappers/auditEvent";
+import { opaqueError } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -131,8 +132,7 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
       ],
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al guardar el mapeo.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("catalog-mapping", err, 500, "default", "No se pudo guardar el mapeo: la base de datos no respondió. Recargue la página y reintente.");
   }
 
   if (updateResult.rowCount && updateResult.rowCount > 0) {

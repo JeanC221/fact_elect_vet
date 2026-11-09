@@ -99,7 +99,7 @@ export function AyudaGlobo({ term }: { term: string }) {
           role="dialog"
           aria-label={t.termino}
           style={{ position: "fixed", left: pos.left, top: pos.top, width: ANCHO, transform: pos.arriba ? "translateY(-100%)" : undefined }}
-          className="z-[60] max-w-[calc(100vw-16px)] whitespace-normal rounded-lg border border-clinical-blue bg-pure-white px-3 py-2.5 text-left text-[13px] font-normal normal-case leading-snug tracking-normal text-slate-text shadow-[0_8px_24px_rgba(15,23,42,0.18)]"
+          className="z-[60] max-w-[calc(100vw-16px)] whitespace-normal rounded-md border border-clinical-blue bg-pure-white px-3 py-2.5 text-left text-[13px] font-normal normal-case leading-snug tracking-normal text-slate-text shadow-[0_8px_24px_rgba(15,23,42,0.18)]"
         >
           <AyudaTexto>{t.globo}</AyudaTexto>
           <Link href={`/ayuda#g-${t.id}`} className="mt-1.5 block text-xs font-semibold text-clinical-blue underline underline-offset-2">Ver más en la ayuda</Link>

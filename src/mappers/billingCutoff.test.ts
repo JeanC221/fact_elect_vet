@@ -44,6 +44,14 @@ describe("classifyFinalizedAt — before / after / unknown", () => {
     expect(classifyFinalizedAt("2026-10-21T07:59:59.999-05:00", CUTOFF)).toBe("before");
   });
 
+  it("F-15 (zod 4) — the same grammar as before: compact offset and minute precision read; calendar and offset still enforced", () => {
+    expect(parseFinalizedAt("2026-10-20T15:43-0500")).toBe("2026-10-20T20:43:00.000Z");
+    expect(parseFinalizedAt("2024-02-29T10:00:00Z")).toBe("2024-02-29T10:00:00.000Z");
+    for (const bad of ["2026-02-29T10:00:00Z", "2026-10-20T15:43:38+00", "2026-10-20T15:43:38", "2026-10-20 15:43:38Z", "2026-10-20T24:00:00Z"]) {
+      expect(parseFinalizedAt(bad), bad).toBeNull();
+    }
+  });
+
   it("the minute boundary: 07:59 before, 08:00 and 08:01 after", () => {
     expect(classifyFinalizedAt("2026-10-21T07:59-05:00", CUTOFF)).toBe("before");
     expect(classifyFinalizedAt("2026-10-21T08:00-05:00", CUTOFF)).toBe("after");

@@ -6,6 +6,7 @@ import { fetchCreditNotesInProvet, syncWindowDays, ProvetApiError } from "@/serv
 import { detectUnreconciledAnnulments, type LocalInvoiceStatusLookup } from "@/mappers/annulmentDetector";
 import { requireAdmin } from "@/services/routeGuard";
 import { listCreditNoteClaims } from "@/services/creditNoteClaims";
+import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -55,8 +56,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     // C-19 — any claim (resolved or in flight) means the partial flow owns it.
     handledByPartialFlow = new Set((await listCreditNoteClaims()).map((c) => c.provetCreditNoteId));
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al consultar el historial local de facturas.";
-    return NextResponse.json({ error: { code: "storage_unavailable", message } }, { status: 503 });
+    return opaqueError("annulment-detector", err, 503, "storage_unavailable", "No se pudo leer el historial local de facturas. Reintente.");
   }
 
   try {
@@ -70,7 +70,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     });
   } catch (err) {
     const code = err instanceof ProvetAuthError || err instanceof ProvetApiError ? err.code : "unknown";
-    const message = err instanceof Error ? err.message : "Error desconocido al consultar Provet.";
-    return NextResponse.json({ error: { code, message } }, { status: 502 });
+    return NextResponse.json({ error: { code, message: provetFailureMessage("annulment-detector", err) } }, { status: 502 });
   }
 }

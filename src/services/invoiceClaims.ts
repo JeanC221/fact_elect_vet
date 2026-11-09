@@ -292,6 +292,9 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
   // `AND invoice_id = $2`, the claim's binding to the invoice being credited.
   const client = await getPool().connect();
   let attemptStartedUs: string | null = null;
+  // Audit 2026-11-04 — a client whose ROLLBACK failed may still sit inside the
+  // transaction: it is discarded, never handed to the next query (as the other stores do).
+  let broken = false;
   try {
     await client.query("BEGIN");
     const locked = await client.query<{ status: string; invoice_id: string | null }>(
@@ -341,11 +344,11 @@ export async function acquireAnnulmentClaim(consultationId: string, siigoInvoice
     try {
       await client.query("ROLLBACK");
     } catch {
-      /* report the original error */
+      broken = true; // report the original error
     }
     throw err;
   } finally {
-    client.release();
+    client.release(broken || undefined);
   }
   if (attemptStartedUs !== null) return { consultationId, attemptStartedUs };
   const existing = await getInvoiceClaim(consultationId).catch(() => null);

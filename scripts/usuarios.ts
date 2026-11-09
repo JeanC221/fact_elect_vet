@@ -56,6 +56,7 @@ import { parseArgs } from "node:util";
 import { Pool } from "pg";
 import { sanitizeAuditEvent } from "../src/mappers/auditEvent";
 import { hashPassword } from "../src/services/passwordHash";
+import { overridingDatabaseUrlParams, overridingParamsMessage } from "../src/mappers/databaseUrl";
 import {
   STAFF_EMAIL_MAX_LENGTH,
   STAFF_EMAIL_PATTERN,
@@ -189,30 +190,16 @@ export function generateTemporaryPassword(random: (size: number) => Uint8Array =
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /**
- * pg aplica estos parámetros de la URL ENCIMA de la opción `ssl` del Pool
- * (`connection-parameters.js`: `Object.assign({}, config, parse(url))`):
- * `?sslmode=disable` o `?ssl=no-verify` apagarían la verificación, y `?host=`
- * cambia el servidor real sin cambiar el host que se lee aquí.
- */
-const OVERRIDING_PARAMS = /^(host|hostaddr|ssl.*|uselibpqcompat)$/i;
-
-/**
  * TLS verificado con el CA de Supabase (como `db.ts`); sin TLS solo contra un
  * Postgres local (`localhost`/loopback). Lanza si falta el CA para un host
  * remoto o si la URL podría cambiar el host o el TLS: nunca
  * `rejectUnauthorized: false`.
  */
 export function sslFor(databaseUrl: string, ca: string | undefined): false | { rejectUnauthorized: true; ca: string } {
-  let url: URL;
-  try {
-    url = new URL(databaseUrl);
-  } catch {
-    throw new Error("DATABASE_URL no es una URL válida (postgresql://usuario:clave@host:puerto/bd).");
-  }
-  const overriding = [...url.searchParams.keys()].filter((k) => OVERRIDING_PARAMS.test(k));
-  if (overriding.length > 0) {
-    throw new Error(`Quite de DATABASE_URL: ${overriding.map((k) => `?${k}=`).join(", ")}. El TLS lo pone el script (con SUPABASE_DB_CA_CERT).`);
-  }
+  // F-04 — the same rule as the app's pool (`src/mappers/databaseUrl.ts`).
+  const overriding = overridingDatabaseUrlParams(databaseUrl);
+  if (overriding.length > 0) throw new Error(overridingParamsMessage(overriding, "el script"));
+  const url = new URL(databaseUrl);
   if (url.hostname === "") throw new Error("DATABASE_URL sin host: indíquelo en la URL (postgresql://usuario:clave@host:puerto/bd).");
   if (ca) return { rejectUnauthorized: true, ca };
   if (LOCAL_HOSTS.has(url.hostname)) return false;

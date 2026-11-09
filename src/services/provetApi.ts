@@ -241,6 +241,29 @@ async function fetchProvetPage<S extends z.ZodTypeAny>(
 }
 
 /**
+ * Audit 2026-11-04 (F-06) — the `next` link comes from the response body and
+ * the next request carries `Authorization: Bearer <token>`. Provet documents it
+ * as an absolute https URL on the API's own host; any other origin (another
+ * host, port, or plain http) would hand the OAuth token to whoever answers
+ * there, so it is refused before any request — loudly, never truncated.
+ */
+function sameOriginNext(next: string, path: string): string {
+  let origin: string | null = null;
+  try {
+    origin = new URL(next).origin;
+  } catch {
+    /* unparseable: refused below */
+  }
+  if (origin === null || origin !== new URL(requireBaseUrl()).origin) {
+    throw new ProvetApiError(
+      "invalid_next_link",
+      `Provet ${path} devolvió un enlace de paginación a otro origen; no se siguió para no enviar el token fuera de la API.`,
+    );
+  }
+  return next;
+}
+
+/**
  * Fetch every page of a Provet collection.
  *
  * `windowed` controls the `modified__gte` date filter, and it belongs to
@@ -291,7 +314,7 @@ async function firstPage<S extends z.ZodTypeAny>(
     );
     all.push(...results);
     if (!next) return all;
-    pageUrl = next;
+    pageUrl = sameOriginNext(next, path);
   }
   throw new ProvetApiError(
     "too_many_pages",

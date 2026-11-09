@@ -183,7 +183,7 @@ async function requestSiigoToken(
     }
     throw new SiigoAuthError(
       "service_unavailable",
-      "No se pudo contactar el servicio de autenticacion de Siigo.",
+      "No se pudo contactar el servicio de autenticación de Siigo.",
     );
   }
 
@@ -206,7 +206,7 @@ async function requestSiigoToken(
     if (isTimeoutError(err)) throw bodyTimeout();
     throw new SiigoAuthError(
       "auth_failed",
-      "Respuesta de autenticacion de Siigo no es JSON valido.",
+      "Respuesta de autenticación de Siigo no es JSON válido.",
     );
   }
 
@@ -214,7 +214,7 @@ async function requestSiigoToken(
   if (!parsed.success) {
     throw new SiigoAuthError(
       "auth_failed",
-      "Respuesta de autenticacion de Siigo tiene formato inesperado.",
+      "Respuesta de autenticación de Siigo tiene formato inesperado.",
     );
   }
 

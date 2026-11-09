@@ -183,7 +183,10 @@ describe("GET /api/invoice-claims", () => {
     queryMock.mockRejectedValue(new Error("connection terminated"));
     const res = await GET(authed("http://localhost/api/invoice-claims"));
     expect(res.status).toBe(500);
-    expect((await res.json()).error.code).toBe("default");
+    const json = await res.json();
+    expect(json.error.code).toBe("default");
+    // F-02 — the raw database text stays in the server log.
+    expect(json.error.message).not.toContain("connection terminated");
   });
 });
 
@@ -268,7 +271,9 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       const res = await DELETE(deleteRequest(`?consultationId=${CONSULTATION_ID}`));
 
       expect(res.status).toBe(500);
-      expect((await res.json()).error.code).toBe("default");
+      const json = await res.json();
+      expect(json.error.code).toBe("default");
+      expect(json.error.message).not.toContain("connection terminated");
     });
   });
 });

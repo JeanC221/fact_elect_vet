@@ -9,7 +9,8 @@ import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoiceRowsForInvoices, fetchInvoicesForConsultation, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
 import {
-  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SIIGO_POST_TIMEOUT_MS, submitCreditNote, submitWithRateLimitWait,
+  generateIdempotencyKey, idempotencyKeyHeaderSchema, SiigoApiError, SiigoResponseUnreadableError, SIIGO_POST_TIMEOUT_MS,
+  submitCreditNote, submitWithRateLimitWait,
 } from "@/services/siigoApi";
 import { createDeadline, REQUEST_BUDGET_MS, type Deadline } from "@/services/httpTimeout";
 import {
@@ -22,6 +23,7 @@ import {
   type CreditNoteAttempt,
 } from "@/services/creditNoteClaims";
 import { requireSession } from "@/services/routeGuard";
+import { opaqueError, provetFailureMessage } from "@/services/routeErrors";
 import { sessionUserId } from "@/services/auth";
 import { recordPartialCreditNote } from "@/services/invoiceHistoryStore";
 import { schedule, withAudit } from "@/services/withAudit";
@@ -157,12 +159,13 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
     const rowIds = [provetCreditNoteId, ...(originalInvoice ? [extractId(originalInvoice.url) ?? originalInvoice.id] : [])];
     const rows = await fetchInvoiceRowsForInvoices(rowIds, token, deadline);
     analysis = analyzeProvetCreditNote({ creditNote, creditNoteRows: rows, originalInvoice, originalRows: rows });
-    invoiceTotalCents = originalInvoice ? toCents(originalInvoice.total_with_vat) : 0;
+    // F-05 — a missing total is refused by the analysis (`missing_total`) before this value is used.
+    invoiceTotalCents = originalInvoice?.total_with_vat != null ? toCents(originalInvoice.total_with_vat) : 0;
   } catch (err) {
     if (err instanceof ProvetAuthError || err instanceof ProvetApiError) {
       return ranOutOfBudget(err.code, deadline) ? notStartedTimeBudget() : fail(502, err.code, err.message);
     }
-    return fail(502, "provet_unavailable", err instanceof Error ? err.message : "Error al consultar Provet.");
+    return fail(502, "provet_unavailable", provetFailureMessage("partial-credit-notes", err));
   }
 
   if (analysis.kind === "invalid") return fail(409, "credit_note_invalid", analysis.message);
@@ -310,6 +313,10 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       }
       // Task 1.6 — a clamped POST that timed out was cut by the request
       // deadline, not by Siigo's own 120 s: same `unknown` claim, honest code.
+      // F-03 — Siigo answered 2xx: the credit note exists, only its body was unreadable.
+      if (err instanceof SiigoResponseUnreadableError) {
+        return fail(502, "credit_note_created_unreadable", `${err.message} Quedó bloqueada: resuélvala en el panel de Emisiones Bloqueadas.`);
+      }
       if (postTimeoutMs < SIIGO_POST_TIMEOUT_MS && err instanceof SiigoApiError && err.code === "request_timeout") {
         return fail(
           504,
@@ -324,7 +331,7 @@ async function emitPartialCreditNote(req: NextRequest): Promise<NextResponse> {
       );
     }
     if (err instanceof SiigoApiError) return fail(err.status ?? 502, err.code, err.message);
-    return fail(500, "default", err instanceof Error ? err.message : "Error inesperado al emitir la nota crédito.");
+    return opaqueError("partial-credit-notes", err, 500, "default", "Error inesperado al emitir la nota crédito. No se envió nada a Siigo; reintente.");
   }
 }
 

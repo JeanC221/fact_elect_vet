@@ -123,7 +123,7 @@ export const auditEventSchema = z.object({
   document_id: shortText.nullable(),
   related_id: shortText.nullable(),
   amount_cents: z.number().int().safe().nullable(),
-  detail: z.record(z.unknown()).nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
   vercel_id: z.string().min(1).max(200).nullable(),
   // T8 (8.7): the `staff_users.id` of the person who acted; `null` = shared
   // login, anonymous or system. 8.12 fills it on every other event.
@@ -140,7 +140,7 @@ const OPTIONAL_FIELDS = [
 ] as const;
 
 function sanitizeDetail(event: string, raw: unknown): Record<string, unknown> | null {
-  const schema = (AUDIT_DETAIL_SCHEMAS as Record<string, z.ZodObject<z.ZodRawShape>>)[event];
+  const schema = (AUDIT_DETAIL_SCHEMAS as Record<string, z.ZodObject<Record<string, z.ZodType>>>)[event];
   if (!schema || typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const clean: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(schema.shape)) {

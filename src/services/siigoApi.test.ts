@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   siigoApiBaseUrl,
   SiigoApiError,
+  SiigoResponseUnreadableError,
   fetchDocumentFile,
   fetchInvoicePdf,
   fetchInvoiceXml,
@@ -145,14 +146,38 @@ describe("submitInvoice", () => {
     expect((err as SiigoApiError).status).toBeUndefined();
   });
 
-  it("maps a timeout while reading a 2xx body to a status-less request_timeout (the document may exist)", async () => {
+  it("maps a timeout while reading a 2xx body to a status-less request_timeout that says the document WAS created", async () => {
     fetchMock.mockResolvedValue({
       ok: true, status: 200,
       json: async () => { throw new DOMException("timed out", "TimeoutError"); },
     } as unknown as Response);
     const err = await submitInvoice(payload, "t", "PARTNER1", "TIMEOUTKEY2", 1_000).catch((e: unknown) => e);
-    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    // Audit 2026-11-04 (F-03): a 2xx status line means Siigo created it; only the body was lost.
+    expect(err).toBeInstanceOf(SiigoResponseUnreadableError);
+    expect(err).toMatchObject({ code: "request_timeout", documentId: null });
     expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("F-03 — a 2xx whose body fails the response schema is created-but-unreadable: status-less, names the id, says it exists", async () => {
+    fetchMock.mockResolvedValue(fakeRes({ id: "INV-SHAPE", number: "no-es-entero" }, 201));
+    const err = await submitInvoice(payload, "t", "PARTNER1", "SHAPEKEY1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoResponseUnreadableError);
+    expect(err).toBeInstanceOf(SiigoApiError);
+    expect(err).toMatchObject({ code: "response_unreadable", documentId: "INV-SHAPE" });
+    expect((err as SiigoApiError).status).toBeUndefined();
+    expect((err as Error).message).toMatch(/SÍ existe/);
+    expect((err as Error).message).toContain("INV-SHAPE");
+  });
+
+  it("F-03 — a 2xx whose body is not JSON is created-but-unreadable too (no id to name)", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true, status: 201,
+      json: async () => { throw new SyntaxError("Unexpected token < in JSON"); },
+    } as unknown as Response);
+    const err = await submitInvoice(payload, "t", "PARTNER1", "SHAPEKEY2").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoResponseUnreadableError);
+    expect(err).toMatchObject({ code: "response_unreadable", documentId: null });
+    expect((err as Error).message).toMatch(/SÍ existe/);
   });
 
   it("wraps network failures as service_unavailable (no unhandled rejections)", async () => {
@@ -321,14 +346,22 @@ describe("submitCreditNote", () => {
     expect((err as SiigoApiError).status).toBeUndefined();
   });
 
-  it("task 1.6 — a timeout while reading a 2xx body is a status-less request_timeout (the credit note may exist)", async () => {
+  it("task 1.6 — a timeout while reading a 2xx body is a status-less request_timeout (the credit note was created)", async () => {
     fetchMock.mockResolvedValue({
       ok: true, status: 200,
       json: async () => { throw new DOMException("timed out", "TimeoutError"); },
     } as unknown as Response);
     const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCTIMEOUT2", 1_000).catch((e: unknown) => e);
-    expect(err).toMatchObject({ name: "SiigoApiError", code: "request_timeout" });
+    expect(err).toBeInstanceOf(SiigoResponseUnreadableError);
+    expect(err).toMatchObject({ code: "request_timeout" });
     expect((err as SiigoApiError).status).toBeUndefined();
+  });
+
+  it("F-03 — a 2xx credit-note body without its id is created-but-unreadable, not a raw ZodError", async () => {
+    fetchMock.mockResolvedValue(fakeRes({ status: "Accepted" }, 201));
+    const err = await submitCreditNote(cnPayload, "t", "PARTNER1", "NCSHAPE1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SiigoResponseUnreadableError);
+    expect(err).toMatchObject({ code: "response_unreadable", documentId: null });
   });
 });
 

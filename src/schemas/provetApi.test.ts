@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { provetConsultationItemRawSchema, provetInvoiceRowRawSchema } from "./provetApi";
+import { provetConsultationItemRawSchema, provetInvoiceRawSchema, provetInvoiceRowRawSchema } from "./provetApi";
 
 describe("provetConsultationItemRawSchema", () => {
   it("reads usage_size, usage_type, type_code and is_dispense_fee_item when present", () => {
@@ -65,5 +65,47 @@ describe("provetInvoiceRowRawSchema — sum_total (C-17)", () => {
     const raw = { ...base, sum_total: 95200 };
     const parsed = provetInvoiceRowRawSchema.parse(raw);
     expect(parsed.sum_total).toBe(95200);
+  });
+});
+/**
+ * Audit 2026-11-04 (F-05) — `.default(0)`/`.default(1)` turned an absent or
+ * null amount into a plausible one (C-17's class). Absent, null or "" is now
+ * `null`; a non-numeric string still fails the page, as before.
+ */
+describe("F-05 — no fabricated amounts or quantities", () => {
+  const invoice = { id: "5", status: "3" };
+  const rowBase = { invoice: "INV-1", item: "ITEM-1", name: "Consulta", sum_total: 100 };
+
+  it("an invoice without totals reads null, never 0", () => {
+    const parsed = provetInvoiceRawSchema.parse(invoice);
+    expect(parsed.total_with_vat).toBeNull();
+    expect(parsed.total).toBeNull();
+    expect(parsed.total_vat).toBeNull();
+    expect(provetInvoiceRawSchema.parse({ ...invoice, total_with_vat: null }).total_with_vat).toBeNull();
+    expect(provetInvoiceRawSchema.parse({ ...invoice, total_with_vat: "" }).total_with_vat).toBeNull();
+  });
+
+  it("a real total is read verbatim, 0 included (a 0.00 invoice exists)", () => {
+    expect(provetInvoiceRawSchema.parse({ ...invoice, total_with_vat: "158.28" }).total_with_vat).toBe(158.28);
+    expect(provetInvoiceRawSchema.parse({ ...invoice, total_with_vat: 0 }).total_with_vat).toBe(0);
+  });
+
+  it("a non-numeric total still fails loudly, as before", () => {
+    expect(provetInvoiceRawSchema.safeParse({ ...invoice, total_with_vat: "abc" }).success).toBe(false);
+  });
+
+  it("a row without quantity reads null, never 1", () => {
+    expect(provetInvoiceRowRawSchema.parse(rowBase).quantity).toBeNull();
+    expect(provetInvoiceRowRawSchema.parse({ ...rowBase, quantity: null }).quantity).toBeNull();
+    expect(provetInvoiceRowRawSchema.parse({ ...rowBase, quantity: "0.028" }).quantity).toBe(0.028);
+  });
+
+  it("the unused row amounts read null when absent; a malformed price_with_vat stays tolerated as null (was a fabricated 0)", () => {
+    const parsed = provetInvoiceRowRawSchema.parse({ ...rowBase, price_with_vat: "n/a" });
+    expect(parsed.price).toBeNull();
+    expect(parsed.sum).toBeNull();
+    expect(parsed.sum_vat).toBeNull();
+    expect(parsed.vat_percentage).toBeNull();
+    expect(parsed.price_with_vat).toBeNull();
   });
 });

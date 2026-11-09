@@ -59,6 +59,11 @@ describe("classifyStalePending (task 2.18)", () => {
     expect(r.stale[0].provetInvoice).toEqual({ id: "INV-10", number: "F-10", total: 119 });
   });
 
+  it("F-05 — a Provet invoice without total_with_vat reports total null, never its VAT-exclusive `total`", () => {
+    const r = classifyStalePending([con("10")], [invoice("10", { total_with_vat: null, total: 100 })], [], []);
+    expect(r.stale[0].provetInvoice).toEqual({ id: "INV-10", number: "F-10", total: null });
+  });
+
   it("an emitted claim → not listed anywhere", () => {
     const r = classifyStalePending([con("10")], [invoice("10")], [], [claim("10", "emitted")]);
     expect(r).toEqual({ stale: [], openClaims: [] });

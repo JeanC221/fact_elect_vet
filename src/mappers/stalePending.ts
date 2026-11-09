@@ -29,7 +29,8 @@ import { hasRealCreditNote } from "@/mappers/consultationInvoiceTotal";
 export interface StaleProvetInvoice {
   id: string;
   number: string | null;
-  total: number;
+  /** F-05 — `null` when Provet sent no `total_with_vat` (never the VAT-exclusive `total`). */
+  total: number | null;
 }
 
 export interface StalePendingRow {
@@ -120,7 +121,7 @@ export function classifyStalePending(
       modified: con.modified,
       finished: Boolean(con.finished),
       provetInvoice: inv
-        ? { id: inv.id, number: inv.invoice_number ?? null, total: inv.total_with_vat ?? inv.total }
+        ? { id: inv.id, number: inv.invoice_number ?? null, total: inv.total_with_vat }
         : null,
       multipleProvetInvoices: own.length > 1,
       hasCreditNote: reversed.has(con.id),

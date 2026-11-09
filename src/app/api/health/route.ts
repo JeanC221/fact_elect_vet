@@ -1,21 +1,20 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { z } from "zod";
-import { credentialsSchema } from "@/mappers/credentials";
 import { checkHealth } from "@/services/healthCheck";
 import { healthReportSchema } from "@/schemas/health";
-import { SiigoAuthError } from "@/services/siigoAuth";
 import { requireSession } from "@/services/routeGuard";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Dedicated health endpoint.
- * GET  /api/health       — pings Provet + Siigo (env creds), returns HealthReport.
- * POST /api/health       — accepts UI credentials in the body, validates them
- *                         with Zod, and runs the authenticated health check so
- *                         the badge turns green when valid keys are provided.
+ * GET /api/health — pings Provet + Siigo with the server's own credentials and
+ * returns the HealthReport the header semaphore shows (`HealthCheckStatus`).
  * The UI consumes this same-origin endpoint — never the raw external APIs.
+ *
+ * Audit 2026-11-04 (F-01): the former `POST` (credentials from the body) is
+ * gone. It was reachable by any session, so an employee could probe Siigo
+ * credentials — the gap A-1 closed in `/api/credentials/health`, which stays
+ * the only (admin-only) way to test credentials typed in Ajustes.
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const guard = await requireSession(req);
@@ -23,33 +22,3 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   const report = await checkHealth();
   return NextResponse.json(healthReportSchema.parse(report));
 }
-
-export async function POST(req: NextRequest): Promise<NextResponse> {
-  const guard = await requireSession(req);
-  if (!guard.ok) return guard.response;
-  try {
-    const creds = credentialsSchema.parse(await req.json());
-    const report = await checkHealth({
-      username: creds.username, accessKey: creds.accessKey, partnerId: creds.partnerId,
-    });
-    return NextResponse.json(healthReportSchema.parse(report));
-  } catch (err) {
-    if (err instanceof SiigoAuthError) {
-      return NextResponse.json(
-        { error: { code: err.code, message: "Credenciales de Siigo invalidas." } },
-        { status: 502 },
-      );
-    }
-    if (err instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: { code: "invalid_credentials", message: "Formato de credenciales invalido." } },
-        { status: 400 },
-      );
-    }
-    return NextResponse.json(
-      { error: { code: "default", message: "Error inesperado al validar credenciales." } },
-      { status: 500 },
-    );
-  }
-}
-

@@ -42,6 +42,15 @@ describe("createPool", () => {
     expect(attachDatabasePool).toHaveBeenCalledWith(pool);
   });
 
+  it("F-04 — a DATABASE_URL whose parameters would override the verified TLS is refused before any Pool exists", () => {
+    for (const query of ["sslmode=no-verify", "sslmode=require", "ssl=false", "host=10.0.0.9"]) {
+      process.env.DATABASE_URL = `postgres://u:p@h:6543/db?${query}`;
+      expect(() => createPool(), query).toThrow(/Quite de DATABASE_URL/);
+    }
+    expect(poolCtor).not.toHaveBeenCalled();
+    expect(attachDatabasePool).not.toHaveBeenCalled();
+  });
+
   it("does not attach when config is missing", () => {
     delete process.env.SUPABASE_DB_CA_CERT;
     expect(() => createPool()).toThrow(/SUPABASE_DB_CA_CERT/);

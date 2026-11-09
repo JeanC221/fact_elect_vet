@@ -1,5 +1,8 @@
 import type { InvoiceStatus } from "@/mappers/consultationQueue";
 import { KNOWN_INVOICE_STATUSES } from "@/mappers/invoiceHistory";
+import { dianIdentifier, type DianDocumentKind, type DianStampRead } from "@/mappers/dianIdentifier";
+
+export type { DianDocumentKind, DianStampRead } from "@/mappers/dianIdentifier";
 
 /**
  * Task 11.4 — pure rules of the DIAN status refresh (docs/AUDIT_REPORT.md
@@ -7,12 +10,6 @@ import { KNOWN_INVOICE_STATUSES } from "@/mappers/invoiceHistory";
  * ever writes, and nothing is inferred from an absent, unknown or error read.
  * [DOC] `docs/apis/API_SIIGO_REFERENCIA_COMPLETA.md` «Estados de factura electrónica».
  */
-export type DianDocumentKind = "invoice" | "credit_note" | "partial_credit_note";
-
-/** The raw `stamp` of one GET, as the reader of 11.5 returns it. */
-export type DianStampRead =
-  | "absent"
-  | { statusRaw: string | null; cufe: string | null; cude: string | null };
 
 export type DianDecision =
   | { write: "accepted"; code: "accepted"; cufe: string }
@@ -34,12 +31,6 @@ function assertStatus(status: InvoiceStatus): void {
   if (!KNOWN_INVOICE_STATUSES.includes(status)) throw new Error(`dianStatus: estado actual desconocido: ${String(status)}`);
 }
 
-/** Invoice → CUFE only; credit note → CUDE, or CUFE if Siigo names it so. Blank = none. */
-function dianIdentifier(kind: DianDocumentKind, s: { cufe: string | null; cude: string | null }): string | null {
-  const candidates = kind === "invoice" ? [s.cufe] : [s.cude, s.cufe];
-  for (const c of candidates) if (typeof c === "string" && c.trim() !== "") return c.trim();
-  return null;
-}
 
 export function decideDianTransition(input: {
   current: InvoiceStatus;

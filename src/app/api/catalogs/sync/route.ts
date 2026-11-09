@@ -104,7 +104,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json(saved);
   } catch (err) {
     if (err instanceof SiigoAuthError) {
-      return NextResponse.json({ error: { code: err.code, message: "Error de autenticacion con Siigo." } }, { status: 502 });
+      return NextResponse.json({ error: { code: err.code, message: "Error de autenticación con Siigo." } }, { status: 502 });
     }
     if (err instanceof SiigoApiError) {
       return NextResponse.json({ error: { code: err.code, message: err.message } }, { status: err.status ?? 502 });
@@ -117,6 +117,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       console.error("Sync credentials failed Zod validation:", detail);
       return NextResponse.json({ error: { code: "invalid_payload", message: `Credenciales inválidas: ${detail}` } }, { status: 400 });
     }
-    return NextResponse.json({ error: { code: "default", message: "Error inesperado al sincronizar catalogos." } }, { status: 500 });
+    return NextResponse.json({ error: { code: "default", message: "Error inesperado al sincronizar catálogos." } }, { status: 500 });
   }
 }

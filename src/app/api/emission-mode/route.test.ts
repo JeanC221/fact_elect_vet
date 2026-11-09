@@ -186,6 +186,17 @@ describe("PUT /api/emission-mode", () => {
     });
     const res = await PUT(req);
     expect(res.status).toBe(500);
+    // F-02 — the raw database text stays in the server log.
+    expect((await res.json()).error.message).not.toContain("connection terminated");
+  });
+
+  it("F-02 — a body that is not JSON is a 400 in Spanish, not a 500 with the parser's English text", async () => {
+    const req = authed("http://localhost/api/emission-mode", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: "{no-json",
+    });
+    const res = await PUT(req);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("invalid_payload");
   });
 });
 /**

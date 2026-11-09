@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { isNavigationInterrupt } from "@/mappers/serverActionFailure";
 import { Eye, EyeOff, KeyRound, Loader2, OctagonAlert } from "lucide-react";
 import { PASSWORD_MIN_LENGTH, authErrorToSpanish, passwordChangeSchema, type PasswordChangeFormValues } from "@/mappers/auth";
 import { Alert } from "@/components/ui/Alert";
@@ -44,15 +45,21 @@ export function PasswordChangeForm({ email, action }: PasswordChangeFormProps) {
   const onSubmit = async (values: PasswordChangeFormValues) => {
     setIsSubmitting(true);
     setServerError(null);
+    let navigating = false;
     try {
       const res = await action(values);
       if (res?.error) setServerError(res.error);
       // undefined on success: the action redirect()s to the dashboard.
-    } catch {
+    } catch (err) {
+      // The action's redirect() arrives as a thrown interrupt: the navigation, not a failure.
+      if (isNavigationInterrupt(err)) {
+        navigating = true;
+        return;
+      }
       // Network drop or an error the action rethrew: never a silent no-op.
       setServerError(authErrorToSpanish("default"));
     } finally {
-      setIsSubmitting(false);
+      if (!navigating) setIsSubmitting(false);
     }
   };
 

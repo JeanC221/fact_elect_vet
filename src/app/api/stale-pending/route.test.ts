@@ -155,7 +155,10 @@ describe("GET /api/stale-pending (task 2.18)", () => {
     queryMock.mockRejectedValue(new Error("db down"));
     const r = await GET(authed(adminCookie));
     expect(r.status).toBe(503);
-    expect((await r.json()).stale).toBeUndefined();
+    const json = await r.json();
+    expect(json.stale).toBeUndefined();
+    // F-02 — the raw database text stays in the server log.
+    expect(json.error.message).not.toContain("db down");
   });
 
   it("pins maxDuration = 300 and the budget fits inside it", () => {

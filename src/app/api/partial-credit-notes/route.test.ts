@@ -135,7 +135,7 @@ import { POST } from "./route";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
-import { SiigoApiError, submitCreditNote } from "@/services/siigoApi";
+import { SiigoApiError, SiigoResponseUnreadableError, submitCreditNote } from "@/services/siigoApi";
 import {
   acquireCreditNoteClaim,
   closeCreditNoteClaim,
@@ -481,6 +481,19 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
 
+    it("F-03 — a 2xx with an unreadable body: claim UNKNOWN, never released, and the answer says it EXISTS (not «no se pudo confirmar»)", async () => {
+      vi.mocked(submitCreditNote).mockRejectedValue(new SiigoResponseUnreadableError("response_unreadable", "/v1/credit-notes", "NC-CREATED"));
+      const res = await POST(post(body()));
+      const json = await res.json();
+      expect(res.status).toBe(502);
+      expect(json.error.code).toBe("credit_note_created_unreadable");
+      expect(json.error.message).toMatch(/SÍ existe/);
+      expect(json.error.message).not.toMatch(/No se pudo confirmar si Siigo creó/);
+      expect(markCreditNoteUnknown).toHaveBeenCalledWith(CN_ATTEMPT, expect.stringMatching(/SÍ existe/));
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
+      expect(submitCreditNote).toHaveBeenCalledTimes(1);
+    });
+
     it("stamped but the claim could not be resolved → still 200: the document exists", async () => {
       vi.mocked(closeCreditNoteClaim).mockRejectedValue(new Error("db down"));
       const res = await POST(post(body()));
@@ -565,7 +578,7 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
    * either way: the document exists in Siigo.
    */
   describe("POST /api/partial-credit-notes — task 4.10: DIAN status of the credit note", () => {
-    it.each(["Accepted", "Rejected"])("%s → closeCreditNoteClaim gets that status; 200 with the document and its history row", async (status) => {
+    it.each(["Accepted", "Rejected"] as const)("%s → closeCreditNoteClaim gets that status; 200 with the document and its history row", async (status) => {
       vi.mocked(submitCreditNote).mockResolvedValue({ id: "NC-S-1", cufe: "CUDE-1", status, observations: undefined });
       const res = await POST(post(body()));
       const json = await res.json();

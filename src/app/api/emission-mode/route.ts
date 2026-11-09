@@ -5,6 +5,7 @@ import { credentialsConfigSchema, type CredentialsConfig } from "@/mappers/crede
 import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeEmissionModeChange } from "@/mappers/auditEvent";
+import { opaqueError } from "@/services/routeErrors";
 
 export const dynamic = "force-dynamic";
 
@@ -96,8 +97,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 async function putEmissionMode(req: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin(req);
   if (!guard.ok) return guard.response;
+  let body: unknown;
   try {
-    const body = await req.json();
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: { code: "invalid_payload", message: "JSON inválido en el cuerpo de la petición." } }, { status: 400 });
+  }
+  try {
     const parsed = credentialsConfigSchema.safeParse(body);
     if (!parsed.success) {
       const detail = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" | ");
@@ -114,8 +120,7 @@ async function putEmissionMode(req: NextRequest): Promise<NextResponse> {
     );
     return NextResponse.json(parsed.data);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Error al guardar la configuración.";
-    return NextResponse.json({ error: { code: "default", message } }, { status: 500 });
+    return opaqueError("emission-mode", err, 500, "default", "No se pudo guardar el modo de emisión: la base de datos no respondió. Recargue la página y reintente.");
   }
 }
 

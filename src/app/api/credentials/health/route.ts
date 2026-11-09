@@ -32,13 +32,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (err) {
     if (err instanceof SiigoAuthError) {
       return NextResponse.json(
-        { ok: false, error: { code: err.code, message: "Credenciales de Siigo invalidas." } },
+        { ok: false, error: { code: err.code, message: "Credenciales de Siigo inválidas." } },
         { status: 502 },
       );
     }
     if (err instanceof Error && err.name === "ZodError") {
       return NextResponse.json(
-        { ok: false, error: { code: "invalid_credentials", message: "Formato de credenciales invalido." } },
+        { ok: false, error: { code: "invalid_credentials", message: "Formato de credenciales inválido." } },
         { status: 400 },
       );
     }

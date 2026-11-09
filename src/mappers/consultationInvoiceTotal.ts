@@ -43,6 +43,27 @@ export class InvoiceNotFinalizedError extends Error {
 }
 
 /**
+ * Audit 2026-11-04 (F-05) — Provet sent no `total_with_vat` for the invoice
+ * being billed. Before the claim and before Siigo; never compared against 0
+ * nor against `total`, which is the amount WITHOUT VAT.
+ */
+export class ProvetTotalMissingError extends Error {
+  constructor(readonly consultationId: string) {
+    super(
+      `La factura de Provet de la consulta #${consultationId} no trae su total con IVA, así que no se puede comprobar ` +
+        "que el documento coincida con lo cobrado. Revísela en Provet Cloud. No se envió nada a Siigo y la consulta no quedó bloqueada.",
+    );
+    this.name = "ProvetTotalMissingError";
+  }
+}
+
+/** F-05 — the header total the C-11/C-12 checks compare against; `null` throws by name. */
+export function provetInvoiceTotal(invoice: ProvetInvoiceRaw, consultationId: string): number {
+  if (invoice.total_with_vat === null) throw new ProvetTotalMissingError(consultationId);
+  return invoice.total_with_vat;
+}
+
+/**
  * C-12 — independently re-derive the Provet header total for `consultationId`
  * from a freshly fetched, server-controlled list of Provet invoices, so the
  * caller's `assertPayloadMatchesProvetTotal` check no longer depends on a
@@ -50,7 +71,8 @@ export class InvoiceNotFinalizedError extends Error {
  * with a wrong `items` array.
  *
  * Mirrors `invoiceByConsultation` in `provetToQueue.ts` — same field
- * (`total_with_vat ?? total`), same join key (`extractId(inv.consultation)`).
+ * (`total_with_vat`; F-05: never `total`, which excludes VAT), same join key
+ * (`extractId(inv.consultation)`).
  * `!inv.credit_note` is defense in depth, not the primary filter: a credit
  * note's `consultation` is always `null` per measured evidence, so it can
  * never match a real consultation id here regardless.
@@ -63,8 +85,7 @@ export function resolveConsultationInvoiceTotal(
   consultationId: string,
   invoices: readonly ProvetInvoiceRaw[],
 ): number {
-  const invoice = resolveConsultationInvoice(consultationId, invoices);
-  return invoice.total_with_vat ?? invoice.total ?? 0;
+  return provetInvoiceTotal(resolveConsultationInvoice(consultationId, invoices), consultationId);
 }
 
 /**

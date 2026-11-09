@@ -20,10 +20,21 @@ export type BillingCutoffClass = "before" | "after" | "unknown";
 /**
  * Explicit offset required: a naive «2026-10-20T15:43:38» would be read in the
  * server's zone (UTC on Vercel), five hours off. A date without a time cannot
- * be placed against a cutoff that has one. Zod also rejects impossible dates
- * (`2026-02-30`), which `Date.parse` would silently roll over.
+ * be placed against a cutoff that has one. Impossible dates (`2026-02-30`),
+ * which `Date.parse` would silently roll over, are rejected.
+ *
+ * Audit 2026-11-04 (F-15, zod 3 → 4): written out instead of
+ * `z.string().datetime({ offset: true })`, whose zod 4 version refuses a
+ * compact offset (`-0500`) and a time without seconds — both accepted until
+ * now, and refusing them would turn a readable `invoice_date` into `unknown`
+ * (emission refused). Same grammar as zod 3.25's `datetimeRegex({ offset: true })`:
+ * leap-year-aware date, `HH:MM[:SS[.fraction]]`, `Z` or `±HH[:]MM`.
  */
-const instant = z.string().datetime({ offset: true });
+const INSTANT = new RegExp(
+  "^((\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\\d|3[01])|(0[469]|11)-(0[1-9]|[12]\\d|30)|(02)-(0[1-9]|1\\d|2[0-8])))" +
+    "T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?(Z|([+-]\\d{2}:?\\d{2}))$",
+);
+const instant = z.string().regex(INSTANT);
 
 /** Provet's raw `invoice_date` → UTC ISO, or `null` when absent or not a full instant. */
 export function parseFinalizedAt(raw: unknown): string | null {

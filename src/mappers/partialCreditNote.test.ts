@@ -57,6 +57,29 @@ function analyze(nc: ProvetInvoiceRaw, ncRows: ProvetInvoiceRowRaw[], original: 
   return analyzeProvetCreditNote({ creditNote: nc, creditNoteRows: ncRows, originalInvoice: original, originalRows });
 }
 
+describe("analyzeProvetCreditNote — F-05, missing totals and quantities (audit 2026-11-04)", () => {
+  it("a credit note without total_with_vat is refused by name, never read as 0", () => {
+    const a = analyze(creditNote(0, { total_with_vat: null }), [ncRow(601, 501, -100)]);
+    expect(a).toMatchObject({ kind: "invalid", code: "missing_total" });
+  });
+
+  it("an original invoice without total_with_vat is refused by name (the cap cannot be checked)", () => {
+    const original = inv({ id: 50, url: `${BASE}/invoice/50/`, consultation: `${BASE}/consultation/7/`, total_with_vat: null });
+    const a = analyze(creditNote(-100), [ncRow(601, 501, -100)], original);
+    expect(a).toMatchObject({ kind: "invalid", code: "missing_total" });
+  });
+
+  it("a credit-note line without quantity is refused: the DIAN line needs it (price = lineTotal / quantity)", () => {
+    const a = analyze(creditNote(-100), [ncRow(601, 501, -100, -1, { quantity: null })]);
+    expect(a).toMatchObject({ kind: "invalid", code: "missing_quantity" });
+  });
+
+  it("findFullReversal never reads a missing original total as a full reversal", () => {
+    const original = inv({ id: 50, url: `${BASE}/invoice/50/`, consultation: `${BASE}/consultation/7/`, total_with_vat: null });
+    expect(findFullReversal("7", [original, creditNote(-100)], [...ORIGINAL_ROWS, ncRow(601, 501, -100)])).toBeNull();
+  });
+});
+
 describe("provetInvoiceRowRawSchema — credited_invoicerow (C-19)", () => {
   it("reads the documented link as-is (URI), null when absent", () => {
     expect(ncRow(1, 501, -100).credited_invoicerow).toBe(`${BASE}/invoicerow/501/`);

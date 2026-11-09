@@ -83,16 +83,27 @@ describe("siigoInvoiceResponseSchema — stamp flattening", () => {
   /**
    * The schema deliberately types `stamp.status` as a free string, NOT an enum:
    * an unrecognised DIAN state must not blow up the parse of a document that
-   * already exists. The narrowing to Draft/Accepted/Rejected/Annulled happens
-   * downstream in `mapSiigoInvoiceStatus` (mappers/invoiceHistory.ts).
+   * already exists. Audit 2026-11-04 (F-13): what it RECORDS is the DIAN
+   * refresher's rule (`initialDianRecord`): `Accepted` only with its CUFE,
+   * anything not Accepted/Rejected is `Draft` (re-read by the refresher).
    */
-  it.each(["Draft", "Accepted", "Rejected", "Annulled", "EnProceso"])(
-    "passes the status %s through verbatim instead of rejecting it",
-    (status) => {
-      const parsed = siigoInvoiceResponseSchema.parse({ id: "inv-1", stamp: { status } });
-      expect(parsed.status).toBe(status);
-    },
-  );
+  it.each([
+    ["Draft", "Draft"],
+    ["Accepted", "Draft"], // no CUFE: never recorded as Accepted (F-13)
+    ["Rejected", "Rejected"],
+    ["Annulled", "Draft"],
+    ["EnProceso", "Draft"],
+  ])("never rejects the status %s; records %s", (status, recorded) => {
+    const parsed = siigoInvoiceResponseSchema.parse({ id: "inv-1", stamp: { status } });
+    expect(parsed.status).toBe(recorded);
+    expect(parsed.stamp?.status).toBe(status); // the raw value stays readable
+  });
+
+  it("F-13 — Accepted WITHOUT a CUFE is not recorded as an accepted document with an empty CUFE", () => {
+    const parsed = siigoInvoiceResponseSchema.parse({ id: "inv-9", stamp: { status: "Accepted", cude: "only-a-cude" } });
+    expect(parsed.status).toBe("Draft");
+    expect(parsed.cufe).toBe("");
+  });
 
   /**
    * THE OBSERVED CASE. Verified against the real Siigo sandbox: an unstamped

@@ -101,7 +101,11 @@ export type InvalidCreditNoteCode =
   | "positive_credit_note"
   | "exceeds_line"
   | "exceeds_invoice"
-  | "header_mismatch";
+  | "header_mismatch"
+  /** F-05 — Provet sent no `total_with_vat` (credit note or original). */
+  | "missing_total"
+  /** F-05 — a line without `quantity`: the DIAN line's price is `lineTotal / quantity`. */
+  | "missing_quantity";
 
 interface AnalysisIds {
   consultationId: string;
@@ -174,6 +178,9 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
     }
   }
   for (const r of rows) {
+    if (r.quantity === null) {
+      return invalid("missing_quantity", `la línea ${extractId(r.url) ?? "(sin id)"} no trae cantidad en Provet.`);
+    }
     if (toCents(r.sum_total) === 0 || r.quantity === 0) {
       return invalid("zero_line", `la línea ${extractId(r.url) ?? "(sin id)"} tiene importe o cantidad cero.`);
     }
@@ -205,7 +212,7 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
       creditedRowId,
       itemCode: extractId(credited.item) || `ROW-${creditedRowId}`,
       name: credited.name || r.name,
-      quantity: Math.abs(r.quantity),
+      quantity: Math.abs(r.quantity ?? NaN), // never null here: refused above
       lineTotal,
     });
   }
@@ -219,6 +226,12 @@ export function analyzeProvetCreditNote(input: CreditNoteAnalysisInput): Partial
   }
 
   const totalCents = lines.reduce((s, l) => s + toCents(l.lineTotal), 0);
+
+  // F-05 — a total Provet did not send is refused, never read as 0.
+  if (creditNote.total_with_vat === null) return invalid("missing_total", "no trae su total con IVA en Provet.");
+  if (originalInvoice.total_with_vat === null) {
+    return invalid("missing_total", `la factura #${originalInvoiceId} no trae su total con IVA en Provet; no se puede comprobar el tope.`);
+  }
 
   // Same control C-11 applies to invoices, on the credit note's own document.
   const headerCents = toCents(creditNote.total_with_vat);
@@ -347,6 +360,8 @@ export function findFullReversal(
       partialCents += a.totalCents;
     }
   }
+  // F-05 — no total, no full reversal: `analyzeProvetCreditNote` already refused every note of it.
+  if (originalInvoice.total_with_vat === null) return null;
   const invoiceCents = toCents(originalInvoice.total_with_vat);
   return invoiceCents > 0 && partialCents >= invoiceCents ? { provetCreditNoteIds: partialIds } : null;
 }

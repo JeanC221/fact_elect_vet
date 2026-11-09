@@ -288,7 +288,7 @@ export function clusterByWindow(claims: readonly ReconcileCandidate[]): { window
 async function emissionVerdict(pass: Pass, claim: ReconcileCandidate, scan: MarkerScan, token: SiigoAuthResult): Promise<Scanned> {
   let hit;
   try {
-    hit = resolveMarker(scan, buildEmissionMarker(claim.identity.idempotencyKey));
+    hit = resolveMarker(scan, buildEmissionMarker(claim.identity.idempotencyKey), claim.identity.consultationId);
   } catch (err) {
     if (err instanceof AmbiguousReconciliationError) return { scan: { kind: "ambiguous", count: err.matches } };
     return { scan: lookupFailure(pass, err) };
