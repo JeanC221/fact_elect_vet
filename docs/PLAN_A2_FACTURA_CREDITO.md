@@ -367,7 +367,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| T0 | Haiku | No | Pendiente | | |
+| T0 | Haiku | No | ✅ | 2026-11-12 | (ver `git log`, commit «registra respuestas y plan») |
 | T1 | Opus | No | Pendiente | | |
 | T2 | Opus | Sí | Pendiente | | |
 | T3 | Opus | Sí | Pendiente | | |

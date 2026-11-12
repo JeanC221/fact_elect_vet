@@ -1702,7 +1702,7 @@ Siigo/Provet reales.
 
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
-- Opción **A2** (§20.3). Antes de programar: respuesta de la contadora a **K-P2**, sonda **S2** en sandbox con el «sí» de Jean, y plan de microtareas aprobado. Sin `src/` tocado todavía.
+- Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
 - F-04, F-05, F-13, F-14 y F-15 (zod 4, vitest, `npm audit fix`): detalle en la tabla «Segunda pasada» de
@@ -2963,6 +2963,13 @@ inert at build time.
 lines against the 150 cap; it sat at exactly 150 before this session, so any
 addition broke it. `src/services/siigoApi.ts` went from 193 to **205** and was
 already over. Both are queued for a splitting session.
+
+### Resolved — P4/A2 · T0: registro de respuestas y plan (2026-11-12)
+- **Qué:** `docs/AUDIT_REPORT.md` §20.6 (K-P2 = sí; K-P4 sin decisión, default aprobado), §20.7 (S2 = 1 recibo por el total), §20.10 (nota: A2 son 11 microtareas, no 3), §20.12 (pendientes actualizados: K-P2 cerrado, S2 pendiente, plan aprobado). `docs/PLAN_A2_FACTURA_CREDITO.md`: estado T0 en la tabla de ejecución.
+- **Código:** ninguno. Solo documentación; `src/` sin cambios.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 200 archivos ✔, 5.223 tests ✔ (135 `.pg` saltados) · `next build` ✔.
+- **`wc -l`:** no aplica (sin archivos de código tocados).
+- **Pendiente 👤:** SQL `docs/sql/SQL_P4_modo_pago.sql` lo corre Jean en Supabase antes del merge de T2; sonda S2 requiere su «sí».
 
 ### Open items
 
