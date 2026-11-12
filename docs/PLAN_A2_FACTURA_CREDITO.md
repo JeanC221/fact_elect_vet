@@ -1,6 +1,6 @@
 # Plan A2 — Factura electrónica a crédito con abono posterior
 
-- **Fecha:** 2026-11-12. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan, **pendiente de aprobación de Jean**. `src/` sin tocar.
+- **Fecha:** 2026-11-12. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean el 2026-11-12**, con los defaults de «Preguntas abiertas». Ejecución: `/subtarea T<n>` (`.claude/skills/subtarea/SKILL.md`).
 - **Origen:** `docs/AUDIT_REPORT.md` §20.3, §20.6, §20.7, §20.10 (A2) y §20.12.
 - **Fase:** solo A2. No incluye recibos de caja, pagos múltiples (C1/C3) ni anticipos.
 
@@ -361,7 +361,26 @@ T10 (S2): en paralelo desde T1; bloquea solo la activación
 | **T10** | Sonda S2 | `scripts/probar-p4-credito-sandbox.ts` + `.test.ts`; `docs/apis/EVIDENCIA_APIS.md` §1.20 | Opus | **Sí** | Guardas probadas; **cada corrida con «sí» de Jean**; FV 201, `balance` 0 tras 1 recibo. **Bloquea la activación, no el código** |
 | **T11** | Cierre documental y ayuda | `docs/PROJECT_STATE.md`; `docs/AUDIT_REPORT.md` §20.12; `docs/ayuda/` | Haiku | No | Lista de activación de §12 publicada; estado por tarea al día |
 
-## Preguntas abiertas para Jean
+## Estado de ejecución
+
+Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
+
+| # | Modelo | `/code-review high` | Estado | Fecha | Commit |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| T0 | Haiku | No | Pendiente | | |
+| T1 | Opus | No | Pendiente | | |
+| T2 | Opus | Sí | Pendiente | | |
+| T3 | Opus | Sí | Pendiente | | |
+| T4 | Opus | Sí | Pendiente | | |
+| T5 | Opus | Sí | Pendiente | | |
+| T6 | Opus | Sí | Pendiente | | |
+| T7 | Opus | Sí | Pendiente | | |
+| T8 | Sonnet | No | Pendiente | | |
+| T9 | Sonnet | No | Pendiente | | |
+| T10 | Opus | Sí | Pendiente | | |
+| T11 | Haiku | No | Pendiente | | |
+
+## Preguntas abiertas para Jean (respondidas 2026-11-12: se aprueban los defaults)
 
 | # | Pregunta | Default si no hay respuesta |
 | :--- | :--- | :--- |

@@ -38,7 +38,7 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
 ## Diseño, operación y esquema
 
 - **Diseños:** `docs/DISENO_*.md`.
-- **Planes:** `docs/PLAN_A2_FACTURA_CREDITO.md` (factura a crédito con abono posterior; pendiente de aprobación de Jean).
+- **Planes:** `docs/PLAN_A2_FACTURA_CREDITO.md` (factura a crédito con abono posterior; aprobado 2026-11-12; se ejecuta con `/subtarea T<n>`).
 - **Operación:** `docs/CORTE_PRODUCCION.md` (checklist de corte), `docs/RESTAURACION_T3.md` (restaurar el respaldo).
 - **Esquema SQL:** `docs/sql/SQL_*.sql`. Se aplican a mano en Supabase. Los tests
   (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`) y `scripts/medir-memoria/schema.ts`
