@@ -119,7 +119,7 @@ Idempotente, aditiva. Tres bloques:
 
 El bloque 3 se corre **dos veces**: con la migración y otra vez después de desplegar T3 (cubre las filas escritas entre ambos, que quedan en `NULL`). El instante fijo se actualiza a mano en la segunda corrida. Solo es válido mientras el modo sea `contado`.
 
-#### 2.2.1 Segundo relleno — runbook (pendiente; se hace al cerrar T3, después de su despliegue)
+#### 2.2.1 Segundo relleno — runbook (✅ corrido 2026-11-12, instante `2026-11-12 11:33:00-05`: 0 filas, 0 sin modo)
 
 Estado: la 1.ª corrida se hizo el **2026-11-12** en Supabase `fact-elect-vet` (`ulnjhviyjcexuvddfepq`) con el instante `2026-11-12 23:59:59-05`. En ese momento `invoices` tenía **0 filas**. La hace el agente por el MCP de Supabase si Jean lo pide, o Jean en el SQL Editor.
 
@@ -409,7 +409,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T0 | Haiku | No | ✅ | 2026-11-12 | `dce6bf3` |
 | T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
 | T2 | Opus | Sí | ✅ (SQL corrido en Supabase 2026-11-12) | 2026-11-12 | `daf8a0b` |
-| T3 | Opus | Sí | ✅ código (`.pg` corridos en Postgres 16 local; segundo relleno pendiente tras desplegar, §2.2.1) | 2026-11-12 | `4a8b702` |
+| T3 | Opus | Sí | ✅ (desplegado `ce0b6ed`; segundo relleno corrido, 0 sin modo) | 2026-11-12 | `4a8b702` |
 | T4 | Opus | Sí | Pendiente | | |
 | T5 | Opus | Sí | Pendiente | | |
 | T6 | Opus | Sí | Pendiente | | |

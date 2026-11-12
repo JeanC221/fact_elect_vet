@@ -50,6 +50,8 @@ ALTER TABLE public.invoices
 --    Las filas con document_kind NULL (anteriores a T11 y sin evidencia para
 --    clasificarlas) no se tocan: quedan en NULL y su NC se bloqueará como
 --    "modo desconocido". La V-consulta de abajo las cuenta.
+--    2.ª corrida: 2026-11-12, instante 2026-11-12 11:33:00-05 (deploy de T3
+--    READY 16:32:24Z): 0 filas actualizadas, 0 facturas sin modo.
 UPDATE public.invoices
 SET payment_mode = 'contado'
 WHERE payment_mode IS NULL
