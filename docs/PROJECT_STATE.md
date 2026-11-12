@@ -1702,6 +1702,7 @@ Siigo/Provet reales.
 
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
+- **T1 ✅** (2026-11-12): red de seguridad del payload de contado, byte a byte (`provetToSiigo.contado.golden.test.ts`). Siguiente: T2 (Opus, `/code-review high`; SQL a mano de Jean antes del merge).
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -2970,6 +2971,13 @@ already over. Both are queued for a splitting session.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 200 archivos ✔, 5.223 tests ✔ (135 `.pg` saltados) · `next build` ✔.
 - **`wc -l`:** no aplica (sin archivos de código tocados).
 - **Pendiente 👤:** SQL `docs/sql/SQL_P4_modo_pago.sql` lo corre Jean en Supabase antes del merge de T2; sonda S2 requiere su «sí».
+
+### Resolved — P4/A2 · T1: payload de contado byte a byte (2026-11-12)
+- **Qué:** `src/mappers/provetToSiigo.contado.golden.test.ts` (nuevo). Prueba de caracterización: `JSON.stringify` de `provetToSiigoInvoice` contra 4 literales capturados del código actual — consulta normal (CC, 2 líneas con IVA y descuento), obsequio (`price: 0` + `tax_base`), línea de fallback, NIT en producción (`stamp`/`mail` en `true`). Fixtures inline (no `src/mocks`); reloj fijo en `2026-11-12T02:30:00Z` ⇒ fecha Bogotá `2026-11-11`; catálogo de pagos con `due_date: false`, así H-6 se evalúa sin disparar.
+- **Validación (sin RED, por diseño):** mutación manual del mapper (`due_date: date` en `payments[0]`) ⇒ 4/4 rojo; revertida, `provetToSiigo.ts` sin cambios en el diff. Los literales **no se editan** en T5/T6: si se ponen rojos, cambió el payload de contado.
+- **Código de producción:** ninguno.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 201 archivos ✔ (7 saltados), 5.227 tests ✔ (135 `.pg` saltados) · `next build` ✔.
+- **`wc -l` (§1.3 del plan):** sin cambios — `provetToSiigo.ts` 487, `catalogMapping.ts` 568, `invoiceHistory.ts` 470, `invoiceHistoryStore.ts` 390, `invoiceHistoryRead.ts` 239, `invoiceHistoryRepair.ts` 427, `invoiceClaims.ts` 696, `creditNoteClaims.ts` 544, `QuickEditDrawer.tsx` 588. El test nuevo está en 143 líneas (≤ 150).
 
 ### Open items
 
