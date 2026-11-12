@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   siigoInvoiceResponseSchema,
   siigoInvoiceItemSchema,
-  siigoPaymentSchema,
   siigoInvoicePayloadSchema,
   siigoProductSchema,
   siigoSellerSchema,
@@ -467,17 +466,5 @@ describe("10.13 — mail.send tied to stamp.send and to a customer contact", () 
   it("accepts mail.send false in every case (never emailing is always allowed)", () => {
     expect(siigoInvoicePayloadSchema.safeParse({ ...basePayload, stamp: { send: false }, mail: { send: false } }).success).toBe(true);
     expect(siigoInvoicePayloadSchema.safeParse({ ...withContact, mail: { send: false } }).success).toBe(true);
-  });
-});
-
-describe("siigoPaymentSchema — due_date (modo crédito)", () => {
-  it("acepta una forma de pago con due_date yyyy-MM-dd", () => {
-    expect(() => siigoPaymentSchema.parse({ id: 7001, value: 100, due_date: "2026-11-12" })).not.toThrow();
-  });
-  it("sigue aceptando una forma de pago sin due_date", () => {
-    expect(() => siigoPaymentSchema.parse({ id: 5636, value: 100 })).not.toThrow();
-  });
-  it("rechaza due_date que no es yyyy-MM-dd", () => {
-    expect(() => siigoPaymentSchema.parse({ id: 7001, value: 100, due_date: "12/11/2026" })).toThrow();
   });
 });

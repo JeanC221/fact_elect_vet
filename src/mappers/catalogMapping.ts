@@ -36,10 +36,6 @@ export const catalogMappingSchema = z.object({
   defaultCity: z.enum(CITY_KEYS).nullable().optional(),
   /** T9: code of `FISCAL_RESPONSIBILITIES` sent for a new customer. Closed list, set in Ajustes. */
   defaultFiscalResponsibility: z.enum(FISCAL_RESPONSIBILITY_CODES).nullable().optional(),
-  /** Modo de pago de la factura: `contado` (método de Provet) o `credito` (factura a crédito, abono posterior en Siigo). Por defecto `contado`. */
-  invoicePaymentMode: z.enum(["contado", "credito"]).optional(),
-  /** Id de la forma de pago de crédito en Siigo (de su catálogo, elegido en Ajustes). Solo se usa con `invoicePaymentMode: "credito"`. */
-  creditPaymentTypeId: z.number().int().positive().nullable().optional(),
 });
 export type ItemMapping = z.infer<typeof itemMappingSchema>;
 export type PaymentMapping = z.infer<typeof paymentMappingSchema>;

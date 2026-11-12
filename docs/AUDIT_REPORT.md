@@ -10737,21 +10737,6 @@ débil.
   2. **Sonda S2** (§20.7): factura a crédito en sandbox, con `balance` 0 tras el abono. Requiere el «sí» de Jean.
   3. **Plan de microtareas de A2** (§20.10) aprobado antes de tocar `src/`.
 - **Descartadas por esta decisión:** A1 (recibo antes, depende de `40987`) y toda la rama C/B (recibo de caja emitido por la app).
-- **Anulación (K-P4):** la contadora respondió «no sé, dígame usted». Default propuesto y aprobado: la app **no** emite NC de una factura en modo crédito; se anula en Siigo Nube con la contadora. **Pendiente de implementar** (ver abajo).
-- **Respuesta de la contadora (2026-11-12):** K-P2 sí (factura a crédito con vencimiento hoy y recibo de abono); abono por el **total**.
-
-**Implementado (2026-11-12), con modo por defecto `contado` (sin cambio de comportamiento):**
-- `catalog_mapping.invoice_payment_mode` (`contado` | `credito`) y `credit_payment_type_id` (ID del catálogo de Siigo, elegido en Ajustes). Migración: `docs/sql/SQL_P4_modo_pago.sql`, a correr a mano.
-- `siigoPaymentSchema` acepta `due_date` (yyyy-MM-dd).
-- `provetToSiigoInvoice`: en modo crédito usa `credit_payment_type_id`, ignora el método de Provet y manda `due_date` = hoy en Bogotá. Sin ID configurado lanza `MissingEmissionSettingError("creditPaymentTypeId")`. En contado el payload no cambia.
-- `GET/PUT /api/catalog-mapping` leen y guardan los dos campos.
-- Tests: `src/mappers/provetToSiigo.credito.test.ts`, `src/schemas/siigo.test.ts`, `src/app/api/catalog-mapping/route.test.ts`.
-
-**Pendiente antes de activar el modo crédito (no cambiar a `credito` hasta cerrarlo):**
-1. **Selector en Ajustes → Mapeo** (admin): modo y elección del ID de crédito desde el catálogo de formas de pago de Siigo.
-2. **Persistir el modo por factura** en `invoices` y **bloquear la NC** de facturas en modo crédito (`credit-notes` y anulación), con el mensaje «Anúlela en Siigo Nube con la contadora». Sin esto, una NC sobre una factura con abono deja el abono suelto.
-3. **Sonda S2** en sandbox (factura crédito + abono → `balance` 0), con el «sí» de Jean.
-4. **Deuda de tamaño:** `provetToSiigo.ts` (500 líneas) y `catalogMapping.ts` (572) ya superaban el límite de 150; este cambio sumó 13 líneas a la primera.
 
 ## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
 

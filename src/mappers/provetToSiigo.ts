@@ -43,12 +43,9 @@ export interface ProvetToSiigoOptions {
 
 /** Thrown when the account's Siigo document type or seller has not been configured in Ajustes → Mapeo. Never silently falls back to another account's id. */
 export class MissingEmissionSettingError extends Error {
-  readonly setting: "documentTypeId" | "sellerId" | "creditPaymentTypeId";
-  constructor(setting: "documentTypeId" | "sellerId" | "creditPaymentTypeId") {
-    const label =
-      setting === "documentTypeId" ? "el tipo de comprobante (Factura de Venta)"
-      : setting === "sellerId" ? "el vendedor"
-      : "la forma de pago de crédito";
+  readonly setting: "documentTypeId" | "sellerId";
+  constructor(setting: "documentTypeId" | "sellerId") {
+    const label = setting === "documentTypeId" ? "el tipo de comprobante (Factura de Venta)" : "el vendedor";
     super(`Falta configurar ${label} de Siigo. Vaya a Ajustes → Mapeo de Catálogo y sincronice/seleccione el valor antes de emitir.`);
     this.name = "MissingEmissionSettingError";
     this.setting = setting;
@@ -400,22 +397,12 @@ export function provetToSiigoInvoice(
   if (documentTypeId === undefined) throw new MissingEmissionSettingError("documentTypeId");
   if (sellerId === undefined) throw new MissingEmissionSettingError("sellerId");
 
-  // Modo crédito: la factura sale a crédito con vencimiento hoy y el abono lo
-  // registra después la dueña en Siigo Nube. La forma es la configurada en
-  // Ajustes (id del catálogo de Siigo), no la del método de Provet.
-  const creditMode = mapping.invoicePaymentMode === "credito";
-  let paymentTypeId: number;
-  if (creditMode) {
-    if (mapping.creditPaymentTypeId == null) throw new MissingEmissionSettingError("creditPaymentTypeId");
-    paymentTypeId = mapping.creditPaymentTypeId;
-  } else {
-    paymentTypeId = resolvePaymentTypeId(consultation.payment_method, mapping.payments);
-    // H-6: block emission rather than let Siigo reject the document with
-    // parameter_required for a payment type this integration cannot supply a
-    // due_date for. In credit mode the due_date is supplied (see below).
-    const mappedPaymentType = siigoPaymentTypes.find((pt) => pt.id === paymentTypeId);
-    if (mappedPaymentType?.due_date) throw new PaymentTypeRequiresDueDateError(paymentTypeId);
-  }
+  const paymentTypeId = resolvePaymentTypeId(consultation.payment_method, mapping.payments);
+  // H-6: block emission rather than let Siigo reject the document with
+  // parameter_required for a payment type this integration cannot supply a
+  // due_date for.
+  const mappedPaymentType = siigoPaymentTypes.find((pt) => pt.id === paymentTypeId);
+  if (mappedPaymentType?.due_date) throw new PaymentTypeRequiresDueDateError(paymentTypeId);
 
   const stampSend = stampSendFor(mode);
   // No lines: fall back ONLY to an explicitly configured product code and a
@@ -493,7 +480,7 @@ export function provetToSiigoInvoice(
         taxed_price: unitPrice,
       };
     }),
-    payments: [creditMode ? { id: paymentTypeId, value: paymentValue, due_date: date } : { id: paymentTypeId, value: paymentValue }],
+    payments: [{ id: paymentTypeId, value: paymentValue }],
     stamp: { send: stampSend },
     // 10.13: emailed only when stamped AND the customer carries a contact (see mailSendFor).
     mail: { send: mailSendFor(stampSend, customerHasContact(customer)) },

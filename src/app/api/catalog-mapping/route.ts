@@ -19,8 +19,6 @@ const EMPTY_MAPPING: CatalogMapping = {
   sellerId: null,
   defaultCity: null,
   defaultFiscalResponsibility: null,
-  invoicePaymentMode: "contado",
-  creditPaymentTypeId: null,
 };
 
 interface CatalogMappingRow {
@@ -32,8 +30,6 @@ interface CatalogMappingRow {
   seller_id: number | null;
   default_city: string | null;
   default_fiscal_responsibility: string | null;
-  invoice_payment_mode: string | null;
-  credit_payment_type_id: number | null;
   updated_at: Date;
 }
 
@@ -48,8 +44,6 @@ function rowToMapping(row: CatalogMappingRow): CatalogMapping {
     sellerId: row.seller_id,
     defaultCity: row.default_city as CatalogMapping["defaultCity"],
     defaultFiscalResponsibility: row.default_fiscal_responsibility as CatalogMapping["defaultFiscalResponsibility"],
-    invoicePaymentMode: row.invoice_payment_mode === "credito" ? "credito" : "contado",
-    creditPaymentTypeId: row.credit_payment_type_id,
   };
 }
 
@@ -84,7 +78,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const pool = getPool();
     const result = await pool.query<CatalogMappingRow>(
-      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, updated_at FROM catalog_mapping WHERE id = 1",
+      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at FROM catalog_mapping WHERE id = 1",
     );
     if (result.rowCount === 0) return NextResponse.json(EMPTY_MAPPING);
     const parsed = catalogMappingSchema.safeParse(rowToMapping(result.rows[0]));
@@ -123,10 +117,9 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
       `UPDATE catalog_mapping
        SET items = $1, payments = $2, document_type_id = $3, credit_note_document_type_id = $4, seller_id = $5,
            default_city = $7, default_fiscal_responsibility = $8,
-           invoice_payment_mode = $9, credit_payment_type_id = $10,
            version = version + 1, updated_at = now()
        WHERE id = 1 AND version = $6
-       RETURNING items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, updated_at`,
+       RETURNING items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at`,
       [
         JSON.stringify(next.items),
         JSON.stringify(next.payments),
@@ -136,8 +129,6 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
         next.version,
         next.defaultCity ?? null,
         next.defaultFiscalResponsibility ?? null,
-        next.invoicePaymentMode ?? "contado",
-        next.creditPaymentTypeId ?? null,
       ],
     );
   } catch (err) {
@@ -150,7 +141,7 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
 
   try {
     const current = await pool.query<CatalogMappingRow>(
-      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, updated_at FROM catalog_mapping WHERE id = 1",
+      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at FROM catalog_mapping WHERE id = 1",
     );
     if (current.rowCount === 0) {
       return NextResponse.json(
