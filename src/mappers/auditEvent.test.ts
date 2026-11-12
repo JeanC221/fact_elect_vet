@@ -494,7 +494,8 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
 
   it("every refusal is listed at exactly one status", () => {
     expect(CATALOG_MAPPING_REFUSALS).toEqual({
-      invalid_payload: 400, version_conflict: 409, storage_unavailable: 503, unauthorized: 401, forbidden: 403,
+      invalid_payload: 400, version_conflict: 409, payment_mode_not_available: 409, storage_unavailable: 503,
+      unauthorized: 401, forbidden: 403,
     });
   });
 

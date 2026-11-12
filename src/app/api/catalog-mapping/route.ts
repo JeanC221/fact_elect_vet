@@ -19,7 +19,13 @@ const EMPTY_MAPPING: CatalogMapping = {
   sellerId: null,
   defaultCity: null,
   defaultFiscalResponsibility: null,
+  invoicePaymentMode: "contado",
+  creditPaymentTypeId: null,
 };
+
+/** One list for the GET, the UPDATE's RETURNING and the conflict read (P4/A2 added the last two payment-mode columns). */
+const COLUMNS =
+  "items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, invoice_payment_mode, credit_payment_type_id, updated_at";
 
 interface CatalogMappingRow {
   items: unknown;
@@ -30,6 +36,8 @@ interface CatalogMappingRow {
   seller_id: number | null;
   default_city: string | null;
   default_fiscal_responsibility: string | null;
+  invoice_payment_mode: string | null;
+  credit_payment_type_id: number | null;
   updated_at: Date;
 }
 
@@ -44,6 +52,10 @@ function rowToMapping(row: CatalogMappingRow): CatalogMapping {
     sellerId: row.seller_id,
     defaultCity: row.default_city as CatalogMapping["defaultCity"],
     defaultFiscalResponsibility: row.default_fiscal_responsibility as CatalogMapping["defaultFiscalResponsibility"],
+    // P4/A2: passed through as read. A value outside the enum (or a NULL) fails
+    // the schema parse of GET ⇒ 503 — never an assumed 'contado' (plan §3.3).
+    invoicePaymentMode: row.invoice_payment_mode as CatalogMapping["invoicePaymentMode"],
+    creditPaymentTypeId: row.credit_payment_type_id,
   };
 }
 
@@ -78,7 +90,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     const pool = getPool();
     const result = await pool.query<CatalogMappingRow>(
-      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at FROM catalog_mapping WHERE id = 1",
+      `SELECT ${COLUMNS} FROM catalog_mapping WHERE id = 1`,
     );
     if (result.rowCount === 0) return NextResponse.json(EMPTY_MAPPING);
     const parsed = catalogMappingSchema.safeParse(rowToMapping(result.rows[0]));
@@ -108,6 +120,15 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "invalid_payload", message: `Mapeo inválido: ${detail}` } }, { status: 400 });
   }
   const next = parsed.data;
+  // P4/A2 T2 (plan §2.3): the credit mode cannot be saved until T7 validates its
+  // payment type against the synced Siigo catalog. Until then the UPDATE below
+  // never writes the two columns, so they stay at 'contado' / NULL.
+  if (next.invoicePaymentMode === "credito" || next.creditPaymentTypeId != null) {
+    return NextResponse.json(
+      { error: { code: "payment_mode_not_available", message: "La factura a crédito todavía no está disponible. No se guardó nada; mantenga «Contado»." } },
+      { status: 409 },
+    );
+  }
 
   const pool = getPool();
 
@@ -119,7 +140,7 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
            default_city = $7, default_fiscal_responsibility = $8,
            version = version + 1, updated_at = now()
        WHERE id = 1 AND version = $6
-       RETURNING items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at`,
+       RETURNING ${COLUMNS}`,
       [
         JSON.stringify(next.items),
         JSON.stringify(next.payments),
@@ -141,7 +162,7 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
 
   try {
     const current = await pool.query<CatalogMappingRow>(
-      "SELECT items, payments, version, document_type_id, credit_note_document_type_id, seller_id, default_city, default_fiscal_responsibility, updated_at FROM catalog_mapping WHERE id = 1",
+      `SELECT ${COLUMNS} FROM catalog_mapping WHERE id = 1`,
     );
     if (current.rowCount === 0) {
       return NextResponse.json(

@@ -36,6 +36,10 @@ export const catalogMappingSchema = z.object({
   defaultCity: z.enum(CITY_KEYS).nullable().optional(),
   /** T9: code of `FISCAL_RESPONSIBILITIES` sent for a new customer. Closed list, set in Ajustes. */
   defaultFiscalResponsibility: z.enum(FISCAL_RESPONSIBILITY_CODES).nullable().optional(),
+  /** P4/A2: `contado` = Provet's payment method (today); `credito` = due the invoice day, paid later in Siigo Nube. Absent = `contado`. */
+  invoicePaymentMode: z.enum(["contado", "credito"]).optional(),
+  /** P4/A2: Siigo payment type (FV catalog, `due_date: true`) sent in `credito`. Read only in that mode. */
+  creditPaymentTypeId: z.number().int().positive().nullable().optional(),
 });
 export type ItemMapping = z.infer<typeof itemMappingSchema>;
 export type PaymentMapping = z.infer<typeof paymentMappingSchema>;

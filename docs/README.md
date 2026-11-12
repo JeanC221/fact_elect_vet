@@ -42,7 +42,8 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
 - **Operación:** `docs/CORTE_PRODUCCION.md` (checklist de corte), `docs/RESTAURACION_T3.md` (restaurar el respaldo).
 - **Esquema SQL:** `docs/sql/SQL_*.sql`. Se aplican a mano en Supabase. Los tests
   (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`) y `scripts/medir-memoria/schema.ts`
-  los leen por ruta: si se mueven, hay que actualizarlos.
+  los leen por ruta: si se mueven, hay que actualizarlos. Pendiente de correr: `SQL_P4_modo_pago.sql`
+  (A2, forma de pago; antes del merge de T2, y su bloque 3 otra vez tras desplegar T3).
 - **Ayuda en la app:** `docs/ayuda/`.
 - **UI:** `docs/ui/` (mockups, marca, capturas «después»).
 - **Evidencia:** `docs/evidencia/` (mediciones y capturas de UX).

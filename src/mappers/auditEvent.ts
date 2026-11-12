@@ -627,6 +627,7 @@ export const describeCreditNoteClaimRelease: AuditDescriber = ({ query, status, 
 export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   invalid_payload: 400,
   version_conflict: 409,
+  payment_mode_not_available: 409, // P4/A2 T2: `credito` refused before the UPDATE; nothing was written.
   // Only after the guarded `UPDATE` matched no row (or the follow-up read failed): nothing was written.
   storage_unavailable: 503,
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
