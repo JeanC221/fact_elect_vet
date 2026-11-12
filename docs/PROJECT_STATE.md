@@ -1702,7 +1702,9 @@ Siigo/Provet reales.
 
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
-- Opción **A2** (§20.3). Antes de programar: respuesta de la contadora a **K-P2**, sonda **S2** en sandbox con el «sí» de Jean, y plan de microtareas aprobado. Sin `src/` tocado todavía.
+- Opción **A2** (§20.3). Contadora: **K-P2 sí**, abono por el **total**, anulación sin respuesta (default: NC bloqueada en la app).
+- **Implementado con modo por defecto `contado`** (sin cambio de comportamiento): campos `invoice_payment_mode` / `credit_payment_type_id` en `catalog_mapping` (`docs/sql/SQL_P4_modo_pago.sql`, a correr a mano), `due_date` en el esquema de pagos y la rama de crédito en `provetToSiigoInvoice`. Gates verdes.
+- **Pendiente antes de activar `credito`:** selector en Ajustes, modo persistido por factura y bloqueo de NC en modo crédito, sonda S2 con el «sí» de Jean. Detalle en `docs/AUDIT_REPORT.md` §20.12.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
 - F-04, F-05, F-13, F-14 y F-15 (zod 4, vitest, `npm audit fix`): detalle en la tabla «Segunda pasada» de

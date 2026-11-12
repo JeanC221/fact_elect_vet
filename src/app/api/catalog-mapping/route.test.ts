@@ -99,6 +99,8 @@ const validMapping = {
   sellerId: 62,
   defaultCity: "barranquilla" as string | null,
   defaultFiscalResponsibility: "R-99-PN" as string | null,
+  invoicePaymentMode: "contado" as "contado" | "credito",
+  creditPaymentTypeId: null as number | null,
 };
 
 const EMPTY_MAPPING = {
@@ -111,6 +113,8 @@ const EMPTY_MAPPING = {
   sellerId: null,
   defaultCity: null,
   defaultFiscalResponsibility: null,
+  invoicePaymentMode: "contado",
+  creditPaymentTypeId: null,
 };
 
 /** Build a fake pg row matching what the SELECT/UPDATE...RETURNING queries return. */
@@ -124,6 +128,8 @@ function rowOf(mapping: typeof validMapping) {
     seller_id: mapping.sellerId,
     default_city: mapping.defaultCity,
     default_fiscal_responsibility: mapping.defaultFiscalResponsibility,
+    invoice_payment_mode: mapping.invoicePaymentMode,
+    credit_payment_type_id: mapping.creditPaymentTypeId,
     updated_at: new Date(mapping.updatedAt),
   };
 }

@@ -287,6 +287,8 @@ export const siigoInvoiceItemSchema = z
 export const siigoPaymentSchema = z.object({
   id: z.number().int().positive(),
   value: z.number().positive().max(1e12).refine((n) => hasMaxDecimals(n, 2), "Value max 2 decimals"),
+  /** Obligatorio cuando la forma de pago maneja vencimiento (crédito). yyyy-MM-dd. */
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "due_date must be YYYY-MM-DD").optional(),
 });
 
 /**
