@@ -758,6 +758,8 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
         payload,
         snapshot,
         paymentMethod,
+        // P4/A2 T3 — the only mode until T5/T6 (T2's PUT refuses `credito`). T6 passes the server-verified mode.
+        paymentMode: "contado",
         stampRequested: payload.stamp.send,
         actorUserId,
       });

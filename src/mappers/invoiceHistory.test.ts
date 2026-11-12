@@ -216,7 +216,7 @@ describe("historySnapshotSchema (4.1a)", () => {
 
 describe("buildEmissionEntry (4.1b)", () => {
   it("forces paidAmount = Σ payments and identificationNumber = customer.identification", () => {
-    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { formSnapshot: snap, patientName: "Bart" }, "Efectivo");
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { formSnapshot: snap, patientName: "Bart" }, "contado", "Efectivo");
     expect(e.formSnapshot?.paidAmount).toBe(70.3);
     expect(e.formSnapshot?.identificationNumber).toBe("9876544331");
     expect(e.formSnapshot?.name).toBe("Adam Love");
@@ -224,11 +224,42 @@ describe("buildEmissionEntry (4.1b)", () => {
     expect(e.patientName).toBe("Bart");
   });
   it('patientName "" or blank → absent; no snapshot → formSnapshot absent', () => {
-    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "" }).patientName).toBeUndefined();
-    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "   " }).patientName).toBeUndefined();
-    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined);
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "" }, "contado").patientName).toBeUndefined();
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, { patientName: "   " }, "contado").patientName).toBeUndefined();
+    const e = buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined, "contado");
     expect(e.formSnapshot).toBeUndefined();
     expect(e.paymentMethod).toBe("");
+  });
+  it("P4/A2 T3 — carries the payment mode it is given (contado and credito)", () => {
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined, "contado").paymentMode).toBe("contado");
+    expect(buildEmissionEntry(mockSiigoInvoiceResponses[0], "CON-1", at0, payload, undefined, "credito").paymentMode).toBe("credito");
+  });
+});
+
+describe("paymentMode in the history entry (P4/A2 T3)", () => {
+  const base = toInvoiceHistoryEntry(mockSiigoInvoiceResponses[0], "CON-1", at0);
+  it("the schema accepts contado/credito/absent and rejects anything else", () => {
+    expect(invoiceHistoryEntrySchema.safeParse({ ...base, paymentMode: "contado" }).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...base, paymentMode: "credito" }).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse(base).success).toBe(true);
+    expect(invoiceHistoryEntrySchema.safeParse({ ...base, paymentMode: "Credito" }).success).toBe(false);
+  });
+  it("toInvoiceHistoryEntry never invents a mode (the repair decides it)", () => {
+    expect(base.paymentMode).toBeUndefined();
+  });
+  it("sanitizeEntryForStore drops an invalid mode (stored NULL = unknown), never the row", () => {
+    const clean = sanitizeEntryForStore({ ...base, paymentMode: "efectivo" as never });
+    expect(clean).not.toBeNull();
+    expect(clean!.paymentMode).toBeUndefined();
+  });
+  it("credit notes never carry the original's mode (NULL)", () => {
+    const original = { ...base, paymentMode: "contado" as const };
+    const built = buildAnnulmentHistory({ consultationId: "CON-1", invoiceId: base.invoiceId }, original, { id: "NC-1", status: "Accepted" }, at0);
+    expect(built.creditNoteEntry.paymentMode).toBeUndefined();
+    // The original keeps its own mode when it becomes Annulled.
+    expect(built.annulledOriginal?.paymentMode).toBe("contado");
+    const partial = buildPartialCreditNoteEntry({ id: "NC-2", cufe: "CU", status: "Accepted" }, { consultationId: "CON-1", provetCreditNoteId: "60", siigoInvoiceId: base.invoiceId }, original, at0);
+    expect(partial.paymentMode).toBeUndefined();
   });
 });
 

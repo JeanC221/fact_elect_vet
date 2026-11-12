@@ -141,7 +141,7 @@ Pasos (todo en el proyecto `fact-elect-vet`):
    SELECT count(*) AS posteriores_sin_modo FROM public.invoices
    WHERE payment_mode IS NULL AND document_kind = 'invoice' AND created_at >= timestamptz '<T3>';
    ```
-   `posteriores_sin_modo` debe ser **0**: una factura posterior a T3 sin modo es un bug de T3 (no rellenar; investigar).
+   `posteriores_sin_modo` debería ser **0**. Excepción legítima (T3, `/code-review`): la **reparación de huérfanos** y el **reconciliador** escriben `NULL` cuando no pueden derivar el modo de Siigo (catálogo sin sincronizar, forma desconocida, pago ilegible). Distinguirlas con `audit_events` (`history.repair` o `claim.reconcile` con ese `document_id`). Esas sí se pueden rellenar a `'contado'` mientras T7 no esté desplegado (antes de T7 toda factura es de contado). Una factura **emitida por la ruta** después de T3 sin modo sí es un bug de T3: no rellenar; investigar.
 4. **Relleno** (igual al bloque 3 del archivo, con el instante nuevo):
    ```sql
    BEGIN;
@@ -372,7 +372,7 @@ T10 (S2): en paralelo desde T1; bloquea solo la activación
 
 - El bloqueo de NC (T4) entra **antes** de que exista la rama de emisión (T5) y antes de que el modo se pueda guardar (T7). Así se cumple «no activar `credito` hasta cerrar el bloqueo de NC» por orden de construcción, no por disciplina.
 - T3 antes de T4: el bloqueo lee la columna que T3 escribe.
-- T6 después de T5: verifica el payload que T5 produce.
+- T6 después de T5: verifica el payload que T5 produce. **T5 no se despliega sin T6** (hallazgo de `/code-review` en T3): hasta T6 la ruta escribe `payment_mode = 'contado'` fijo, y con el `due_date` que T5 deja pasar, un payload de crédito armado a mano quedaría como contado y la NC parcial (solo señal 2) no lo bloquearía.
 
 **Lista de activación en producción (👤 Jean, después de T9):**
 
@@ -409,7 +409,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T0 | Haiku | No | ✅ | 2026-11-12 | `dce6bf3` |
 | T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
 | T2 | Opus | Sí | ✅ (SQL corrido en Supabase 2026-11-12) | 2026-11-12 | `daf8a0b` |
-| T3 | Opus | Sí | Pendiente | | |
+| T3 | Opus | Sí | ✅ código (`.pg` corridos en Postgres 16 local; segundo relleno pendiente tras desplegar, §2.2.1) | 2026-11-12 | (ver siguiente commit) |
 | T4 | Opus | Sí | Pendiente | | |
 | T5 | Opus | Sí | Pendiente | | |
 | T6 | Opus | Sí | Pendiente | | |

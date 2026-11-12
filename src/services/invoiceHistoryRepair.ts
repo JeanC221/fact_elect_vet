@@ -8,7 +8,7 @@ import { SiigoApiError } from "@/services/siigoApi";
 import type { SiigoAuthResult } from "@/services/siigoAuth";
 import type { Deadline } from "@/services/httpTimeout";
 import { siigoInvoiceResponseSchema } from "@/schemas/siigo";
-import { catalogMappingSchema, historyPaymentMethod, type PaymentMapping } from "@/mappers/catalogMapping";
+import { parseRepairPaymentContext, repairedPaymentFields, type RepairPaymentContext } from "@/mappers/paymentMode";
 import {
   buildAnnulmentHistory,
   buildPartialCreditNoteEntry,
@@ -43,6 +43,8 @@ import {
  * by `invoice.id` alone, which §6.2-C allows. The row's text is rebuilt from
  * the claim's Provet id, exactly as the route writes it.
  */
+
+export type { RepairPaymentContext } from "@/mappers/paymentMode";
 
 export type OrphanKind = "invoice" | "annulment" | "partial_credit_note";
 
@@ -198,16 +200,22 @@ async function resolveTarget(documentId: string): Promise<Target | Exclude<Repai
   };
 }
 
-/** Same reading as `POST /api/invoices` (task 4.3): no row or an invalid value → `[]`; a query failure throws. */
-export async function readPaymentMappings(): Promise<PaymentMapping[]> {
-  const result = await getPool().query<{ payments: unknown }>("SELECT payments FROM catalog_mapping WHERE id = 1");
-  if (result.rowCount === 0) return [];
-  const parsed = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
-  if (!parsed.success) {
-    console.error("[history-repair] catalog_mapping.payments no es válido; la fila reparada queda sin método de pago.");
-    return [];
-  }
-  return parsed.data;
+/**
+ * Same reading as `POST /api/invoices` (task 4.3) for `payments`: its failure throws.
+ * P4/A2 T3 adds what the payment mode needs (`parseRepairPaymentContext`); a failed
+ * `siigo_catalog` read only makes the mode unknown (NULL), never blocks the repair.
+ * Unparseable parts are logged and come out empty/`null`.
+ */
+export async function readPaymentMappings(): Promise<RepairPaymentContext> {
+  const [mapping, catalog] = await Promise.all([
+    getPool().query<{ payments: unknown; credit_payment_type_id: unknown }>("SELECT payments, credit_payment_type_id FROM catalog_mapping WHERE id = 1"),
+    getPool()
+      .query<{ payment_types: unknown }>("SELECT payment_types FROM siigo_catalog WHERE id = 1")
+      .catch((err: unknown) => (console.error("[history-repair] no se pudo leer siigo_catalog; el modo de pago queda desconocido.", err), null)),
+  ]);
+  const { context, invalid } = parseRepairPaymentContext(mapping.rows[0], catalog?.rows[0]);
+  if (invalid.length) console.error(`[history-repair] ilegible: ${invalid.join(", ")}; la fila reparada puede quedar sin método o modo de pago.`);
+  return context;
 }
 
 /**
@@ -229,7 +237,7 @@ type Prepared =
  * read (`GET /v1/invoices/{id}`), as the repair builds it: no payload, no
  * snapshot (§6.4), payment method from `payments[0].id` when readable. Shared
  * with the orphan-claim reconciler, which closes a `pending`/`unknown` claim
- * on a document found by its marker (and passes `paymentMappings`, read once
+ * on a document found by its marker (and passes `paymentContext`, read once
  * per pass). `mismatch` = Siigo answered with another document; database and
  * Siigo failures throw.
  */
@@ -238,10 +246,10 @@ export async function prepareInvoiceRowFromSiigo(
   consultationId: string,
   emittedAt: Date,
   deps: RepairDeps,
-  paymentMappings?: PaymentMapping[],
+  paymentContext?: RepairPaymentContext,
 ): Promise<{ entry: InvoiceHistoryEntry } | { outcome: "mismatch"; detail: string }> {
   // Before Siigo: without the database there is nothing to write either.
-  const mappings = paymentMappings ?? (await readPaymentMappings());
+  const context = paymentContext ?? (await readPaymentMappings());
   const { accessToken, partnerId } = await deps.getSiigo();
   const body = await fetchInvoiceSource(documentId, accessToken, partnerId, deps.deadline);
   const parsed = siigoInvoiceResponseSchema.safeParse(body);
@@ -252,12 +260,14 @@ export async function prepareInvoiceRowFromSiigo(
     return { outcome: "mismatch", detail: `Siigo devolvió la factura ${parsed.data.id} al pedir ${documentId}.` };
   }
   const payments = invoicePaymentsSchema.safeParse(body);
-  const paymentMethod = payments.success ? historyPaymentMethod(undefined, payments.data.payments[0].id, mappings) : "";
+  // P4/A2 T3 (plan §4) — the mode is derived from Siigo's payments; unknown stays NULL (T4 blocks its credit note).
+  const { paymentMode, paymentMethod } = repairedPaymentFields(payments.success ? payments.data.payments : null, context);
   if (!paymentMethod) {
     console.error(`[history-repair] la factura ${documentId} queda sin método de pago (pago sin leer o sin etiqueta en catalog_mapping).`);
   }
   // §6.4: `formSnapshot`/`patientName` cannot be rebuilt (decision of Jean, §6.5-1).
-  return { entry: toInvoiceHistoryEntry(parsed.data, consultationId, emittedAt, paymentMethod) };
+  const entry = toInvoiceHistoryEntry(parsed.data, consultationId, emittedAt, paymentMethod);
+  return { entry: paymentMode ? { ...entry, paymentMode } : entry };
 }
 
 async function readFromSiigo(target: Target, deps: RepairDeps): Promise<Prepared | { outcome: "mismatch"; detail: string }> {
