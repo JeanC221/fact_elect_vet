@@ -10726,6 +10726,18 @@ débil.
 
 ---
 
+### 20.12 Decisión de la dueña (registrada 2026-11-12)
+
+- **Alcance:** solo factura electrónica. La app no emite recibo de caja.
+- **Forma de pago de la factura:** **Crédito**, con vencimiento el mismo día de la factura. Confirmado por la dueña.
+- **Abono:** lo registra la dueña (o quien ella designe) en Siigo Nube, después de emitida la factura.
+- **Opción resultante:** **A2** (§20.3 y §20.10). La app emite la FV a crédito; el recibo de abono no lo emite la app.
+- **Pendiente antes de programar A2:**
+  1. **K-P2** (§20.6): respuesta de la contadora. La dueña pidió que se implemente «de la mejor manera», pero eso no sustituye la respuesta de la contadora sobre el esquema de factura a crédito con abono posterior.
+  2. **Sonda S2** (§20.7): factura a crédito en sandbox, con `balance` 0 tras el abono. Requiere el «sí» de Jean.
+  3. **Plan de microtareas de A2** (§20.10) aprobado antes de tocar `src/`.
+- **Descartadas por esta decisión:** A1 (recibo antes, depende de `40987`) y toda la rama C/B (recibo de caja emitido por la app).
+
 ## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
 
 Investigación pedida por Jean (tope ≈ USD 20/mes). **No se tocó `src/`.** Páginas oficiales leídas el 2026-10-28 con un

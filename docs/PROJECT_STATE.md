@@ -1700,6 +1700,10 @@ Siigo/Provet reales.
 
 ## Last Update
 
+### Decisión de pagos — Fase P (2026-11-12)
+- 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
+- Opción **A2** (§20.3). Antes de programar: respuesta de la contadora a **K-P2**, sonda **S2** en sandbox con el «sí» de Jean, y plan de microtareas aprobado. Sin `src/` tocado todavía.
+
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
 - F-04, F-05, F-13, F-14 y F-15 (zod 4, vitest, `npm audit fix`): detalle en la tabla «Segunda pasada» de
   `### Resolved — Auditoría integral pre-producción`. **npm audit: 0 vulnerabilidades.**
