@@ -1703,7 +1703,7 @@ Siigo/Provet reales.
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
 - **T1 ✅** (2026-11-12): red de seguridad del payload de contado, byte a byte (`provetToSiigo.contado.golden.test.ts`). Siguiente: T2 (Opus, `/code-review high`; SQL a mano de Jean antes del merge).
-- **T2 ✅ código** (2026-11-12): `SQL_P4_modo_pago.sql` + `invoicePaymentMode`/`creditPaymentTypeId` en `catalog_mapping` (GET los lee; PUT con `credito` ⇒ 409 `payment_mode_not_available`). 👤 **No mergear** hasta que Jean corra el SQL en Supabase. Siguiente: T3 (Opus, `/code-review high`).
+- **T2 ✅ código** (2026-11-12): `SQL_P4_modo_pago.sql` + `invoicePaymentMode`/`creditPaymentTypeId` en `catalog_mapping` (GET los lee; PUT con `credito` ⇒ 409 `payment_mode_not_available`). SQL ya corrido en Supabase (2026-11-12). Siguiente: T3 (Opus, `/code-review high`).
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -2988,7 +2988,8 @@ already over. Both are queued for a splitting session.
 - **`/code-review high`:** 5 hallazgos. Corregido: condición simplificada (`!= null`). Para T7: `reconcileMapping` no conserva los dos campos (hoy inocuo: el PUT no los escribe) y el 409 por `creditPaymentTypeId` en contado va más allá de §2.3 (T7 lo reemplaza). Sin cambio: el 200 del PUT devuelve la fila sin parsear (patrón previo; CHECK lo impide).
 - **`wc -l` (§1.3):** `catalogMapping.ts` 568 → 572 (+4, lo previsto). Resto sin cambios: `provetToSiigo.ts` 487, `invoiceHistory.ts` 470, `invoiceHistoryStore.ts` 390, `invoiceHistoryRead.ts` 239, `invoiceHistoryRepair.ts` 427, `invoiceClaims.ts` 696, `creditNoteClaims.ts` 544, `QuickEditDrawer.tsx` 588. Fuera de §1.3: `src/mappers/auditEvent.ts` 803 → 804 (+1, la entrada del código de rechazo; sin ella el 409 se audita `uncertain`).
 - **Observación para T4:** las facturas con `document_kind` NULL (anteriores a T11 sin evidencia) no se rellenan y su NC quedará bloqueada como «modo desconocido». La segunda V-consulta las cuenta.
-- **Pendiente 👤:** correr `SQL_P4_modo_pago.sql` en Supabase **antes** del merge; su bloque 3 otra vez tras desplegar T3, con el instante actualizado.
+- **SQL corrido en Supabase** (`fact-elect-vet`, 2026-11-12, por el agente a pedido de Jean): estado previo sin las columnas, `invoices` con **0 filas**, `catalog_mapping` 1 fila (v39). Tras correrlo: 3 columnas con tipo/nulabilidad/default esperados, 3 CHECK presentes, 0 facturas sin modo, mapeo en `contado`/`null` (versión sin cambio), y el `SELECT` de `GET /api/catalog-mapping` responde.
+- **Pendiente:** bloque 3 otra vez tras desplegar T3, con el instante actualizado (cubre facturas escritas entre hoy y T3).
 
 ### Open items
 
