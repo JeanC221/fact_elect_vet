@@ -409,7 +409,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T0 | Haiku | No | ✅ | 2026-11-12 | `dce6bf3` |
 | T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
 | T2 | Opus | Sí | ✅ (SQL corrido en Supabase 2026-11-12) | 2026-11-12 | `daf8a0b` |
-| T3 | Opus | Sí | ✅ código (`.pg` corridos en Postgres 16 local; segundo relleno pendiente tras desplegar, §2.2.1) | 2026-11-12 | (ver siguiente commit) |
+| T3 | Opus | Sí | ✅ código (`.pg` corridos en Postgres 16 local; segundo relleno pendiente tras desplegar, §2.2.1) | 2026-11-12 | `4a8b702` |
 | T4 | Opus | Sí | Pendiente | | |
 | T5 | Opus | Sí | Pendiente | | |
 | T6 | Opus | Sí | Pendiente | | |
