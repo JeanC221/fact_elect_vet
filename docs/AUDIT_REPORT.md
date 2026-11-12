@@ -10589,6 +10589,10 @@ La suma es orientativa: un «no» de la contadora anula una opción aunque sume 
 | K-P4 | Si se anula una factura ya pagada: ¿el dinero queda como saldo a favor o se devuelve? ¿Quién lo hace? (= K-A4) |
 | K-P5 | ¿Hay cobros que **deben** registrarse antes de facturar (hospitalización, abonos de varios días)? Si la clínica pasa a C1/C3, ese dinero entra a la contabilidad el día de la factura, no el del cobro |
 
+**Respuestas registradas (2026-11-12):**
+- **K-P2 = sí.** La contadora acepta factura a crédito con recibo de abono posterior.
+- **K-P4 = sin decisión de la contadora.** Default aprobado en el plan A2: la app **no** emite NC de una factura en modo crédito. Texto al usuario: «Anúlela en Siigo Nube con la contadora». Plan: `docs/PLAN_A2_FACTURA_CREDITO.md` §0.1 y §5.
+
 ### 20.7 Sondas (cada corrida en Siigo con un «sí» explícito de Jean)
 
 | # | Dónde | Qué | Opciones |
@@ -10596,7 +10600,7 @@ La suma es orientativa: un «no» de la contadora anula una opción aunque sume 
 | P4.1 | Provet + Siigo **producción**, solo GET | Confirmar 16/17 (y los métodos #22, #23, #3) cruzando prepagos con RC de consultas ya facturadas a mano; si el permiso «Settings» se concede, `GET /paymentmethod/{id}/` | C1, C2, C3 |
 | — | Siigo producción, solo GET | 2.ª corrida de `scripts/medir-anticipos-siigo.ts` (Q3, Q6, Q7) — ya escrita | A1, B3, C2 |
 | S1 | Sandbox | FV con 2 pagos sin vencimiento (Σ = total) → 201; `GET` devuelve los 2 | C1 |
-| S2 | Sandbox | FV con forma Crédito + `due_date` hoy → 2 RC `DebtPayment` (`items.due` = la FV, una forma cada uno) → `GET` FV: `balance` 0; tiempos de cada POST | A2, C3 |
+| S2 | Sandbox | FV con forma Crédito + `due_date` hoy → **1** RC `DebtPayment` **por el total** (`items.due` = la FV) → `GET` FV: `balance` 0; tiempos de cada POST. *Decisión 2026-11-12: un recibo por el total, no uno por forma de pago (plan A2 §0.3 y §9).* | A2, C3 |
 | S3 | Sandbox | Repetir el 2.º RC de S2 con la misma `Idempotency-Key` → mismo RC, sin duplicado | C2, C3 |
 | S4 | Sandbox | RC `AdvancePayment` → FV con la forma de anticipo del sandbox (equivalente a `40987`) + `due_date` → 201?; Jean mira en Siigo Nube si el RC quedó cruzado o abierto y qué forma muestra el PDF/XML | A1, C2, B3 |
 | S5 | Sandbox | NC total de la FV de S2 → qué pasa con los RC | A2, C3 |
@@ -10704,6 +10708,9 @@ recibo a la FV-3-n» — Sonnet; opcional: lista diaria de FV con `balance` > 0,
 al abonar — Opus). A1 = 3 microtareas, **solo con S4 en verde** (forma `40987` + casilla obligatoria auditada +
 bloqueo de NC). Con A no hace falta P4.3–P4.8.
 
+**Nota (2026-11-12):** la estimación «A2 = 3 microtareas» queda superada. Con los hallazgos V-1, V-5 y V-6 del plan,
+A2 son **11 microtareas (T0–T11)**: manda la tabla final de `docs/PLAN_A2_FACTURA_CREDITO.md` §Tabla final.
+
 ### 20.11 Resultado de la 2.ª corrida de P2.0 (registrada 2026-10-26) y qué cambia
 
 Evidencia: `docs/apis/EVIDENCIA_APIS.md` §1.18 (2.ª corrida). La salida existía desde el 2026-10-20 en el PC de Jean y no se
@@ -10725,6 +10732,20 @@ app, con FV a crédito) o seguir facturando en Siigo Nube. La recomendación de 
 débil.
 
 ---
+
+### 20.12 Decisión de la dueña (registrada 2026-11-12)
+
+- **Alcance:** solo factura electrónica. La app no emite recibo de caja.
+- **Forma de pago de la factura:** **Crédito**, con vencimiento el mismo día de la factura. Confirmado por la dueña.
+- **Abono:** lo registra la dueña (o quien ella designe) en Siigo Nube, después de emitida la factura.
+- **Opción resultante:** **A2** (§20.3 y §20.10). La app emite la FV a crédito; el recibo de abono no lo emite la app.
+- **Antes de programar A2 (estado 2026-11-12):**
+  1. **K-P2** (§20.6): **cerrado.** La contadora acepta (sí).
+  2. **Sonda S2** (§20.7): **pendiente.** Factura a crédito en sandbox, 1 recibo por el total, `balance` 0 tras el abono. Requiere el «sí» de Jean por cada corrida.
+  3. **Plan de microtareas de A2:** **aprobado** por Jean el 2026-11-12 → `docs/PLAN_A2_FACTURA_CREDITO.md`, con los defaults de su sección «Preguntas abiertas». Ejecución: `/subtarea T<n>`.
+- **Abono único por el total** (decisión 2026-11-12): un recibo `DebtPayment` por el total de la factura, registrado por la dueña en Siigo Nube. La app no lo emite.
+- **K-P4 (anulación):** sin decisión de la contadora. Default aprobado: la app no emite NC de una factura en modo crédito; se anula en Siigo Nube con la contadora.
+- **Descartadas por esta decisión:** A1 (recibo antes, depende de `40987`) y toda la rama C/B (recibo de caja emitido por la app).
 
 ## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
 

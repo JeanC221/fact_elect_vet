@@ -226,6 +226,7 @@ const emission = (over: Record<string, unknown> = {}) =>
     payload: PAYLOAD,
     snapshot: SNAPSHOT,
     paymentMethod: "Efectivo",
+    paymentMode: "contado",
     stampRequested: false,
     emittedAt: AT,
     ...over,
@@ -982,5 +983,41 @@ describe("task 8.9 — emitted_by / annulled_by", () => {
     await writeAnnulmentRows(client, { consultationId: "C1", invoiceId: "INV-1" }, { id: "NC-R", status: "Accepted" }, AT, null);
     expect(fake.db.invoices.get("NC-R")).toMatchObject({ emitted_by: null });
     expect(fake.db.invoices.get("INV-1")).toMatchObject({ status: "Annulled", annulled_by: null });
+  });
+});
+
+describe("P4/A2 T3 — payment_mode", () => {
+  it("emission: the INSERT sends the mode it was given (contado and credito)", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    const result = await emission();
+    expect(result.persisted).toBe(true);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "contado" });
+    expect(result.entry.paymentMode).toBe("contado");
+
+    fake.db.invoices.clear();
+    fake.db.invoiceClaims.set("C1", { status: "pending", invoice_id: null });
+    await emission({ paymentMode: "credito" });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "credito" });
+  });
+
+  it("full annulment: the credit note's row is NULL; the original keeps its mode", async () => {
+    fake.db.invoiceClaims.set("C1", { status: "annulling", invoice_id: "INV-1" });
+    fake.db.invoices.set("INV-1", originalRow({ payment_mode: "contado" }));
+    await recordAnnulment({ actorUserId: null, attempt: ANN_ATTEMPT, invoiceId: "INV-1", response: { id: "NC-1", cufe: "CUDE-1", status: "Accepted" }, emittedAt: AT });
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ payment_mode: null });
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "contado", status: "Annulled" });
+  });
+
+  it("partial credit note: its row is NULL even when the original is contado", async () => {
+    fake.db.cnClaims.set("77", { status: "pending", siigo_credit_note_id: null });
+    fake.db.invoices.set("INV-1", originalRow({ payment_mode: "contado" }));
+    await recordPartialCreditNote({ actorUserId: null, attempt: CN_ATTEMPT, consultationId: "C1", siigoInvoiceId: "INV-1", response: { id: "NC-P1", cufe: "CUDE-P", status: "Accepted" }, emittedAt: AT });
+    expect(fake.db.invoices.get("NC-P1")).toMatchObject({ payment_mode: null });
+  });
+
+  it("rowToEntry: payment_mode mapped; NULL → absent", () => {
+    expect(rowToEntry({ ...originalRow(), payment_mode: "credito" } as never).paymentMode).toBe("credito");
+    expect(rowToEntry({ ...originalRow(), payment_mode: null } as never)).not.toHaveProperty("paymentMode", expect.anything());
+    expect(rowToEntry({ ...originalRow(), payment_mode: "Credito" } as never).paymentMode).toBeUndefined();
   });
 });

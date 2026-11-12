@@ -175,6 +175,27 @@ describe("catalogMappingSchema", () => {
       payments: [{ provetMethod: "Y", siigoPaymentTypeId: null }], version: 0, updatedAt: "2026-08-26T00:00:00.000Z" };
     expect(catalogMappingSchema.safeParse(ok).success).toBe(true);
   });
+
+  // P4/A2 T2 (plan §2.1): `.optional()`, not `.default()` — an old mapping parses and serializes exactly as before.
+  const old = { items: [], payments: [{ provetMethod: "Efectivo", siigoPaymentTypeId: 10 }], version: 3,
+    updatedAt: "2026-11-12T00:00:00.000Z", documentTypeId: 1, creditNoteDocumentTypeId: 2, sellerId: 3 };
+  it("A2: a mapping without the payment-mode fields parses and serializes byte for byte as before", () => {
+    const parsed = catalogMappingSchema.parse(old);
+    expect(parsed).not.toHaveProperty("invoicePaymentMode");
+    expect(parsed).not.toHaveProperty("creditPaymentTypeId");
+    expect(serializeCatalogMapping(parsed)).toBe(JSON.stringify(old));
+  });
+  it("A2: accepts 'contado' and 'credito', and a positive credit payment type id or null", () => {
+    expect(catalogMappingSchema.parse({ ...old, invoicePaymentMode: "contado", creditPaymentTypeId: null }).invoicePaymentMode).toBe("contado");
+    const credit = catalogMappingSchema.parse({ ...old, invoicePaymentMode: "credito", creditPaymentTypeId: 7001 });
+    expect(credit).toMatchObject({ invoicePaymentMode: "credito", creditPaymentTypeId: 7001 });
+  });
+  it("A2: rejects a mode outside the enum, a null mode, and a non-positive or fractional id", () => {
+    for (const bad of [{ invoicePaymentMode: "Credito" }, { invoicePaymentMode: "" }, { invoicePaymentMode: null },
+      { creditPaymentTypeId: 0 }, { creditPaymentTypeId: -1 }, { creditPaymentTypeId: 1.5 }, { creditPaymentTypeId: "7001" }]) {
+      expect(catalogMappingSchema.safeParse({ ...old, ...bad }).success).toBe(false);
+    }
+  });
 });
 describe("historyPaymentMethod (task 4.3, §6.2-B)", () => {
   const payments = [

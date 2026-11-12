@@ -6,6 +6,7 @@ import {
   type InvoiceStatus,
   type QuickEditFormValues,
 } from "@/mappers/consultationQueue";
+import { INVOICE_PAYMENT_MODES, type InvoicePaymentMode } from "@/mappers/paymentMode";
 
 /**
  * Task 11.6 (§10.2-A/B) — the kind of DIAN document a history row describes.
@@ -67,6 +68,8 @@ export interface InvoiceHistoryEntry {
   stampRequested?: boolean;
   /** Task 11.6 — absent (NULL) = legacy row without evidence. */
   documentKind?: DocumentKind;
+  /** P4/A2 T3 — invoices: the mode it was emitted in. Absent (NULL) = unknown, and always on credit notes. */
+  paymentMode?: InvoicePaymentMode;
   /** Task 11.6 — credit notes: the Siigo invoice they annul / credit. */
   targetInvoiceId?: string;
   /** Last raw `stamp.status` read by the DIAN refresh (or `absent`). Written only by the refresh (11.7+), never on insert. */
@@ -96,6 +99,7 @@ export const invoiceHistoryEntrySchema = z.object({
   formSnapshot: quickEditFormStoredSchema.optional(),
   stampRequested: z.boolean().optional(),
   documentKind: z.enum(DOCUMENT_KINDS).optional(),
+  paymentMode: z.enum(INVOICE_PAYMENT_MODES).optional(),
   targetInvoiceId: z.string().trim().min(1).optional(),
   dianStatusRaw: maxCodePoints(DIAN_STATUS_RAW_MAX_CHARS).optional(),
   dianCheckedAt: z.coerce.date().optional(),
@@ -237,6 +241,7 @@ export function buildEmissionEntry(
   emittedAt: Date,
   payload: Pick<SiigoInvoicePayload, "payments" | "customer">,
   snapshot: HistorySnapshot | undefined,
+  paymentMode: InvoicePaymentMode,
   paymentMethod: string = "",
 ): InvoiceHistoryEntry {
   const declared = snapshot?.formSnapshot;
@@ -248,7 +253,7 @@ export function buildEmissionEntry(
       }
     : undefined;
   const patientName = snapshot?.patientName?.trim() || undefined;
-  return toInvoiceHistoryEntry(response, consultationId, emittedAt, paymentMethod, formSnapshot, patientName);
+  return { ...toInvoiceHistoryEntry(response, consultationId, emittedAt, paymentMethod, formSnapshot, patientName), paymentMode };
 }
 
 /** The fields of the server's credit-note response the history needs. */
@@ -354,6 +359,7 @@ export function sanitizeEntryForStore(entry: InvoiceHistoryEntry): InvoiceHistor
     "formSnapshot",
     "stampRequested",
     "documentKind",
+    "paymentMode",
     "targetInvoiceId",
     "dianStatusRaw",
     "dianCheckedAt",

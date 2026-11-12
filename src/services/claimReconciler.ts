@@ -9,6 +9,7 @@ import {
   repairHistoryOrphan,
   type OrphanKind,
   type RepairOutcome,
+  type RepairPaymentContext,
 } from "@/services/invoiceHistoryRepair";
 import {
   AmbiguousReconciliationError,
@@ -58,7 +59,6 @@ import type { DianRefreshSummary } from "@/services/dianRefresher";
 import type { InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
 import { HISTORY_REPAIR_OUTCOMES } from "@/mappers/historyRepairOutcome";
 import type { SiigoCreditNoteResponse } from "@/mappers/creditNote";
-import type { PaymentMapping } from "@/mappers/catalogMapping";
 
 /**
  * Task 6.7 — one bounded pass of the orphan-claim reconciliation
@@ -200,8 +200,8 @@ interface Pass {
   siigoDeadline: Deadline;
   now: () => Date;
   used: number;
-  /** `catalog_mapping.payments`, read once per pass, on the first found invoice. */
-  mappings: PaymentMapping[] | null;
+  /** `catalog_mapping.payments` (+ P4/A2 payment-mode context), read once per pass, on the first found invoice. */
+  mappings: RepairPaymentContext | null;
   stop: ReconcileRunCode | null;
   token: SiigoAuthResult | null;
   results: ClaimReconcileResult[];

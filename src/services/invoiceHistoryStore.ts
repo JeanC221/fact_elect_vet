@@ -4,6 +4,7 @@ import { INVOICE_COLUMNS, rowToEntry, type InvoiceRow } from "@/services/invoice
 import { closeAnnulmentClaim, markClaimEmitted, type AnnulmentAttempt, type EmissionAttempt } from "@/services/invoiceClaims";
 import { closeCreditNoteClaim, type CreditNoteAttempt } from "@/services/creditNoteClaims";
 import type { SiigoInvoicePayload, SiigoInvoiceResponse } from "@/schemas/siigo";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import {
   buildAnnulmentHistory,
   buildEmissionEntry,
@@ -84,8 +85,8 @@ export class InvalidHistoryEntryError extends Error {
  * Insert one history row; an existing row with the same `invoice_id` is left
  * untouched (`DO NOTHING`: a repeated write never rewrites `cufe`/`status`)
  * and is what comes back, with `inserted: false`. Invalid optional display
- * fields are dropped first (D4). Task 11.6 — `stamp_requested`, `document_kind`
- * and `target_invoice_id` come from the entry (absent → NULL); the `dian_*`
+ * fields are dropped first (D4). Task 11.6 — `stamp_requested`, `document_kind`,
+ * `target_invoice_id` and `payment_mode` (P4/A2) come from the entry (absent → NULL); the `dian_*`
  * columns are never written here, only by the DIAN status refresh.
  * Task 8.9 — `emittedBy`: the staff member who asked for the document
  * (`emitted_by`), `null` when unknown; an existing row keeps its own.
@@ -98,8 +99,8 @@ export async function insertHistoryRow(
   const clean = sanitizeEntryForStore(entry);
   if (!clean) throw new InvalidHistoryEntryError(entry.invoiceId);
   const result = await client.query(
-    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, stamp_requested, document_kind, target_invoice_id, emitted_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+    `INSERT INTO invoices (invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, stamp_requested, document_kind, target_invoice_id, emitted_by, payment_mode)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      ON CONFLICT (invoice_id) DO NOTHING`,
     [
       clean.invoiceId,
@@ -116,6 +117,7 @@ export async function insertHistoryRow(
       clean.documentKind ?? null,
       clean.targetInvoiceId ?? null,
       emittedBy,
+      clean.paymentMode ?? null,
     ],
   );
   if (result.rowCount) return { entry: clean, inserted: true };
@@ -194,6 +196,8 @@ export interface RecordInvoiceEmissionInput {
   payload: Pick<SiigoInvoicePayload, "payments" | "customer">;
   snapshot?: HistorySnapshot;
   paymentMethod: string;
+  /** P4/A2 T3 — `invoices.payment_mode`. T6: the mode the server read and verified, never the browser's. */
+  paymentMode: InvoicePaymentMode;
   /** Task 11.6 — `payload.stamp.send` of the POST that created the invoice. */
   stampRequested: boolean;
   emittedAt?: Date;
@@ -208,7 +212,7 @@ export interface EmissionWriteResult extends HistoryWriteResult, FenceResult {}
 export async function recordInvoiceEmission(input: RecordInvoiceEmissionInput): Promise<EmissionWriteResult> {
   const { attempt, response } = input;
   let entry = storable({
-    ...buildEmissionEntry(response, attempt.consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMethod),
+    ...buildEmissionEntry(response, attempt.consultationId, input.emittedAt ?? new Date(), input.payload, input.snapshot, input.paymentMode, input.paymentMethod),
     stampRequested: input.stampRequested,
   });
   const claim = fencedClose("factura", response.id, (client) => markClaimEmitted(attempt, response.id, client));

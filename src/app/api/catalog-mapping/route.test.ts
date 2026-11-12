@@ -99,6 +99,8 @@ const validMapping = {
   sellerId: 62,
   defaultCity: "barranquilla" as string | null,
   defaultFiscalResponsibility: "R-99-PN" as string | null,
+  invoicePaymentMode: "contado" as string | null,
+  creditPaymentTypeId: null as number | null,
 };
 
 const EMPTY_MAPPING = {
@@ -111,6 +113,8 @@ const EMPTY_MAPPING = {
   sellerId: null,
   defaultCity: null,
   defaultFiscalResponsibility: null,
+  invoicePaymentMode: "contado",
+  creditPaymentTypeId: null,
 };
 
 /** Build a fake pg row matching what the SELECT/UPDATE...RETURNING queries return. */
@@ -124,6 +128,8 @@ function rowOf(mapping: typeof validMapping) {
     seller_id: mapping.sellerId,
     default_city: mapping.defaultCity,
     default_fiscal_responsibility: mapping.defaultFiscalResponsibility,
+    invoice_payment_mode: mapping.invoicePaymentMode,
+    credit_payment_type_id: mapping.creditPaymentTypeId,
     updated_at: new Date(mapping.updatedAt),
   };
 }
@@ -155,6 +161,79 @@ describe("GET /api/catalog-mapping", () => {
     const json = await res.json();
     expect(res.status).toBe(503);
     expect(json).toEqual(EMPTY_MAPPING);
+  });
+});
+
+/**
+ * P4/A2 T2 (docs/PLAN_A2_FACTURA_CREDITO.md §2.1, §2.3). The two columns are
+ * read and returned; `credito` cannot be saved until T7 validates it against
+ * the Siigo catalog, and until then the PUT never writes them.
+ */
+describe("/api/catalog-mapping — A2 payment mode (T2)", () => {
+  const put = (body: unknown) => PUT(authed("http://localhost/api/catalog-mapping", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+
+  it("GET selects both columns and returns 'contado' / null", async () => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf(validMapping)] });
+    const json = await (await GET(authed("http://localhost/api/catalog-mapping"))).json();
+    expect(json).toMatchObject({ invoicePaymentMode: "contado", creditPaymentTypeId: null });
+    expect(queryMock.mock.calls[0][0]).toMatch(/invoice_payment_mode, credit_payment_type_id/);
+  });
+
+  it.each([["a value outside the enum", "Credito"], ["a NULL", null]])(
+    "GET with %s in invoice_payment_mode → 503 with the empty mapping, never an assumed 'contado'",
+    async (_label, value) => {
+      queryMock.mockResolvedValue({ rowCount: 1, rows: [rowOf({ ...validMapping, invoicePaymentMode: value })] });
+      const res = await GET(authed("http://localhost/api/catalog-mapping"));
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual(EMPTY_MAPPING);
+    },
+  );
+
+  it("PUT with 'credito' → 409 payment_mode_not_available, in Spanish, before the database, audited as blocked", async () => {
+    const res = await put({ ...validMapping, invoicePaymentMode: "credito", creditPaymentTypeId: 7001 });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json.error.code).toBe("payment_mode_not_available");
+    expect(json.error.message).toMatch(/crédito/);
+    expect(json).not.toHaveProperty("current");
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ outcome: "blocked", http_status: 409, code: "payment_mode_not_available" })]);
+  });
+
+  it("PUT with a credit payment type id while 'contado' → the same 409: an unvalidated id never reaches the table", async () => {
+    const res = await put({ ...validMapping, creditPaymentTypeId: 7001 });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("payment_mode_not_available");
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("PUT 'contado' does not write the two columns; RETURNING reads them back", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 2 })] });
+    const res = await put(validMapping);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ version: 2, invoicePaymentMode: "contado", creditPaymentTypeId: null });
+    const [sql, params] = queryMock.mock.calls[0];
+    const [setClause, returning] = (sql as string).split("RETURNING");
+    expect(setClause).not.toMatch(/invoice_payment_mode|credit_payment_type_id/);
+    expect(returning).toMatch(/invoice_payment_mode, credit_payment_type_id/);
+    expect(params).toHaveLength(8);
+  });
+
+  it("PUT of a mapping saved before A2 (no new fields) still saves", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 2 })] });
+    const { invoicePaymentMode: _m, creditPaymentTypeId: _p, ...old } = validMapping;
+    expect((await put(old)).status).toBe(200);
+  });
+
+  it("the 409 version conflict returns the current mapping with both fields, read by the same SELECT", async () => {
+    queryMock
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [rowOf({ ...validMapping, version: 5 })] });
+    const json = await (await put(validMapping)).json();
+    expect(json.current).toMatchObject({ version: 5, invoicePaymentMode: "contado", creditPaymentTypeId: null });
+    expect(queryMock.mock.calls[1][0]).toMatch(/invoice_payment_mode, credit_payment_type_id/);
   });
 });
 

@@ -23,10 +23,13 @@ interface Db {
   cnClaims: Map<string, CnClaimRow>;
   invoices: Map<string, Record<string, unknown>>;
   payments: unknown;
+  /** P4/A2 T3 — `catalog_mapping.credit_payment_type_id` and `siigo_catalog.payment_types` (null = no row). */
+  creditPaymentTypeId: unknown;
+  paymentTypes: unknown;
 }
 
 const { fake, siigo } = vi.hoisted(() => {
-  const db: Db = { invoiceClaims: new Map(), cnClaims: new Map(), invoices: new Map(), payments: [] };
+  const db: Db = { invoiceClaims: new Map(), cnClaims: new Map(), invoices: new Map(), payments: [], creditPaymentTypeId: null, paymentTypes: [] };
   const fake = {
     db,
     log: [] as string[],
@@ -45,6 +48,8 @@ const { fake, siigo } = vi.hoisted(() => {
     cnClaims: new Map([...d.cnClaims].map(([k, v]) => [k, { ...v }])),
     invoices: new Map([...d.invoices].map(([k, v]) => [k, { ...v }])),
     payments: d.payments,
+    creditPaymentTypeId: d.creditPaymentTypeId,
+    paymentTypes: d.paymentTypes,
   });
   const restore = (from: Db) => {
     for (const key of ["invoiceClaims", "cnClaims", "invoices"] as const) {
@@ -83,7 +88,13 @@ const { fake, siigo } = vi.hoisted(() => {
       fake.orphanSql = s;
       return many(fake.orphanRows);
     }
-    if (s.startsWith("SELECT payments FROM catalog_mapping")) return many([{ payments: fake.db.payments }]);
+    if (s.startsWith("SELECT payments, credit_payment_type_id FROM catalog_mapping")) {
+      return many([{ payments: fake.db.payments, credit_payment_type_id: fake.db.creditPaymentTypeId }]);
+    }
+    if (s.startsWith("SELECT payment_types FROM siigo_catalog")) {
+      if (fake.db.paymentTypes === "missing") throw new Error('relation "siigo_catalog" does not exist');
+      return fake.db.paymentTypes === null ? none : many([{ payment_types: fake.db.paymentTypes }]);
+    }
     if (s.startsWith("SELECT consultation_id, status, resolved_at FROM invoice_claims WHERE invoice_id = $1")) {
       return many(
         [...fake.db.invoiceClaims]
@@ -169,6 +180,7 @@ vi.mock("@/services/creditNoteReconciliation", () => ({ fetchCreditNoteDetail: s
 
 import { listHistoryOrphans, repairHistoryOrphan } from "@/services/invoiceHistoryRepair";
 import { SiigoApiError } from "@/services/siigoApi";
+import { CREDIT_PAYMENT_LABEL } from "@/mappers/paymentMode";
 
 const RESOLVED = new Date("2026-10-02T14:00:00.000Z");
 const deps = { getSiigo: siigo.getSiigo };
@@ -207,6 +219,12 @@ beforeEach(() => {
   fake.db.payments = [
     { provetMethod: "Efectivo", siigoPaymentTypeId: 5636 },
     { provetMethod: "Tarjeta", siigoPaymentTypeId: 7000 },
+  ];
+  fake.db.creditPaymentTypeId = null;
+  fake.db.paymentTypes = [
+    { id: 5636, name: "Efectivo", type: "Cartera", active: true, due_date: false },
+    { id: 7000, name: "Tarjeta", type: "Cartera", active: true, due_date: false },
+    { id: 7001, name: "Crédito", type: "Cartera", active: true, due_date: true },
   ];
   fake.log.length = 0;
   fake.releases.length = 0;
@@ -352,6 +370,80 @@ describe("repairHistoryOrphan — invoice (claim emitted)", () => {
     await expect(repairHistoryOrphan("INV-1", deps)).rejects.toThrow("simulated INSERT failure");
     expect(fake.log).toContain("client: ROLLBACK");
     expect(fake.releases).toEqual([undefined]);
+  });
+});
+
+describe("repairHistoryOrphan — payment_mode (P4/A2 T3, plan §4)", () => {
+  beforeEach(() => {
+    fake.db.invoiceClaims.set("c-1", { status: "emitted", invoice_id: "INV-1", resolved_at: RESOLVED });
+  });
+
+  it("form without due date, found in the catalog → contado, label from catalog_mapping", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 5636));
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "contado", payment_method: "Efectivo" });
+  });
+
+  it("form with due_date: true → credito, with the credit display label (no «sin etiqueta» log)", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 7001));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "credito", payment_method: CREDIT_PAYMENT_LABEL });
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("sin método de pago");
+    errors.mockRestore();
+  });
+
+  it("the configured credit form → credito even if the catalog has no due date for it", async () => {
+    fake.db.creditPaymentTypeId = 7000;
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 7000));
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: "credito" });
+  });
+
+  it("no siigo_catalog (unreadable) → NULL, never «contado» invented; the row is still written", async () => {
+    fake.db.paymentTypes = null;
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 5636));
+    const result = await repairHistoryOrphan("INV-1", deps);
+    expect(result.outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: null, payment_method: "Efectivo" });
+  });
+
+  it("siigo_catalog table missing → NULL, the repair still writes the row", async () => {
+    fake.db.paymentTypes = "missing";
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 5636));
+    expect((await repairHistoryOrphan("INV-1", deps)).outcome).toBe("repaired");
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: null, payment_method: "Efectivo" });
+    errors.mockRestore();
+  });
+
+  it("corrupt siigo_catalog.payment_types → NULL", async () => {
+    fake.db.paymentTypes = [{ id: "x" }];
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 5636));
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: null });
+  });
+
+  it("a form missing from the catalog → NULL", async () => {
+    siigo.fetchInvoiceSource.mockResolvedValue(invoiceBody("INV-1", 9999));
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: null });
+  });
+
+  it("unreadable payments → NULL", async () => {
+    const body: Record<string, unknown> = invoiceBody();
+    delete body.payments;
+    siigo.fetchInvoiceSource.mockResolvedValue(body);
+    await repairHistoryOrphan("INV-1", deps);
+    expect(fake.db.invoices.get("INV-1")).toMatchObject({ payment_mode: null });
+  });
+
+  it("the annulment's credit-note row is NULL", async () => {
+    fake.db.invoiceClaims.set("c-1", { status: "annulled", invoice_id: "NC-1", resolved_at: RESOLVED });
+    fake.db.invoices.set("INV-1", { ...originalRow("INV-1", "c-1"), payment_mode: "contado" });
+    siigo.fetchCreditNoteDetail.mockResolvedValue(creditNote("NC-1", "INV-1"));
+    await repairHistoryOrphan("NC-1", deps);
+    expect(fake.db.invoices.get("NC-1")).toMatchObject({ payment_mode: null });
   });
 });
 

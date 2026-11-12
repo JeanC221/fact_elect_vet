@@ -1,5 +1,6 @@
 import { getPool, type Queryable } from "@/services/db";
 import { invoiceHistoryEntrySchema, type InvoiceHistoryEntry } from "@/mappers/invoiceHistory";
+import { INVOICE_PAYMENT_MODES } from "@/mappers/paymentMode";
 import type { InvoiceHistoryQuery } from "@/schemas/invoiceHistoryQuery";
 
 /**
@@ -15,7 +16,7 @@ import type { InvoiceHistoryQuery } from "@/schemas/invoiceHistoryQuery";
 /** Columns of `invoices`, in the order `rowToEntry` expects. */
 export const INVOICE_COLUMNS =
   "invoice_id, invoice_number, cufe, status, consultation_id, payment_method, observations, emitted_at, patient_name, form_snapshot, created_at, " +
-  "stamp_requested, document_kind, target_invoice_id, dian_status_raw, dian_checked_at, dian_errors, dian_status_changed_at";
+  "stamp_requested, document_kind, target_invoice_id, dian_status_raw, dian_checked_at, dian_errors, dian_status_changed_at, payment_mode";
 
 export interface InvoiceRow {
   invoice_id: string;
@@ -38,6 +39,8 @@ export interface InvoiceRow {
   dian_errors: string | null;
   /** Task 11.13 — absent in rows read by callers that predate it (mocks). */
   dian_status_changed_at?: Date | null;
+  /** P4/A2 T3 (`SQL_P4_modo_pago.sql`): NULL = unknown, and on every credit note. Absent in mocks that predate it. */
+  payment_mode?: string | null;
   /** T8 (8.14): only the history listing selects these (`HISTORY_ACTOR_NAMES_SQL`). */
   emitted_by_name?: string | null;
   annulled_by_name?: string | null;
@@ -68,6 +71,8 @@ export function rowToEntry(row: InvoiceRow): InvoiceHistoryEntry {
     dianCheckedAt: row.dian_checked_at ?? undefined,
     dianErrors: row.dian_errors ?? undefined,
     dianStatusChangedAt: row.dian_status_changed_at ?? undefined,
+    // Out of the enum (a hand edit past the CHECK) → absent = unknown (T4 blocks its NC), not a skipped row.
+    paymentMode: INVOICE_PAYMENT_MODES.find((m) => m === row.payment_mode),
     emittedByName: row.emitted_by_name?.trim() ? row.emitted_by_name : undefined,
     annulledByName: row.annulled_by_name?.trim() ? row.annulled_by_name : undefined,
   };
