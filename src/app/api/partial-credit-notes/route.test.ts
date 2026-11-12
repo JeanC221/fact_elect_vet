@@ -132,6 +132,7 @@ async function auditedEvents() {
 }
 
 import { POST } from "./route";
+import { CreditModeInvoiceError } from "@/services/creditModeBlock";
 import { getProvetAccessToken, ProvetAuthError } from "@/services/provetAuth";
 import { fetchCreditNotes, fetchInvoicesForConsultation, fetchInvoiceRowsForInvoices, ProvetApiError } from "@/services/provetApi";
 import { getSiigoAccessToken, SiigoAuthError } from "@/services/siigoAuth";
@@ -455,6 +456,22 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
       expect(res.status).toBe(409);
       expect((await res.json()).error.code).toBe("credit_note_exceeds_invoice");
       expect(submitCreditNote).not.toHaveBeenCalled();
+    });
+
+    // P4/A2 T4 (plan §5) — the block runs inside `acquireCreditNoteClaim` (signal 2; pinned on
+    // Postgres by `creditModeBlock.pg.test.ts`). The route answers it typed, before any POST.
+    it.each([
+      ["credit", "credit_mode_invoice"],
+      ["unknown", "credit_mode_unknown"],
+    ] as const)("credit-mode block (%s) → 409 %s, zero POSTs, audited `blocked`", async (reason, code) => {
+      vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditModeInvoiceError(reason));
+      const res = await POST(post(body()));
+      expect(res.status).toBe(409);
+      const json = await res.json();
+      expect(json.error.code).toBe(code);
+      expect(json.error.message).toMatch(/Anúlela en Siigo Nube con la contadora/);
+      expect(submitCreditNote).not.toHaveBeenCalled();
+      expect(releaseCreditNoteClaim).not.toHaveBeenCalled();
     });
   });
 
@@ -1019,6 +1036,14 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
  * written after the response from copies, outside the history transaction.
  */
 describe("POST /api/partial-credit-notes — task 3.4: audit event after the response", () => {
+  it.each(["credit", "unknown"] as const)("P4/A2 T4 — credit-mode block (%s) → one `blocked` event", async (reason) => {
+    vi.mocked(acquireCreditNoteClaim).mockRejectedValue(new CreditModeInvoiceError(reason));
+    const res = await POST(post(body()));
+    expect(res.status).toBe(409);
+    const code = reason === "credit" ? "credit_mode_invoice" : "credit_mode_unknown";
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ event: "partial_credit_note.emit", outcome: "blocked", code, http_status: 409 })]);
+  });
+
   it("200 → one `ok` event (credit note, Provet credit note, consultation re-derived from Provet, amount), outside the transaction", async () => {
     const res = await POST(post(body()));
 

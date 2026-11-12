@@ -49,7 +49,9 @@ const { queryMock, txQueryMock, catalogQueryMock } = vi.hoisted(() => ({ queryMo
 // so `queryMock` keeps seeing only the claim statements.
 vi.mock("@/services/db", () => ({
   getPool: () => ({
-    query: (sql: string, params?: unknown[]) => (String(sql).includes("FROM catalog_mapping") ? catalogQueryMock(sql, params) : queryMock(sql, params)),
+    // P4/A2 T4 — `siigo_catalog` (the Siigo signal's catalog) is a settings read too.
+    query: (sql: string, params?: unknown[]) =>
+      /FROM (catalog_mapping|siigo_catalog)/.test(String(sql)) ? catalogQueryMock(sql, params) : queryMock(sql, params),
     connect: async () => ({ query: txQueryMock, release: vi.fn() }),
   }),
 }));
@@ -72,7 +74,8 @@ function originalRow(overrides: Record<string, unknown> = {}): Record<string, un
   return {
     invoice_id: "INV-1", invoice_number: "FV-2-22", cufe: "CUFE-INV-1", status: "Accepted", consultation_id: CONSULTATION_ID,
     payment_method: "Efectivo", observations: null, emitted_at: new Date("2026-10-01T15:00:00Z"), patient_name: "Luna",
-    form_snapshot: null, created_at: new Date("2026-10-01T15:00:00Z"), ...overrides,
+    // P4/A2 T4 — since T3 every invoice row carries its mode; only `contado` can be annulled from the app.
+    form_snapshot: null, created_at: new Date("2026-10-01T15:00:00Z"), payment_mode: "contado", ...overrides,
   };
 }
 
@@ -601,7 +604,9 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         const history = txQueryMock.mock.calls.map(([sql]) => String(sql).trim().split(/\s+/).slice(0, 2).join(" "));
         const begin = history.lastIndexOf("BEGIN");
         expect(history.slice(begin)).toEqual(["BEGIN", "UPDATE invoice_claims", "SELECT invoice_id,", "INSERT INTO", "UPDATE invoices", "COMMIT"]);
-        expect(txQueryMock.mock.calls.find(([sql]) => String(sql).includes("FROM invoices WHERE"))?.[0]).toContain("FOR UPDATE");
+        // P4/A2 T4 — the claim's own `SELECT payment_mode` (no lock) is not the history read.
+        const historyRead = txQueryMock.mock.calls.find(([sql]) => String(sql).includes("FROM invoices WHERE") && !String(sql).trim().startsWith("SELECT payment_mode FROM"));
+        expect(historyRead?.[0]).toContain("FOR UPDATE");
       });
 
       it("NC Rejected → NC row written, original left intact, claim NOT annulled (task 4.9)", async () => {
@@ -661,8 +666,15 @@ describe.each(["throws", "hangs"] as const)("audit writer %s", (mode) => {
         expect(submitMirroredCreditNote).not.toHaveBeenCalled();
       });
 
+      // P4/A2 T4 — an orphan BEFORE the claim is now refused (`credit_mode_unknown`, see the T4 suite);
+      // this pins the history writer when the row vanishes after the claim's mode check.
       it("original invoice without a row → NC row with empty display fields, no error", async () => {
-        invoicesTable.delete("INV-1");
+        const claimTx = txQueryMock.getMockImplementation()!;
+        txQueryMock.mockImplementation(async (sql: string, params: unknown[] = []) => {
+          const result = await claimTx(sql, params);
+          if (String(sql).trim().startsWith("SELECT payment_mode FROM invoices")) invoicesTable.delete("INV-1");
+          return result;
+        });
         stamped("Accepted");
 
         const res = await POST(postCreditNote(annulRequest));
@@ -1579,5 +1591,122 @@ describe("POST /api/credit-notes — M.2b: post-Siigo claim writes fenced on the
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("ya no es de este intento"));
     expect(await fenceMisses()).toEqual([]);
+  });
+});
+
+/**
+ * P4/A2 T4 (`docs/PLAN_A2_FACTURA_CREDITO.md` §5) — the full annulment of an
+ * invoice issued on credit is refused before any POST: by Siigo's own
+ * `payments` (signal 1, before the claim) or by `invoices.payment_mode`
+ * (signal 2, inside the claim's transaction). Fail-closed: no row or `NULL`
+ * is refused too. The claim stays `emitted`.
+ */
+describe("P4/A2 T4 — credit-mode block", () => {
+  const accepted = { id: "NC-1", cufe: "CUFE-NC-1", status: "Accepted" as const, observations: undefined, invoice: { id: "INV-1" } };
+  const movedToAnnulling = () => txQueryMock.mock.calls.some(([sql]) => String(sql).includes("SET status = 'annulling'"));
+  const catalogWith = (paymentTypes: unknown, creditPaymentTypeId: number | null = null) => {
+    catalogQueryMock.mockImplementation(async (sql: string) =>
+      String(sql).includes("FROM siigo_catalog")
+        ? { rowCount: paymentTypes ? 1 : 0, rows: paymentTypes ? [{ payment_types: paymentTypes }] : [] }
+        : { rowCount: 1, rows: [{ credit_note_document_type_id: NC_DOCUMENT_TYPE_ID, credit_payment_type_id: creditPaymentTypeId }] },
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryMock.mockReset();
+    txQueryMock.mockReset();
+    txDefault();
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+    catalogQueryMock.mockReset();
+    catalogConfigured();
+    vi.mocked(fetchInvoiceSource).mockReset();
+    vi.mocked(fetchInvoiceSource).mockResolvedValue(sourceInvoice());
+    vi.mocked(getSiigoAccessToken).mockResolvedValue({ accessToken: mockAccessToken, partnerId: mockPartnerId });
+    vi.mocked(submitMirroredCreditNote).mockResolvedValue(accepted);
+  });
+
+  it.each([
+    ["credito", { payment_mode: "credito" }, "credit_mode_invoice"],
+    ["NULL", { payment_mode: null }, "credit_mode_unknown"],
+  ])("row %s → 409, zero POSTs, claim not moved, audited `blocked`", async (_label, overrides, code) => {
+    invoicesTable.set("INV-1", originalRow(overrides));
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error.code).toBe(code);
+    expect(json.error.message).toMatch(/Anúlela en Siigo Nube con la contadora/);
+    expect(submitMirroredCreditNote).not.toHaveBeenCalled();
+    expect(movedToAnnulling()).toBe(false);
+    expect(txQueryMock.mock.calls.some(([sql]) => String(sql) === "ROLLBACK")).toBe(true);
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ event: "annulment.emit", outcome: "blocked", code, http_status: 409 })]);
+  });
+
+  it("no invoices row (orphan) → 409 credit_mode_unknown, zero POSTs", async () => {
+    invoicesTable.delete("INV-1");
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_mode_unknown");
+    expect(submitMirroredCreditNote).not.toHaveBeenCalled();
+    expect(movedToAnnulling()).toBe(false);
+  });
+
+  it("Siigo signal: the invoice's payment form has a due date → 409 credit_mode_invoice although the row says contado; no claim taken", async () => {
+    catalogWith([{ id: 5636, name: "Crédito", type: "Cartera", active: true, due_date: true }]);
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_mode_invoice");
+    expect(submitMirroredCreditNote).not.toHaveBeenCalled();
+    expect(txQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("Siigo signal: the configured credit form → 409 even with the catalog not synced", async () => {
+    catalogWith(null, 5636);
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("credit_mode_invoice");
+    expect(txQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("contado row + contado form in the catalog → the credit note goes out as today", async () => {
+    catalogWith([{ id: 5636, name: "Efectivo", type: "Efectivo", active: true, due_date: false }]);
+    const res = await POST(postCreditNote(annulRequest));
+    expect(res.status).toBe(200);
+    expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(submitMirroredCreditNote).mock.calls[0][0]).toEqual(validCreditNote);
+    expect(movedToAnnulling()).toBe(true);
+  });
+
+  it("siigo_catalog unreadable → logged, signal 2 decides: a contado row is annulled as today", async () => {
+    catalogQueryMock.mockImplementation(async (sql: string) => {
+      if (String(sql).includes("FROM siigo_catalog")) throw new Error('relation "siigo_catalog" does not exist');
+      return { rowCount: 1, rows: [{ credit_note_document_type_id: NC_DOCUMENT_TYPE_ID }] };
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(postCreditNote(annulRequest));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("siigo_catalog"), expect.anything());
+    log.mockRestore();
+    expect(res.status).toBe(200);
+    expect(submitMirroredCreditNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stored credit form that is not a valid id → 503 credit_note_settings_unavailable, nothing read from Siigo", async () => {
+    catalogQueryMock.mockResolvedValue({ rowCount: 1, rows: [{ credit_note_document_type_id: NC_DOCUMENT_TYPE_ID, credit_payment_type_id: -1 }] });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(postCreditNote(annulRequest));
+    log.mockRestore();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("credit_note_settings_unavailable");
+    expect(fetchInvoiceSource).not.toHaveBeenCalled();
+  });
+
+  it("the settings read fails → 503 credit_note_settings_unavailable, nothing read from Siigo", async () => {
+    catalogQueryMock.mockRejectedValue(new Error("relation does not exist"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(postCreditNote(annulRequest));
+    log.mockRestore();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("credit_note_settings_unavailable");
+    expect(fetchInvoiceSource).not.toHaveBeenCalled();
   });
 });

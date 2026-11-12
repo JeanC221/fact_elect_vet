@@ -410,7 +410,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
 | T2 | Opus | Sí | ✅ (SQL corrido en Supabase 2026-11-12) | 2026-11-12 | `daf8a0b` |
 | T3 | Opus | Sí | ✅ (desplegado `ce0b6ed`; segundo relleno corrido, 0 sin modo) | 2026-11-12 | `4a8b702` |
-| T4 | Opus | Sí | Pendiente | | |
+| T4 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-12 | ver `git log` |
 | T5 | Opus | Sí | Pendiente | | |
 | T6 | Opus | Sí | Pendiente | | |
 | T7 | Opus | Sí | Pendiente | | |

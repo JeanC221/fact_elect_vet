@@ -30,9 +30,11 @@ interface CnFake {
   claimed_us?: string;
 }
 
-const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() => {
+const { queryMock, releaseMock, invoiceClaims, cn, log, race, paymentModes } = vi.hoisted(() => {
   /** When set, the FOR UPDATE read of credit_note_claims misses a row committed concurrently. */
   const race = { hideExisting: false };
+  /** P4/A2 T4 — `invoices.payment_mode` by invoice id; absent = `'contado'`, `"no-row"` = no `invoices` row. */
+  const paymentModes = new Map<string, string | null>();
   const invoiceClaims = new Map<string, InvoiceClaimFake>();
   const cn = new Map<string, CnFake>();
   const log: string[] = [];
@@ -58,6 +60,11 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
 
   const queryMock = vi.fn(async (sql: string, params: unknown[] = []) => {
     const s = sql.trim();
+    if (s.startsWith("SELECT payment_mode FROM invoices WHERE invoice_id = $1")) {
+      log.push("SELECT payment_mode");
+      const mode = paymentModes.has(String(params[0])) ? paymentModes.get(String(params[0])) : "contado";
+      return mode === "no-row" ? { rowCount: 0, rows: [] } : { rowCount: 1, rows: [{ payment_mode: mode }] };
+    }
     log.push(s.split(/\s+/).slice(0, 3).join(" "));
     if (s === "BEGIN" || s === "COMMIT" || s === "ROLLBACK") return { rowCount: 0, rows: [] };
 
@@ -170,7 +177,7 @@ const { queryMock, releaseMock, invoiceClaims, cn, log, race } = vi.hoisted(() =
     throw new Error(`Unexpected SQL in test: ${s}`);
   });
   const releaseMock = vi.fn();
-  return { queryMock, releaseMock, invoiceClaims, cn, log, race };
+  return { queryMock, releaseMock, invoiceClaims, cn, log, race, paymentModes };
 });
 
 vi.mock("@/services/db", () => ({
@@ -193,6 +200,7 @@ import {
   CreditNoteExceedsInvoiceError,
   type AcquireCreditNoteClaimInput,
 } from "@/services/creditNoteClaims";
+import { CreditModeInvoiceError } from "@/services/creditModeBlock";
 
 const input = (over: Partial<AcquireCreditNoteClaimInput> = {}): AcquireCreditNoteClaimInput => ({
   provetCreditNoteId: "60",
@@ -231,6 +239,7 @@ beforeEach(() => {
   cn.clear();
   log.length = 0;
   race.hideExisting = false;
+  paymentModes.clear();
   queryMock.mockClear();
   releaseMock.mockClear();
   invoiceClaims.set("7", { status: "emitted", invoice_id: "GUID-50" });
@@ -620,5 +629,38 @@ describe("admin", () => {
     expect(await releaseCreditNoteClaimAsAdmin("60")).toEqual({ outcome: "refused_resolved" });
     expect(cn.get("60")?.status).toBe("unknown");
     expect(await releaseCreditNoteClaimAsAdmin("nope")).toEqual({ outcome: "not_found" });
+  });
+});
+
+describe("P4/A2 T4 — acquireCreditNoteClaim and the credit-mode block", () => {
+  it("reads the claimed invoice's mode after the preconditions, before any credit_note_claims statement", async () => {
+    await acquireCreditNoteClaim(input());
+    const sqls = queryMock.mock.calls.map(([sql]) => String(sql).trim());
+    const lockAt = sqls.findIndex((q) => q.startsWith("SELECT status, invoice_id FROM invoice_claims"));
+    const modeAt = sqls.findIndex((q) => q.startsWith("SELECT payment_mode FROM invoices"));
+    const firstCn = sqls.findIndex((q) => q.includes("credit_note_claims"));
+    expect(modeAt).toBeGreaterThan(lockAt);
+    expect(firstCn).toBeGreaterThan(modeAt);
+    expect(queryMock.mock.calls[modeAt][1]).toEqual(["GUID-50"]);
+  });
+
+  it.each([
+    ["credito", "credit"],
+    [null, "unknown"],
+    ["no-row", "unknown"],
+  ] as const)("mode %s → CreditModeInvoiceError(%s), nothing inserted, ROLLBACK", async (mode, reason) => {
+    paymentModes.set("GUID-50", mode);
+    const err = await acquireCreditNoteClaim(input()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CreditModeInvoiceError);
+    expect((err as CreditModeInvoiceError).reason).toBe(reason);
+    expect(cn.size).toBe(0);
+    expect(queryMock.mock.calls.map(([sql]) => String(sql).trim())).toContain("ROLLBACK");
+  });
+
+  it("a precondition failure keeps its own answer: the mode is not read", async () => {
+    invoiceClaims.set("7", { status: "annulling", invoice_id: "GUID-50" });
+    paymentModes.set("GUID-50", "credito");
+    await expect(acquireCreditNoteClaim(input())).rejects.toBeInstanceOf(CreditNotePreconditionError);
+    expect(queryMock.mock.calls.some(([sql]) => String(sql).includes("payment_mode"))).toBe(false);
   });
 });

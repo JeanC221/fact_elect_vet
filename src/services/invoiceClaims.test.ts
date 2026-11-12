@@ -34,10 +34,12 @@ interface FakeRow {
   attempt_us?: string;
 }
 
-const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(() => {
+const { queryMock, claims, seed, creditNoteClaims, releaseMock, paymentModes } = vi.hoisted(() => {
   const claims = new Map<string, FakeRow>();
   /** C-19 — credit_note_claims rows keyed by Provet NC id: { siigo_invoice_id, status }. */
   const creditNoteClaims = new Map<string, { siigo_invoice_id: string; status: string }>();
+  /** P4/A2 T4 — `invoices.payment_mode` by invoice id; absent = `'contado'`, `"no-row"` = no `invoices` row. */
+  const paymentModes = new Map<string, string | null>();
   const releaseMock = vi.fn();
   // M.2a — each claim gets its own `attempt_started_at`, as `now()` of its own statement would.
   let clock = 1_700_000_000_000_000;
@@ -75,6 +77,10 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
     const id = String(params[0] ?? "");
     const trimmed = sql.trim();
     if (trimmed === "BEGIN" || trimmed === "COMMIT" || trimmed === "ROLLBACK") return { rowCount: 0, rows: [] };
+    if (trimmed.startsWith("SELECT payment_mode FROM invoices WHERE invoice_id = $1")) {
+      const mode = paymentModes.has(id) ? paymentModes.get(id) : "contado";
+      return mode === "no-row" ? { rowCount: 0, rows: [] } : { rowCount: 1, rows: [{ payment_mode: mode }] };
+    }
 
     // C-19 — the shared row lock. Returns the row; the lock itself is Postgres's job.
     if (trimmed.startsWith("SELECT status, invoice_id FROM invoice_claims")) {
@@ -196,7 +202,7 @@ const { queryMock, claims, seed, creditNoteClaims, releaseMock } = vi.hoisted(()
     throw new Error(`Unexpected SQL in test: ${sql}`);
   });
 
-  return { queryMock, claims, seed, creditNoteClaims, releaseMock };
+  return { queryMock, claims, seed, creditNoteClaims, releaseMock, paymentModes };
 });
 
 vi.mock("@/services/db", () => ({
@@ -227,12 +233,14 @@ import {
   type InvoiceClaim,
   type InvoiceClaimStatus,
 } from "@/services/invoiceClaims";
+import { CreditModeInvoiceError } from "@/services/creditModeBlock";
 
 const ID = "provet-consult-h19";
 
 beforeEach(() => {
   claims.clear();
   creditNoteClaims.clear();
+  paymentModes.clear();
   queryMock.mockClear();
   releaseMock.mockClear();
 });
@@ -1012,5 +1020,43 @@ describe("task 8.9 — attempt_by", () => {
     expect(claims.get(ID)).toMatchObject({ status: "annulled", attempt_by: STAFF_B });
     const writes = queryMock.mock.calls.map(([q]) => String(q)).filter((q) => /^\s*(UPDATE|INSERT)/.test(q));
     expect(writes.filter((q) => q.includes("attempt_by"))).toHaveLength(2);
+  });
+});
+
+describe("P4/A2 T4 — acquireAnnulmentClaim and the credit-mode block", () => {
+  it("reads the invoice's mode after the row lock and before the UPDATE, on the same client", async () => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    await acquireAnnulmentClaim(ID, "INV-1", null);
+    const sqls = queryMock.mock.calls.map(([sql]) => String(sql).trim());
+    const lockAt = sqls.findIndex((q) => q.endsWith("FOR UPDATE") && q.includes("FROM invoice_claims"));
+    const modeAt = sqls.findIndex((q) => q.startsWith("SELECT payment_mode FROM invoices"));
+    const updateAt = sqls.findIndex((q) => q.startsWith("UPDATE invoice_claims"));
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(modeAt).toBeGreaterThan(lockAt);
+    expect(updateAt).toBeGreaterThan(modeAt);
+    expect(queryMock.mock.calls[modeAt][1]).toEqual(["INV-1"]);
+  });
+
+  it.each([
+    ["credito", "credit"],
+    [null, "unknown"],
+    ["no-row", "unknown"],
+  ] as const)("mode %s → CreditModeInvoiceError(%s), no UPDATE, claim stays `emitted`, ROLLBACK", async (mode, reason) => {
+    seed(ID, { status: "emitted", invoice_id: "INV-1" });
+    paymentModes.set("INV-1", mode);
+    const err = await acquireAnnulmentClaim(ID, "INV-1", null).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CreditModeInvoiceError);
+    expect((err as CreditModeInvoiceError).reason).toBe(reason);
+    const sqls = queryMock.mock.calls.map(([sql]) => String(sql).trim());
+    expect(sqls.some((q) => q.startsWith("UPDATE invoice_claims"))).toBe(false);
+    expect(sqls).toContain("ROLLBACK");
+    expect(claims.get(ID)?.status).toBe("emitted");
+  });
+
+  it("a claim that is not `emitted` keeps its own answer: the mode is not read", async () => {
+    seed(ID, { status: "annulled", invoice_id: "NC-1" });
+    paymentModes.set("INV-1", "credito");
+    await expect(acquireAnnulmentClaim(ID, "INV-1", null)).rejects.toBeInstanceOf(AnnulmentNotAllowedError);
+    expect(queryMock.mock.calls.some(([sql]) => String(sql).includes("payment_mode"))).toBe(false);
   });
 });

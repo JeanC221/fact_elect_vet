@@ -400,6 +400,9 @@ export const ANNULMENT_EMIT_RULES: CreditNoteEmitRules = {
     annulment_blocked_by_credit_note: [409],
     annulment_invoice_mismatch: [409],
     annulment_not_allowed: [409],
+    // P4/A2 T4 — the credit-mode block, before any POST (claim left `emitted`).
+    credit_mode_invoice: [409],
+    credit_mode_unknown: [409],
     // Siigo auth runs only before the claim; a SiigoAuthError has no status → 502.
     missing_credentials: [502],
     auth_failed: [502],
@@ -437,6 +440,8 @@ export const PARTIAL_CREDIT_NOTE_EMIT_RULES: CreditNoteEmitRules = {
     credit_note_precondition: [409],
     credit_note_already_claimed: [409],
     credit_note_exceeds_invoice: [409],
+    credit_mode_invoice: [409], // P4/A2 T4 — refused inside the claim transaction; nothing claimed.
+    credit_mode_unknown: [409],
     credit_note_not_started_time_budget: [503],
   },
   uncertain: ["credit_note_unknown", "credit_note_time_budget_exhausted", "duplicated_document", "already_exists"],
