@@ -369,7 +369,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | T0 | Haiku | No | ✅ | 2026-11-12 | `dce6bf3` |
 | T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
-| T2 | Opus | Sí | ✅ código (SQL sin correr en Supabase) | 2026-11-12 | (pendiente) |
+| T2 | Opus | Sí | ✅ código (SQL sin correr en Supabase) | 2026-11-12 | `daf8a0b` |
 | T3 | Opus | Sí | Pendiente | | |
 | T4 | Opus | Sí | Pendiente | | |
 | T5 | Opus | Sí | Pendiente | | |
