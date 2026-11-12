@@ -119,6 +119,45 @@ Idempotente, aditiva. Tres bloques:
 
 El bloque 3 se corre **dos veces**: con la migración y otra vez después de desplegar T3 (cubre las filas escritas entre ambos, que quedan en `NULL`). El instante fijo se actualiza a mano en la segunda corrida. Solo es válido mientras el modo sea `contado`.
 
+#### 2.2.1 Segundo relleno — runbook (pendiente; se hace al cerrar T3, después de su despliegue)
+
+Estado: la 1.ª corrida se hizo el **2026-11-12** en Supabase `fact-elect-vet` (`ulnjhviyjcexuvddfepq`) con el instante `2026-11-12 23:59:59-05`. En ese momento `invoices` tenía **0 filas**. La hace el agente por el MCP de Supabase si Jean lo pide, o Jean en el SQL Editor.
+
+Por qué: entre la migración y el despliegue de T3, el código de producción escribe facturas sin `payment_mode` (queda `NULL`). Desde T3, toda factura nueva sale con `'contado'`. Sin este relleno, T4 bloquearía la NC de esas facturas como «modo desconocido».
+
+Cuándo: **después** de que el merge de T3 esté desplegado en producción (Vercel, deployment `READY` de `main`), y **antes** del merge de T4. Nunca después de desplegar T7: desde T7 puede haber facturas a crédito de verdad.
+
+Pasos (todo en el proyecto `fact-elect-vet`):
+
+1. **Precondición: modo `contado`.** Debe devolver `contado`; si devuelve `credito`, **detenerse**: el relleno ya no es cierto por construcción.
+   ```sql
+   SELECT invoice_payment_mode FROM public.catalog_mapping WHERE id = 1;
+   ```
+2. **Instante `<T3>`.** El momento en que el deployment de producción con T3 quedó `READY` (Vercel → deployments de `main`, o `mcp__Vercel__list_deployments`), en `America/Bogota` (`-05`), redondeado **hacia arriba** al minuto. Lo que se escribió después ya lleva modo; un instante algo posterior es inocuo mientras no haya T7.
+3. **Ver qué se va a tocar** (solo lectura):
+   ```sql
+   SELECT document_kind, count(*) FROM public.invoices
+   WHERE payment_mode IS NULL GROUP BY 1 ORDER BY 1 NULLS FIRST;
+   SELECT count(*) AS posteriores_sin_modo FROM public.invoices
+   WHERE payment_mode IS NULL AND document_kind = 'invoice' AND created_at >= timestamptz '<T3>';
+   ```
+   `posteriores_sin_modo` debe ser **0**: una factura posterior a T3 sin modo es un bug de T3 (no rellenar; investigar).
+4. **Relleno** (igual al bloque 3 del archivo, con el instante nuevo):
+   ```sql
+   BEGIN;
+   SET LOCAL lock_timeout = '5s';
+   UPDATE public.invoices SET payment_mode = 'contado'
+   WHERE payment_mode IS NULL AND document_kind = 'invoice'
+     AND created_at < timestamptz '<T3>';
+   COMMIT;
+   ```
+5. **Verificación (criterio de T4):** debe dar **0**.
+   ```sql
+   SELECT count(*) FROM public.invoices WHERE payment_mode IS NULL AND document_kind = 'invoice';
+   ```
+   Las filas con `document_kind` NULL no se rellenan (§2.2, bloque 3); anotar cuántas hay: su NC queda bloqueada como «modo desconocido».
+6. **Registrar** en `docs/PROJECT_STATE.md` (`### Resolved — P4/A2 · T3`): instante usado, filas actualizadas, resultado del paso 5. Y en el SQL, el comentario del bloque 3 con la fecha de la 2.ª corrida (el literal del archivo **no** se cambia: su test de forma solo exige un instante fijo).
+
 ### 2.3 Validación del PUT (servidor, solo admin)
 
 | Caso | Respuesta |
@@ -351,8 +390,8 @@ T10 (S2): en paralelo desde T1; bloquea solo la activación
 | **T0** | Registrar respuestas y este plan | `docs/AUDIT_REPORT.md` §20.6, §20.7, §20.10, §20.12; `docs/PROJECT_STATE.md`; `docs/README.md` | Haiku | No | §20.12 sin pendientes ya resueltos; S2 con 1 recibo |
 | **T1** | Payload de contado byte a byte | `src/mappers/provetToSiigo.contado.golden.test.ts` | Opus | No | 4 literales verdes sobre el código actual; fallan al mutar el mapper |
 | **T2** | Configuración y migración | `docs/sql/SQL_P4_modo_pago.sql`; `src/mappers/catalogMapping.ts`; `src/app/api/catalog-mapping/route.ts` + tests | Opus | **Sí** | SQL corrido por Jean **antes** del merge; GET devuelve `contado`/`null`; PUT con `credito` ⇒ 409; mapeo viejo serializa igual |
-| **T3** | Modo persistido por factura | `src/mappers/paymentMode.ts` (nuevo); `src/mappers/invoiceHistory.ts`; `src/services/invoiceHistoryStore.ts`, `invoiceHistoryRead.ts`, `invoiceHistoryRepair.ts` + tests | Opus | **Sí** | Toda factura nueva escribe `'contado'`; NC escribe `NULL`; la reparación deriva el modo de Siigo o deja `NULL`; segundo relleno corrido |
-| **T4** | Bloqueo de NC en crédito | `src/services/creditModeBlock.ts` (nuevo); `src/services/invoiceClaims.ts`, `creditNoteClaims.ts`; `src/app/api/credit-notes/route.ts`, `partial-credit-notes/route.ts` + tests y `.pg` | Opus | **Sí** | `credito`, `NULL` y sin fila ⇒ 409 tipado, cero POST, claim en `emitted`; señal de Siigo bloquea aunque la fila diga `contado`; NC de contado idéntica a hoy; `count(*)` de `NULL` = 0 antes del merge |
+| **T3** | Modo persistido por factura | `src/mappers/paymentMode.ts` (nuevo); `src/mappers/invoiceHistory.ts`; `src/services/invoiceHistoryStore.ts`, `invoiceHistoryRead.ts`, `invoiceHistoryRepair.ts` + tests | Opus | **Sí** | Toda factura nueva escribe `'contado'`; NC escribe `NULL`; la reparación deriva el modo de Siigo o deja `NULL`; segundo relleno corrido tras desplegar T3 (runbook §2.2.1) |
+| **T4** | Bloqueo de NC en crédito | `src/services/creditModeBlock.ts` (nuevo); `src/services/invoiceClaims.ts`, `creditNoteClaims.ts`; `src/app/api/credit-notes/route.ts`, `partial-credit-notes/route.ts` + tests y `.pg` | Opus | **Sí** | `credito`, `NULL` y sin fila ⇒ 409 tipado, cero POST, claim en `emitted`; señal de Siigo bloquea aunque la fila diga `contado`; NC de contado idéntica a hoy; `count(*)` de `NULL` = 0 antes del merge (paso 5 de §2.2.1) |
 | **T5** | Rama de crédito en el mapper + `due_date` | `src/schemas/siigo.ts`; `src/mappers/paymentMode.ts`; `src/mappers/provetToSiigo.ts`; `provetToSiigo.credito.test.ts` + tests | Opus | **Sí** | Crédito: forma configurada, `due_date === date` en Bogotá; sin ID ⇒ `MissingEmissionSettingError`; H-6 intacto en contado; **T1 verde sin editar**; `provetToSiigo.ts` no crece |
 | **T6** | Verificación del modo en el servidor | `src/app/api/invoices/route.ts`; `src/mappers/paymentMode.ts` + tests y `.pg` | Opus | **Sí** | Desajuste ⇒ 409 sin claim ni POST; ilegible ⇒ 503; cuerpo a Siigo en contado byte a byte; fila con el modo verificado |
 | **T7** | Permitir guardar `credito` | `src/app/api/catalog-mapping/route.ts` + test | Opus | **Sí** | Solo admin; ID validado contra el catálogo (`due_date: true`, activo); catálogo ilegible ⇒ 503; evento de auditoría |
