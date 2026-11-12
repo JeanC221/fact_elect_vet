@@ -368,7 +368,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | # | Modelo | `/code-review high` | Estado | Fecha | Commit |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | T0 | Haiku | No | ✅ | 2026-11-12 | `dce6bf3` |
-| T1 | Opus | No | ✅ | 2026-11-12 | _(siguiente commit)_ |
+| T1 | Opus | No | ✅ | 2026-11-12 | `1665389` |
 | T2 | Opus | Sí | Pendiente | | |
 | T3 | Opus | Sí | Pendiente | | |
 | T4 | Opus | Sí | Pendiente | | |
