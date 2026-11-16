@@ -1,6 +1,6 @@
 import type { ComponentPropsWithRef } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "icon";
+export type ButtonVariant = "primary" | "secondary" | "tonal" | "danger" | "ghost" | "icon";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const BASE =
@@ -9,6 +9,7 @@ const BASE =
 const VARIANT: Record<ButtonVariant, string> = {
   primary: "border-transparent bg-clinical-blue text-pure-white hover:bg-clinical-blue-hover active:bg-clinical-blue-active",
   secondary: "border-input-border bg-pure-white text-slate-text hover:bg-cool-grey",
+  tonal: "border-info-border bg-info-bg text-info-text hover:bg-info-border active:bg-info-border",
   danger: "border-transparent bg-danger text-pure-white hover:bg-danger-hover",
   ghost: "border-transparent bg-transparent text-clinical-blue hover:bg-info-bg",
   icon: "border-transparent bg-transparent text-muted hover:bg-cool-grey hover:text-slate-text",

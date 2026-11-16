@@ -80,7 +80,7 @@ export function QueueRowActions({ row, disableActions, onReview, direct }: {
   row: ConsultationQueueRow; disableActions?: boolean; onReview: (id: string, focus?: RowFocus) => void; direct?: QueueDirect;
 }) {
   const review = (label: string, focus?: RowFocus) => (
-    <Button variant={direct ? "secondary" : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
+    <Button variant={direct ? "tonal" : "primary"} size="sm" className="max-lg:h-9" onClick={() => onReview(row.id, focus)}
       disabled={reviewDisabled(row, disableActions)} title={reviewTitle(row)}>{label}</Button>
   );
   if (!direct) return review("Facturar");
