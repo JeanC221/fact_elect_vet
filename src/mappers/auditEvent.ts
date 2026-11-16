@@ -636,7 +636,11 @@ export const describeCreditNoteClaimRelease: AuditDescriber = ({ query, status, 
 export const CATALOG_MAPPING_REFUSALS: Readonly<Record<string, number>> = {
   invalid_payload: 400,
   version_conflict: 409,
-  payment_mode_not_available: 409, // P4/A2 T2: `credito` refused before the UPDATE; nothing was written.
+  // P4/A2 T7: `credito` refused before the UPDATE (no id, an id the synced catalog lacks as an
+  // active form with `due_date: true`, or that catalog unreadable); nothing was written.
+  credit_payment_type_required: 400,
+  credit_payment_type_invalid: 400,
+  payment_catalog_unavailable: 503,
   // Only after the guarded `UPDATE` matched no row (or the follow-up read failed): nothing was written.
   storage_unavailable: 503,
   ...Object.fromEntries(Object.entries(GUARD_REFUSALS).map(([code, [status]]) => [code, status])),
@@ -670,10 +674,19 @@ export const describeCatalogMappingChange: AuditDescriber = ({ request, status, 
   const body = asRecord(response);
   const versionFrom = asRecord(request).version;
   if (status === 200) {
-    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version } };
+    return { ...base, outcome: "ok", code: "saved", detail: { versionFrom, versionTo: body.version, ...paymentModeChange(body) } };
   }
   return describeConfigRefusal(CATALOG_MAPPING_REFUSALS, { ...base, detail: { versionFrom } }, status, body);
 };
+
+/** P4/A2 T7 (plan §2.3): previous and new payment mode / credit id, only when the 200 shows a change. */
+function paymentModeChange(body: Record<string, unknown>): Record<string, unknown> {
+  if (!("previousInvoicePaymentMode" in body)) return {};
+  const from = { mode: body.previousInvoicePaymentMode, id: body.previousCreditPaymentTypeId ?? null };
+  const to = { mode: body.invoicePaymentMode, id: body.creditPaymentTypeId ?? null };
+  if (from.mode === to.mode && from.id === to.id) return {};
+  return { paymentModeFrom: from.mode, paymentModeTo: to.mode, creditPaymentTypeIdFrom: from.id, creditPaymentTypeIdTo: to.id };
+}
 
 /** `config.emission_mode` (§7.2-A1): the mode now in force, as the 200 echoes it. */
 export const describeEmissionModeChange: AuditDescriber = ({ status, response }) => {

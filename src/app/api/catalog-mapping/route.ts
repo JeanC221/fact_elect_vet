@@ -6,6 +6,7 @@ import { requireAdmin, requireSession } from "@/services/routeGuard";
 import { withAudit } from "@/services/withAudit";
 import { describeCatalogMappingChange } from "@/mappers/auditEvent";
 import { opaqueError } from "@/services/routeErrors";
+import { readCatalog } from "@/services/siigoCatalogStore";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,40 @@ interface CatalogMappingRow {
   invoice_payment_mode: string | null;
   credit_payment_type_id: number | null;
   updated_at: Date;
+}
+
+/** The PUT's RETURNING also carries the pre-image of the two payment-mode columns (self-joined `old`). */
+interface SavedCatalogMappingRow extends CatalogMappingRow {
+  previous_invoice_payment_mode?: string | null;
+  previous_credit_payment_type_id?: number | null;
+}
+
+const refusal = (status: number, code: string, message: string) =>
+  NextResponse.json({ error: { code, message } }, { status });
+
+/**
+ * P4/A2 T7 (plan §2.3) — `credito` is saved only with an emittable credit form:
+ * in the synced Siigo catalog (`siigo_catalog`, from `/v1/payment-types?document_type=FV`),
+ * active and with `due_date: true` ([DOC] `API_SIIGO_REFERENCIA_COMPLETA.md:1003`:
+ * the flag that makes `payments[].due_date` mandatory). A catalog never synced
+ * (empty) has no such form. Unreadable catalog ⇒ 503: nothing is saved.
+ */
+async function refuseCreditSetting(id: number | null | undefined): Promise<NextResponse | null> {
+  if (id === null || id === undefined) {
+    return refusal(400, "credit_payment_type_required", "Elija la forma de pago de crédito en Siigo antes de guardar «Crédito». No se guardó nada.");
+  }
+  let paymentTypes;
+  try {
+    paymentTypes = (await readCatalog(getPool())).paymentTypes;
+  } catch (err) {
+    console.error("[catalog-mapping] no se pudo leer siigo_catalog; el modo crédito no se guarda.", err);
+    return refusal(503, "payment_catalog_unavailable", "No se pudo leer el catálogo de Siigo guardado en el servidor. No se guardó nada; reintente en unos minutos.");
+  }
+  const form = paymentTypes.find((t) => t.id === id);
+  if (!form || form.active === false || form.due_date !== true) {
+    return refusal(400, "credit_payment_type_invalid", "La forma de pago elegida no está activa con fecha de vencimiento en el catálogo de Siigo. Sincronice el catálogo y elija otra. No se guardó nada.");
+  }
+  return null;
 }
 
 function rowToMapping(row: CatalogMappingRow): CatalogMapping {
@@ -120,27 +155,33 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: { code: "invalid_payload", message: `Mapeo inválido: ${detail}` } }, { status: 400 });
   }
   const next = parsed.data;
-  // P4/A2 T2 (plan §2.3): the credit mode cannot be saved until T7 validates its
-  // payment type against the synced Siigo catalog. Until then the UPDATE below
-  // never writes the two columns, so they stay at 'contado' / NULL.
-  if (next.invoicePaymentMode === "credito" || next.creditPaymentTypeId != null) {
-    return NextResponse.json(
-      { error: { code: "payment_mode_not_available", message: "La factura a crédito todavía no está disponible. No se guardó nada; mantenga «Contado»." } },
-      { status: 409 },
-    );
+  // P4/A2 T7 (plan §2.3): `credito` only with a validated credit form.
+  if (next.invoicePaymentMode === "credito") {
+    const refused = await refuseCreditSetting(next.creditPaymentTypeId);
+    if (refused) return refused;
   }
 
   const pool = getPool();
 
   let updateResult;
   try {
-    updateResult = await pool.query<CatalogMappingRow>(
-      `UPDATE catalog_mapping
+    // P4/A2 T7: `$9` absent (a mapping saved before A2, or one `reconcileMapping`
+    // rebuilt without the fields) keeps the saved mode — never a silent reset to
+    // 'contado'. The id is written only with 'credito' (validated above): back to
+    // 'contado' always saves and keeps the id, so signal 1 (T4) still recognises
+    // the credit invoices already emitted. `old` is the pre-image for the audit.
+    updateResult = await pool.query<SavedCatalogMappingRow>(
+      `UPDATE catalog_mapping AS c
        SET items = $1, payments = $2, document_type_id = $3, credit_note_document_type_id = $4, seller_id = $5,
            default_city = $7, default_fiscal_responsibility = $8,
-           version = version + 1, updated_at = now()
-       WHERE id = 1 AND version = $6
-       RETURNING ${COLUMNS}`,
+           invoice_payment_mode = COALESCE($9::text, c.invoice_payment_mode),
+           credit_payment_type_id = CASE WHEN $9::text = 'credito' THEN $10::integer ELSE c.credit_payment_type_id END,
+           version = c.version + 1, updated_at = now()
+       FROM catalog_mapping AS old
+       WHERE c.id = 1 AND old.id = 1 AND c.version = $6
+       RETURNING ${COLUMNS.split(", ").map((col) => `c.${col}`).join(", ")},
+                 old.invoice_payment_mode AS previous_invoice_payment_mode,
+                 old.credit_payment_type_id AS previous_credit_payment_type_id`,
       [
         JSON.stringify(next.items),
         JSON.stringify(next.payments),
@@ -150,6 +191,8 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
         next.version,
         next.defaultCity ?? null,
         next.defaultFiscalResponsibility ?? null,
+        next.invoicePaymentMode ?? null,
+        next.invoicePaymentMode === "credito" ? next.creditPaymentTypeId : null,
       ],
     );
   } catch (err) {
@@ -157,7 +200,14 @@ async function putCatalogMapping(req: NextRequest): Promise<NextResponse> {
   }
 
   if (updateResult.rowCount && updateResult.rowCount > 0) {
-    return NextResponse.json(rowToMapping(updateResult.rows[0]));
+    const row = updateResult.rows[0];
+    // The two `previous*` fields feed the audit event (plan §2.3); the mapping
+    // schema strips them wherever the client parses or stores the 200.
+    return NextResponse.json({
+      ...rowToMapping(row),
+      previousInvoicePaymentMode: row.previous_invoice_payment_mode,
+      previousCreditPaymentTypeId: row.previous_credit_payment_type_id,
+    });
   }
 
   try {
