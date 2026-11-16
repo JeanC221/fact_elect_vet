@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert } from "lucide-react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -26,7 +26,7 @@ import {
 } from "@/mappers/invoiceHistory";
 import { type AnnulmentReason } from "@/mappers/creditNote";
 import { generateIdempotencyKey, SiigoApiError } from "@/services/siigoApi";
-import { findUnmappedItems } from "@/mappers/provetToSiigo";
+import { findUnmappedItems, type UnmappedItem } from "@/mappers/provetToSiigo";
 import {
   translateSiigoError,
   retryWithBackoff,
@@ -58,6 +58,9 @@ import { useInvoiceEmission } from "@/hooks/useInvoiceEmission";
 import { useQueueStatePoll } from "@/hooks/useQueueStatePoll";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { partitionQueueRows } from "@/mappers/queueStateWire";
+import { rowEmitReadiness, type EmitReadiness } from "@/mappers/quickEmitReadiness";
+import { IDLE, stepDirectConfirm, type DirectConfirmAction, type DirectConfirmState } from "@/mappers/directConfirmState";
+import type { QueueDirect, RowFocus } from "@/components/QueueRowActions";
 
 type Tab = "queue" | "history" | "creditNotes";
 
@@ -72,7 +75,7 @@ function ToastIcon({ tone }: { tone: ToastTone }) {
 }
 
 export default function HomePage() {
-  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, siigoIndex, verifiedInvoicedIds, verifiedPollSeq, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
+  const { rows, isInitialLoading, isRefreshing, fetchError: queueFetchError, lastOkAt, syncWindowDays, queueStateStatus, siigoIndex, verifiedInvoicedIds, verifiedPollSeq, directEmission, mergeQueueState, clearFetchError, handleRefresh } = useConsultationQueue();
   const [tab, setTab] = useState<Tab>("queue");
   // T16 (Q2/Q3): en un celular la app solo consulta — sin emitir, anular ni notas crédito, y sin la pestaña Notas crédito.
   const readOnly = useIsReadOnlyViewport();
@@ -86,6 +89,9 @@ export default function HomePage() {
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => setIsAdmin(document.cookie.split("; ").some((c) => c === "vet_role=admin")), []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Plan D · D6 (§5): the field the queue's grey note pointed at; only for the drawer opened from it.
+  const [drawerFocus, setDrawerFocus] = useState<RowFocus | undefined>(undefined);
+  const openDrawer = useCallback((id: string, focus?: RowFocus) => { setDrawerFocus(focus); setSelectedId(id); }, []);
   // T5 soft lock: advisory warning only, never gates emission (editLockStore is not imported by any fiscal route).
   const editLock = useEditLock(selectedId);
   const [toast, setToast] = useState<{ tone: ToastTone; title: string; detail?: string } | null>(null);
@@ -244,18 +250,139 @@ export default function HomePage() {
   const listedIds = useMemo(() => queueView.rows.map((r) => r.id), [queueView.rows]);
   // Queue mark «Falta mapear»: the same check as the drawer, per row (pure, no calls). Silent until the Siigo catalog is
   // loaded: with an empty catalog every line would read «sin mapear» and the mark would lie.
+  // Plan D · D6: the lists themselves feed the direct reading too (one `findUnmappedItems` per row).
+  const unmappedLists = useMemo(() => {
+    const out = new Map<string, UnmappedItem[]>();
+    for (const row of queueView.rows) if (row.items.length > 0 || row.total > 0) out.set(row.id, findUnmappedItems(row.items, { mapping, siigoProducts, fallbackItemCode }));
+    return out;
+  }, [queueView.rows, mapping, siigoProducts, fallbackItemCode]);
   const unmappedByRow = useMemo(() => {
     const out = new Map<string, number>();
     if (siigoProducts.length === 0) return out;
-    for (const row of queueView.rows) {
-      if (row.items.length === 0 && row.total <= 0) continue;
-      const n = findUnmappedItems(row.items, { mapping, siigoProducts, fallbackItemCode }).length;
-      if (n > 0) out.set(row.id, n);
-    }
+    for (const [id, list] of unmappedLists) if (list.length > 0) out.set(id, list.length);
     return out;
-  }, [queueView.rows, mapping, siigoProducts, fallbackItemCode]);
+  }, [unmappedLists, siigoProducts]);
 
   useQueueStatePoll({ openId: selectedId, pageIds: listedIds, pageEnabled: tab === "queue", onStates: mergeQueueState });
+
+  // ── Plan D · D6 — «Facturar directo» (`docs/PLAN_FACTURAR_DIRECTO.md` §2–§6) ──
+  // On only with both switches: Vercel's variable (meta.directEmission) and Ajustes → Mapeo. Off = the queue of before.
+  const directOn = directEmission && mapping?.directEmissionEnabled === true;
+  // E-08 / §6: a DIAN rejection of this tab is held locally (D9) until the queue drops the row, even after the drawer closes.
+  const [rejectedHolds, setRejectedHolds] = useState<ReadonlyMap<string, TranslatedError>>(() => new Map());
+  // A row just emitted from here stays listed until the refresh lands: no second «Facturar» on it meanwhile (D25, silent).
+  const [justEmitted, setJustEmitted] = useState<string | null>(null);
+  // One reading per listed row, from the drawer's own rule (D1). The same inputs the drawer gets (§2.1).
+  const readings = useMemo(() => {
+    const out = new Map<string, EmitReadiness>();
+    if (!directOn) return out;
+    for (const row of queueView.rows) {
+      out.set(row.id, rowEmitReadiness(row, {
+        gate: options.gate, fallbackItemCode, unmappedItems: unmappedLists.get(row.id) ?? [], isSubmitting: row.id === justEmitted, documentTypeId: options.documentTypeId, sellerId: options.sellerId,
+        defaultCity: mapping?.defaultCity, defaultFiscalResponsibility: mapping?.defaultFiscalResponsibility, paymentMode: mapping?.invoicePaymentMode,
+        viewOnly: readOnly, emissionBlocked: emissionHolds.has(row.id), rejected: rejectedHolds.has(row.id),
+      }));
+    }
+    return out;
+  }, [directOn, queueView.rows, unmappedLists, justEmitted, mapping, fallbackItemCode, options.gate, options.documentTypeId, options.sellerId, readOnly, emissionHolds, rejectedHolds]);
+  // §4.1: one confirmation per tab. The ref is the synchronous truth (a double click must see `emitting` at once).
+  const [confirm, setConfirm] = useState<DirectConfirmState>(IDLE);
+  const confirmRef = useRef<DirectConfirmState>(IDLE);
+  const readingsRef = useRef(readings);
+  useEffect(() => { readingsRef.current = readings; }, [readings]);
+  // The emission whose outcome the page still has to act on (§6): drawer path or direct.
+  const awaiting = useRef<{ id: string; origin: "drawer" | "direct"; signature?: string; next?: string | null } | null>(null);
+  // §4.3: the row whose action gets the focus once this one leaves — read in the DOM order at confirm time (the refresh may land first).
+  const nextCell = (id: string): string | null => {
+    const cells = [...document.querySelectorAll<HTMLElement>("[data-direct-cell]")].map((el) => el.dataset.directCell ?? "");
+    const at = cells.indexOf(id);
+    return at >= 0 ? cells[at + 1] ?? cells[at - 1] ?? null : null;
+  };
+  const setConfirmState = useCallback((next: DirectConfirmState) => { confirmRef.current = next; setConfirm(next); }, []);
+  const focusCell = (id: string) => setTimeout(() => document.querySelector<HTMLButtonElement>(`[data-direct-cell="${CSS.escape(id)}"] button:not([disabled])`)?.focus(), 0);
+  const dispatch = useCallback((action: DirectConfirmAction) => {
+    const { state, effect } = stepDirectConfirm(confirmRef.current, action);
+    if (state !== confirmRef.current) setConfirmState(state);
+    if (!effect) return;
+    const r = readingsRef.current.get(effect.id);
+    // The machine checked `ready` and the signature on this very reading; send exactly what the rule checked (§2).
+    if (!r) { console.error("[direct] confirmed row has no reading; nothing sent", effect.id); setConfirmState({ phase: "idle", last: { id: effect.id, reason: "gone" } }); return; }
+    awaiting.current = { id: effect.id, origin: "direct", signature: effect.signature, next: nextCell(effect.id) };
+    void submitInvoice({ consultationId: effect.id, detail: r.detail, origin: "direct" }, r.values).finally(() => {
+      const after = stepDirectConfirm(confirmRef.current, { type: "settled" }).state;
+      if (after !== confirmRef.current) setConfirmState(after);
+    });
+  }, [setConfirmState, submitInvoice]);
+  // Every poll, filter or switch re-reads the rows: a changed signature, a row no longer ready or gone cancels (§4.1).
+  useEffect(() => { dispatch({ type: "rowsChanged", readings }); }, [readings, dispatch]);
+  const confirmingId = confirm.phase === "confirming" ? confirm.id : null;
+  // Page-level cancellations: another tab, the drawer, phone view, session expired (§4.1); also checked when a confirmation starts.
+  useEffect(() => {
+    if (tab !== "queue") dispatch({ type: "cancel", reason: "tab" });
+    else if (selectedId !== null) dispatch({ type: "cancel", reason: "drawer" });
+    else if (readOnly) dispatch({ type: "cancel", reason: "mobile" });
+    else if (sessionExpired) dispatch({ type: "cancel", reason: "session" });
+  }, [tab, selectedId, readOnly, sessionExpired, dispatch, confirmingId]);
+  // Esc, or a click / focus outside the row's action cell, cancels; Esc gives the focus back to its «Facturar» (§4.1, §4.3).
+  useEffect(() => {
+    if (!confirmingId) return;
+    const inside = (t: EventTarget | null) => t instanceof Element && t.closest(`[data-direct-cell="${CSS.escape(confirmingId)}"]`) !== null;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { dispatch({ type: "cancel", reason: "user" }); focusCell(confirmingId); } };
+    const onOutside = (e: Event) => { if (!inside(e.target)) dispatch({ type: "cancel", reason: "user" }); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onOutside);
+    document.addEventListener("focusin", onOutside);
+    return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onOutside); document.removeEventListener("focusin", onOutside); };
+  }, [confirmingId, dispatch]);
+  // §4.3: after a direct success the row leaves the list; the focus goes to the next row's action, else the search box.
+  const focusAfter = useRef<{ gone: string; next: string | null } | null>(null);
+  useEffect(() => {
+    const f = focusAfter.current;
+    if (!f || readings.has(f.gone)) return;
+    focusAfter.current = null;
+    setJustEmitted((cur) => (cur === f.gone ? null : cur));
+    // Only the focus the removed row took with it: never pull it from where the person went meanwhile.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const next = f.next ? document.querySelector<HTMLElement>(`[data-direct-cell="${CSS.escape(f.next)}"] button:not([disabled])`) : null;
+    (next ?? document.querySelector<HTMLElement>('input[placeholder="Cliente, paciente o n.º de consulta"]'))?.focus();
+  }, [readings]);
+  // §6: what the page does once an emission answered. Errors of a direct emission open that row's drawer with the error
+  // (it lives in the hook, so it survives the drawer's reset); F.8 opens its dialog; a rejection is held (D9).
+  useEffect(() => {
+    const a = awaiting.current;
+    if (!a || isSubmitting) return;
+    if (externalMatch) return; // F.8: the dialog decides; the re-send sets `awaiting` again.
+    awaiting.current = null;
+    if (translatedError?.code === "rejected") setRejectedHolds((prev) => new Map(prev).set(a.id, translatedError));
+    if (a.origin !== "direct") return;
+    if (translatedError || emissionHolds.has(a.id)) { openDrawer(a.id); return; }
+    focusAfter.current = { gone: a.id, next: a.next ?? null };
+    setJustEmitted(a.id);
+  }, [isSubmitting, translatedError, externalMatch, emissionHolds, openDrawer]);
+  // F.8 «Emitir de todos modos» on a direct emission: re-read the row first; a changed or no longer ready row is not sent (§2.1).
+  const resendDirectMatch = useCallback((names: string[]) => {
+    const pending = externalMatch;
+    if (!pending) return;
+    const id = pending.target.consultationId;
+    const r = readingsRef.current.get(id);
+    const signature = awaiting.current?.id === id ? awaiting.current.signature : undefined;
+    if (!r || r.kind !== "ready" || r.signature !== signature) {
+      awaiting.current = null;
+      clearExternalMatch();
+      setConfirmState({ phase: "idle", last: { id, reason: r && r.kind === "ready" ? "changed" : "not_ready" } });
+      return;
+    }
+    setConfirmState({ phase: "emitting", id, signature: r.signature });
+    void submitInvoice({ consultationId: id, detail: r.detail, origin: "direct" }, r.values, names).finally(() => {
+      if (confirmRef.current.phase === "emitting") setConfirmState(IDLE);
+    });
+  }, [externalMatch, clearExternalMatch, setConfirmState, submitInvoice]);
+  const direct: QueueDirect | undefined = directOn ? {
+    paymentMode: mapping?.invoicePaymentMode ?? "contado", readings, state: confirm, retryAttempt,
+    onFacturar: (id) => dispatch({ type: "ask", id, reading: readings.get(id) }),
+    onConfirm: (id) => dispatch({ type: "confirm", id, reading: readingsRef.current.get(id) }),
+    onCancel: () => { const id = confirmRef.current.phase === "confirming" ? confirmRef.current.id : null; dispatch({ type: "cancel", reason: "user" }); if (id) focusCell(id); },
+  } : undefined;
 
   const handleDownload = useCallback(async (invoiceId: string, format: "pdf" | "xml") => {
     setBusyDownload({ invoiceId, format });
@@ -436,13 +563,16 @@ export default function HomePage() {
   // The drawer's path: the consultation and detail open right now (an F.8 re-send reads them again, as before D3).
   const handleSubmit = useCallback(async (values: QuickEditFormValues, confirmedExternalMatches?: string[]) => {
     if (!selectedId) return;
+    awaiting.current = { id: selectedId, origin: "drawer" };
     await submitInvoice({ consultationId: selectedId, detail: selectedDetail, origin: "drawer" }, values, confirmedExternalMatches);
   }, [selectedId, selectedDetail, submitInvoice]);
 
-  const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); resetEmission(); } }, [isSubmitting, resetEmission]);
+  const handleClose = useCallback(() => { if (!isSubmitting) { setSelectedId(null); setDrawerFocus(undefined); resetEmission(); } }, [isSubmitting, resetEmission]);
   const handleQuickAction = useCallback((action: QuickAction) => { if (action.startsWith("edit_")) clearEmissionError(); }, [clearEmissionError]);
 
   const emissionHeld = selectedId !== null && emissionHolds.has(selectedId);
+  // E-08: the drawer of a consultation this tab saw rejected keeps saying so after a close (D9), never «Emitir» again.
+  const drawerError = translatedError ?? (selectedId !== null ? rejectedHolds.get(selectedId) ?? null : null);
 
   // T16: si la ventana pasa a modo consulta (p. ej. se gira el celular) con un panel de emisión, anulación o nota crédito abierto, se cierra
   // (sin tocar uno que está enviando: ese termina y se ve al volver).
@@ -490,7 +620,7 @@ export default function HomePage() {
         <ErrorBanner error={historyWarning} retryAttempt={0} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={() => setHistoryWarning(null)} />
         <ErrorBanner error={selectedId !== null ? null : displayError} retryAttempt={selectedId !== null ? 0 : retryAttempt} maxRetries={5} onQuickAction={handleQuickAction} onDismiss={handleDismissError} onRetry={() => void handleRefresh()} isAdmin={isAdmin} />
         {tab === "queue" && (
-          <ConsultationQueue rows={queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={(id) => setSelectedId(id)} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
+          <ConsultationQueue rows={queueView.rows} unmappedByRow={unmappedByRow} siigoIndex={siigoIndex} hiddenInvoiced={queueView.hiddenInvoiced} stateUnverified={queueView.unverified && queueStateStatus !== null} isRefreshing={isRefreshing} isInitialLoading={isInitialLoading} disableActions={disableActions} onRefresh={handleRefreshConsultations} syncWindowDays={syncWindowDays} onInvoiceClick={openDrawer} direct={direct} onShowHistory={() => setTab("history")} isAdmin={isAdmin} refreshSeconds={Math.round(resolvePollMs() / 1000)} listAsOf={queueFetchError && "kind" in queueFetchError ? lastOkAt : null} connectionIssue={!!queueFetchError && "kind" in queueFetchError} />
         )}
         {tab === "creditNotes" && (
           <CreditNoteQueuePanel data={cnQueue} isLoading={cnLoading} loadError={cnLoadError} onRefresh={() => void loadCreditNoteQueue()} onEmit={(item) => { setCnError(null); setCnTarget(item); }} context={cnRowContext} onGoToInvoice={handleCnGoToInvoice} onGoToQueue={() => setTab("queue")} />
@@ -498,12 +628,12 @@ export default function HomePage() {
         {tab === "history" && (
           <InvoiceHistory entries={history} rows={rows} total={historyPage.total} page={historyPage.page} pageSize={historyPage.pageSize} status={historyPage.status} search={historyPage.search} sort={historyPage.sort} onPageChange={historyPage.setPage} onPageSizeChange={historyPage.setPageSize} onStatusChange={historyPage.setStatus} onSearchChange={historyPage.setSearch} onSort={historyPage.toggleSort} isLoading={historyPage.isLoading && !historyPage.hasLoaded} isRefreshing={historyPage.isLoading && historyPage.hasLoaded} loadError={historyPage.error} onRetry={() => void historyPage.reload()} loadedAt={historyPage.loadedAt} onClearFilters={() => { historyPage.setStatus("All"); historyPage.setSearch(""); }} notice={historyPage.notice} busyDownload={busyDownload} onDownload={handleDownload} onAnnul={readOnly ? undefined : handleAnnul} onViewSnapshot={setSnapshotTarget} onCheckDian={readOnly ? undefined : handleCheckDian} onConfirmReceipt={readOnly ? undefined : handleConfirmReceipt} busyDianCheck={busyDianCheck} />
         )}
-        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={translatedError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={translatedError && showsOutcomeUnknownText(translatedError.code) ? null : translatedError?.detail ?? null} errorCode={translatedError?.code ?? null} errorSeverity={translatedError?.severity} errorQuickAction={translatedError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} />}
+        {!readOnly && <QuickEditDrawer detail={selectedDetail} isSubmitting={isSubmitting} errorMessage={drawerError?.message ?? (emissionHeld ? EMISSION_OUTCOME_UNKNOWN_MESSAGE : null)} errorDetail={drawerError && showsOutcomeUnknownText(drawerError.code) ? null : drawerError?.detail ?? null} errorCode={drawerError?.code ?? null} errorSeverity={drawerError?.severity} errorQuickAction={drawerError?.quickAction} onQuickAction={handleQuickAction} retryAttempt={retryAttempt} maxRetries={5} isAdmin={isAdmin} emissionBlocked={emissionHeld} fallbackItemCode={options.fallbackItemCode} unmappedItems={unmappedItems} documentTypeId={options.documentTypeId} sellerId={options.sellerId} defaultCity={options.mapping?.defaultCity} defaultFiscalResponsibility={options.mapping?.defaultFiscalResponsibility} paymentMode={options.mapping?.invoicePaymentMode} gate={options.gate} isRetryingMode={isRetryingMode} onRetryMode={handleRetryMode} onClose={handleClose} onSubmit={handleSubmit} lock={editLock} rowState={selectedRow?.queueState ?? null} queueStateStatus={queueStateStatus} initialFocus={drawerFocus} />}
         <ExternalInvoiceMatchDialog
           matches={externalMatch?.matches ?? null}
           busy={isSubmitting}
-          onConfirm={(names) => { if (externalMatch) void (externalMatch.target.origin === "drawer" ? handleSubmit(externalMatch.values, names) : submitInvoice(externalMatch.target, externalMatch.values, names)); }}
-          onCancel={() => { if (!isSubmitting) clearExternalMatch(); }}
+          onConfirm={(names) => { if (externalMatch) { if (externalMatch.target.origin === "drawer") void handleSubmit(externalMatch.values, names); else resendDirectMatch(names); } }}
+          onCancel={() => { if (!isSubmitting) { clearExternalMatch(); awaiting.current = null; } }}
         />
         {!readOnly && <CreditNoteModal row={annulTarget} isSubmitting={isAnnulling} error={annulError} retryAttempt={annulRetryAttempt} maxRetries={5} onClose={() => { if (!isAnnulling) setAnnulTarget(null); }} onConfirm={handleAnnulConfirm} />}
         {!readOnly && <PartialCreditNoteDrawer item={cnTarget} original={cnOriginal} fallbackClient={cnQueueClient} isSubmitting={cnSubmitting} error={cnError} onClose={() => { if (!cnSubmitting) setCnTarget(null); }} onConfirm={(reason, obs) => void handlePartialCreditNoteConfirm(reason, obs)} />}
