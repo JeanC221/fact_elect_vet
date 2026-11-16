@@ -9,6 +9,7 @@ import {
   buildVoucherPayload,
   createClient,
   dueOf,
+  errorsOf,
   newIdempotencyKey,
   parseArgs,
   run,
@@ -131,6 +132,12 @@ describe("probar-p4-credito-sandbox — cupo", () => {
     });
     await expect(run(ARGS, SANDBOX_ENV, deps(f))).rejects.toThrow(/PUEDE existir.*NO se reintenta/);
     expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("errorsOf lee `errors` en minúscula (forma del 401 de /auth)", () => {
+    const body = { status: 401, errors: [{ code: "not_authorized", message: "Incorrect username or password", params: [] }] };
+    expect(errorsOf(body)).toBe("not_authorized: Incorrect username or password");
+    expect(errorsOf({ Errors: [{ Code: "invalid_total_payments", Message: "x" }] })).toBe("invalid_total_payments: x");
   });
 
   it("newIdempotencyKey cumple la ley de headers de Siigo", () => {

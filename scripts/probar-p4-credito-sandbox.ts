@@ -207,8 +207,10 @@ export function createClient(d: Deps & { max: number }) {
   };
 }
 
-function errorsOf(json: unknown): string {
-  const errs = isRec(json) && Array.isArray(json.Errors) ? json.Errors : isRec(json) ? [json] : [];
+/** Errores de Siigo: `Errors` en documentos, `errors` en `/auth` (medido 2026-11-16: 401 `not_authorized`). */
+export function errorsOf(json: unknown): string {
+  const list = isRec(json) ? (Array.isArray(json.Errors) ? json.Errors : Array.isArray(json.errors) ? json.errors : [json]) : [];
+  const errs = list;
   const parts = errs.filter(isRec).map((e) => `${String(e.Code ?? e.code ?? "?")}: ${String(e.Message ?? e.message ?? "")}${Array.isArray(e.Params) ? ` [${e.Params.join(", ")}]` : ""}`);
   return parts.length ? parts.join(" | ").slice(0, 800) : "(sin detalle)";
 }
