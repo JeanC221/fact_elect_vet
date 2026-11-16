@@ -391,7 +391,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D5b | Sonnet | No | ✅ | 2026-11-16 | este commit |
 | D6 | Opus | Sí | ✅ (Playwright 23/23 en navegador real, `/api/*` simulado) | 2026-11-16 | este commit |
 | D7 | Sonnet | No | ✅ código (textos `porRevisar`, falta «sí» de Jean) | 2026-11-16 | este commit |
-| D8 | Haiku | No | | | |
+| D8 | Haiku | No | ✅ (sesión Sonnet, superior al modelo del plan; lista de activación en §12) | 2026-11-16 | este commit |
 
 ## Preguntas abiertas para Jean
 

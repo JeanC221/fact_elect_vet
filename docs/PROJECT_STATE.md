@@ -1711,6 +1711,7 @@ Siigo/Provet reales.
 - **D5b ✅** (2026-11-16): selector «Facturar directo desde la cola» en Ajustes → Mapeo (`src/components/DirectEmissionSetting.tsx`): casilla (encender sin confirmar, apagar con franja en línea), texto fijo del plan, variable de Vercel apagada ⇒ deshabilitada con «No disponible en este servidor». Viaja con el mapeo y se guarda con «Guardar». Visible ya, pero inocuo hasta D6. Siguiente: D6 (Opus, `/code-review high`; Playwright).
 - **D6 ✅** (2026-11-16): cableado de «Facturar directo» en `page.tsx` (lecturas por fila, confirmación en línea, cancelaciones, error ⇒ cajón, F.8 con revalidación de firma, retención local de rechazo, foco) y `initialFocus` del cajón (el aviso abre el cajón en el campo). Visible solo con los dos interruptores encendidos (Vercel + Ajustes) y en crédito. Playwright 23/23 en navegador real. Siguiente: D7 (Sonnet; 👤 textos de ayuda).
 - **D7 ✅ código, textos por aprobar** (2026-11-16): 2 globos nuevos en `ayuda.ts` (`facturar-directo`, `revisar-y-facturar`) con `estado: "porRevisar"` (no se renderizan); borrador de pasos, rutina y aviso de hábito en `docs/ayuda/TEXTOS.md`. **👤 Falta el «sí» de Jean.** Siguiente: D8 (Haiku).
+- **D8 ✅** (2026-11-16): cierre documental; lista de activación publicada (ver `### Resolved — Plan D · D8`). Plan D sin código pendiente; falta el «sí» de D7 y el «mergea» de Jean.
 - **Test intermitente ✅** (2026-11-16): `receipt/route.test.ts` no esperaba los eventos de auditoría de `after()`; uno tardío del test anterior caía en el siguiente. `afterEach` los vacía, como los otros 10 archivos. 10 corridas completas en verde.
 
 ### Decisión de pagos — Fase P (2026-11-12)
@@ -3197,6 +3198,18 @@ already over. Both are queued for a splitting session.
 - **Reproducido a mano:** con un retraso de 50 ms en el `writeAuditEvent` falso, el test falla siempre con el evento `invalid_invoice_id` de más. Con el arreglo y el mismo retraso, pasa; el retraso se quitó.
 - **Arreglo:** `afterEach` vacía los eventos pendientes (`await Promise.allSettled(audit.inflight.splice(0))`), la misma forma que usan los otros 10 archivos de rutas con `after()` falso. Ninguna aserción cambió; nada saltado. Código de producción sin cambios.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` **10 corridas completas seguidas** en verde, 218 archivos ✔ (11 saltados), 5.647 tests ✔ (162 saltados) · `env -u NODE_ENV npx next build` ✔.
+
+### Resolved — Plan D · D8: cierre documental y activación (2026-11-16)
+- **Qué:** estado por tarea del plan al día (D0–D8 ✅; D7 con textos por aprobar). Lista de activación de `docs/PLAN_FACTURAR_DIRECTO.md` §12 publicada abajo. `docs/AUDIT_REPORT.md` §22.9 ya remitía al plan (D0); sin cambio.
+- **Código:** ninguno. `src/` sin cambios. Sesión Sonnet (el plan pide Haiku; superior, permitido).
+- **Lista de activación (👤 Jean, en este orden):**
+  1. Crédito de A2 activo en producción (hoy `contado`, V-11): sin eso el directo no habilita ninguna fila (V-4).
+  2. 👤 «sí» a los textos de D7 (globos a `"aprobado"`, pasos/rutina de `docs/ayuda/TEXTOS.md` a `ayuda.ts`) y que recepción lea la ayuda.
+  3. `DIRECT_EMISSION_ENABLED=true` en Vercel Producción (una vez; efecto en el siguiente despliegue). Con el interruptor de Ajustes apagado nada cambia.
+  4. El día de la primera factura real a crédito supervisada de A2: encender «Facturar directo desde la cola» en Ajustes → Mapeo (sin semana en Pruebas, P8).
+  5. Las 5 primeras facturas directas, supervisadas: comparar en Siigo Nube cliente, documento, correo y total con la franja; revisar `audit_events` por `origin` y 0 duplicadas.
+  6. Volver atrás: apagar el interruptor en Ajustes (rechazo inmediato; el botón desaparece en ≤ 60 s). La variable de Vercel queda como apagado de fondo.
+- **Pendiente:** merge de D3b y del resto del plan solo con el «mergea» de Jean (un merge a `main` despliega a producción). Plan D sin tareas de código pendientes.
 
 ### Resolved — Plan D · D7: ayuda para recepción (2026-11-16)
 - **Qué:** globos «Facturar» y «Revisar y facturar» añadidos al glosario como `porRevisar` (2 frases, estilo de `ayuda.test.ts`; el borrador del plan tenía 3 y se unió a 2). Los pasos de `cola`, `DIA_RECEPCION` y el aviso de hábito (R-E1) quedan como borrador en `docs/ayuda/TEXTOS.md`, **no** en `ayuda.ts`: esos campos no tienen estado propio y el texto aprobado de hoy sigue siendo verdad con el interruptor apagado.
