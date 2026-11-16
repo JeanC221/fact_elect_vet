@@ -1702,6 +1702,7 @@ Siigo/Provet reales.
 
 ### Plan D — «Facturar directo» desde la cola (2026-11-16)
 - **D0 ✅** (2026-11-16): plan `docs/PLAN_FACTURAR_DIRECTO.md` aprobado por Jean y registrado en el índice; `docs/AUDIT_REPORT.md` §22.9 marca E.3 y E.5–E.9 como sustituidas. Siguiente: D1 (Opus, `/code-review high`).
+- **D1 ✅** (2026-11-16): `rowEmitReadiness` (`src/mappers/quickEmitReadiness.ts`) envuelve `directEmissionBlockers`; `withPaymentMode` compartida por cajón y directo (V-3: en crédito una fila completa queda lista; en contado sigue D23). Sin cambio visible. Siguiente: D2 (Opus, `/code-review high`).
 
 ### Decisión de pagos — Fase P (2026-11-12)
 - 👤 La dueña eligió **solo factura electrónica**, con forma de pago **Crédito** y vencimiento el mismo día. El abono lo registra ella en Siigo Nube. Detalle y pendientes en `docs/AUDIT_REPORT.md` §20.12.
@@ -3181,6 +3182,18 @@ already over. Both are queued for a splitting session.
 - **Gates:** `tsc --noEmit` 0 · `vitest run` 215 archivos ✔ (11 saltados), 5.490 tests ✔ (162 saltados) · `next build` ✔. Solo documentación.
 - **`wc -l`:** no aplica (sin código).
 - **Pendiente 👤:** lista de activación (§12 del plan) y «mergea».
+
+### Resolved — Plan D · D1: lectura «¿lista?» y crédito en la regla (2026-11-16)
+- **Qué:** `src/mappers/quickEmitReadiness.ts` (nuevo, 88 líneas): `rowEmitReadiness(row, ctx)` ⇒ `kind` (`hidden`/`ready`/`blocked`), `blockers`, `reasons` (título del [Facturar] gris), `noteReasons` + `note` (§5: sin D1–D7/D15, sin « · use Revisar»/« en Revisar», unidos por « · » hasta `NOTE_MAX_CHARS` = 72 contando el «+N»; se calibra en D5), `focus` (primer bloqueador con `target`, `fiscal`), `summary` (total = `sumQuickEditItems`, nombre que lleva la factura, documento, correo, teléfono, etiqueta de crédito, modo), `signature` y el `detail`/`values` que comprobó la regla (D6 los envía sin reconstruirlos). Solo lee bloqueadores; ninguna condición nueva. `emissionEligibility.ts`: `withPaymentMode(values, mode)` exportada, `DirectContext.paymentMode`, `directEmissionBlockers` la aplica (V-3). `QuickEditDrawer.tsx:140` usa `withPaymentMode` (0 neto).
+- **Desvío del plan (§1.2):** `blockerNote` **no** cambia a «+N»: su literal («y N más») está en `emissionEligibility.test.ts`, que debe quedar verde sin editar. El «+N» vive en `rowNote` (archivo nuevo).
+- **Firma:** además de lo de §4.1 incluye el formulario sin tocar entero (mitades del nombre, dirección y ciudad por defecto de Ajustes, responsabilidad fiscal), comprobante, vendedor y producto de respaldo: cualquier cambio de Ajustes durante la confirmación la invalida.
+- **`ReadinessContext.unmappedItems` es obligatorio:** omitirlo no puede leerse como «todo mapeado».
+- **Tests:** `quickEmitReadiness.test.ts` (97): tabla compartida de 28 casos × crédito/contado contra el cajón renderizado (`ready` ⇔ cajón sin tocar habilitado y ninguna condición D1–D7/D28), hidden, blocked, nota, foco, resumen, firma. `emissionEligibility.test.ts` +3 al final (`withPaymentMode`, V-3, cajón en crédito), sin editar literales existentes. RED confirmado (módulo inexistente; V-3 2 rojos). 7 mutaciones a mano, todas detectadas.
+- **Evidence gate (§10 del plan):** 1) No es comportamiento de proveedor: es la regla interna del cajón (`emissionBlockers`), ya probada; el directo no inventa condiciones. 2) Lo nativo ya se usa (estado de Provet, `consultation.invoice` vía `queueState`, corte F.3, claim); el servidor conserva todos sus guards. 3) Notas crédito y `sum_total` negativo: medidos en el tenant real. Filas sin correo o consumidor final: posibles; frecuencia y fracción de filas `ready`: **No lo sé** (se cuenta en la UI al activar). 4) Falso «no lista»: se usa el cajón (un clic). Falso «lista»: sale a la DIAN una factura con datos no revisados; en crédito no se anula desde la app. Por eso la franja de §6 y el foco en [Cancelar] (D5/D6).
+- **`/code-review high`:** 6 hallazgos; 5 corregidos (nombre del resumen, `unmappedItems` obligatorio, firma con Ajustes, `detail`/`values` expuestos, `rowNote` O(n)); 1 omitido (dedup compartido con `blockerNote`: no cabe en `emissionEligibility.ts` ≤ 150).
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 216 archivos ✔ (11 saltados), 5.590 tests ✔ (162 saltados) · `env -u NODE_ENV npx next build` ✔.
+- **`wc -l` (antes → después):** `emissionEligibility.ts` 145 → 149 · `QuickEditDrawer.tsx` 594 → 594 · `quickEmitReadiness.ts` nuevo 88. Sin tocar: `ConsultationQueue.tsx` 575, `page.tsx` 632, `QueueCells.tsx` 94, `paymentMode.ts` 147, `catalogMapping.ts` 575, `auditEvent.ts` 826.
+- **Pendiente:** ninguno de D1. Siguiente: D2 (Opus).
 
 ### Resolved — Plan D · D0: registro del plan (2026-11-16)
 - **Qué:** `docs/PLAN_FACTURAR_DIRECTO.md` (aprobado por Jean, con sus respuestas P1–P8) queda registrado en `docs/README.md`. `docs/AUDIT_REPORT.md` §22.9: E.3 y E.5–E.9 sustituidas por el plan D; E-01 y E-02 marcadas como reemplazadas; E.1, E.2, E.4 y E.10 reutilizadas. Estado de D0 en la tabla de ejecución del plan.

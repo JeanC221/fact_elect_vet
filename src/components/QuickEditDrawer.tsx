@@ -14,12 +14,12 @@ import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
-import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced } from "@/mappers/emissionEligibility";
+import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced, withPaymentMode } from "@/mappers/emissionEligibility";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { CreditPaymentField } from "./CreditModeParts";
-import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import { ReconciliationBar } from "./ReconciliationBar";
 import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
@@ -137,7 +137,7 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [typed, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   // P4/A2 · T9: in credit mode the method is the fixed label of the history row (never decides: the server does, T6), so an empty Provet method blocks nothing.
-  const values: QuickEditFormValues = paymentMode === "credito" ? { ...typed, paymentMethod: CREDIT_PAYMENT_LABEL } : typed;
+  const values: QuickEditFormValues = withPaymentMode(typed, paymentMode);
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);

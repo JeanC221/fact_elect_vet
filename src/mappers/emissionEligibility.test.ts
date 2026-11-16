@@ -5,7 +5,7 @@ import { QuickEditDrawer } from "@/components/QuickEditDrawer";
 import { buildQuickEditDetailFromQueueRow, type ConsultationQueueRow, type QuickEditDetail, type QuickEditFormValues } from "@/mappers/consultationQueue";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import type { QueueStateWire } from "@/mappers/queueStateWire";
-import { blockerNote, directEmissionBlockers, emissionBlockers, initialValues, type Blocker, type BlockerCode, type DirectContext, type EmissionInput } from "@/mappers/emissionEligibility";
+import { blockerNote, directEmissionBlockers, emissionBlockers, initialValues, withPaymentMode, type Blocker, type BlockerCode, type DirectContext, type EmissionInput } from "@/mappers/emissionEligibility";
 
 /**
  * E.1 (`docs/AUDIT_REPORT.md` §22.1, §22.9). One rule for the drawer's «Emitir» and the queue's
@@ -298,5 +298,24 @@ describe("shared case table (E.1 acceptance)", () => {
 
   it("the drawer opened on a queue row cannot emit untouched either (no payment method until P)", () => {
     expect(drawerCanSubmit({ name: "row", detail: buildQuickEditDetailFromQueueRow(row()), props: {} })).toBe(false);
+  });
+});
+
+describe("withPaymentMode — the drawer's credit substitution, shared with the direct rule (Plan D · D1, V-3)", () => {
+  it("credit fixes the method to the A2 label; cash and no mode leave the form as typed (never a default)", () => {
+    const v = initialValues(detail({ paymentMethod: "" }));
+    expect(withPaymentMode(v, "credito")).toEqual({ ...v, paymentMethod: "Crédito" });
+    expect(withPaymentMode(v, "contado")).toBe(v);
+    expect(withPaymentMode(v, undefined)).toBe(v);
+  });
+
+  it("V-3: in credit a complete row has no blocker; in cash it keeps D23", () => {
+    expect(directEmissionBlockers(row(), { ...CTX, paymentMode: "credito" })).toEqual([]);
+    expect(codes(directEmissionBlockers(row(), { ...CTX, paymentMode: "contado" }))).toEqual(["D23"]);
+  });
+
+  it("credit: the drawer opened on a queue row emits untouched, as the direct rule says", () => {
+    const c = { name: "row credit", detail: buildQuickEditDetailFromQueueRow(row()), props: { paymentMode: "credito" } };
+    expect(drawerCanSubmit(c)).toBe(true);
   });
 });
