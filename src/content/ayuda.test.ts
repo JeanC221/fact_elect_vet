@@ -144,9 +144,19 @@ describe("ayuda · lo que se dice sale tal cual en pantalla", () => {
 });
 
 describe("ayuda · textos por revisar", () => {
-  it("lista las pendientes de aprobación de Jean (hoy: ninguna; pagos aprobada el 2026-11-16)", () => {
+  it("lista las pendientes de aprobación de Jean (hoy: los 2 globos de Facturar directo, Plan D · D7)", () => {
     // Si esta lista cambia, cambió lo que se oculta al personal: avísele a Jean.
-    expect(pendientesDeRevision()).toEqual([]);
+    expect(pendientesDeRevision()).toEqual(["termino:facturar-directo", "termino:revisar-y-facturar"]);
+  });
+
+  it("Plan D · D7: los globos nuevos existen, están «porRevisar» y no salen en la cola", () => {
+    const cola = PANTALLAS.find((p) => p.id === "cola")!;
+    for (const id of ["facturar-directo", "revisar-y-facturar"]) {
+      expect(terminoPorId(id)?.estado, id).toBe("porRevisar");
+      expect(terminosVisibles({ ...cola, terminos: [id] }).map((t) => t.id)).toEqual([]);
+    }
+    expect(terminoPorId("facturar-directo")?.globo).toBe("Emite enseguida y pide confirmar en la misma fila. Esc cancela.");
+    expect(terminoPorId("revisar-y-facturar")?.globo).toBe("Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.");
   });
 
   it("un término «porRevisar» no sale en las listas de la pantalla", () => {

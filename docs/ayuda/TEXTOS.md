@@ -219,6 +219,31 @@ pago sin confirmar»).
 
 ---
 
+# BORRADOR · Facturar directo (Plan D · D7) — **pendiente del «sí» de Jean**
+
+Estado en `src/content/ayuda.ts`: solo los 2 globos nuevos del glosario existen, con `estado: "porRevisar"` (no se renderizan). Los demás textos de abajo **no están** en `ayuda.ts`: la pantalla `cola` y `DIA_RECEPCION` siguen aprobados con el texto de hoy, que sigue siendo verdad con el interruptor apagado. Con el «sí» de Jean: pasar los 2 globos a `"aprobado"`, reemplazar los pasos de `cola` y `DIA_RECEPCION` por lo de abajo, y actualizar `ayuda.test.ts` (lista de pendientes) en el mismo cambio.
+
+**Cola → Cómo se usa (reemplaza el paso 3)**
+- Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.
+- Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.
+- **Revisar y facturar** abre el panel siempre, esté lista o no.
+
+**Su día en 4 pasos → paso 3**
+- Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).
+
+**Aviso de cambio de hábito (R-E1):** **Facturar** ya no abre el panel en las filas listas.
+
+**Nota para contado (P1):** en contado la fila muestra solo **Revisar y facturar**; no hay forma de pago por defecto.
+
+**Globos (en `ayuda.ts`, `porRevisar`)**
+
+| Término | Globo |
+|---|---|
+| **Facturar** ⚑ | Emite enseguida y pide confirmar en la misma fila. Esc cancela. |
+| **Revisar y facturar** ⚑ | Falta un dato o hay algo que revisar. Se corrige y se emite en el panel. |
+
+---
+
 # GLOSARIO · globos de los «?» (máx. 2 frases)
 
 | Término | Globo |

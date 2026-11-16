@@ -350,6 +350,9 @@ export const GLOSARIO: AyudaTermino[] = [
   { id: "factura-credito", termino: "Factura a crédito", globo: "El cliente paga como siempre; la factura sale «a crédito» con vencimiento ese mismo día. El pago se registra después con un recibo de abono en Siigo Nube.", estado: "aprobado", fiscal: true },
   { id: "recibo-hecho", termino: "Recibo hecho", globo: "Púlselo cuando el recibo de abono ya esté en Siigo Nube. Quita el aviso y no cambia nada en Siigo.", estado: "aprobado", fiscal: true },
   { id: "forma-sin-confirmar", termino: "Forma de pago sin confirmar", globo: "La app no sabe si esa factura salió de contado o a crédito. Por eso no se anula aquí: avise a administración.", estado: "aprobado", fiscal: true },
+  // Plan D · D7 — borrador de docs/PLAN_FACTURAR_DIRECTO.md §9. «porRevisar» (no se renderiza) hasta el «sí» de Jean.
+  { id: "facturar-directo", termino: "Facturar", globo: "Emite enseguida y pide confirmar en la misma fila. Esc cancela.", estado: "porRevisar", fiscal: true },
+  { id: "revisar-y-facturar", termino: "Revisar y facturar", globo: "Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.", estado: "porRevisar", fiscal: true },
   { id: "puesto", termino: "Puesto", globo: "Cada computador que usa la app a la vez.", estado: "aprobado", fiscal: false },
 ];
 

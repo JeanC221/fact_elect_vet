@@ -390,7 +390,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D5 | Sonnet | No | ✅ (sin medir a 1366 px: lo mide D6) | 2026-11-16 | este commit |
 | D5b | Sonnet | No | ✅ | 2026-11-16 | este commit |
 | D6 | Opus | Sí | ✅ (Playwright 23/23 en navegador real, `/api/*` simulado) | 2026-11-16 | este commit |
-| D7 | Sonnet | No | | | |
+| D7 | Sonnet | No | ✅ código (textos `porRevisar`, falta «sí» de Jean) | 2026-11-16 | este commit |
 | D8 | Haiku | No | | | |
 
 ## Preguntas abiertas para Jean
