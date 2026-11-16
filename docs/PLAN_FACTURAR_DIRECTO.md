@@ -1,6 +1,6 @@
 # Plan D — «Facturar directo» desde la cola «Por facturar»
 
-- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente del «sí» de Jean** (preguntas abiertas al final, con default). Ejecución: `/subtarea D<n>` cuando Jean apruebe (la skill se niega mientras diga «pendiente»).
+- **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **aprobado por Jean el 2026-11-16**, con las respuestas de «Preguntas abiertas». Ejecución: `/subtarea D<n>`.
 - **Pedido (dueña):** emitir enseguida desde la fila, sin pasar por el editor, **sin quitar el editor**.
 - **Decisiones de Jean (no se relitigan):** confirmación **en línea** en la fila (estilo «Sí, ya lo hice»); para todo usuario con sesión; solo se manda directo lo que cumple **todo**; fila lista = **[Facturar]** + **[Revisar y facturar]**; fila no lista = **[Facturar] gris** + **[Revisar y facturar]** + aviso no invasivo (P2, Jean 2026-11-16: «Revisar y facturar» siempre disponible; sustituye a «Editar»); contado y crédito por igual. Fuera: lote, celular (T16), payload de contado.
 - **Sustituye** las microtareas E.3, E.5–E.9 de `docs/AUDIT_REPORT.md` §22.9. **Reutiliza** lo hecho: E.1 (`emissionEligibility.ts`), E.2 (servidor: `origin`, interruptor), E.4 (`.pg` de concurrencia), E.10 (sin Ctrl+Enter). Las decisiones E-02 (diálogo modal) y E-01 (nombres «Revisar»/«Facturar», «Facturar» gris en fila no lista) quedan reemplazadas por las de arriba.
@@ -307,11 +307,11 @@ D0 ─ D1 ─ D2 ─ D3 ─ D4(👤 mockup) ─ D5 ─ D6 ─ D7(👤 textos) �
 
 **Activación (👤 Jean, tras D8):**
 
-1. Medir V-11 (`invoice_payment_mode`). En contado el directo no habilita ninguna fila (V-4).
-2. `DIRECT_EMISSION_ENABLED=true` en el entorno de **Pruebas** (Vercel Preview); efecto en el siguiente despliegue.
-3. Una semana: tiempo por factura cajón vs directo (5 de cada), `audit_events` por `origin`, 0 duplicadas, filas `ready`/`blocked` por motivo.
-4. Recepción leyó la ayuda aprobada (D7).
-5. `DIRECT_EMISSION_ENABLED=true` en Producción. Volver atrás = quitar la variable: la cola vuelve a un solo botón; el servidor rechaza `direct` con 409.
+1. Crédito de A2 activo en producción (hoy `contado`, V-11): sin eso el directo no habilita ninguna fila (V-4).
+2. Recepción leyó la ayuda aprobada (D7).
+3. `DIRECT_EMISSION_ENABLED=true` en **Producción**, el mismo día que la primera factura real a crédito supervisada de A2 (§12 paso 5 de ese plan). Sin semana previa en Pruebas (P8): en Pruebas las facturas no van a la DIAN, así que recepción tendría que facturar dos veces para medir.
+4. **Las 5 primeras facturas directas, supervisadas** por Jean o la dueña: comparar en Siigo Nube cliente, documento, correo y total con la franja de confirmación. Revisar `audit_events` por `origin` y 0 duplicadas.
+5. Volver atrás en cualquier momento = quitar la variable (efecto en el siguiente despliegue): desaparece [Facturar], queda [Revisar y facturar] como hoy; el servidor rechaza `direct` con 409.
 
 **Skill `/subtarea`:** ajustada el 2026-11-16 (opción A de Jean): el prefijo elige el plan (`T*` = A2, `D*` = este). Comprueba la aprobación de la cabecera, el mockup (D5), los textos (D7) y Playwright (D6), y añade las reglas de §1.4.
 
@@ -365,5 +365,5 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | P4 | ¿El importe va en el botón («Sí, emitir $ 62.000») o solo en la franja? | En el botón y en la franja; si no cabe a 1366 px, solo en la franja · **Aceptado.** |
 | P5 | Aviso: «+N» (este encargo) o «y N más» (E-01, hoy en `blockerNote`) | «+N» · **«+N», y más motivos si caben en la línea; si no, «+N».** |
 | P6 | Tras emitir en crédito, ¿algún aviso extra en la cola sobre el recibo de abono? | No: el aviso persistente de A2 ya vive en el historial (`CreditReceiptAlert`) · **Aceptado.** |
-| P7 | ¿Consumidor final sigue fuera del directo (D28)? | Sí, hasta cerrar el pendiente #4 de F.8 (§19.17) · **Pendiente**: Jean pidió explicación (2026-11-16). |
-| P8 | Interruptor: ¿primero una semana en Pruebas? | Sí (§12) · **Pendiente**: Jean pidió explicación (2026-11-16). |
+| P7 | ¿Consumidor final sigue fuera del directo (D28)? | Sí, hasta cerrar el pendiente #4 de F.8 (§19.17) · **Aceptado el propuesto:** [Facturar] gris con «Consumidor final»; se emite desde [Revisar y facturar]. |
+| P8 | ¿Cómo se enciende el interruptor? | **Decidido 2026-11-16:** los dos botones quedan siempre; el interruptor solo añade o quita [Facturar] y es el botón de apagado. Se enciende directo en Producción junto con el crédito de A2, con las 5 primeras supervisadas; sin semana en Pruebas (§12) |
