@@ -630,6 +630,41 @@ en `.env.local`. Sin datos.
 
 No medido: si `customer_identification` + `date_start` combinados filtran a la vez; contenido de `stamp` en el listado.
 
+### 1.20 PENDIENTE (clase A) — Sonda S2: FV a crédito en sandbox y 1 recibo por el total (P4/A2 T10, 2026-11-16)
+
+Insumo de `docs/PLAN_A2_FACTURA_CREDITO.md` §9 y `docs/AUDIT_REPORT.md` §20.7. **Nada medido todavía:** la sesión que
+escribió la sonda no tenía credenciales de Siigo y cada corrida requiere el «sí» explícito de Jean. Mientras no corra,
+**A2 no se activa** (lista de activación, plan §12, paso 2). El código queda inerte en `contado`.
+
+**Sonda:** `scripts/probar-p4-credito-sandbox.ts`. Guardas probadas en `src/test/probarP4CreditoSandbox.test.ts`
+(contra un `fetch` simulado, con mutaciones que las rompen): `SIIGO_SANDBOX_MODE=true` + usuario `@siigoapi.com` +
+base exacta `https://api.siigo.com` (el sandbox comparte host con producción: separa la credencial); `stamp.send:
+false` y `mail.send: false`; cupo por modo en código; sin reintentos (un 5xx o un timeout en un POST se informa como
+«puede existir»); `Idempotency-Key` nueva por POST de documento; fecha en `America/Bogota`. El payload de la FV pasa
+`siigoInvoicePayloadSchema`.
+
+| Modo | Peticiones | Qué mide |
+|---|---|---|
+| completa | 1 `/auth` + POST FV + GET FV + POST RC + GET FV + GET RC = **6** | FV 201 con la forma de crédito y `due_date` = fecha; forma de `payments[]` en el `GET` (¿trae `due_date`?); `balance` antes y después de **1** RC `DebtPayment` por el total; tiempo de cada POST |
+| `--sin-recibo` | **3** | Igual sin RC: Jean lo hace a mano en Siigo Nube sandbox |
+| `--verificar=<id FV>` | **2** | `balance` tras el recibo a mano, con veredicto |
+| `--catalogos` | **4**, solo lectura | Formas de pago FV/RC (`due_date`) y tipos RC |
+
+Línea única de `price` 10.000 neto + IVA 19 % ⇒ total 11.900 exacto (sin el redondeo de §1.16). La cuota del RC
+(`items[].due.prefix`/`consecutive`) sale de `name` de la FV y debe coincidir con `prefix`/`number`; sin acuerdo no se
+envía el RC.
+
+```
+npx tsx --env-file=.env.sandbox scripts/probar-p4-credito-sandbox.ts --catalogos > catalogos-p4.txt
+npx tsx --env-file=.env.sandbox scripts/probar-p4-credito-sandbox.ts --document-type=<FV> --seller=<id> \
+  --credit-payment-type=<forma con due_date=true> --product=<código> --tax19=<id IVA 19 %> \
+  --voucher-document-type=<RC> --cash-payment-type=<forma SIN vencimiento> > prueba-p4.txt
+```
+
+Criterio (plan §9): FV 201 **y** `balance` 0 tras 1 recibo ⇒ verde. Si Siigo rechaza la FV o `balance` no baja a 0:
+A2 no se activa y se vuelve a `AUDIT_REPORT.md` §20.8. Lo semántico (cartera, XML) lo confirma la contadora en la
+primera factura real: el sandbox no es la cuenta de la clínica.
+
 ## 2. Provet Cloud
 
 ### 2.1 OBSERVADO (clase A) — `invoicerow.sum_total` se lee literal

@@ -416,7 +416,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T7 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `1483f0c` |
 | T8 | Sonnet | No | ✅ | 2026-11-16 | `32acaa7` |
 | T9 | Sonnet | No | ✅ | 2026-11-16 | `ef3cc6f` |
-| T10 | Opus | Sí | Pendiente | | |
+| T10 | Opus | Sí | ✅ código (sonda sin correr: requiere «sí» de Jean; bloquea la activación) | 2026-11-16 | `PENDING_COMMIT` |
 | T11 | Haiku | No | Pendiente | | |
 
 ## Preguntas abiertas para Jean (respondidas 2026-11-12: se aprueban los defaults)

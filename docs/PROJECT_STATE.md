@@ -1711,6 +1711,7 @@ Siigo/Provet reales.
 - **T7 ✅ código** (2026-11-16): `PUT /api/catalog-mapping` ya guarda `credito`, solo con una forma de pago del catálogo de Siigo sincronizado, activa y con `due_date: true` (400 `credit_payment_type_required` / `credit_payment_type_invalid`; catálogo ilegible ⇒ 503 `payment_catalog_unavailable`). Volver a contado siempre guarda; un mapeo sin los campos conserva el modo guardado. Auditoría con modo e ID anterior y nuevo. ⚠️ Desde el despliegue de T7 ya **no** vale el relleno `'contado'` del runbook §2.2.1. Siguiente: T8 (Sonnet).
 - **T8 ✅ código** (2026-11-16): `PaymentModeSetting` en Ajustes → Mapeo (radios contado/crédito, select de formas con vencimiento, confirmación en línea, errores en español; crédito sin forma válida deshabilita «Guardar»). `reconcileMapping` conserva los dos campos. Siguiente: T9 (Sonnet; mockup de Jean antes de tocar `QuickEditDrawer`).
 - **T9 ✅ código** (2026-11-16): cajón con forma de pago de solo lectura en crédito, aviso persistente de abono, «Anular» y «Emitir nota crédito» apagados con su motivo (crédito o modo desconocido). Contado sin cambios. Siguiente: T10 (Opus, `/code-review high`; sonda S2 solo con el «sí» de Jean) y T11. ⚠️ No activar `credito` en producción antes de la lista de §12.
+- **T10 ✅ código** (2026-11-16): sonda S2 `scripts/probar-p4-credito-sandbox.ts` (FV a crédito + 1 recibo por el total; guardas de sandbox, cupo y `stamp`/`mail` en false, probadas). **Sin correr:** requiere el «sí» de Jean por corrida; bloquea la activación. Siguiente: T11 (Haiku).
 - Opción **A2** (§20.3). Plan aprobado: `docs/PLAN_A2_FACTURA_CREDITO.md` (11 microtareas, T0–T11). **K-P2 respondida: sí.** Pendiente antes de activar: sonda **S2** en sandbox (1 recibo por el total) con el «sí» de Jean. Ejecución: `/subtarea T<n>`.
 
 ### Auditoría — segunda pasada: los propuestos, corregidos (2026-11-04)
@@ -3139,6 +3140,16 @@ already over. Both are queued for a splitting session.
 - **`wc -l` (§1.3):** `QuickEditDrawer.tsx` 588 → 594 · `invoiceHistory.ts` 476 → 479. Sin cambios: el resto de la tabla. Fuera de la tabla: `InvoiceHistory.tsx` 522 → 535, `CreditNoteQueuePanel.tsx` 198 → 207 (ya sobre 150; no tocarlos era imposible).
 - **Fuera de alcance (no hecho):** `errorTranslator.ts` (657 líneas, fuera de la fila) sigue sin traducir `payment_mode_changed`, `missing_emission_setting`, `payment_mode_unavailable`: salen con el mensaje en español del servidor como detalle bajo el texto genérico. Tampoco hay aviso de abono en las tarjetas del celular (el historial móvil es de solo consulta).
 - **Siguiente:** T10 (sonda S2, Opus, `/code-review high`; cada corrida contra Siigo requiere el «sí» de Jean) y T11.
+
+### Resolved — P4/A2 · T10: sonda S2 escrita (2026-11-16)
+- **Qué:** `scripts/probar-p4-credito-sandbox.ts` (nuevo). FV a crédito (`due_date` = fecha en Bogotá) + 1 recibo `DebtPayment` por el total + `GET` de `balance`. Modos completa (6 peticiones), `--sin-recibo` (3), `--verificar=<id>` (2), `--catalogos` (4, solo lectura). Registro: `docs/apis/EVIDENCIA_APIS.md` §1.20.
+- **Guardas** (todas antes de la 1.ª petición): `SIIGO_SANDBOX_MODE=true` + usuario `@siigoapi.com` + base exacta `https://api.siigo.com`; `stamp.send`/`mail.send` false; cupo por modo; sin reintentos (5xx o timeout en POST ⇒ «puede existir»); `Idempotency-Key` nueva por POST de documento (no en `/auth`, como `siigoAuth.ts`); cuota del RC desde `name` y en acuerdo con `prefix`/`number`, si no, no se envía.
+- **Tests (RED confirmado: script inexistente):** `src/test/probarP4CreditoSandbox.test.ts` (25). Desvío del plan: el plan lo ubicaba en `scripts/`, pero Vitest solo incluye `src/**/*.test.ts` (precedente `src/test/medirT9.test.ts`). Mutaciones (host, modo sandbox, cupo, `stamp.send`, `Idempotency-Key`) rompen los tests.
+- **`/code-review high`:** 7 hallazgos; 6 corregidos (prefijo de la cuota, aviso en timeout, veredicto en `--verificar`, clave en `/auth`, cast de `Args`, título de test); 1 omitido (helpers duplicados de `probar-t10-redondeo.ts`: los scripts son autónomos). Al corregir apareció otro bug: el registro de informe solo guardaba la 1.ª línea de cada bloque; corregido.
+- **Gates:** `tsc --noEmit` 0 · `vitest run` 212 archivos ✔ (10 saltados), 5.465 tests ✔ (158 `.pg` saltados) · `next build` ✔.
+- **`wc -l` (§1.3):** sin cambios (`provetToSiigo.ts` 466, `catalogMapping.ts` 575, `invoiceHistory.ts` 479, `invoiceHistoryStore.ts` 394).
+- **No hecho:** ninguna corrida contra Siigo (sin credenciales en la sesión y sin «sí» de Jean). El criterio «FV 201, `balance` 0 tras 1 recibo» queda abierto y **bloquea la activación** (plan §12, paso 2), no el código.
+- **Siguiente:** 👤 Jean: `--catalogos` y luego la corrida completa (cada una con su «sí»); registrar el resultado en §1.20. T11 (Haiku).
 
 ### Open items
 
