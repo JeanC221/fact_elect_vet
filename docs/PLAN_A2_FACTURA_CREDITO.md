@@ -317,7 +317,7 @@ Regla: `docs/proyecto/AGENT_WORKFLOW_RULES.md` §4. Ante la duda, el más alto.
 
 | Sonda | Qué | Bloquea |
 | :--- | :--- | :--- |
-| **S2** (ajustada) | Sandbox: FV con la forma Crédito del sandbox + `due_date` hoy ⇒ 201. `GET` de la FV: forma de `payments[]` (¿devuelve `due_date`?) y `balance`. **1** recibo `DebtPayment` por el total, hecho por Jean en Siigo Nube sandbox o por el script ⇒ `GET`: `balance` 0 | **La activación, no el código.** Requiere el «sí» explícito de Jean por corrida |
+| **S2** (ajustada) | Sandbox: FV con la forma Crédito del sandbox + `due_date` hoy ⇒ 201. `GET` de la FV: forma de `payments[]` (¿devuelve `due_date`?) y `balance`. **1** recibo `DebtPayment` por el total, hecho por Jean en Siigo Nube sandbox o por el script ⇒ `GET`: `balance` 0 | ~~La activación~~ **Ya no bloquea (decisión de Jean, 2026-11-16, opción B).** El sandbox responde 401 `not_authorized` con las credenciales disponibles; se reemplaza por la primera factura real supervisada (§12, paso 5). La sonda queda escrita por si vuelve a haber sandbox |
 | S5 | NC total de la FV de S2 ya abonada | Nada en A2: la NC queda bloqueada. Informativa para K-P4 |
 | S1, S3, S4 | — | Fuera de A2 |
 
@@ -377,10 +377,16 @@ T10 (S2): en paralelo desde T1; bloquea solo la activación
 **Lista de activación en producción (👤 Jean, después de T9):**
 
 1. Migración corrida; segundo relleno corrido; `count(*)` de facturas con `payment_mode IS NULL` = 0.
-2. S2 en verde y registrada.
-3. Catálogo de Siigo sincronizado; forma de crédito elegida en Ajustes.
+2. ~~S2 en verde y registrada.~~ Sustituido por el paso 5 (opción B, Jean 2026-11-16: sandbox inaccesible).
+3. Catálogo de Siigo sincronizado; forma de crédito elegida en Ajustes **con la contadora**: en producción hay varias formas con vencimiento (`2927` «Crédito», `9434` «Clientes Nacionales», `9435` «Clientes Extranjero», `40987` «Anticipo de clientes»; `EVIDENCIA_APIS.md` §1.18 Q1) y cada una lleva a una cuenta contable distinta. **No usar `40987`.** La app solo valida que la forma tenga vencimiento y esté activa, no que su cuenta sea la correcta.
 4. Todos los PCs recargados (el mapeo cacheado dura hasta 60 s; T6 rechaza al que no).
-5. Primera factura real a crédito revisada con la contadora en Siigo Nube: XML, cartera, recibo de abono, `balance` 0.
+5. **Primera factura real a crédito supervisada** (reemplaza S2). Con la contadora presente, una consulta real de valor bajo:
+   1. Emitir desde la app. Si Siigo responde con error: no se creó nada; volver a «Contado» (paso 6) y facturar a mano.
+   2. En Siigo Nube: la FV muestra la forma elegida y vencimiento = fecha de la factura; la DIAN la aceptó; aparece en cartera del cliente.
+   3. La dueña hace **un** recibo de caja de abono a esa FV por el total, con la forma real del pago (caja, datáfono…).
+   4. La FV queda con saldo 0 en Siigo Nube; la cartera del cliente queda en 0.
+   5. Si algo no cuadra: volver a «Contado» y la contadora anula la FV en Siigo Nube (la app no emite NC de facturas a crédito).
+   Solo con los 5 puntos en orden se sigue facturando a crédito.
 6. Volver atrás: cambiar a «Contado» en Ajustes. Las facturas ya emitidas a crédito siguen bloqueadas para NC.
 
 ## Tabla final de microtareas
@@ -416,7 +422,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T7 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `1483f0c` |
 | T8 | Sonnet | No | ✅ | 2026-11-16 | `32acaa7` |
 | T9 | Sonnet | No | ✅ | 2026-11-16 | `ef3cc6f` |
-| T10 | Opus | Sí | ✅ código (sonda sin correr: requiere «sí» de Jean; bloquea la activación) | 2026-11-16 | `04caea3` |
+| T10 | Opus | Sí | ✅ código (sonda sin correr: sandbox 401; por decisión B ya no bloquea la activación) | 2026-11-16 | `04caea3` |
 | T11 | Haiku | No | Pendiente | | |
 
 ## Preguntas abiertas para Jean (respondidas 2026-11-12: se aprueban los defaults)

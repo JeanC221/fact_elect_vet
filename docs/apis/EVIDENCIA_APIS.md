@@ -632,9 +632,13 @@ No medido: si `customer_identification` + `date_start` combinados filtran a la v
 
 ### 1.20 PENDIENTE (clase A) — Sonda S2: FV a crédito en sandbox y 1 recibo por el total (P4/A2 T10, 2026-11-16)
 
-Insumo de `docs/PLAN_A2_FACTURA_CREDITO.md` §9 y `docs/AUDIT_REPORT.md` §20.7. **Nada medido todavía:** la sesión que
-escribió la sonda no tenía credenciales de Siigo y cada corrida requiere el «sí» explícito de Jean. Mientras no corra,
-**A2 no se activa** (lista de activación, plan §12, paso 2). El código queda inerte en `contado`.
+Insumo de `docs/PLAN_A2_FACTURA_CREDITO.md` §9 y `docs/AUDIT_REPORT.md` §20.7. **No medido.** 2026-11-16, corrida de Jean,
+`--catalogos`: `POST /auth` → **401 `not_authorized` «Incorrect username or password»** con el usuario
+`sandbox@siigoapi.com` (forma de las variables correcta). 0 peticiones más; nada creado. **Decisión de Jean
+(2026-11-16, opción B):** no se piden credenciales nuevas; S2 deja de bloquear la activación y la reemplaza la primera
+factura real supervisada por la contadora (`docs/PLAN_A2_FACTURA_CREDITO.md` §12, paso 5). Lo que S2 habría
+detectado sin coste (un rechazo de contrato de Siigo) en producción es un 4xx sin documento; lo que no habría
+detectado (cartera, cuenta contable, XML) solo lo ve la contadora en la cuenta real.
 
 **Sonda:** `scripts/probar-p4-credito-sandbox.ts`. Guardas probadas en `src/test/probarP4CreditoSandbox.test.ts`
 (contra un `fetch` simulado, con mutaciones que las rompen): `SIIGO_SANDBOX_MODE=true` + usuario `@siigoapi.com` +
