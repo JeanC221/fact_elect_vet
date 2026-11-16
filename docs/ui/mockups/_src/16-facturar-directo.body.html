@@ -1,0 +1,206 @@
+<div class="pg-intro">
+  <h1>Plan D · «Facturar directo» desde la cola</h1>
+  <p>Mockup de <b>D4</b> (<code>docs/PLAN_FACTURAR_DIRECTO.md</code> §7). La dueña pidió emitir enseguida desde la fila, <b>sin quitar el editor</b>. Cada fila tiene <b>«Facturar»</b> (confirmación en la misma fila, sin ventana) y <b>«Revisar y facturar»</b> (abre el panel de siempre, en todas las filas).</p>
+  <p class="muted">Responda por ID: «D-01 sí», «D-03 cambia X». <b>D5 no se implementa sin su «sí» por pantalla.</b> Datos ficticios. Ancho mínimo de la celda de acción: el de «Sí, emitir $ 000.000 · Cancelar»; se mide a 1366 px y a <code>lg</code>; si no cabe, el importe sale del botón y queda solo en la franja (P4).</p>
+</div>
+<section class="pg-state" data-frame data-before-note="Hoy: un solo botón «Facturar» por fila, que abre el panel.">
+  <div class="pg-state-h"><span class="pg-id">D-01</span><h2>Cola: filas listas</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li><b>Facturar</b> (primario) y <b>Revisar y facturar</b> (secundario), en ese orden de Tab.</li><li>Sin aviso: no falta nada.</li><li>Solo se manda directo lo que cumple <b>toda</b> la regla del panel.</li></ul></div>
+    <div><b>Por qué</b><ul><li>La dueña pidió emitir sin pasar por el editor; el editor se queda para revisar.</li><li>La regla es la misma función que decide si el panel deja emitir: no hay una segunda.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D1 (regla) + D5 (botones).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy: «Facturar» apagado sin aviso, o abre el panel.">
+  <div class="pg-state-h"><span class="pg-id">D-02</span><h2>Cola: filas no listas</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li><b>Facturar</b> gris (<code>aria-disabled</code>, enfocable, con <code>title</code>) + <b>Revisar y facturar</b> siempre activo.</li><li>Aviso gris debajo, una línea, sin icono rojo: «primer motivo +N». Es un botón-enlace: abre el panel <b>en ese campo</b>.</li><li>Sin aviso cuando el estado ya lo dice: «La está revisando Camila», «Sin finalizar en Provet».</li><li>«Consumidor final» sigue fuera del directo (P7): Facturar gris, se emite desde Revisar y facturar.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Un clic nunca emite algo que el panel bloquearía.</li><li>No se repite lo que la insignia de estado ya muestra.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D1 (motivos) + D5 (aviso) + D6 (foco en el campo).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48405</b></td><td><span class="clip">Juan Gómez Ficticio</span><span class="x-cell-note">CC 80.111.222</span></td><td>Toby<span class="x-cell-note">Canino</span></td><td class="num">$ 40.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" aria-disabled="true" title="Correo del cliente vacío o inválido · Teléfono incompleto">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span><button type="button" class="x-cell-note wide" style="text-align:right;background:none;border:0;padding:0;margin-left:auto;color:var(--muted);text-decoration:underline;cursor:pointer;max-width:none" title="Correo del cliente vacío o inválido · Teléfono incompleto">Correo del cliente vacío o inválido +1</button></td></tr><tr><td><b>#48410</b></td><td><span class="clip">Ana Lucía Torres Demo</span><span class="x-cell-note">CC 22.987.654</span></td><td>Mía<span class="x-cell-note">Felino</span></td><td class="num">$ 310.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" aria-disabled="true" title="Tiene nota crédito · confirme el neto">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span><button type="button" class="x-cell-note wide" style="text-align:right;background:none;border:0;padding:0;margin-left:auto;color:var(--muted);text-decoration:underline;cursor:pointer;max-width:none" title="Tiene nota crédito · confirme el neto">Tiene nota crédito · confirme el neto</button></td></tr><tr><td><b>#48416</b></td><td><span class="clip">Consumidor final</span><span class="x-cell-note">222222222222</span></td><td>Coco<span class="x-cell-note">Ave</span></td><td class="num">$ 52.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" aria-disabled="true" title="Consumidor final">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span><button type="button" class="x-cell-note wide" style="text-align:right;background:none;border:0;padding:0;margin-left:auto;color:var(--muted);text-decoration:underline;cursor:pointer;max-width:none" title="Consumidor final">Consumidor final</button></td></tr><tr><td><b>#48407</b></td><td><span class="clip">Inversiones Mascota Feliz SAS</span><span class="x-cell-note">NIT 900.123.456-7</span></td><td>Rocky<span class="x-cell-note">Canino</span></td><td class="num">$ 60.000</td><td><span class="x-badge warn">{{I:pencil}}La está revisando Camila</span><span class="x-cell-note wide">desde las 9:44 · puede abrirla igual</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" aria-disabled="true" title="La está revisando Camila">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr><td><b>#48419</b></td><td><span class="clip">Paola Ríos Muestra</span><span class="x-cell-note">CE 456.789</span></td><td>Kiara<span class="x-cell-note">Canino</span></td><td class="num">$ 95.000</td><td><span class="x-badge warn">{{I:clock}}Sin finalizar en Provet</span><span class="x-cell-note wide">Finalícela en Provet para facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" aria-disabled="true" title="Primero finalice la factura en Provet">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-03</span><h2>Confirmación en la misma fila (Producción y Pruebas)</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Clic en «Facturar»: la celda pasa a <b>Sí, emitir $ 62.000</b> + <b>Cancelar</b> y debajo una franja con cliente, documento, correo, forma de pago y modo.</li><li>El foco empieza en <b>Cancelar</b>: un Enter de más no emite. Esc o clic fuera cancelan. Sin atajo de teclado.</li><li>Si cambia el total, el correo, el cliente o el estado mientras tanto, vuelve a reposo con «Cambió en Provet o en el estado · revise».</li></ul></div>
+    <div><b>Por qué</b><ul><li>Son justo los datos que el servidor no revalida contra Provet; en crédito un error no se anula desde la app.</li><li>Una sola fila en confirmación a la vez.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D2 (reductor) + D5 (celda) + D6 (cableado).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr style="background:var(--blue-soft)"><td><b>#48423</b></td><td><span class="clip">Ana Ruiz Prueba</span><span class="x-cell-note">CC 52.111.222</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 62.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">{{I:send}}Sí, emitir $ 62.000</button><button class="x-btn secondary sm" style="outline:2px solid var(--blue);outline-offset:2px">Cancelar</button></span></td></tr><tr><td colspan="6" style="padding:0"><div style="background:var(--cool-grey);border-left:3px solid var(--blue);padding:8px 12px;font-size:13px">Emitir factura electrónica de <b>$ 62.000</b> a <b>Ana Ruiz Prueba</b> · CC 52.111.222 · ana.ruiz@correo.example · <b>Crédito — abono en Siigo Nube</b> · Modo <b>Producción</b>: va a la DIAN.</div></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main><!-- variante Pruebas abajo -->
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-03b</span><h2>Misma confirmación en modo Pruebas</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>El modo sale escrito: «Modo <b>Pruebas</b>: no va a la DIAN».</li><li>Mismo botón e importe.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Evita la duda de si la factura es de verdad.</li></ul></div>
+    <div><b>Implementación</b><ul><li>Texto de <code>emissionModeState</code>.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:home:admin:test}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr style="background:var(--blue-soft)"><td><b>#48423</b></td><td><span class="clip">Ana Ruiz Prueba</span><span class="x-cell-note">CC 52.111.222</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 62.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">{{I:send}}Sí, emitir $ 62.000</button><button class="x-btn secondary sm" style="outline:2px solid var(--blue);outline-offset:2px">Cancelar</button></span></td></tr><tr><td colspan="6" style="padding:0"><div style="background:var(--cool-grey);border-left:3px solid var(--blue);padding:8px 12px;font-size:13px">Emitir factura electrónica de <b>$ 62.000</b> a <b>Ana Ruiz Prueba</b> · CC 52.111.222 · ana.ruiz@correo.example · <b>Crédito — abono en Siigo Nube</b> · Modo <b>Pruebas</b>: no va a la DIAN.</div></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-04</span><h2>Emitiendo</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>La fila muestra <b>⟳ Emitiendo…</b> (deshabilitado, <code>aria-busy</code>); «Reintentando 2 de 5» si hay reintentos.</li><li><b>Todos</b> los demás botones de acción quedan deshabilitados mientras tanto.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Evita un segundo clic y dos emisiones a la vez desde la misma pestaña (el claim del servidor ya garantiza 1 factura).</li></ul></div>
+    <div><b>Implementación</b><ul><li>D3 (hook) + D5.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr style="background:var(--blue-soft)"><td><b>#48423</b></td><td><span class="clip">Ana Ruiz Prueba</span><span class="x-cell-note">CC 52.111.222</span></td><td>Nala<span class="x-cell-note">Felino</span></td><td class="num">$ 62.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" disabled aria-busy="true">{{I:loader:x-spin}}Emitiendo…</button></span><span class="x-cell-note wide" style="margin-left:auto;text-align:right">Reintentando 2 de 5</span></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm" disabled>Facturar</button><button class="x-btn secondary sm" disabled>Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy el error sale en el panel que el usuario ya tenía abierto.">
+  <div class="pg-state-h"><span class="pg-id">D-05</span><h2>Error al emitir ⇒ se abre el panel con el error</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Cualquier error (4xx traducido, 409 de pago, interruptor apagado, red) abre <b>el panel de esa consulta</b> con el mensaje en español y su acción rápida.</li><li>Si la DIAN rechaza, el panel abre con el motivo y no se ofrece reemitir.</li><li>Resultado desconocido: el panel con «No la facture de nuevo» y la retención de siempre.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Nunca se muestra un 500/429/400 crudo.</li><li>Corregir y reintentar se hace en el sitio que ya existe.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D3 (error en el hook) + D6 (apertura).</li></ul></div>
+  </div>
+  <template class="frame">
+    {{DBG}}
+    <aside class="x-drawer" role="dialog" aria-label="Facturar consulta #48423">{{DHEAD}}<div class="x-drawer-b"><div class="x-alert err" role="alert">{{I:octagon}}<div class="grow"><div class="t">El correo del cliente no es válido para la DIAN</div><div class="d">No se envió nada. Corríjalo aquí y vuelva a emitir.</div></div><button class="x-btn secondary sm">Ir al correo</button></div>{{DFORM}}</div>{{DFOOT}}</aside>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy sale sobre el panel.">
+  <div class="pg-state-h"><span class="pg-id">D-06</span><h2>«Posible factura en Siigo» (F.8) desde el directo</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>El diálogo de siempre sobre la cola: tabla de coincidencias, casilla «Revisé Siigo Nube…» y «Emitir de todos modos» apagado hasta marcarla.</li><li>«No emitir» no envía nada.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Es el control F.8 existente; el directo no tiene uno propio.</li></ul></div>
+    <div><b>Implementación</b><ul><li><code>ExternalInvoiceMatchDialog</code> sin cambios.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn primary sm">Facturar</button><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+    <div class="x-backdrop" style="z-index:35"></div>
+    <div class="x-modal" style="z-index:36;width:520px" role="alertdialog">
+      <div class="x-modal-h">{{I:alert}}<div class="grow"><h3>Puede que ya esté facturada en Siigo Nube</h3></div></div>
+      <div class="x-modal-b"><p style="margin:0">Siigo tiene una factura del mismo cliente por el mismo total, de esos días:</p>
+        <table class="x-table" style="border:1px solid var(--line)"><thead><tr><th>Factura</th><th>Fecha</th><th class="num">Total</th></tr></thead><tbody><tr><td><b>FV-3-20522</b></td><td>16/11/2026</td><td class="num">$ 85.000</td></tr></tbody></table>
+        <label class="x-check"><span class="x-box"></span><span>Revisé Siigo Nube: esta consulta <b>no</b> está en FV-3-20522.</span></label>
+        <div class="t13 mut">Si ya está facturada, no emita: cerrar esta ventana no envía nada a la DIAN.</div></div>
+      <div class="x-modal-f"><button class="x-btn secondary lg">No emitir</button><button class="x-btn primary lg" disabled>Emitir de todos modos</button></div>
+    </div>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy: «Facturar» abre el panel.">
+  <div class="pg-state-h"><span class="pg-id">D-07</span><h2>Modo contado (P1)</h2><span class="pg-ab">Aceptado</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Ninguna fila puede estar lista: la forma de pago nunca se inventa.</li><li>La celda tiene <b>solo «Revisar y facturar»</b>: sin «Facturar» gris y sin aviso (el motivo es global, no de la fila).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Es como hoy con el interruptor apagado.</li><li>El directo sirve cuando se active el crédito de A2.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D1 (V-4) + D5.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV}}{{TABS:queue:37}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Cola de consultas</h2><span class="sub">9 por facturar · últimos 7 días</span><span class="grow"></span><button class="x-btn secondary">{{I:refresh}}Actualizar desde Provet</button></div>
+      <div class="x-tablewrap"><table class="x-table"><thead><tr><th>Consulta</th><th>Cliente</th><th>Paciente</th><th class="num">Total</th><th>Estado</th><th class="actions" style="min-width:300px">Acción</th></tr></thead><tbody><tr><td><b>#48401</b></td><td><span class="clip">María Pérez Prueba</span><span class="x-cell-note">CC 1.045.678.901</span></td><td>Max<span class="x-cell-note">Canino</span></td><td class="num">$ 85.000</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr><tr><td><b>#48404</b></td><td><span class="clip">Carlos Gómez Ficticio</span><span class="x-cell-note">CC 72.345.118</span></td><td>Luna<span class="x-cell-note">Felino</span></td><td class="num">$ 142.500</td><td><span class="x-badge neutral">{{I:clock}}Por facturar</span></td><td class="actions"><span class="row gap4" style="justify-content:flex-end;flex-wrap:nowrap;white-space:nowrap"><button class="x-btn secondary sm">Revisar y facturar</button></span></td></tr></tbody></table></div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-08</span><h2>Ajustes → Mapeo: selector «Facturar directo desde la cola»</h2><span class="pg-ab">Recomendada</span></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Casilla debajo de «Forma de pago de la factura», solo para administración. Al apagar: confirmación en línea; al encender: se guarda.</li><li>Si la variable de Vercel está apagada: casilla deshabilitada con «No disponible en este servidor».</li><li>Se guarda quién y cuándo lo cambió (auditoría).</li></ul></div>
+    <div><b>Por qué</b><ul><li>Apagar [Facturar] en segundos desde la app, sin entrar a Vercel. El servidor rechaza enseguida; la cola lo refleja en ≤ 60 s.</li><li>Si algo falla, el camino es «Revisar y facturar», el de hoy.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D5b (selector) + D3b (servidor, ya hecho).</li></ul></div>
+  </div>
+  <template class="frame">
+    <div class="pg-tabs" style="display:none"></div>{{NAV:settings}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Ajustes · Mapeo</h2><span class="sub">Solo administración</span></div>
+      <div class="x-panel-b" style="display:flex;flex-direction:column;gap:16px;max-width:720px">
+        <div class="x-sec"><div class="x-sec-t">Forma de pago de la factura</div>
+          <div class="t14 mut">Contado · Crédito (abono en Siigo Nube). <span class="t12">Como hoy; sin cambios en este bloque.</span></div></div>
+        <div class="x-sec"><div class="x-sec-t">Facturar directo desde la cola</div>
+          <label class="x-check"><span class="x-box on" ></span><span>Facturar directo desde la cola</span></label>
+          <div class="t13 mut">Muestra el botón Facturar en las filas listas. Apagarlo deja solo Revisar y facturar.</div>
+          
+          
+          <div class="t12 mut">Último cambio: Laura Prueba · hoy 8:02 a. m.</div>
+        </div>
+      </div>
+    </section></main><!-- estados: apagar con confirmación y variable apagada abajo -->
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-08b</span><h2>Selector: confirmar el apagado</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Al desmarcar sale una franja «¿Apagar…?» con «Sí, apagar» / «Cancelar».</li><li>Encender no pide confirmación.</li></ul></div>
+    <div><b>Por qué</b><ul><li>Mismo patrón de confirmación en línea que el resto.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D5b.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Ajustes · Mapeo</h2><span class="sub">Solo administración</span></div>
+      <div class="x-panel-b" style="display:flex;flex-direction:column;gap:16px;max-width:720px">
+        <div class="x-sec"><div class="x-sec-t">Forma de pago de la factura</div>
+          <div class="t14 mut">Contado · Crédito (abono en Siigo Nube). <span class="t12">Como hoy; sin cambios en este bloque.</span></div></div>
+        <div class="x-sec"><div class="x-sec-t">Facturar directo desde la cola</div>
+          <label class="x-check"><span class="x-box on" ></span><span>Facturar directo desde la cola</span></label>
+          <div class="t13 mut">Muestra el botón Facturar en las filas listas. Apagarlo deja solo Revisar y facturar.</div>
+          
+          <div class="row gap8" style="background:var(--cool-grey);border-left:3px solid var(--blue);padding:8px 12px;font-size:13px;flex-wrap:wrap">¿Apagar «Facturar directo»? La cola deja de mostrar Facturar en menos de un minuto. <span class="grow"></span><button class="x-btn secondary sm">Sí, apagar</button><button class="x-btn ghost sm">Cancelar</button></div>
+          
+        </div>
+      </div>
+    </section></main>
+  </template>
+</section>
+<section class="pg-state" data-frame data-before-note="Hoy no existe.">
+  <div class="pg-state-h"><span class="pg-id">D-08c</span><h2>Selector: variable de Vercel apagada</h2></div>
+  <div class="pg-why">
+    <div><b>Qué se ve</b><ul><li>Casilla deshabilitada y el aviso «No disponible en este servidor».</li></ul></div>
+    <div><b>Por qué</b><ul><li>La variable es el apagado de fondo; la app no puede saltársela.</li></ul></div>
+    <div><b>Implementación</b><ul><li>D5b.</li></ul></div>
+  </div>
+  <template class="frame">
+    {{NAV:settings}}
+    <main class="x-main"><section class="x-panel fill">
+      <div class="x-panel-h"><h2>Ajustes · Mapeo</h2><span class="sub">Solo administración</span></div>
+      <div class="x-panel-b" style="display:flex;flex-direction:column;gap:16px;max-width:720px">
+        <div class="x-sec"><div class="x-sec-t">Forma de pago de la factura</div>
+          <div class="t14 mut">Contado · Crédito (abono en Siigo Nube). <span class="t12">Como hoy; sin cambios en este bloque.</span></div></div>
+        <div class="x-sec"><div class="x-sec-t">Facturar directo desde la cola</div>
+          <label class="x-check"><span class="x-box" style="opacity:.45"></span><span><span class="mut">Facturar directo desde la cola</span></span></label>
+          <div class="t13 mut">Muestra el botón Facturar en las filas listas. Apagarlo deja solo Revisar y facturar.</div>
+          <div class="x-alert warn" role="status">{{I:alert}}<div class="grow"><div class="t">No disponible en este servidor</div><div class="d">Pídale a quien administra el sistema que lo habilite. Mientras tanto la cola usa solo Revisar y facturar.</div></div></div>
+          
+          
+        </div>
+      </div>
+    </section></main>
+  </template>
+</section>

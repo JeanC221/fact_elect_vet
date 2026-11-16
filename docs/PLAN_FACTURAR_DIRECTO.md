@@ -386,7 +386,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D2 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3b | Opus | Sí | ✅ (`.pg` corridos; SQL corrido en Supabase el 2026-11-16) | 2026-11-16 | `fb6d1cc` |
-| D4 | Sonnet | No | | | |
+| D4 | Sonnet | No | 🟡 mockup listo (D-01…D-08c), falta el «sí» de Jean por pantalla | 2026-11-16 | este commit |
 | D5 | Sonnet | No | | | |
 | D5b | Sonnet | No | | | |
 | D6 | Opus | Sí | | | |

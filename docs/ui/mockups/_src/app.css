@@ -100,7 +100,7 @@
 .x-btn.icon { width: 32px; padding: 0; background: transparent; color: var(--muted); }
 .x-btn.icon.sm { width: 28px; }
 .x-btn.icon:hover { background: var(--cool-grey); color: var(--text); }
-.x-btn[disabled] { opacity: .45; cursor: not-allowed; }
+.x-btn[disabled], .x-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .x-btn.block { width: 100%; }
 .x-spin { animation: xspin 1s linear infinite; }
 @keyframes xspin { to { transform: rotate(360deg); } }
