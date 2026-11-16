@@ -413,7 +413,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T4 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-12 | `40f2187` |
 | T5 | Opus | Sí | ✅ (no desplegar sin T6) | 2026-11-16 | `4f3dc4f` |
 | T6 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `c77b183` |
-| T7 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | _pendiente_ |
+| T7 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `1483f0c` |
 | T8 | Sonnet | No | Pendiente | | |
 | T9 | Sonnet | No | Pendiente | | |
 | T10 | Opus | Sí | Pendiente | | |
