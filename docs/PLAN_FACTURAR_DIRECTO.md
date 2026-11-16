@@ -269,7 +269,7 @@ Spec: `docs/proyecto/UI_UX_DESIGN_SPEC.md` (paleta `#F4F6F8`/`#FFFFFF`/`#0052CC`
 └────────┴──────────────────┴──────────┴────────────┴──────────────────────────┴───────────────────────────────┘
 ```
 
-- Ancho mínimo de la celda de acción: el de [Sí, emitir $ 000.000][Cancelar]; se mide a **1366 px** y a `lg` (sin desborde ni salto de línea en los botones). Si no cabe, el importe sale del botón y queda solo en la franja (P4).
+- Ancho mínimo de la celda de acción: el de [Sí, emitir $ 999.999.999][Cancelar]; se mide a **1366 px** y a `lg` (sin desborde ni salto de línea en los botones). **Importes grandes (pedido de Jean, 2026-11-16, mockup D-03c):** botones `nowrap` + cifras tabulares + `flex: none` en [Cancelar], nunca se montan. El importe va en el botón si `$ X` tiene ≤ 13 caracteres; si es más largo el botón dice solo «Sí, emitir» y el importe queda en la franja. Regla pura con test en `QueueRowActions.test.ts`.
 - Contado (P1): la celda solo tiene [Revisar y facturar]; el mockup lo muestra aparte.
 - Sin iconos rojos en el aviso; `Loader2` animado solo en «Emitiendo…».
 
@@ -386,7 +386,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | D2 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3 | Opus | Sí | ✅ | 2026-11-16 | este commit |
 | D3b | Opus | Sí | ✅ (`.pg` corridos; SQL corrido en Supabase el 2026-11-16) | 2026-11-16 | `fb6d1cc` |
-| D4 | Sonnet | No | 🟡 mockup listo (D-01…D-08c), falta el «sí» de Jean por pantalla | 2026-11-16 | este commit |
+| D4 | Sonnet | No | ✅ (mockup D-01…D-08c y D-03c aprobado por Jean 2026-11-16) | 2026-11-16 | este commit |
 | D5 | Sonnet | No | | | |
 | D5b | Sonnet | No | | | |
 | D6 | Opus | Sí | | | |
