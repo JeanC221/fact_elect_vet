@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-11-16. **Rama:** `claude/great-ride-8ekqyr`. **Estado:** plan **pendiente del «sí» de Jean** (preguntas abiertas al final, con default). Ejecución: `/subtarea D<n>` cuando Jean apruebe (la skill se niega mientras diga «pendiente»).
 - **Pedido (dueña):** emitir enseguida desde la fila, sin pasar por el editor, **sin quitar el editor**.
-- **Decisiones de Jean (no se relitigan):** confirmación **en línea** en la fila (estilo «Sí, ya lo hice»); para todo usuario con sesión; solo se manda directo lo que cumple **todo**; fila lista = **[Facturar]** + **[Editar]**; fila no lista = **[Revisar y facturar]** + aviso no invasivo; contado y crédito por igual. Fuera: lote, celular (T16), payload de contado.
+- **Decisiones de Jean (no se relitigan):** confirmación **en línea** en la fila (estilo «Sí, ya lo hice»); para todo usuario con sesión; solo se manda directo lo que cumple **todo**; fila lista = **[Facturar]** + **[Revisar y facturar]**; fila no lista = **[Facturar] gris** + **[Revisar y facturar]** + aviso no invasivo (P2, Jean 2026-11-16: «Revisar y facturar» siempre disponible; sustituye a «Editar»); contado y crédito por igual. Fuera: lote, celular (T16), payload de contado.
 - **Sustituye** las microtareas E.3, E.5–E.9 de `docs/AUDIT_REPORT.md` §22.9. **Reutiliza** lo hecho: E.1 (`emissionEligibility.ts`), E.2 (servidor: `origin`, interruptor), E.4 (`.pg` de concurrencia), E.10 (sin Ctrl+Enter). Las decisiones E-02 (diálogo modal) y E-01 (nombres «Revisar»/«Facturar», «Facturar» gris en fila no lista) quedan reemplazadas por las de arriba.
 
 Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del repo · **No lo sé**.
@@ -23,14 +23,14 @@ Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del 
 | V-8 | **No hay jsdom** en el repo (`package.json`): los tests de componente son `renderToStaticMarkup` [CÓDIGO][DOC §R E.1] | Teclado, Esc, clic fuera y foco **no** se prueban con eventos DOM en Vitest. La máquina de estados va en un reductor puro (D2) y el cableado DOM se comprueba en navegador real con Playwright (D6) |
 | V-9 | `handleSubmit` lee `selectedId`/`selectedDetail` (`page.tsx:462-554`): no puede emitir una fila que no esté abierta en el cajón [CÓDIGO] | D3 lo convierte en `submitEmission(target, values, opts)` fuera de `page.tsx` (§2) |
 | V-10 | `detailSignature` solo cubre total y líneas (`drawerRowStatus.ts:104-108`), no correo, documento ni nombre [CÓDIGO] | La confirmación necesita su propia firma (§4), que **incluye** `detailSignature` |
-| V-11 | La dueña eligió crédito (A2) en la fase P (`PROJECT_STATE.md` → `## Last Update`). Si el modo `credito` ya está guardado en producción: **No lo sé** | Medir: `SELECT invoice_payment_mode FROM public.catalog_mapping WHERE id = 1;` (Supabase, solo lectura). Decide si el directo sirve desde el día 1 |
+| V-11 | La dueña eligió crédito (A2) en la fase P (`PROJECT_STATE.md` → `## Last Update`). **Medido por Jean el 2026-11-16 en Supabase: `contado`.** | **Con `contado`, el directo no habilita ninguna fila (V-4, P1).** Sirve solo tras activar el crédito de A2 (lista de activación de `PLAN_A2_FACTURA_CREDITO.md` §12, pasos 3 y 5) |
 
 ### 0.2 Correcciones a la premisa del encargo
 
 - `emissionBlockers` **no** está en `QuickEditDrawer.tsx:216`: ahí solo se llama. Vive en `emissionEligibility.ts` (V-1). El mapper nuevo no la extrae: ya está extraída.
 - Ctrl+Enter ya no existe (V-6). `W.action` no es una celda ancha (V-7).
 - `QueueStatusContent` ya muestra «Sin finalizar en Provet», «Falta mapear» y el estado del servidor (EN_EDICION, EN_PROCESO…) (`QueueCells.tsx:60-93`). El aviso nuevo **no** repite esos motivos (§5).
-- La decisión 3 dice a la vez «el botón directo sale gris» y «fila no lista: solo [Revisar y facturar]». Son incompatibles; el plan sigue el diseño explícito (sin botón gris) y lo confirma en el mockup (P2).
+- La decisión 3 decía a la vez «el botón directo sale gris» y «fila no lista: solo [Revisar y facturar]». **Resuelto por Jean (P2, 2026-11-16):** [Facturar] gris cuando falta algo; [Revisar y facturar] en todas las filas, también en las listas (reemplaza a [Editar]).
 
 ## 1. Alcance
 
@@ -49,7 +49,7 @@ Etiquetas: **[CÓDIGO]** leído hoy (archivo:línea) · **[DOC]** documento del 
 
 | Archivo | Tarea | Cambio |
 | :--- | :--- | :--- |
-| `src/mappers/emissionEligibility.ts` | D1 | `withPaymentMode(values, mode)` exportada; `DirectContext.paymentMode`; `directEmissionBlockers` la aplica (V-3). `blockerNote` con «+N» (P5) |
+| `src/mappers/emissionEligibility.ts` | D1 | `withPaymentMode(values, mode)` exportada; `DirectContext.paymentMode`; `directEmissionBlockers` la aplica (V-3). `blockerNote` con «+N» y tantos motivos como quepan (P5) |
 | `src/components/QuickEditDrawer.tsx` | D1, D6 | `:140` llama a `withPaymentMode` (0 neto). D6: prop `initialFocus?: { target; fiscal? }` (§5) |
 | `src/hooks/consultationQueueCache.ts`, `src/hooks/useConsultationQueue.ts` | D3 | `QueueMeta.directEmission?: boolean`; el hook lo expone; ausente o error = `false` |
 | `src/app/page.tsx` | D3, D6 | `handleSubmit` ⇒ `useInvoiceEmission` (baja de líneas); D6 cablea lectura, confirmación y apertura del cajón tras error |
@@ -172,7 +172,7 @@ reposo ────────────────────────�
 ### 4.3 Foco y accesibilidad
 
 - Entrar en `confirmando`: el foco va a **[Cancelar]** (criterio de E-02, no negociado de nuevo: un Enter accidental no emite). Para emitir con teclado: Shift+Tab a [Sí, emitir $ X] y Enter.
-- Orden de Tab en fila lista: [Facturar] → [Editar]. En confirmación: [Sí, emitir $ X] → [Cancelar].
+- Orden de Tab: [Facturar] → [Revisar y facturar] ([Facturar] gris es `aria-disabled`, enfocable, para que el teclado llegue a su `title`). En confirmación: [Sí, emitir $ X] → [Cancelar].
 - Un solo `aria-live="polite"` (oculto) en la cola anuncia: entrada en confirmación (el resumen de §6), cancelación con motivo, «Emitiendo la factura de #id», resultado (el toast ya es región viva, `ToastRegion`).
 - Tras éxito, la fila sale de la lista: el foco va a la acción de la fila siguiente; si no hay, al buscador.
 - Sin atajo de teclado (V-6).
@@ -182,13 +182,14 @@ reposo ────────────────────────�
 | Lectura de la fila | Celda de acción |
 | :--- | :--- |
 | `hidden` (D1 celular, D2 fuera de corte, D3 ya facturada en Siigo) | Nada, como hoy |
-| `ready` | **[Facturar]** (primario) **[Editar]** (secundario) |
-| `blocked` | **[Revisar y facturar]** (primario). Deshabilitado con el mismo predicado y `title` de hoy (`ConsultationQueue.tsx:531-548`: `disableActions`, revertida, sin finalizar, sin estado, estado no facturable). Debajo, el aviso |
+| `ready` | **[Facturar]** (primario) **[Revisar y facturar]** (secundario) |
+| `blocked` | **[Facturar]** gris (`aria-disabled`, `title` = motivos) + **[Revisar y facturar]** (secundario). Deshabilitado con el mismo predicado y `title` de hoy (`ConsultationQueue.tsx:531-548`: `disableActions`, revertida, sin finalizar, sin estado, estado no facturable). Debajo, el aviso |
+| Modo contado (P1) | Solo **[Revisar y facturar]**, sin [Facturar] gris y sin aviso: el motivo es global (no hay forma de pago), no de la fila |
 | Interruptor apagado (`meta.directEmission` falso o ausente) | **Exactamente lo de hoy**: un solo [Facturar] que abre el cajón, sin aviso |
 
-**Texto del aviso:** `text-xs text-muted`, una línea, sin icono rojo ni banda: el `rowText` del primer bloqueador que **no** ya muestre `QueueStatusContent`, más «+N» si hay más. No se repiten: D2, D3, D4 («Sin finalizar en Provet»), D5/D6/D7 (insignia de estado), D15 («Falta mapear»). Si no queda ninguno, no hay aviso. Sin el sufijo « · use Revisar» (el botón ya lo dice).
+**Texto del aviso:** `text-xs text-muted`, una línea, sin icono rojo ni banda: los `rowText` de los bloqueadores que **no** ya muestre `QueueStatusContent`, unidos por « · » mientras quepan en una línea (tope fijo de caracteres, calibrado a 1366 px en D5); el resto como «+N» (P5). No se repiten: D2, D3, D4 («Sin finalizar en Provet»), D5/D6/D7 (insignia de estado), D15 («Falta mapear»). Si no queda ninguno, no hay aviso. Sin el sufijo « · use Revisar» (el botón ya lo dice).
 
-Ejemplos: «Correo del cliente vacío o inválido +1» · «Tiene nota crédito · confirme el neto» · «Consumidor final».
+Ejemplos: «Correo del cliente vacío o inválido · Teléfono incompleto» · «Correo del cliente vacío o inválido +2» · «Tiene nota crédito · confirme el neto» · «Consumidor final».
 
 - El aviso es un `<button>` con estilo de enlace: abre el cajón **enfocado en el campo** (`blocker.target`, y `fiscal` abre el bloque de dirección). Para eso el cajón recibe `initialFocus` y hace lo que ya hace `goTo` (`QuickEditDrawer.tsx:241-245`): `attempted`, `fiscalOpen` y foco. Sin `target` (p. ej. D13) abre el cajón sin foco especial.
 - `title` del aviso = la lista completa de motivos, separados por « · ».
@@ -226,9 +227,9 @@ Spec: `docs/proyecto/UI_UX_DESIGN_SPEC.md` (paleta `#F4F6F8`/`#FFFFFF`/`#0052CC`
 ┌────────┬──────────────────┬──────────┬────────────┬──────────────────────────┬───────────────────────────────┐
 │Consulta│ Cliente          │ Total    │ Estado     │                          │ Acción                        │
 ├────────┼──────────────────┼──────────┼────────────┼──────────────────────────┼───────────────────────────────┤
-│ #4521  │ María Pérez      │ $ 85.000 │ Por factur.│                          │ [ Facturar ] [ Editar ]       │  ← lista
+│ #4521  │ María Pérez      │ $ 85.000 │ Por factur.│                          │ [Facturar][Revisar y facturar]│  ← lista
 ├────────┼──────────────────┼──────────┼────────────┼──────────────────────────┼───────────────────────────────┤
-│ #4522  │ Juan Gómez       │ $ 40.000 │ Por factur.│                          │ [ Revisar y facturar ]        │  ← no lista
+│ #4522  │ Juan Gómez       │ $ 40.000 │ Por factur.│                          │ [Facturar]░[Revisar y factur.]│  ← no lista ([Facturar] gris)
 │        │                  │          │            │                          │ Correo del cliente vacío +1 ↗ │    (aviso gris, enlace)
 ├────────┼──────────────────┼──────────┼────────────┼──────────────────────────┼───────────────────────────────┤
 │ #4523  │ Ana Ruiz         │ $ 62.000 │ Por factur.│                          │ [Sí, emitir $ 62.000][Cancelar]│  ← confirmando
@@ -237,24 +238,24 @@ Spec: `docs/proyecto/UI_UX_DESIGN_SPEC.md` (paleta `#F4F6F8`/`#FFFFFF`/`#0052CC`
 ├────────┼──────────────────┼──────────┼────────────┼──────────────────────────┼───────────────────────────────┤
 │ #4524  │ Luis Mora        │ $ 30.000 │ Por factur.│                          │ [⟳ Emitiendo… ]               │  ← emitiendo
 ├────────┼──────────────────┼──────────┼────────────┼──────────────────────────┼───────────────────────────────┤
-│ #4525  │ Rosa Díaz        │ $ 55.000 │ La revisa  │                          │ [ Revisar y facturar ]        │  ← EN_EDICION: el estado
+│ #4525  │ Rosa Díaz        │ $ 55.000 │ La revisa  │                          │ [Facturar]░[Revisar y factur.]│  ← EN_EDICION: el estado
 │        │                  │          │ Carlos     │                          │                               │    ya lo dice, sin aviso
 └────────┴──────────────────┴──────────┴────────────┴──────────────────────────┴───────────────────────────────┘
 ```
 
 - Ancho mínimo de la celda de acción: el de [Sí, emitir $ 000.000][Cancelar]; se mide a **1366 px** y a `lg` (sin desborde ni salto de línea en los botones). Si no cabe, el importe sale del botón y queda solo en la franja (P4).
-- Variante B para el mockup (P2): fila no lista con [Facturar] gris + [Revisar y facturar].
+- Contado (P1): la celda solo tiene [Revisar y facturar]; el mockup lo muestra aparte.
 - Sin iconos rojos en el aviso; `Loader2` animado solo en «Emitiendo…».
 
 ## 8. Tests primero
 
 | Tarea | Test que se escribe antes | RED | GREEN confirma |
 | :--- | :--- | :--- | :--- |
-| D1 | `quickEmitReadiness.test.ts`: (a) **tabla compartida**: para cada caso de `emissionEligibility.test.ts` + crédito/contado, `kind === "ready"` ⇔ el cajón renderizado sin tocar (`renderToStaticMarkup`, `data-testid="emit-button"` sin `disabled`). (b) crédito: fila completa ⇒ `ready`; contado ⇒ `blocked` D23. (c) `hidden` en D1–D3. (d) `totalMismatch`, `hasCreditNote`, `fullyReversed`, EN_EDICION ajeno ⇒ `blocked`; EN_EDICION propio ⇒ `ready`. (e) nota: primer motivo + «+N», sin D2–D7/D15, sin « · use Revisar». (f) `focus` = primer bloqueador con `target`. (g) resumen: total = `sumQuickEditItems`, cliente, documento, correo, forma, modo. (h) firma: cambia con total, línea, correo, documento, nombre, estado, modo de pago, `gate.mode`; **no** cambia con otro objeto de iguales datos. `emissionEligibility.test.ts`: `withPaymentMode` y V-3 | Módulo inexistente; V-3 rojo en (b) | Una sola regla; crédito elegible |
+| D1 | `quickEmitReadiness.test.ts`: (a) **tabla compartida**: para cada caso de `emissionEligibility.test.ts` + crédito/contado, `kind === "ready"` ⇔ el cajón renderizado sin tocar (`renderToStaticMarkup`, `data-testid="emit-button"` sin `disabled`). (b) crédito: fila completa ⇒ `ready`; contado ⇒ `blocked` D23. (c) `hidden` en D1–D3. (d) `totalMismatch`, `hasCreditNote`, `fullyReversed`, EN_EDICION ajeno ⇒ `blocked`; EN_EDICION propio ⇒ `ready`. (e) nota: motivos unidos por « · » hasta el tope de caracteres, resto «+N», sin D2–D7/D15, sin « · use Revisar». (f) `focus` = primer bloqueador con `target`. (g) resumen: total = `sumQuickEditItems`, cliente, documento, correo, forma, modo. (h) firma: cambia con total, línea, correo, documento, nombre, estado, modo de pago, `gate.mode`; **no** cambia con otro objeto de iguales datos. `emissionEligibility.test.ts`: `withPaymentMode` y V-3 | Módulo inexistente; V-3 rojo en (b) | Una sola regla; crédito elegible |
 | D2 | `directConfirmState.test.ts`: cada transición de §4.1 y fila de la tabla de invalidación; dos `confirm` seguidos ⇒ 1 efecto «emitir»; `confirm` con firma vieja ⇒ `reposo`; `emitiendo` ignora `rowsChanged`; una sola fila en `confirmando` | Módulo inexistente | — |
 | D3 | `invoiceEmissionClient.test.ts` (`deps.request` falso): cuerpo directo = cuerpo cajón + `origin: "direct"` **byte a byte** (`JSON.stringify`, mismo payload); cuerpo cajón **sin** `origin` igual al literal capturado **antes** del cambio; misma `Idempotency-Key` en los 5 reintentos; 409 F.8 ⇒ `external_match`; `holdsEmission` ⇒ `held`; `Rejected` ⇒ `rejected`; 2xx ilegible ⇒ `lostResponseError`. `consultationQueueCache.test.ts`: `meta.directEmission` ausente ⇒ `false` | Módulo inexistente | `page.tsx` usa el hook; tests del cajón intactos |
 | D4 | — (mockup) | — | 👤 «sí» de Jean |
-| D5 | `QueueRowActions.test.ts` (`renderToStaticMarkup`): los 4 aspectos de §4.2 y §5; orden Facturar → Editar; aviso como botón con su `title`; «Revisar y facturar» deshabilitado con el predicado de hoy; **interruptor apagado ⇒ marcado igual al de hoy** (literal capturado antes). `ConsultationQueue.test.ts` verde sin editar sus aserciones | Componente inexistente | — |
+| D5 | `QueueRowActions.test.ts` (`renderToStaticMarkup`): los 4 aspectos de §4.2 y §5; orden Facturar → Revisar y facturar; [Facturar] gris con `aria-disabled` y `title`; contado ⇒ solo «Revisar y facturar»; aviso como botón con su `title`; «Revisar y facturar» deshabilitado con el predicado de hoy; **interruptor apagado ⇒ marcado igual al de hoy** (literal capturado antes). `ConsultationQueue.test.ts` verde sin editar sus aserciones | Componente inexistente | — |
 | D6 | `QuickEditDrawer.test.ts`: `initialFocus` con `fiscal` ⇒ bloque de dirección abierto y errores visibles en el primer render. **Playwright** (navegador real, `/run`): Esc y clic fuera cancelan; foco en [Cancelar]; Enter sobre [Cancelar] no emite; firma cambiada (mock del sondeo) invalida; error ⇒ cajón abierto con el error; F.8 ⇒ diálogo; doble clic ⇒ 1 POST | Prop inexistente | Cableado DOM verificado fuera de Vitest (V-8) |
 | D7 | `Ayuda.test.ts` (existente): pantallas y globos nuevos con `estado: "porRevisar"` no se renderizan | Textos inexistentes | 👤 «sí» de Jean ⇒ `aprobado` |
 | D8 | — | — | — |
@@ -265,10 +266,10 @@ Además, en todas: `provetToSiigo.contado.golden.test.ts`, `emissionEligibility.
 
 Borrador para `src/content/ayuda.ts` (pantalla `cola` y `facturar`) y `docs/ayuda/TEXTOS.md`:
 
-- Pasos (`cola`): «Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.» · «Si dice **Revisar y facturar**, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.» · «**Editar** abre el panel aunque la fila esté lista.»
+- Pasos (`cola`): «Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.» · «Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.» · «**Revisar y facturar** abre el panel siempre, esté lista o no.»
 - Globo `facturar-directo`: «Emite enseguida. Pide confirmar en la misma fila. Esc cancela.»
 - Globo `revisar-y-facturar`: «Falta un dato o hay algo que revisar. Se corrige y se emite en el panel.»
-- `RUTINA_RECEPCION` (`ayuda.ts:56`): «Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Editar** si quiere revisar).»
+- `RUTINA_RECEPCION` (`ayuda.ts:56`): «Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).»
 - Aviso de cambio de hábito (R-E1 de §22.11): «Facturar» ya no abre el panel en las filas listas.
 
 ## 10. Evidence gate
@@ -356,13 +357,13 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 
 ## Preguntas abiertas para Jean
 
-| # | Pregunta | Default si no hay respuesta |
+| # | Pregunta | Default propuesto · **Respuesta de Jean (2026-11-16)** |
 | :--- | :--- | :--- |
-| P1 | En **contado** ninguna fila puede estar lista (V-4: no hay forma de pago sin inventarla). ¿Qué se ve? | La fila se ve **como hoy con el interruptor apagado**: un solo botón, rotulado «Revisar y facturar», **sin** aviso (el motivo es global, no de la fila; la ayuda lo explica). Nunca una forma de pago por defecto |
-| P2 | Fila no lista: ¿solo [Revisar y facturar] (diseño explícito) o también [Facturar] gris (frase «sale gris»)? | Solo [Revisar y facturar] + aviso. El mockup muestra las dos variantes |
-| P3 | ¿La confirmación en línea toma `EN_EDICION` para que otro puesto vea «La está revisando»? | **No**: dura segundos y el claim ya garantiza 1 FV (§3). Si se quiere, es una segunda instancia de `useEditLock` en D6 |
-| P4 | ¿El importe va en el botón («Sí, emitir $ 62.000») o solo en la franja? | En el botón y en la franja; si no cabe a 1366 px, solo en la franja |
-| P5 | Aviso: «+N» (este encargo) o «y N más» (E-01, hoy en `blockerNote`) | «+N» |
-| P6 | Tras emitir en crédito, ¿algún aviso extra en la cola sobre el recibo de abono? | No: el aviso persistente de A2 ya vive en el historial (`CreditReceiptAlert`) |
-| P7 | ¿Consumidor final sigue fuera del directo (D28)? | Sí, hasta cerrar el pendiente #4 de F.8 (§19.17) |
-| P8 | Interruptor: ¿primero una semana en Pruebas? | Sí (§12) |
+| P1 | En **contado** ninguna fila puede estar lista (V-4: no hay forma de pago sin inventarla). ¿Qué se ve? | La fila se ve **como hoy con el interruptor apagado**: un solo botón, rotulado «Revisar y facturar», **sin** aviso (el motivo es global, no de la fila; la ayuda lo explica). Nunca una forma de pago por defecto · **Aceptado.** |
+| P2 | Fila no lista: ¿solo [Revisar y facturar] (diseño explícito) o también [Facturar] gris (frase «sale gris»)? | Solo [Revisar y facturar] + aviso. El mockup muestra las dos variantes · **[Facturar] gris cuando haga falta; [Revisar y facturar] siempre disponible** (también en filas listas, reemplaza a [Editar]). |
+| P3 | ¿La confirmación en línea toma `EN_EDICION` para que otro puesto vea «La está revisando»? | **No**: dura segundos y el claim ya garantiza 1 FV (§3). Si se quiere, es una segunda instancia de `useEditLock` en D6 · **Aceptado** (no toma `EN_EDICION`). |
+| P4 | ¿El importe va en el botón («Sí, emitir $ 62.000») o solo en la franja? | En el botón y en la franja; si no cabe a 1366 px, solo en la franja · **Aceptado.** |
+| P5 | Aviso: «+N» (este encargo) o «y N más» (E-01, hoy en `blockerNote`) | «+N» · **«+N», y más motivos si caben en la línea; si no, «+N».** |
+| P6 | Tras emitir en crédito, ¿algún aviso extra en la cola sobre el recibo de abono? | No: el aviso persistente de A2 ya vive en el historial (`CreditReceiptAlert`) · **Aceptado.** |
+| P7 | ¿Consumidor final sigue fuera del directo (D28)? | Sí, hasta cerrar el pendiente #4 de F.8 (§19.17) · **Pendiente**: Jean pidió explicación (2026-11-16). |
+| P8 | Interruptor: ¿primero una semana en Pruebas? | Sí (§12) · **Pendiente**: Jean pidió explicación (2026-11-16). |
