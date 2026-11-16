@@ -414,7 +414,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T5 | Opus | Sí | ✅ (no desplegar sin T6) | 2026-11-16 | `4f3dc4f` |
 | T6 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `c77b183` |
 | T7 | Opus | Sí | ✅ (`.pg` corridos en Postgres 16 local; sin merge aún) | 2026-11-16 | `1483f0c` |
-| T8 | Sonnet | No | ✅ | 2026-11-16 | `COMMIT` |
+| T8 | Sonnet | No | ✅ | 2026-11-16 | `32acaa7` |
 | T9 | Sonnet | No | Pendiente | | |
 | T10 | Opus | Sí | Pendiente | | |
 | T11 | Haiku | No | Pendiente | | |
