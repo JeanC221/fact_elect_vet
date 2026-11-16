@@ -14,12 +14,12 @@ import { toCents } from "@/schemas/provet";
 import { IDENTIFICATION_TYPES, identificationHint, identificationTypes, type IdentificationTypeKey } from "@/mappers/identificationTypes";
 import { parseNitInput } from "@/mappers/nitCheckDigit";
 import { FISCAL_CITIES, FISCAL_RESPONSIBILITIES } from "@/mappers/customerFiscalCatalog";
-import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced } from "@/mappers/emissionEligibility";
+import { emissionBlockers, formErrors, initialAddress, initialValues, isBalanced, withPaymentMode } from "@/mappers/emissionEligibility";
 import type { EmissionGate } from "@/mappers/emissionModeState";
 import { unmappedItemDetail, type UnmappedItem } from "@/mappers/provetToSiigo";
 import { EmissionModeBanner } from "./EmissionModeBanner";
 import { CreditPaymentField } from "./CreditModeParts";
-import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
+import type { InvoicePaymentMode } from "@/mappers/paymentMode";
 import { ReconciliationBar } from "./ReconciliationBar";
 import { EditLockNotice } from "./EditLockNotice";
 import type { EditLockSnapshot } from "@/hooks/editLockController";
@@ -77,6 +77,8 @@ interface QuickEditDrawerProps {
   /** M.5 — the server's current word on this row (§16.3-C). Only used with `queueStateStatus === "ok"`. */
   rowState?: QueueStateWire | null;
   queueStateStatus?: QueueStateStatus | null;
+  /** Plan D · D6 (§5): opened from the queue's grey note — errors shown, address block open if `fiscal`, cursor on `target`. */
+  initialFocus?: { target: string; fiscal?: true };
 }
 
 const INPUT = "h-[34px] w-full rounded-md border border-input-border bg-pure-white px-2.5 text-sm text-slate-text disabled:opacity-50";
@@ -133,18 +135,18 @@ function NitCheck({ number }: { number: string }) {
   return null;
 }
 
-export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null }: QuickEditDrawerProps) {
+export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetail, errorCode = null, errorSeverity = "error", errorQuickAction = "none", onQuickAction, retryAttempt = 0, maxRetries = 5, isAdmin = false, fallbackItemCode, unmappedItems = [], documentTypeId, sellerId, defaultCity, defaultFiscalResponsibility, paymentMode, gate, emissionBlocked = false, isRetryingMode = false, onRetryMode, onClose, onSubmit, lock, rowState = null, queueStateStatus = null, initialFocus }: QuickEditDrawerProps) {
   const defaults = { defaultCity, defaultFiscalResponsibility };
   const [typed, setValues] = useState<QuickEditFormValues>(() => initialValues(detail, defaults));
   // P4/A2 · T9: in credit mode the method is the fixed label of the history row (never decides: the server does, T6), so an empty Provet method blocks nothing.
-  const values: QuickEditFormValues = paymentMode === "credito" ? { ...typed, paymentMethod: CREDIT_PAYMENT_LABEL } : typed;
+  const values: QuickEditFormValues = withPaymentMode(typed, paymentMode);
   const [isEditingAmount, setIsEditingAmount] = useState(false);
   // Ayuda (Q2): reemplaza el cuerpo del panel; el formulario sigue montado (solo oculto) y conserva lo escrito.
   const [showHelp, setShowHelp] = useState(false);
   // E-02: a field's error shows once the person leaves it or taps a reason link, not on open.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const [attempted, setAttempted] = useState(false);
-  const [fiscalOpen, setFiscalOpen] = useState(false);
+  const [attempted, setAttempted] = useState(!!initialFocus);
+  const [fiscalOpen, setFiscalOpen] = useState(!!initialFocus?.fiscal);
   // The error sits at the top of the body while the button is in the fixed footer: bring it into view when it appears.
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (errorMessage) errorRef.current?.scrollIntoView?.({ block: "nearest" }); }, [errorMessage]);
@@ -159,8 +161,9 @@ export function QuickEditDrawer({ detail, isSubmitting, errorMessage, errorDetai
     setValues(next);
     setIsEditingAmount(false);
     setTouched(new Set());
-    setAttempted(false);
-    setFiscalOpen(false);
+    setAttempted(!!initialFocus);
+    setFiscalOpen(!!initialFocus?.fiscal);
+    if (initialFocus) setTimeout(() => document.getElementById(initialFocus.target)?.focus(), 0);
     setReviewedSignature(detailSignature(detail));
   }, [detail?.id]);
   // The defaults load with the mapping (and reload on a `storage` event): a late

@@ -115,6 +115,7 @@ const EMPTY_MAPPING = {
   defaultFiscalResponsibility: null,
   invoicePaymentMode: "contado",
   creditPaymentTypeId: null,
+  directEmissionEnabled: false,
 };
 
 /** Build a fake pg row matching what the SELECT/UPDATE...RETURNING queries return. */
@@ -228,7 +229,7 @@ describe("/api/catalog-mapping — A2 payment mode (T2, T7)", () => {
     const [sql, params] = queryMock.mock.calls.find(([q]) => /UPDATE catalog_mapping/.test(q as string))!;
     expect(sql).toMatch(/invoice_payment_mode = COALESCE\(\$9::text, c\.invoice_payment_mode\)/);
     expect(sql).toMatch(/credit_payment_type_id = CASE WHEN \$9::text = 'credito' THEN \$10::integer ELSE c\.credit_payment_type_id END/);
-    expect(params.slice(8)).toEqual(["credito", CREDIT_ID]);
+    expect(params.slice(8, 10)).toEqual(["credito", CREDIT_ID]);
     expect(await auditedEvents()).toEqual([{
       event: "config.catalog_mapping", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
       detail: { versionFrom: 1, versionTo: 2, paymentModeFrom: "contado", paymentModeTo: "credito", creditPaymentTypeIdFrom: null, creditPaymentTypeIdTo: CREDIT_ID },
@@ -289,7 +290,7 @@ describe("/api/catalog-mapping — A2 payment mode (T2, T7)", () => {
     expect(await res.json()).toMatchObject({ invoicePaymentMode: "contado", creditPaymentTypeId: CREDIT_ID });
     expect(statements().some((q) => /siigo_catalog/.test(q))).toBe(false);
     const [, params] = queryMock.mock.calls[0];
-    expect(params.slice(8)).toEqual(["contado", null]);
+    expect(params.slice(8, 10)).toEqual(["contado", null]);
     expect(await auditedEvents()).toEqual([expect.objectContaining({
       code: "saved", detail: { versionFrom: 1, versionTo: 2, paymentModeFrom: "credito", paymentModeTo: "contado", creditPaymentTypeIdFrom: CREDIT_ID, creditPaymentTypeIdTo: CREDIT_ID },
     })]);
@@ -301,7 +302,7 @@ describe("/api/catalog-mapping — A2 payment mode (T2, T7)", () => {
     const res = await put(old);
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ invoicePaymentMode: "credito", creditPaymentTypeId: CREDIT_ID });
-    expect(queryMock.mock.calls[0][1].slice(8)).toEqual([null, null]);
+    expect(queryMock.mock.calls[0][1].slice(8, 10)).toEqual([null, null]);
     expect(statements().some((q) => /siigo_catalog/.test(q))).toBe(false);
   });
 
@@ -531,5 +532,77 @@ describe.each(["throws", "hangs"] as const)("PUT /api/catalog-mapping — audit 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ version: 2 });
 
+  });
+});
+
+/**
+ * Plan D · D3b (docs/PLAN_FACTURAR_DIRECTO.md §2.2) — the «Facturar directo»
+ * switch of Ajustes: `catalog_mapping.direct_emission_enabled`. GET returns it
+ * (`false` with no row); the PUT is admin-only, an absent field keeps the saved
+ * value, and a change is audited with the previous value, the new one and the actor.
+ */
+describe("/api/catalog-mapping — D3b «Facturar directo» switch", () => {
+  const put = (body: unknown, cookie = sessionCookie) => PUT(requestWithCookie("http://localhost/api/catalog-mapping", cookie, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+  const withSwitch = (value: unknown) => ({ ...rowOf(validMapping), direct_emission_enabled: value });
+
+  it("GET with no row → directEmissionEnabled: false", async () => {
+    queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
+    expect((await (await GET(authed("http://localhost/api/catalog-mapping"))).json()).directEmissionEnabled).toBe(false);
+  });
+
+  it.each([true, false])("GET selects the column and returns it as stored (%s)", async (value) => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [withSwitch(value)] });
+    const res = await GET(authed("http://localhost/api/catalog-mapping"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).directEmissionEnabled).toBe(value);
+    expect(queryMock.mock.calls[0][0]).toMatch(/direct_emission_enabled/);
+  });
+
+  it.each([["NULL", null], ["a string", "true"]])("GET with %s in the column → 503 with the empty mapping (never read as on)", async (_l, value) => {
+    queryMock.mockResolvedValue({ rowCount: 1, rows: [withSwitch(value)] });
+    const res = await GET(authed("http://localhost/api/catalog-mapping"));
+    expect(res.status).toBe(503);
+    expect((await res.json()).directEmissionEnabled).toBe(false);
+  });
+
+  it("admin PUT turning it on → saved through COALESCE, pre-image echoed, audited with from/to and the actor", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ ...withSwitch(true), version: 2, previous_direct_emission_enabled: false }] });
+    const res = await put({ ...validMapping, directEmissionEnabled: true });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toMatchObject({ version: 2, directEmissionEnabled: true, previousDirectEmissionEnabled: false });
+    expect(json).not.toHaveProperty("previous_direct_emission_enabled");
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toMatch(/direct_emission_enabled = COALESCE\(\$11::boolean, c\.direct_emission_enabled\)/);
+    expect(sql).toMatch(/old\.direct_emission_enabled AS previous_direct_emission_enabled/);
+    expect(params[10]).toBe(true);
+    expect(await auditedEvents()).toEqual([{
+      event: "config.catalog_mapping", outcome: "ok", actor_role: "admin", http_status: 200, code: "saved",
+      detail: { versionFrom: 1, versionTo: 2, directEmissionFrom: false, directEmissionTo: true },
+      vercel_id: null, actor_user_id: FIXTURE_STAFF_IDS.admin,
+    }]);
+  });
+
+  it("PUT without the field (a mapping from before D3b) → $11 null: the saved value is kept, not reset", async () => {
+    queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ ...withSwitch(true), version: 2, previous_direct_emission_enabled: true }] });
+    const res = await put(validMapping);
+    expect(res.status).toBe(200);
+    expect(queryMock.mock.calls[0][1][10]).toBeNull();
+    expect((await auditedEvents())[0]).toMatchObject({ detail: { versionFrom: 1, versionTo: 2 } });
+  });
+
+  it("an employee cannot turn it on — 403 before any query, audited as blocked", async () => {
+    const res = await put({ ...validMapping, directEmissionEnabled: true }, employeeCookie);
+    expect(res.status).toBe(403);
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(await auditedEvents()).toEqual([expect.objectContaining({ actor_role: "employee", outcome: "blocked", code: "forbidden" })]);
+  });
+
+  it("PUT with a non-boolean value → 400 invalid_payload, nothing written", async () => {
+    const res = await put({ ...validMapping, directEmissionEnabled: "true" });
+    expect(res.status).toBe(400);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 });

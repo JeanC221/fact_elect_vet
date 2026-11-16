@@ -2,11 +2,12 @@
 
 import { formatListTime } from "@/hooks/queueConnectionNotice";
 import { TH_CLASS, THEAD_CLASS, THEAD_ROW_CLASS } from "./tableHeadStyle";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useIsReadOnlyViewport } from "@/hooks/useIsReadOnlyViewport";
 import { AlertTriangle, ArrowUpDown, CheckCircle2, ChevronRight, Info, Loader2, Monitor, RefreshCw, Search } from "lucide-react";
 import { ConsultationReadOnlySummary } from "./ConsultationReadOnlySummary";
 import { QueueStatusContent, QueueTotalContent } from "./QueueCells";
+import { DirectConfirmStrip, QueueRowActions, directAnnouncement, type QueueDirect, type RowFocus } from "./QueueRowActions";
 import { Button } from "@/components/ui/Button";
 import { AyudaBoton } from "@/components/AyudaBoton";
 import { AyudaGlobo } from "@/components/AyudaGlobo";
@@ -15,7 +16,6 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { SortableHeader } from "./SortableHeader";
 import { Pagination, PAGE_SIZE_OPTIONS, type PageSizeOption } from "./Pagination";
-import { canBillState } from "@/mappers/queueStateWire";
 import { isExternallyInvoiced, siigoIndexNotice } from "@/mappers/externalMatchView";
 import type { SiigoIndexMeta } from "@/services/siigoInvoiceIndex";
 import { displayName } from "@/mappers/displayName";
@@ -26,7 +26,10 @@ interface ConsultationQueueProps {
   rows: ConsultationQueueRow[];
   /** «Falta mapear»: rows with lines that have no Siigo product → how many (empty while the catalog is not loaded). */
   unmappedByRow?: ReadonlyMap<string, number>;
-  onInvoiceClick?: (id: string) => void;
+  /** Opens the drawer on a row; `focus` = the field the grey note pointed at (Plan D · D5). */
+  onInvoiceClick?: (id: string, focus?: RowFocus) => void;
+  /** Plan D: «Facturar directo». Absent = both switches off = the queue as it always was. */
+  direct?: QueueDirect;
   isRefreshing?: boolean;
   isInitialLoading?: boolean;
   disableActions?: boolean;
@@ -107,8 +110,7 @@ export function countByQueueFilter(rows: ConsultationQueueRow[], unmapped: Reado
   return { closed, pending, unmapped: unmappedCount, siigo, outside, all: rows.length };
 }
 
-/** M.8 (Q2): a row whose billing state the server did not just confirm cannot be billed; the claim would refuse anyway if the DB is down. */
-export const UNVERIFIED_ROW_TITLE = "No se pudo comprobar el estado de esta consulta. No se puede facturar hasta confirmar con el servidor que nadie la facturó.";
+export { UNVERIFIED_ROW_TITLE } from "./QueueRowActions";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"] as const;
 
@@ -279,7 +281,7 @@ function QueueEmpty({ filter, search, counts, refreshSeconds, syncWindowDays, co
   );
 }
 
-export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoiceClick, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
+export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoiceClick, direct, isRefreshing, isInitialLoading, disableActions, onRefresh, syncWindowDays, hiddenInvoiced = 0, stateUnverified = false, siigoIndex = null, onShowHistory, isAdmin = false, refreshSeconds, listAsOf = null, connectionIssue = false }: ConsultationQueueProps) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(PAGE_SIZE_OPTIONS[0]);
   const [search, setSearch] = useState("");
@@ -320,10 +322,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
   // T16 (Q3): en el celular la cola solo consulta: tarjetas sin «Facturar» y el estado de la consulta en solo lectura.
   const readOnly = useIsReadOnlyViewport();
   const [viewId, setViewId] = useState<string | null>(null);
+  const openDrawer = (id: string, focus?: RowFocus) => { try { onInvoiceClick?.(id, focus); } catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", id, err); } };
   const viewRow = readOnly && viewId !== null ? rows.find((r) => r.id === viewId) ?? null : null;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-md border border-grid-line bg-pure-white">
+      {direct && <span className="sr-only" aria-live="polite">{directAnnouncement(direct.state, direct.readings)}</span>}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-grid-line px-4 py-2.5">
         <h2 className="text-base font-semibold text-slate-text">Consultas por facturar</h2>
         <span className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -473,11 +477,11 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
           <tbody>
             {pagedRows.map((row) => {
               const date = formatQueueDate(effectiveDate(row));
+              const reading = direct?.readings.get(row.id);
+              const busy = direct && direct.state.phase !== "idle" && direct.state.id === row.id;
               return (
-                <tr
-                  key={row.id}
-                  className="group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover"
-                >
+                <Fragment key={row.id}>
+                <tr className={`group border-b border-row-line hover:bg-row-hover focus-within:bg-row-hover${busy ? " bg-row-hover" : ""}`}>
                   <td className={`${TD} ${W.id} whitespace-nowrap font-semibold text-slate-text group-focus-within:shadow-[inset_3px_0_0_#0052CC]`} title={row.id}>
                     #{row.id}
                     <div className={`${BELOW_LG_NOTE} font-normal`}>{date.day} {date.time}</div>
@@ -511,47 +515,12 @@ export function ConsultationQueue({ rows, unmappedByRow = NO_UNMAPPED, onInvoice
                   </td>
                   <td className={`${TD} ${W.action} text-center`}>
                     {!isOutsideCutoff(row) && !isExternallyInvoiced(row) && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      className="max-lg:h-9"
-                      onClick={() => {
-                        try { onInvoiceClick?.(row.id); }
-                        catch (err) { console.error("[ConsultationQueue] Failed to open Quick-Edit drawer for", row.id, err); }
-                      }}
-                      // C-15: a totalMismatch no longer blocks opening the
-                      // drawer — the clinic needs to get IN to review the
-                      // lines and confirm the neto (checkbox) before that
-                      // gate applies. Blocking entry here made the checkbox
-                      // built into QuickEditDrawer unreachable: this bug was
-                      // caught in manual verification, not by any gate/test,
-                      // because nothing here is testable without jsdom.
-                      // fullyReversed keeps hard-blocking: there is nothing
-                      // to review or confirm, by design.
-                      disabled={disableActions || row.fullyReversed || row.provetStatus === "pending" || !row.queueState || !canBillState(row.queueState.state)}
-                      title={
-                        row.provetStatus === "pending"
-                          ? "La factura de esta consulta no está finalizada en Provet (la venta sigue abierta). Se factura cuando se finalice."
-                          : !row.queueState
-                          ? UNVERIFIED_ROW_TITLE
-                          : !canBillState(row.queueState.state)
-                          ? row.queueState.message ?? "Esta consulta no se puede facturar en este momento."
-                          : row.queueState?.state === "EN_EDICION"
-                          ? "Otro puesto la tiene abierta. Puede facturar, pero confirme que no la esté editando otra persona."
-                          : row.totalMismatch
-                          ? "Los totales de Provet no cuadran para esta consulta. Revise las líneas y confirme el neto en el panel antes de emitir."
-                          : row.hasCreditNote
-                          ? "Esta consulta tiene una nota crédito real de Provet asociada. Revise y confirme el neto en el panel antes de emitir."
-                          : row.fullyReversed
-                          ? "Esta consulta fue facturada y luego revertida por completo (nota crédito por el mismo importe). No hay nada que facturar."
-                          : undefined
-                      }
-                    >
-                      Facturar
-                    </Button>
+                      <QueueRowActions row={row} disableActions={disableActions} direct={direct} onReview={openDrawer} />
                     )}
                   </td>
                 </tr>
+                {busy && direct.state.phase === "confirming" && reading && <DirectConfirmStrip summary={reading.summary} colSpan={COLUMNS} />}
+                </Fragment>
               );
             })}
           </tbody>

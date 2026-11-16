@@ -10741,11 +10741,27 @@ débil.
 - **Opción resultante:** **A2** (§20.3 y §20.10). La app emite la FV a crédito; el recibo de abono no lo emite la app.
 - **Antes de programar A2 (estado 2026-11-12):**
   1. **K-P2** (§20.6): **cerrado.** La contadora acepta (sí).
-  2. **Sonda S2** (§20.7): **pendiente.** Factura a crédito en sandbox, 1 recibo por el total, `balance` 0 tras el abono. Requiere el «sí» de Jean por cada corrida.
+  2. **Sonda S2** (§20.7): **sustituida (Jean, 2026-11-16, opción B).** Sandbox inaccesible (401); el script `scripts/probar-p4-credito-sandbox.ts` queda escrita y sin correr. Su lugar lo toma la primera factura real a crédito supervisada por la contadora (paso 5 de la lista de abajo).
   3. **Plan de microtareas de A2:** **aprobado** por Jean el 2026-11-12 → `docs/PLAN_A2_FACTURA_CREDITO.md`, con los defaults de su sección «Preguntas abiertas». Ejecución: `/subtarea T<n>`.
 - **Abono único por el total** (decisión 2026-11-12): un recibo `DebtPayment` por el total de la factura, registrado por la dueña en Siigo Nube. La app no lo emite.
 - **K-P4 (anulación):** sin decisión de la contadora. Default aprobado: la app no emite NC de una factura en modo crédito; se anula en Siigo Nube con la contadora.
 - **Descartadas por esta decisión:** A1 (recibo antes, depende de `40987`) y toda la rama C/B (recibo de caja emitido por la app).
+- **Recibo hecho (Jean, 2026-11-16, opción B):** botón en el aviso de cada factura a crédito; marca en la app (quién y cuándo, con auditoría), no comprueba nada en Siigo. El control contable es la cartera del cliente en 0 al cerrar el día.
+
+#### Estado de la ejecución de A2 (cierre T11, 2026-11-16)
+
+T0–T11 hechas (código y documentos). Detalle por tarea en `docs/PLAN_A2_FACTURA_CREDITO.md` («Estado de ejecución») y en `docs/PROJECT_STATE.md` (`### Resolved — P4/A2`). Sin merge a `main`: el sistema sigue en `contado` hasta que Jean active.
+
+#### Lista de activación en producción (👤 Jean, tras el merge)
+
+1. SQL corridos en Supabase: `SQL_P4_modo_pago.sql` (más segundo relleno; facturas con `payment_mode IS NULL` = 0) y `SQL_P4_recibo_abono.sql`. **Ya corridos (2026-11-12 y 2026-11-16).** Verificar de nuevo antes del merge.
+2. ~~S2 en verde.~~ Sustituido por el paso 5 (opción B).
+3. Catálogo de Siigo sincronizado; forma de crédito elegida en Ajustes **con la contadora**. Recomendada: **Clientes Nacionales (`9434`)**, cuenta 13050501, medio DIAN «Otro»; si prefiere «Crédito» (`2927`), antes cambiar su medio DIAN a «Otro». **No usar `40987`** («Anticipo de clientes»).
+4. Todos los PCs recargados (el mapeo cacheado dura hasta 60 s; el servidor rechaza al que no).
+5. **Primera factura real a crédito supervisada**, con la contadora y una consulta de valor bajo: emitir; revisar la FV en Siigo Nube (forma, vencimiento = fecha, DIAN aceptada, cartera); un recibo de caja de abono por el total; saldo 0. Si algo no cuadra: volver a «Contado» y la contadora anula la FV en Siigo Nube. Solo con los cinco puntos en orden se sigue facturando a crédito.
+6. Volver atrás: Ajustes → «Contado». Las facturas ya emitidas a crédito siguen bloqueadas para NC.
+
+Textos para recepción, dueña y contadora: `docs/ayuda/GUIA_CREDITO.md` (aprobada por Jean, 2026-11-16).
 
 ## 21. Hosting: Vercel Pro vs Railway vs Render, y memoria medida para Render Starter (2026-10-27 → 10-29)
 
@@ -11063,6 +11079,8 @@ En vista de solo consulta (T16, `ConsultationQueue.tsx:431`) la cola son tarjeta
 👤 **«Sí» de Jean por pantalla** antes de E.5–E.7. **Dado el 2026-10-31 para todas:** E-01, E-02, E-03, E-04, E-05, E-06, E-07, E-08 (E-02B queda descartada). Mockup cerrado.
 
 ### 22.9 Microtareas
+
+> **Sustituidas (2026-11-16) por `docs/PLAN_FACTURAR_DIRECTO.md` (plan D, aprobado por Jean).** E.3 y E.5–E.9 de esta tabla ya no se ejecutan; sus microtareas son D1–D8 (+ D3b, D5b). E-02 (diálogo modal de confirmación) y E-01 (nombres «Revisar»/«Facturar» y «Facturar» gris en fila no lista) quedan reemplazadas por las decisiones de ese plan: confirmación en línea en la fila, [Revisar y facturar] en todas las filas. **Reutilizadas tal cual:** E.1 (`emissionEligibility.ts`), E.2 (servidor: `origin`, interruptor), E.4 (`.pg` de concurrencia) y E.10 (sin Ctrl+Enter). Esta tabla queda como historial de decisiones.
 
 Gates en todas las de código: `npx tsc --noEmit` · `npx vitest run` · `env -u NODE_ENV npx next build`; las `.pg` con
 `TEST_PG_URL` (Postgres 16 local, como M.10). Merge a `main` solo con «mergea». Una microtarea por sesión.

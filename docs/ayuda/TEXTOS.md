@@ -219,6 +219,31 @@ pago sin confirmar»).
 
 ---
 
+# APROBADO · Facturar directo (Plan D · D7) — «sí» de Jean, 2026-11-16
+
+Pasado a `src/content/ayuda.ts` el 2026-11-16: 2 globos `aprobado`, pasos de `cola` y `DIA_RECEPCION`. El aviso de hábito (R-E1) no tiene campo en `ayuda.ts` y queda solo aquí. Ojo: hasta encender el interruptor (§12 del plan), la cola sigue mostrando solo el panel; la ayuda ya describe el flujo nuevo.
+
+**Cola → Cómo se usa (reemplaza el paso 3)**
+- Si la fila dice **Facturar**, pulse y luego **Sí, emitir $…**: la factura sale sin abrir el panel. Antes de confirmar, lea el cliente, el correo y el total.
+- Si **Facturar** está gris, falta algo: la nota gris dice qué. Púlsela y el panel se abre en ese campo.
+- **Revisar y facturar** abre el panel siempre, esté lista o no.
+
+**Su día en 4 pasos → paso 3**
+- Busque al cliente, pulse **Facturar** y luego **Sí, emitir $…** (o **Revisar y facturar** si quiere revisar).
+
+**Aviso de cambio de hábito (R-E1):** **Facturar** ya no abre el panel en las filas listas.
+
+**Nota para contado (P1):** en contado la fila muestra solo **Revisar y facturar**; no hay forma de pago por defecto.
+
+**Globos (en `ayuda.ts`, `aprobado`)**
+
+| Término | Globo |
+|---|---|
+| **Facturar** ⚑ | Emite enseguida y pide confirmar en la misma fila. Esc cancela. |
+| **Revisar y facturar** ⚑ | Falta un dato o hay algo que revisar. Se corrige y se emite en el panel. |
+
+---
+
 # GLOSARIO · globos de los «?» (máx. 2 frases)
 
 | Término | Globo |

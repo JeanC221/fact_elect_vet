@@ -14,6 +14,7 @@ import {
   decideAfterFetch,
   diagnoseEmptyQueue,
   type QueueMeta,
+  directEmissionFromMeta,
   VERIFIED_INVOICED_KEY,
   markPolled,
   readLastPollAt,
@@ -79,6 +80,8 @@ export interface UseConsultationQueueResult {
   queueStateStatus: QueueStateStatus | null;
   /** F.7: state of the Siigo read behind the rows' `externalMatch`; `null` until a live fetch succeeds (cached rows carry no verdict). */
   siigoIndex: SiigoIndexMeta | null;
+  /** Plan D · D3 — `meta.directEmission` of the last live fetch; `false` until one succeeds, when absent, and after a failed fetch. */
+  directEmission: boolean;
   /** 13.12: consultations the server called FACTURADO in the last verified poll (any tab of this device). */
   verifiedInvoicedIds: ReadonlySet<string>;
   /** Counts completed Provet polls whose queueState was verified (`ok`); the light poll (M.6b) never bumps it. */
@@ -99,6 +102,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
   const [syncWindowDays, setSyncWindowDays] = useState<number | null>(null);
   const [queueStateStatus, setQueueStateStatus] = useState<QueueStateStatus | null>(null);
   const [siigoIndex, setSiigoIndex] = useState<SiigoIndexMeta | null>(null);
+  const [directEmission, setDirectEmission] = useState(false);
   const [verifiedInvoicedIds, setVerifiedInvoicedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [verifiedPollSeq, setVerifiedPollSeq] = useState(0);
   // M.6b: light states merged since a Provet poll began; that poll's older answer must not overwrite them.
@@ -169,6 +173,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         setLastOkAt(lastOkRef.current);
         if (meta) setSyncWindowDays(meta.syncWindowDays);
         setSiigoIndex(meta?.siigoIndex ?? null);
+        setDirectEmission(directEmissionFromMeta(meta));
         const status: QueueStateStatus = meta?.queueState === "ok" ? "ok" : "unavailable";
         setQueueStateStatus(status);
         if (status === "ok") setVerifiedPollSeq((n) => n + 1);
@@ -192,6 +197,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
         // Cached rows: their queueState is not the server's current word.
         setQueueStateStatus("unavailable");
         setSiigoIndex(null);
+        setDirectEmission(false);
         syncVerifiedInvoicedIds();
         setFetchError(classifyQueueFailure({
           thrown,
@@ -299,6 +305,7 @@ export function useConsultationQueue(): UseConsultationQueueResult {
     syncWindowDays,
     queueStateStatus,
     siigoIndex,
+    directEmission,
     verifiedInvoicedIds,
     verifiedPollSeq,
     mergeQueueState,

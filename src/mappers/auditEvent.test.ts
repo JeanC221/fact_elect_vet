@@ -497,6 +497,20 @@ describe("describeCatalogMappingChange (task 3.7)", () => {
     expect(describeCatalogMappingChange({ request, status: 200, response: { ...request, version: 4, ...fields } })?.detail).toEqual({ versionFrom: 3, versionTo: 4 });
   });
 
+  it("Plan D · D3b: 200 that flips «Facturar directo» → previous and new value (the actor comes from withAudit)", () => {
+    const response = { ...request, version: 4, directEmissionEnabled: true, previousDirectEmissionEnabled: false };
+    expect(describeCatalogMappingChange({ request, status: 200, response })?.detail).toEqual({ versionFrom: 3, versionTo: 4, directEmissionFrom: false, directEmissionTo: true });
+    const off = { ...request, version: 5, directEmissionEnabled: false, previousDirectEmissionEnabled: true };
+    expect(describeCatalogMappingChange({ request, status: 200, response: off })?.detail).toEqual({ versionFrom: 3, versionTo: 5, directEmissionFrom: true, directEmissionTo: false });
+  });
+
+  it.each([
+    ["unchanged", { directEmissionEnabled: true, previousDirectEmissionEnabled: true }],
+    ["without the previous value", { directEmissionEnabled: true }],
+  ])("Plan D · D3b: 200 with «Facturar directo» %s → versions only", (_label, fields) => {
+    expect(describeCatalogMappingChange({ request, status: 200, response: { ...request, version: 4, ...fields } })?.detail).toEqual({ versionFrom: 3, versionTo: 4 });
+  });
+
   it.each([[400, "credit_payment_type_required"], [400, "credit_payment_type_invalid"], [503, "payment_catalog_unavailable"]])(
     "P4/A2 T7: %i %s → blocked (refused before the UPDATE)",
     (status, code) => {

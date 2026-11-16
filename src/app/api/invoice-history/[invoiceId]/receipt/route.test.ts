@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 
 const { store, audit } = vi.hoisted(() => ({
   store: { result: undefined as unknown, fail: false, calls: [] as [string, string][] },
@@ -38,6 +38,11 @@ beforeEach(() => {
   store.calls = [];
   audit.events = [];
   audit.inflight = [];
+});
+// Every request with a session schedules its audit event with `after()` and nobody awaits it: a late one would land in
+// the NEXT test's `audit.events` (seen as an extra `invalid_invoice_id` event). Drain them before the reset.
+afterEach(async () => {
+  await Promise.allSettled(audit.inflight.splice(0));
 });
 
 const call = (id: string, c: string | null = cookie) => {

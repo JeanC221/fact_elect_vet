@@ -423,7 +423,7 @@ Lo actualiza cada `/subtarea` al cerrar, con los gates en verde.
 | T8 | Sonnet | No | ✅ | 2026-11-16 | `32acaa7` |
 | T9 | Sonnet | No | ✅ | 2026-11-16 | `ef3cc6f` |
 | T10 | Opus | Sí | ✅ código (sonda sin correr: sandbox 401; por decisión B ya no bloquea la activación) | 2026-11-16 | `04caea3` |
-| T11 | Haiku | No | Pendiente | | |
+| T11 | Haiku | No | ✅ (sesión Sonnet, superior al modelo declarado) | 2026-11-16 | `5eff3e3` |
 
 ## Preguntas abiertas para Jean (respondidas 2026-11-12: se aprueban los defaults)
 

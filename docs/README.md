@@ -39,13 +39,14 @@ sus reglas son las de `.claude/CLAUDE.md`; las de Next 16 están en `node_module
 
 - **Diseños:** `docs/DISENO_*.md`.
 - **Planes:** `docs/PLAN_A2_FACTURA_CREDITO.md` (factura a crédito con abono posterior; aprobado 2026-11-12; se ejecuta con `/subtarea T<n>`).
+- **Planes:** `docs/PLAN_FACTURAR_DIRECTO.md` (emitir desde la fila «Por facturar» sin abrir el cajón; aprobado 2026-11-16; se ejecuta con `/subtarea D<n>`).
 - **Operación:** `docs/CORTE_PRODUCCION.md` (checklist de corte), `docs/RESTAURACION_T3.md` (restaurar el respaldo).
 - **Esquema SQL:** `docs/sql/SQL_*.sql`. Se aplican a mano en Supabase. Los tests
   (`src/test/*Schema.test.ts`, `src/test/pgRouteHarness.ts`) y `scripts/medir-memoria/schema.ts`
   los leen por ruta: si se mueven, hay que actualizarlos. `SQL_P4_modo_pago.sql` (A2) corrido
 - `docs/sql/SQL_P4_recibo_abono.sql`: «Recibo hecho» de facturas a crédito (A2). A mano en Supabase antes del merge.
   el 2026-11-12; su bloque 3 se corre otra vez tras desplegar T3.
-- **Ayuda en la app:** `docs/ayuda/`. Factura a crédito (A2), guía por persona: `docs/ayuda/GUIA_CREDITO.md` (borrador, pendiente de aprobación).
+- **Ayuda en la app:** `docs/ayuda/`. Factura a crédito (A2), guía por persona: `docs/ayuda/GUIA_CREDITO.md` (aprobada por Jean 2026-11-16).
 - **UI:** `docs/ui/` (mockups, marca, capturas «después»).
 - **Evidencia:** `docs/evidencia/` (mediciones y capturas de UX).
 

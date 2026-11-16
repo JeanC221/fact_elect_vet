@@ -322,3 +322,28 @@ describe("QuickEditDrawer — errors and blocks (14.9: E-05…E-12)", () => {
     expect(render({ documentTypeId: undefined, isAdmin: true })).toContain("Falta configurar el tipo de documento");
   });
 });
+
+describe("QuickEditDrawer — Plan D · D6: initialFocus (the queue's grey note opens the drawer on its field)", () => {
+  const render = (d: QuickEditDetail, over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(QuickEditDrawer, {
+    detail: d, isSubmitting: false, errorMessage: null, documentTypeId: 1, sellerId: 1,
+    gate: { mode: "production", modeConfirmed: true, canEmit: true, reason: null } as never, onClose: () => {}, onSubmit: () => {}, ...over,
+  }));
+  const noEmail = detail({ email: "", customer: { ...person, street: "Cra 15 #92-38", city: "Medellín" } });
+  const noStreetNoEmail = detail({ email: "", customer: { ...person, street: "", city: "Medellín" } });
+
+  it("without it, field errors wait for a touch (as before)", () => {
+    expect(render(noEmail)).not.toContain('id="qe-email-err"');
+    expect(render(noStreetNoEmail)).not.toContain('id="qe-email-err"');
+  });
+
+  it("with a target, the field errors are visible on the first render", () => {
+    expect(render(noEmail, { initialFocus: { target: "qe-email" } })).toContain('id="qe-email-err"');
+  });
+
+  it("with `fiscal`, the address block is open and every field error visible on the first render", () => {
+    const out = render(noStreetNoEmail, { initialFocus: { target: "qe-address", fiscal: true } });
+    expect(out).toMatch(/<details[^>]*open/);
+    expect(out).toContain('id="qe-address-err"');
+    expect(out).toContain('id="qe-email-err"');
+  });
+});

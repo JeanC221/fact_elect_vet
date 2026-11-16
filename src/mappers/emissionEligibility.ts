@@ -8,6 +8,7 @@ import { drawerRowStatus } from "@/mappers/drawerRowStatus";
 import { canBillState, type QueueStateStatus, type QueueStateWire } from "@/mappers/queueStateWire";
 import { isExternallyInvoiced } from "@/mappers/externalMatchView";
 import { GENERIC_DOCUMENT } from "@/mappers/siigoExternalMatch";
+import { CREDIT_PAYMENT_LABEL, type InvoicePaymentMode } from "@/mappers/paymentMode";
 
 /**
  * E.1 (`docs/AUDIT_REPORT.md` §22.1) — the one emission rule. The drawer's «Emitir» is on iff
@@ -50,6 +51,9 @@ export function initialAddress(d: QuickEditDetail | null, f: FiscalDefaults): Pi
 export function initialValues(d: QuickEditDetail | null, f: FiscalDefaults = {}): QuickEditFormValues {
   return { name: d?.clientName ?? "", ...initialIdentity(d), identificationType: d?.identificationType ?? "CC", identificationNumber: d?.identificationNumber ?? "", email: d?.email ?? "", phone: d?.phone ?? "", ...initialAddress(d, f), paymentMethod: d?.paymentMethod ?? "", paidAmount: d?.total ?? 0, netConfirmed: false };
 }
+
+/** P4/A2 · T9: in credit the method is A2's fixed label (the server decides, T6); otherwise the form as typed. Drawer and direct (V-3). */
+export const withPaymentMode = (v: QuickEditFormValues, mode?: InvoicePaymentMode): QuickEditFormValues => (mode === "credito" ? { ...v, paymentMethod: CREDIT_PAYMENT_LABEL } : v);
 
 /** Field → first message of the strict form schema; empty when the form parses. */
 export function formErrors(values: QuickEditFormValues): Record<string, string> {
@@ -108,8 +112,8 @@ export function emissionBlockers(i: EmissionInput): Blocker[] {
   return out;
 }
 
-/** `viewOnly` = T16, the phone-width look-only queue (D1). */
-export interface DirectContext extends Omit<EmissionInput, "detail" | "values" | "rowState" | "queueStateStatus">, FiscalDefaults { viewOnly?: boolean }
+/** `viewOnly` = T16, the phone-width look-only queue (D1). `paymentMode` = the clinic's (Ajustes → Mapeo), as the drawer gets it. */
+export interface DirectContext extends Omit<EmissionInput, "detail" | "values" | "rowState" | "queueStateStatus">, FiscalDefaults { viewOnly?: boolean; paymentMode?: InvoicePaymentMode }
 
 /** D28: the DIAN's «consumidor final» — F.8's live search does not cover it (§19.17 #4). */
 const isFinalConsumer = (doc: string): boolean => doc.replace(/\D/g, "") === GENERIC_DOCUMENT;
@@ -118,7 +122,7 @@ const isFinalConsumer = (doc: string): boolean => doc.replace(/\D/g, "") === GEN
  * The direct «Facturar» of a queue row: the drawer's rule on the untouched form (`netConfirmed`
  * false) plus D1–D7 and D28. The row's `queueState` is only present when the server's verdict
  * is trusted (`partitionQueueRows`), so it is read as `ok`. D23 (payment) comes from the shared
- * rule: until phase P the form opens without one (§22.2), so no row is eligible.
+ * rule: in cash the form opens without one (§22.2, never a default); credit fixes it (`withPaymentMode`).
  */
 export function directEmissionBlockers(row: ConsultationQueueRow, ctx: DirectContext): Blocker[] {
   const detail = buildQuickEditDetailFromQueueRow(row);
@@ -133,7 +137,7 @@ export function directEmissionBlockers(row: ConsultationQueueRow, ctx: DirectCon
   if (qs && qs.state !== "FUERA_DE_CORTE" && !canBillState(qs.state)) add("D6", qs.message ?? "Esta consulta no se puede facturar en este momento.");
   if (qs?.state === "EN_EDICION" && !qs.editing?.mine) add("D7", `La está revisando ${qs.editing?.name || "otro puesto"}${USE_REVIEW}`);
   if (isFinalConsumer(detail.identificationNumber)) add("D28", "Consumidor final" + USE_REVIEW);
-  const shared = emissionBlockers({ ...ctx, detail, values: initialValues(detail, ctx), rowState: qs, queueStateStatus: "ok" });
+  const shared = emissionBlockers({ ...ctx, detail, values: withPaymentMode(initialValues(detail, ctx), ctx.paymentMode), rowState: qs, queueStateStatus: "ok" });
   const ownCodes = new Set(own.map((b) => b.code));
   return [...own, ...shared.filter((b) => !ownCodes.has(b.code))];
 }

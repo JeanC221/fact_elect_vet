@@ -87,24 +87,46 @@ export const maxDuration = 300;
  *
  * P4/A2 T6 — and the saved payment mode (`parsePaymentModeSetting`): an
  * unreadable one blocks too (503), never read as `contado`.
+ *
+ * Plan D · D3b — and the Ajustes switch for «Facturar directo»: on only when
+ * the column is exactly `true`. No row, NULL, absent or anything else = off
+ * (fail-closed: only `origin: "direct"` reads it; the drawer never does).
  */
 async function readCatalogMapping(): Promise<{
   payments: PaymentMapping[];
   items: ItemMapping[] | null;
   paymentMode: ReturnType<typeof parsePaymentModeSetting>;
+  directEmission: boolean;
 }> {
-  const result = await getPool().query<{ payments: unknown; items: unknown; invoice_payment_mode: unknown; credit_payment_type_id: unknown }>(
-    "SELECT payments, items, invoice_payment_mode, credit_payment_type_id FROM catalog_mapping WHERE id = 1",
+  const result = await getPool().query<{ payments: unknown; items: unknown; invoice_payment_mode: unknown; credit_payment_type_id: unknown; direct_emission_enabled: unknown }>(
+    "SELECT payments, items, invoice_payment_mode, credit_payment_type_id, direct_emission_enabled FROM catalog_mapping WHERE id = 1",
   );
-  if (result.rowCount === 0) return { payments: [], items: [], paymentMode: parsePaymentModeSetting(undefined) };
+  if (result.rowCount === 0) return { payments: [], items: [], paymentMode: parsePaymentModeSetting(undefined), directEmission: false };
   const payments = catalogMappingSchema.shape.payments.safeParse(result.rows[0].payments);
   if (!payments.success) {
     console.error("[history] catalog_mapping.payments no es válido; la fila del historial queda sin método de pago.");
   }
   const items = catalogMappingSchema.shape.items.safeParse(result.rows[0].items);
   if (!items.success) console.error("[invoices] catalog_mapping.items no es válido; el guard de ítems bloquea la emisión.");
-  return { payments: payments.success ? payments.data : [], items: items.success ? items.data : null, paymentMode: parsePaymentModeSetting(result.rows[0]) };
+  return {
+    payments: payments.success ? payments.data : [],
+    items: items.success ? items.data : null,
+    paymentMode: parsePaymentModeSetting(result.rows[0]),
+    directEmission: directEmissionSetting(result.rows[0].direct_emission_enabled),
+  };
 }
+
+/** Plan D · D3b — `true` only for a stored `true`; a non-boolean is logged (fail loudly) and read as off (fail closed). */
+function directEmissionSetting(value: unknown): boolean {
+  if (typeof value !== "boolean") {
+    console.error("[invoices] catalog_mapping.direct_emission_enabled no es booleano; «Facturar directo» queda apagado.");
+  }
+  return value === true;
+}
+
+/** E.2 + D3b — one answer for both switches of «Facturar»: nothing read is held, nothing sent. */
+const directEmissionDisabled = () =>
+  NextResponse.json({ error: { code: DIRECT_EMISSION_DISABLED_CODE, message: DIRECT_EMISSION_DISABLED_MESSAGE } }, { status: 409 });
 
 class CatalogMappingUnavailableError extends Error {
   constructor(readonly dbError: unknown) {
@@ -547,9 +569,7 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     if (origin === "direct" && netConfirmed) {
       return NextResponse.json({ error: { code: DIRECT_NOT_ELIGIBLE_CODE, message: DIRECT_NOT_ELIGIBLE_MESSAGE } }, { status: 400 });
     }
-    if (origin === "direct" && !directEmissionEnabled()) {
-      return NextResponse.json({ error: { code: DIRECT_EMISSION_DISABLED_CODE, message: DIRECT_EMISSION_DISABLED_MESSAGE } }, { status: 409 });
-    }
+    if (origin === "direct" && !directEmissionEnabled()) return directEmissionDisabled();
 
     // Task 10.14 (§12.1-D) — `stamp.send` is decided by the mode stored in
     // `credentials_config`, not by the browser: a tab with a stale cached mode,
@@ -723,9 +743,14 @@ async function emitInvoice(req: NextRequest): Promise<NextResponse> {
     // without the database there would be no claim either, so a failure here
     // is a clean 503 with nothing sent. P4/A2 T6 — the same read decides the
     // payment mode (below) and blocks the emission: never make it fail-open.
-    const { payments: paymentMappings, items: itemMappings, paymentMode: savedPaymentMode } = await readCatalogMapping().catch((dbErr: unknown) => {
+    const { payments: paymentMappings, items: itemMappings, paymentMode: savedPaymentMode, directEmission } = await readCatalogMapping().catch((dbErr: unknown) => {
       throw new CatalogMappingUnavailableError(dbErr);
     });
+
+    // Plan D · D3b (§2.2) — the second switch of «Facturar», the one a person
+    // flips in Ajustes: off ⇒ E.2's own 409, before the claim and before Siigo
+    // (nothing held, no Idempotency-Key spent). The drawer never reads it.
+    if (origin === "direct" && !directEmission) return directEmissionDisabled();
 
     // P4/A2 T6 (plan §3.3) — the server decides the payment mode: the payload
     // was built in the browser from a mapping cached up to 60 s (V-1). Before

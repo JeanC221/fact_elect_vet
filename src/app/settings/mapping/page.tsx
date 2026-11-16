@@ -30,6 +30,7 @@ import { loadCatalog, writeLocalCatalog } from "@/hooks/emissionOptionsStorage";
 import { FALLBACK_ITEM_CODE_KEY } from "@/hooks/useEmissionOptions";
 import { CATALOG_WARNING_MESSAGES, type CatalogLoad, type CatalogWarning, type ServerCatalog } from "@/mappers/siigoCatalogSnapshot";
 import { EmissionSettings } from "@/components/EmissionSettings";
+import { DirectEmissionSetting, type DirectEmissionServerState } from "@/components/DirectEmissionSetting";
 import { PaymentModeSetting, paymentModeBlocksSave, paymentModeErrorMessage, type PaymentModePatch } from "@/components/PaymentModeSetting";
 import type { SiigoPaymentType, SiigoProduct, SiigoDocumentTypeCatalogEntry, SiigoSeller } from "@/schemas/siigo";
 import type { ConsultationQueueRow } from "@/mappers/consultationQueue";
@@ -76,6 +77,8 @@ export default function MappingPage() {
 
   const [mapping, setMapping] = useState<CatalogMappingState>(() => ({ items: [], payments: [], version: 0, updatedAt: new Date().toISOString(), documentTypeId: null, creditNoteDocumentTypeId: null, sellerId: null }));
   const [dirty, setDirty] = useState(false);
+  // Plan D · D5b: `DIRECT_EMISSION_ENABLED` as `/api/consultations` reports it (`meta.directEmission`); anything unconfirmed is not «on».
+  const [directServer, setDirectServer] = useState<DirectEmissionServerState>("loading");
   const [loaded, setLoaded] = useState(false);
   const [toast, setToast] = useState<{ tone: ToastTone; title: string; text?: string } | null>(null);
   const dismissToast = useCallback(() => setToast(null), []);
@@ -172,10 +175,11 @@ export default function MappingPage() {
         // must not hide the catalog, and a catalog failure must not hide the
         // queue. `docs/DISENO_H16_CATALOGO.md`.
         const [queueRes, catalogRes] = await Promise.allSettled([
-          apiRequest<{ rows?: ConsultationQueueRow[] }>("/api/consultations"),
+          apiRequest<{ rows?: ConsultationQueueRow[]; meta?: { directEmission?: boolean } }>("/api/consultations"),
           apiRequest<{ items?: CatalogItemRef[] }>("/api/provet-catalog"),
         ]);
         if (cancelled) return;
+        setDirectServer(queueRes.status === "fulfilled" && queueRes.value.ok ? (queueRes.value.data?.meta?.directEmission === true ? "on" : "off") : "unknown");
         const seen = new Set<string>();
         const queueItems: { code: string; name: string }[] = [];
         if (queueRes.status === "fulfilled" && queueRes.value.ok && Array.isArray(queueRes.value.data?.rows)) {
@@ -441,6 +445,12 @@ export default function MappingPage() {
     setDirty(true);
     touch("paymentMode");
   }, [touch]);
+  // Plan D · D5b (§2.2): the admin switch; it travels with the mapping and is saved by «Guardar».
+  const handleDirectEmissionChange = useCallback((enabled: boolean) => {
+    setMapping((p) => ({ ...p, directEmissionEnabled: enabled }));
+    setDirty(true);
+    touch("directEmission");
+  }, [touch]);
   const saveBlocked = paymentModeBlocksSave(mapping.invoicePaymentMode, mapping.creditPaymentTypeId, siigoPaymentTypes);
 
   const status = savedStatus({ loaded, isSaving, dirty, changes: touched.size });
@@ -537,6 +547,7 @@ export default function MappingPage() {
           onChange={handlePaymentModeChange}
           error={paymentModeError}
         />
+        <DirectEmissionSetting enabled={mapping.directEmissionEnabled} server={directServer} onChange={handleDirectEmissionChange} />
         <section className="rounded-md border border-grid-line bg-pure-white p-4">
           <h2 className="text-base font-semibold text-slate-text">Cliente nuevo en Siigo: valores por defecto</h2>
           <p className="mb-3 mt-1 text-xs text-muted">
